@@ -223,15 +223,10 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// Its parent.
         parent_id: AgentId,
-    },
-    /// A parent's word that `agent_id`, a child it dispatched, runs on past
-    /// that dispatch's end, so no drained dispatch is its return: only an end
-    /// of its own or of an ancestor's ends it. Never registers the child.
-    Detached {
-        /// The child.
-        agent_id: AgentId,
-        /// Its parent.
-        parent_id: AgentId,
+        /// Whether the child runs on past the dispatch that names it: then no
+        /// drain of the parent's is its return, and a slot it registers later
+        /// links under the parent, until a word without it.
+        background: bool,
     },
     /// A session ended — marks the slot exiting (GC'd after the grace window).
     SessionEnd {
@@ -574,7 +569,6 @@ impl AgentEvent {
             AgentEvent::Rename { agent_id, .. } => *agent_id,
             AgentEvent::LabelHint { agent_id, .. } => *agent_id,
             AgentEvent::ParentLink { agent_id, .. } => *agent_id,
-            AgentEvent::Detached { agent_id, .. } => *agent_id,
             AgentEvent::SessionEnd { agent_id, .. } => *agent_id,
             AgentEvent::ProofOfLife { agent_id, .. } => *agent_id,
             AgentEvent::Identity { agent_id, .. } => *agent_id,
@@ -603,7 +597,6 @@ impl AgentEvent {
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }
             | AgentEvent::ParentLink { .. }
-            | AgentEvent::Detached { .. }
             | AgentEvent::SessionEnd { .. }
             | AgentEvent::ProofOfLife { .. }
             | AgentEvent::Identity { .. }
@@ -667,7 +660,6 @@ impl AgentEvent {
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }
             | AgentEvent::ParentLink { .. }
-            | AgentEvent::Detached { .. }
             | AgentEvent::SessionEnd { .. }
             | AgentEvent::ProofOfLife { .. }
             | AgentEvent::Identity { .. }

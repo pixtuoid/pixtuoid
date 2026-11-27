@@ -45,8 +45,9 @@
 //!     cursor.com/docs/subagents) returns before that child's first hook
 //!     (`cursor/fixtures/background-delegation`; `runSession` hands
 //!     `executeSubagent` to `registerBackgroundRun` unawaited), so it names the
-//!     child detached instead: no drain ends it, and its one end on the wire is
-//!     its parent's `sessionEnd`.
+//!     child a background one: no drain ends it, a child that lost the race
+//!     links when it registers, and its one end on the wire is its parent's
+//!     `sessionEnd`.
 //! - `sessionEnd` FIRES on clean completion; `stop`, the turn end, did NOT fire
 //!   under `-p` (`cursor/fixtures/tool-run`, `tool-failure`). An abrupt exit rides
 //!   the shim's `_pid` BEST-EFFORT (#896): the walk skips the shell Cursor runs
@@ -183,27 +184,20 @@ pub(crate) fn decode_cursor_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 parent_id: Some(AgentId::from_parts(SOURCE_NAME, parent)),
             })
             .into_iter()
-            .chain(dispatched_child(obj).map(|(child, background)| {
-                let (agent_id, parent_id) = (AgentId::from_parts(SOURCE_NAME, &child), agent_id);
-                if background {
-                    AgentEvent::Detached {
-                        agent_id,
-                        parent_id,
-                    }
-                } else {
-                    AgentEvent::ParentLink {
-                        agent_id,
-                        parent_id,
-                    }
-                }
-            }))
-            .chain([
-                identity(),
-                AgentEvent::ToolUseEnd {
-                    agent_id,
-                    tool_use_id: non_empty(obj, "tool_use_id").map(String::from),
-                },
-            ])
+            // After the identity, so an unseen parent holds the link from its
+            // first tick, and before the end that drains the dispatch.
+            .chain([identity()])
+            .chain(
+                dispatched_child(obj).map(|(child, background)| AgentEvent::ParentLink {
+                    agent_id: AgentId::from_parts(SOURCE_NAME, &child),
+                    parent_id: agent_id,
+                    background,
+                }),
+            )
+            .chain([AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: non_empty(obj, "tool_use_id").map(String::from),
+            }])
             .collect(),
         // Claims, unlike the shared `Stop`: a child's loop ends on `subagentStop`, and
         // `stop` blocks its loop for a follow-up reply, so none lands past a `Task` post
@@ -355,11 +349,11 @@ mod tests {
         }
     }
 
-    /// A foreground `Task`'s post names the child it ran, the link no race can
-    /// lose (the module doc); a background one's child runs on, and no other tool's
-    /// output is a lineage claim.
+    /// A `Task`'s post names the child it ran and whether that child runs on,
+    /// the link no race can lose (the module doc); no other tool's output is a
+    /// lineage claim.
     #[test]
-    fn a_task_post_links_a_foreground_child_and_detaches_a_background_one() {
+    fn a_task_post_links_the_child_its_output_names_and_how_it_ran() {
         let post = |tool: &str, output: &str| {
             decode_all(json!({
                 "hook_event_name": "postToolUse", "session_id": "parent",
@@ -367,44 +361,34 @@ mod tests {
                 "tool_output": output,
             }))
         };
-        let names = r#"{"status":"success","agentId":"child","durationMs":1,"isBackground":false}"#;
-        let evs = post("Task", names);
-        assert!(
-            evs.iter().any(
-                |e| matches!(e, AgentEvent::ParentLink { agent_id, parent_id }
-                if *agent_id == AgentId::from_parts(SOURCE_NAME, "child")
-                    && *parent_id == AgentId::from_parts(SOURCE_NAME, "parent"))
-            ),
-            "{evs:?}"
-        );
-        let background = post(
-            "Task",
-            r#"{"status":"success","agentId":"child","isBackground":true}"#,
-        );
-        assert!(
-            background
-                .iter()
-                .any(|e| matches!(e, AgentEvent::Detached { agent_id, parent_id }
-                if *agent_id == AgentId::from_parts(SOURCE_NAME, "child")
-                    && *parent_id == AgentId::from_parts(SOURCE_NAME, "parent")))
-                && !background
-                    .iter()
-                    .any(|e| matches!(e, AgentEvent::ParentLink { .. })),
-            "{background:?}"
-        );
+        let names = |background: bool| {
+            format!(
+                r#"{{"status":"success","agentId":"child","durationMs":1,"isBackground":{background}}}"#
+            )
+        };
+        for background in [false, true] {
+            let evs = post("Task", &names(background));
+            assert!(
+                evs.iter().any(|e| matches!(e,
+                    AgentEvent::ParentLink { agent_id, parent_id, background: b }
+                    if *agent_id == AgentId::from_parts(SOURCE_NAME, "child")
+                        && *parent_id == AgentId::from_parts(SOURCE_NAME, "parent")
+                        && *b == background)),
+                "{evs:?}"
+            );
+        }
         for (tool, output) in [
-            ("Read", names),
-            ("Task", ""),
-            ("Task", "not json"),
-            ("Task", r#"{"status":"success"}"#),
-            ("Task", r#"{"status":"success","agentId":"child"}"#),
-            ("Task", r#"{"status":"success","isBackground":true}"#),
+            ("Read", names(false)),
+            ("Task", String::new()),
+            ("Task", "not json".into()),
+            ("Task", r#"{"status":"success"}"#.into()),
+            ("Task", r#"{"status":"success","agentId":"child"}"#.into()),
+            ("Task", r#"{"status":"success","isBackground":true}"#.into()),
         ] {
             assert!(
-                !post(tool, output).iter().any(|e| matches!(
-                    e,
-                    AgentEvent::ParentLink { .. } | AgentEvent::Detached { .. }
-                )),
+                !post(tool, &output)
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::ParentLink { .. })),
                 "{tool}: {output}"
             );
         }

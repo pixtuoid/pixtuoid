@@ -182,18 +182,31 @@ fn a_child_is_linked_to_its_parent_once_its_post_names_the_nested_transcript() {
     );
 }
 
-/// A background `Task`'s post returns before its child's first hook
-/// (`cursor/fixtures/background-delegation`), and the parent's foreground
-/// `Task` returns while that child is linked: neither drain is its return, so
-/// it leaves on its parent's `sessionEnd`, its one end on the wire.
-#[test]
-fn no_drain_ends_a_background_child_and_its_parents_end_does() {
-    fn event(v: &serde_json::Value) -> &str {
-        v["hook_event_name"].as_str().unwrap_or_default()
-    }
-    fn session(v: &serde_json::Value) -> &str {
-        v["session_id"].as_str().expect("keyed")
-    }
+/// `cursor/fixtures/background-delegation`: a background dispatch, then a
+/// foreground one, each post's line and the child it names.
+struct BackgroundRun {
+    lines: Vec<String>,
+    wire: Vec<serde_json::Value>,
+    parent: String,
+    bg_post: usize,
+    bg_child: String,
+    fg_post: usize,
+    fg_child: String,
+}
+
+fn event(v: &serde_json::Value) -> &str {
+    v["hook_event_name"].as_str().unwrap_or_default()
+}
+
+fn session(v: &serde_json::Value) -> &str {
+    v["session_id"].as_str().expect("keyed")
+}
+
+fn agent(session: &str) -> pixtuoid_core::AgentId {
+    pixtuoid_core::AgentId::from_parts("cursor", session)
+}
+
+fn background_run() -> BackgroundRun {
     /// The child a `Task` post names, and whether it ran in the background.
     fn dispatched(v: &serde_json::Value) -> Option<(String, bool)> {
         let output: serde_json::Value = serde_json::from_str(v["tool_output"].as_str()?).ok()?;
@@ -209,7 +222,8 @@ fn no_drain_ends_a_background_child_and_its_parents_end_does() {
         .iter()
         .find(|v| event(v) == "sessionStart")
         .map(session)
-        .expect("the parent starts");
+        .expect("the parent starts")
+        .to_owned();
     let posts: Vec<(usize, String, bool)> = (0..wire.len())
         .filter(|&at| event(&wire[at]) == "postToolUse" && session(&wire[at]) == parent)
         .filter_map(|at| dispatched(&wire[at]).map(|(child, bg)| (at, child, bg)))
@@ -217,47 +231,83 @@ fn no_drain_ends_a_background_child_and_its_parents_end_does() {
     let [(bg_post, bg_child, true), (fg_post, fg_child, false)] = &posts[..] else {
         panic!("a background dispatch, then a foreground one: {posts:?}");
     };
-    let bg_rows: Vec<usize> = (0..wire.len())
-        .filter(|&at| session(&wire[at]) == bg_child)
-        .collect();
-    let bg_linked = bg_rows
-        .iter()
-        .copied()
-        .find(|&at| {
-            wire[at]["transcript_path"]
-                .as_str()
-                .is_some_and(|p| p.contains("/subagents/"))
-        })
-        .expect("a background child's post nests under its parent");
-    let end = wire
-        .iter()
-        .position(|v| event(v) == "sessionEnd")
-        .expect("the parent ends");
-    assert!(
-        bg_post < &bg_rows[0] && bg_linked < *fg_post && *fg_post < end,
-        "the recorded order: the background post, its child's link, the foreground post, the end"
-    );
+    BackgroundRun {
+        bg_post: *bg_post,
+        bg_child: bg_child.clone(),
+        fg_post: *fg_post,
+        fg_child: fg_child.clone(),
+        lines,
+        wire,
+        parent,
+    }
+}
 
-    let id = |session: &str| pixtuoid_core::AgentId::from_parts("cursor", session);
-    let returned = Drive::hooks().lines(&lines[..=*fg_post]);
+/// A background `Task`'s post returns before its child's first hook, and the
+/// parent's foreground `Task` returns while that child is linked: neither
+/// drain is its return, so it leaves on its parent's `sessionEnd`, its one end
+/// on the wire.
+#[test]
+fn no_drain_ends_a_background_child_and_its_parents_end_does() {
+    let run = background_run();
+    let first = run
+        .wire
+        .iter()
+        .position(|v| session(v) == run.bg_child)
+        .expect("the background child runs");
+    assert!(
+        run.bg_post < first,
+        "the background post precedes its child's first hook"
+    );
+    let returned = Drive::hooks().lines(&run.lines[..=run.fg_post]);
     returned.assert_clean("cursor background delegation, to its foreground return");
     let agents = &returned.scene.agents;
     assert_eq!(
-        agents[&id(bg_child)].parent_id,
-        Some(id(parent)),
+        agents[&agent(&run.bg_child)].parent_id,
+        Some(agent(&run.parent)),
         "its nested transcript links the background child"
     );
     assert!(
-        agents[&id(fg_child)].exiting_at.is_some(),
+        agents[&agent(&run.fg_child)].exiting_at.is_some(),
         "the foreground post ends its child"
     );
     assert!(
-        agents[&id(bg_child)].exiting_at.is_none(),
+        agents[&agent(&run.bg_child)].exiting_at.is_none(),
         "and no drain ends the background one"
     );
-    let ended = Drive::hooks().lines(&lines);
+    let ended = Drive::hooks().lines(&run.lines);
     assert!(
-        ended.scene.agents[&id(bg_child)].exiting_at.is_some(),
+        ended.scene.agents[&agent(&run.bg_child)]
+            .exiting_at
+            .is_some(),
         "its parent's sessionEnd ends it"
     );
+}
+
+/// Every post of a short child can precede its transcript (`source::cursor`'s
+/// module doc). With the background child's posts cut, none names its parent,
+/// and its parent's background post, which lands before its first hook, links
+/// it when it registers: its parent's `sessionEnd` then reaches it.
+#[test]
+fn a_background_child_naming_no_parent_is_linked_by_its_dispatch() {
+    let run = background_run();
+    let child = agent(&run.bg_child);
+    let cut = (0..run.wire.len())
+        .filter(|&at| {
+            !(event(&run.wire[at]) == "postToolUse" && session(&run.wire[at]) == run.bg_child)
+        })
+        .map(|at| run.lines[at].clone());
+    let d = Drive::hooks().lines(cut);
+    d.assert_clean("cursor background delegation, the background child's posts cut");
+    assert!(
+        !d.events.iter().any(|e| matches!(e,
+            AgentEvent::SessionStart { agent_id, parent_id: Some(_), .. } if *agent_id == child)),
+        "no event of the child's names its parent"
+    );
+    let slot = &d.scene.agents[&child];
+    assert_eq!(
+        slot.parent_id,
+        Some(agent(&run.parent)),
+        "its dispatch links it"
+    );
+    assert!(slot.exiting_at.is_some(), "its parent's sessionEnd ends it");
 }

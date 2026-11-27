@@ -118,7 +118,6 @@ impl<'a> Fact<'a> {
             | AgentEvent::LabelHint { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::ParentLink { .. }
-            | AgentEvent::Detached { .. }
             | AgentEvent::SessionEnd { .. }
             | AgentEvent::ProofOfLife { .. }
             | AgentEvent::Identity { .. }

@@ -262,13 +262,18 @@ pub(super) struct Correlation {
     /// set, which no [`AgentEvent::ModelHint`](crate::AgentEvent::ModelHint)
     /// replaces.
     pub(super) model_set_by_info: HashSet<AgentId>,
+    /// Each child a background [`AgentEvent::ParentLink`](crate::AgentEvent::ParentLink)
+    /// named, with that parent: the seed whose b1 cascade spares it, and the
+    /// parent its registration links under. Kept by id, since that word can
+    /// land before the child's first hook.
+    pub(super) background: HashMap<AgentId, AgentId>,
 }
 
 #[cfg(test)]
 impl Correlation {
     /// Each map's name and size, read off an exhaustive destructure: a map
     /// added to the struct fails to compile here until it is measured.
-    pub(super) fn sizes(&self) -> [(&'static str, usize); 10] {
+    pub(super) fn sizes(&self) -> [(&'static str, usize); 11] {
         let Self {
             lifecycles,
             recent_proof_of_life,
@@ -280,6 +285,7 @@ impl Correlation {
             reading_holders,
             caught_up,
             model_set_by_info,
+            background,
         } = self;
         [
             ("lifecycles", lifecycles.len()),
@@ -292,6 +298,7 @@ impl Correlation {
             ("reading_holders", reading_holders.len()),
             ("caught_up", caught_up.len()),
             ("model_set_by_info", model_set_by_info.len()),
+            ("background", background.len()),
         ]
     }
 }

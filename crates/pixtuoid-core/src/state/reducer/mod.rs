@@ -202,7 +202,8 @@ struct Attempt {
     kind: AttemptKind,
     /// The one parent both the decision and the link read: the event's own,
     /// else the one the id was last linked under, a known child's next life
-    /// (#246).
+    /// (#246), else the one a background dispatch named it under before it
+    /// registered.
     parent: Option<AgentId>,
 }
 
@@ -297,9 +298,6 @@ pub struct Reducer {
     /// one, awaiting the deferred b1 cascade ([`B1_CASCADE_GRACE`]), which
     /// [`Self::fire_pending_b1_cascades`] fires or discards (#151).
     pending_b1_cascades: HashMap<AgentId, SystemTime>,
-    /// Each child an [`AgentEvent::Detached`] named, with its parent: no b1
-    /// cascade reaches one.
-    detached: HashMap<AgentId, AgentId>,
 
     next_label_n: u32,
     /// What [`Self::counting`] was given; `None` keeps no count.
@@ -337,12 +335,16 @@ impl Reducer {
             scene.today = None;
         }
         // What no slot holds: a backlog marker for an id that never
-        // registered, and a gone slot's turns, closed and newest, which
-        // `remove_agent_correlation` keeps through a revive: their one release.
+        // registered, a gone slot's turns, closed and newest, which
+        // `remove_agent_correlation` keeps through a revive, and a background
+        // child whose slot and parent's are both gone: their one release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
         self.corr
             .caught_up
             .retain(|id| scene.agents.contains_key(id));
+        self.corr.background.retain(|child, parent| {
+            scene.agents.contains_key(child) || scene.agents.contains_key(parent)
+        });
     }
 
     /// Mark exiting every non-exiting slot whose source is NOT connected, then
@@ -477,12 +479,16 @@ impl Reducer {
             AgentEvent::ParentLink {
                 agent_id,
                 parent_id,
-            } => self.apply_parent_link(scene, agent_id, parent_id),
-            AgentEvent::Detached {
-                agent_id,
-                parent_id,
+                background,
             } => {
-                self.detached.insert(agent_id, parent_id);
+                // A foreground word is the return of a child that ran in the
+                // background before: its drain ends it again.
+                if background {
+                    self.corr.background.insert(agent_id, parent_id);
+                } else {
+                    self.corr.background.remove(&agent_id);
+                }
+                self.apply_parent_link(scene, agent_id, parent_id);
             }
             AgentEvent::SessionEnd { agent_id, as_child } => {
                 self.apply_session_end(scene, agent_id, as_child, from, now);
@@ -1148,7 +1154,9 @@ impl Reducer {
     fn attempt(&self, id: AgentId, kind: AttemptKind, named: Option<AgentId>) -> Attempt {
         Attempt {
             kind,
-            parent: named.or_else(|| self.corr.remembered_parent(id)),
+            parent: named
+                .or_else(|| self.corr.remembered_parent(id))
+                .or_else(|| self.corr.background.get(&id).copied()),
         }
     }
 
@@ -1458,7 +1466,8 @@ impl Reducer {
     /// parent Running("Delegating") when its Task start shows
     /// ([`Self::start_shows`]) so it doesn't look asleep while subagents work.
     /// b1 subagent-completion inference, where [`ChildEndInference`] says so:
-    /// a drained parent Task means the subtree returned — cascade EXIT to the
+    /// a drained parent Task means the subtree returned, but for a child a
+    /// background [`AgentEvent::ParentLink`] named — cascade EXIT to the
     /// DESCENDANTS, not the parent, so they leave before
     /// [`STALE_IDLE_TIMEOUT`]. Returns whether it applied `event`: every Task
     /// dispatch Start that names its call, and the End that drained one.
@@ -1562,8 +1571,8 @@ impl Reducer {
             fired.push(id);
         }
         // The delegating parent keeps running; only its subtree walks out.
-        let detached = &self.detached;
-        let spared = |seed: AgentId, child: AgentId| detached.get(&child) == Some(&seed);
+        let background = &self.corr.background;
+        let spared = |seed: AgentId, child: AgentId| background.get(&child) == Some(&seed);
         scope::cascade_exit(scene, &fired, scope::StampSeed::No { spared: &spared }, now);
     }
 
@@ -1665,9 +1674,6 @@ impl Reducer {
             self.corr.reading_holders.release(id, now);
             self.corr.call_holders.release(id, now);
             self.corr.note_removed(id, now);
-            // A child's goes with its slot, or with its parent's if it never registered.
-            self.detached
-                .retain(|child, parent| *child != id && *parent != id);
         }
         // A desk it freed goes to the oldest unseated agent.
         scene.seat_unseated(|_| true, |_| Some(now));
