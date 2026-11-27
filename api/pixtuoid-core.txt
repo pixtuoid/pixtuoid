@@ -1005,6 +1005,9 @@ pub const pixtuoid_core::source::reasonix::SOURCE_NAME: &str
 pub pixtuoid_core::source::AgentEvent::Backlog
 pub pixtuoid_core::source::AgentEvent::Backlog::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Backlog::replaying: bool
+pub pixtuoid_core::source::AgentEvent::Detached
+pub pixtuoid_core::source::AgentEvent::Detached::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::Detached::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Identity
 pub pixtuoid_core::source::AgentEvent::Identity::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Identity::cwd: core::option::Option<std::path::PathBuf>
@@ -1798,6 +1801,9 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::ActivityStat
 pub pixtuoid_core::AgentEvent::Backlog
 pub pixtuoid_core::AgentEvent::Backlog::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Backlog::replaying: bool
+pub pixtuoid_core::AgentEvent::Detached
+pub pixtuoid_core::AgentEvent::Detached::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::Detached::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Identity
 pub pixtuoid_core::AgentEvent::Identity::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Identity::cwd: core::option::Option<std::path::PathBuf>

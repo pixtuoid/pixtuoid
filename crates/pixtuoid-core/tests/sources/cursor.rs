@@ -1,21 +1,26 @@
-//! Cursor's DELEGATING run, from a capture of a real `cursor-agent -p` turn that
-//! was asked for a subagent. Conformance skips it (`OUTSIDE_CONFORMANCE`): a child
-//! is an INDEPENDENT session — two sprites, which the conformance harness's
-//! one-AgentId rule cannot hold.
+//! Cursor's DELEGATING runs, from captures of real `cursor-agent -p` turns that
+//! were asked for a subagent, foreground and background. Conformance skips them
+//! (`OUTSIDE_CONFORMANCE`): a child is an INDEPENDENT session — two sprites,
+//! which the conformance harness's one-AgentId rule cannot hold.
 //!
-//! It pins that the child is a session of its own, linked to its parent by its
-//! nested transcript path or else by the parent's foreground `Task` post, and
-//! that the dispatch ends on that post.
+//! They pin that the child is a session of its own, linked to its parent by its
+//! nested transcript path or else by the parent's foreground `Task` post, that
+//! the dispatch ends on that post, and that no post ends a background child.
 
 use std::collections::BTreeSet;
 
 use pixtuoid_core::harness::Drive;
 use pixtuoid_core::source::{AgentEvent, ToolDetail};
 
-fn lines() -> Vec<String> {
+fn scenario(name: &str) -> Vec<String> {
     super::captures::fixture_lines(
-        &super::captures::sources_root().join("cursor/fixtures/delegation/hook-payloads.jsonl"),
+        &super::captures::sources_root()
+            .join(format!("cursor/fixtures/{name}/hook-payloads.jsonl")),
     )
+}
+
+fn lines() -> Vec<String> {
+    scenario("delegation")
 }
 
 #[test]
@@ -174,5 +179,85 @@ fn a_child_is_linked_to_its_parent_once_its_post_names_the_nested_transcript() {
             .get(&child_id)
             .is_none_or(|s| s.exiting_at.is_some()),
         "the parent's Task post ends its child"
+    );
+}
+
+/// A background `Task`'s post returns before its child's first hook
+/// (`cursor/fixtures/background-delegation`), and the parent's foreground
+/// `Task` returns while that child is linked: neither drain is its return, so
+/// it leaves on its parent's `sessionEnd`, its one end on the wire.
+#[test]
+fn no_drain_ends_a_background_child_and_its_parents_end_does() {
+    fn event(v: &serde_json::Value) -> &str {
+        v["hook_event_name"].as_str().unwrap_or_default()
+    }
+    fn session(v: &serde_json::Value) -> &str {
+        v["session_id"].as_str().expect("keyed")
+    }
+    /// The child a `Task` post names, and whether it ran in the background.
+    fn dispatched(v: &serde_json::Value) -> Option<(String, bool)> {
+        let output: serde_json::Value = serde_json::from_str(v["tool_output"].as_str()?).ok()?;
+        let child = output["agentId"].as_str()?.to_owned();
+        Some((child, output["isBackground"].as_bool()?))
+    }
+    let lines = scenario("background-delegation");
+    let wire: Vec<serde_json::Value> = lines
+        .iter()
+        .map(|l| serde_json::from_str(l).expect("a payload"))
+        .collect();
+    let parent = wire
+        .iter()
+        .find(|v| event(v) == "sessionStart")
+        .map(session)
+        .expect("the parent starts");
+    let posts: Vec<(usize, String, bool)> = (0..wire.len())
+        .filter(|&at| event(&wire[at]) == "postToolUse" && session(&wire[at]) == parent)
+        .filter_map(|at| dispatched(&wire[at]).map(|(child, bg)| (at, child, bg)))
+        .collect();
+    let [(bg_post, bg_child, true), (fg_post, fg_child, false)] = &posts[..] else {
+        panic!("a background dispatch, then a foreground one: {posts:?}");
+    };
+    let bg_rows: Vec<usize> = (0..wire.len())
+        .filter(|&at| session(&wire[at]) == bg_child)
+        .collect();
+    let bg_linked = bg_rows
+        .iter()
+        .copied()
+        .find(|&at| {
+            wire[at]["transcript_path"]
+                .as_str()
+                .is_some_and(|p| p.contains("/subagents/"))
+        })
+        .expect("a background child's post nests under its parent");
+    let end = wire
+        .iter()
+        .position(|v| event(v) == "sessionEnd")
+        .expect("the parent ends");
+    assert!(
+        bg_post < &bg_rows[0] && bg_linked < *fg_post && *fg_post < end,
+        "the recorded order: the background post, its child's link, the foreground post, the end"
+    );
+
+    let id = |session: &str| pixtuoid_core::AgentId::from_parts("cursor", session);
+    let returned = Drive::hooks().lines(&lines[..=*fg_post]);
+    returned.assert_clean("cursor background delegation, to its foreground return");
+    let agents = &returned.scene.agents;
+    assert_eq!(
+        agents[&id(bg_child)].parent_id,
+        Some(id(parent)),
+        "its nested transcript links the background child"
+    );
+    assert!(
+        agents[&id(fg_child)].exiting_at.is_some(),
+        "the foreground post ends its child"
+    );
+    assert!(
+        agents[&id(bg_child)].exiting_at.is_none(),
+        "and no drain ends the background one"
+    );
+    let ended = Drive::hooks().lines(&lines);
+    assert!(
+        ended.scene.agents[&id(bg_child)].exiting_at.is_some(),
+        "its parent's sessionEnd ends it"
     );
 }

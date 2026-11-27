@@ -26,8 +26,9 @@ tests/
 │   │                    and each unkeyed fact a capture decodes from one transport alone
 │   ├── <module>/        one home per registered source, named as its `source/` module:
 │   │                    fixtures/<scenario>/ (provenance.json required; rules in sources/README.md),
-│   │                    snapshots/, hermetic/ (its aimock scripts and seeds), screens/
-│   │                    (its TUI runs); conformance skips `harness::OUTSIDE_CONFORMANCE`
+│   │                    snapshots/, hermetic/ (its aimock scripts and seeds), seeds/ (a
+│   │                    billed capture's `CAPTURE_SEED`), screens/ (its TUI runs);
+│   │                    conformance skips `harness::OUTSIDE_CONFORMANCE`
 │   ├── <module>.rs      a source's unique behavior, where it has one; among them reasonix
 │   │                    (delegating runs, two sprites), copilot (refusal endings, a failed
 │   │                    child's own end), omp (bridge rounds whose hook keys go through

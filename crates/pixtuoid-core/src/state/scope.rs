@@ -120,8 +120,9 @@ pub(crate) enum StampSeed {
 }
 
 /// Mark every not-yet-exiting descendant of each of `seeds` exiting, over
-/// `parent_id` links — and, when `stamp_seed` is [`StampSeed::Yes`], each seed
-/// itself (via [`fsm::mark_exiting`], so the earliest `exiting_at` wins).
+/// `parent_id` links, but each one `spared` names and its own subtree — and,
+/// when `stamp_seed` is [`StampSeed::Yes`], each seed itself (via
+/// [`fsm::mark_exiting`], so the earliest `exiting_at` wins).
 /// Idempotent through that write-once stamp, NOT by pruning the walk at an
 /// exiting node: one keeps its original `exiting_at` but is still traversed, so
 /// a descendant registered under it after it started exiting is reached.
@@ -129,6 +130,7 @@ pub(crate) fn cascade_exit(
     scene: &mut SceneState,
     seeds: &[AgentId],
     stamp_seed: StampSeed,
+    spared: impl Fn(AgentId) -> bool,
     now: SystemTime,
 ) {
     if seeds.is_empty() {
@@ -145,7 +147,7 @@ pub(crate) fn cascade_exit(
         while let Some(parent) = frontier.pop() {
             for child in tree.children(parent) {
                 visit();
-                if doomed.insert(child.agent_id) {
+                if !spared(child.agent_id) && doomed.insert(child.agent_id) {
                     frontier.push(child.agent_id);
                 }
             }
@@ -432,7 +434,7 @@ mod tests {
         fsm::mark_exiting(scene.agents.get_mut(&mid).unwrap(), t_mid);
 
         let t_root = t_mid + Duration::from_secs(2);
-        cascade_exit(&mut scene, &[root], StampSeed::Yes, t_root);
+        cascade_exit(&mut scene, &[root], StampSeed::Yes, |_| false, t_root);
 
         assert_eq!(scene.agents[&root].exiting_at, Some(t_root));
         assert_eq!(
@@ -466,7 +468,7 @@ mod tests {
                 .agents
                 .insert(leaf, slot(leaf, Some(mid), ActivityState::Idle));
 
-            cascade_exit(&mut scene, &seeds, StampSeed::No, now);
+            cascade_exit(&mut scene, &seeds, StampSeed::No, |_| false, now);
 
             assert_eq!(scene.agents[&root].exiting_at, None, "{seeds:?}");
             assert_eq!(
@@ -476,6 +478,31 @@ mod tests {
             );
             assert_eq!(scene.agents[&leaf].exiting_at, Some(now), "{seeds:?}");
         }
+    }
+
+    /// A spared node keeps its subtree: its children are its own, not the seed's.
+    #[test]
+    fn a_cascade_spares_a_spared_node_and_its_subtree() {
+        let [root, spared, leaf, sibling] =
+            ["root", "spared", "leaf", "sibling"].map(|n| AgentId::from_parts("cc", n));
+        let mut scene = SceneState::uniform(8);
+        for (id, parent) in [
+            (root, None),
+            (spared, Some(root)),
+            (leaf, Some(spared)),
+            (sibling, Some(root)),
+        ] {
+            scene
+                .agents
+                .insert(id, slot(id, parent, ActivityState::Idle));
+        }
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
+
+        cascade_exit(&mut scene, &[root], StampSeed::No, |id| id == spared, now);
+
+        assert_eq!(scene.agents[&sibling].exiting_at, Some(now));
+        assert_eq!(scene.agents[&spared].exiting_at, None);
+        assert_eq!(scene.agents[&leaf].exiting_at, None);
     }
 
     #[test]
@@ -488,7 +515,7 @@ mod tests {
             .insert(orphan, slot(orphan, Some(missing), ActivityState::Idle));
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
 
-        cascade_exit(&mut scene, &[missing], StampSeed::Yes, now);
+        cascade_exit(&mut scene, &[missing], StampSeed::Yes, |_| false, now);
 
         assert_eq!(scene.agents[&orphan].exiting_at, Some(now));
         assert!(!scene.agents.contains_key(&missing));

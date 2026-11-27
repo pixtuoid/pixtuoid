@@ -297,6 +297,9 @@ pub struct Reducer {
     /// one, awaiting the deferred b1 cascade ([`B1_CASCADE_GRACE`]), which
     /// [`Self::fire_pending_b1_cascades`] fires or discards (#151).
     pending_b1_cascades: HashMap<AgentId, SystemTime>,
+    /// Each child an [`AgentEvent::Detached`] named, with its parent: no b1
+    /// cascade reaches one.
+    detached: HashMap<AgentId, AgentId>,
 
     next_label_n: u32,
     /// What [`Self::counting`] was given; `None` keeps no count.
@@ -359,7 +362,7 @@ impl Reducer {
             .filter(|s| s.exiting_at.is_none() && !connected.contains(s.source.as_ref()))
             .map(|s| s.agent_id)
             .collect();
-        scope::cascade_exit(scene, &ids, scope::StampSeed::Yes, now);
+        scope::cascade_exit(scene, &ids, scope::StampSeed::Yes, |_| false, now);
     }
 
     /// Fold one `AgentEvent` into the scene at `now`, tagged with the
@@ -475,6 +478,12 @@ impl Reducer {
                 agent_id,
                 parent_id,
             } => self.apply_parent_link(scene, agent_id, parent_id),
+            AgentEvent::Detached {
+                agent_id,
+                parent_id,
+            } => {
+                self.detached.insert(agent_id, parent_id);
+            }
             AgentEvent::SessionEnd { agent_id, as_child } => {
                 self.apply_session_end(scene, agent_id, as_child, from, now);
             }
@@ -977,7 +986,7 @@ impl Reducer {
         now: SystemTime,
     ) {
         self.corr.note_end(agent_id, from, as_child, now);
-        scope::cascade_exit(scene, &[agent_id], scope::StampSeed::Yes, now);
+        scope::cascade_exit(scene, &[agent_id], scope::StampSeed::Yes, |_| false, now);
     }
 
     /// The `ProofOfLife` arm — #220: refresh the sweep exemption, and NOTHING
@@ -1553,7 +1562,14 @@ impl Reducer {
             fired.push(id);
         }
         // The delegating parent keeps running; only its subtree walks out.
-        scope::cascade_exit(scene, &fired, scope::StampSeed::No, now);
+        let detached = &self.detached;
+        scope::cascade_exit(
+            scene,
+            &fired,
+            scope::StampSeed::No,
+            |id| detached.contains_key(&id),
+            now,
+        );
     }
 
     /// Mark agents as exiting when they haven't emitted any event for longer
@@ -1611,7 +1627,7 @@ impl Reducer {
             })
             .collect();
         // Cascading keeps a stale-swept (or SessionEnd-less) parent from leaving orphans.
-        scope::cascade_exit(scene, &stale, scope::StampSeed::Yes, now);
+        scope::cascade_exit(scene, &stale, scope::StampSeed::Yes, |_| false, now);
     }
 
     /// Retire the per-slot correlation a departing life owns, on BOTH a
@@ -1654,6 +1670,9 @@ impl Reducer {
             self.corr.reading_holders.release(id, now);
             self.corr.call_holders.release(id, now);
             self.corr.note_removed(id, now);
+            // A child's goes with its slot, or with its parent's if it never registered.
+            self.detached
+                .retain(|child, parent| *child != id && *parent != id);
         }
         // A desk it freed goes to the oldest unseated agent.
         scene.seat_unseated(|_| true, |_| Some(now));

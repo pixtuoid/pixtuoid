@@ -40,7 +40,13 @@
 //!     `cursor/fixtures/delegation`) fires once the child's run returns
 //!     (`5600.index.js`'s `runSession` awaits a foreground run), and a
 //!     successful one's `tool_output` names the child (`dispatched_child`), so
-//!     it links a child that lost that race too, then ends it.
+//!     it links a child that lost that race too, then ends it. A background
+//!     one's (`"isBackground":true`; a custom subagent's `is_background`,
+//!     cursor.com/docs/subagents) returns before that child's first hook
+//!     (`cursor/fixtures/background-delegation`; `runSession` hands
+//!     `executeSubagent` to `registerBackgroundRun` unawaited), so it names the
+//!     child detached instead: no drain ends it, and its one end on the wire is
+//!     its parent's `sessionEnd`.
 //! - `sessionEnd` FIRES on clean completion; `stop`, the turn end, did NOT fire
 //!   under `-p` (`cursor/fixtures/tool-run`, `tool-failure`). An abrupt exit rides
 //!   the shim's `_pid` BEST-EFFORT (#896): the walk skips the shell Cursor runs
@@ -177,9 +183,19 @@ pub(crate) fn decode_cursor_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 parent_id: Some(AgentId::from_parts(SOURCE_NAME, parent)),
             })
             .into_iter()
-            .chain(dispatched_child(obj).map(|child| AgentEvent::ParentLink {
-                agent_id: AgentId::from_parts(SOURCE_NAME, &child),
-                parent_id: agent_id,
+            .chain(dispatched_child(obj).map(|(child, background)| {
+                let (agent_id, parent_id) = (AgentId::from_parts(SOURCE_NAME, &child), agent_id);
+                if background {
+                    AgentEvent::Detached {
+                        agent_id,
+                        parent_id,
+                    }
+                } else {
+                    AgentEvent::ParentLink {
+                        agent_id,
+                        parent_id,
+                    }
+                }
             }))
             .chain([
                 identity(),
@@ -234,9 +250,10 @@ fn nested_parent(obj: &HookObject) -> Option<&str> {
     dir.parent()?.file_name()?.to_str()
 }
 
-/// The child a foreground `Task` post names, its `tool_output`'s `agentId`
-/// (`cursor/fixtures/delegation`).
-fn dispatched_child(obj: &HookObject) -> Option<String> {
+/// The child a `Task` post names, its `tool_output`'s `agentId`, and whether
+/// its run went to the background (`cursor/fixtures/delegation`,
+/// `cursor/fixtures/background-delegation`).
+fn dispatched_child(obj: &HookObject) -> Option<(String, bool)> {
     let tool = obj.get("tool_name").and_then(Value::as_str).unwrap_or("");
     // Any other tool's output is its own payload, never a lineage claim.
     if !cursor_tool_detail(tool, obj.get("tool_input")).is_task() {
@@ -244,13 +261,8 @@ fn dispatched_child(obj: &HookObject) -> Option<String> {
     }
     let output: Value = serde_json::from_str(obj.get("tool_output")?.as_str()?).ok()?;
     let output = output.as_object()?;
-    // A background run returns while its child still runs (`5600.index.js`'s
-    // `runSession` hands `executeSubagent` to `registerBackgroundRun` unawaited),
-    // so linking that child here would let the dispatch's drain end it live.
-    if output.get("isBackground").and_then(Value::as_bool) != Some(false) {
-        return None;
-    }
-    non_empty(output, "agentId").map(str::to_owned)
+    let background = output.get("isBackground").and_then(Value::as_bool)?;
+    Some((non_empty(output, "agentId")?.to_owned(), background))
 }
 
 #[cfg(test)]
@@ -344,10 +356,10 @@ mod tests {
     }
 
     /// A foreground `Task`'s post names the child it ran, the link no race can
-    /// lose (the module doc); a background one's child may still run, and no other tool's
+    /// lose (the module doc); a background one's child runs on, and no other tool's
     /// output is a lineage claim.
     #[test]
-    fn a_foreground_task_post_links_the_child_its_output_names() {
+    fn a_task_post_links_a_foreground_child_and_detaches_a_background_one() {
         let post = |tool: &str, output: &str| {
             decode_all(json!({
                 "hook_event_name": "postToolUse", "session_id": "parent",
@@ -365,21 +377,34 @@ mod tests {
             ),
             "{evs:?}"
         );
+        let background = post(
+            "Task",
+            r#"{"status":"success","agentId":"child","isBackground":true}"#,
+        );
+        assert!(
+            background
+                .iter()
+                .any(|e| matches!(e, AgentEvent::Detached { agent_id, parent_id }
+                if *agent_id == AgentId::from_parts(SOURCE_NAME, "child")
+                    && *parent_id == AgentId::from_parts(SOURCE_NAME, "parent")))
+                && !background
+                    .iter()
+                    .any(|e| matches!(e, AgentEvent::ParentLink { .. })),
+            "{background:?}"
+        );
         for (tool, output) in [
             ("Read", names),
             ("Task", ""),
             ("Task", "not json"),
             ("Task", r#"{"status":"success"}"#),
             ("Task", r#"{"status":"success","agentId":"child"}"#),
-            (
-                "Task",
-                r#"{"status":"success","agentId":"child","durationMs":1,"isBackground":true}"#,
-            ),
+            ("Task", r#"{"status":"success","isBackground":true}"#),
         ] {
             assert!(
-                !post(tool, output)
-                    .iter()
-                    .any(|e| matches!(e, AgentEvent::ParentLink { .. })),
+                !post(tool, output).iter().any(|e| matches!(
+                    e,
+                    AgentEvent::ParentLink { .. } | AgentEvent::Detached { .. }
+                )),
                 "{tool}: {output}"
             );
         }
