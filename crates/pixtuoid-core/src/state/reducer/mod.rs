@@ -362,7 +362,7 @@ impl Reducer {
             .filter(|s| s.exiting_at.is_none() && !connected.contains(s.source.as_ref()))
             .map(|s| s.agent_id)
             .collect();
-        scope::cascade_exit(scene, &ids, scope::StampSeed::Yes, |_| false, now);
+        scope::cascade_exit(scene, &ids, scope::StampSeed::Yes, now);
     }
 
     /// Fold one `AgentEvent` into the scene at `now`, tagged with the
@@ -986,7 +986,7 @@ impl Reducer {
         now: SystemTime,
     ) {
         self.corr.note_end(agent_id, from, as_child, now);
-        scope::cascade_exit(scene, &[agent_id], scope::StampSeed::Yes, |_| false, now);
+        scope::cascade_exit(scene, &[agent_id], scope::StampSeed::Yes, now);
     }
 
     /// The `ProofOfLife` arm — #220: refresh the sweep exemption, and NOTHING
@@ -1563,13 +1563,8 @@ impl Reducer {
         }
         // The delegating parent keeps running; only its subtree walks out.
         let detached = &self.detached;
-        scope::cascade_exit(
-            scene,
-            &fired,
-            scope::StampSeed::No,
-            |id| detached.contains_key(&id),
-            now,
-        );
+        let spared = |seed: AgentId, child: AgentId| detached.get(&child) == Some(&seed);
+        scope::cascade_exit(scene, &fired, scope::StampSeed::No { spared: &spared }, now);
     }
 
     /// Mark agents as exiting when they haven't emitted any event for longer
@@ -1627,7 +1622,7 @@ impl Reducer {
             })
             .collect();
         // Cascading keeps a stale-swept (or SessionEnd-less) parent from leaving orphans.
-        scope::cascade_exit(scene, &stale, scope::StampSeed::Yes, |_| false, now);
+        scope::cascade_exit(scene, &stale, scope::StampSeed::Yes, now);
     }
 
     /// Retire the per-slot correlation a departing life owns, on BOTH a
