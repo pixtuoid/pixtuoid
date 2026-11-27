@@ -9,7 +9,7 @@
 {}
 {}
 {}
-{"timestamp":"2026-11-26T02:57:10.632Z","ordinal":0,"type":"response_item","payload":{"type":"custom_tool_call","id":"","status":"","call_id":"call_yFgTuZKYFEcENfAz","name":"exec","input":"// @exec: {\"max_output_tokens\": 1000}\ntry {\n  text(await tools.exec_command({ cmd: \"cat MISSING.txt\" }));\n} catch (e) {\n  text(String(e));\n}\ntext(\"HERMETIC-CELL-END\");\n","internal_chat_message_metadata_passthrough":{}},"metadata":{}}
+{"timestamp":"2026-11-26T02:57:10.632Z","ordinal":0,"type":"response_item","payload":{"type":"custom_tool_call","id":"","status":"","call_id":"call_yFgTuZKYFEcENfAz","name":"exec","input":"  text(await tools.exec_command({ cmd: \"cat MISSING.txt\" }));","internal_chat_message_metadata_passthrough":{}},"metadata":{}}
 {}
 {}
 {"timestamp":"2026-11-26T02:57:11.504Z","ordinal":0,"type":"response_item","payload":{"type":"custom_tool_call_output","id":"","call_id":"call_yFgTuZKYFEcENfAz","output":[],"internal_chat_message_metadata_passthrough":{}},"metadata":{}}

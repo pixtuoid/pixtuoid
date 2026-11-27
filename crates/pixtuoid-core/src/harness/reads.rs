@@ -479,6 +479,11 @@ fn probe(
     if events_of(source, drive, lines, !stamped) == *base {
         return 1;
     }
+    if let Value::String(text) = &kept
+        && text.contains('\n')
+    {
+        return probe_lines(source, drive, lines, base, (i, at), text, stamped);
+    }
     let children: Vec<String> = match &kept {
         Value::Array(a) => (0..a.len()).map(|k| format!("{at}/{k}")).collect(),
         Value::Object(m) => m
@@ -495,6 +500,48 @@ fn probe(
         .iter()
         .map(|child| probe(source, drive, lines, base, i, child, stamped))
         .sum()
+}
+
+/// A read string's lines are its subtrees: each goes that leaves what the
+/// registry derives as it was, so a report or a path riding beside the read
+/// part leaves too. Passes repeat until one drops nothing, as a line's removal
+/// can free another's. Returns how many lines went.
+fn probe_lines(
+    source: &str,
+    drive: &Drive,
+    lines: &mut [Value],
+    base: &Decoded,
+    (i, at): (usize, &str),
+    text: &str,
+    stamped: bool,
+) -> usize {
+    let mut kept: Vec<&str> = text.split('\n').collect();
+    let mut dropped = 0;
+    let set = |lines: &mut [Value], parts: &[&str]| {
+        *lines[i]
+            .pointer_mut(at)
+            .expect("`at` is a pointer into the line's own value") = parts.join("\n").into();
+    };
+    loop {
+        let before = dropped;
+        let mut k = 0;
+        while k < kept.len() {
+            let mut fewer = kept.clone();
+            fewer.remove(k);
+            set(lines, &fewer);
+            if events_of(source, drive, lines, !stamped) == *base {
+                kept = fewer;
+                dropped += 1;
+            } else {
+                k += 1;
+            }
+        }
+        if dropped == before {
+            break;
+        }
+    }
+    set(lines, &kept);
+    dropped
 }
 
 #[cfg(test)]
@@ -580,6 +627,49 @@ mod tests {
                 .join(scenario)
                 .join(name),
         )
+    }
+
+    /// A code-mode cell's source is read for its first `tools.` call alone
+    /// (`codex::cell_tool`), so a line beside that call leaves the read string
+    /// as an unread field leaves its line.
+    #[test]
+    fn a_read_string_keeps_only_the_lines_a_decoder_reads() {
+        const PLANTED: &str = "// planted: a line no decoder reads";
+        let src = sources_root().join("codex/fixtures/code-mode-failure-hermetic");
+        let (_d, rollout) = stripped_copy_of(&transcript_in("codex", &src));
+        let (_, mut lines) = parsed_lines(&rollout).expect("read").expect("json");
+        let cell = |l: &Value| l["payload"]["input"].as_str().map(str::to_owned);
+        let at = (lines.iter())
+            .position(|l| cell(l).is_some_and(|s| s.contains("tools.")))
+            .expect("a cell calling a tool");
+        let planted = format!("{PLANTED}\n{}", cell(&lines[at]).expect("its source"));
+        lines[at]["payload"]["input"] = planted.into();
+        let text: Vec<String> = lines.iter().map(Value::to_string).collect();
+        std::fs::write(&rollout, text.join("\n") + "\n").expect("write");
+        let files = vec![rollout.clone()];
+        let before = scenario_events("codex", &files);
+
+        strip_unread("codex", &files).expect("strip");
+
+        assert_eq!(scenario_events("codex", &files), before);
+        let (_, mut stripped) = parsed_lines(&rollout).expect("read").expect("json");
+        let kept = cell(&stripped[at]).expect("a read string stays");
+        assert!(!kept.contains(PLANTED), "an unread line stayed: {kept:?}");
+        let drive = drive_for("codex", &rollout).expect("a transcript");
+        let base = events_of("codex", &drive, &stripped, true);
+        let kept: Vec<&str> = kept.split('\n').collect();
+        assert!(kept.len() > 1 || !kept[0].is_empty(), "the read line went");
+        for k in 0..kept.len() {
+            let mut fewer = kept.clone();
+            fewer.remove(k);
+            stripped[at]["payload"]["input"] = fewer.join("\n").into();
+            assert_ne!(
+                events_of("codex", &drive, &stripped, true),
+                base,
+                "line {k} ({:?}) stayed, yet no decoder reads it",
+                kept[k]
+            );
+        }
     }
 
     #[test]

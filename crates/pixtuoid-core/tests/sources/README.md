@@ -66,8 +66,10 @@ came, with no stamp check, strip or scan.
   `deidentified` in the provenance says how many subtrees went. A plugin
   roster, a global-instruction attachment or a stray home path rides a field
   no decoder touches, so it leaves without anyone naming it, and what stays
-  decodes to the same events. The allowlist is derived by probing the
-  decoders, never listed, so it follows them, within the probe's limit below.
+  decodes to the same events. A string a decoder reads loses each of its lines
+  none reads, as a codex code-mode cell keeps only its tool call's. The
+  allowlist is derived by probing the decoders, never listed, so it follows
+  them, within the probe's limit below.
   It also keeps a transcript's write stamp where a `reads::WRITE_STAMPS` row
   names it, which `merge.rs` orders the two streams by, whether or not a
   decoder reads it, unless no decoder reads anything else on its line, which
@@ -116,9 +118,9 @@ left behind. Any other edit and the capture stops being evidence.
 - PII has arrived as cursor's `user_email` key, as the owner column of an
   `ls -la` captured in a `tool_output` (kimi), and as codex's `world_state`
   inventory of every skill on the host. The strip takes whatever rides a field
-  no decoder reads; what it leaves sits inside a field one does, a `cwd` or a
-  tool's command string. So read a capture before committing it, rather than
-  trusting a filter on key names.
+  or a line no decoder reads; what it leaves sits inside a line one does, a
+  `cwd` or a tool's command. So read a capture before committing it, rather
+  than trusting a filter on key names.
 - The recorder's `scan_for_pii` refuses the operator's OWN identity (its
   `identity_needles`), the one set gitleaks can't know.
   `just fixture-pii` re-scans the committed tree by the shape of its values.
