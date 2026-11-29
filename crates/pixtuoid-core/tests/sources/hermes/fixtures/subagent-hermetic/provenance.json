@@ -1,8 +1,8 @@
 {
   "origin": "recorded",
   "cli": "hermes",
-  "version": "Hermes Agent v0.23.3 (2026.9.24) · stable · local caafe5389ae5",
-  "captured": "2026-11-27",
+  "version": "Hermes Agent v0.23.5 (2026.9.24) · stable · local a428f5344f77",
+  "captured": "2026-11-29",
   "command": "just hermetic --record hermes",
   "deidentified": {
     "method": "decoder-allowlist",
