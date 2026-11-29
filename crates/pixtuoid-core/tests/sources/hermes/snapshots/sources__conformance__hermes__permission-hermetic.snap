@@ -3,54 +3,54 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     source: hermes
-    session_id: local-c3163d615aa0eb6b818065f0cf7e1f82299c36311faef631cfd2fa1423114dd7
+    session_id: local-33b57e698f74a4993bbf2869a9e5be8c62826bd3dc853f145ca9697ba4a74e71
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     source: hermes
-    session_id: local-c3163d615aa0eb6b818065f0cf7e1f82299c36311faef631cfd2fa1423114dd7
+    session_id: local-33b57e698f74a4993bbf2869a9e5be8c62826bd3dc853f145ca9697ba4a74e71
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 13369282421753535827
-    tool_use_id: call_V58QqRdowdI1AFx3
+    agent_id: 10289196671101279353
+    tool_use_id: call_9wbI9SRZqw2ABj5y
     detail:
       Generic:
         display: "terminal: rm -rf NOTE.txt"
 - Identity:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     source: hermes
-    session_id: local-c3163d615aa0eb6b818065f0cf7e1f82299c36311faef631cfd2fa1423114dd7
+    session_id: local-33b57e698f74a4993bbf2869a9e5be8c62826bd3dc853f145ca9697ba4a74e71
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     reason: recursive delete
-    tool_use_id: call_V58QqRdowdI1AFx3
+    tool_use_id: call_9wbI9SRZqw2ABj5y
 - Identity:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     source: hermes
-    session_id: local-c3163d615aa0eb6b818065f0cf7e1f82299c36311faef631cfd2fa1423114dd7
+    session_id: local-33b57e698f74a4993bbf2869a9e5be8c62826bd3dc853f145ca9697ba4a74e71
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 13369282421753535827
-    tool_use_id: call_V58QqRdowdI1AFx3
+    agent_id: 10289196671101279353
+    tool_use_id: call_9wbI9SRZqw2ABj5y
 - Identity:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     source: hermes
-    session_id: local-c3163d615aa0eb6b818065f0cf7e1f82299c36311faef631cfd2fa1423114dd7
+    session_id: local-33b57e698f74a4993bbf2869a9e5be8c62826bd3dc853f145ca9697ba4a74e71
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
 - ModelInfo:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     model: hermetic
     effort: ~
 - SessionEnd:
-    agent_id: 13369282421753535827
+    agent_id: 10289196671101279353
     as_child: false
