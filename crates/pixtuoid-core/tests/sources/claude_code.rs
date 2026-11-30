@@ -61,6 +61,7 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
         &*slot.label, named,
         "attributionAgent renames the subagent sprite"
     );
+    assert!(slot.exiting_at.is_none(), "and nothing has ended it yet");
 
     fold.feed(&hooks, &hook_lines[end..=end], t0());
     let d = fold.finish();
