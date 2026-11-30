@@ -14,12 +14,11 @@ use super::{Capture, Drive, LineFailure, captures};
 use crate::source::daemon::DecodedPresence;
 use crate::source::registry;
 
-/// One strip pass: how many subtrees were blanked, which files were left as
-/// recorded because a line in them is not JSON, and which blank leaves the
-/// decoders read.
+/// One strip pass.
 #[derive(Debug, Default)]
 pub struct Strip {
-    /// Subtrees blanked across every file.
+    /// Subtrees blanked across every file, each non-empty line that went
+    /// counting as one, so [`Self::lines_gone`] overlaps it.
     pub blanked: usize,
     /// Files left whole, each with its first parse error: half-rewriting one
     /// would corrupt the bytes. The committed-tree gate refuses to skip such a
@@ -28,6 +27,16 @@ pub struct Strip {
     /// Each stripped file's blank leaves the decoders read once set, as
     /// `<line>:<pointer>`: the view its record keeps.
     pub sentinel_reads: BTreeMap<PathBuf, BTreeSet<String>>,
+    /// Each file's lines that went, counted from 1 as they stood before the
+    /// strip; a file that lost none is absent.
+    pub(crate) gone: BTreeMap<PathBuf, BTreeSet<usize>>,
+}
+
+impl Strip {
+    /// How many lines went across every file.
+    pub fn lines_gone(&self) -> usize {
+        self.gone.values().map(BTreeSet::len).sum()
+    }
 }
 
 /// Blank every subtree no decoder reads but the stamps `kept_key` keeps, so an
@@ -36,7 +45,9 @@ pub struct Strip {
 /// decoded events identical — because a hand-kept list drifts in the one
 /// direction nothing catches: a field the decoder stopped reading stays in the
 /// bytes. Top-down, so an unread container collapses whole, element count
-/// included, and an unread transcript line takes its write stamp with it.
+/// included, and a transcript line no read needs goes, write stamp and all:
+/// how many such lines a CLI writes moves run to run (Claude Code's, around a
+/// tool call, across back-to-back hermetic records).
 ///
 /// # Errors
 ///
@@ -59,9 +70,13 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
             file.clone(),
             sentinel_reads_of(source, &drive, &mut lines, is_hook_payloads(file)),
         );
-        let mut out = String::new();
+        let (mut out, mut gone) = (String::new(), BTreeSet::new());
         for (i, here) in per_line.into_iter().enumerate() {
             strip.blanked += here;
+            if is_gone(&lines[i]) {
+                gone.insert(i + 1);
+                continue;
+            }
             if here == 0 {
                 out.push_str(&raw[i]);
             } else {
@@ -69,13 +84,31 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
             }
             out.push('\n');
         }
+        if !gone.is_empty() {
+            strip.gone.insert(file.clone(), gone);
+        }
         replace_atomically(file, out.as_bytes())?;
     }
     Ok(strip)
 }
 
-/// `file`'s `lines` blanked as [`strip_unread`] blanks them; `false` when no
-/// decoder reads `file`, which a strip leaves as it is.
+/// Whether `line` went, which the strip holds as `null` so each line stays
+/// beside its raw one.
+fn is_gone(line: &Value) -> bool {
+    line.is_null()
+}
+
+/// `read`, a `<line>:<pointer>`, on the line it moves to once the `gone` lines
+/// above it go; `None` when its own line went.
+fn moved_past(read: &str, gone: &BTreeSet<usize>) -> Option<String> {
+    let (line, at) = read.split_once(':')?;
+    let line: usize = line.parse().ok()?;
+    (!gone.contains(&line)).then(|| format!("{}:{at}", line - gone.range(..line).count()))
+}
+
+/// `file`'s `lines` blanked as [`strip_unread`] blanks them, a line that goes
+/// left `null`; `false` when no decoder reads `file`, which a strip leaves as
+/// it is.
 pub(crate) fn strip_lines(source: &str, file: &Path, lines: &mut [Value]) -> bool {
     let Some(drive) = drive_for(source, file) else {
         return false;
@@ -127,11 +160,11 @@ fn blank_leaves(source: &str, stamped: bool, v: &Value, at: &str, out: &mut Vec<
 }
 
 /// Each blank leaf of `lines` that changes what the registry derives once it
-/// holds its [`sentinel_for`], as `<line>:<pointer>`, the line counted from 1:
-/// a field the decoders read that the bytes hold no value for. Whether the
-/// strip blanked it or the wire sent it blank, the bytes cannot say, so a
-/// capture's record keeps the set its strip saw, and one a decoder reads LATER
-/// is a field that decoder never saw a value of
+/// holds its [`sentinel_for`], as `<line>:<pointer>`, the line counted from 1
+/// among those the strip writes: a field the decoders read that the bytes hold
+/// no value for. Whether the strip blanked it or the wire sent it blank, the
+/// bytes cannot say, so a capture's record keeps the set its strip saw, and one
+/// a decoder reads LATER is a field that decoder never saw a value of
 /// (`a_committed_scenario_strips_to_its_events_and_bytes_and_blanked_no_field_a_decoder_reads`).
 fn sentinel_reads_of(
     source: &str,
@@ -141,7 +174,8 @@ fn sentinel_reads_of(
 ) -> BTreeSet<String> {
     let base = events_of(source, drive, lines, !stamped);
     let mut read = BTreeSet::new();
-    for i in 0..lines.len() {
+    let written: Vec<usize> = (0..lines.len()).filter(|&i| !is_gone(&lines[i])).collect();
+    for (n, &i) in written.iter().enumerate() {
         let mut blanks = Vec::new();
         blank_leaves(source, stamped, &lines[i], "", &mut blanks);
         for at in blanks {
@@ -153,7 +187,7 @@ fn sentinel_reads_of(
             };
             let blank = std::mem::replace(slot, sentinel);
             if events_of(source, drive, lines, !stamped) != base {
-                read.insert(format!("{}:{at}", i + 1));
+                read.insert(format!("{}:{at}", n + 1));
             }
             if let Some(slot) = lines[i].pointer_mut(&at) {
                 *slot = blank;
@@ -224,10 +258,14 @@ pub fn strip_corpus(root: &Path, mut report: impl FnMut(&Capture, &Strip)) -> st
         // capture was stripped, which only a re-recording may add.
         for (file, now) in &strip.sentinel_reads {
             let key = super::slashed_under(&capture.dir, file)?;
+            let gone = strip.gone.get(file).cloned().unwrap_or_default();
             if let Some(kept) = r.sentinel_reads.get_mut(&key) {
-                let before = kept.len();
-                kept.retain(|read| now.contains(read));
-                changed |= kept.len() != before;
+                let moved: BTreeSet<String> = (kept.iter())
+                    .filter_map(|read| moved_past(read, &gone))
+                    .filter(|read| now.contains(read))
+                    .collect();
+                changed |= moved != *kept;
+                *kept = moved;
             }
         }
         let named = files
@@ -283,7 +321,7 @@ type Decoded = (
     Vec<String>,
     Vec<String>,
     Vec<String>,
-    Vec<Option<DecodedPresence>>,
+    Vec<DecodedPresence>,
     Vec<String>,
 );
 
@@ -294,18 +332,21 @@ type Decoded = (
 /// reads, a revived file's new bytes included. A hook payload never meets them.
 /// Compared as rendered, the way a golden is: `PathBuf` equality drops a
 /// trailing slash, and grok's `workspaceRoot` fallback differs by exactly that.
+/// Over the lines the strip writes, a line's own reads listed only where it has
+/// any: a line that derives nothing reads the same there or gone.
 fn events_of(source: &str, drive: &Drive, lines: &[Value], transcript: bool) -> Decoded {
-    let d = drive.lines(lines.iter().map(Value::to_string));
+    let lines: Vec<&Value> = lines.iter().filter(|l| !is_gone(l)).collect();
+    let d = drive.lines(lines.iter().map(|l| l.to_string()));
     let parent = registry::parent_extractor_for(source);
     let mut first_sight: Vec<String> = lines
         .iter()
         .filter(|_| transcript)
-        .map(|l| {
-            format!(
-                "{:?} {:?}",
+        .filter_map(|&l| {
+            let (cwd, up) = (
                 registry::cwd_extractor_for(source)(l),
-                parent.and_then(|f| f(l))
-            )
+                parent.and_then(|f| f(l)),
+            );
+            (cwd.is_some() || up.is_some()).then(|| format!("{cwd:?} {up:?}"))
         })
         .collect();
     // Whether the watcher admits the file at all is a first-sight read too.
@@ -313,9 +354,19 @@ fn events_of(source: &str, drive: &Drive, lines: &[Value], transcript: bool) -> 
         let head: String = lines.iter().map(|l| format!("{l}\n")).collect();
         first_sight.push(format!("{:?}", filter(head.as_bytes())));
     }
+    // A first sight can read the first line alone, before the next lands, and
+    // registers its session from that line's own cwd and parent.
+    if let Some(&first) = lines.first().filter(|_| transcript) {
+        first_sight.push(format!(
+            "{:?} {:?} {:?}",
+            drive.lines([first.to_string()]).events,
+            registry::cwd_extractor_for(source)(first),
+            parent.and_then(|f| f(first))
+        ));
+    }
     let presence = lines
         .iter()
-        .map(|line| registry::presence_of(line.as_object()?)?.1.ok())
+        .filter_map(|line| registry::presence_of(line.as_object()?)?.1.ok())
         .collect();
     let failures = |f: &[LineFailure]| f.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>();
     (
@@ -410,8 +461,9 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
 ];
 
 /// Whether `key` under `at` is a `transcript`'s write stamp, which the strip
-/// keeps whether or not a decoder reads it, but on a line it blanks whole: the
-/// merge test (`tests/sources/merge.rs`) orders a session's two streams by it.
+/// keeps whether or not a decoder reads it, but on a line that goes or blanks
+/// whole: the merge test (`tests/sources/merge.rs`) orders a session's two
+/// streams by it.
 pub(crate) fn is_write_stamp(source: &str, transcript: bool, at: &str, key: &str) -> bool {
     transcript
         && at.is_empty()
@@ -469,6 +521,13 @@ fn probe(
     at: &str,
     stamped: bool,
 ) -> usize {
+    if at.is_empty() && !stamped {
+        let line = std::mem::replace(&mut lines[i], Value::Null);
+        if events_of(source, drive, lines, true) == *base {
+            return usize::from(blank_of(&line).is_some());
+        }
+        lines[i] = line;
+    }
     let slot = lines[i]
         .pointer_mut(at)
         .expect("`at` is a pointer into the line's own value");
@@ -515,7 +574,7 @@ fn probe_text_lines(
     stamped: bool,
 ) -> usize {
     let mut kept: Vec<&str> = text.split('\n').collect();
-    let mut dropped = 0;
+    let mut went = 0;
     let set = |lines: &mut [Value], parts: &[&str]| {
         *lines[i]
             .pointer_mut(at)
@@ -528,13 +587,13 @@ fn probe_text_lines(
         set(lines, &fewer);
         if events_of(source, drive, lines, !stamped) == *base {
             kept = fewer;
-            dropped += 1;
+            went += 1;
         } else {
             k += 1;
         }
     }
     set(lines, &kept);
-    dropped
+    went
 }
 
 #[cfg(test)]
@@ -904,6 +963,117 @@ mod tests {
         );
     }
 
+    /// A line of a type codex's decoders drop (its committed `dropped`).
+    const UNREAD_LINE: &str =
+        r#"{"timestamp":"2026-11-25T18:54:38.500Z","type":"world_state","payload":{"skills":[]}}"#;
+
+    /// `file` with [`UNREAD_LINE`] after its first line.
+    fn plant_unread_line(file: &Path) {
+        let text = std::fs::read_to_string(file).expect("read");
+        let (head, rest) = text.split_once('\n').expect("a first line");
+        std::fs::write(file, format!("{head}\n{UNREAD_LINE}\n{rest}")).expect("write");
+    }
+
+    #[test]
+    fn a_line_no_read_needs_leaves_no_trace() {
+        let src = transcript_in(
+            "codex",
+            &sources_root().join("codex/fixtures/tool-run-hermetic"),
+        );
+        let stripped = |planted: usize| {
+            let (d, rollout) = stripped_copy_of(&src);
+            for _ in 0..planted {
+                plant_unread_line(&rollout);
+            }
+            let strip = strip_unread("codex", std::slice::from_ref(&rollout)).expect("strip");
+            let gone = strip.lines_gone();
+            let reads: Vec<_> = strip.sentinel_reads.into_values().collect();
+            (
+                std::fs::read_to_string(&rollout).expect("read"),
+                reads,
+                gone,
+                d,
+            )
+        };
+        let (bytes, reads, gone, _d) = stripped(0);
+        assert!(
+            reads.iter().any(|r| !r.is_empty()),
+            "a read below the planted lines"
+        );
+        assert_eq!(gone, 0, "a stripped copy has no line left to go");
+        let (planted, planted_reads, planted_gone, _p) = stripped(2);
+        assert_eq!(planted, bytes);
+        assert_eq!(planted_reads, reads);
+        assert_eq!(planted_gone, 2, "lines, not the files they went from");
+    }
+
+    #[test]
+    fn an_unread_line_ahead_of_a_cwd_stays_blanked_whole() {
+        const UNREAD: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T18:50:49.400Z"}"#;
+        let src = transcript_in(
+            "claude-code",
+            &sources_root().join("claude_code/fixtures/tool-run-hermetic"),
+        );
+        let (_d, transcript) = stripped_copy_of(&src);
+        let committed = std::fs::read_to_string(&transcript).expect("read");
+        let from_cwd: String = (committed.lines())
+            .skip_while(|l| l.trim() == "{}")
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let first: Value =
+            serde_json::from_str(from_cwd.lines().next().expect("a line")).expect("json");
+        assert!(
+            registry::cwd_extractor_for("claude-code")(&first).is_some(),
+            "its first read line carries a cwd"
+        );
+        std::fs::write(&transcript, format!("{UNREAD}\n{from_cwd}")).expect("write");
+
+        strip_unread("claude-code", std::slice::from_ref(&transcript)).expect("strip");
+
+        assert_eq!(
+            std::fs::read_to_string(&transcript).expect("read"),
+            format!("{{}}\n{from_cwd}")
+        );
+    }
+
+    #[test]
+    fn an_unread_line_ahead_of_a_parent_stays_blanked_whole() {
+        let parent_of = |l: &Value| registry::parent_extractor_for("codex").and_then(|f| f(l));
+        let head_of = |text: &str| -> Value {
+            serde_json::from_str(text.lines().next().expect("a first line")).expect("json")
+        };
+        let (child, text) = (crate::harness::jsonl_files_under(
+            &sources_root().join("codex/fixtures/subagent-hermetic"),
+        ))
+        .into_iter()
+        .filter(|f| !is_hook_payloads(f))
+        .map(|f| {
+            let text = std::fs::read_to_string(&f).expect("read");
+            (f, text)
+        })
+        .find(|(_, text)| parent_of(&head_of(text)).is_some())
+        .expect("a child rollout whose head names its parent");
+        let (_, rest) = text.split_once('\n').expect("a first line");
+        let mut head = head_of(&text);
+        head["payload"]
+            .as_object_mut()
+            .expect("a payload")
+            .remove("cwd");
+        let cwdless = format!("{head}\n{rest}");
+        let stripped = |planted: &str| {
+            let (_d, rollout) = stripped_copy_of(&child);
+            std::fs::write(&rollout, format!("{planted}{cwdless}")).expect("write");
+            strip_unread("codex", std::slice::from_ref(&rollout)).expect("strip");
+            std::fs::read_to_string(&rollout).expect("read")
+        };
+
+        let bare = stripped("");
+        assert_eq!(
+            stripped(&format!("{UNREAD_LINE}\n")),
+            format!("{{}}\n{bare}")
+        );
+    }
+
     /// A string field off the first hook payload, so an assertion follows the
     /// capture rather than pinning one recording's id. Refuses a blank: read
     /// after the strip, `contains("")` would pass on exactly the wrongly
@@ -998,10 +1168,15 @@ mod tests {
                     "{label}: the strip changed its events from {before:?} to {after:?}"
                 ));
             }
-            if strip.blanked > 0 {
+            let rewritten = files.iter().zip(&jsonl).any(|(stripped, committed)| {
+                std::fs::read(stripped).ok() != std::fs::read(committed).ok()
+            });
+            if rewritten {
                 failures.push(format!(
-                    "{label}: {} subtrees no decoder reads any more; `just restrip-fixtures`",
-                    strip.blanked
+                    "{label}: the strip rewrites it ({} subtrees blanked, {} lines went, each \
+                     non-empty one also counted as blanked); `just restrip-fixtures`",
+                    strip.blanked,
+                    strip.lines_gone()
                 ));
             }
             stale.extend(unrecorded(&label, d.path(), &record, &strip.sentinel_reads));
@@ -1090,6 +1265,64 @@ mod tests {
         record.write_to(&prov).expect("write");
         strip_corpus(d.path(), |_, _| {}).expect("strip corpus");
         assert!(reads().is_empty(), "a restrip never adds a read");
+    }
+
+    /// A line a decoder stopped reading goes at a restrip: each read its record
+    /// keeps below that line moves up with it and one above stays put. Left on
+    /// its old line, the shrink-only rule would lose a read the decoders still
+    /// make.
+    #[test]
+    fn a_restrip_moves_the_records_reads_up_past_a_line_that_went() {
+        const UNREAD: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T18:50:49.400Z"}"#;
+        let line_of = |read: &str| -> usize {
+            let (line, _) = read.split_once(':').expect("<line>:<pointer>");
+            line.parse().expect("a line")
+        };
+        let d = tempfile::tempdir().expect("tempdir");
+        let scenario = corpus_copy(d.path(), "claude_code/fixtures/tool-run-hermetic");
+        let prov = scenario.join(crate::harness::PROVENANCE);
+        let reads = || {
+            Provenance::read(&prov)
+                .expect("parses")
+                .recorded()
+                .sentinel_reads
+                .clone()
+        };
+        let transcript = transcript_in("claude-code", &scenario);
+        let (clean, real) = (std::fs::read_to_string(&transcript).expect("read"), reads());
+        let lines: BTreeSet<usize> = real.values().flatten().map(|r| line_of(r)).collect();
+        let (Some(&above), Some(&below)) = (lines.first(), lines.last()) else {
+            panic!("its transcript carries reads: {real:?}");
+        };
+        assert!(above < below, "a read on each side of the planted line");
+
+        let planted: String = (clean.lines().enumerate())
+            .map(|(i, l)| match i + 1 == above {
+                true => format!("{l}\n{UNREAD}\n"),
+                false => format!("{l}\n"),
+            })
+            .collect();
+        std::fs::write(&transcript, planted).expect("write");
+        let mut record = Provenance::read(&prov).expect("parses");
+        let Provenance::Recorded(r) = &mut record;
+        for kept in r.sentinel_reads.values_mut() {
+            *kept = (kept.iter())
+                .map(|read| {
+                    let (_, at) = read.split_once(':').expect("<line>:<pointer>");
+                    let line = line_of(read);
+                    format!("{}:{at}", if line > above { line + 1 } else { line })
+                })
+                .collect();
+        }
+        record.write_to(&prov).expect("write");
+        strip_corpus(d.path(), |_, _| {}).expect("strip corpus");
+
+        assert_eq!(
+            std::fs::read_to_string(&transcript).expect("read"),
+            clean,
+            "the planted line goes"
+        );
+        assert_eq!(reads(), real, "each read is back on its line");
     }
 
     /// The detector over a copy of a committed capture whose record lost one

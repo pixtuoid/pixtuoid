@@ -866,12 +866,12 @@ mod tests {
     const LOSS_APPROVE: &str = "loss list: the tier only refuses, so no run approves";
     const LOSS_SIBLING: &str =
         "loss list: a sibling on one arm of a name a scenario reaches or its profile owes";
-    /// Why agy's input steps need none: their line decodes to nothing, so the
-    /// strip blanks it whole, and renamed, one only ends a call no step began.
+    /// Why agy's input steps need none: their line decodes to nothing, so
+    /// nothing of it stays, and renamed, one only ends a call no step began.
     const AG_INPUT_STEP: &str = "an agy input step: its line decodes to nothing either way";
     /// Why a literal the tail scan reads needs no fixture.
     const TAIL_READ: &str = "read off the tail, outside the decode the strip probes, \
-         so a fixture's line holds it blanked";
+         so no fixture keeps it";
 
     const fn item(module: &'static str, name: &'static str, why: &'static str) -> Exempt {
         Exempt {

@@ -625,15 +625,19 @@ const ID_FAMILIES: &[IdFamily] = &[
     },
     IdFamily {
         name: "omp-entry",
-        key: None,
-        // The line's own id: a nested `"id"` keeps its pairing with whatever
-        // references it.
-        pattern: r#"(?m)^\{"type":"[a-z_]+","id":"([0-9a-f]{8})""#,
+        key: Some("id"),
+        pattern: r#""([0-9a-f]{8})""#,
         seen_in: "omp/fixtures/tool-run-hermetic",
-        renamed: &[(
-            r#"{"type":"message","id":"192c3137"}"#,
-            r#"{"type":"message","id":"a891de2d"}"#,
-        )],
+        renamed: &[
+            (
+                r#"{"type":"message","id":"192c3137"}"#,
+                r#"{"type":"message","id":"a891de2d"}"#,
+            ),
+            (
+                r#"{"type":"custom","customType":"tool_approval_requested","data":{},"id":"8e001662"}"#,
+                r#"{"type":"custom","customType":"tool_approval_requested","data":{},"id":"7e7820d2"}"#,
+            ),
+        ],
     },
     IdFamily {
         name: "shim-pid",

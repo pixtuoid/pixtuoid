@@ -30,8 +30,8 @@
   },
   "sentinel_reads": {
     "4864bd8f-3d63-440c-a630-ff7234d885ab/events.jsonl": [
-      "11:/data/usage/cacheReadTokens",
-      "17:/data/usage/cacheReadTokens"
+      "2:/data/usage/cacheReadTokens",
+      "5:/data/usage/cacheReadTokens"
     ]
   }
 }

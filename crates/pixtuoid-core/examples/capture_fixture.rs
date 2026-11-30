@@ -724,8 +724,8 @@ mod recorder {
 
     /// Replaces the fixture's bytes whole, where a live recording writes `.new`
     /// beside them: the old ones are git's. A run whose record equals theirs but
-    /// for `captured`, and whose bytes and reads match theirs up to ids and
-    /// clocks, leaves both be.
+    /// for `captured` and `deidentified`, the strip's tally of what it took, and
+    /// whose bytes and reads match theirs up to ids and clocks, leaves both be.
     fn promote(
         run: &Path,
         root: &Path,
@@ -807,6 +807,7 @@ mod recorder {
             && *old
                 == (Recorded {
                     captured: old.captured.clone(),
+                    deidentified: old.deidentified.clone(),
                     sentinel_reads: old.sentinel_reads.clone(),
                     ..fresh_record.clone()
                 })
@@ -1505,13 +1506,14 @@ mod recorder {
         reads::strip_corpus(root, |capture, strip| {
             report_not_json(&strip.not_json);
             println!(
-                "{}: blanked {}",
+                "{}: blanked {}, {} lines went (each non-empty one also counted as blanked)",
                 capture
                     .dir
                     .strip_prefix(root)
                     .unwrap_or(&capture.dir)
                     .display(),
-                strip.blanked
+                strip.blanked,
+                strip.lines_gone()
             );
         })
     }
@@ -2093,6 +2095,31 @@ mod recorder {
             let before = snapshot(&r.dest);
             promoted(&(r.run)(2), &r.root).expect("recorded again");
             assert_eq!(snapshot(&r.dest), before, "only ids differ");
+        }
+
+        #[test]
+        fn a_re_record_whose_run_wrote_one_more_line_no_read_needs_keeps_the_fixture_whole() {
+            let d = tempfile::tempdir().expect("tempdir");
+            let r = codex_reruns(d.path());
+            // Run `n` with `n` lines of a type codex's decoders drop (its
+            // committed `dropped`), so both runs' baselines drop it.
+            let run = |n: usize| {
+                let run = (r.run)(n);
+                let rollout = jsonl_files_under(&run)
+                    .into_iter()
+                    .find(|f| !f.ends_with(HOOK_PAYLOADS))
+                    .expect("a rollout");
+                let text = std::fs::read_to_string(&rollout).expect("read");
+                let (head, rest) = text.split_once('\n').expect("a first line");
+                let unread = r#"{"timestamp":"2026-11-25T18:54:38.500Z","type":"world_state","payload":{"skills":[]}}"#;
+                let unread = format!("{unread}\n").repeat(n);
+                std::fs::write(&rollout, format!("{head}\n{unread}{rest}")).expect("write");
+                run
+            };
+            promoted(&run(1), &r.root).expect("recorded");
+            let before = snapshot(&r.dest);
+            promoted(&run(2), &r.root).expect("recorded again");
+            assert_eq!(snapshot(&r.dest), before);
         }
 
         #[test]

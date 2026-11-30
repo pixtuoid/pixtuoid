@@ -64,7 +64,7 @@ pub struct Recorded {
 #[serde(tag = "method", deny_unknown_fields)]
 pub enum Deidentified {
     /// Subtrees blanked because no decoder reads them, a read string's unread
-    /// text lines included.
+    /// text lines and each non-empty line that went whole included.
     #[serde(rename = "decoder-allowlist")]
     Stripped {
         /// How many, summed over every pass.
