@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_display, non_empty, required, required_or_err,
+    MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
@@ -385,8 +385,13 @@ pub(crate) fn decode_grok_line(path: &str, source: &str, v: Value) -> Vec<AgentE
         return vec![];
     };
     let mut evs = match method {
+        // A FRESH `tool_call`'s `title` is the RAW tool name (the human label
+        // like "Execute `cat note.txt`" appears only on later
+        // `tool_call_update`s), so it reads as the hook side's tool name.
         crate::source::acp::SESSION_UPDATE_METHOD => {
-            crate::source::acp::decode_session_update(agent_id, update, grok_transcript_tool_detail)
+            crate::source::acp::decode_session_update(agent_id, update, |title| {
+                grok_tool_detail(title, None)
+            })
         }
         // xAI private extension namespace — ACP reserves the `_` prefix for
         // implementation-specific methods, so none of this is ACP vocabulary.
@@ -468,17 +473,6 @@ pub(crate) fn decode_grok_line(path: &str, source: &str, v: Value) -> Vec<AgentE
 /// cwd source.
 pub(crate) fn extract_grok_cwd(_v: &Value) -> Option<PathBuf> {
     None
-}
-
-/// Transcript tool detail: a FRESH `tool_call`'s `title` is the RAW tool name
-/// (the human label like "Execute `cat note.txt`" appears only on later
-/// `tool_call_update`s, which this fn never sees), so the title IS the display,
-/// and [`SPAWN_TOOL`] a `Task`, as on the hook side.
-fn grok_transcript_tool_detail(title: &str) -> ToolDetail {
-    if title == SPAWN_TOOL {
-        return ToolDetail::Task;
-    }
-    generic_tool_display(title, None)
 }
 
 /// grok's spawn tool, by name: its model-facing schema has no `subagent_type`
@@ -716,8 +710,6 @@ mod tests {
         }
         let read = json!({"background": false});
         assert!(!grok_tool_detail("read_file", Some(&read)).is_task());
-        assert!(grok_transcript_tool_detail(SPAWN_TOOL).is_task());
-        assert!(!grok_transcript_tool_detail("read_file").is_task());
     }
 
     #[test]
