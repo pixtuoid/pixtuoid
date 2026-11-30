@@ -486,7 +486,7 @@ mod tests {
     }
 
     /// The cascade from `root` over root → {kept → leaf, sibling → nephew},
-    /// sparing what `spared` names.
+    /// with `spared` as its [`StampSeed::No`] predicate.
     fn spare_from_root(spared: &dyn Fn(AgentId, AgentId) -> bool) -> SceneState {
         let [root, kept, leaf, sibling, nephew] =
             ["root", "kept", "leaf", "sibling", "nephew"].map(|n| AgentId::from_parts("cc", n));
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn a_node_spared_under_a_leaving_child_leaves_with_it() {
         let id = |n| AgentId::from_parts("cc", n);
-        let scene = spare_from_root(&|seed, child| (seed, child) == (id("root"), id("nephew")));
+        let scene = spare_from_root(&|_, child| child == id("nephew"));
         assert!(leaves(&scene, "sibling") && leaves(&scene, "nephew"));
     }
 
