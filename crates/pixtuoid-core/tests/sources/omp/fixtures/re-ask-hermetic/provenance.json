@@ -6,7 +6,7 @@
   "command": "just hermetic --record omp",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 129
+    "blanked": 132
   },
   "seed": "tests/sources/omp/hermetic/re-ask",
   "aimock": "1.48.0",

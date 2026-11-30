@@ -63,7 +63,8 @@ pub struct Recorded {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "method", deny_unknown_fields)]
 pub enum Deidentified {
-    /// Subtrees blanked because no decoder reads them.
+    /// Subtrees blanked because no decoder reads them, a read string's unread
+    /// text lines included.
     #[serde(rename = "decoder-allowlist")]
     Stripped {
         /// How many, summed over every pass.
