@@ -7,14 +7,6 @@ use std::time::{Duration, SystemTime};
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::{Drive, Fold};
 use pixtuoid_core::source::AgentEvent;
-use serde_json::json;
-
-// The filename stem "parent" IS the session UUID the hook carries, so hook and
-// JSONL coalesce on it.
-const PARENT_PATH: &str = "/proj/parent.jsonl";
-// `detect_parent_id` keys on the `<parent-uuid>` path component — i.e. exactly
-// the parent's own AgentId — while the subagent's id is its own stem.
-const SUB_PATH: &str = "/proj/parent/subagents/agent-1.jsonl";
 
 /// The watcher's first sight of a transcript, before any line of it decodes.
 const FIRST_SIGHT: [&str; 0] = [];
@@ -23,95 +15,66 @@ fn t0() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)
 }
 
-fn parent_id() -> AgentId {
-    AgentId::from_parts("claude-code", "parent")
-}
-fn sub_id() -> AgentId {
-    AgentId::from_parts("claude-code", "agent-1")
-}
-
+/// The subagent's own transcript lands after its parent's `Agent` dispatch,
+/// and the watcher's first sight derives its parent from the `/subagents/`
+/// path; the parent's `SessionEnd` then takes it out too.
 #[test]
 fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
+    let child_lines = super::captures::fixture_lines(&child_transcript().0);
+    let named = child_lines
+        .iter()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .find_map(|v| v["attributionAgent"].as_str().map(str::to_owned))
+        .expect("the child names its agent");
+    let hook_lines =
+        super::captures::fixture_lines(&super::captures::sources_root().join(RECORDED_HOOKS));
+    let wire: Vec<serde_json::Value> = hook_lines
+        .iter()
+        .map(|l| serde_json::from_str(l).expect("valid hook json"))
+        .collect();
+    let at = |event: &str| {
+        wire.iter()
+            .position(|v| v["hook_event_name"] == event)
+            .unwrap_or_else(|| panic!("the recording has a {event}"))
+    };
+    let (start, dispatch, end) = (at("SessionStart"), at("PreToolUse"), at("SessionEnd"));
     let (hooks, mut fold) = (Drive::hooks(), Fold::default());
-    fold.feed(
-        &hooks,
-        [
-            json!({
-                "_pixtuoid_source": "claude-code",
-                "hook_event_name": "SessionStart",
-                "session_id": "parent",
-                "transcript_path": PARENT_PATH,
-                "cwd": "/home/user/demo-project"
-            }),
-            // Real CC names the dispatch tool "Agent", not "Task" — Task-detection
-            // must still fire so the reducer records a task in flight.
-            json!({
-                "_pixtuoid_source": "claude-code",
-                "hook_event_name": "PreToolUse",
-                "session_id": "parent",
-                "transcript_path": PARENT_PATH,
-                "tool_name": "Agent",
-                "tool_input": {"description": "explore", "subagent_type": "general-purpose"},
-                "tool_use_id": "task-1"
-            }),
-        ]
-        .map(|v| v.to_string()),
-        t0(),
-    );
-    assert!(
-        fold.driven().scene.agents.contains_key(&parent_id()),
-        "parent created"
-    );
+    fold.feed(&hooks, &hook_lines[start..=dispatch], t0());
+    let root = fold
+        .driven()
+        .root()
+        .expect("the recording starts a session");
 
-    // The subagent's own transcript appears: the watcher's first sight derives
-    // its parent from the `/subagents/` path.
-    let sub = Drive::transcript("claude-code", SUB_PATH)
-        .expect("claude-code has a line decoder")
-        .seeded();
-    let read = json!({
-        "type": "assistant",
-        "attributionAgent": "general-purpose",
-        "message": {"content": [
-            {"type": "tool_use", "id": "s1", "name": "Read", "input": {"file_path": "/x"}}
-        ]}
-    });
-    fold.feed(&sub, [read.to_string()], t0());
-    let linked = &fold.driven().scene.agents[&sub_id()];
+    fold.feed(&child_drive(), child_lines, t0());
+    let child = fold
+        .driven()
+        .linked_child()
+        .expect("the nested transcript registers a linked child")
+        .0;
+    let slot = &fold.driven().scene.agents[&child];
     assert_eq!(
-        linked.parent_id,
-        Some(parent_id()),
+        slot.parent_id,
+        Some(root),
         "subagent linked to its parent via the /subagents/ path"
     );
     assert_eq!(
-        &*linked.label, "general-purpose",
+        &*slot.label, named,
         "attributionAgent renames the subagent sprite"
     );
+    assert!(slot.exiting_at.is_none(), "and nothing has ended it yet");
 
-    fold.feed(
-        &hooks,
-        [json!({
-            "_pixtuoid_source": "claude-code",
-            "hook_event_name": "SessionEnd",
-            "session_id": "parent",
-            "transcript_path": PARENT_PATH
-        })
-        .to_string()],
-        t0(),
-    );
+    fold.feed(&hooks, &hook_lines[end..=end], t0());
     let d = fold.finish();
     d.assert_clean("claude-code subagent lifecycle");
+    assert!(d.scene.agents[&root].exiting_at.is_some(), "parent exiting");
     assert!(
-        d.scene.agents[&parent_id()].exiting_at.is_some(),
-        "parent exiting"
-    );
-    assert!(
-        d.scene.agents[&sub_id()].exiting_at.is_some(),
+        d.scene.agents[&child].exiting_at.is_some(),
         "CC subagent cascades out with its parent"
     );
 }
 
 /// The recording's hook payloads, which every re-record re-keys, so each id
-/// below is read off them.
+/// is read off them.
 const RECORDED_HOOKS: &str = "claude_code/fixtures/subagent-hermetic/hook-payloads.jsonl";
 
 /// The recording's `events` payloads, in file order.
@@ -298,31 +261,6 @@ fn cc_hook_first_subagent_coalesces_with_later_jsonl_session_start() {
         Some(root),
         "parent link survives the duplicate"
     );
-}
-
-/// The child's own transcript names its agent type, which relabels its sprite;
-/// the root's never carries it.
-#[test]
-fn a_recorded_childs_transcript_names_its_agent() {
-    let (child, _) = child_transcript();
-    let lines = super::captures::fixture_lines(&child);
-    let named = lines
-        .iter()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .find_map(|v| v["attributionAgent"].as_str().map(str::to_owned))
-        .expect("the child names its agent");
-    let d = child_drive().lines(lines);
-    d.assert_clean("claude-code child transcript");
-    let stem = child
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let slot = d
-        .scene
-        .agents
-        .get(&AgentId::from_parts("claude-code", &stem))
-        .expect("the child registers");
-    assert_eq!(&*slot.label, named);
 }
 
 /// The background child's own Read lands on the child, never the root, and the
