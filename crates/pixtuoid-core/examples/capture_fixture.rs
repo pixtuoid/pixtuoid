@@ -219,7 +219,6 @@ mod recorder {
         }
         let left =
             std::fs::read_dir(driver_dir(scratch.path())).is_ok_and(|mut d| d.next().is_some());
-        // Kept unless the run dir holds a whole redacted copy, and never unnamed.
         if left && !(run_copy.is_some() && whole) {
             scratch.disable_cleanup(true);
             let _ = writeln!(
