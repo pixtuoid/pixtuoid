@@ -1249,21 +1249,62 @@ mod tests {
                         p.source
                     );
                 }
-                let per_chunk = |key: &str| {
-                    stream[key]
-                        .as_u64()
-                        .unwrap_or_else(|| panic!("{}: no {key}", p.source))
-                };
-                let chunks = u64::try_from(reply.len())
-                    .expect("a short reply")
-                    .div_ceil(per_chunk("chunkSize"));
                 assert!(
-                    Duration::from_millis(chunks * per_chunk("latency")) > tui::BUDGET,
+                    held(stream, &reply) > tui::BUDGET,
                     "{}: its reply ends inside the driver's budget",
                     p.source
                 );
             }
         }
+    }
+
+    /// The least time aimock holds `fixture`'s `reply`: it delays its first
+    /// frame by `streamingProfile.ttft`, else `latency`, and each later frame
+    /// by `latency` (`dist/sse-writer.js` `calculateDelay` at v1.48.0; no
+    /// script sets `tps`), and a reply streams at least one frame per content
+    /// chunk.
+    fn held(fixture: &Value, reply: &str) -> Duration {
+        let latency = fixture["latency"].as_u64().unwrap_or(0);
+        let first = fixture["streamingProfile"]["ttft"]
+            .as_u64()
+            .unwrap_or(latency);
+        let chunks = fixture["chunkSize"].as_u64().map_or(1, |size| {
+            u64::try_from(reply.len())
+                .expect("a short reply")
+                .div_ceil(size)
+        });
+        Duration::from_millis(first + latency * chunks.saturating_sub(1))
+    }
+
+    /// A script sets `streamingProfile` only to hold a reply past the
+    /// watcher's poll, so no transcript line written before can arrive after
+    /// its run's later hooks, which bounds the orders `sources/merge.rs` folds.
+    #[test]
+    fn a_streaming_profile_holds_its_reply_past_the_watchers_poll() {
+        let mut holds = 0;
+        for p in PROFILES {
+            for s in p.scenarios {
+                let script: serde_json::Value = serde_json::from_str(
+                    &std::fs::read_to_string(s.script(p.source)).expect("the script"),
+                )
+                .expect("json");
+                let fixtures = script["fixtures"].as_array().expect("fixtures");
+                for f in fixtures
+                    .iter()
+                    .filter(|f| f.get("streamingProfile").is_some())
+                {
+                    holds += 1;
+                    let reply = f["response"]["content"].as_str().unwrap_or_default();
+                    assert!(
+                        held(f, reply) > crate::source::DEFAULT_POLL_INTERVAL,
+                        "{}/{}: its streamingProfile reply lands inside the watcher's poll",
+                        p.source,
+                        s.name
+                    );
+                }
+            }
+        }
+        assert!(holds > 0, "no script holds a reply");
     }
 
     #[test]

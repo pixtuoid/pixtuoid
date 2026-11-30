@@ -2583,6 +2583,7 @@ mod run {
                     "tool-run",
                     "tool-error",
                     "subagent",
+                    "background-subagent",
                     "subagent-stop-hook",
                     "model-error",
                     "ask-user"
@@ -2594,6 +2595,7 @@ mod run {
                     "tool-run",
                     "tool-error",
                     "subagent",
+                    "background-subagent",
                     "subagent-stop-hook",
                     "permission",
                     "model-error",

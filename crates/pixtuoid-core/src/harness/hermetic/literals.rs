@@ -935,7 +935,6 @@ mod tests {
         item("grok.rs", "is_updates_jsonl", PATH_AXIS),
         item("grok/native.rs", "grok_probe_root_resolved", PATH_AXIS),
         item("grok.rs", "KEYS", LABEL_DETAIL),
-        literal("grok.rs", "idle_prompt", IGNORE_ARM),
         literal("grok.rs", "task_complete", IGNORE_ARM),
         item("hermes.rs", "KEYS", LABEL_DETAIL),
         item("hermes.rs", "resolve_hermes_home", PATH_AXIS),
