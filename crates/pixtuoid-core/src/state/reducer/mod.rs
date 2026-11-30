@@ -481,8 +481,10 @@ impl Reducer {
                 parent_id,
                 background,
             } => {
-                // A foreground word is the return of a child that ran in the
-                // background before: its drain ends it again.
+                // cursor resumes a finished subagent by its agent id
+                // (cursor.com/docs/subagents, "Resuming subagents"), so a
+                // foreground word for a child that ran in the background is
+                // its return now: its drain ends it again.
                 if background {
                     self.corr.background.insert(agent_id, parent_id);
                 } else {

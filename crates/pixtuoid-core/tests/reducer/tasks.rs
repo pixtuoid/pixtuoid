@@ -2267,9 +2267,10 @@ fn a_foreground_resume_of_a_background_child_ends_on_its_drain() {
     );
 }
 
-/// The recorded race: a background post (and so its Task's drain) names a
-/// child that has no slot yet, and the child's first hook lands inside the b1
-/// grace, so the cascade fires on a child registered unlinked.
+/// The race `cursor/fixtures/background-delegation` recorded: a background
+/// post (its Task's drain) names a child with no slot yet, and the child's
+/// first hook, naming no parent, lands inside the b1 grace. The dispatch's
+/// word links it, so the cascade fires on a linked child and must spare it.
 #[test]
 fn a_background_child_registering_inside_the_grace_is_spared_by_the_cascade() {
     let mut scene = SceneState::uniform(8);
