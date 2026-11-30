@@ -31,6 +31,13 @@ pub struct Strip {
     pub(crate) gone: BTreeMap<PathBuf, BTreeSet<usize>>,
 }
 
+impl Strip {
+    /// How many lines went across every file.
+    pub fn lines_gone(&self) -> usize {
+        self.gone.values().map(BTreeSet::len).sum()
+    }
+}
+
 /// Blank every subtree no decoder reads but the stamps `kept_key` keeps, so an
 /// operator's roster, instructions and paths leave without anyone naming them.
 /// DERIVED, never listed — a subtree is blanked when blanking it leaves the
@@ -1157,8 +1164,10 @@ mod tests {
             });
             if rewritten {
                 failures.push(format!(
-                    "{label}: the strip rewrites it ({} subtrees blanked); `just restrip-fixtures`",
-                    strip.blanked
+                    "{label}: the strip rewrites it ({} subtrees blanked, {} lines went); \
+                     `just restrip-fixtures`",
+                    strip.blanked,
+                    strip.lines_gone()
                 ));
             }
             stale.extend(unrecorded(&label, d.path(), &record, &strip.sentinel_reads));
