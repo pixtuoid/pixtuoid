@@ -164,32 +164,44 @@ pub enum Primary {
         /// The primary's whole content, `hook_cmd` baked in.
         render: fn(hook_cmd: &str) -> Result<String>,
         installed_shim: InstalledShim,
-        /// The primary as an uninstall leaves it; `changed` iff it was ours. Same
-        /// empty rule as `merge_uninstall`.
-        uninstall: fn(content: &str) -> Result<MergeOutcome>,
+        /// Whether `content` holds hooks a disconnect removes; errs on content its
+        /// format can't read.
+        holds_hooks: fn(content: &str) -> Result<bool>,
+        /// The primary as a disconnect leaves it.
+        removed: fn() -> Result<String>,
         /// As `Config`'s, over the owned primary.
         verify_schema: fn(content: &str) -> crate::install::verify::SchemaParse,
-        retired: Option<RetiredStub>,
+        /// A stub an older pixtuoid's disconnect wrote that the CLI no longer loads,
+        /// which a launch rewrites to `removed`. `uninstall`'s `changed` is the
+        /// connected fact, so `holds_hooks` must never read it as ours.
+        retired: Option<&'static str>,
     },
-}
-
-/// A stub an older pixtuoid's uninstall wrote that the CLI no longer loads,
-/// and its successor. `uninstall`'s `changed` is the connected fact, so `was`
-/// must never read as ours there.
-#[derive(Debug)]
-pub struct RetiredStub {
-    pub was: &'static str,
-    pub now: &'static str,
 }
 
 impl Primary {
     /// What an uninstall does to the primary's content, and the dry run `has_hooks` reads.
-    pub(crate) fn uninstall(&self) -> fn(&str) -> Result<MergeOutcome> {
+    pub(crate) fn uninstall(&self, content: &str) -> Result<MergeOutcome> {
         match self {
             Primary::Config {
                 merge_uninstall, ..
-            } => *merge_uninstall,
-            Primary::Owned { uninstall, .. } => *uninstall,
+            } => merge_uninstall(content),
+            Primary::Owned {
+                holds_hooks,
+                removed,
+                ..
+            } => {
+                // Ours by its path, so content no format reads is ours to remove too,
+                // and stays connected for verify to report.
+                let changed = !content.trim().is_empty() && holds_hooks(content).unwrap_or(true);
+                Ok(MergeOutcome {
+                    content: if changed {
+                        removed()?
+                    } else {
+                        content.to_owned()
+                    },
+                    changed,
+                })
+            }
         }
     }
 
@@ -306,7 +318,10 @@ pub(crate) const CLAUDE: Target = Target {
     primary: Primary::Owned {
         render: crate::install::claude::render_hooks,
         installed_shim: crate::install::claude::installed_shim,
-        uninstall: crate::install::host_plugin::uninstall_hooks,
+        holds_hooks: |c| {
+            crate::install::host_plugin::holds_hooks(c, crate::install::host_plugin::CLAUDE_SHAPE)
+        },
+        removed: || Ok(crate::install::host_plugin::REMOVED_HOOKS.to_owned()),
         verify_schema: crate::install::claude::verify_schema,
         retired: None,
     },
@@ -334,7 +349,10 @@ pub(crate) const CODEX: Target = Target {
     primary: Primary::Owned {
         render: crate::install::codex::render_hooks,
         installed_shim: crate::install::codex::installed_shim,
-        uninstall: crate::install::host_plugin::uninstall_hooks,
+        holds_hooks: |c| {
+            crate::install::host_plugin::holds_hooks(c, crate::install::host_plugin::CLAUDE_SHAPE)
+        },
+        removed: || Ok(crate::install::host_plugin::REMOVED_HOOKS.to_owned()),
         verify_schema: crate::install::codex::verify_schema,
         retired: None,
     },
@@ -360,7 +378,8 @@ pub(crate) const REASONIX: Target = Target {
     primary: Primary::Owned {
         render: crate::install::reasonix::render_manifest,
         installed_shim: crate::install::reasonix::installed_shim,
-        uninstall: crate::install::reasonix::uninstall,
+        holds_hooks: crate::install::reasonix::holds_hooks,
+        removed: crate::install::reasonix::removed_manifest,
         verify_schema: crate::install::reasonix::verify_schema,
         retired: None,
     },
@@ -410,14 +429,12 @@ pub(crate) const OPENCODE: Target = Target {
     primary: Primary::Owned {
         render: crate::install::opencode::render_plugin,
         installed_shim: crate::install::verify::baked_shim,
-        uninstall: crate::install::opencode::uninstall,
+        holds_hooks: crate::install::opencode::holds_hooks,
+        removed: || Ok(crate::install::opencode::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::opencode::verify_schema,
         // Written through v0.19.0: opencode 2 logs "failed to load plugin" and marks the
         // plugin failed on every start (`packages/core/src/plugin/supervisor.ts:57-59`, v2.2.7).
-        retired: Some(RetiredStub {
-            was: crate::install::opencode::V1_REMOVED_STUB,
-            now: crate::install::opencode::REMOVED_STUB,
-        }),
+        retired: Some(crate::install::opencode::V1_REMOVED_STUB),
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // A post-uninstall stub still exists, so detect on opencode's own dirs
@@ -440,7 +457,8 @@ pub(crate) const GROK: Target = Target {
     primary: Primary::Owned {
         render: crate::install::grok::render_hooks,
         installed_shim: crate::install::grok::installed_shim,
-        uninstall: crate::install::grok::uninstall,
+        holds_hooks: crate::install::grok::holds_hooks,
+        removed: || Ok(crate::install::grok::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::grok::verify_schema,
         retired: None,
     },
@@ -485,7 +503,8 @@ pub(crate) const HERMES: Target = Target {
     primary: Primary::Owned {
         render: crate::install::hermes::render_plugin,
         installed_shim: crate::install::hermes::installed_shim,
-        uninstall: crate::install::hermes::uninstall,
+        holds_hooks: crate::install::hermes::holds_hooks,
+        removed: || Ok(crate::install::hermes::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::hermes::verify_schema,
         retired: None,
     },
@@ -617,7 +636,8 @@ pub(crate) const OMP: Target = Target {
     primary: Primary::Owned {
         render: crate::install::omp::render_extension,
         installed_shim: crate::install::verify::baked_shim,
-        uninstall: crate::install::omp::uninstall,
+        holds_hooks: crate::install::omp::holds_hooks,
+        removed: || Ok(crate::install::omp::REMOVED_STUB.to_owned()),
         verify_schema: crate::install::omp::verify_schema,
         retired: None,
     },
@@ -642,7 +662,8 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     primary: Primary::Owned {
         render: crate::install::antigravity::render_hooks,
         installed_shim: crate::install::antigravity::installed_shim,
-        uninstall: crate::install::antigravity::uninstall,
+        holds_hooks: crate::install::antigravity::holds_hooks,
+        removed: || Ok(crate::install::host_plugin::REMOVED_HOOKS.to_owned()),
         verify_schema: crate::install::antigravity::verify_schema,
         retired: None,
     },
@@ -710,13 +731,13 @@ mod tests {
         let mut checked = 0;
         for t in TARGETS {
             let Primary::Owned {
-                render, uninstall, ..
+                render, removed, ..
             } = &t.primary
             else {
                 continue;
             };
             let installed = render("pixtuoid-hook").expect("renders");
-            let removed = uninstall(&installed).expect("uninstalls").content;
+            let removed = removed().expect("renders");
             for text in [installed.as_str(), removed.as_str()] {
                 if text.contains("Sources panel") {
                     assert!(text.contains(&named), "{}: {text}", t.name);

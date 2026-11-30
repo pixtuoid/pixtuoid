@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
-use crate::install::target::{CliConfig, HostRegistration, MergeOutcome, Refresh, Unregistered};
+use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef};
 
 /// Events we register == events we decode, enforced by
@@ -263,11 +263,12 @@ pub(crate) fn installed_shim(content: &str) -> ShimRef {
 
 /// The manifest as a disconnect leaves it: still one Reasonix loads, should the
 /// plugin stay registered, and still naming us so `unregister` may delete it.
-pub(crate) fn uninstall(content: &str) -> Result<MergeOutcome> {
-    Ok(MergeOutcome {
-        content: serde_json::to_string_pretty(&manifest())?,
-        changed: host_plugin::holds_hooks(content, HOOKS_AT),
-    })
+pub(crate) fn removed_manifest() -> Result<String> {
+    Ok(serde_json::to_string_pretty(&manifest())?)
+}
+
+pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
+    host_plugin::holds_hooks(content, HOOKS_AT)
 }
 
 /// `--yes` is the CLI's consent to write, not a trust step; `--replace` makes a
@@ -550,13 +551,11 @@ mod tests {
     }
 
     #[test]
-    fn a_disconnected_manifest_still_loads_and_names_us() {
-        let out = uninstall(&render_manifest("/x/pixtuoid-hook").unwrap()).unwrap();
-        assert!(out.changed);
-        let doc: Value = serde_json::from_str(&out.content).unwrap();
-        assert_eq!(doc, manifest());
-        assert!(!uninstall(&out.content).unwrap().changed);
-        assert!(!uninstall("").unwrap().changed);
+    fn a_disconnected_manifest_holds_no_hooks_and_still_names_us() {
+        assert!(holds_hooks(&render_manifest("/x/pixtuoid-hook").unwrap()).unwrap());
+        let removed = removed_manifest().unwrap();
+        assert!(!holds_hooks(&removed).unwrap());
+        assert!(host_plugin::names_us(&removed));
     }
 
     #[test]

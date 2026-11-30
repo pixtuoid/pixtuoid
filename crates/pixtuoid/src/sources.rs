@@ -193,7 +193,7 @@ fn is_on(app: &config::AppConfig, sid: &str, hooked: impl Fn(&str) -> Option<boo
     hooked(sid).unwrap_or(app.sources.get(sid) == Some(&true))
 }
 
-/// Rewrite every target's [`RetiredStub`](install::target::RetiredStub), connected
+/// Rewrite every target's retired stub ([`install::heal_retired_stub`]), connected
 /// or not, then bring every connected source's owned plugin files to this build
 /// ([`install::converge`]), the copy a CLI runs to those files, and a CLI that can
 /// be told to reload them, and return the targets whose CLI still has a newer

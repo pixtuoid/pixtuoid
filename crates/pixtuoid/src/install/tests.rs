@@ -296,9 +296,10 @@ fn has_hooks_unreadable_config_is_true() {
 fn a_retired_stub_is_rewritten_and_stays_disconnected() {
     let t = &crate::install::target::OPENCODE;
     let Primary::Owned {
-        retired: Some(stub),
+        retired: Some(was),
+        removed,
         ..
-    } = &t.primary
+    } = t.primary
     else {
         panic!("opencode declares its retired stub");
     };
@@ -312,10 +313,10 @@ fn a_retired_stub_is_rewritten_and_stays_disconnected() {
     );
 
     std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
-    std::fs::write(&cfg, stub.was).unwrap();
+    std::fs::write(&cfg, was).unwrap();
     assert!(!has_hooks(t, Some(cfg.clone())));
     assert!(heal_retired_stub(t, Some(cfg.clone())).unwrap());
-    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), stub.now);
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), removed().unwrap());
     assert!(!has_hooks(t, Some(cfg.clone())));
     assert!(!heal_retired_stub(t, Some(cfg.clone())).unwrap());
 
@@ -1002,7 +1003,7 @@ fn same_dir_artifact_misses_collapse_to_one_short_line_scattered_ones_do_not() {
 #[test]
 fn no_targets_uninstall_merge_claims_a_change_on_an_empty_config() {
     for t in crate::install::target::TARGETS {
-        let changed = (t.primary.uninstall())("").map(|o| o.changed);
+        let changed = t.primary.uninstall("").map(|o| o.changed);
         assert!(
             matches!(changed, Ok(false)),
             "{}: an empty config bears no hooks to remove — got {changed:?}",
@@ -1170,7 +1171,7 @@ fn a_disconnected_source_is_gated_out_of_the_broken_check() {
     uninstall_target(&CLAUDE_FILE, Some(cfg.clone())).unwrap();
     let content = io::read_config(&cfg).unwrap();
     assert!(
-        !(CLAUDE.primary.uninstall())(&content).unwrap().changed,
+        !CLAUDE.primary.uninstall(&content).unwrap().changed,
         "uninstalled config must report no managed hooks (the has_hooks gate)"
     );
     assert!(
@@ -1299,6 +1300,39 @@ fn every_target_that_writes_a_config_names_us_in_it() {
             });
         },
     );
+}
+
+/// An owned primary is ours by its path, so one no format reads (a hand edit that
+/// broke it) stays connected for doctor to report, until a disconnect replaces it.
+#[test]
+fn a_torn_owned_primary_reads_installed_until_a_disconnect_replaces_it() {
+    with_fake_hosts(|_| {
+        for t in crate::install::TARGETS {
+            let Primary::Owned { render, .. } = t.primary else {
+                continue;
+            };
+            let whole = render(io::HOOK_BIN).unwrap();
+            let half = whole.lines().count() / 2;
+            let torn: String = whole
+                .lines()
+                .take(half)
+                .map(|l| l.to_owned() + "\n")
+                .collect();
+            let tmp = tempfile::TempDir::new().unwrap();
+            let cfg = plugin_hooks_path(tmp.path());
+            std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
+            std::fs::write(&cfg, &torn).unwrap();
+            assert!(has_hooks(t, Some(cfg.clone())), "{}: {torn}", t.name);
+            assert!(
+                !verify_target(t, Some(cfg.clone())).is_sound(),
+                "{}: {torn}",
+                t.name
+            );
+            uninstall_target(t, Some(cfg.clone()))
+                .unwrap_or_else(|e| panic!("{}: disconnect failed: {e:#}", t.name));
+            assert!(!has_hooks(t, Some(cfg)), "{}", t.name);
+        }
+    });
 }
 
 /// The fallback's ONE marker-carrier that is not the shim path: kimi ships no
@@ -2488,9 +2522,8 @@ fn no_target_writes_a_relative_primary() {
         // The heal runs at every launch, so only a stub it would rewrite refuses.
         for &t in target::TARGETS {
             let Primary::Owned {
-                retired: Some(stub),
-                ..
-            } = &t.primary
+                retired: Some(was), ..
+            } = t.primary
             else {
                 continue;
             };
@@ -2499,11 +2532,11 @@ fn no_target_writes_a_relative_primary() {
                 "{}",
                 t.name
             );
-            std::fs::write(into.path().join("primary"), stub.was).unwrap();
+            std::fs::write(into.path().join("primary"), was).unwrap();
             refused_as_relative(t.name, heal_retired_stub(t, Some(rel.clone())));
             assert_eq!(
                 std::fs::read_to_string(into.path().join("primary")).unwrap(),
-                stub.was
+                was
             );
         }
     });

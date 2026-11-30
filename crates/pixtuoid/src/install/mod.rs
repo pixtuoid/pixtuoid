@@ -37,8 +37,8 @@ pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 /// connected (`sources::connected`), and the gate for `verify_target`, which would
 /// report an uninstalled config as "broken". Errs toward INCLUDED wherever it
 /// cannot tell: an UNREADABLE config counts as installed, because
-/// we cannot look and so must not claim otherwise, and one that reads but cannot be
-/// PARSED falls back to the marker probe (`config_mentions_us`).
+/// we cannot look and so must not claim otherwise, and a merged config that reads but
+/// cannot be PARSED falls back to the marker probe (`config_mentions_us`).
 pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
     // The gate (this) and the verify it guards MUST read the SAME config, or
     // `diagnose` through an injected root could never observe an install.
@@ -49,7 +49,9 @@ pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
     match io::read_config(&path) {
         Ok(c) if c.trim().is_empty() => false,
         // An uninstall that ERRS means "we could not tell" — never "installed".
-        Ok(c) => (t.primary.uninstall())(&c)
+        Ok(c) => t
+            .primary
+            .uninstall(&c)
             .map(|o| o.changed)
             .unwrap_or_else(|_| config_mentions_us(&c)),
         Err(_) => true,
@@ -671,7 +673,7 @@ fn strip_cli_config(config: Option<&target::CliConfig>) -> Result<bool> {
 /// Remove the entries `uninstall` recognizes from `path` under its lock; whether
 /// it rewrote. Never rewrites on a semantic no-op.
 fn strip_managed(
-    uninstall: fn(&str) -> Result<target::MergeOutcome>,
+    uninstall: impl Fn(&str) -> Result<target::MergeOutcome> + Copy,
     path: &std::path::Path,
 ) -> Result<bool> {
     if !strip_needed(uninstall, path)? {
@@ -691,7 +693,7 @@ fn strip_managed(
 /// creates the parent dir and a `.lock` sidecar, and materializing ~/.reasonix on a
 /// no-op would flip that target's presence probe.
 fn strip_needed(
-    uninstall: fn(&str) -> Result<target::MergeOutcome>,
+    uninstall: impl Fn(&str) -> Result<target::MergeOutcome>,
     path: &std::path::Path,
 ) -> Result<bool> {
     if !target::config_present(path) {
@@ -703,7 +705,7 @@ fn strip_needed(
 /// `uninstall` over `content`, read from `path`. Its `changed` is semantic: a byte
 /// compare would falsely fire on hand formatting.
 fn strip_outcome(
-    uninstall: fn(&str) -> Result<target::MergeOutcome>,
+    uninstall: impl Fn(&str) -> Result<target::MergeOutcome>,
     path: &std::path::Path,
     content: &str,
 ) -> Result<target::MergeOutcome> {
@@ -722,24 +724,25 @@ fn write_beside(files: &[(PathBuf, String)]) -> Result<()> {
     Ok(())
 }
 
-/// Rewrite `t`'s [`RetiredStub`](target::RetiredStub) where it sits byte-exact;
-/// whether it did. A missing file is left missing.
+/// Rewrite `t`'s retired stub, where it sits byte-exact, to what a disconnect now
+/// leaves; whether it did. A missing file is left missing.
 pub(crate) fn heal_retired_stub(t: &Target, config: Option<PathBuf>) -> Result<bool> {
     let Primary::Owned {
-        retired: Some(stub),
+        retired: Some(was),
+        removed,
         ..
-    } = &t.primary
+    } = t.primary
     else {
         return Ok(false);
     };
     let path = primary_path(t, config)?;
     // Checked before the lock, which would create its file beside a CLI the
     // user may not have.
-    if io::read_config(&path)? != stub.was {
+    if io::read_config(&path)? != was {
         return Ok(false);
     }
     write_owned_file(&path, || {
-        Ok((io::read_config(&path)? == stub.was).then(|| stub.now.to_owned()))
+        (io::read_config(&path)? == was).then(removed).transpose()
     })
     .map(|replaced| replaced.is_some())
 }
@@ -798,7 +801,7 @@ pub(crate) fn uninstall_target(t: &Target, config: Option<PathBuf>) -> Result<Un
     if let Some(host) = t.host() {
         check_cli_config(host.shim_hooks.as_ref())?;
     }
-    let mut removed = strip_managed(t.primary.uninstall(), &path)?;
+    let mut removed = strip_managed(|c| t.primary.uninstall(c), &path)?;
     // Before the deregister, as neither strip needs the CLI: a failing deregister
     // leaves a registered plugin whose hooks are gone, or whose copy fires into a
     // disconnected source, which drops the events.

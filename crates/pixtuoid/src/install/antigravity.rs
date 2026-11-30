@@ -15,7 +15,7 @@ use crate::install::hook_cmd::HOOK_EVENT_FLAG;
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
-use crate::install::target::{CliConfig, HostRegistration, MergeOutcome, Refresh, Unregistered};
+use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
 use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, SOURCE_NAME, gemini_dir};
 
@@ -96,13 +96,8 @@ pub(crate) fn installed_shim(content: &str) -> ShimRef {
     verify_schema(content).shim
 }
 
-/// What a disconnect leaves should agy stay unreachable: a plugin with no hooks.
-pub(crate) fn uninstall(content: &str) -> Result<MergeOutcome> {
-    let ours = serde_json::from_str::<Value>(content).is_ok_and(|doc| doc.get(NAME).is_some());
-    Ok(MergeOutcome {
-        content: "{}\n".to_string(),
-        changed: ours,
-    })
+pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
+    Ok(serde_json::from_str::<Value>(content)?.get(NAME).is_some())
 }
 
 /// `enable` because a connect overrides a user's earlier `disable`.
@@ -295,10 +290,9 @@ mod tests {
     }
 
     #[test]
-    fn an_uninstall_is_ours_only_on_a_plugin_with_our_hook() {
-        assert!(uninstall(&render_hooks(CMD).unwrap()).unwrap().changed);
-        assert!(!uninstall("{}\n").unwrap().changed);
-        assert!(!uninstall("not json").unwrap().changed);
+    fn only_a_plugin_with_our_hook_holds_hooks() {
+        assert!(holds_hooks(&render_hooks(CMD).unwrap()).unwrap());
+        assert!(!holds_hooks(host_plugin::REMOVED_HOOKS).unwrap());
     }
 
     #[test]
