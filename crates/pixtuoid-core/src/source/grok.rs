@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_display, non_empty, required, required_or_err,
+    MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
@@ -107,11 +107,19 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `turn_completed` line that ends each turn, a tool-less one's
             // included (`grok/fixtures/model-error-hermetic`).
             re_registers_each_turn: true,
-            // A BLOCKING spawn's Task detail gets its post_tool_use at
-            // completion (`grok/fixtures/subagent-hermetic`), and a background
-            // spawn never mints a Task at all.
+            // A child is parented by its parent's `subagent_start` hook or
+            // `subagent_spawned` line before it runs, so its own events keep
+            // the parent fresh (`scope::refresh_lineage`).
             delegations_are_hook_silent: false,
-            child_end_inference: ChildEndInference::TaskDrain,
+            // A spawn can return while its child runs: a background one at once
+            // (`grok/fixtures/background-subagent-hermetic`), a blocking one past
+            // its await budget
+            // (`crates/codegen/xai-grok-tools/src/implementations/grok_build/task/mod.rs:722-741`,
+            // `task/types.rs:456-459` at `2bdd1d6a63`). Every child ends on its
+            // own `session_end` hook and its parent's `subagent_finished` line
+            // (`grok/fixtures/subagent-hermetic`), which upstream writes for each
+            // outcome (`crates/codegen/xai-grok-shell/src/extensions/notification.rs:815-825`).
+            child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
         },
@@ -334,19 +342,10 @@ fn transcript_child_key<'u>(
     })
 }
 
-/// Grok tool detail: `"name: target"` over grok's snake_case tool vocabulary.
-///
-/// **[`SPAWN_TOOL`] maps to `ToolDetail::Task` ONLY for an explicit
-/// `background: false` (blocking) dispatch.** grok's spawn defaults to background=TRUE, where
-/// `post_tool_use` fires at SPAWN time, not completion; a Task-detail Start
-/// whose End arrives immediately would drain its Task in flight while the child is
-/// alive, and the reducer's b1 drain-cascade would then `cascade_exit` the LIVE
-/// child subtree, unrecoverably. Blocking spawns are the one shape where
-/// End == completion. Skipping Task detail elsewhere loses nothing: grok
-/// children are FIRST-CLASS (child-keyed tool hooks) and their ends are
-/// wire-carried, so b1 has no end to infer.
+/// Grok tool detail: `"name: target"` over grok's snake_case tool vocabulary,
+/// and [`SPAWN_TOOL`] a `Task`.
 fn grok_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
-    if is_blocking_spawn(tool, args) {
+    if tool == SPAWN_TOOL {
         return ToolDetail::Task;
     }
     const KEYS: &[&str] = &[
@@ -386,8 +385,13 @@ pub(crate) fn decode_grok_line(path: &str, source: &str, v: Value) -> Vec<AgentE
         return vec![];
     };
     let mut evs = match method {
+        // A FRESH `tool_call`'s `title` is the RAW tool name (the human label
+        // like "Execute `cat note.txt`" appears only on later
+        // `tool_call_update`s), so it reads as the hook side's tool name.
         crate::source::acp::SESSION_UPDATE_METHOD => {
-            crate::source::acp::decode_session_update(agent_id, update, grok_transcript_tool_detail)
+            crate::source::acp::decode_session_update(agent_id, update, |title| {
+                grok_tool_detail(title, None)
+            })
         }
         // xAI private extension namespace — ACP reserves the `_` prefix for
         // implementation-specific methods, so none of this is ACP vocabulary.
@@ -471,38 +475,10 @@ pub(crate) fn extract_grok_cwd(_v: &Value) -> Option<PathBuf> {
     None
 }
 
-/// Transcript tool detail: a FRESH `tool_call`'s `title` is the RAW tool name
-/// (the human label like "Execute `cat note.txt`" appears only on later
-/// `tool_call_update`s, which this fn never sees), so the title IS the display.
-/// Task detection follows the SAME blocking-only rule as the hook side — see
-/// [`grok_tool_detail`] for the b1 WHY.
-fn grok_transcript_tool_detail(title: &str, raw_input: Option<&Value>) -> ToolDetail {
-    if is_blocking_spawn(title, raw_input) {
-        return ToolDetail::Task;
-    }
-    generic_tool_display(title, None)
-}
-
 /// grok's spawn tool, by name: its model-facing schema has no `subagent_type`
 /// (`crates/common/xai-tool-types/src/task.rs:26-32` at `xai-org/grok-build`
 /// `2bdd1d6a63`).
 const SPAWN_TOOL: &str = "spawn_subagent";
-
-/// Whether `tool` is [`SPAWN_TOOL`] and its args request a BLOCKING run
-/// (`false`): the model's `background` on both transports, since the hook's
-/// `toolInput` and a fresh
-/// `tool_call`'s `rawInput` carry its arguments as sent; the struct's own
-/// `run_in_background` rides only the later `tool_call_update` (1.0.62's run).
-/// Upstream parses the flag LENIENTLY — a model-emitted `"false"` STRING still
-/// runs blocking — which this `as_bool` read misses toward the SAFE side only:
-/// a missed `false` skips the Task detail, never over-mints it into b1.
-fn is_blocking_spawn(tool: &str, args: Option<&Value>) -> bool {
-    tool == SPAWN_TOOL
-        && args
-            .and_then(|a| a.get("background"))
-            .and_then(Value::as_bool)
-            == Some(false)
-}
 
 /// Only `updates.jsonl` is the tailable transcript. Every session dir carries
 /// SIBLING `.jsonl` files that must never be walked: `chat_history.jsonl` and
@@ -719,47 +695,22 @@ mod tests {
         ));
     }
 
+    /// A spawn's return never ends its child (the registry row's
+    /// `child_end_inference: None`), so a blocking or background spawn alike is
+    /// a Task: only the tool name makes one.
     #[test]
-    fn blocking_spawn_is_task_background_and_default_are_not() {
-        let blocking = grok_tool_detail(SPAWN_TOOL, Some(&json!({"background": false})));
-        assert!(blocking.is_task(), "blocking spawn must read Delegating");
-
-        // background:true AND the absent-field DEFAULT (grok's spawn defaults
-        // to background) must both stay generic.
-        for input in [
-            json!({"background": true}),
-            json!({"description": "map the build"}),
+    fn every_spawn_is_a_task() {
+        for args in [
+            Some(json!({"background": false})),
+            Some(json!({"background": true})),
+            Some(json!({"description": "map the build"})),
+            None,
         ] {
-            let detail = grok_tool_detail(SPAWN_TOOL, Some(&input));
-            assert!(
-                !detail.is_task(),
-                "background/default spawn must NOT be Task (b1 would evict the live child): {input}"
-            );
+            let args = args.as_ref();
+            assert!(grok_tool_detail(SPAWN_TOOL, args).is_task(), "{args:?}");
         }
-        assert!(!grok_tool_detail(SPAWN_TOOL, None).is_task());
-    }
-
-    #[test]
-    fn blocking_flag_is_the_models_background_on_both_transports() {
-        let blocking = json!({"background": false});
-        assert!(grok_tool_detail(SPAWN_TOOL, Some(&blocking)).is_task());
-        assert!(grok_transcript_tool_detail(SPAWN_TOOL, Some(&blocking)).is_task());
-        let background = json!({"background": true});
-        assert!(!grok_tool_detail(SPAWN_TOOL, Some(&background)).is_task());
-        assert!(!grok_transcript_tool_detail(SPAWN_TOOL, Some(&background)).is_task());
-        // The struct's spelling rides no line either transport reads.
-        let structs_spelling = json!({"run_in_background": false});
-        assert!(!grok_tool_detail(SPAWN_TOOL, Some(&structs_spelling)).is_task());
-        assert!(!grok_transcript_tool_detail(SPAWN_TOOL, Some(&structs_spelling)).is_task());
-        // A model-emitted STRING "false" (upstream parses leniently).
-        let lenient = json!({"background": "false"});
-        assert!(!grok_tool_detail(SPAWN_TOOL, Some(&lenient)).is_task());
-    }
-
-    #[test]
-    fn background_spawn_displays_description_as_target() {
-        let detail = grok_tool_detail(SPAWN_TOOL, Some(&json!({"description": "map the build"})));
-        assert_eq!(detail.display(), "spawn_subagent: map the build");
+        let read = json!({"background": false});
+        assert!(!grok_tool_detail("read_file", Some(&read)).is_task());
     }
 
     #[test]
@@ -974,21 +925,6 @@ mod tests {
     }
 
     #[test]
-    fn only_the_spawn_tool_is_a_spawn() {
-        // `background: false` makes a spawn BLOCKING; only the tool NAME makes
-        // it a spawn.
-        assert_eq!(
-            grok_tool_detail(SPAWN_TOOL, Some(&json!({"background": false}))),
-            ToolDetail::Task,
-            "the tool NAME alone marks a blocking spawn"
-        );
-        assert_ne!(
-            grok_tool_detail("read_file", Some(&json!({"background": false}))),
-            ToolDetail::Task
-        );
-    }
-
-    #[test]
     fn grok_content_never_supplies_a_cwd_so_the_path_deriver_still_runs() {
         // `walk.rs` combines these as `content.or_else(path_deriver)`, so a
         // `Some(empty)` here would SHORT-CIRCUIT `grok_cwd_from_path` and land
@@ -1074,31 +1010,6 @@ mod tests {
         ] {
             assert!(decode_line(acp_line(update)).is_empty());
         }
-    }
-
-    #[test]
-    fn transcript_blocking_spawn_is_task_background_is_not() {
-        // In a live capture the transcript's rawInput carried the CLIENT-form
-        // `background` key, not the struct's `run_in_background`.
-        let blocking = decode_line(acp_line(json!({
-            "sessionUpdate": "tool_call", "toolCallId": "call-0b8fe95b-2070-4e76-a5c7-036d4ad88f12-0",
-            "title": "spawn_subagent",
-            "rawInput": {"background": false,
-                         "description": "Reply with single word", "prompt": "reply done"}
-        })));
-        assert!(
-            matches!(&blocking[..], [AgentEvent::ToolUseStart { detail: Some(d), .. }] if d.is_task())
-        );
-        let background = decode_line(acp_line(json!({
-            "sessionUpdate": "tool_call", "toolCallId": "call-0b8fe95b-2070-4e76-a5c7-036d4ad88f12-1",
-            "title": "spawn_subagent",
-            "rawInput": {"background": true,
-                         "description": "Reply with single word", "prompt": "reply done"}
-        })));
-        assert!(
-            matches!(&background[..], [AgentEvent::ToolUseStart { detail: Some(d), .. }] if !d.is_task()),
-            "default (background) spawn must NOT be Task — b1 would evict the live child"
-        );
     }
 
     /// Each xAI tag reaches a real arm. The bare-word probe is a control — an

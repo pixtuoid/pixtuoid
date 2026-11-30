@@ -1168,8 +1168,8 @@ fn delegated(
         (inference.dispatch_end_ends_child(false) && untracked_ends.contains(&parent))
             || events.iter().any(|e| match e {
                 AgentEvent::SessionEnd { agent_id, .. } => *agent_id == child,
-                // The reducer's b1 cascade walks a drained Task's subtree out; the
-                // background child it spares, no hermetic profile dispatches.
+                // The reducer's b1 cascade walks a drained Task's subtree out; no
+                // hermetic profile emits the background `ParentLink` whose child it spares.
                 AgentEvent::ToolUseEnd {
                     agent_id,
                     tool_use_id: Some(t),
@@ -2669,7 +2669,11 @@ mod tests {
 
     #[test]
     fn a_recorded_grok_run_passes_each_scenario() {
-        for (name, scene) in [("tool-run", GK_SCENE), ("subagent", GK_DELEGATE_SCENE)] {
+        for (name, scene) in [
+            ("tool-run", GK_SCENE),
+            ("subagent", GK_DELEGATE_SCENE),
+            ("background-subagent", GK_DELEGATE_SCENE),
+        ] {
             let d = recorded("grok", name, scene);
             let v = verify(d.path()).expect("verify");
             assert_eq!(v.label(), Label::Pass, "{name}: {:?}", v.findings());

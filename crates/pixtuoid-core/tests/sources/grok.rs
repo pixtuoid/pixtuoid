@@ -1,12 +1,13 @@
-//! grok's DELEGATING runs, recorded from a blocking `spawn_subagent`. Conformance
-//! skips them (`OUTSIDE_CONFORMANCE`): a child is its own grok session with its own
-//! transcript — two sprites, which the conformance harness's one-AgentId rule
-//! cannot hold (the same reason `cursor.rs` exists).
+//! grok's DELEGATING runs, recorded from `spawn_subagent`, blocking and in the
+//! background. Conformance skips them (`OUTSIDE_CONFORMANCE`): a child is its own
+//! grok session with its own transcript — two sprites, which the conformance
+//! harness's one-AgentId rule cannot hold (the same reason `cursor.rs` exists).
 //!
 //! Both halves are here: `subagent-hermetic`'s parent transcript, whose
 //! `subagent_spawned` line registers the child, and `subagent-stop-hook-hermetic`'s
 //! hook wire, where the parent's `subagent_start` names the child and the CHILD's
-//! own `session_end` ends it.
+//! own `session_end` ends it. `background-subagent-hermetic` holds both lanes to
+//! a child's own end past a spawn that returns while the child works.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -100,27 +101,6 @@ fn the_transcripts_spawn_line_registers_the_child_under_its_parent() {
 }
 
 #[test]
-fn only_the_blocking_spawn_carries_the_task_detail() {
-    let tasks = transcript()
-        .events
-        .iter()
-        .filter(|e| {
-            matches!(
-                e,
-                AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Task),
-                    ..
-                }
-            )
-        })
-        .count();
-    assert_eq!(
-        tasks, 1,
-        "exactly the one `background: false` spawn mints Task"
-    );
-}
-
-#[test]
 fn a_child_outlives_its_first_stop_gate_and_leaves_on_its_own_session_end() {
     let lines = fixture_lines(
         &sources_root()
@@ -174,5 +154,141 @@ fn a_child_outlives_its_first_stop_gate_and_leaves_on_its_own_session_end() {
     assert!(
         d.scene.agents[&parent].exiting_at.is_none(),
         "the parent's turn goes on past its child's end"
+    );
+}
+
+/// One lane of `background-subagent-hermetic`, read line by line: the spawn
+/// call each line starts, the call it ends, and the child whose own end it is.
+struct Lane {
+    lines: Vec<String>,
+    starts: Vec<Option<String>>,
+    ends: Vec<Option<String>>,
+    child_ends: Vec<Option<String>>,
+}
+
+impl Lane {
+    fn read(file: &str, roles: impl Fn(&serde_json::Value) -> [Option<String>; 3]) -> Self {
+        let lines = fixture_lines(
+            &sources_root()
+                .join("grok/fixtures/background-subagent-hermetic")
+                .join(file),
+        );
+        let (mut starts, mut ends, mut child_ends) = (Vec::new(), Vec::new(), Vec::new());
+        for line in &lines {
+            let [start, end, child_end] = roles(&serde_json::from_str(line).expect("valid json"));
+            starts.push(start);
+            ends.push(end);
+            child_ends.push(child_end);
+        }
+        Self {
+            lines,
+            starts,
+            ends,
+            child_ends,
+        }
+    }
+
+    /// Folds the lane through its last spawn's end, past the b1 grace, where
+    /// the one child whose own end lands later must still be live under
+    /// `parent`; then through that end, which must end it. Returns the child.
+    fn outlives_the_last_spawn(&self, drive: &Drive, parent: AgentId, lane: &str) -> String {
+        let returned = (0..self.lines.len())
+            .rev()
+            .find(|&at| {
+                self.ends[at]
+                    .as_ref()
+                    .is_some_and(|call| self.starts.contains(&Some(call.clone())))
+            })
+            .unwrap_or_else(|| panic!("{lane}: a spawn returns"));
+        let past: Vec<(usize, &str)> = (returned..self.lines.len())
+            .filter_map(|at| self.child_ends[at].as_deref().map(|child| (at, child)))
+            .collect();
+        let [(end, child)] = past[..] else {
+            panic!("{lane}: one child works past the last spawn's return: {past:?}");
+        };
+        let child_id = AgentId::from_parts("grok", child);
+        let (mut fold, t0) = (
+            Fold::default(),
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
+        );
+        fold.feed(drive, &self.lines[..=returned], t0);
+        let at_return = fold.driven();
+        at_return.assert_clean(lane);
+        let slot = at_return
+            .scene
+            .agents
+            .get(&child_id)
+            .unwrap_or_else(|| panic!("{lane}: the working child registers"));
+        assert_eq!(slot.parent_id, Some(parent), "{lane}: under its parent");
+        assert!(
+            slot.exiting_at.is_none(),
+            "{lane}: a spawn's return walked out a child still working"
+        );
+        fold.feed(drive, &self.lines[returned + 1..=end], t0);
+        assert!(
+            fold.driven().scene.agents[&child_id].exiting_at.is_some(),
+            "{lane}: the child's own end ends it"
+        );
+        child.to_owned()
+    }
+}
+
+/// A background spawn, then a blocking one that returns, failing, while the
+/// background child still works: neither return is that child's, on either
+/// transport, and its own end is.
+#[test]
+fn no_spawns_return_ends_a_child_still_working_on_either_transport() {
+    let parent = fixture_lines(
+        &sources_root()
+            .join("grok/fixtures/background-subagent-hermetic")
+            .join(HOOK_PAYLOADS),
+    )
+    .iter()
+    .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid json"))
+    .find(|v| v["hookEventName"] == "session_start")
+    .and_then(|v| v["sessionId"].as_str().map(str::to_owned))
+    .expect("the parent starts");
+    let text = |v: &serde_json::Value| v.as_str().map(str::to_owned);
+    let hooks = Lane::read(HOOK_PAYLOADS, |v| {
+        let parents = v["sessionId"] == parent.as_str();
+        let event = &v["hookEventName"];
+        [
+            (parents && *event == "pre_tool_use" && v["toolName"] == "spawn_subagent")
+                .then(|| text(&v["toolUseId"]))
+                .flatten(),
+            (parents && (*event == "post_tool_use" || *event == "post_tool_use_failure"))
+                .then(|| text(&v["toolUseId"]))
+                .flatten(),
+            (!parents && *event == "session_end")
+                .then(|| text(&v["sessionId"]))
+                .flatten(),
+        ]
+    });
+    let transcript = format!("{parent}/updates.jsonl");
+    let lines = Lane::read(&transcript, |v| {
+        let update = &v["params"]["update"];
+        let tag = &update["sessionUpdate"];
+        [
+            (*tag == "tool_call" && update["title"] == "spawn_subagent")
+                .then(|| text(&update["toolCallId"]))
+                .flatten(),
+            (*tag == "tool_call_update"
+                && (update["status"] == "completed" || update["status"] == "failed"))
+                .then(|| text(&update["toolCallId"]))
+                .flatten(),
+            (*tag == "subagent_finished")
+                .then(|| text(&update["child_session_id"]))
+                .flatten(),
+        ]
+    });
+    let parent = AgentId::from_parts("grok", &parent);
+    let child = hooks.outlives_the_last_spawn(&Drive::hooks(), parent, "the hook lane");
+    let seeded = Drive::transcript("grok", &transcript)
+        .expect("grok has a line decoder")
+        .seeded();
+    assert_eq!(
+        lines.outlives_the_last_spawn(&seeded, parent, "the transcript lane"),
+        child,
+        "both lanes name one working child"
     );
 }

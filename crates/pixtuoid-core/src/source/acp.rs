@@ -34,7 +34,7 @@ pub(crate) const SESSION_UPDATE_METHOD: &str = "session/update";
 pub(crate) fn decode_session_update(
     agent_id: AgentId,
     update: &Map<String, Value>,
-    tool_detail: impl Fn(&str, Option<&Value>) -> ToolDetail,
+    tool_detail: impl Fn(&str) -> ToolDetail,
 ) -> Vec<AgentEvent> {
     let str_field = |key: &str| update.get(key).and_then(|s| s.as_str());
     let tool_call_id = || str_field("toolCallId").map(String::from);
@@ -43,10 +43,7 @@ pub(crate) fn decode_session_update(
         TOOL_CALL => vec![AgentEvent::ToolUseStart {
             agent_id,
             tool_use_id: tool_call_id(),
-            detail: Some(tool_detail(
-                str_field("title").unwrap_or("?"),
-                update.get("rawInput"),
-            )),
+            detail: Some(tool_detail(str_field("title").unwrap_or("?"))),
             copy_id: None,
         }],
         TOOL_CALL_UPDATE => match str_field("status") {
@@ -69,7 +66,7 @@ mod tests {
     fn agent() -> AgentId {
         AgentId::from_parts(SRC, "sess")
     }
-    fn detail(title: &str, _raw: Option<&Value>) -> ToolDetail {
+    fn detail(title: &str) -> ToolDetail {
         ToolDetail::Generic {
             display: title.to_string(),
         }
