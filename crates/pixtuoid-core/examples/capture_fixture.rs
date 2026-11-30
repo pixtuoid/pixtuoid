@@ -182,7 +182,7 @@ mod recorder {
         Ok(DriverCopy { files, notices })
     }
 
-    /// Copy the driver's logs in `scratch` into `run_copy`, where a sandboxed
+    /// Copy the driver's logs in `scratch` into `run_copy`, where a scripted
     /// run's upload finds them, redacting `needles()`. A copy that is whole
     /// leaves `scratch` to its drop; otherwise, or with no copy, `scratch` is
     /// kept, and named in `log`, when its driver left anything in [`driver_dir`].
@@ -219,7 +219,7 @@ mod recorder {
         }
         let left =
             std::fs::read_dir(driver_dir(scratch.path())).is_ok_and(|mut d| d.next().is_some());
-        // The run dir holds a whole redacted copy; the originals are not left unnamed.
+        // Kept unless the run dir holds a whole redacted copy, and never unnamed.
         if left && !(run_copy.is_some() && whole) {
             scratch.disable_cleanup(true);
             let _ = writeln!(
@@ -1272,8 +1272,9 @@ mod recorder {
         let mut f = std::fs::File::create(&out)?;
         for p in payloads {
             // The shim already stamped `_pixtuoid_source`.
-            let v: serde_json::Value = serde_json::from_str(p.trim())
-                .unwrap_or_else(|e| panic!("a captured payload is not JSON: {e}: {p:?}"));
+            let v: serde_json::Value = serde_json::from_str(p.trim()).map_err(|e| {
+                std::io::Error::other(format!("a captured payload is not JSON: {e}: {p:?}"))
+            })?;
             writeln!(f, "{}", serde_json::to_string(&v)?)?;
         }
         Ok(out)
@@ -3368,7 +3369,7 @@ mod recorder {
         }
 
         #[test]
-        fn only_a_sandboxed_capture_copies_its_driver_dir_into_its_run_dir() {
+        fn only_a_scripted_capture_copies_its_driver_dir_into_its_run_dir() {
             let out = std::env::temp_dir().join("run");
             let line = |w: &[&str]| {
                 let args: Vec<String> = w.iter().map(|s| (*s).to_owned()).collect();
@@ -3396,6 +3397,14 @@ mod recorder {
                 driver_destination(&hermetic),
                 Some(std::path::absolute(&out).expect("abs").join(DRIVER_COPY))
             );
+        }
+
+        #[test]
+        fn a_payload_that_is_not_json_is_an_error() {
+            let dest = tempfile::tempdir().expect("dest");
+            let payloads = ["{\"ok\":1}".to_owned(), "not json".to_owned()];
+            let refused = write_payloads(&payloads, dest.path()).expect_err("not JSON");
+            assert!(refused.to_string().contains("not json"), "{refused}");
         }
 
         #[test]

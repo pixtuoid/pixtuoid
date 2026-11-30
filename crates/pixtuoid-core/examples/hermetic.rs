@@ -50,7 +50,7 @@ mod run {
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
-        warmed_shim_dir,
+        remove_dir_or_notice, warmed_shim_dir,
     };
     use pixtuoid_core::harness::plan::{
         AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Sink, Word,
@@ -576,12 +576,9 @@ mod run {
     /// its run's `verdict` passed: a passing run's would only grow the leg's
     /// upload, which holds every run.
     fn remove_passed_driver_logs(dir: &Path, verdict: &Verdict) {
-        let copy = dir.join(DRIVER_COPY);
-        if verdict.passed()
-            && let Err(e) = remove_dir_if_present(&copy)
-        {
+        if verdict.passed() {
             // Not the tier's failure: its report still has every run to write.
-            let _ = writeln!(std::io::stderr(), "left {}: {e}", copy.display());
+            remove_dir_or_notice(&dir.join(DRIVER_COPY));
         }
     }
 
@@ -2092,8 +2089,8 @@ mod run {
         let (requests, unmatched) = model_requests(&entries);
         let results_seen = results_seen(&entries);
 
-        // The recorder writes its record whenever the CLI ran, so a missing
-        // one means the CLI never did.
+        // The recorder writes its record only once it harvested the run: a
+        // missing one means it exited before, its log ending on why.
         let capture: CaptureRecord = match std::fs::read_to_string(dir.join(CAPTURE_RECORD)) {
             Ok(text) => serde_json::from_str(&text)?,
             Err(_) => {

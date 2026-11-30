@@ -474,7 +474,7 @@ impl RunDir {
 
 impl Drop for RunDir {
     fn drop(&mut self) {
-        remove_run_dir(&self.0);
+        remove_dir_or_notice(&self.0);
     }
 }
 
@@ -512,12 +512,12 @@ impl Drop for HeldDir {
     fn drop(&mut self) {
         // Here, before the lock drops with the fields: a recording that took it
         // sooner would re-make the dir under the removal.
-        remove_run_dir(&self.dir);
+        remove_dir_or_notice(&self.dir);
     }
 }
 
 /// `dir` removed once released, or a notice that it was left.
-fn remove_run_dir(dir: &Path) {
+pub fn remove_dir_or_notice(dir: &Path) {
     if let Err(e) = remove_dir_if_present(dir) {
         let _ = writeln!(std::io::stderr(), "left {}: {e}", dir.display());
     }

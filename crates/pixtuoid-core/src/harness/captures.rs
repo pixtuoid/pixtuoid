@@ -226,7 +226,7 @@ pub const PROVENANCE: &str = "provenance.json";
 /// A raw capture's [`CaptureRecord`].
 pub const CAPTURE_RECORD: &str = "capture.json";
 
-/// Where the recorder names the dir a driver keeps its own logs and homes in.
+/// Where the recorder names the dir a driver keeps its own logs in.
 pub const DRIVER_DIR_ENV: &str = "PIXTUOID_CAPTURE_DRIVER_DIR";
 
 /// The file in its [`DRIVER_DIR_ENV`] dir where a driver that gave up on its
