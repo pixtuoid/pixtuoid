@@ -1823,17 +1823,18 @@ mod tests {
         }
     }
 
-    /// A tool call a turn's opening request can match answers any later user
-    /// message it matches too: a child's delivered result, a second prompt, a
-    /// hook's continuation. A dispatch that so took a delivery dispatched until
-    /// the budget killed the run, Blocked, where an unscripted delivery is
-    /// Script at once (opencode 2.3.0, #2331; 2.4.0, #1934; codewhale 0.10.4,
-    /// #2413). `sequenceIndex: 0` serves a fixture once (`@copilotkit/aimock`
-    /// `dist/router.js:319-324`, counted as it is served, `dist/journal.js:305-313`,
-    /// at 1.48.0), and the tier starts an aimock for each run (`turn` in
-    /// `examples/hermetic.rs`), so each such call answers its own turn alone.
+    /// A scripted tool call answers any later request its match accepts too: a
+    /// later user message (a child's delivered result, a second prompt, a hook's
+    /// continuation) or tool result (`@copilotkit/aimock` `dist/router.js:57-63`,
+    /// `:275-280`, `:309-311` at 1.48.0). A dispatch that so took a delivery
+    /// dispatched until the budget killed the run, Blocked, where an unscripted
+    /// delivery is Script at once (opencode 2.3.0, #2331; 2.4.0, #1934;
+    /// codewhale 0.10.4, #2413). `sequenceIndex: 0` serves a fixture once
+    /// (`dist/router.js:319-324`, counted as it is served, `dist/journal.js:305-313`),
+    /// and the tier starts an aimock for each run (`turn` in `examples/hermetic.rs`),
+    /// so each call answers its own request alone.
     #[test]
-    fn every_tool_call_a_turns_opening_request_can_match_is_served_once() {
+    fn every_scripted_tool_call_is_served_once() {
         let mut unbound = Vec::new();
         for p in PROFILES {
             for s in p.scenarios {
@@ -1847,8 +1848,7 @@ mod tests {
                     .iter()
                     .enumerate()
                 {
-                    let m = &reply["match"];
-                    if calls_a_tool(reply) && !waits_on_a_result(m) && m["sequenceIndex"] != 0 {
+                    if calls_a_tool(reply) && reply["match"]["sequenceIndex"] != 0 {
                         unbound.push(format!("{}/{} fixture {i}", p.source, s.name));
                     }
                 }
@@ -1856,7 +1856,7 @@ mod tests {
         }
         assert!(
             unbound.is_empty(),
-            "tool calls a turn's opening request can match, lacking `sequenceIndex: 0`: {unbound:#?}"
+            "tool calls lacking `sequenceIndex: 0`: {unbound:#?}"
         );
     }
 

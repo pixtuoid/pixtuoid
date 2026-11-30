@@ -20,7 +20,7 @@
       "response": {"content": "low"}
     },
     {
-      "match": {"toolResultContains": "NOTE.txt"},
+      "match": {"toolResultContains": "NOTE.txt", "sequenceIndex": 0},
       "response": {"toolCalls": [{"name": "task", "arguments": {"i": "Delegating the read", "context": "Read the note.", "tasks": [{"name": "Reader", "task": "CHILD-TASK: read NOTE.txt and report its text.", "solutionSpace": "NOTE.txt"}]}}]},
       "latency": 300
     },

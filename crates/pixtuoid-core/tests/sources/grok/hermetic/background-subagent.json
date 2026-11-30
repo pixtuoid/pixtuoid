@@ -14,7 +14,7 @@
       "streamingProfile": { "ttft": 65000 }
     },
     {
-      "match": { "model": "grok-4.6", "toolCallId": "call_background_spawn" },
+      "match": { "model": "grok-4.6", "toolCallId": "call_background_spawn", "sequenceIndex": 0 },
       "response": { "toolCalls": [ { "id": "call_blocking_spawn", "name": "spawn_subagent", "arguments": { "description": "Read the note", "prompt": "Read NOTE.txt and report its text.", "background": false, "subagent_type": "invented" } } ] }
     },
     {
