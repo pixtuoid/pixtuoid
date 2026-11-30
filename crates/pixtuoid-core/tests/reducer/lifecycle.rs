@@ -516,7 +516,7 @@ fn a_parent_link_links_an_unlinked_slot_and_never_creates_one() {
     );
     assert!(
         !scene.agents.contains_key(&ended),
-        "the link revived the walking-out slot's end"
+        "a straggler re-registered the walking-out slot's finished life"
     );
 }
 

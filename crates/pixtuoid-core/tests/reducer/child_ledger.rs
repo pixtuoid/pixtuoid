@@ -1157,7 +1157,8 @@ fn an_identity_first_subagent_is_not_revived_by_its_delayed_start() {
 }
 
 /// The delayed Start links that finished life and keeps its end, so past its
-/// walkout a straggler of it is refused, as a linked subagent's is.
+/// walkout a straggler of it is refused, and past the straggler window its next
+/// turn rejoins the parent, as a linked subagent's do.
 #[test]
 fn an_identity_first_subagents_delayed_start_keeps_its_end_for_the_straggler_window() {
     use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
@@ -1185,6 +1186,12 @@ fn an_identity_first_subagents_delayed_start_keeps_its_end_for_the_straggler_win
     assert!(
         !scene.agents.contains_key(&cc.child),
         "a straggler re-registered the finished life"
+    );
+    cc.tool(&mut r, &mut scene, stop + STRAGGLER_TTL);
+    assert_eq!(
+        scene.agents.get(&cc.child).map(|s| s.parent_id),
+        Some(Some(cc.root)),
+        "the next turn past the straggler window lost its parent"
     );
 }
 

@@ -530,22 +530,29 @@ mod tests {
     }
 
     #[test]
-    fn link_applied_parent_sets_the_link_and_revives_an_ended_entry() {
-        let child = AgentId::from_parts("claude-code", "child");
-        let parent = AgentId::from_parts("claude-code", "parent");
+    fn link_applied_parent_revives_only_a_live_life() {
+        let [child, walking, parent] =
+            ["child", "walking", "parent"].map(|s| AgentId::from_parts("claude-code", s));
         let mut corr = Correlation::default();
         corr.note_end(child, Transport::Hook, true, t0());
         corr.link_applied_parent(child, parent, LinkedLife::Live);
         let entry = &corr.lifecycles[&child];
         assert_eq!(entry.parent_id, Some(parent));
-        assert_eq!(
-            entry.child_end, None,
-            "a re-link must clear the end (revive)"
-        );
+        assert_eq!(entry.child_end, None, "a live re-link clears the end");
         assert!(
             corr.recent_child_end(child, t0() + Duration::from_secs(1))
                 .is_none(),
             "a revived entry is no longer 'recently ended'"
+        );
+
+        corr.note_end(walking, Transport::Hook, true, t0());
+        corr.link_applied_parent(walking, parent, LinkedLife::Exiting);
+        let entry = &corr.lifecycles[&walking];
+        assert_eq!(entry.parent_id, Some(parent));
+        assert_eq!(
+            entry.child_end,
+            Some(ChildEnd::Reported(t0())),
+            "an exiting link kept no end"
         );
     }
 
