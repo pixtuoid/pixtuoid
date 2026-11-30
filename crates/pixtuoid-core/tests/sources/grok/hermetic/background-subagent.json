@@ -1,0 +1,33 @@
+{
+  "fixtures": [
+    {
+      "match": { "model": "grok-4.6", "systemMessage": "generating the session title" },
+      "response": { "content": "Hermetic" }
+    },
+    {
+      "match": { "model": "grok-4.6", "userMessage": "CHILD-TASK", "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "id": "call_child_read", "name": "read_file", "arguments": { "target_file": "NOTE.txt" } } ] }
+    },
+    {
+      "match": { "model": "grok-4.6", "toolCallId": "call_child_read" },
+      "response": { "content": "{note}" },
+      "latency": 22000
+    },
+    {
+      "match": { "model": "grok-4.6", "toolCallId": "call_background_spawn" },
+      "response": { "toolCalls": [ { "id": "call_blocking_spawn", "name": "spawn_subagent", "arguments": { "description": "Read the note", "prompt": "Read NOTE.txt and report its text.", "background": false, "subagent_type": "invented" } } ] }
+    },
+    {
+      "match": { "model": "grok-4.6", "toolCallId": "call_blocking_spawn" },
+      "response": { "content": "pong" }
+    },
+    {
+      "match": { "model": "grok-4.6", "userMessage": "While you were idle", "hasToolResult": false },
+      "response": { "content": "done" }
+    },
+    {
+      "match": { "model": "grok-4.6", "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "id": "call_background_spawn", "name": "spawn_subagent", "arguments": { "description": "Read the note in the background", "prompt": "CHILD-TASK: read NOTE.txt and report its text.", "background": true } } ] }
+    }
+  ]
+}

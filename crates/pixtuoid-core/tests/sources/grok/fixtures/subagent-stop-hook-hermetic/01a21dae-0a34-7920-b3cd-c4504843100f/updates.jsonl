@@ -1,7 +1,7 @@
 {}
 {}
 {"timestamp":0,"timestamp_us":1795794275037175,"method":"","params":{"sessionId":"","update":{"sessionUpdate":"","content":{},"_meta":{"modelId":"grok-4.6","promptIndex":0}},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1795794275080209,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call","toolCallId":"call_tayubUQXZnM6oWk4","title":"spawn_subagent","rawInput":{"description":"","prompt":"","background":false},"_meta":{}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1795794275080209,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call","toolCallId":"call_tayubUQXZnM6oWk4","title":"spawn_subagent","rawInput":{},"_meta":{}},"_meta":{}}}
 {}
 {}
 {"timestamp":0,"timestamp_us":1795794275137167,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"subagent_spawned","subagent_id":"","attempt_id":"","parent_session_id":"","parent_prompt_id":"","child_session_id":"01a21dae-0b17-7b91-9240-e835dfbee99c","subagent_type":"","description":"Read the note","effective_context_source":"","model":""},"_meta":{}}}

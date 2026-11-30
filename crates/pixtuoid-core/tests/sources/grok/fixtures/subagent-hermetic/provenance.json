@@ -6,7 +6,7 @@
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 197
+    "blanked": 199
   },
   "aimock": "1.48.0",
   "script": "tests/sources/grok/hermetic/subagent.json",
@@ -35,14 +35,10 @@
     }
   },
   "sentinel_reads": {
-    "01a21dad-e70c-7142-946d-f143da39b367/updates.jsonl": [
-      "4:/params/update/rawInput/background"
-    ],
     "hook-payloads.jsonl": [
       "1:/cwd",
       "2:/cwd",
       "3:/cwd",
-      "3:/toolInput/background",
       "4:/cwd",
       "5:/cwd",
       "6:/cwd",
