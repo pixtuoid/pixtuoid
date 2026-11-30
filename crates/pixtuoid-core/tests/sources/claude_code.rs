@@ -20,8 +20,7 @@ fn t0() -> SystemTime {
 /// path; the parent's `SessionEnd` then takes it out too.
 #[test]
 fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
-    let (child_file, logical) = child_transcript();
-    let child_lines = super::captures::fixture_lines(&child_file);
+    let child_lines = super::captures::fixture_lines(&child_transcript().0);
     let named = child_lines
         .iter()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
@@ -39,34 +38,25 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
             .unwrap_or_else(|| panic!("the recording has a {event}"))
     };
     let (start, dispatch, end) = (at("SessionStart"), at("PreToolUse"), at("SessionEnd"));
-    let root = AgentId::from_parts(
-        "claude-code",
-        wire[start]["session_id"].as_str().expect("keyed"),
-    );
-    let sub = AgentId::from_parts(
-        "claude-code",
-        &child_file.file_stem().expect("a stem").to_string_lossy(),
-    );
-
     let (hooks, mut fold) = (Drive::hooks(), Fold::default());
     fold.feed(&hooks, &hook_lines[start..=dispatch], t0());
-    assert!(
-        fold.driven().scene.agents.contains_key(&root),
-        "parent created"
-    );
+    let root = fold
+        .driven()
+        .root()
+        .expect("the recording starts a session");
 
-    let sub_drive = Drive::transcript("claude-code", &logical)
-        .expect("claude-code has a line decoder")
-        .seeded();
-    fold.feed(&sub_drive, child_lines, t0());
-    let linked = &fold.driven().scene.agents[&sub];
+    fold.feed(&child_drive(), child_lines, t0());
+    let (child, linked_to) = fold
+        .driven()
+        .linked_child()
+        .expect("the nested transcript registers a linked child");
     assert_eq!(
-        linked.parent_id,
-        Some(root),
+        linked_to, root,
         "subagent linked to its parent via the /subagents/ path"
     );
     assert_eq!(
-        &*linked.label, named,
+        &*fold.driven().scene.agents[&child].label,
+        named,
         "attributionAgent renames the subagent sprite"
     );
 
@@ -75,7 +65,7 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
     d.assert_clean("claude-code subagent lifecycle");
     assert!(d.scene.agents[&root].exiting_at.is_some(), "parent exiting");
     assert!(
-        d.scene.agents[&sub].exiting_at.is_some(),
+        d.scene.agents[&child].exiting_at.is_some(),
         "CC subagent cascades out with its parent"
     );
 }
@@ -268,31 +258,6 @@ fn cc_hook_first_subagent_coalesces_with_later_jsonl_session_start() {
         Some(root),
         "parent link survives the duplicate"
     );
-}
-
-/// The child's own transcript names its agent type, which relabels its sprite;
-/// the root's never carries it.
-#[test]
-fn a_recorded_childs_transcript_names_its_agent() {
-    let (child, _) = child_transcript();
-    let lines = super::captures::fixture_lines(&child);
-    let named = lines
-        .iter()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .find_map(|v| v["attributionAgent"].as_str().map(str::to_owned))
-        .expect("the child names its agent");
-    let d = child_drive().lines(lines);
-    d.assert_clean("claude-code child transcript");
-    let stem = child
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let slot = d
-        .scene
-        .agents
-        .get(&AgentId::from_parts("claude-code", &stem))
-        .expect("the child registers");
-    assert_eq!(&*slot.label, named);
 }
 
 /// The background child's own Read lands on the child, never the root, and the

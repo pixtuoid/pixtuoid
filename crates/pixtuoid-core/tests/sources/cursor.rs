@@ -126,32 +126,24 @@ fn a_child_naming_no_parent_is_linked_and_ended_by_its_parents_task_post() {
 
 /// The child appears on its first tool event, before the wire names its
 /// parent; the post whose transcript nests under the parent's links it then,
-/// and the parent's `Task` post ends it. The capture's lines: the parent's
-/// start and `Task`, the child's `Read` and its post, the parent's `Task` post.
+/// and the parent's `Task` post ends it.
 #[test]
 fn a_child_is_linked_to_its_parent_once_its_post_names_the_nested_transcript() {
-    const CHILD_POST: usize = 4;
     let lines = lines();
     let (wire, parent) = parse(&lines);
-    assert_eq!(
-        wire.iter().map(event).collect::<Vec<_>>()[..=CHILD_POST],
-        [
-            "sessionStart",
-            "preToolUse",
-            "preToolUse",
-            "postToolUse",
-            "postToolUse"
-        ],
-        "the capture's order"
-    );
-    let child = agent(session(&wire[CHILD_POST - 1]));
-    assert_ne!(child, agent(&parent), "the child is a session of its own");
-    let linked = Drive::hooks().lines(&lines[..CHILD_POST]);
+    let post = |by_parent: bool| {
+        wire.iter()
+            .position(|v| event(v) == "postToolUse" && (session(v) == parent) == by_parent)
+            .expect("the recording posts")
+    };
+    let (child_post, task_post) = (post(false), post(true));
+    let child = agent(session(&wire[child_post]));
+    let linked = Drive::hooks().lines(&lines[..=child_post]);
     linked.assert_clean("a nested child's post");
     let slot = &linked.scene.agents[&child];
     assert_eq!(slot.parent_id, Some(agent(&parent)), "its post links it");
     assert!(slot.exiting_at.is_none(), "and nothing has ended it yet");
-    let done = Drive::hooks().lines(&lines[..=CHILD_POST]);
+    let done = Drive::hooks().lines(&lines[..=task_post]);
     assert!(
         done.scene.agents[&child].exiting_at.is_some(),
         "the parent's Task post ends its child"
