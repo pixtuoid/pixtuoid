@@ -2267,6 +2267,55 @@ fn a_foreground_resume_of_a_background_child_ends_on_its_drain() {
     );
 }
 
+/// The recorded race: a background post (and so its Task's drain) names a
+/// child that has no slot yet, and the child's first hook lands inside the b1
+/// grace, so the cascade fires on a child registered unlinked.
+#[test]
+fn a_background_child_registering_inside_the_grace_is_spared_by_the_cascade() {
+    let mut scene = SceneState::uniform(8);
+    let mut r = Reducer::new();
+    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let parent = AgentId::from_parts(DRAIN_INFERRED, "/p/race.jsonl");
+    let child = AgentId::from_parts(DRAIN_INFERRED, "/p/race/subagents/agent-1.jsonl");
+    let session_start = |agent_id, session_id: &str| AgentEvent::SessionStart {
+        agent_id,
+        source: DRAIN_INFERRED.into(),
+        session_id: session_id.into(),
+        cwd: PathBuf::from("/repo"),
+        parent_id: None,
+    };
+    r.apply(&mut scene, session_start(parent, "p"), t, Transport::Hook);
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        parent,
+        Some("bg"),
+        Some("Agent"),
+        t,
+        Transport::Hook,
+    );
+    let link = AgentEvent::ParentLink {
+        agent_id: child,
+        parent_id: parent,
+        background: true,
+    };
+    r.apply(&mut scene, link, t, Transport::Hook);
+    tool_use_end(&mut r, &mut scene, parent, Some("bg"), t, Transport::Hook);
+    r.apply(
+        &mut scene,
+        session_start(child, "c"),
+        t + B1_CASCADE_GRACE / 2,
+        Transport::Hook,
+    );
+    r.tick(&mut scene, t + B1_CASCADE_GRACE);
+    let slot = &scene.agents[&child];
+    assert_eq!(slot.parent_id, Some(parent), "the child registers linked");
+    assert!(
+        slot.exiting_at.is_none(),
+        "the drain of the post that launched the child walked it out"
+    );
+}
+
 /// A source whose subagents' hooks name the subagent drops nothing: with a
 /// Task in flight, the parent's own hook tool shows.
 #[test]

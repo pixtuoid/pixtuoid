@@ -1466,10 +1466,10 @@ impl Reducer {
     /// parent Running("Delegating") when its Task start shows
     /// ([`Self::start_shows`]) so it doesn't look asleep while subagents work.
     /// b1 subagent-completion inference, where [`ChildEndInference`] says so:
-    /// a drained parent Task means the subtree returned, but for a child a
-    /// background [`AgentEvent::ParentLink`] named — cascade EXIT to the
+    /// a drained parent Task means the subtree returned — cascade EXIT to the
     /// DESCENDANTS, not the parent, so they leave before
-    /// [`STALE_IDLE_TIMEOUT`]. Returns whether it applied `event`: every Task
+    /// [`STALE_IDLE_TIMEOUT`], sparing a child a background
+    /// [`AgentEvent::ParentLink`] named. Returns whether it applied `event`: every Task
     /// dispatch Start that names its call, and the End that drained one.
     fn apply_delegation(
         &mut self,

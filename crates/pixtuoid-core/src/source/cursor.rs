@@ -368,6 +368,13 @@ mod tests {
         };
         for background in [false, true] {
             let evs = post("Task", &names(background));
+            let index = |pick: fn(&AgentEvent) -> bool| evs.iter().position(pick);
+            let identity = index(|e| matches!(e, AgentEvent::Identity { .. }));
+            let link = index(|e| matches!(e, AgentEvent::ParentLink { .. }));
+            assert!(
+                identity < link && identity.is_some(),
+                "the link follows the parent's identity: {evs:?}"
+            );
             assert!(
                 evs.iter().any(|e| matches!(e,
                     AgentEvent::ParentLink { agent_id, parent_id, background: b }
