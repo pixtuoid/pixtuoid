@@ -202,7 +202,8 @@ struct Attempt {
     kind: AttemptKind,
     /// The one parent both the decision and the link read: the event's own,
     /// else the one the id was last linked under, a known child's next life
-    /// (#246).
+    /// (#246), else the one a background dispatch named it under before it
+    /// registered.
     parent: Option<AgentId>,
 }
 
@@ -334,12 +335,16 @@ impl Reducer {
             scene.today = None;
         }
         // What no slot holds: a backlog marker for an id that never
-        // registered, and a gone slot's turns, closed and newest, which
-        // `remove_agent_correlation` keeps through a revive: their one release.
+        // registered, a gone slot's turns, closed and newest, which
+        // `remove_agent_correlation` keeps through a revive, and a background
+        // child whose slot and parent's are both gone: their one release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
         self.corr
             .caught_up
             .retain(|id| scene.agents.contains_key(id));
+        self.corr.background.retain(|child, parent| {
+            scene.agents.contains_key(child) || scene.agents.contains_key(parent)
+        });
     }
 
     /// Mark exiting every non-exiting slot whose source is NOT connected, then
@@ -474,7 +479,19 @@ impl Reducer {
             AgentEvent::ParentLink {
                 agent_id,
                 parent_id,
-            } => self.apply_parent_link(scene, agent_id, parent_id),
+                background,
+            } => {
+                // cursor resumes a finished subagent by its agent id
+                // (cursor.com/docs/subagents, "Resuming subagents"); a resume
+                // posting `isBackground: false` is unverified, and on one the
+                // drain ends the child again.
+                if background {
+                    self.corr.background.insert(agent_id, parent_id);
+                } else {
+                    self.corr.background.remove(&agent_id);
+                }
+                self.apply_parent_link(scene, agent_id, parent_id);
+            }
             AgentEvent::SessionEnd { agent_id, as_child } => {
                 self.apply_session_end(scene, agent_id, as_child, from, now);
             }
@@ -1139,7 +1156,9 @@ impl Reducer {
     fn attempt(&self, id: AgentId, kind: AttemptKind, named: Option<AgentId>) -> Attempt {
         Attempt {
             kind,
-            parent: named.or_else(|| self.corr.remembered_parent(id)),
+            parent: named
+                .or_else(|| self.corr.remembered_parent(id))
+                .or_else(|| self.corr.background.get(&id).copied()),
         }
     }
 
@@ -1451,7 +1470,8 @@ impl Reducer {
     /// b1 subagent-completion inference, where [`ChildEndInference`] says so:
     /// a drained parent Task means the subtree returned — cascade EXIT to the
     /// DESCENDANTS, not the parent, so they leave before
-    /// [`STALE_IDLE_TIMEOUT`]. Returns whether it applied `event`: every Task
+    /// [`STALE_IDLE_TIMEOUT`], sparing a child a background
+    /// [`AgentEvent::ParentLink`] named. Returns whether it applied `event`: every Task
     /// dispatch Start that names its call, and the End that drained one.
     fn apply_delegation(
         &mut self,
@@ -1552,8 +1572,9 @@ impl Reducer {
             tracing::debug!(agent_id = ?id, "b1 grace elapsed — cascading completed subtree");
             fired.push(id);
         }
-        // The delegating parent keeps running; only its subtree walks out.
-        scope::cascade_exit(scene, &fired, scope::StampSeed::No, now);
+        let background = &self.corr.background;
+        let spared = |seed: AgentId, child: AgentId| background.get(&child) == Some(&seed);
+        scope::cascade_exit(scene, &fired, scope::StampSeed::No { spared: &spared }, now);
     }
 
     /// Mark agents as exiting when they haven't emitted any event for longer
