@@ -97,12 +97,17 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// names it in `agent_id` beside the ROOT's `session_id`
 /// (<https://code.claude.com/docs/en/hooks>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
-/// (`Ok(None)`). `SubagentStop` fires "when a subagent finishes" (the same
-/// page's events table), so a child ends without waiting for the stale sweep.
+/// (`Ok(None)`).
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{subagent_fired, subagent_id, subagent_start};
     match hook.event {
         "SubagentStart" => subagent_start(hook, subagent_session).map(Some),
+        // It fires "when a subagent finishes" (the same page's events table),
+        // so a child ends without waiting for the stale sweep. A hook that
+        // blocks or returns `additionalContext` "keeps the subagent running"
+        // instead (the page's SubagentStop section), so that child walks out
+        // until a hook past `STRAGGLER_TTL` brings it back: no record the page
+        // documents ends every subagent.
         "SubagentStop" => {
             let prefixed = subagent_session(subagent_id(hook)?);
             // `SubagentStop` also carries `agent_transcript_path`
