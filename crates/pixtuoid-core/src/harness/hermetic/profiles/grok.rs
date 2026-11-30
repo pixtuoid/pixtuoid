@@ -172,11 +172,12 @@ pub(crate) const PROFILE: Profile = Profile {
         },
         // The background child still works when the blocking spawn after it
         // returns, an end that must not walk it out (grok's `child_end_inference`).
-        // Both keep the orders `merge.rs` folds in its time bound: that spawn
-        // names an agent type that doesn't exist, so it fails with no child of
-        // its own (at main 2bdd1d6a:
+        // Both keep `every_order_of_a_two_transport_run_ends_alike`'s orders
+        // inside its `.config/nextest.toml` bound: that spawn names an agent
+        // type that doesn't exist, so it fails with no child of its own (at main
+        // 2bdd1d6a:
         // `crates/codegen/xai-grok-tools/src/implementations/grok_build/task/mod.rs:811-812`),
-        // and the child's last reply is paced past the watcher's
+        // and the child's last reply is held past the watcher's
         // `DEFAULT_POLL_INTERVAL`, so no transcript line of the spawns can
         // arrive after the hooks of its end.
         Scenario {
@@ -189,6 +190,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "SubagentStart",
                 "PostToolUse",
+                "PostToolUseFailure",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,

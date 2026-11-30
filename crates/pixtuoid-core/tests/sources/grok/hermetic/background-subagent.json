@@ -11,7 +11,7 @@
     {
       "match": { "model": "grok-4.6", "toolCallId": "call_child_read" },
       "response": { "content": "{note}" },
-      "latency": 22000
+      "streamingProfile": { "ttft": 65000 }
     },
     {
       "match": { "model": "grok-4.6", "toolCallId": "call_background_spawn" },

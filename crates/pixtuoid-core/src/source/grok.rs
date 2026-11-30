@@ -107,9 +107,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `turn_completed` line that ends each turn, a tool-less one's
             // included (`grok/fixtures/model-error-hermetic`).
             re_registers_each_turn: true,
-            // Every spawn's Task gets its post_tool_use: a blocking one's at
-            // completion (`grok/fixtures/subagent-hermetic`), a background one's
-            // at once (`grok/fixtures/background-subagent-hermetic`).
+            // Every spawn's Task gets its post_tool_use
+            // (`grok/fixtures/subagent-hermetic`, `background-subagent-hermetic`).
             delegations_are_hook_silent: false,
             // A spawn can return while its child runs: a background one at once
             // (`grok/fixtures/background-subagent-hermetic`), a blocking one past
@@ -118,7 +117,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `task/types.rs:456-459` at `2bdd1d6a63`). Every child ends on its
             // own `session_end` hook and its parent's `subagent_finished` line
             // (`grok/fixtures/subagent-hermetic`), which upstream writes for each
-            // outcome (`crates/codegen/xai-grok-shell/src/extensions/notification.rs:813-822`).
+            // outcome (`crates/codegen/xai-grok-shell/src/extensions/notification.rs:815-825`).
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
@@ -474,7 +473,7 @@ pub(crate) fn extract_grok_cwd(_v: &Value) -> Option<PathBuf> {
 /// (the human label like "Execute `cat note.txt`" appears only on later
 /// `tool_call_update`s, which this fn never sees), so the title IS the display,
 /// and [`SPAWN_TOOL`] a `Task`, as on the hook side.
-fn grok_transcript_tool_detail(title: &str, _raw_input: Option<&Value>) -> ToolDetail {
+fn grok_transcript_tool_detail(title: &str) -> ToolDetail {
     if title == SPAWN_TOOL {
         return ToolDetail::Task;
     }
@@ -713,14 +712,11 @@ mod tests {
         ] {
             let args = args.as_ref();
             assert!(grok_tool_detail(SPAWN_TOOL, args).is_task(), "{args:?}");
-            assert!(
-                grok_transcript_tool_detail(SPAWN_TOOL, args).is_task(),
-                "{args:?}"
-            );
         }
         let read = json!({"background": false});
         assert!(!grok_tool_detail("read_file", Some(&read)).is_task());
-        assert!(!grok_transcript_tool_detail("read_file", Some(&read)).is_task());
+        assert!(grok_transcript_tool_detail(SPAWN_TOOL).is_task());
+        assert!(!grok_transcript_tool_detail("read_file").is_task());
     }
 
     #[test]

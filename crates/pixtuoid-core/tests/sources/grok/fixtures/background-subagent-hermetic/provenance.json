@@ -6,7 +6,7 @@
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 281
+    "blanked": 272
   },
   "aimock": "1.48.0",
   "script": "tests/sources/grok/hermetic/background-subagent.json",
