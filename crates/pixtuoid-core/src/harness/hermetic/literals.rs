@@ -871,7 +871,7 @@ mod tests {
     const AG_INPUT_STEP: &str = "an agy input step: its line decodes to nothing either way";
     /// Why a literal the tail scan reads needs no fixture.
     const TAIL_READ: &str = "read off the tail, outside the decode the strip probes, \
-         so a fixture's line holds it blanked";
+         so no fixture keeps it";
 
     const fn item(module: &'static str, name: &'static str, why: &'static str) -> Exempt {
         Exempt {

@@ -2086,7 +2086,7 @@ mod recorder {
         }
 
         #[test]
-        fn a_re_record_whose_run_wrote_one_more_line_no_decoder_reads_keeps_the_fixture_whole() {
+        fn a_re_record_whose_run_wrote_one_more_line_no_read_needs_keeps_the_fixture_whole() {
             let d = tempfile::tempdir().expect("tempdir");
             let r = codex_reruns(d.path());
             // Run `n` with `n` lines of a type codex's decoders drop (its

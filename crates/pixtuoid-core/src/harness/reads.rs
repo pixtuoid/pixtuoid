@@ -14,9 +14,7 @@ use super::{Capture, Drive, LineFailure, captures};
 use crate::source::daemon::DecodedPresence;
 use crate::source::registry;
 
-/// One strip pass: how many subtrees were blanked, which files were left as
-/// recorded because a line in them is not JSON, and which blank leaves the
-/// decoders read.
+/// One strip pass.
 #[derive(Debug, Default)]
 pub struct Strip {
     /// Subtrees blanked across every file.
@@ -568,7 +566,7 @@ fn probe_text_lines(
     stamped: bool,
 ) -> usize {
     let mut kept: Vec<&str> = text.split('\n').collect();
-    let mut dropped = 0;
+    let mut went = 0;
     let set = |lines: &mut [Value], parts: &[&str]| {
         *lines[i]
             .pointer_mut(at)
@@ -581,13 +579,13 @@ fn probe_text_lines(
         set(lines, &fewer);
         if events_of(source, drive, lines, !stamped) == *base {
             kept = fewer;
-            dropped += 1;
+            went += 1;
         } else {
             k += 1;
         }
     }
     set(lines, &kept);
-    dropped
+    went
 }
 
 #[cfg(test)]
