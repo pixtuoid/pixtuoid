@@ -99,6 +99,10 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// "that identify the subagent"). A main-thread event falls through
 /// (`Ok(None)`). `SubagentStop` fires "when a subagent finishes" (the same
 /// page's events table), so a child ends without waiting for the stale sweep.
+/// A blocking hook "keeps the subagent running" instead (its decision control),
+/// so that child walks out and its next hook re-creates it: deferring every
+/// child's end to a later record would need one per run mode, the background
+/// one undocumented and a Workflow fleet's missing.
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{subagent_fired, subagent_id, subagent_start};
     match hook.event {

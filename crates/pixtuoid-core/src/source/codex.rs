@@ -69,7 +69,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             re_registers_each_turn: true,
             delegations_are_hook_silent: false,
             // `spawn_agent` returns at launch, and a child's SubagentStop ends
-            // it (`codex-rs/core/src/hook_runtime.rs:401-437` at rust-v0.163.0).
+            // it (`codex-rs/core/src/hook_runtime.rs:384` at rust-v0.172.0).
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: true,
@@ -128,8 +128,11 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // readiness).
         "SubagentStart" => subagent_start(hook, str::to_owned).map(Some),
         // End the CHILD promptly, else its rollout lingers until the stale-sweep
-        // (`state::reducer::stale_threshold`). Losing the race against the child's slot creation
-        // leaves a harmless no-op plus that same fallback.
+        // (`state::reducer::stale_threshold`). A blocking hook continues the
+        // child's turn instead (`codex-rs/core/src/session/turn.rs:854-894` at
+        // rust-v0.172.0), so that child walks out and its next hook re-creates
+        // it: its rollout's turn end can't stand in, as an ephemeral thread
+        // writes none and a later turn's hooks can arrive before it.
         "SubagentStop" => Ok(Some(vec![AgentEvent::SessionEnd {
             agent_id: AgentId::from_parts(SOURCE_NAME, subagent_id(hook)?),
             as_child: true,
