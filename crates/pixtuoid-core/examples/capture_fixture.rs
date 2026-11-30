@@ -1495,7 +1495,7 @@ mod recorder {
         reads::strip_corpus(root, |capture, strip| {
             report_not_json(&strip.not_json);
             println!(
-                "{}: blanked {}, {} lines went (a non-empty one counted in both)",
+                "{}: blanked {}, {} lines went (each non-empty one also counted as blanked)",
                 capture
                     .dir
                     .strip_prefix(root)

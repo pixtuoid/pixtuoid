@@ -980,23 +980,31 @@ mod tests {
             "codex",
             &sources_root().join("codex/fixtures/tool-run-hermetic"),
         );
-        let stripped = |planted: bool| {
+        let stripped = |planted: usize| {
             let (d, rollout) = stripped_copy_of(&src);
-            if planted {
+            for _ in 0..planted {
                 plant_unread_line(&rollout);
             }
             let strip = strip_unread("codex", std::slice::from_ref(&rollout)).expect("strip");
+            let gone = strip.lines_gone();
             let reads: Vec<_> = strip.sentinel_reads.into_values().collect();
-            (std::fs::read_to_string(&rollout).expect("read"), reads, d)
+            (
+                std::fs::read_to_string(&rollout).expect("read"),
+                reads,
+                gone,
+                d,
+            )
         };
-        let (bytes, reads, _d) = stripped(false);
+        let (bytes, reads, gone, _d) = stripped(0);
         assert!(
             reads.iter().any(|r| !r.is_empty()),
-            "a read below the planted line"
+            "a read below the planted lines"
         );
-        let (planted, planted_reads, _p) = stripped(true);
+        assert_eq!(gone, 0, "a stripped copy has no line left to go");
+        let (planted, planted_reads, planted_gone, _p) = stripped(2);
         assert_eq!(planted, bytes);
         assert_eq!(planted_reads, reads);
+        assert_eq!(planted_gone, 2, "lines, not the files they went from");
     }
 
     #[test]
@@ -1165,8 +1173,8 @@ mod tests {
             });
             if rewritten {
                 failures.push(format!(
-                    "{label}: the strip rewrites it ({} subtrees blanked, {} lines went, a \
-                     non-empty one counted in both); `just restrip-fixtures`",
+                    "{label}: the strip rewrites it ({} subtrees blanked, {} lines went, each \
+                     non-empty one also counted as blanked); `just restrip-fixtures`",
                     strip.blanked,
                     strip.lines_gone()
                 ));
