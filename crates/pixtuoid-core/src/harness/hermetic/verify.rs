@@ -297,10 +297,10 @@ pub fn verify_source(p: &Profile, dirs: &[PathBuf]) -> std::io::Result<Verdict> 
 }
 
 /// The literal census over runs: each value a decoder's literal matches in
-/// the `committed` fixtures must arrive in some run, as the strip leaves it
-/// (`kept`, as `committed` is), at the same kind and pointer, and each key it
-/// names there in some run at all (`carried`); a `not_yet_literals` entry the
-/// runs would keep once stripped is Stale.
+/// the `committed` fixtures must arrive in some run, raw (`carried`) or as the
+/// strip leaves it (`kept`, as `committed` is), at the same kind and pointer,
+/// and each key it names there in some run at all; a `not_yet_literals` entry
+/// the runs would keep once stripped is Stale.
 fn literal_census(
     p: &Profile,
     population: &BTreeSet<literals::Literal>,
@@ -311,10 +311,12 @@ fn literal_census(
     let mine: Vec<&literals::Literal> = population.iter().filter(|l| l.is_of(p.source)).collect();
     let mut findings = Vec::new();
     for (kind, values) in &committed.values {
-        let seen = kept.values.get(kind);
         for (at, value) in values {
             for l in mine.iter().filter(|l| l.matches(value)) {
-                let arrived = seen.is_some_and(|s| s.iter().any(|(q, v)| q == at && l.matches(v)));
+                let arrived = [carried, kept].iter().any(|f| {
+                    (f.values.get(kind))
+                        .is_some_and(|s| s.iter().any(|(q, v)| q == at && l.matches(v)))
+                });
                 if !arrived {
                     findings.push((
                         Label::Fail,
@@ -3845,6 +3847,26 @@ mod tests {
         }]);
         let got = literal_census(p, &population, &committed, &carried, &kept);
         assert!(got.is_empty(), "{got:?}");
+    }
+
+    #[test]
+    fn a_literal_a_run_line_carried_raw_arrived_though_the_strip_collapsed_the_line() {
+        let p = profile("codex").expect("codex");
+        let file = Path::new("rollout.jsonl");
+        let line = |a: &str, b: &str| serde_json::json!({"type": "response_item", "payload": {"a": a, "b": b}});
+        let (mut committed, mut carried) = (Fields::default(), Fields::default());
+        committed.add(p, file, &line("kept", "renamed"), false);
+        carried.add(p, file, &line("kept", "new"), true);
+        let literal = |text: &str| literals::Literal {
+            module: "codex.rs".to_owned(),
+            item: "ITEM".to_owned(),
+            text: text.to_owned(),
+            how: literals::Match::Exact,
+        };
+        let population = BTreeSet::from([literal("kept"), literal("renamed")]);
+        let got = literal_census(p, &population, &committed, &carried, &Fields::default());
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].1.contains("`renamed`"), "{got:?}");
     }
 
     #[test]
