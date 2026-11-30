@@ -695,8 +695,9 @@ mod tests {
         ));
     }
 
-    /// No spawn's return is its child's (the row's `child_end_inference`), so
-    /// how it runs leaves the dispatch a Task, and only the tool name makes one.
+    /// A spawn's return never ends its child (the registry row's
+    /// `child_end_inference: None`), so a blocking or background spawn alike is
+    /// a Task: only the tool name makes one.
     #[test]
     fn every_spawn_is_a_task() {
         for args in [
