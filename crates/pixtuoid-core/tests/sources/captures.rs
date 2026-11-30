@@ -45,6 +45,13 @@ impl Capture {
         p.is_file().then_some(p)
     }
 
+    /// The files it claims as wire bytes: its transcripts and hook payloads.
+    pub(crate) fn claimed(&self) -> Vec<PathBuf> {
+        let mut fs = self.transcripts();
+        fs.extend(self.hook_payloads());
+        fs
+    }
+
     /// Its directory under `tests/sources`, as the recorder and the issues
     /// spell it ([`slashed_under`](pixtuoid_core::harness::slashed_under)).
     pub(crate) fn label(&self) -> String {
@@ -181,23 +188,12 @@ fn the_walk_sees_every_provenance_on_disk() {
         }
     }
     wire(&sources_root(), &mut wire_on_disk);
-    let claimed: BTreeSet<PathBuf> = every_capture()
-        .iter()
-        .flat_map(|c| {
-            let mut fs = c.transcripts();
-            fs.extend(c.hook_payloads());
-            fs
-        })
-        .collect();
-    let orphans: Vec<String> = wire_on_disk
-        .difference(&claimed)
-        .map(|p| {
-            p.strip_prefix(sources_root())
-                .unwrap_or(p)
-                .display()
-                .to_string()
-        })
-        .collect();
+    let rel = |p: &Path| {
+        pixtuoid_core::harness::slashed_under(&sources_root(), p)
+            .expect("every wire file is under tests/sources")
+    };
+    let claimed: BTreeSet<PathBuf> = every_capture().iter().flat_map(Capture::claimed).collect();
+    let orphans: Vec<String> = wire_on_disk.difference(&claimed).map(|p| rel(p)).collect();
     assert!(
         orphans.is_empty(),
         "wire bytes no capture claims — a `.jsonl` dropped straight into \
@@ -211,17 +207,11 @@ fn the_walk_sees_every_provenance_on_disk() {
         .iter()
         .flat_map(|c| {
             let scanned: BTreeSet<PathBuf> = c.wire_files().into_iter().collect();
-            c.transcripts()
+            c.claimed()
                 .into_iter()
-                .chain(c.hook_payloads())
                 .filter(move |t| !scanned.contains(t))
         })
-        .map(|p| {
-            p.strip_prefix(sources_root())
-                .unwrap_or(&p)
-                .display()
-                .to_string()
-        })
+        .map(|p| rel(&p))
         .collect();
     assert!(
         unscanned.is_empty(),
