@@ -107,8 +107,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `turn_completed` line that ends each turn, a tool-less one's
             // included (`grok/fixtures/model-error-hermetic`).
             re_registers_each_turn: true,
-            // Every spawn's Task gets its post_tool_use
-            // (`grok/fixtures/subagent-hermetic`, `background-subagent-hermetic`).
+            // A child is parented by its parent's `subagent_start` hook or
+            // `subagent_spawned` line before it runs, so its own events keep
+            // the parent fresh (`scope::refresh_lineage`).
             delegations_are_hook_silent: false,
             // A spawn can return while its child runs: a background one at once
             // (`grok/fixtures/background-subagent-hermetic`), a blocking one past

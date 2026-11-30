@@ -1258,10 +1258,11 @@ mod tests {
         }
     }
 
-    /// The least time aimock holds `fixture`'s `reply`: its first content chunk
-    /// waits `streamingProfile.ttft`, else `latency`, and each later one
-    /// `latency` (`dist/sse-writer.js` `calculateDelay` at v1.48.0); the role
-    /// and finish frames it also delays only add to it.
+    /// The least time aimock holds `fixture`'s `reply`: it delays its first
+    /// frame by `streamingProfile.ttft`, else `latency`, and each later frame
+    /// by `latency` (`dist/sse-writer.js` `calculateDelay` at v1.48.0; no
+    /// script sets `tps`), and a reply streams at least one frame per content
+    /// chunk.
     fn held(fixture: &Value, reply: &str) -> Duration {
         let latency = fixture["latency"].as_u64().unwrap_or(0);
         let first = fixture["streamingProfile"]["ttft"]
@@ -1275,11 +1276,11 @@ mod tests {
         Duration::from_millis(first + latency * chunks.saturating_sub(1))
     }
 
-    /// A script holds a reply only to keep its run's later hooks past the
+    /// A script sets `streamingProfile` only to hold a reply past the
     /// watcher's poll, so no transcript line written before can arrive after
-    /// them, which bounds the orders `sources/merge.rs` folds.
+    /// its run's later hooks, which bounds the orders `sources/merge.rs` folds.
     #[test]
-    fn a_held_reply_outlasts_the_watchers_poll() {
+    fn a_streaming_profile_holds_its_reply_past_the_watchers_poll() {
         let mut holds = 0;
         for p in PROFILES {
             for s in p.scenarios {
@@ -1296,7 +1297,7 @@ mod tests {
                     let reply = f["response"]["content"].as_str().unwrap_or_default();
                     assert!(
                         held(f, reply) > crate::source::DEFAULT_POLL_INTERVAL,
-                        "{}/{}: its held reply lands inside the watcher's poll",
+                        "{}/{}: its streamingProfile reply lands inside the watcher's poll",
                         p.source,
                         s.name
                     );
