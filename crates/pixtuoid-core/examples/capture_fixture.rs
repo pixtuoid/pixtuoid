@@ -91,7 +91,8 @@ mod recorder {
     }
 
     /// Whether `plan`'s capture, as `record` tells it, worked: it captured
-    /// something (`wrote`), it is whole, and it ended as scripted.
+    /// something (`wrote`), it is whole, every turn it planned ran, and each
+    /// ended as scripted.
     fn capture_worked(plan: &CapturePlan, record: &CaptureRecord, wrote: &[PathBuf]) -> bool {
         !wrote.is_empty()
             && record.incomplete.is_none()
@@ -235,7 +236,7 @@ mod recorder {
     struct Scratch {
         dir: tempfile::TempDir,
         /// Where a scripted run's logs are copied however it ran: only the
-        /// verdict its tier reaches after this exits says whether it worked,
+        /// verdict its tier reaches after this exits says whether it passed,
         /// and the tier drops a passing run's copy.
         run_copy: Option<PathBuf>,
         needles: fn() -> BTreeSet<String>,
@@ -3407,7 +3408,7 @@ mod recorder {
         }
 
         #[test]
-        fn a_capture_works_only_when_it_captured_something_whole_and_ended_as_scripted() {
+        fn a_capture_works_only_when_it_captured_something_whole_and_ran_every_turn_as_scripted() {
             let record = CaptureRecord {
                 workspace: PathBuf::from("/ws"),
                 cli: "kimi".into(),
@@ -3451,38 +3452,38 @@ mod recorder {
             );
         }
 
-        /// Where a scratch whose driver logged, dropped with `run_copy` and
-        /// `worked`, had its driver's log.
-        fn dropped(run_copy: Option<PathBuf>, worked: bool) -> PathBuf {
+        /// A scratch whose driver logged, dropped with `run_copy` and
+        /// `worked`: its root and where its driver's log was.
+        fn dropped(run_copy: Option<PathBuf>, worked: bool) -> (PathBuf, PathBuf) {
             let logged = driver_logs_with(&[(DAEMON_LOG, b"served")]);
             let mut scratch = Scratch::new(logged, run_copy, BTreeSet::new);
             scratch.worked = worked;
-            let log = driver_dir(scratch.path()).join(DAEMON_LOG);
+            let at = scratch.path().to_path_buf();
+            let log = driver_dir(&at).join(DAEMON_LOG);
             drop(scratch);
-            log
+            (at, log)
         }
 
         #[test]
         fn a_run_that_did_not_work_keeps_its_drivers_logs() {
             let run = tempfile::tempdir().expect("run dir");
             let copy = run.path().join(DRIVER_COPY);
-            let log = dropped(Some(copy.clone()), false);
+            let (_, log) = dropped(Some(copy.clone()), false);
             assert!(
                 copy.join(DAEMON_LOG).is_file(),
                 "a scripted run's are copied"
             );
             assert!(!log.exists(), "its whole copy lets the scratch go");
 
-            let log = dropped(None, false);
+            let (at, log) = dropped(None, false);
             assert!(log.is_file(), "another's stay in its scratch");
-            let scratch = log.ancestors().nth(2).expect("the scratch");
-            std::fs::remove_dir_all(scratch).expect("cleanup");
+            std::fs::remove_dir_all(at).expect("cleanup");
         }
 
         #[test]
         fn a_capture_that_worked_keeps_only_a_scripted_runs_logs() {
             assert!(
-                !dropped(None, true).exists(),
+                !dropped(None, true).1.exists(),
                 "an operator's capture that worked"
             );
             let run = tempfile::tempdir().expect("run dir");
@@ -3490,7 +3491,7 @@ mod recorder {
             dropped(Some(copy.clone()), true);
             assert!(
                 copy.join(DAEMON_LOG).is_file(),
-                "only the tier's verdict says whether a scripted run worked"
+                "only the tier's verdict says whether a scripted run passed"
             );
         }
 
