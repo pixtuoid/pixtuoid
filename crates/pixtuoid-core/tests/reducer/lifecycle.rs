@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::reducer::{
-    B1_CASCADE_GRACE, EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT,
+    B1_CASCADE_GRACE, EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT, STRAGGLER_TTL,
 };
 use pixtuoid_core::state::{ActivityState, FloorDesk, SceneState};
 
@@ -444,10 +444,10 @@ fn session_start_on_exiting_subagent_does_not_resurrect() {
     );
 }
 
-/// A parent's word links its child's live slot and never registers one: it is
-/// no proof the child lives.
+/// A parent's word links its child's slot and never registers one: it is no
+/// proof the child lives. A walking-out slot keeps its end.
 #[test]
-fn a_parent_link_links_a_live_unlinked_slot_and_never_creates_one() {
+fn a_parent_link_links_an_unlinked_slot_and_never_creates_one() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -467,7 +467,7 @@ fn a_parent_link_links_a_live_unlinked_slot_and_never_creates_one() {
             Transport::Hook,
         );
     }
-    sess_end(&mut r, &mut scene, ended, false, t0, Transport::Hook);
+    sess_end(&mut r, &mut scene, ended, true, t0, Transport::Hook);
     for (agent_id, parent_id) in [
         (child, parent),
         (unseen, parent),
@@ -495,13 +495,28 @@ fn a_parent_link_links_a_live_unlinked_slot_and_never_creates_one() {
     assert_eq!(parent_of(unseen), None, "an absent child stays absent");
     assert_eq!(
         parent_of(ended),
-        Some(None),
-        "an exiting slot's life is over"
+        Some(Some(parent)),
+        "a walking-out slot is linked"
     );
     assert_eq!(
         parent_of(parent),
         Some(None),
         "a link that would close a cycle is refused"
+    );
+    r.tick(
+        &mut scene,
+        t0 + EXIT_GRACE_WINDOW + Duration::from_millis(1),
+    );
+    identity(
+        &mut r,
+        &mut scene,
+        ended,
+        "cursor",
+        t0 + EXIT_GRACE_WINDOW + (STRAGGLER_TTL - EXIT_GRACE_WINDOW) / 2,
+    );
+    assert!(
+        !scene.agents.contains_key(&ended),
+        "a straggler re-registered the walking-out slot's finished life"
     );
 }
 

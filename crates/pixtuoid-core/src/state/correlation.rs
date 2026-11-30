@@ -99,6 +99,16 @@ impl ChildEnd {
     }
 }
 
+/// The life a parent link lands on, for [`Correlation::link_applied_parent`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LinkedLife {
+    /// It lives on, so the link revives its record.
+    Live,
+    /// Its slot walks out, and its end still times the straggler window and
+    /// the child gate.
+    Exiting,
+}
+
 /// Per agent, the wire ids already counted. Nested (not `(AgentId, String)`-keyed)
 /// so a membership probe borrows `&str` without allocating and a life's eviction
 /// is one `remove`.
@@ -383,15 +393,22 @@ impl Correlation {
         self.lifecycles.get(&id).and_then(|l| l.parent_id)
     }
 
-    /// Record an APPLIED child→parent link, REVIVING the record: clearing
-    /// `child_end` marks this life alive so [`Correlation::gc`] can't
+    /// Record an APPLIED child→parent link, REVIVING a [`LinkedLife::Live`]
+    /// record: clearing `child_end` marks it alive so [`Correlation::gc`] can't
     /// prune the memory while the child still lives. The ONE home of that
     /// coupled write — every arm that links calls it, so a new link site can't
     /// set `parent_id` and forget the clear.
-    pub(super) fn link_applied_parent(&mut self, child: AgentId, parent: AgentId) {
+    pub(super) fn link_applied_parent(
+        &mut self,
+        child: AgentId,
+        parent: AgentId,
+        life: LinkedLife,
+    ) {
         let l = self.lifecycles.entry(child).or_default();
         l.parent_id = Some(parent);
-        l.child_end = None;
+        if life == LinkedLife::Live {
+            l.child_end = None;
+        }
     }
 
     /// A session ended: a child's end from either transport, else a hook's end
@@ -513,22 +530,29 @@ mod tests {
     }
 
     #[test]
-    fn link_applied_parent_sets_the_link_and_revives_an_ended_entry() {
-        let child = AgentId::from_parts("claude-code", "child");
-        let parent = AgentId::from_parts("claude-code", "parent");
+    fn link_applied_parent_revives_only_a_live_life() {
+        let [child, walking, parent] =
+            ["child", "walking", "parent"].map(|s| AgentId::from_parts("claude-code", s));
         let mut corr = Correlation::default();
         corr.note_end(child, Transport::Hook, true, t0());
-        corr.link_applied_parent(child, parent);
+        corr.link_applied_parent(child, parent, LinkedLife::Live);
         let entry = &corr.lifecycles[&child];
         assert_eq!(entry.parent_id, Some(parent));
-        assert_eq!(
-            entry.child_end, None,
-            "a re-link must clear the end (revive)"
-        );
+        assert_eq!(entry.child_end, None, "a live re-link clears the end");
         assert!(
             corr.recent_child_end(child, t0() + Duration::from_secs(1))
                 .is_none(),
             "a revived entry is no longer 'recently ended'"
+        );
+
+        corr.note_end(walking, Transport::Hook, true, t0());
+        corr.link_applied_parent(walking, parent, LinkedLife::Exiting);
+        let entry = &corr.lifecycles[&walking];
+        assert_eq!(entry.parent_id, Some(parent));
+        assert_eq!(
+            entry.child_end,
+            Some(ChildEnd::Reported(t0())),
+            "an exiting link kept no end"
         );
     }
 
@@ -568,7 +592,11 @@ mod tests {
         corr.note_end(old, Transport::Jsonl, true, t0());
         corr.note_end(young, Transport::Jsonl, true, t0() + step);
         let alive = AgentId::from_parts("claude-code", "alive");
-        corr.link_applied_parent(alive, AgentId::from_parts("claude-code", "parent"));
+        corr.link_applied_parent(
+            alive,
+            AgentId::from_parts("claude-code", "parent"),
+            LinkedLife::Live,
+        );
         corr.gc(t0() + CHILD_END_RELINK_TTL);
         assert!(!corr.lifecycles.contains_key(&old));
         assert!(corr.lifecycles.contains_key(&young));
@@ -655,7 +683,7 @@ mod tests {
         let child = AgentId::from_parts("claude-code", "child");
         let parent = AgentId::from_parts("claude-code", "parent");
         let mut corr = Correlation::default();
-        corr.link_applied_parent(child, parent);
+        corr.link_applied_parent(child, parent, LinkedLife::Live);
         corr.note_end(child, Transport::Hook, true, t0());
 
         let after_gate = t0() + CHILD_END_GATE_TTL + Duration::from_secs(1);
@@ -683,7 +711,7 @@ mod tests {
         let child = AgentId::from_parts("claude-code", "child");
         let mut corr = Correlation::default();
         corr.note_end(root, Transport::Hook, false, t0());
-        corr.link_applied_parent(child, root);
+        corr.link_applied_parent(child, root, LinkedLife::Live);
         let removed = t0() + Duration::from_secs(4);
         corr.note_removed(root, removed);
         corr.note_removed(child, removed);

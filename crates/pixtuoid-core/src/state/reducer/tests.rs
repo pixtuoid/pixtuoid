@@ -399,7 +399,8 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
         t0,
         Transport::Hook,
     );
-    r.corr.link_applied_parent(id, parent);
+    r.corr
+        .link_applied_parent(id, parent, crate::state::correlation::LinkedLife::Live);
     r.corr.note_removed(id, t0);
     let remembered = |kind| r.attempt(id, kind, None);
     assert!(
@@ -514,7 +515,8 @@ fn an_exiting_root_that_adopts_its_remembered_parent_does_not_revive() {
     let mut r = super::Reducer::new();
     let mut scene = SceneState::uniform(4);
     r.apply(&mut scene, start.clone(), t0, Transport::Hook);
-    r.corr.link_applied_parent(id, parent);
+    r.corr
+        .link_applied_parent(id, parent, crate::state::correlation::LinkedLife::Live);
     r.apply(
         &mut scene,
         AgentEvent::SessionEnd {

@@ -1156,6 +1156,61 @@ fn an_identity_first_subagent_is_not_revived_by_its_delayed_start() {
     );
 }
 
+/// The delayed Start links that finished life and keeps its end, so past its
+/// walkout a straggler of it is refused, and past the straggler window its next
+/// turn rejoins the parent, as a linked subagent's do.
+#[test]
+fn an_identity_first_subagents_delayed_start_keeps_its_end_for_the_straggler_window() {
+    use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let cc = CcTurns::new(&mut r, &mut scene);
+    cc.tool(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
+    let stop = cc.t0 + Duration::from_secs(2);
+    cc.stop(&mut r, &mut scene, stop);
+    cc.start(&mut r, &mut scene, stop + Duration::from_millis(40));
+    assert_eq!(scene.agents[&cc.child].parent_id, Some(cc.root));
+    r.tick(
+        &mut scene,
+        stop + EXIT_GRACE_WINDOW + Duration::from_millis(1),
+    );
+    assert!(
+        !scene.agents.contains_key(&cc.child),
+        "gone after its walkout"
+    );
+    cc.tool(
+        &mut r,
+        &mut scene,
+        stop + EXIT_GRACE_WINDOW + (STRAGGLER_TTL - EXIT_GRACE_WINDOW) / 2,
+    );
+    assert!(
+        !scene.agents.contains_key(&cc.child),
+        "a straggler re-registered the finished life"
+    );
+    cc.tool(&mut r, &mut scene, stop + STRAGGLER_TTL);
+    assert_eq!(
+        scene.agents.get(&cc.child).map(|s| s.parent_id),
+        Some(Some(cc.root)),
+        "the next turn past the straggler window lost its parent"
+    );
+}
+
+/// #1701 for an Identity-first subagent: past its delayed Start, the next
+/// turn's Start inside the walkout revives it in place.
+#[test]
+fn an_identity_first_subagent_resumed_inside_its_walkout_revives_in_place() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let cc = CcTurns::new(&mut r, &mut scene);
+    cc.tool(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
+    let stop = cc.t0 + Duration::from_secs(2);
+    cc.stop(&mut r, &mut scene, stop);
+    cc.start(&mut r, &mut scene, stop + Duration::from_millis(40));
+    cc.start(&mut r, &mut scene, stop + Duration::from_secs(1));
+    assert!(cc.live(&scene), "the next turn's Start was refused");
+    assert_eq!(scene.agents[&cc.child].parent_id, Some(cc.root));
+}
+
 /// Past its exit window and the straggler window, inside the child-end gate, a
 /// hook start is a new life under a live parent.
 #[test]

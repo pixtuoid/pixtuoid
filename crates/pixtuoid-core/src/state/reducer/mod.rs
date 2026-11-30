@@ -7,7 +7,7 @@ use crate::source::decoder::label_prefix_for;
 use crate::source::registry::{ChildEndInference, SourceCaps};
 use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
-use crate::state::correlation::{Correlation, elapsed_at_least};
+use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
 use crate::state::fsm::SettleCtx;
 use crate::state::requests::{Ended, Raise};
 use crate::state::turns::{Brackets, End, Start};
@@ -193,7 +193,12 @@ fn backfill_cwd<'a>(slot: &mut AgentSlot, cwd: &'a std::path::Path) -> Option<&'
 /// late applies.
 fn link_existing(corr: &mut Correlation, slot: &mut AgentSlot, parent: AgentId) {
     slot.parent_id = Some(parent);
-    corr.link_applied_parent(slot.agent_id, parent);
+    let life = if slot.exiting_at.is_some() {
+        LinkedLife::Exiting
+    } else {
+        LinkedLife::Live
+    };
+    corr.link_applied_parent(slot.agent_id, parent, life);
 }
 
 /// What a creating or reviving event asks of an id, for [`Reducer::authorizes`].
@@ -1011,14 +1016,9 @@ impl Reducer {
         }
     }
 
-    /// The `ParentLink` arm: only a live slot takes the parent, since linking an
-    /// exiting one would revive its record ([`Correlation::link_applied_parent`]).
+    /// The `ParentLink` arm.
     fn apply_parent_link(&mut self, scene: &mut SceneState, agent_id: AgentId, parent: AgentId) {
-        let Some(slot) = scene
-            .agents
-            .get(&agent_id)
-            .filter(|s| s.exiting_at.is_none())
-        else {
+        let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
         let ctx = IdentityCtx {
@@ -1269,10 +1269,10 @@ impl Reducer {
     }
 
     /// Fold a duplicate or late `SessionStart` into an EXISTING slot. A
-    /// pending parent link is applied ONCE — never re-parented — and revives its
-    /// lifecycle (#244/#246). A duplicate is genuine liveness (Codex/Reasonix
-    /// re-emit one per `UserPromptSubmit`), and an exiting slot resurrects when
-    /// `revive`.
+    /// pending parent link is applied ONCE — never re-parented — and revives a
+    /// live slot's lifecycle (#244/#246). A duplicate is genuine liveness
+    /// (Codex/Reasonix re-emit one per `UserPromptSubmit`), and an exiting slot
+    /// resurrects when `revive`.
     fn enrich_existing_start(
         &mut self,
         scene: &mut SceneState,
@@ -1316,7 +1316,7 @@ impl Reducer {
             // `recent_proof_of_life` deliberately SURVIVES a resurrect.
             self.remove_agent_correlation(&agent_id);
             if let Some(p) = slot.parent_id {
-                self.corr.link_applied_parent(agent_id, p);
+                self.corr.link_applied_parent(agent_id, p, LinkedLife::Live);
             }
         }
         if seat {
@@ -1334,7 +1334,7 @@ impl Reducer {
         now: SystemTime,
     ) -> &'s mut AgentSlot {
         if let Some(p) = parent {
-            self.corr.link_applied_parent(id, p);
+            self.corr.link_applied_parent(id, p, LinkedLife::Live);
         }
         self.register_slot(scene, id, ctx, parent, now)
     }
