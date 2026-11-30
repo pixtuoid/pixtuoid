@@ -33,9 +33,9 @@
   },
   "sentinel_reads": {
     "2026-11-29T16-53-08-583Z_01a22839-8767-7613-ba59-205c226784e3.jsonl": [
-      "11:/message/usage/cacheWrite",
-      "14:/message/usage/cacheWrite",
       "1:/title",
+      "4:/message/usage/cacheWrite",
+      "6:/message/usage/cacheWrite",
       "8:/message/usage/cacheWrite"
     ]
   }

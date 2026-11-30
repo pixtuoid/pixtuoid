@@ -34,16 +34,16 @@
   },
   "sentinel_reads": {
     "2026-11-29T16-53-24-714Z_01a22839-c66a-70d9-bbdf-6f83aac5919c.jsonl": [
-      "11:/message/usage/cacheWrite",
-      "14:/message/usage/cacheWrite",
       "1:/title",
+      "4:/message/usage/cacheWrite",
+      "6:/message/usage/cacheWrite",
       "8:/message/usage/cacheWrite"
     ],
     "2026-11-29T16-53-24-714Z_01a22839-c66a-70d9-bbdf-6f83aac5919c/Reader.jsonl": [
-      "10:/message/usage/cacheWrite",
-      "13:/message/usage/cacheWrite",
       "1:/title",
-      "5:/usage/cacheWrite"
+      "3:/usage/cacheWrite",
+      "5:/message/usage/cacheWrite",
+      "7:/message/usage/cacheWrite"
     ]
   }
 }

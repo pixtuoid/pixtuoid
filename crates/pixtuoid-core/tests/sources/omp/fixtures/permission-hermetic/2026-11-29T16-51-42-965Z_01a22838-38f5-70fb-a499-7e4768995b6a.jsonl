@@ -1,12 +1,7 @@
 {"type":"title","v":0,"title":"","updatedAt":"","pad":""}
 {"type":"session","version":0,"id":"","timestamp":"2026-11-29T16:51:42.965Z","cwd":"/tmp/pixtuoid-capture/proj"}
-{}
 {"type":"thinking_level_change","id":"","parentId":"","timestamp":"2026-11-29T16:51:43.011Z","runtime":{},"thinkingLevel":"high","configured":null}
-{}
-{}
-{}
 {"type":"message","id":"0bd3c729","parentId":"","timestamp":"2026-11-29T16:51:44.969Z","runtime":{},"message":{"role":"assistant","content":[{"type":"toolCall","id":"call_kjPoQAkBjxtJdQc-","name":"bash","arguments":{"i":"","command":"rm NOTE.txt"},"partialArgs":"","streamIndex":0}],"api":"","provider":"","model":"gpt-4.1","usage":{"input":3269,"output":14,"cacheRead":0,"cacheWrite":0,"totalTokens":0,"cost":{}},"stopReason":"","timestamp":0,"responseId":"","duration":0,"ttft":0,"completedAt":0,"contextSnapshot":{}}}
-{}
 {"type":"custom","customType":"tool_approval_requested","data":{"toolCallId":"call_kjPoQAkBjxtJdQc-","toolName":"bash","approvalMode":"","requestedAt":""},"id":"8e001662","parentId":"","timestamp":"2026-11-29T16:51:44.973Z","runtime":{}}
 {"type":"custom","customType":"tool_approval_resolved","data":{"toolCallId":"call_kjPoQAkBjxtJdQc-","toolName":"","approved":false,"reason":"","resolvedAt":""},"id":"","parentId":"","timestamp":"2026-11-29T16:51:44.974Z","runtime":{}}
 {"type":"message","id":"","parentId":"","timestamp":"2026-11-29T16:51:44.974Z","runtime":{},"message":{"role":"toolResult","toolCallId":"call_kjPoQAkBjxtJdQc-","toolName":"","content":[],"details":{},"isError":false,"timestamp":0}}

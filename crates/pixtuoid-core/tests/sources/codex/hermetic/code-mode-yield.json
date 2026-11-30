@@ -5,7 +5,7 @@
       "response": { "content": "pong", "usage": { "input_tokens": 12, "output_tokens": 7 } }
     },
     {
-      "match": { "toolResultContains": "Script running with cell ID 1" },
+      "match": { "toolResultContains": "Script running with cell ID 1", "sequenceIndex": 0 },
       "response": {
         "toolCalls": [ { "id": "call_hermetic_wait_cell_1", "name": "wait", "arguments": { "cell_id": "1" } } ],
         "usage": { "input_tokens": 12, "output_tokens": 7 }
