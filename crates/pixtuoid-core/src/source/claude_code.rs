@@ -106,8 +106,8 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
         // so a child ends without waiting for the stale sweep. A hook that
         // blocks or returns `additionalContext` "keeps the subagent running"
         // instead (the page's SubagentStop section), so that child walks out
-        // until a later hook brings it back: no other record the page
-        // documents ends every subagent.
+        // until a later hook brings it back: no record the page documents
+        // ends every subagent.
         "SubagentStop" => {
             let prefixed = subagent_session(subagent_id(hook)?);
             // `SubagentStop` also carries `agent_transcript_path`
