@@ -81,7 +81,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_cursor_hook_payload,
-            cross_fired: Some(crate::source::grok::cross_fired),
+            cross_fired: Some(crate::source::grok::cross_fired_through_another_config),
         }),
         caps: SourceCaps {
             // An interactive session's hooks can resolve to different ancestors

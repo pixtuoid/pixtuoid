@@ -79,7 +79,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 
 /// What grok and cursor-agent cross-fire through Claude Code's hooks.
 fn cross_fired(obj: &HookObject) -> bool {
-    crate::source::grok::cross_fired(obj)
+    crate::source::grok::cross_fired_through_another_config(obj)
         || crate::source::cursor::cross_fired_through_claude_code(obj)
 }
 

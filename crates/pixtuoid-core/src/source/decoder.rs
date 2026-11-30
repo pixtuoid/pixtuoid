@@ -362,14 +362,14 @@ fn decodes_to_nothing(
     if desc.is_daemon() {
         return true;
     }
-    let cross_fired = desc
+    let is_cross_fired = desc
         .hook()
         .and_then(HookDecoding::cross_fired)
-        .is_some_and(|cross_fired| cross_fired(obj));
-    if cross_fired {
+        .is_some_and(|fired_by_another| fired_by_another(obj));
+    if is_cross_fired {
         tracing::trace!(source, "dropping a cross-fired hook payload");
     }
-    cross_fired
+    is_cross_fired
 }
 
 /// `obj`'s string field `key`, `None` when absent or EMPTY: an empty id or

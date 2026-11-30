@@ -150,8 +150,8 @@ pub(crate) const HOOK_EVENT_NAME: &str = "hookEventName";
 /// (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:67-77`) and fires the
 /// shim installed there with its OWN camelCase payload, so a duplicate arrives
 /// tagged `claude-code`/`cursor` beside the grok-tagged one. Only those two rows
-/// name it, so another camelCase source's payload stays an observed decode error.
-pub(crate) fn cross_fired(obj: &HookObject) -> bool {
+/// name it, so an unregistered source's camelCase payload stays an observed decode error.
+pub(crate) fn cross_fired_through_another_config(obj: &HookObject) -> bool {
     obj.contains_key(HOOK_EVENT_NAME)
 }
 
