@@ -714,8 +714,8 @@ mod recorder {
 
     /// Replaces the fixture's bytes whole, where a live recording writes `.new`
     /// beside them: the old ones are git's. A run whose record equals theirs but
-    /// for `captured`, and whose bytes and reads match theirs up to ids and
-    /// clocks, leaves both be.
+    /// for `captured` and `deidentified`, the strip's tally of what it took, and
+    /// whose bytes and reads match theirs up to ids and clocks, leaves both be.
     fn promote(
         run: &Path,
         root: &Path,
@@ -2085,9 +2085,8 @@ mod recorder {
             assert_eq!(snapshot(&r.dest), before, "only ids differ");
         }
 
-        /// How many lines no decoder reads a CLI writes moves run to run (Claude
-        /// Code's around a tool call), and so does the strip's count of what it
-        /// took.
+        /// A run with one more unread line leaves the fixture and its record
+        /// as they were.
         #[test]
         fn a_re_record_whose_run_wrote_one_more_line_no_decoder_reads_keeps_the_fixture_whole() {
             let d = tempfile::tempdir().expect("tempdir");

@@ -961,9 +961,8 @@ mod tests {
         std::fs::write(file, format!("{head}\n{UNREAD_LINE}\n{rest}")).expect("write");
     }
 
-    /// How many lines no decoder reads a CLI writes moves run to run (Claude
-    /// Code's around a tool call), so one more leaves the stripped bytes and
-    /// the lines their reads are recorded on as they were.
+    /// One more unread line leaves the stripped bytes and the lines their reads
+    /// are recorded on as they were.
     #[test]
     fn a_line_no_decoder_reads_leaves_no_trace() {
         let src = transcript_in(
