@@ -2227,7 +2227,8 @@ fn a_claude_code_background_child_outlives_its_launch() {
 }
 
 /// A child its parent ran in the background outlives that dispatch's drain,
-/// and a foreground resume is its return again: that drain walks it out.
+/// and a foreground resume (unverified upstream) is its return again: that
+/// drain walks it out.
 #[test]
 fn a_foreground_resume_of_a_background_child_ends_on_its_drain() {
     let mut scene = SceneState::uniform(8);
