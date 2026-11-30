@@ -323,7 +323,7 @@ pub const FORWARDED_AT_STAMP: &str = "_shim_ts_ms";
 
 /// Every key the shim stamps on a hook payload.
 #[doc(hidden)]
-pub const SHIM_STAMPS: [&str; 4] = [FORWARDED_AT_STAMP, SOURCE_STAMP, EVENT_STAMP, PID_STAMP];
+pub const SHIM_STAMPS: [&str; 3] = [FORWARDED_AT_STAMP, SOURCE_STAMP, PID_STAMP];
 
 /// The CLI a hook payload belongs to — read ONLY from the shim-owned
 /// [`SOURCE_STAMP`]. CC's public `source` field carries the SessionStart REASON
@@ -476,10 +476,6 @@ pub(crate) fn hook_identity(
         non_empty(obj, "cwd").map(std::path::PathBuf::from),
     )
 }
-
-/// Where the shim stamps an installed command's `--hook-event`, for a CLI whose
-/// payload names no event.
-pub const EVENT_STAMP: &str = "_pixtuoid_event";
 
 /// Decode one hook payload into the event sequence the reducer applies.
 ///
@@ -2288,7 +2284,7 @@ mod tests {
             ),
             (
                 antigravity::SOURCE_NAME,
-                json!({EVENT_STAMP: "PreToolUse"}),
+                json!({"hookEventName": "PreToolUse"}),
                 "conversationId",
             ),
             (dsh::SOURCE_NAME, json!({"type": "tool_call"}), "sessionId"),
@@ -2432,7 +2428,7 @@ mod tests {
             ),
             (
                 antigravity::SOURCE_NAME,
-                json!({EVENT_STAMP: UNKNOWN, "conversationId": "s"}),
+                json!({"hookEventName": UNKNOWN, "conversationId": "s"}),
             ),
             (dsh::SOURCE_NAME, json!({"type": UNKNOWN, "sessionId": "s"})),
             (omp::SOURCE_NAME, json!({"type": UNKNOWN, "sessionId": "s"})),

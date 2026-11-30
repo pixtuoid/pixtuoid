@@ -825,7 +825,7 @@ fn an_answered_agy_question_clears_requires_action_on_either_transport() {
     let hook = |event: &str| {
         (
             json!({
-                "_pixtuoid_source": SOURCE_NAME, "_pixtuoid_event": event,
+                "_pixtuoid_source": SOURCE_NAME, "hookEventName": event,
                 "conversationId": "c1", "workspacePaths": ["/repo"], "stepIdx": 2,
                 "toolCall": { "name": "ask_question", "args": {} },
             }),

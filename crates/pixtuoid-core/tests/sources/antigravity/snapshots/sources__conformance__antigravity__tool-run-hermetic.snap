@@ -3,71 +3,71 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ToolUseStart:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-2
     detail:
       Generic:
         display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - ToolUseStart:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-3
     detail:
       Generic:
         display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - ToolUseEnd:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-2
 - ToolUseEnd:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-3
 - SessionStart:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     source: antigravity
-    session_id: e8d0d675-634a-4c77-be39-674fe61e84eb
+    session_id: 39f6c92f-cb09-4773-86df-1b32813527d2
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     source: antigravity
-    session_id: e8d0d675-634a-4c77-be39-674fe61e84eb
+    session_id: 39f6c92f-cb09-4773-86df-1b32813527d2
     cwd: /private/tmp/pixtuoid-capture/proj
 - Identity:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     source: antigravity
-    session_id: e8d0d675-634a-4c77-be39-674fe61e84eb
+    session_id: 39f6c92f-cb09-4773-86df-1b32813527d2
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-2
     detail:
       Generic:
         display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - Identity:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     source: antigravity
-    session_id: e8d0d675-634a-4c77-be39-674fe61e84eb
+    session_id: 39f6c92f-cb09-4773-86df-1b32813527d2
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-2
 - Identity:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     source: antigravity
-    session_id: e8d0d675-634a-4c77-be39-674fe61e84eb
+    session_id: 39f6c92f-cb09-4773-86df-1b32813527d2
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-3
     detail:
       Generic:
         display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - Identity:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     source: antigravity
-    session_id: e8d0d675-634a-4c77-be39-674fe61e84eb
+    session_id: 39f6c92f-cb09-4773-86df-1b32813527d2
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175
     tool_use_id: ag-3
 - TurnEnd:
-    agent_id: 1100019716419814406
+    agent_id: 5249646733927373175

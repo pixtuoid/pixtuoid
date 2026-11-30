@@ -26,7 +26,6 @@ pub(crate) fn windows_short_path(long: &str) -> Option<String> {
 /// `the_shim_reads_every_token_its_writers_spell` pins.
 pub(crate) const SOURCE_FLAG: &str = " --source ";
 pub(crate) const EVENT_FLAG: &str = " --event ";
-pub(crate) const HOOK_EVENT_FLAG: &str = " --hook-event ";
 
 /// The env var the shim reads the source from when no `--source` rides;
 /// `the_shim_reads_every_token_its_writers_spell` pins the shim's copy.
@@ -254,7 +253,7 @@ mod tests {
 
 #[cfg(test)]
 mod parity {
-    use super::{EVENT_FLAG, HOOK_EVENT_FLAG, SOURCE_ENV, SOURCE_FLAG};
+    use super::{EVENT_FLAG, SOURCE_ENV, SOURCE_FLAG};
 
     /// The hook writers splice the source name unquoted into a shell or cmd.exe
     /// command line.
@@ -275,7 +274,7 @@ mod parity {
     #[test]
     fn the_shim_reads_every_token_its_writers_spell() {
         let shim = include_str!("../../../../pixtuoid-hook/src/main.rs");
-        for token in [SOURCE_FLAG, EVENT_FLAG, HOOK_EVENT_FLAG, SOURCE_ENV] {
+        for token in [SOURCE_FLAG, EVENT_FLAG, SOURCE_ENV] {
             let bare = format!("\"{}\"", token.trim());
             assert!(shim.contains(&bare), "the shim reads no {bare}");
         }

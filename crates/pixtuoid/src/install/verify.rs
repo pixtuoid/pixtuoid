@@ -184,46 +184,48 @@ pub(crate) fn flat_json_verify(content: &str, events: &[&str], sentinel: &str) -
 
 /// The shim a shell-form managed command names, a path or the bare name. The
 /// form `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
-/// (single-quoted) and Windows `<path> --source <source>` (bare), either with an
-/// optional trailing ` --event <name>` (CodeWhale) or ` --hook-event <name>` (agy).
+/// (single-quoted) and Windows `<path> --source <source>` (bare), either followed
+/// by the shim's own arguments (CodeWhale's ` --event <name>`).
 pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
-    use crate::install::hook_cmd::{EVENT_FLAG, HOOK_EVENT_FLAG, SOURCE_FLAG};
-    // Strip the trailing event flag with rsplit_once, and only when the
-    // residual head still parses as a writer shape (ends with `'` = Unix quoted
-    // form, contains " --source " = Windows bare form): a quoted path that
-    // literally contains the flag would otherwise be cut mid-path into a bogus
-    // partial token that never `.exists()`.
-    let head = [EVENT_FLAG, HOOK_EVENT_FLAG]
-        .into_iter()
-        .find_map(|flag| match command.rsplit_once(flag) {
-            Some((before, _)) if before.ends_with('\'') || before.contains(SOURCE_FLAG) => {
-                Some(before)
-            }
-            _ => None,
-        })
-        .unwrap_or(command);
-    // The trailing-quote test discriminates the two forms unambiguously: the Unix
-    // form is single-quoted by `shell_single_quote` so it ENDS with `'`, while a
-    // Windows bare path never does even when it CONTAINS apostrophes
-    // (`C:\O'Brien\…`). Decode by REVERSING the escaping (`'\''` → `'`) rather
-    // than splitting on whitespace, which would truncate a spaced path.
-    if head.ends_with('\'')
-        && let Some(start) = head.find('\'')
-    {
-        let end = head.len() - 1; // the closing `'` (a 1-byte apostrophe)
-        if start < end {
-            return named_shim(&posix_unquote(&head[start..=end]));
+    // The Unix form's shim is the shell word its first quote opens, so what
+    // follows that word is an argument, whatever it spells. Only that form's word
+    // ENDS with `'`: a Windows bare path never does even when it CONTAINS
+    // apostrophes (`C:\O'Brien\…`). Decode by REVERSING the escaping (`'\''` →
+    // `'`) rather than splitting on whitespace, which would truncate a spaced path.
+    if let Some(start) = command.find('\'') {
+        let word = &command[start..word_end(command, start)];
+        if word.len() > 1 && word.ends_with('\'') {
+            return named_shim(&posix_unquote(word));
         }
     }
-    if let Some((path, _)) = head.split_once(crate::install::hook_cmd::SOURCE_FLAG) {
+    if let Some((path, _)) = command.split_once(crate::install::hook_cmd::SOURCE_FLAG) {
         return named_shim(path.trim());
     }
     // Unquoted fallback (hand-edited configs): the last whitespace token —
     // `split_whitespace` never yields an empty one, so no emptiness guard.
-    match head.split_whitespace().next_back() {
+    match command.split_whitespace().next_back() {
         Some(tok) => named_shim(tok),
         None => ShimRef::Unknown,
     }
+}
+
+/// Where the shell word holding byte `start` of `command` ends, read as
+/// [`posix_unquote`] reads it: a `'` toggles quoting, and outside one a `\`
+/// escapes the next char and whitespace ends the word.
+fn word_end(command: &str, start: usize) -> usize {
+    let mut in_quote = false;
+    let mut chars = command[start..].char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\'' => in_quote = !in_quote,
+            '\\' if !in_quote => {
+                chars.next();
+            }
+            c if c.is_whitespace() && !in_quote => return start + i,
+            _ => {}
+        }
+    }
+    command.len()
 }
 
 /// `shim` as a command names it: the installer writes the bare name where PATH is
@@ -365,6 +367,14 @@ mod tests {
         assert_eq!(
             shell_shim_ref(r"C:\bin\pixtuoid-hook.exe --source codewhale --event session_start"),
             ShimRef::Absolute(PathBuf::from(r"C:\bin\pixtuoid-hook.exe"))
+        );
+    }
+
+    #[test]
+    fn shell_shim_ref_ends_the_unix_shim_at_its_quoted_word() {
+        assert_eq!(
+            shell_shim_ref("PIXTUOID_SOURCE=codex '/Users/Jane Doe/hook' --any arg"),
+            ShimRef::Absolute(PathBuf::from("/Users/Jane Doe/hook"))
         );
     }
 

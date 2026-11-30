@@ -5,8 +5,7 @@ use std::path::Path;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    EVENT_STAMP, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty,
-    required,
+    extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField,
@@ -200,11 +199,11 @@ fn decode_ag_tool_call(
     }
 }
 
-/// Where agy's payload names its event and session: its documented input
-/// names no event (hooks.md, "common input fields"), so the shim stamps the
-/// one the installer registered the command for.
-const ENVELOPE: Envelope = Envelope {
-    event_field: EVENT_STAMP,
+/// Where agy's payload names its event and session. `hookEventName` is missing
+/// from antigravity.google/docs/hooks.md's "Common input fields", but agy sends it
+/// on every hook (`antigravity/fixtures/*/hook-payloads.jsonl`).
+pub(crate) const ENVELOPE: Envelope = Envelope {
+    event_field: "hookEventName",
     session_field: SessionField {
         within: None,
         field: "conversationId",
@@ -495,7 +494,7 @@ mod tests {
 
     fn hook(event: &str, extra: Value) -> Value {
         let mut v = serde_json::json!({
-            EVENT_STAMP: event,
+            "hookEventName": event,
             "conversationId": "c1",
             "workspacePaths": ["/repo"],
         });
