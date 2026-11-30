@@ -17,7 +17,8 @@ use crate::source::registry;
 /// One strip pass.
 #[derive(Debug, Default)]
 pub struct Strip {
-    /// Subtrees blanked across every file.
+    /// Subtrees blanked across every file, each non-empty line that went
+    /// counting as one, so [`Self::lines_gone`] overlaps it.
     pub blanked: usize,
     /// Files left whole, each with its first parse error: half-rewriting one
     /// would corrupt the bytes. The committed-tree gate refuses to skip such a
@@ -1164,8 +1165,8 @@ mod tests {
             });
             if rewritten {
                 failures.push(format!(
-                    "{label}: the strip rewrites it ({} subtrees blanked, {} lines went); \
-                     `just restrip-fixtures`",
+                    "{label}: the strip rewrites it ({} subtrees blanked, {} lines went, a \
+                     non-empty one counted in both); `just restrip-fixtures`",
                     strip.blanked,
                     strip.lines_gone()
                 ));
