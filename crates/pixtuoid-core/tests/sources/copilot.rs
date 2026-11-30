@@ -10,6 +10,18 @@ use pixtuoid_core::harness::{Drive, Driven, Reach};
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::state::{ActivityState, ToolUse};
 
+const SRC: &str = "copilot";
+
+/// The capture of `scenario` that `SRC` recorded.
+fn scenario_dir(scenario: &str) -> PathBuf {
+    pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC).join(scenario)
+}
+
+fn transcript(scenario: &str) -> PathBuf {
+    pixtuoid_core::harness::transcript_in(SRC, &scenario_dir(scenario))
+        .unwrap_or_else(|found| panic!("one {SRC} transcript, found {found:?}"))
+}
+
 fn assert_the_refusal_resolves_its_wait(what: &str, d: &Driven) {
     d.assert_clean(what);
     assert!(
@@ -32,9 +44,7 @@ fn assert_the_refusal_resolves_its_wait(what: &str, d: &Driven) {
 
 #[test]
 fn the_recorded_auto_deny_resolves_its_wait() {
-    let t = super::captures::transcript_in(
-        &super::captures::sources_root().join("copilot/fixtures/permission-hermetic"),
-    );
+    let t = transcript("permission-hermetic");
     // Its shutdown would end the slot this reads.
     let lines = super::captures::fixture_lines(&t)
         .into_iter()
@@ -71,9 +81,7 @@ fn an_esc_at_the_prompt_resolves_its_wait() {
 /// parent's failed dispatch could drain it, and the parent stops delegating.
 #[test]
 fn a_failed_child_leaves_and_its_parent_stops_delegating() {
-    let t = super::captures::transcript_in(
-        &super::captures::sources_root().join("copilot/fixtures/child-error-hermetic"),
-    );
+    let t = transcript("child-error-hermetic");
     // Its shutdown would end the parent this reads.
     let lines = super::captures::fixture_lines(&t)
         .into_iter()
@@ -113,7 +121,7 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
 /// A recording's lines, and the fresh tokens of its `session.usage_record`s by
 /// the child each names in its top-level `agentId`, `None` for the root.
 fn usage_records(scenario: &str) -> (PathBuf, Vec<String>, BTreeMap<Option<String>, u64>) {
-    let t = super::captures::transcript_in(&super::captures::sources_root().join(scenario));
+    let t = transcript(scenario);
     let lines = super::captures::fixture_lines(&t);
     let mut by_agent = BTreeMap::new();
     for line in &lines {
@@ -134,7 +142,7 @@ fn usage_records(scenario: &str) -> (PathBuf, Vec<String>, BTreeMap<Option<Strin
 /// meter is each call's own usage record.
 #[test]
 fn a_resumed_run_counts_each_call_once() {
-    let (t, lines, records) = usage_records("copilot/fixtures/resume-hermetic");
+    let (t, lines, records) = usage_records("resume-hermetic");
     let shutdowns = (lines.iter())
         .filter(|l| l.contains(r#""type":"session.shutdown""#))
         .count();
@@ -156,7 +164,7 @@ fn a_resumed_run_counts_each_call_once() {
 /// session counts no usage record twice, its earlier lifetime's included.
 #[test]
 fn a_rewinds_re_read_counts_no_call_twice() {
-    let (t, lines, records) = usage_records("copilot/fixtures/resume-hermetic");
+    let (t, lines, records) = usage_records("resume-hermetic");
     let last_end = (lines.iter())
         .rposition(|l| l.contains(r#""type":"session.shutdown""#))
         .expect("a recorded shutdown");
@@ -173,7 +181,7 @@ fn a_rewinds_re_read_counts_no_call_twice() {
 /// slot.
 #[test]
 fn a_childs_usage_is_its_own() {
-    let (t, lines, records) = usage_records("copilot/fixtures/subagent-hermetic");
+    let (t, lines, records) = usage_records("subagent-hermetic");
     assert!(
         records.len() > 1,
         "no child usage record here, so this recording proves nothing"

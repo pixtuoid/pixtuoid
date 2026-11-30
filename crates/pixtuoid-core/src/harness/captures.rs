@@ -57,9 +57,19 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Every transcript of `source`'s under a capture `dir`, sorted: what
+/// [`transcripts_under`] admits but for the recorder's own hook payloads.
+pub fn transcripts_in(source: &str, dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = transcripts_under(source, dir)
+        .into_iter()
+        .filter(|p| !crate::harness::reads::is_hook_payloads(p))
+        .collect();
+    found.sort();
+    found
+}
+
 /// The one transcript of `source`'s under a capture `dir`, found rather than
-/// named: a re-record gives it a new filename. The registry's admit rule and
-/// the recorder's own hook-payloads test decide what is a transcript.
+/// named: a re-record gives it a new filename.
 ///
 /// # Errors
 ///
@@ -67,10 +77,7 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
 /// beside a promoted `.new` fails here instead of being picked by directory
 /// order.
 pub fn transcript_in(source: &str, dir: &Path) -> Result<PathBuf, Vec<PathBuf>> {
-    let mut found: Vec<PathBuf> = transcripts_under(source, dir)
-        .into_iter()
-        .filter(|p| !crate::harness::reads::is_hook_payloads(p))
-        .collect();
+    let mut found = transcripts_in(source, dir);
     if found.len() == 1 {
         Ok(found.remove(0))
     } else {
@@ -1335,6 +1342,24 @@ mod tests {
         std::fs::write(d.path().join("born.jsonl"), "{\"type\":\"title\"}\n").expect("write");
         let got = transcripts_under("omp", d.path());
         assert_eq!(got, [d.path().join("Reader.jsonl")]);
+    }
+
+    #[test]
+    fn a_capture_lists_only_the_transcripts_its_source_admits_sorted() {
+        // Enough sessions, created last-first, that only a sort lists them as
+        // expected; grok's sibling in each is no transcript.
+        let d = tempfile::tempdir().expect("tempdir");
+        let sessions: Vec<String> = (0..16).map(|i| format!("s{i:02}")).collect();
+        for session in sessions.iter().rev() {
+            std::fs::create_dir_all(d.path().join(session)).expect("mkdir");
+            for name in ["updates.jsonl", "rewind_points.jsonl"] {
+                std::fs::write(d.path().join(session).join(name), "{}").expect("write");
+            }
+        }
+        let want: Vec<PathBuf> = (sessions.iter())
+            .map(|s| d.path().join(s).join("updates.jsonl"))
+            .collect();
+        assert_eq!(transcripts_in("grok", d.path()), want);
     }
 
     #[test]

@@ -16,6 +16,18 @@ use pixtuoid_core::source::omp::omp_id_from_path;
 use pixtuoid_core::state::ActivityState;
 use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
 
+const SRC: &str = "omp";
+
+/// The capture of `scenario` that `SRC` recorded.
+fn scenario_dir(scenario: &str) -> std::path::PathBuf {
+    pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC).join(scenario)
+}
+
+fn transcript(scenario: &str) -> std::path::PathBuf {
+    pixtuoid_core::harness::transcript_in(SRC, &scenario_dir(scenario))
+        .unwrap_or_else(|found| panic!("one {SRC} transcript, found {found:?}"))
+}
+
 fn t0() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)
 }
@@ -233,11 +245,7 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
         "permission-hermetic",
         "tool-run-hermetic",
     ] {
-        let dir = super::captures::sources_root().join(format!("omp/fixtures/{scenario}"));
-        let transcript = super::captures::transcripts_in(&dir)
-            .into_iter()
-            .next()
-            .expect("each relocated round ships its transcript");
+        let transcript = transcript(scenario);
         let tpath = normalize_path_key(&transcript.to_string_lossy());
         let (hooks, hook_lines) = (Drive::hooks(), lines(scenario));
         let hook_events = events(scenario);
@@ -305,11 +313,7 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
 /// The transcript `scenario` recorded, as the watcher reads it: its drive,
 /// seeded as first sight is, and its lines.
 fn transcript_of(scenario: &str) -> (Drive, Vec<String>) {
-    let t = super::captures::transcript_in(
-        &super::captures::sources_root()
-            .join("omp/fixtures")
-            .join(scenario),
-    );
+    let t = transcript(scenario);
     let drive = Drive::transcript_at("omp", &t)
         .expect("omp has a line decoder")
         .seeded();
@@ -460,11 +464,7 @@ fn a_rewritten_sessions_re_read_counts_no_reading_twice() {
     let mut side_calls = 0;
     // approve's TUI run names its session, and the title's spend is a side call.
     for scenario in ["tool-run-hermetic", "approve-hermetic"] {
-        let t = super::captures::transcript_in(
-            &super::captures::sources_root()
-                .join("omp/fixtures")
-                .join(scenario),
-        );
+        let t = transcript(scenario);
         let lines = super::captures::fixture_lines(&t);
         let mut expected = 0;
         for v in lines.iter().map(|l| parsed(l)) {

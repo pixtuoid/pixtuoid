@@ -10,18 +10,19 @@ use pixtuoid_core::harness::Drive;
 use pixtuoid_core::harness::HOOK_PAYLOADS;
 use pixtuoid_core::source::{AgentEvent, ToolDetail};
 
+fn subagent_dir(cli: &str) -> PathBuf {
+    pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), cli)
+        .join("subagent-hermetic")
+}
+
 fn lines(cli: &str, name: &str) -> Vec<String> {
-    super::captures::fixture_lines(
-        &pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), cli)
-            .join("subagent-hermetic")
-            .join(name),
-    )
+    super::captures::fixture_lines(&subagent_dir(cli).join(name))
 }
 
 fn copilot_transcript() -> PathBuf {
-    super::captures::transcript_in(
-        &super::captures::sources_root().join("copilot/fixtures/subagent-hermetic"),
-    )
+    const SRC: &str = "copilot";
+    pixtuoid_core::harness::transcript_in(SRC, &subagent_dir(SRC))
+        .unwrap_or_else(|found| panic!("one {SRC} transcript, found {found:?}"))
 }
 
 fn copilot_events() -> Vec<AgentEvent> {
@@ -35,8 +36,9 @@ fn copilot_events() -> Vec<AgentEvent> {
 
 /// The parent's: omp writes each child inside a same-named DIR beside it.
 fn omp_transcript() -> PathBuf {
-    let dir = super::captures::sources_root().join("omp/fixtures/subagent-hermetic");
-    let mut parents: Vec<_> = super::captures::transcripts_in(&dir)
+    const SRC: &str = "omp";
+    let dir = subagent_dir(SRC);
+    let mut parents: Vec<_> = pixtuoid_core::harness::transcripts_in(SRC, &dir)
         .into_iter()
         .filter(|t| t.parent() == Some(dir.as_path()))
         .collect();

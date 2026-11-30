@@ -19,13 +19,7 @@ use pixtuoid_core::harness::HOOK_PAYLOADS;
 use pixtuoid_core::harness::{Drive, Driven};
 use pixtuoid_core::source::{AgentEvent, registry};
 
-// ONE set of tree helpers, in `captures.rs`. This file kept byte-identical
-// copies whose `read_dir` SWALLOWED errors where the other panics — an
-// unreadable capture dir made `wire_files()` empty, so the redaction rule
-// passed vacuously for it.
-use super::captures::{
-    conformance_scenarios, fixture_lines, saves_transcript, transcript_in, transcripts_in,
-};
+use super::captures::{conformance_scenarios, fixture_lines, saves_transcript};
 
 /// Hook-only-ness comes from the registry row, never a harness-side list — a
 /// second list could mark a JSONL source hook-only and pass the harness without
@@ -66,7 +60,7 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
         "fixture dir {source:?} matches no SourceDescriptor row — dir-name typo, \
          or a removed source whose fixtures should be deleted"
     );
-    let transcripts = transcripts_in(dir);
+    let transcripts = pixtuoid_core::harness::transcripts_in(source, dir);
     let why = if is_hook_only(source) {
         Some("its source is hook-only")
     } else if !saves_transcript(source, dir) {
@@ -139,7 +133,8 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         {
             continue;
         }
-        let transcript = transcript_in(&scenario_dir);
+        let transcript = pixtuoid_core::harness::transcript_in(&source, &scenario_dir)
+            .unwrap_or_else(|found| panic!("{source}: one transcript, found {found:?}"));
         let driven = Drive::transcript_at(&source, &transcript)
             .unwrap_or_else(|| panic!("{source}: no transcript decoder"))
             .seeded()
@@ -231,7 +226,7 @@ fn a_parent_dir_keyed_transcript_is_nested_under_its_session_id() {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        for t in transcripts_in(&scenario_dir) {
+        for t in pixtuoid_core::harness::transcripts_in(&source, &scenario_dir) {
             let parent = t.parent().unwrap().file_name().unwrap().to_string_lossy();
             assert_ne!(
                 parent,

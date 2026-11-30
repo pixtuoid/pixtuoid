@@ -60,7 +60,7 @@ pub use captures::{
     PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_root,
     capture_sandbox, capture_workspace, capture_workspace_tail, captures, files_under,
     fixtures_dir, jsonl_files_under, required_version_probe, slashed_under, transcript_in,
-    transcripts_under, version_answer, wait_until,
+    transcripts_in, transcripts_under, version_answer, wait_until,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.

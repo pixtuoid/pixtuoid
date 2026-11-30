@@ -102,8 +102,10 @@ fn hook_child() -> AgentId {
 /// The recording's child transcript, and the logical path the watcher finds
 /// it at: nested under its root's session.
 fn child_transcript() -> (PathBuf, String) {
-    let dir = super::captures::sources_root().join("claude_code/fixtures/subagent-hermetic");
-    let transcripts = super::captures::transcripts_in(&dir);
+    const SRC: &str = "claude-code";
+    let dir = pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC)
+        .join("subagent-hermetic");
+    let transcripts = pixtuoid_core::harness::transcripts_in(SRC, &dir);
     let stem = |t: &std::path::Path| {
         t.file_stem()
             .map(|s| s.to_string_lossy().into_owned())
@@ -298,8 +300,10 @@ fn a_recorded_background_childs_tools_land_on_the_child() {
 /// usage: in this recording, the thinking and the tool call of one reply.
 #[test]
 fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
-    let dir = super::captures::sources_root().join("claude_code/fixtures/tool-run-hermetic");
-    let transcript = pixtuoid_core::harness::transcript_in("claude-code", &dir)
+    const SRC: &str = "claude-code";
+    let dir = pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC)
+        .join("tool-run-hermetic");
+    let transcript = pixtuoid_core::harness::transcript_in(SRC, &dir)
         .unwrap_or_else(|found| panic!("one recorded transcript, found {found:?}"));
     let body = std::fs::read_to_string(&transcript).expect("a committed recording");
 

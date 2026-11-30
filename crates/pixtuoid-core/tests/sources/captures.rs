@@ -34,17 +34,22 @@ impl Capture {
         self.recorded().note.as_ref().map(NonEmpty::as_str)
     }
 
-    /// The scenario's transcripts — every `.jsonl` that is not the hook payload
-    /// file, RECURSIVELY: a parent-dir-keyed source nests its transcript one
-    /// level down, and a flat read was blind to exactly the fixtures the
-    /// nesting rule forces into that shape.
+    /// The scenario's transcripts, as its source's production watcher admits
+    /// them: a decoding rule must see the files production reads, no more.
     pub(crate) fn transcripts(&self) -> Vec<PathBuf> {
-        transcripts_in(&self.dir)
+        pixtuoid_core::harness::transcripts_in(&self.source, &self.dir)
     }
 
     pub(crate) fn hook_payloads(&self) -> Option<PathBuf> {
         let p = self.dir.join(HOOK_PAYLOADS);
         p.is_file().then_some(p)
+    }
+
+    /// The files it claims as wire bytes: its transcripts and hook payloads.
+    pub(crate) fn claimed(&self) -> Vec<PathBuf> {
+        let mut fs = self.transcripts();
+        fs.extend(self.hook_payloads());
+        fs
     }
 
     /// Its directory under `tests/sources`, as the recorder and the issues
@@ -53,39 +58,6 @@ impl Capture {
         pixtuoid_core::harness::slashed_under(&sources_root(), &self.dir)
             .expect("every capture is under tests/sources")
     }
-
-    /// Every committed byte of this capture, for the rules that read content
-    /// rather than metadata.
-    pub(crate) fn wire_files(&self) -> Vec<PathBuf> {
-        let mut out = self.transcripts();
-        out.extend(self.hook_payloads());
-        out
-    }
-}
-
-/// LOUD, not swallowing: an unreadable capture dir used to make `wire_files()`
-/// return empty, so `a_recorded_capture_that_was_edited_says_so` saw no
-/// sentinels and passed vacuously for that capture.
-fn push_transcripts(dir: &Path, out: &mut Vec<PathBuf>) {
-    for e in read_dir_or_panic(dir) {
-        let p = e.path();
-        if p.is_dir() {
-            push_transcripts(&p, out);
-        } else if p.extension().and_then(|s| s.to_str()) == Some("jsonl")
-            && p.file_name().and_then(|s| s.to_str()) != Some(HOOK_PAYLOADS)
-        {
-            out.push(p);
-        }
-    }
-}
-
-/// The non-hook `.jsonl` under a dir, recursively. THE collector — `conformance.rs`
-/// used to keep a byte-identical copy with a different error policy.
-pub(crate) fn transcripts_in(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    push_transcripts(dir, &mut out);
-    out.sort();
-    out
 }
 
 /// Whether the hermetic turn behind `dir` saved its transcript, by its
@@ -99,12 +71,6 @@ pub(crate) fn saves_transcript(source: &str, dir: &Path) -> bool {
                 .find(|s| dir.ends_with(s.fixture(source)))
         })
         .is_none_or(|s| s.turn.saves_transcript)
-}
-
-pub(crate) fn transcript_in(dir: &Path) -> PathBuf {
-    let mut t = transcripts_in(dir);
-    assert_eq!(t.len(), 1, "{} must ship one transcript", dir.display());
-    t.remove(0)
 }
 
 /// A fixture's JSONL payload as its non-empty lines — this binary's one line
@@ -202,7 +168,8 @@ fn the_walk_sees_every_provenance_on_disk() {
          a file outside every layout shape is one no rule applies to"
     );
     // Provenance counting cannot see an orphan that declares NOTHING, so account
-    // for the WIRE files too: each must belong to a capture the walk returned.
+    // for the WIRE files too: each must be a transcript its capture's source admits,
+    // or its hook payloads.
     let mut wire_on_disk: BTreeSet<PathBuf> = BTreeSet::new();
     fn wire(dir: &Path, out: &mut BTreeSet<PathBuf>) {
         for e in read_dir_or_panic(dir) {
@@ -215,28 +182,19 @@ fn the_walk_sees_every_provenance_on_disk() {
         }
     }
     wire(&sources_root(), &mut wire_on_disk);
-    let claimed: BTreeSet<PathBuf> = every_capture()
-        .iter()
-        .flat_map(|c| {
-            let mut fs = transcripts_in(&c.dir);
-            fs.extend(c.hook_payloads());
-            fs
-        })
-        .collect();
-    let orphans: Vec<String> = wire_on_disk
-        .difference(&claimed)
-        .map(|p| {
-            p.strip_prefix(sources_root())
-                .unwrap_or(p)
-                .display()
-                .to_string()
-        })
-        .collect();
+    let rel = |p: &Path| {
+        pixtuoid_core::harness::slashed_under(&sources_root(), p)
+            .expect("every wire file is under tests/sources")
+    };
+    let claimed: BTreeSet<PathBuf> = every_capture().iter().flat_map(Capture::claimed).collect();
+    let orphans: Vec<String> = wire_on_disk.difference(&claimed).map(|p| rel(p)).collect();
     assert!(
         orphans.is_empty(),
         "wire bytes no capture claims — a `.jsonl` dropped straight into \
          `<module>/fixtures/`, or a whole unregistered `<name>/fixtures/` dir, \
-         declares no provenance and so nothing decodes or scans it:\n  {}",
+         declares no provenance and so nothing decodes or scans it; or a file inside \
+         a capture that its source's admit rule (`harness::transcripts_in`) refuses, \
+         which no decoder reads:\n  {}",
         orphans.join("\n  ")
     );
     // The PREMISE, not a hand-picked count floor: three sibling floors for this
@@ -366,7 +324,7 @@ fn no_identity_key_holds_a_value() {
     );
 
     for c in every_capture() {
-        for wire in c.wire_files() {
+        for wire in c.claimed() {
             let body = std::fs::read_to_string(&wire).expect("read");
             let mut found = BTreeSet::new();
             for (i, line) in body
@@ -492,7 +450,7 @@ fn a_recorded_capture_that_was_edited_says_so() {
                 !before.ends_with("un") && !NEGATIONS.iter().any(|n| before.ends_with(n))
             })
         });
-        let edited = c.wire_files().iter().any(|p| {
+        let edited = c.claimed().iter().any(|p| {
             std::fs::read_to_string(p)
                 .map(|b| sentinels.iter().any(|s| hit(&b, s)))
                 .unwrap_or(false)
@@ -596,7 +554,7 @@ fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
         }
         // codex and omp name transcripts by capture instant — the only date evidence
         // a transcript-only fixture has, and most captures ship no hook payloads.
-        for f in c.wire_files() {
+        for f in c.claimed() {
             if let Some(d) = date_prefix(&f.file_name().unwrap_or_default().to_string_lossy()) {
                 dates.insert(d);
             }

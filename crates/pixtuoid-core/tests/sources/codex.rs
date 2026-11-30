@@ -151,8 +151,10 @@ fn codex_reordered_subagent_stop_before_start_does_not_mint_a_phantom() {
 #[test]
 fn a_seeded_child_rollout_starts_under_the_parent_its_head_names() {
     let (parent, child) = ids();
-    let dir = super::captures::sources_root().join("codex/fixtures/subagent-hermetic");
-    let lines = super::captures::transcripts_in(&dir)
+    const SRC: &str = "codex";
+    let dir = pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC)
+        .join("subagent-hermetic");
+    let lines = pixtuoid_core::harness::transcripts_in(SRC, &dir)
         .into_iter()
         .map(|t| (super::captures::fixture_lines(&t), t))
         .find(|(lines, _)| parsed(&lines[0])["payload"]["parent_thread_id"].is_string())
