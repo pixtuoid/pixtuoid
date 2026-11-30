@@ -215,9 +215,9 @@ pub enum AgentEvent {
         /// The label, minted as a [`Rename`](Self::Rename)'s is.
         label: String,
     },
-    /// A parent's word that `agent_id` is its child: links a live, unlinked
-    /// slot and never registers one, since the parent's event is no proof the
-    /// child lives.
+    /// A parent's word that `agent_id` is its child: links an unlinked slot
+    /// and never registers one, since the parent's event is no proof the child
+    /// lives.
     ParentLink {
         /// The child.
         agent_id: AgentId,
