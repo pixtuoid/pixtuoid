@@ -65,6 +65,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_omp_hook_payload,
+            fired_elsewhere: None,
         }),
         caps: SourceCaps {
             // The `session_exit` entry and the bridge's `session_shutdown` ride

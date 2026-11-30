@@ -61,6 +61,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_cw_hook_payload,
+            fired_elsewhere: None,
         }),
         caps: SourceCaps {
             // The module doc's exit profile.

@@ -8,8 +8,8 @@ use crate::source::decoder::{
     extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
-    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField,
-    SourceCaps, SourceDescriptor, SourceKind, Transcript,
+    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject, Hyphen,
+    SessionField, SourceCaps, SourceDescriptor, SourceKind, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys};
 
@@ -46,6 +46,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_ag_hook_payload,
+            fired_elsewhere: Some(fired_by_another_app),
         }),
         caps: SourceCaps {
             // agy has no session-end hook (hooks.md lists none) and the recordings'
@@ -201,7 +202,8 @@ fn decode_ag_tool_call(
 
 /// Where agy's payload names its event and session. `hookEventName` is missing
 /// from antigravity.google/docs/hooks.md's "Common input fields", but agy sends it
-/// on every hook (`antigravity/fixtures/*/hook-payloads.jsonl`).
+/// on every hook pixtuoid registers (`AG_EVENTS`;
+/// `antigravity/fixtures/*/hook-payloads.jsonl`).
 pub(crate) const ENVELOPE: Envelope = Envelope {
     event_field: "hookEventName",
     session_field: SessionField {
@@ -210,6 +212,19 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
     },
 };
 
+/// Whether another Antigravity app fired the hook: the App and the IDE load
+/// installed plugins too (antigravity.google/docs/hooks.md, "Managing hooks in the
+/// Antigravity App"; antigravity.google/docs/plugins.md, "Standalone IDE plugin
+/// installation"), each naming transcripts under an app data dir of its own
+/// (hooks.md, `transcriptPath`). No recording shows whether they name the event.
+fn fired_by_another_app(obj: &HookObject) -> bool {
+    non_empty(obj, "transcriptPath").is_some_and(|p| {
+        !Path::new(p)
+            .components()
+            .any(|c| c.as_os_str() == CLI_APP_DATA_DIR)
+    })
+}
+
 /// Decode one agy hook payload.
 ///
 /// # Errors
@@ -217,18 +232,6 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
 /// If the payload lacks `conversationId`.
 pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     let (obj, event) = (hook.obj, hook.event);
-    // The App and the IDE load installed plugins too (hooks.md, "Managing hooks
-    // in the Antigravity App"; antigravity.google/docs/plugins.md, "Standalone IDE
-    // plugin installation"), each naming transcripts under an app data dir of its
-    // own (hooks.md, `transcriptPath`).
-    if non_empty(obj, "transcriptPath").is_some_and(|p| {
-        !Path::new(p)
-            .components()
-            .any(|c| c.as_os_str() == CLI_APP_DATA_DIR)
-    }) {
-        tracing::trace!(event, "dropping a hook another Antigravity app fired");
-        return Ok(Some(vec![]));
-    }
     let key = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, key);
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
@@ -579,10 +582,17 @@ mod tests {
             )
         };
         for app in ["antigravity", "antigravity-ide"] {
-            assert!(
-                test_decode(SOURCE_NAME, &at(app)).unwrap().is_empty(),
-                "{app}"
-            );
+            let mut unnamed = at(app);
+            unnamed
+                .as_object_mut()
+                .unwrap()
+                .remove(ENVELOPE.event_field);
+            let logs = crate::test_capture::capture_logs(|| {
+                for v in [at(app), unnamed] {
+                    assert!(test_decode(SOURCE_NAME, &v).unwrap().is_empty(), "{app}");
+                }
+            });
+            assert!(!logs.contains(crate::source::drift::TARGET), "{logs}");
         }
         assert!(
             !test_decode(SOURCE_NAME, &at(CLI_APP_DATA_DIR))

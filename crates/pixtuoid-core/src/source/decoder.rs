@@ -348,36 +348,29 @@ pub(crate) fn test_decode(source: &str, v: &Value) -> DecodeResult<Vec<AgentEven
     decode_hook_payload(stamped)
 }
 
-/// Payloads that decode to NOTHING, quietly. A DAEMON source's payloads ride the
-/// sibling presence channel and carry no `hook_event_name` at all. grok scans
-/// `~/.claude/settings.json` AND `~/.cursor/hooks.json` BY DEFAULT
-/// (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:67-77` at
-/// `xai-org/grok-build` `2bdd1d6a63`, grok's cite base: [`crate::source::grok`]'s module doc)
-/// and fires the shim installed there with its OWN camelCase payload, so a
-/// duplicate arrives tagged `claude-code`/`cursor` beside the grok-tagged one.
+/// Payloads that decode to NOTHING, quietly: a DAEMON source's, which ride the
+/// sibling presence channel and carry no `hook_event_name` at all, and those its
+/// row says another program fired
+/// ([`FiredElsewhere`](crate::source::registry::FiredElsewhere)).
 fn decodes_to_nothing(
     source: &str,
     obj: &serde_json::Map<String, Value>,
     desc: Option<&'static crate::source::registry::SourceDescriptor>,
 ) -> bool {
-    if desc.is_some_and(|d| d.is_daemon()) {
+    let Some(desc) = desc else {
+        return false;
+    };
+    if desc.is_daemon() {
         return true;
     }
-    let cc = source == crate::source::claude_code::SOURCE_NAME;
-    // trace, not warn — and scoped to those two targets, so a FUTURE camelCase
-    // source falls through and surfaces as an OBSERVED decode error instead.
-    if (cc || source == crate::source::cursor::SOURCE_NAME)
-        && obj.contains_key(crate::source::grok::HOOK_EVENT_NAME)
-    {
-        tracing::trace!(source, "dropping grok cross-fired hook payload");
-        return true;
+    let elsewhere = desc
+        .hook()
+        .and_then(HookDecoding::fired_elsewhere)
+        .is_some_and(|fired| fired(obj));
+    if elsewhere {
+        tracing::trace!(source, "dropping a hook payload another program fired");
     }
-    // cursor's duplicates through Claude Code's hooks, `source/cursor.rs`'s module doc.
-    if cc && obj.contains_key("cursor_version") {
-        tracing::trace!("dropping a cursor hook payload on the claude-code channel");
-        return true;
-    }
-    false
+    elsewhere
 }
 
 /// `obj`'s string field `key`, `None` when absent or EMPTY: an empty id or

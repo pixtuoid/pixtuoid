@@ -31,6 +31,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_jcode_hook_payload,
+            fired_elsewhere: None,
         }),
         caps: SourceCaps {
             // `session_end` fires on a normal close alone (`docs/HOOKS.md:102-103`):

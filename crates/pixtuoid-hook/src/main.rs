@@ -210,8 +210,9 @@ fn source_from_argv(args: &[String]) -> Option<String> {
     flag_from_argv(args, "--source")
 }
 
-/// Stamp the shim timestamp and, when resolved, the trusted CLI source under the
-/// PRIVATE `_pixtuoid_source` key.
+/// Stamp [`keys::FORWARDED_AT_STAMP`], plus the trusted CLI source under the
+/// PRIVATE [`keys::SOURCE_STAMP`] when one resolves, and [`keys::PID_STAMP`] when
+/// the payload carries none.
 ///
 /// We deliberately do NOT write the public `source` field: CC's SessionStart
 /// payload already uses `source` for the start *reason* (startup/resume/clear/

@@ -19,7 +19,7 @@
 //! - **cursor-agent also runs Claude Code's hooks** (`~/.claude/settings.json`
 //!   and the project's: `9622.index.js`'s `claudeUserConfigPath`), so a user who
 //!   connected both CLIs gets each cursor event again through CC's shim, stamped
-//!   `claude-code`. `decoder`'s cross-fire guard drops every one on
+//!   `claude-code`. Claude Code's row drops every one on
 //!   `cursor_version`, a field every cursor hook carries (cursor.com/docs/hooks,
 //!   the common schema). Lossless — the `cursor`-stamped copy carries the whole
 //!   arc.
@@ -81,6 +81,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_cursor_hook_payload,
+            fired_elsewhere: Some(crate::source::grok::fired_through_another_config),
         }),
         caps: SourceCaps {
             // An interactive session's hooks can resolve to different ancestors

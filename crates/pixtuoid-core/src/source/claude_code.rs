@@ -13,8 +13,8 @@ use crate::source::decoder::{
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, HookDecoding, Hyphen, SourceCaps, SourceDescriptor,
-    SourceKind, ToolIdKey, Transcript,
+    ChildEndInference, FocusChannel, HookDecoding, HookObject, Hyphen, SourceCaps,
+    SourceDescriptor, SourceKind, ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, CopyId};
 
@@ -53,6 +53,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // They swap the event's SUBJECT (child AgentId ≠ session AgentId), which
             // the shared arms can't express; Stop is a fleet subagent's ONLY end (#241).
             extend: decode_cc_hook_custom,
+            fired_elsewhere: Some(fired_elsewhere),
         }),
         caps: SourceCaps {
             // A Windows kill or crash: `cc_probe` reads no registry off unix, and
@@ -75,6 +76,13 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     #[cfg(feature = "native")]
     native: native::NATIVE,
 };
+
+/// What another program fires through Claude Code's hooks: grok's payloads
+/// ([`crate::source::grok::fired_through_another_config`]), and cursor-agent's,
+/// each carrying `cursor_version` (`source/cursor.rs`'s module doc).
+fn fired_elsewhere(obj: &HookObject) -> bool {
+    crate::source::grok::fired_through_another_config(obj) || obj.contains_key("cursor_version")
+}
 
 const ATTACHMENT_ULTRA_ENTER: &str = "ultra_effort_enter";
 const ATTACHMENT_ULTRA_EXIT: &str = "ultra_effort_exit";

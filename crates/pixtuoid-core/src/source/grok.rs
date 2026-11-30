@@ -46,8 +46,8 @@ use crate::source::decoder::{
     MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
-    SourceDescriptor, SourceKind, Transcript,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, Hyphen, SessionField,
+    SourceCaps, SourceDescriptor, SourceKind, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 use crate::state::TurnKey;
@@ -86,6 +86,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_grok_hook_payload,
+            fired_elsewhere: None,
         }),
         caps: SourceCaps {
             // A kill or a crash fires no hook (the module doc's exit profile), and
@@ -143,6 +144,16 @@ const SESSION_END: &str = "session_end";
 
 /// The hook field naming the event, in grok's own camelCase payload.
 pub(crate) const HOOK_EVENT_NAME: &str = "hookEventName";
+
+/// Whether grok fired a payload through Claude Code's or cursor's hooks: it scans
+/// `~/.claude/settings.json` AND `~/.cursor/hooks.json` BY DEFAULT
+/// (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:67-77`) and fires the
+/// shim installed there with its OWN camelCase payload, so a duplicate arrives
+/// tagged `claude-code`/`cursor` beside the grok-tagged one. Only those two rows
+/// name it, so another camelCase source's payload stays an observed decode error.
+pub(crate) fn fired_through_another_config(obj: &HookObject) -> bool {
+    obj.contains_key(HOOK_EVENT_NAME)
+}
 
 /// Where grok's payload names its event and session: `HookEventEnvelope`'s camelCase keys
 /// (`crates/codegen/xai-grok-hooks/src/event.rs:358-361` at `xai-org/grok-build`

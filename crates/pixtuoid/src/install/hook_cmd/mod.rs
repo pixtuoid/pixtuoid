@@ -18,10 +18,11 @@ pub(crate) fn windows_short_path(long: &str) -> Option<String> {
 }
 
 /// The shim's source/event flag tokens — the ONE spelling shared by the WRITERS
-/// and the READERS (`verify::shell_shim_ref`, Jcode's `managed_path`). Both
-/// surrounding spaces are part of the token, so every site splices/splits on the
-/// exact same bytes and a rename can't produce a compiler-invisible write↔read
-/// desync (a path with the un-stripped tail baked in reads as "shim missing").
+/// and, for `--source`, the READERS (`verify::shell_shim_ref`, Jcode's
+/// `managed_path`). Both surrounding spaces are part of the token, so every site
+/// splices/splits on the exact same bytes and a rename can't produce a
+/// compiler-invisible write↔read desync (a path with the un-stripped tail baked
+/// in reads as "shim missing").
 /// The pixtuoid-hook crate parses the BARE argv tokens, a copy
 /// `the_shim_reads_every_token_its_writers_spell` pins.
 pub(crate) const SOURCE_FLAG: &str = " --source ";
@@ -215,12 +216,12 @@ mod tests {
         assert_eq!(shell_single_quote("a'b"), r#"'a'\''b'"#);
     }
 
-    // `verify::posix_unquote` must reverse this byte-for-byte, or the on-disk shim
+    // `verify::shell_shim_ref` must recover this byte-for-byte, or the on-disk shim
     // path can't be recovered → a false "shim binary missing" in `doctor` / the
     // Sources panel.
     #[test]
     fn quoting_round_trips_through_the_verify_reader() {
-        use crate::install::verify::posix_unquote;
+        use crate::install::verify::{ShimRef, shell_shim_ref};
         for p in [
             "/opt/bin/pixtuoid-hook",
             "/Users/Jane Doe/bin/pixtuoid-hook",
@@ -230,9 +231,9 @@ mod tests {
             r"/opt/a\b/pixtuoid-hook",
         ] {
             assert_eq!(
-                posix_unquote(&shell_single_quote(p)),
-                p,
-                "shell_single_quote → posix_unquote drifted for {p:?}"
+                shell_shim_ref(&shell_single_quote(p)),
+                ShimRef::Absolute(p.into()),
+                "shell_single_quote → shell_shim_ref drifted for {p:?}"
             );
         }
     }
