@@ -86,7 +86,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_grok_hook_payload,
-            fired_elsewhere: None,
+            cross_fired: None,
         }),
         caps: SourceCaps {
             // A kill or a crash fires no hook (the module doc's exit profile), and
@@ -145,13 +145,13 @@ const SESSION_END: &str = "session_end";
 /// The hook field naming the event, in grok's own camelCase payload.
 pub(crate) const HOOK_EVENT_NAME: &str = "hookEventName";
 
-/// Whether grok fired a payload through Claude Code's or cursor's hooks: it scans
+/// Whether grok cross-fired a payload through Claude Code's or cursor's hooks: it scans
 /// `~/.claude/settings.json` AND `~/.cursor/hooks.json` BY DEFAULT
 /// (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:67-77`) and fires the
 /// shim installed there with its OWN camelCase payload, so a duplicate arrives
 /// tagged `claude-code`/`cursor` beside the grok-tagged one. Only those two rows
 /// name it, so another camelCase source's payload stays an observed decode error.
-pub(crate) fn fired_through_another_config(obj: &HookObject) -> bool {
+pub(crate) fn cross_fired(obj: &HookObject) -> bool {
     obj.contains_key(HOOK_EVENT_NAME)
 }
 

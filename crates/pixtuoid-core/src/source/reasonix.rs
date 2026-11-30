@@ -50,7 +50,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_rx_hook_payload,
-            fired_elsewhere: None,
+            cross_fired: None,
         }),
         caps: SourceCaps {
             // `SessionEnd` fires as a session closes (`internal/ext/hook/hook.go:56-57`

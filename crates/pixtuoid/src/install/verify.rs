@@ -295,8 +295,8 @@ mod tests {
         );
     }
 
-    // agy's command as v0.20.0-v0.23.0 wrote it, which a launch's convergence
-    // reads the shim from before rewriting it.
+    // agy's plugin command as v0.22.0-v0.23.0 wrote it, which a launch's
+    // convergence reads the shim from before rewriting it.
     #[test]
     fn shell_shim_ref_unix_recovers_spaced_path_with_event_tail() {
         assert_eq!(

@@ -154,9 +154,10 @@ fn event_from_argv_reads_both_forms_and_rejects_empty() {
     assert_eq!(event_from_argv(&argv(&["pixtuoid-hook", "--event="])), None);
 }
 
-/// agy runs the command v0.20.0-v0.23.0 installed until it reloads the plugin a
-/// launch rewrites, so that command's flag must leave its payload, which names
-/// the event, on stdin.
+/// agy runs a command an older pixtuoid installed until it is replaced: one
+/// v0.20.0-v0.21.0 wrote into the shared hooks file until a reconnect, one
+/// v0.22.0-v0.23.0 wrote into the plugin until a launch converges it. That
+/// command's flag must leave its payload, which names the event, on stdin.
 #[test]
 fn a_released_agy_command_s_flag_switches_no_env_mode_on() {
     assert_eq!(

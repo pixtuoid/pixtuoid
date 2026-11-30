@@ -210,14 +210,10 @@ fn source_from_argv(args: &[String]) -> Option<String> {
     flag_from_argv(args, "--source")
 }
 
-/// Stamp [`keys::FORWARDED_AT_STAMP`], plus the trusted CLI source under the
-/// PRIVATE [`keys::SOURCE_STAMP`] when one resolves, and [`keys::PID_STAMP`] when
-/// the payload carries none.
-///
 /// We deliberately do NOT write the public `source` field: CC's SessionStart
 /// payload already uses `source` for the start *reason* (startup/resume/clear/
 /// compact), and reading that as the CLI source namespaced the agent under
-/// "startup" — an un-reapable ghost. The private key is shim-OWNED, so an
+/// "startup" — an un-reapable ghost. [`keys::SOURCE_STAMP`] is shim-OWNED, so an
 /// inbound one (spoofed or replayed) is stripped unconditionally before stamping.
 fn enrich_payload(
     map: &mut serde_json::Map<String, Value>,

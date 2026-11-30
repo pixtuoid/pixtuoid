@@ -73,10 +73,11 @@ pub(crate) struct SessionField {
 /// A source's own hook arms: `Ok(None)` for an event they have no arm for.
 pub type HookArms = fn(&crate::source::decoder::Hook<'_>) -> Result<Option<Vec<AgentEvent>>>;
 
-/// Whether a payload stamped with the source was fired by another program that
-/// runs the same hook config. Such a payload decodes to nothing, quietly, before
-/// its envelope is read, since it need not name the event the envelope requires.
-pub type FiredElsewhere = fn(&HookObject) -> bool;
+/// Whether a payload stamped with the source was cross-fired: fired by another
+/// program that runs the same hook config. Such a payload decodes to nothing,
+/// quietly, before its envelope is read, since it need not name the event the
+/// envelope requires.
+pub type CrossFire = fn(&HookObject) -> bool;
 
 /// How a source's hook payloads decode, TYPED by what its arms' `Ok(None)`
 /// means, so a [`Self::ClaimsAll`] row has no shared-arm setting it would never
@@ -89,7 +90,7 @@ pub enum HookDecoding {
         /// The per-call tool id's wire name.
         tool_id_key: ToolIdKey,
         extend: HookArms,
-        fired_elsewhere: Option<FiredElsewhere>,
+        cross_fired: Option<CrossFire>,
     },
     /// CLAIMS every event: a source whose payload keys or event names the shared
     /// arms can't read, whose arms handle EVERYTHING and construct their own
@@ -98,7 +99,7 @@ pub enum HookDecoding {
     ClaimsAll {
         envelope: Envelope,
         decode: HookArms,
-        fired_elsewhere: Option<FiredElsewhere>,
+        cross_fired: Option<CrossFire>,
     },
 }
 
@@ -111,14 +112,9 @@ impl HookDecoding {
         }
     }
 
-    pub(crate) fn fired_elsewhere(&self) -> Option<FiredElsewhere> {
+    pub(crate) fn cross_fired(&self) -> Option<CrossFire> {
         match self {
-            Self::Shared {
-                fired_elsewhere, ..
-            }
-            | Self::ClaimsAll {
-                fired_elsewhere, ..
-            } => *fired_elsewhere,
+            Self::Shared { cross_fired, .. } | Self::ClaimsAll { cross_fired, .. } => *cross_fired,
         }
     }
 }

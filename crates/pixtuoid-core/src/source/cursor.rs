@@ -19,10 +19,10 @@
 //! - **cursor-agent also runs Claude Code's hooks** (`~/.claude/settings.json`
 //!   and the project's: `9622.index.js`'s `claudeUserConfigPath`), so a user who
 //!   connected both CLIs gets each cursor event again through CC's shim, stamped
-//!   `claude-code`. Claude Code's row drops every one on
-//!   `cursor_version`, a field every cursor hook carries (cursor.com/docs/hooks,
-//!   the common schema). Lossless — the `cursor`-stamped copy carries the whole
-//!   arc.
+//!   `claude-code`. Claude Code's row drops every one as cross-fired
+//!   (`cross_fired_through_claude_code`) on `cursor_version`, a field every
+//!   cursor hook carries (cursor.com/docs/hooks, the common schema). Lossless —
+//!   the `cursor`-stamped copy carries the whole arc.
 //! - **A child is its own session, linked late.** pixtuoid registers no
 //!   subagent hook (`CURSOR_EVENTS`) and a child fires no `sessionStart`
 //!   (`cursor/fixtures/delegation`), so it registers on its first tool event.
@@ -81,7 +81,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_cursor_hook_payload,
-            fired_elsewhere: Some(crate::source::grok::fired_through_another_config),
+            cross_fired: Some(crate::source::grok::cross_fired),
         }),
         caps: SourceCaps {
             // An interactive session's hooks can resolve to different ancestors
@@ -104,6 +104,12 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     #[cfg(feature = "native")]
     native: crate::source::registry::Native::NONE,
 };
+
+/// Whether cursor-agent cross-fired a payload through Claude Code's hooks (the
+/// module doc's first bullet).
+pub(crate) fn cross_fired_through_claude_code(obj: &HookObject) -> bool {
+    obj.contains_key("cursor_version")
+}
 
 /// Where Cursor's hook payload names its event and session: `hook_event_name`
 /// from cursor.com/docs/hooks's common schema, `session_id` as the module doc

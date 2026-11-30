@@ -916,11 +916,6 @@ mod tests {
             "<synthetic>",
             "CC's placeholder model: a rename shows a cosmetic label until a real model arrives",
         ),
-        literal(
-            "claude_code.rs",
-            "cursor_version",
-            "cursor's, which runs in no hermetic tier (owner, 2026-10-13)",
-        ),
         item("codewhale.rs", "KEYS", LABEL_DETAIL),
         item(
             "codewhale.rs",
@@ -928,6 +923,11 @@ mod tests {
             "an agent call naming one decodes as one naming none, so the strip blanks it",
         ),
         item("copilot.rs", "KEYS", LABEL_DETAIL),
+        literal(
+            "cursor.rs",
+            "cursor_version",
+            "cursor's, which runs in no hermetic tier (owner, 2026-10-13)",
+        ),
         item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
         item("codex.rs", "SESSIONS_DIR", PATH_AXIS),

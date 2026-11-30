@@ -53,7 +53,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The ONE source that does not spell the per-call id `tool_use_id`.
             tool_id_key: ToolIdKey::ToolCall,
             extend: decode_kimi_hook_custom,
-            fired_elsewhere: None,
+            cross_fired: None,
         }),
         caps: SourceCaps {
             // `SessionEnd` fires as the TUI exits (`kimi/fixtures/cancel-hermetic`)

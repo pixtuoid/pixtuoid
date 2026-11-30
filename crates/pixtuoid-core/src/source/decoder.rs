@@ -350,8 +350,7 @@ pub(crate) fn test_decode(source: &str, v: &Value) -> DecodeResult<Vec<AgentEven
 
 /// Payloads that decode to NOTHING, quietly: a DAEMON source's, which ride the
 /// sibling presence channel and carry no `hook_event_name` at all, and those its
-/// row says another program fired
-/// ([`FiredElsewhere`](crate::source::registry::FiredElsewhere)).
+/// row says were cross-fired ([`CrossFire`](crate::source::registry::CrossFire)).
 fn decodes_to_nothing(
     source: &str,
     obj: &serde_json::Map<String, Value>,
@@ -363,14 +362,14 @@ fn decodes_to_nothing(
     if desc.is_daemon() {
         return true;
     }
-    let elsewhere = desc
+    let cross_fired = desc
         .hook()
-        .and_then(HookDecoding::fired_elsewhere)
-        .is_some_and(|fired| fired(obj));
-    if elsewhere {
-        tracing::trace!(source, "dropping a hook payload another program fired");
+        .and_then(HookDecoding::cross_fired)
+        .is_some_and(|cross_fired| cross_fired(obj));
+    if cross_fired {
+        tracing::trace!(source, "dropping a cross-fired hook payload");
     }
-    elsewhere
+    cross_fired
 }
 
 /// `obj`'s string field `key`, `None` when absent or EMPTY: an empty id or

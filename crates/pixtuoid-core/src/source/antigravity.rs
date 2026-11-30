@@ -46,7 +46,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_ag_hook_payload,
-            fired_elsewhere: Some(fired_by_another_app),
+            cross_fired: Some(cross_fired_by_another_app),
         }),
         caps: SourceCaps {
             // agy has no session-end hook (hooks.md lists none) and the recordings'
@@ -217,7 +217,7 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
 /// Antigravity App"; antigravity.google/docs/plugins.md, "Standalone IDE plugin
 /// installation"), each naming transcripts under an app data dir of its own
 /// (hooks.md, `transcriptPath`). No recording shows whether they name the event.
-fn fired_by_another_app(obj: &HookObject) -> bool {
+fn cross_fired_by_another_app(obj: &HookObject) -> bool {
     non_empty(obj, "transcriptPath").is_some_and(|p| {
         !Path::new(p)
             .components()

@@ -41,7 +41,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_dsh_payload,
-            fired_elsewhere: None,
+            cross_fired: None,
         }),
         caps: SourceCaps {
             // A `web` session's host agent outlives the tab that leaves it: a
