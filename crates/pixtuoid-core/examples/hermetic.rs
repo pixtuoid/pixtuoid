@@ -49,7 +49,8 @@ mod run {
         installer_build,
     };
     use pixtuoid_core::harness::host::{
-        HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, warmed_shim_dir,
+        HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
+        remove_dir_or_notice, warmed_shim_dir,
     };
     use pixtuoid_core::harness::plan::{
         AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Sink, Word,
@@ -57,8 +58,9 @@ mod run {
     use pixtuoid_core::harness::provenance::NonEmpty;
     use pixtuoid_core::harness::tap::Endpoint;
     use pixtuoid_core::harness::{
-        BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, capture_root, capture_workspace,
-        capture_workspace_tail, required_version_probe, version_answer, wait_until,
+        BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, capture_root,
+        capture_workspace, capture_workspace_tail, required_version_probe, version_answer,
+        wait_until,
     };
     use semver::Version;
 
@@ -292,10 +294,7 @@ mod run {
         std::fs::create_dir_all(&tier)?;
         let _tier = hold_lock(&tier.join(TIER_LOCK))?;
         let runs = tier.join("runs");
-        match std::fs::remove_dir_all(&runs) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
+        remove_dir_if_present(&runs)?;
         std::fs::create_dir_all(&runs)?;
         let built = Built::find()?;
         let shim_dir = tier.join("bin");
@@ -403,6 +402,7 @@ mod run {
                     None,
                 ),
             };
+            remove_passed_driver_logs(&dir, &verdict);
             if verdict.judged() {
                 judged.push(dir);
             }
@@ -430,6 +430,7 @@ mod run {
                 },
                 None => Verdict::new(vec![(Label::Blocked, release.not_run(p, scenario.name))]),
             };
+            remove_passed_driver_logs(&dir, &verdict);
             entries.push(Entry::new(p.source, key, None, verdict));
         }
         if !judges_leg(p, &judged, windows) {
@@ -569,6 +570,16 @@ mod run {
     /// uninstall.
     fn lifecycle_goes_on<T>(verdict: &Verdict, run: T) -> Option<T> {
         verdict.judged().then_some(run)
+    }
+
+    /// The copy of its driver's logs the recorder left in `dir`, removed when
+    /// its run's `verdict` passed: a passing run's would only grow the leg's
+    /// upload, which holds every run.
+    fn remove_passed_driver_logs(dir: &Path, verdict: &Verdict) {
+        if verdict.passed() {
+            // Not the tier's failure: its report still has every run to write.
+            remove_dir_or_notice(&dir.join(DRIVER_COPY));
+        }
     }
 
     /// Every run of the sources `args` selects that a leg on `windows` never
@@ -911,10 +922,7 @@ mod run {
         if dir.join(INSTALL_DONE).is_file() {
             return Ok(());
         }
-        match std::fs::remove_dir_all(dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
+        remove_dir_if_present(dir)?;
         std::fs::create_dir_all(dir)?;
         install(dir)?;
         std::fs::write(dir.join(INSTALL_DONE), "")
@@ -2081,8 +2089,8 @@ mod run {
         let (requests, unmatched) = model_requests(&entries);
         let results_seen = results_seen(&entries);
 
-        // The recorder writes its record whenever the CLI ran, so a missing
-        // one means the CLI never did.
+        // The recorder writes its record only once it harvested the run: a
+        // missing one means it exited before, its log ending on why.
         let capture: CaptureRecord = match std::fs::read_to_string(dir.join(CAPTURE_RECORD)) {
             Ok(text) => serde_json::from_str(&text)?,
             Err(_) => {
@@ -3604,6 +3612,26 @@ mod run {
                 assert!(on(vec![(label, "judged".into())]), "{label:?}");
             }
             assert!(on(Vec::new()));
+        }
+
+        #[test]
+        fn only_a_run_that_did_not_pass_keeps_its_drivers_logs() {
+            let kept = |findings: Vec<(Label, String)>| {
+                let dir = tempfile::tempdir().expect("run dir");
+                let log = dir.path().join(DRIVER_COPY).join("daemon.log");
+                std::fs::create_dir_all(log.parent().expect("parent")).expect("mkdir");
+                std::fs::write(&log, "the gateway's log").expect("log");
+                remove_passed_driver_logs(dir.path(), &Verdict::new(findings));
+                log.is_file()
+            };
+            assert!(!kept(Vec::new()), "a Pass");
+            assert!(
+                !kept(vec![(Label::New, "a decoder arm to review".into())]),
+                "a New finding passes"
+            );
+            for label in [Label::Stale, Label::Blocked, Label::Script, Label::Fail] {
+                assert!(kept(vec![(label, "not passed".into())]), "{label:?}");
+            }
         }
 
         #[test]
