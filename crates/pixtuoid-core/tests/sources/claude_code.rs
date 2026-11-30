@@ -46,17 +46,19 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
         .expect("the recording starts a session");
 
     fold.feed(&child_drive(), child_lines, t0());
-    let (child, linked_to) = fold
+    let child = fold
         .driven()
         .linked_child()
-        .expect("the nested transcript registers a linked child");
+        .expect("the nested transcript registers a linked child")
+        .0;
+    let slot = &fold.driven().scene.agents[&child];
     assert_eq!(
-        linked_to, root,
+        slot.parent_id,
+        Some(root),
         "subagent linked to its parent via the /subagents/ path"
     );
     assert_eq!(
-        &*fold.driven().scene.agents[&child].label,
-        named,
+        &*slot.label, named,
         "attributionAgent renames the subagent sprite"
     );
 
@@ -71,7 +73,7 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
 }
 
 /// The recording's hook payloads, which every re-record re-keys, so each id
-/// below is read off them.
+/// is read off them.
 const RECORDED_HOOKS: &str = "claude_code/fixtures/subagent-hermetic/hook-payloads.jsonl";
 
 /// The recording's `events` payloads, in file order.
