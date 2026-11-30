@@ -40,7 +40,8 @@ pub struct Strip {
 /// direction nothing catches: a field the decoder stopped reading stays in the
 /// bytes. Top-down, so an unread container collapses whole, element count
 /// included, and a transcript line no read needs goes, write stamp and all:
-/// how many such lines a CLI writes moves run to run.
+/// how many such lines a CLI writes moves run to run (Claude Code's, around a
+/// tool call, across back-to-back hermetic records).
 ///
 /// # Errors
 ///
@@ -967,10 +968,8 @@ mod tests {
         std::fs::write(file, format!("{head}\n{UNREAD_LINE}\n{rest}")).expect("write");
     }
 
-    /// One more unread line leaves the stripped bytes and the lines their reads
-    /// are recorded on as they were.
     #[test]
-    fn a_line_no_decoder_reads_leaves_no_trace() {
+    fn a_line_no_read_needs_leaves_no_trace() {
         let src = transcript_in(
             "codex",
             &sources_root().join("codex/fixtures/tool-run-hermetic"),
@@ -994,7 +993,6 @@ mod tests {
         assert_eq!(planted_reads, reads);
     }
 
-    /// An unread line ahead of a line carrying a cwd stays, blanked whole.
     #[test]
     fn an_unread_line_ahead_of_a_cwd_stays_blanked_whole() {
         const UNREAD: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T18:50:49.400Z"}"#;
@@ -1021,6 +1019,44 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&transcript).expect("read"),
             format!("{{}}\n{from_cwd}")
+        );
+    }
+
+    #[test]
+    fn an_unread_line_ahead_of_a_parent_stays_blanked_whole() {
+        let parent_of = |l: &Value| registry::parent_extractor_for("codex").and_then(|f| f(l));
+        let head_of = |text: &str| -> Value {
+            serde_json::from_str(text.lines().next().expect("a first line")).expect("json")
+        };
+        let (child, text) = (crate::harness::jsonl_files_under(
+            &sources_root().join("codex/fixtures/subagent-hermetic"),
+        ))
+        .into_iter()
+        .filter(|f| !is_hook_payloads(f))
+        .map(|f| {
+            let text = std::fs::read_to_string(&f).expect("read");
+            (f, text)
+        })
+        .find(|(_, text)| parent_of(&head_of(text)).is_some())
+        .expect("a child rollout whose head names its parent");
+        let (_, rest) = text.split_once('\n').expect("a first line");
+        let mut head = head_of(&text);
+        head["payload"]
+            .as_object_mut()
+            .expect("a payload")
+            .remove("cwd");
+        let cwdless = format!("{head}\n{rest}");
+        let stripped = |planted: &str| {
+            let (_d, rollout) = stripped_copy_of(&child);
+            std::fs::write(&rollout, format!("{planted}{cwdless}")).expect("write");
+            strip_unread("codex", std::slice::from_ref(&rollout)).expect("strip");
+            std::fs::read_to_string(&rollout).expect("read")
+        };
+
+        let bare = stripped("");
+        assert_eq!(
+            stripped(&format!("{UNREAD_LINE}\n")),
+            format!("{{}}\n{bare}")
         );
     }
 
@@ -1215,14 +1251,19 @@ mod tests {
         assert!(reads().is_empty(), "a restrip never adds a read");
     }
 
-    /// A line a decoder stopped reading goes at a restrip, and each read its
-    /// record keeps below that line moves up with it: left on its old line, the
-    /// shrink-only rule would lose a read the decoders still make.
+    /// A line a decoder stopped reading goes at a restrip: each read its record
+    /// keeps below that line moves up with it and one above stays put. Left on
+    /// its old line, the shrink-only rule would lose a read the decoders still
+    /// make.
     #[test]
     fn a_restrip_moves_the_records_reads_up_past_a_line_that_went() {
+        const UNREAD: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T18:50:49.400Z"}"#;
+        let line_of = |read: &str| -> usize {
+            let (line, _) = read.split_once(':').expect("<line>:<pointer>");
+            line.parse().expect("a line")
+        };
         let d = tempfile::tempdir().expect("tempdir");
-        let scenario = corpus_copy(d.path(), "codex/fixtures/tool-run-hermetic");
-        strip_corpus(d.path(), |_, _| {}).expect("strip corpus");
+        let scenario = corpus_copy(d.path(), "claude_code/fixtures/tool-run-hermetic");
         let prov = scenario.join(crate::harness::PROVENANCE);
         let reads = || {
             Provenance::read(&prov)
@@ -1231,19 +1272,29 @@ mod tests {
                 .sentinel_reads
                 .clone()
         };
-        let rollout = transcript_in("codex", &scenario);
-        let (clean, real) = (std::fs::read(&rollout).expect("read"), reads());
-        assert!(!real.is_empty(), "codex's rollout carries a read");
+        let transcript = transcript_in("claude-code", &scenario);
+        let (clean, real) = (std::fs::read_to_string(&transcript).expect("read"), reads());
+        let lines: BTreeSet<usize> = real.values().flatten().map(|r| line_of(r)).collect();
+        let (Some(&above), Some(&below)) = (lines.first(), lines.last()) else {
+            panic!("its transcript carries reads: {real:?}");
+        };
+        assert!(above < below, "a read on each side of the planted line");
 
-        plant_unread_line(&rollout);
+        let planted: String = (clean.lines().enumerate())
+            .map(|(i, l)| match i + 1 == above {
+                true => format!("{l}\n{UNREAD}\n"),
+                false => format!("{l}\n"),
+            })
+            .collect();
+        std::fs::write(&transcript, planted).expect("write");
         let mut record = Provenance::read(&prov).expect("parses");
         let Provenance::Recorded(r) = &mut record;
         for kept in r.sentinel_reads.values_mut() {
             *kept = (kept.iter())
                 .map(|read| {
-                    let (line, at) = read.split_once(':').expect("<line>:<pointer>");
-                    let line: usize = line.parse().expect("a line");
-                    format!("{}:{at}", if line > 1 { line + 1 } else { line })
+                    let (_, at) = read.split_once(':').expect("<line>:<pointer>");
+                    let line = line_of(read);
+                    format!("{}:{at}", if line > above { line + 1 } else { line })
                 })
                 .collect();
         }
@@ -1251,7 +1302,7 @@ mod tests {
         strip_corpus(d.path(), |_, _| {}).expect("strip corpus");
 
         assert_eq!(
-            std::fs::read(&rollout).expect("read"),
+            std::fs::read_to_string(&transcript).expect("read"),
             clean,
             "the planted line goes"
         );

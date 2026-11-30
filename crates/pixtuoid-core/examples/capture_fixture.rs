@@ -2085,8 +2085,6 @@ mod recorder {
             assert_eq!(snapshot(&r.dest), before, "only ids differ");
         }
 
-        /// A run with one more unread line leaves the fixture and its record
-        /// as they were.
         #[test]
         fn a_re_record_whose_run_wrote_one_more_line_no_decoder_reads_keeps_the_fixture_whole() {
             let d = tempfile::tempdir().expect("tempdir");
