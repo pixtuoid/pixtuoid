@@ -482,7 +482,7 @@ fn probe(
     if let Value::String(text) = &kept
         && text.contains('\n')
     {
-        return probe_lines(source, drive, lines, base, (i, at), text, stamped);
+        return probe_text_lines(source, drive, lines, base, (i, at), text, stamped);
     }
     let children: Vec<String> = match &kept {
         Value::Array(a) => (0..a.len()).map(|k| format!("{at}/{k}")).collect(),
@@ -502,11 +502,10 @@ fn probe(
         .sum()
 }
 
-/// A read string's lines are its subtrees: each goes that leaves what the
+/// A read string's text lines are its subtrees: each goes that leaves what the
 /// registry derives as it was, so a report or a path riding beside the read
-/// part leaves too. Passes repeat until one drops nothing, as a line's removal
-/// can free another's. Returns how many lines went.
-fn probe_lines(
+/// part leaves too. Returns how many text lines went.
+fn probe_text_lines(
     source: &str,
     drive: &Drive,
     lines: &mut [Value],
@@ -522,22 +521,16 @@ fn probe_lines(
             .pointer_mut(at)
             .expect("`at` is a pointer into the line's own value") = parts.join("\n").into();
     };
-    loop {
-        let before = dropped;
-        let mut k = 0;
-        while k < kept.len() {
-            let mut fewer = kept.clone();
-            fewer.remove(k);
-            set(lines, &fewer);
-            if events_of(source, drive, lines, !stamped) == *base {
-                kept = fewer;
-                dropped += 1;
-            } else {
-                k += 1;
-            }
-        }
-        if dropped == before {
-            break;
+    let mut k = 0;
+    while k < kept.len() {
+        let mut fewer = kept.clone();
+        fewer.remove(k);
+        set(lines, &fewer);
+        if events_of(source, drive, lines, !stamped) == *base {
+            kept = fewer;
+            dropped += 1;
+        } else {
+            k += 1;
         }
     }
     set(lines, &kept);
@@ -630,11 +623,11 @@ mod tests {
     }
 
     /// A code-mode cell's source is read for its first `tools.` call alone
-    /// (`codex::cell_tool`), so a line beside that call leaves the read string
-    /// as an unread field leaves its line.
+    /// (`codex::cell_tool`), so a text line beside that call leaves the read
+    /// string as an unread field leaves its line.
     #[test]
-    fn a_read_string_keeps_only_the_lines_a_decoder_reads() {
-        const PLANTED: &str = "// planted: a line no decoder reads";
+    fn a_read_string_keeps_only_the_text_lines_a_decoder_reads() {
+        const PLANTED: &str = "// planted: a text line no decoder reads";
         let src = sources_root().join("codex/fixtures/code-mode-failure-hermetic");
         let (_d, rollout) = stripped_copy_of(&transcript_in("codex", &src));
         let (_, mut lines) = parsed_lines(&rollout).expect("read").expect("json");
@@ -654,11 +647,17 @@ mod tests {
         assert_eq!(scenario_events("codex", &files), before);
         let (_, mut stripped) = parsed_lines(&rollout).expect("read").expect("json");
         let kept = cell(&stripped[at]).expect("a read string stays");
-        assert!(!kept.contains(PLANTED), "an unread line stayed: {kept:?}");
+        assert!(
+            !kept.contains(PLANTED),
+            "an unread text line stayed: {kept:?}"
+        );
         let drive = drive_for("codex", &rollout).expect("a transcript");
         let base = events_of("codex", &drive, &stripped, true);
         let kept: Vec<&str> = kept.split('\n').collect();
-        assert!(kept.len() > 1 || !kept[0].is_empty(), "the read line went");
+        assert!(
+            kept.len() > 1 || !kept[0].is_empty(),
+            "the read text line went"
+        );
         for k in 0..kept.len() {
             let mut fewer = kept.clone();
             fewer.remove(k);
@@ -666,7 +665,7 @@ mod tests {
             assert_ne!(
                 events_of("codex", &drive, &stripped, true),
                 base,
-                "line {k} ({:?}) stayed, yet no decoder reads it",
+                "text line {k} ({:?}) stayed, yet no decoder reads it",
                 kept[k]
             );
         }
