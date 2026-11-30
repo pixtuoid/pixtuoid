@@ -68,8 +68,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`codex/fixtures/two-turn-hermetic`) for a session no hook reaches.
             re_registers_each_turn: true,
             delegations_are_hook_silent: false,
-            // `spawn_agent` returns at launch, and a child's SubagentStop ends
-            // it (`codex-rs/core/src/hook_runtime.rs:401-437` at rust-v0.163.0).
+            // `spawn_agent` returns at launch
+            // (`codex-rs/core/src/tools/handlers/multi_agents/spawn.rs:217-220`),
+            // and a child fires SubagentStop as its turn ends
+            // (`codex-rs/core/src/hook_runtime.rs:383-421`), at rust-v0.172.0,
+            // which `decode_codex_hook_custom` reads as its end.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: true,
@@ -128,8 +131,14 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // readiness).
         "SubagentStart" => subagent_start(hook, str::to_owned).map(Some),
         // End the CHILD promptly, else its rollout lingers until the stale-sweep
-        // (`state::reducer::stale_threshold`). Losing the race against the child's slot creation
-        // leaves a harmless no-op plus that same fallback.
+        // (`state::reducer::stale_threshold`). A blocking hook continues the
+        // child's turn instead (`codex-rs/core/src/session/turn.rs:854-894` at
+        // rust-v0.172.0), so that child walks out until a hook past
+        // `STRAGGLER_TTL` brings it back: its rollout's turn end can't stand
+        // in, as an ephemeral thread, a child's included, writes none
+        // (`codex-rs/exec/src/cli.rs:63`,
+        // `codex-rs/core/src/agent/child_config.rs:144-146`), and the watcher
+        // may read it `DEFAULT_POLL_INTERVAL` late, after a later turn's hooks.
         "SubagentStop" => Ok(Some(vec![AgentEvent::SessionEnd {
             agent_id: AgentId::from_parts(SOURCE_NAME, subagent_id(hook)?),
             as_child: true,
