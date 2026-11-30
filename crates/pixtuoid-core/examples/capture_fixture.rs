@@ -90,9 +90,8 @@ mod recorder {
         }
     }
 
-    /// Whether `plan`'s capture, as `record` tells it, worked: it heard
-    /// something, it is whole, and it ended as scripted. `wrote` is what it
-    /// heard.
+    /// Whether `plan`'s capture, as `record` tells it, worked: it captured
+    /// something (`wrote`), it is whole, and it ended as scripted.
     fn capture_worked(plan: &CapturePlan, record: &CaptureRecord, wrote: &[PathBuf]) -> bool {
         !wrote.is_empty()
             && record.incomplete.is_none()
@@ -3408,7 +3407,7 @@ mod recorder {
         }
 
         #[test]
-        fn a_capture_works_only_when_it_heard_something_whole_and_ended_as_scripted() {
+        fn a_capture_works_only_when_it_captured_something_whole_and_ended_as_scripted() {
             let record = CaptureRecord {
                 workspace: PathBuf::from("/ws"),
                 cli: "kimi".into(),
@@ -3421,22 +3420,22 @@ mod recorder {
                 note_survived: true,
             };
             let plan = isolated_operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]);
-            let heard = [PathBuf::from(HOOK_PAYLOADS)];
-            assert!(capture_worked(&plan, &record, &heard));
+            let captured = [PathBuf::from(HOOK_PAYLOADS)];
+            assert!(capture_worked(&plan, &record, &captured));
             assert!(
                 !capture_worked(&plan, &record, &[]),
-                "#1991's openclaw run exited 0 and sent no hook"
+                "a run that exits 0 and captures nothing did not work"
             );
             let cut_short = CaptureRecord {
                 incomplete: Some("the tap stopped accepting".into()),
                 ..record.clone()
             };
-            assert!(!capture_worked(&plan, &cut_short, &heard));
+            assert!(!capture_worked(&plan, &cut_short, &captured));
             let unscripted = CaptureRecord {
                 end: ProcessExit::Exited(1),
                 ..record.clone()
             };
-            assert!(!capture_worked(&plan, &unscripted, &heard));
+            assert!(!capture_worked(&plan, &unscripted, &captured));
             let second = Argv::try_from(vec![Word::try_from("kimi".to_owned()).expect("word")])
                 .expect("argv");
             let two_turns = CapturePlan {
@@ -3447,7 +3446,7 @@ mod recorder {
                 ..plan
             };
             assert!(
-                !capture_worked(&two_turns, &record, &heard),
+                !capture_worked(&two_turns, &record, &captured),
                 "its second turn never ran"
             );
         }
