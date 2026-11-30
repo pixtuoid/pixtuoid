@@ -81,9 +81,9 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME)
 }
 
-pub(crate) fn render_hooks(command: &str) -> Result<String> {
+pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     Ok(serde_json::to_string_pretty(
-        &json!({ NAME: hook_set(command) }),
+        &json!({ NAME: hook_set(hook_cmd) }),
     )?)
 }
 
@@ -145,8 +145,8 @@ fn is_registered() -> Result<bool> {
         .any(|plugin| plugin["name"] == NAME && plugin["enabled"] == true))
 }
 
-fn hook_set(command: &str) -> Value {
-    let handler = json!({ "type": "command", "command": command });
+fn hook_set(hook_cmd: &str) -> Value {
+    let handler = json!({ "type": "command", "command": hook_cmd });
     let set: Map<String, Value> = AG_EVENTS
         .iter()
         .map(|&(event, grouped)| {
