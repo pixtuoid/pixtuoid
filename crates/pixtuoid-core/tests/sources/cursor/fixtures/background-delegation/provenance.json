@@ -1,0 +1,23 @@
+{
+  "origin": "recorded",
+  "cli": "cursor-agent",
+  "version": "2026.11.22-e9042b2",
+  "captured": "2026-11-27",
+  "command": "cursor-agent -p --trust --model auto {prompt}",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 104
+  },
+  "prompt": "Use the Task tool to dispatch the bg-reader subagent, then the fg-reader subagent. Do not read NOTE.txt yourself.",
+  "seed": "crates/pixtuoid-core/tests/sources/cursor/seeds/background-delegation",
+  "sentinel_reads": {
+    "hook-payloads.jsonl": [
+      "13:/transcript_path",
+      "2:/model",
+      "3:/transcript_path",
+      "5:/model",
+      "7:/cwd",
+      "8:/cwd"
+    ]
+  }
+}

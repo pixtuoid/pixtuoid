@@ -110,25 +110,29 @@ impl<'a> ScopeTree<'a> {
 /// at each call site, replacing the old implicit "did the caller stamp
 /// `seed.exiting_at` before calling?" convention that had no assertion to catch
 /// a caller that forgot.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum StampSeed {
+#[derive(Clone, Copy)]
+pub(crate) enum StampSeed<'a> {
     /// The whole tree leaves together — the seed is marked exiting too.
     Yes,
     /// Only the subtree leaves; the seed keeps running (the subagent-completion
-    /// cascade: the parent stays alive as its finished children walk out).
-    No,
+    /// cascade: the parent stays alive as its finished children walk out). A
+    /// seed's own child that `spared(seed, child)` names stays, with its
+    /// subtree; none deeper, since a node leaving takes its whole subtree.
+    No {
+        spared: &'a dyn Fn(AgentId, AgentId) -> bool,
+    },
 }
 
-/// Mark every not-yet-exiting descendant of each of `seeds` exiting, over
-/// `parent_id` links — and, when `stamp_seed` is [`StampSeed::Yes`], each seed
-/// itself (via [`fsm::mark_exiting`], so the earliest `exiting_at` wins).
+/// Mark each seed's not-yet-exiting descendants exiting, but a child
+/// [`StampSeed::No`] spares and its subtree, over `parent_id` links — and, when
+/// `stamp_seed` is [`StampSeed::Yes`], each seed itself (via [`fsm::mark_exiting`], so the earliest `exiting_at` wins).
 /// Idempotent through that write-once stamp, NOT by pruning the walk at an
 /// exiting node: one keeps its original `exiting_at` but is still traversed, so
 /// a descendant registered under it after it started exiting is reached.
 pub(crate) fn cascade_exit(
     scene: &mut SceneState,
     seeds: &[AgentId],
-    stamp_seed: StampSeed,
+    stamp_seed: StampSeed<'_>,
     now: SystemTime,
 ) {
     if seeds.is_empty() {
@@ -138,14 +142,16 @@ pub(crate) fn cascade_exit(
     let mut doomed: HashSet<AgentId> = HashSet::new();
     for &seed in seeds {
         // A doomed seed's subtree is doomed already, so the seeds share one walk.
-        if stamp_seed == StampSeed::Yes && !doomed.insert(seed) {
+        if matches!(stamp_seed, StampSeed::Yes) && !doomed.insert(seed) {
             continue;
         }
         let mut frontier = vec![seed];
         while let Some(parent) = frontier.pop() {
             for child in tree.children(parent) {
                 visit();
-                if doomed.insert(child.agent_id) {
+                let kept = parent == seed
+                    && matches!(stamp_seed, StampSeed::No { spared } if spared(seed, child.agent_id));
+                if !kept && doomed.insert(child.agent_id) {
                     frontier.push(child.agent_id);
                 }
             }
@@ -466,7 +472,8 @@ mod tests {
                 .agents
                 .insert(leaf, slot(leaf, Some(mid), ActivityState::Idle));
 
-            cascade_exit(&mut scene, &seeds, StampSeed::No, now);
+            let spared = |_: AgentId, _: AgentId| false;
+            cascade_exit(&mut scene, &seeds, StampSeed::No { spared: &spared }, now);
 
             assert_eq!(scene.agents[&root].exiting_at, None, "{seeds:?}");
             assert_eq!(
@@ -476,6 +483,52 @@ mod tests {
             );
             assert_eq!(scene.agents[&leaf].exiting_at, Some(now), "{seeds:?}");
         }
+    }
+
+    /// The cascade from `root` over root → {kept → leaf, sibling → nephew},
+    /// with `spared` as its [`StampSeed::No`] predicate.
+    fn spare_from_root(spared: &dyn Fn(AgentId, AgentId) -> bool) -> SceneState {
+        let [root, kept, leaf, sibling, nephew] =
+            ["root", "kept", "leaf", "sibling", "nephew"].map(|n| AgentId::from_parts("cc", n));
+        let mut scene = SceneState::uniform(8);
+        for (id, parent) in [
+            (root, None),
+            (kept, Some(root)),
+            (leaf, Some(kept)),
+            (sibling, Some(root)),
+            (nephew, Some(sibling)),
+        ] {
+            scene
+                .agents
+                .insert(id, slot(id, parent, ActivityState::Idle));
+        }
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(2_000_000);
+        cascade_exit(&mut scene, &[root], StampSeed::No { spared }, now);
+        scene
+    }
+
+    fn leaves(scene: &SceneState, name: &str) -> bool {
+        scene.agents[&AgentId::from_parts("cc", name)]
+            .exiting_at
+            .is_some()
+    }
+
+    /// A seed's spared child keeps its subtree: its children are its own.
+    #[test]
+    fn a_cascade_spares_the_seeds_spared_child_and_its_subtree() {
+        let id = |n| AgentId::from_parts("cc", n);
+        let scene = spare_from_root(&|seed, child| (seed, child) == (id("root"), id("kept")));
+        assert!(leaves(&scene, "sibling") && leaves(&scene, "nephew"));
+        assert!(!leaves(&scene, "kept") && !leaves(&scene, "leaf"));
+    }
+
+    /// A node spared under a non-seed leaves with its parent, which takes its
+    /// whole subtree.
+    #[test]
+    fn a_node_spared_under_a_leaving_child_leaves_with_it() {
+        let id = |n| AgentId::from_parts("cc", n);
+        let scene = spare_from_root(&|_, child| child == id("nephew"));
+        assert!(leaves(&scene, "sibling") && leaves(&scene, "nephew"));
     }
 
     #[test]

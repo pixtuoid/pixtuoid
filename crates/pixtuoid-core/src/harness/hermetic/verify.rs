@@ -1168,7 +1168,8 @@ fn delegated(
         (inference.dispatch_end_ends_child(false) && untracked_ends.contains(&parent))
             || events.iter().any(|e| match e {
                 AgentEvent::SessionEnd { agent_id, .. } => *agent_id == child,
-                // The reducer's b1 cascade walks a drained Task's subtree out.
+                // The reducer's b1 cascade walks a drained Task's subtree out; the
+                // background child it spares, no hermetic profile dispatches.
                 AgentEvent::ToolUseEnd {
                     agent_id,
                     tool_use_id: Some(t),

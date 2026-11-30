@@ -2226,6 +2226,98 @@ fn a_claude_code_background_child_outlives_its_launch() {
     }
 }
 
+/// A child its parent ran in the background outlives that dispatch's drain,
+/// and a foreground resume (unverified upstream) is its return again: that
+/// drain walks it out.
+#[test]
+fn a_foreground_resume_of_a_background_child_ends_on_its_drain() {
+    let mut scene = SceneState::uniform(8);
+    let mut r = Reducer::new();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (parent, child) = delegating_pair(&mut r, &mut scene, "resume", t0);
+    let dispatch = |r: &mut Reducer, scene: &mut SceneState, call: &str, background, at| {
+        tool_use_start(
+            r,
+            scene,
+            parent,
+            Some(call),
+            Some("Agent"),
+            at,
+            Transport::Hook,
+        );
+        let link = AgentEvent::ParentLink {
+            agent_id: child,
+            parent_id: parent,
+            background,
+        };
+        r.apply(scene, link, at, Transport::Hook);
+        tool_use_end(r, scene, parent, Some(call), at, Transport::Hook);
+        r.tick(scene, at + B1_CASCADE_GRACE);
+    };
+    let ran = t0 + Duration::from_secs(1);
+    dispatch(&mut r, &mut scene, "bg", true, ran);
+    assert!(
+        scene.agents[&child].exiting_at.is_none(),
+        "the background dispatch's drain is no return of its child"
+    );
+    let resumed = ran + Duration::from_secs(5);
+    dispatch(&mut r, &mut scene, "fg", false, resumed);
+    assert!(
+        scene.agents[&child].exiting_at.is_some(),
+        "the foreground resume's drain walks the child out"
+    );
+}
+
+/// The race `cursor/fixtures/background-delegation` recorded: a background
+/// post (its Task's drain) names a child with no slot yet, and the child's
+/// first hook, naming no parent, lands inside the b1 grace. The dispatch's
+/// word links it, so the cascade fires on a linked child and must spare it.
+#[test]
+fn a_background_child_registering_inside_the_grace_is_spared_by_the_cascade() {
+    let mut scene = SceneState::uniform(8);
+    let mut r = Reducer::new();
+    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let parent = AgentId::from_parts(DRAIN_INFERRED, "/p/race.jsonl");
+    let child = AgentId::from_parts(DRAIN_INFERRED, "/p/race/subagents/agent-1.jsonl");
+    let session_start = |agent_id, session_id: &str| AgentEvent::SessionStart {
+        agent_id,
+        source: DRAIN_INFERRED.into(),
+        session_id: session_id.into(),
+        cwd: PathBuf::from("/repo"),
+        parent_id: None,
+    };
+    r.apply(&mut scene, session_start(parent, "p"), t, Transport::Hook);
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        parent,
+        Some("bg"),
+        Some("Agent"),
+        t,
+        Transport::Hook,
+    );
+    let link = AgentEvent::ParentLink {
+        agent_id: child,
+        parent_id: parent,
+        background: true,
+    };
+    r.apply(&mut scene, link, t, Transport::Hook);
+    tool_use_end(&mut r, &mut scene, parent, Some("bg"), t, Transport::Hook);
+    r.apply(
+        &mut scene,
+        session_start(child, "c"),
+        t + B1_CASCADE_GRACE / 2,
+        Transport::Hook,
+    );
+    r.tick(&mut scene, t + B1_CASCADE_GRACE);
+    let slot = &scene.agents[&child];
+    assert_eq!(slot.parent_id, Some(parent), "the child registers linked");
+    assert!(
+        slot.exiting_at.is_none(),
+        "the drain of the post that launched the child walked it out"
+    );
+}
+
 /// A source whose subagents' hooks name the subagent drops nothing: with a
 /// Task in flight, the parent's own hook tool shows.
 #[test]

@@ -223,6 +223,10 @@ pub enum AgentEvent {
         agent_id: AgentId,
         /// Its parent.
         parent_id: AgentId,
+        /// Whether the child runs on past the dispatch that names it: then no
+        /// drain of the parent's is its return, and a slot it registers later
+        /// links under the parent, until a word without it.
+        background: bool,
     },
     /// A session ended — marks the slot exiting (GC'd after the grace window).
     SessionEnd {
