@@ -34,12 +34,10 @@ impl Capture {
         self.recorded().note.as_ref().map(NonEmpty::as_str)
     }
 
-    /// The scenario's transcripts — every `.jsonl` that is not the hook payload
-    /// file, RECURSIVELY: a parent-dir-keyed source nests its transcript one
-    /// level down, and a flat read was blind to exactly the fixtures the
-    /// nesting rule forces into that shape.
+    /// The scenario's transcripts, as its source's production watcher admits
+    /// them: a decoding rule must see the files production reads, no more.
     pub(crate) fn transcripts(&self) -> Vec<PathBuf> {
-        transcripts_in(&self.dir)
+        pixtuoid_core::harness::transcripts_in(&self.source, &self.dir)
     }
 
     pub(crate) fn hook_payloads(&self) -> Option<PathBuf> {
@@ -54,38 +52,11 @@ impl Capture {
             .expect("every capture is under tests/sources")
     }
 
-    /// Every committed byte of this capture, for the rules that read content
-    /// rather than metadata.
+    /// Every committed byte of this capture, admitted by its source or not, for
+    /// the rules that read content rather than metadata.
     pub(crate) fn wire_files(&self) -> Vec<PathBuf> {
-        let mut out = self.transcripts();
-        out.extend(self.hook_payloads());
-        out
+        pixtuoid_core::harness::jsonl_files_under(&self.dir)
     }
-}
-
-/// LOUD, not swallowing: an unreadable capture dir used to make `wire_files()`
-/// return empty, so `a_recorded_capture_that_was_edited_says_so` saw no
-/// sentinels and passed vacuously for that capture.
-fn push_transcripts(dir: &Path, out: &mut Vec<PathBuf>) {
-    for e in read_dir_or_panic(dir) {
-        let p = e.path();
-        if p.is_dir() {
-            push_transcripts(&p, out);
-        } else if p.extension().and_then(|s| s.to_str()) == Some("jsonl")
-            && p.file_name().and_then(|s| s.to_str()) != Some(HOOK_PAYLOADS)
-        {
-            out.push(p);
-        }
-    }
-}
-
-/// The non-hook `.jsonl` under a dir, recursively. THE collector — `conformance.rs`
-/// used to keep a byte-identical copy with a different error policy.
-pub(crate) fn transcripts_in(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    push_transcripts(dir, &mut out);
-    out.sort();
-    out
 }
 
 /// Whether the hermetic turn behind `dir` saved its transcript, by its
@@ -99,12 +70,6 @@ pub(crate) fn saves_transcript(source: &str, dir: &Path) -> bool {
                 .find(|s| dir.ends_with(s.fixture(source)))
         })
         .is_none_or(|s| s.turn.saves_transcript)
-}
-
-pub(crate) fn transcript_in(dir: &Path) -> PathBuf {
-    let mut t = transcripts_in(dir);
-    assert_eq!(t.len(), 1, "{} must ship one transcript", dir.display());
-    t.remove(0)
 }
 
 /// A fixture's JSONL payload as its non-empty lines — this binary's one line
@@ -218,7 +183,7 @@ fn the_walk_sees_every_provenance_on_disk() {
     let claimed: BTreeSet<PathBuf> = every_capture()
         .iter()
         .flat_map(|c| {
-            let mut fs = transcripts_in(&c.dir);
+            let mut fs = c.transcripts();
             fs.extend(c.hook_payloads());
             fs
         })

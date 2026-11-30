@@ -13,7 +13,7 @@ use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
 use serde_json::Value;
 
-use super::captures::{Capture, every_capture, fixture_lines, sources_root, transcript_in};
+use super::captures::{Capture, every_capture, fixture_lines, sources_root};
 
 /// One recorded run's two streams.
 struct Run {
@@ -29,7 +29,8 @@ struct Run {
 impl Run {
     fn of(source: &str, scenario: &str) -> Self {
         let dir = pixtuoid_core::harness::fixtures_dir(&sources_root(), source).join(scenario);
-        let transcript = transcript_in(&dir);
+        let transcript = pixtuoid_core::harness::transcript_in(source, &dir)
+            .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"));
         Self::of_transcript(source, &dir.join(HOOK_PAYLOADS), transcript)
     }
 

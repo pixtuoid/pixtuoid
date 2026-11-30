@@ -140,7 +140,7 @@ fn hook_child() -> AgentId {
 /// it at: nested under its root's session.
 fn child_transcript() -> (PathBuf, String) {
     let dir = super::captures::sources_root().join("claude_code/fixtures/subagent-hermetic");
-    let transcripts = super::captures::transcripts_in(&dir);
+    let transcripts = pixtuoid_core::harness::transcripts_in("claude-code", &dir);
     let stem = |t: &std::path::Path| {
         t.file_stem()
             .map(|s| s.to_string_lossy().into_owned())

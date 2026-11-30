@@ -19,9 +19,11 @@ fn lines(cli: &str, name: &str) -> Vec<String> {
 }
 
 fn copilot_transcript() -> PathBuf {
-    super::captures::transcript_in(
+    pixtuoid_core::harness::transcript_in(
+        "copilot",
         &super::captures::sources_root().join("copilot/fixtures/subagent-hermetic"),
     )
+    .expect("one copilot transcript")
 }
 
 fn copilot_events() -> Vec<AgentEvent> {
@@ -36,7 +38,7 @@ fn copilot_events() -> Vec<AgentEvent> {
 /// The parent's: omp writes each child inside a same-named DIR beside it.
 fn omp_transcript() -> PathBuf {
     let dir = super::captures::sources_root().join("omp/fixtures/subagent-hermetic");
-    let mut parents: Vec<_> = super::captures::transcripts_in(&dir)
+    let mut parents: Vec<_> = pixtuoid_core::harness::transcripts_in("omp", &dir)
         .into_iter()
         .filter(|t| t.parent() == Some(dir.as_path()))
         .collect();

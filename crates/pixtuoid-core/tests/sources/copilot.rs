@@ -32,9 +32,11 @@ fn assert_the_refusal_resolves_its_wait(what: &str, d: &Driven) {
 
 #[test]
 fn the_recorded_auto_deny_resolves_its_wait() {
-    let t = super::captures::transcript_in(
+    let t = pixtuoid_core::harness::transcript_in(
+        "copilot",
         &super::captures::sources_root().join("copilot/fixtures/permission-hermetic"),
-    );
+    )
+    .expect("one copilot transcript");
     // Its shutdown would end the slot this reads.
     let lines = super::captures::fixture_lines(&t)
         .into_iter()
@@ -71,9 +73,11 @@ fn an_esc_at_the_prompt_resolves_its_wait() {
 /// parent's failed dispatch could drain it, and the parent stops delegating.
 #[test]
 fn a_failed_child_leaves_and_its_parent_stops_delegating() {
-    let t = super::captures::transcript_in(
+    let t = pixtuoid_core::harness::transcript_in(
+        "copilot",
         &super::captures::sources_root().join("copilot/fixtures/child-error-hermetic"),
-    );
+    )
+    .expect("one copilot transcript");
     // Its shutdown would end the parent this reads.
     let lines = super::captures::fixture_lines(&t)
         .into_iter()
@@ -113,7 +117,11 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
 /// A recording's lines, and the fresh tokens of its `session.usage_record`s by
 /// the child each names in its top-level `agentId`, `None` for the root.
 fn usage_records(scenario: &str) -> (PathBuf, Vec<String>, BTreeMap<Option<String>, u64>) {
-    let t = super::captures::transcript_in(&super::captures::sources_root().join(scenario));
+    let t = pixtuoid_core::harness::transcript_in(
+        "copilot",
+        &super::captures::sources_root().join(scenario),
+    )
+    .expect("one copilot transcript");
     let lines = super::captures::fixture_lines(&t);
     let mut by_agent = BTreeMap::new();
     for line in &lines {

@@ -234,7 +234,7 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
         "tool-run-hermetic",
     ] {
         let dir = super::captures::sources_root().join(format!("omp/fixtures/{scenario}"));
-        let transcript = super::captures::transcripts_in(&dir)
+        let transcript = pixtuoid_core::harness::transcripts_in("omp", &dir)
             .into_iter()
             .next()
             .expect("each relocated round ships its transcript");
@@ -305,11 +305,13 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
 /// The transcript `scenario` recorded, as the watcher reads it: its drive,
 /// seeded as first sight is, and its lines.
 fn transcript_of(scenario: &str) -> (Drive, Vec<String>) {
-    let t = super::captures::transcript_in(
+    let t = pixtuoid_core::harness::transcript_in(
+        "omp",
         &super::captures::sources_root()
             .join("omp/fixtures")
             .join(scenario),
-    );
+    )
+    .expect("one omp transcript");
     let drive = Drive::transcript_at("omp", &t)
         .expect("omp has a line decoder")
         .seeded();
@@ -460,11 +462,13 @@ fn a_rewritten_sessions_re_read_counts_no_reading_twice() {
     let mut side_calls = 0;
     // approve's TUI run names its session, and the title's spend is a side call.
     for scenario in ["tool-run-hermetic", "approve-hermetic"] {
-        let t = super::captures::transcript_in(
+        let t = pixtuoid_core::harness::transcript_in(
+            "omp",
             &super::captures::sources_root()
                 .join("omp/fixtures")
                 .join(scenario),
-        );
+        )
+        .expect("one omp transcript");
         let lines = super::captures::fixture_lines(&t);
         let mut expected = 0;
         for v in lines.iter().map(|l| parsed(l)) {

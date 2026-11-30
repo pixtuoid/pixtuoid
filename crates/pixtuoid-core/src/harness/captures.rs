@@ -57,9 +57,19 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// Every transcript of `source`'s under a capture `dir`, sorted: what
+/// [`transcripts_under`] admits but for the recorder's own hook payloads.
+pub fn transcripts_in(source: &str, dir: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = transcripts_under(source, dir)
+        .into_iter()
+        .filter(|p| !crate::harness::reads::is_hook_payloads(p))
+        .collect();
+    found.sort();
+    found
+}
+
 /// The one transcript of `source`'s under a capture `dir`, found rather than
-/// named: a re-record gives it a new filename. The registry's admit rule and
-/// the recorder's own hook-payloads test decide what is a transcript.
+/// named: a re-record gives it a new filename.
 ///
 /// # Errors
 ///
@@ -67,10 +77,7 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
 /// beside a promoted `.new` fails here instead of being picked by directory
 /// order.
 pub fn transcript_in(source: &str, dir: &Path) -> Result<PathBuf, Vec<PathBuf>> {
-    let mut found: Vec<PathBuf> = transcripts_under(source, dir)
-        .into_iter()
-        .filter(|p| !crate::harness::reads::is_hook_payloads(p))
-        .collect();
+    let mut found = transcripts_in(source, dir);
     if found.len() == 1 {
         Ok(found.remove(0))
     } else {
@@ -1335,6 +1342,29 @@ mod tests {
         std::fs::write(d.path().join("born.jsonl"), "{\"type\":\"title\"}\n").expect("write");
         let got = transcripts_under("omp", d.path());
         assert_eq!(got, [d.path().join("Reader.jsonl")]);
+    }
+
+    #[test]
+    fn a_capture_lists_only_the_transcripts_its_source_admits_sorted() {
+        // grok's siblings and the hook payloads, `.new` included, are no transcript.
+        let d = tempfile::tempdir().expect("tempdir");
+        for name in [
+            "z/updates.jsonl",
+            "a/updates.jsonl",
+            "a/rewind_points.jsonl",
+        ] {
+            let p = d.path().join(name);
+            std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
+            std::fs::write(p, "{}").expect("write");
+        }
+        std::fs::write(d.path().join(format!("{HOOK_PAYLOADS}.new")), "{}").expect("write");
+        assert_eq!(
+            transcripts_in("grok", d.path()),
+            [
+                d.path().join("a/updates.jsonl"),
+                d.path().join("z/updates.jsonl")
+            ]
+        );
     }
 
     #[test]
