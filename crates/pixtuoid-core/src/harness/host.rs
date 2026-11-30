@@ -201,10 +201,7 @@ pub fn built(name: &str) -> std::io::Result<PathBuf> {
 /// If `dir` cannot be made, or the shim placed or run.
 #[cfg(feature = "native")]
 pub fn warmed_shim_dir(dir: &Path, shim: &Path) -> std::io::Result<()> {
-    match std::fs::remove_dir_all(dir) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
+    remove_dir_if_present(dir)?;
     std::fs::create_dir_all(dir)?;
     let name = shim
         .file_name()
@@ -450,7 +447,7 @@ pub fn fresh_private_dir(dir: &Path, readers: DirReaders) -> std::io::Result<std
                 ),
             ));
         }
-        remove_once_released(RELEASE_PATIENCE, || std::fs::remove_dir_all(dir))?;
+        remove_dir_if_present(dir)?;
     }
     // One call no other local user can write into, refused if anyone re-made
     // it since the remove.
@@ -521,9 +518,19 @@ impl Drop for HeldDir {
 
 /// `dir` removed once released, or a notice that it was left.
 fn remove_run_dir(dir: &Path) {
-    if let Err(e) = remove_once_released(RELEASE_PATIENCE, || std::fs::remove_dir_all(dir)) {
+    if let Err(e) = remove_dir_if_present(dir) {
         let _ = writeln!(std::io::stderr(), "left {}: {e}", dir.display());
     }
+}
+
+/// `dir` and everything under it removed, waiting out a process still
+/// holding it; one already gone counts as removed.
+///
+/// # Errors
+///
+/// The removal's last failure.
+pub fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
+    remove_once_released(RELEASE_PATIENCE, || std::fs::remove_dir_all(dir))
 }
 
 /// How long a removal waits for another process to let go of its tree.

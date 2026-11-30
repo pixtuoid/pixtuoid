@@ -49,7 +49,8 @@ mod run {
         installer_build,
     };
     use pixtuoid_core::harness::host::{
-        HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, warmed_shim_dir,
+        HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
+        warmed_shim_dir,
     };
     use pixtuoid_core::harness::plan::{
         AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Sink, Word,
@@ -401,7 +402,7 @@ mod run {
                     None,
                 ),
             };
-            remove_passed_driver_logs(&dir, &verdict)?;
+            remove_passed_driver_logs(&dir, &verdict);
             if verdict.judged() {
                 judged.push(dir);
             }
@@ -429,7 +430,7 @@ mod run {
                 },
                 None => Verdict::new(vec![(Label::Blocked, release.not_run(p, scenario.name))]),
             };
-            remove_passed_driver_logs(&dir, &verdict)?;
+            remove_passed_driver_logs(&dir, &verdict);
             entries.push(Entry::new(p.source, key, None, verdict));
         }
         if !judges_leg(p, &judged, windows) {
@@ -574,18 +575,13 @@ mod run {
     /// The copy of its driver's logs the recorder left in `dir`, removed when
     /// its run's `verdict` passed: a passing run's would only grow the leg's
     /// upload, which holds every run.
-    fn remove_passed_driver_logs(dir: &Path, verdict: &Verdict) -> std::io::Result<()> {
-        if verdict.passed() {
-            remove_dir_if_present(&dir.join(DRIVER_COPY))?;
-        }
-        Ok(())
-    }
-
-    /// `dir` and everything under it removed, if it is there.
-    fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
-        match std::fs::remove_dir_all(dir) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+    fn remove_passed_driver_logs(dir: &Path, verdict: &Verdict) {
+        let copy = dir.join(DRIVER_COPY);
+        if verdict.passed()
+            && let Err(e) = remove_dir_if_present(&copy)
+        {
+            // Not the tier's failure: its report still has every run to write.
+            let _ = writeln!(std::io::stderr(), "left {}: {e}", copy.display());
         }
     }
 
@@ -3628,7 +3624,7 @@ mod run {
                 let log = dir.path().join(DRIVER_COPY).join("daemon.log");
                 std::fs::create_dir_all(log.parent().expect("parent")).expect("mkdir");
                 std::fs::write(&log, "the gateway's log").expect("log");
-                remove_passed_driver_logs(dir.path(), &Verdict::new(findings)).expect("removed");
+                remove_passed_driver_logs(dir.path(), &Verdict::new(findings));
                 log.is_file()
             };
             assert!(!kept(Vec::new()), "a Pass");
@@ -3639,9 +3635,6 @@ mod run {
             for label in [Label::Stale, Label::Blocked, Label::Script, Label::Fail] {
                 assert!(kept(vec![(label, "not passed".into())]), "{label:?}");
             }
-            let bare = tempfile::tempdir().expect("run dir");
-            remove_passed_driver_logs(bare.path(), &Verdict::new(Vec::new()))
-                .expect("a driver that left no log");
         }
 
         #[test]

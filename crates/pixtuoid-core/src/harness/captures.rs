@@ -226,9 +226,7 @@ pub const PROVENANCE: &str = "provenance.json";
 /// A raw capture's [`CaptureRecord`].
 pub const CAPTURE_RECORD: &str = "capture.json";
 
-/// Where the recorder names the dir a driver keeps its own logs and homes in:
-/// gone once a scripted run's dir holds its whole redacted copy, or with
-/// another capture that worked; else kept, and named.
+/// Where the recorder names the dir a driver keeps its own logs and homes in.
 pub const DRIVER_DIR_ENV: &str = "PIXTUOID_CAPTURE_DRIVER_DIR";
 
 /// The file in its [`DRIVER_DIR_ENV`] dir where a driver that gave up on its
@@ -444,9 +442,8 @@ pub(crate) fn json_lines(file: &Path) -> std::io::Result<Vec<serde_json::Value>>
         .collect())
 }
 
-/// Where a scripted run's driver dir is copied inside its run dir, which the
-/// hermetic tier keeps only for a run that did not pass: for whoever diagnoses
-/// it, and never capture data.
+/// Where a scripted run's driver dir is copied inside its run dir, for whoever
+/// diagnoses the run, and never capture data.
 pub const DRIVER_COPY: &str = "driver";
 
 /// Every regular file under `dir`, recursively, sorted: a symlink is not
