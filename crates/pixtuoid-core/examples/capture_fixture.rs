@@ -75,7 +75,7 @@ mod recorder {
     /// a valid file name on every OS, which `<redacted>` is not on Windows.
     const REDACTED: &str = "REDACTED";
 
-    /// Where `plan`'s failed run copies its [`driver_dir`], if it may: only a
+    /// Where `plan`'s run copies its [`driver_dir`], if it may: only a
     /// [scripted](CapturePlan::scripted) raw capture. An operator's billed
     /// capture may hold real credentials in its driver's logs. A sandboxed
     /// run's logs hold the operator's identity through the account variables
@@ -87,6 +87,17 @@ mod recorder {
             Sink::Raw { out, .. } if plan.scripted() => Some(out.as_path().join(DRIVER_COPY)),
             _ => None,
         }
+    }
+
+    /// Whether `plan`'s raw capture, as `record` tells it, keeps its driver's
+    /// logs: a scripted run's always, since only the verdict its tier reaches
+    /// after this exits says whether the run worked, and the tier drops a
+    /// passing run's copy.
+    fn keeps_driver_logs(plan: &CapturePlan, record: &CaptureRecord) -> bool {
+        driver_destination(plan).is_some()
+            || record.incomplete.is_some()
+            || (plan.second_turn().is_some() && record.second_turn.is_none())
+            || !exited_as_scripted(&plan.source, &plan.scenario, record)
     }
 
     /// `text` with every needle replaced by [`REDACTED`], a longer needle first
@@ -173,9 +184,8 @@ mod recorder {
 
     /// Copy the driver's logs in `scratch` into `run_copy`, where a sandboxed
     /// run's upload finds them, redacting `needles()`. A copy that is whole
-    /// closes `scratch`; otherwise, or with no copy, `scratch` is kept for the
-    /// diagnosis of a capture that did not work when its driver left anything in
-    /// [`driver_dir`], and named in `log`.
+    /// closes `scratch`; otherwise, or with no copy, `scratch` is kept, and
+    /// named in `log`, when its driver left anything in [`driver_dir`].
     fn keep_scratch(
         scratch: tempfile::TempDir,
         run_copy: Option<&Path>,
@@ -516,7 +526,6 @@ mod recorder {
             }
             None => None,
         };
-        let second_turn_skipped = plan.second_turn().is_some() && second_outcome.is_none();
         // Whatever the turns did: a server they left up would outlive the run.
         let server_stop = match &plan.server_stop {
             Some(words) => Some(ServerStop {
@@ -588,10 +597,7 @@ mod recorder {
             for p in &wrote {
                 println!("wrote raw {} ({} lines)", p.display(), count_lines(p));
             }
-            if incomplete.is_some()
-                || second_turn_skipped
-                || !exited_as_scripted(&source, &scenario, &record)
-            {
+            if keeps_driver_logs(plan, &record) {
                 keep_scratch(
                     sandbox,
                     run_copy.as_deref(),
@@ -1531,7 +1537,7 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
-        use pixtuoid_core::harness::plan::Argv;
+        use pixtuoid_core::harness::plan::{Argv, Word};
         use std::collections::BTreeMap;
 
         /// An operator nobody's bytes carry, so no test reads the machine's.
@@ -3382,6 +3388,56 @@ mod recorder {
             assert_eq!(
                 driver_destination(&hermetic),
                 Some(std::path::absolute(&out).expect("abs").join(DRIVER_COPY))
+            );
+        }
+
+        /// #1991's openclaw run exited 0 and sent no hook: only its verdict failed it.
+        #[test]
+        fn a_scripted_capture_keeps_its_driver_logs_however_it_ran() {
+            let worked = CaptureRecord {
+                workspace: PathBuf::from("/ws"),
+                cli: "kimi".into(),
+                version: "1".into(),
+                end: ProcessExit::Exited(0),
+                give_up_reason: None,
+                incomplete: None,
+                second_turn: None,
+                server_stop: None,
+                note_survived: true,
+            };
+            let billed = isolated_operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]);
+            let scripted = CapturePlan {
+                operator: None,
+                ..billed.clone()
+            };
+            assert!(keeps_driver_logs(&scripted, &worked));
+            assert!(!keeps_driver_logs(&billed, &worked));
+            assert!(keeps_driver_logs(
+                &billed,
+                &CaptureRecord {
+                    incomplete: Some("the tap stopped accepting".into()),
+                    ..worked.clone()
+                }
+            ));
+            assert!(keeps_driver_logs(
+                &billed,
+                &CaptureRecord {
+                    end: ProcessExit::Exited(1),
+                    ..worked.clone()
+                }
+            ));
+            let second = Argv::try_from(vec![Word::try_from("kimi".to_owned()).expect("word")])
+                .expect("argv");
+            let two_turns = CapturePlan {
+                sink: Sink::Raw {
+                    out: AbsPath::try_from(std::env::temp_dir()).expect("absolute"),
+                    second_turn: Some(second),
+                },
+                ..billed
+            };
+            assert!(
+                keeps_driver_logs(&two_turns, &worked),
+                "its second turn never ran"
             );
         }
 
