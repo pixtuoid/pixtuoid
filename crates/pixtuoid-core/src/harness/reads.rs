@@ -28,8 +28,8 @@ pub struct Strip {
     /// Each stripped file's blank leaves the decoders read once set, as
     /// `<line>:<pointer>`: the view its record keeps.
     pub sentinel_reads: BTreeMap<PathBuf, BTreeSet<String>>,
-    /// Each file's lines the strip dropped, counted from 1 as they stood
-    /// before it; a file that lost none is absent.
+    /// Each file's lines that went, counted from 1 as they stood before the
+    /// strip; a file that lost none is absent.
     pub(crate) gone: BTreeMap<PathBuf, BTreeSet<usize>>,
 }
 
@@ -85,21 +85,21 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
     Ok(strip)
 }
 
-/// Whether the strip dropped `line`, which it holds as `null` so each line
-/// stays beside its raw one.
+/// Whether `line` went, which the strip holds as `null` so each line stays
+/// beside its raw one.
 fn is_gone(line: &Value) -> bool {
     line.is_null()
 }
 
-/// `read`, a `<line>:<pointer>`, on the line it moves to once the strip drops
-/// the `gone` lines above it; `None` when its own line went.
+/// `read`, a `<line>:<pointer>`, on the line it moves to once the `gone` lines
+/// above it go; `None` when its own line went.
 fn moved_past(read: &str, gone: &BTreeSet<usize>) -> Option<String> {
     let (line, at) = read.split_once(':')?;
     let line: usize = line.parse().ok()?;
     (!gone.contains(&line)).then(|| format!("{}:{at}", line - gone.range(..line).count()))
 }
 
-/// `file`'s `lines` blanked as [`strip_unread`] blanks them, a line it drops
+/// `file`'s `lines` blanked as [`strip_unread`] blanks them, a line that goes
 /// left `null`; `false` when no decoder reads `file`, which a strip leaves as
 /// it is.
 pub(crate) fn strip_lines(source: &str, file: &Path, lines: &mut [Value]) -> bool {
@@ -448,8 +448,9 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
 ];
 
 /// Whether `key` under `at` is a `transcript`'s write stamp, which the strip
-/// keeps whether or not a decoder reads it, but on a line it drops: the
-/// merge test (`tests/sources/merge.rs`) orders a session's two streams by it.
+/// keeps whether or not a decoder reads it, but on a line that goes or blanks
+/// whole: the merge test (`tests/sources/merge.rs`) orders a session's two
+/// streams by it.
 pub(crate) fn is_write_stamp(source: &str, transcript: bool, at: &str, key: &str) -> bool {
     transcript
         && at.is_empty()
@@ -1179,11 +1180,11 @@ mod tests {
         assert!(reads().is_empty(), "a restrip never adds a read");
     }
 
-    /// A restrip drops a line a decoder stopped reading, and each read its
+    /// A line a decoder stopped reading goes at a restrip, and each read its
     /// record keeps below that line moves up with it: left on its old line, the
-    /// shrink-only rule would drop a read the decoders still make.
+    /// shrink-only rule would lose a read the decoders still make.
     #[test]
-    fn a_restrip_that_drops_a_line_moves_the_records_reads_with_it() {
+    fn a_restrip_moves_the_records_reads_up_past_a_line_that_went() {
         let d = tempfile::tempdir().expect("tempdir");
         let scenario = corpus_copy(d.path(), "codex/fixtures/tool-run-hermetic");
         strip_corpus(d.path(), |_, _| {}).expect("strip corpus");

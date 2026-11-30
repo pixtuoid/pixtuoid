@@ -3675,7 +3675,7 @@ mod tests {
         assert!(census("codex", &"turn_aborted", &|d| {
             respell(d, "\"task_complete\"", "\"turn_aborted\"");
         }));
-        // An agy step whose line decodes to nothing, which the strip blanks whole.
+        // An agy step whose line decodes to nothing, so nothing of it stays.
         assert!(!census("antigravity", &"USER_INPUT", &|d| {
             let t = jsonl_files_under(d)
                 .into_iter()

@@ -72,9 +72,10 @@ came, with no stamp check, strip or scan.
   them, within the probe's limit below.
   It also keeps a transcript's write stamp where a `reads::WRITE_STAMPS` row
   names it, which `merge.rs` orders the two streams by, whether or not a
-  decoder reads it, unless no decoder reads anything else on its line, which
-  then goes, or blanks whole as a transcript's first line, which a first
-  sight can read alone.
+  decoder reads it, unless no decoder reads anything else on its line. A
+  transcript line nothing reads goes, write stamp or not, unless its going
+  would change what the transcript's first line decodes to read alone, as a
+  first sight can read it: that line stays, blanked whole.
   - `/Users/dev` stays the convention for a home path a decoder DOES read. A
     capture redacted by hand says so in its `note`: without that, a reader
     can't tell an edited capture from an untouched one, the distinction the
@@ -86,7 +87,7 @@ came, with no stamp check, strip or scan.
     fails until the scenario is re-recorded. That test probes each blank leaf
     with one value of its type, so re-record by hand for a read inside a
     container the strip collapsed whole, a read of one value only, or a read
-    of a text line the strip dropped.
+    of a line or a text line that went.
   - The other direction is cheap: `just restrip-fixtures` runs the same strip
     over the committed corpus, offline and unbilled, so a field a decoder
     STOPPED reading is one pass from gone.
@@ -100,12 +101,10 @@ came, with no stamp check, strip or scan.
 - **A scenario records into its source's one home**,
   `<module>/fixtures/<scenario>/`.
 - **Re-recording a scenario that exists needs a hand**, unless the hermetic
-  tier records it. The tier keeps a fixture whose record, `dropped` included,
-  equals the run's but for `captured`, `deidentified` and `sentinel_reads`,
-  and whose bytes and `sentinel_reads` match the run's up to what
-  `canonical_capture` (`harness::captures`) masks; otherwise
-  `just hermetic --record` replaces
-  both whole. `just capture-fixture` never overwrites committed bytes: it
+  tier records it. The tier keeps a fixture its run matches but for ids and
+  clocks, as `promote`'s keep check (`examples/capture_fixture.rs`) judges;
+  otherwise `just hermetic --record` replaces its bytes and record whole.
+  `just capture-fixture` never overwrites committed bytes: it
   writes `<name>.new` beside them, to diff rather than trust. Only `*.jsonl`
   and `provenance.json` are read, so a `.new` you don't `mv` over the old
   changes nothing.
