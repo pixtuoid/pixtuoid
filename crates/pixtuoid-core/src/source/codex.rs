@@ -68,8 +68,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`codex/fixtures/two-turn-hermetic`) for a session no hook reaches.
             re_registers_each_turn: true,
             delegations_are_hook_silent: false,
-            // `spawn_agent` returns at launch, and a child's SubagentStop ends
-            // it (`codex-rs/core/src/hook_runtime.rs:384` at rust-v0.172.0).
+            // `spawn_agent` returns at launch
+            // (`codex-rs/core/src/tools/handlers/multi_agents/spawn.rs:217-220`),
+            // and a child's SubagentStop ends it
+            // (`codex-rs/core/src/hook_runtime.rs:383-421`), at rust-v0.172.0.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: true,
@@ -130,9 +132,11 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // End the CHILD promptly, else its rollout lingers until the stale-sweep
         // (`state::reducer::stale_threshold`). A blocking hook continues the
         // child's turn instead (`codex-rs/core/src/session/turn.rs:854-894` at
-        // rust-v0.172.0), so that child walks out and its next hook re-creates
-        // it: its rollout's turn end can't stand in, as an ephemeral thread
-        // writes none and a later turn's hooks can arrive before it.
+        // rust-v0.172.0), so that child walks out until a later hook brings it
+        // back: its rollout's turn end can't stand in, as an ephemeral thread,
+        // a child's included, writes none (`codex-rs/exec/src/cli.rs:63`,
+        // `codex-rs/core/src/agent/child_config.rs:144-146`), and the watcher
+        // may read it `DEFAULT_POLL_INTERVAL` late, after a later turn's hooks.
         "SubagentStop" => Ok(Some(vec![AgentEvent::SessionEnd {
             agent_id: AgentId::from_parts(SOURCE_NAME, subagent_id(hook)?),
             as_child: true,
