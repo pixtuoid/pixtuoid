@@ -2264,7 +2264,7 @@ fn a_foreground_resume_of_a_background_child_ends_on_its_drain() {
     dispatch(&mut r, &mut scene, "fg", false, resumed);
     assert!(
         scene.agents[&child].exiting_at.is_some(),
-        "the foreground resume's drain is"
+        "the foreground resume's drain walks the child out"
     );
 }
 
