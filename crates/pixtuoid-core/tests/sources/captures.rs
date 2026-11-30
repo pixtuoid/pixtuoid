@@ -213,6 +213,7 @@ fn the_walk_sees_every_provenance_on_disk() {
             let scanned: BTreeSet<PathBuf> = c.wire_files().into_iter().collect();
             c.transcripts()
                 .into_iter()
+                .chain(c.hook_payloads())
                 .filter(move |t| !scanned.contains(t))
         })
         .map(|p| {
@@ -224,7 +225,8 @@ fn the_walk_sees_every_provenance_on_disk() {
         .collect();
     assert!(
         unscanned.is_empty(),
-        "transcripts a decoder reads but the content scans skip (a `driver/` copy):\n  {}",
+        "wire bytes a capture claims but the content scans skip (a `driver/` copy, a \
+         symlinked file):\n  {}",
         unscanned.join("\n  ")
     );
     // The PREMISE, not a hand-picked count floor: three sibling floors for this
