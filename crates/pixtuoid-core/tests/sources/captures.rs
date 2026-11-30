@@ -207,6 +207,26 @@ fn the_walk_sees_every_provenance_on_disk() {
          which no decoder reads:\n  {}",
         orphans.join("\n  ")
     );
+    let unscanned: Vec<String> = every_capture()
+        .iter()
+        .flat_map(|c| {
+            let scanned: BTreeSet<PathBuf> = c.wire_files().into_iter().collect();
+            c.transcripts()
+                .into_iter()
+                .filter(move |t| !scanned.contains(t))
+        })
+        .map(|p| {
+            p.strip_prefix(sources_root())
+                .unwrap_or(&p)
+                .display()
+                .to_string()
+        })
+        .collect();
+    assert!(
+        unscanned.is_empty(),
+        "transcripts a decoder reads but the content scans skip (a `driver/` copy):\n  {}",
+        unscanned.join("\n  ")
+    );
     // The PREMISE, not a hand-picked count floor: three sibling floors for this
     // one idea were each a fixture cleanup away from firing and blaming the walk.
     let covered: BTreeSet<String> = every_capture().into_iter().map(|c| c.source).collect();
