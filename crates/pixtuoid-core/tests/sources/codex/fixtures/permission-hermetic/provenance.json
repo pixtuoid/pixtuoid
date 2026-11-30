@@ -30,7 +30,7 @@
   },
   "sentinel_reads": {
     "rollout-2026-11-25T18-55-43-01a215c7-c640-7d23-9f5c-e8b410853342.jsonl": [
-      "15:/payload/info/last_token_usage/cached_input_tokens"
+      "6:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

@@ -32,13 +32,13 @@
   },
   "sentinel_reads": {
     "223ba89b-ade4-4f22-8f47-2743db3e7c64.jsonl": [
-      "19:/message/usage/cache_creation_input_tokens",
-      "25:/message/usage/cache_creation_input_tokens",
-      "35:/message/usage/cache_creation_input_tokens"
+      "12:/message/usage/cache_creation_input_tokens",
+      "15:/message/usage/cache_creation_input_tokens",
+      "18:/message/usage/cache_creation_input_tokens"
     ],
     "agent-aba10d54b185af779.jsonl": [
-      "14:/message/usage/cache_creation_input_tokens",
-      "20:/message/usage/cache_creation_input_tokens"
+      "10:/message/usage/cache_creation_input_tokens",
+      "14:/message/usage/cache_creation_input_tokens"
     ],
     "hook-payloads.jsonl": [
       "7:/agent_transcript_path"
