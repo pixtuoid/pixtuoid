@@ -599,7 +599,7 @@ mod recorder {
             wrote.push(write_payloads(&payloads, &dest)?);
         }
 
-        let captured = CaptureRecord {
+        let capture = CaptureRecord {
             workspace: std::fs::canonicalize(&workspace).unwrap_or(workspace),
             cli,
             version,
@@ -615,12 +615,12 @@ mod recorder {
             // is evidence about the run, which a missing record would hide.
             std::fs::write(
                 dest.join(CAPTURE_RECORD),
-                format!("{}\n", serde_json::to_string_pretty(&captured)?),
+                format!("{}\n", serde_json::to_string_pretty(&capture)?),
             )?;
             for p in &wrote {
                 println!("wrote raw {} ({} lines)", p.display(), count_lines(p));
             }
-            scratch.worked = capture_worked(plan, &captured, &wrote);
+            scratch.worked = capture_worked(plan, &capture, &wrote);
             return incomplete.map_or(Ok(()), Err);
         };
         if wrote.is_empty() {
@@ -644,8 +644,8 @@ mod recorder {
                 seed: plan.seed.clone(),
                 sentinel_reads,
                 ..record(
-                    &captured.cli,
-                    &captured.version,
+                    &capture.cli,
+                    &capture.version,
                     today(),
                     command.as_str(),
                     deidentified.clone(),
@@ -665,7 +665,7 @@ mod recorder {
             eprintln!("WARNING: the CLI exited ({end}) — this capture may be truncated");
         }
         pii?;
-        scratch.worked = capture_worked(plan, &captured, &wrote);
+        scratch.worked = capture_worked(plan, &capture, &wrote);
         println!("next: just test conformance   then   cargo insta review");
         Ok(())
     }
@@ -3420,8 +3420,8 @@ mod recorder {
                 note_survived: true,
             };
             let plan = isolated_operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]);
-            let captured = [PathBuf::from(HOOK_PAYLOADS)];
-            assert!(capture_worked(&plan, &record, &captured));
+            let wrote = [PathBuf::from(HOOK_PAYLOADS)];
+            assert!(capture_worked(&plan, &record, &wrote));
             assert!(
                 !capture_worked(&plan, &record, &[]),
                 "a run that exits 0 and captures nothing did not work"
@@ -3430,12 +3430,12 @@ mod recorder {
                 incomplete: Some("the tap stopped accepting".into()),
                 ..record.clone()
             };
-            assert!(!capture_worked(&plan, &cut_short, &captured));
+            assert!(!capture_worked(&plan, &cut_short, &wrote));
             let unscripted = CaptureRecord {
                 end: ProcessExit::Exited(1),
                 ..record.clone()
             };
-            assert!(!capture_worked(&plan, &unscripted, &captured));
+            assert!(!capture_worked(&plan, &unscripted, &wrote));
             let second = Argv::try_from(vec![Word::try_from("kimi".to_owned()).expect("word")])
                 .expect("argv");
             let two_turns = CapturePlan {
@@ -3446,7 +3446,7 @@ mod recorder {
                 ..plan
             };
             assert!(
-                !capture_worked(&two_turns, &record, &captured),
+                !capture_worked(&two_turns, &record, &wrote),
                 "its second turn never ran"
             );
         }
