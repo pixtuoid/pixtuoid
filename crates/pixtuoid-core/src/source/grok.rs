@@ -698,7 +698,7 @@ mod tests {
     /// No spawn's return is its child's (the row's `child_end_inference`), so
     /// how it runs leaves the dispatch a Task, and only the tool name makes one.
     #[test]
-    fn every_spawn_is_a_task_on_both_transports() {
+    fn every_spawn_is_a_task() {
         for args in [
             Some(json!({"background": false})),
             Some(json!({"background": true})),
