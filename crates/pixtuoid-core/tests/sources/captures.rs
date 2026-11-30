@@ -61,7 +61,7 @@ impl Capture {
 
     /// Every committed byte of this capture, admitted by its source or not, for
     /// the rules that read content rather than metadata.
-    pub(crate) fn wire_files(&self) -> Vec<PathBuf> {
+    pub(crate) fn jsonl_files(&self) -> Vec<PathBuf> {
         pixtuoid_core::harness::jsonl_files_under(&self.dir)
     }
 }
@@ -206,7 +206,7 @@ fn the_walk_sees_every_provenance_on_disk() {
     let unscanned: Vec<String> = every_capture()
         .iter()
         .flat_map(|c| {
-            let scanned: BTreeSet<PathBuf> = c.wire_files().into_iter().collect();
+            let scanned: BTreeSet<PathBuf> = c.jsonl_files().into_iter().collect();
             c.claimed()
                 .into_iter()
                 .filter(move |t| !scanned.contains(t))
@@ -215,7 +215,7 @@ fn the_walk_sees_every_provenance_on_disk() {
         .collect();
     assert!(
         unscanned.is_empty(),
-        "wire bytes a capture claims but the content scans skip (a `driver/` copy, a \
+        "files a capture claims that the content scans skip (a `driver/` copy, a \
          symlinked file):\n  {}",
         unscanned.join("\n  ")
     );
@@ -346,7 +346,7 @@ fn no_identity_key_holds_a_value() {
     );
 
     for c in every_capture() {
-        for wire in c.wire_files() {
+        for wire in c.jsonl_files() {
             let body = std::fs::read_to_string(&wire).expect("read");
             let mut found = BTreeSet::new();
             for (i, line) in body
@@ -472,7 +472,7 @@ fn a_recorded_capture_that_was_edited_says_so() {
                 !before.ends_with("un") && !NEGATIONS.iter().any(|n| before.ends_with(n))
             })
         });
-        let edited = c.wire_files().iter().any(|p| {
+        let edited = c.jsonl_files().iter().any(|p| {
             std::fs::read_to_string(p)
                 .map(|b| sentinels.iter().any(|s| hit(&b, s)))
                 .unwrap_or(false)
@@ -576,7 +576,7 @@ fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
         }
         // codex and omp name transcripts by capture instant — the only date evidence
         // a transcript-only fixture has, and most captures ship no hook payloads.
-        for f in c.wire_files() {
+        for f in c.jsonl_files() {
             if let Some(d) = date_prefix(&f.file_name().unwrap_or_default().to_string_lossy()) {
                 dates.insert(d);
             }
