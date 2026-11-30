@@ -73,7 +73,8 @@ came, with no stamp check, strip or scan.
   It also keeps a transcript's write stamp where a `reads::WRITE_STAMPS` row
   names it, which `merge.rs` orders the two streams by, whether or not a
   decoder reads it, unless no decoder reads anything else on its line, which
-  then blanks whole.
+  then goes, or blanks whole as a transcript's first line, which a first
+  sight can read alone.
   - `/Users/dev` stays the convention for a home path a decoder DOES read. A
     capture redacted by hand says so in its `note`: without that, a reader
     can't tell an edited capture from an untouched one, the distinction the
@@ -100,9 +101,10 @@ came, with no stamp check, strip or scan.
   `<module>/fixtures/<scenario>/`.
 - **Re-recording a scenario that exists needs a hand**, unless the hermetic
   tier records it. The tier keeps a fixture whose record, `dropped` included,
-  equals the run's but for `captured` and `sentinel_reads`, and whose bytes
-  and `sentinel_reads` match the run's up to what `canonical_capture`
-  (`harness::captures`) masks; otherwise `just hermetic --record` replaces
+  equals the run's but for `captured`, `deidentified` and `sentinel_reads`,
+  and whose bytes and `sentinel_reads` match the run's up to what
+  `canonical_capture` (`harness::captures`) masks; otherwise
+  `just hermetic --record` replaces
   both whole. `just capture-fixture` never overwrites committed bytes: it
   writes `<name>.new` beside them, to diff rather than trust. Only `*.jsonl`
   and `provenance.json` are read, so a `.new` you don't `mv` over the old

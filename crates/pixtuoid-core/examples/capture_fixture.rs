@@ -797,6 +797,7 @@ mod recorder {
             && *old
                 == (Recorded {
                     captured: old.captured.clone(),
+                    deidentified: old.deidentified.clone(),
                     sentinel_reads: old.sentinel_reads.clone(),
                     ..fresh_record.clone()
                 })
@@ -2082,6 +2083,34 @@ mod recorder {
             let before = snapshot(&r.dest);
             promoted(&(r.run)(2), &r.root).expect("recorded again");
             assert_eq!(snapshot(&r.dest), before, "only ids differ");
+        }
+
+        /// How many lines no decoder reads a CLI writes moves run to run (Claude
+        /// Code's around a tool call), and so does the strip's count of what it
+        /// took.
+        #[test]
+        fn a_re_record_whose_run_wrote_one_more_line_no_decoder_reads_keeps_the_fixture_whole() {
+            let d = tempfile::tempdir().expect("tempdir");
+            let r = codex_reruns(d.path());
+            // Run `n` with `n` lines of a type codex's decoders drop (its
+            // committed `dropped`), so both runs' baselines drop it.
+            let run = |n: usize| {
+                let run = (r.run)(n);
+                let rollout = jsonl_files_under(&run)
+                    .into_iter()
+                    .find(|f| !f.ends_with(HOOK_PAYLOADS))
+                    .expect("a rollout");
+                let text = std::fs::read_to_string(&rollout).expect("read");
+                let (head, rest) = text.split_once('\n').expect("a first line");
+                let unread = r#"{"timestamp":"2026-11-25T18:54:38.500Z","type":"world_state","payload":{"skills":[]}}"#;
+                let unread = format!("{unread}\n").repeat(n);
+                std::fs::write(&rollout, format!("{head}\n{unread}{rest}")).expect("write");
+                run
+            };
+            promoted(&run(1), &r.root).expect("recorded");
+            let before = snapshot(&r.dest);
+            promoted(&run(2), &r.root).expect("recorded again");
+            assert_eq!(snapshot(&r.dest), before);
         }
 
         #[test]
