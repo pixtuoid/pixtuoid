@@ -67,15 +67,16 @@ mod recorder {
             })
     }
 
-    /// The most a failed run's copied driver dir adds to the run dir: it rides an
-    /// upload kept for days, beside everything else the run left.
+    /// The most a run's copied driver dir adds to the run dir: one that does not
+    /// pass carries it into an upload kept for days, beside everything else the
+    /// run left.
     const DRIVER_CAP_BYTES: u64 = 8 * 1024 * 1024;
 
     /// What stands in a copied file's text and path for the operator's identity:
     /// a valid file name on every OS, which `<redacted>` is not on Windows.
     const REDACTED: &str = "REDACTED";
 
-    /// Where `plan`'s failed run copies its [`driver_dir`], if it may: only a
+    /// Where `plan`'s run copies its [`driver_dir`], if it may: only a
     /// [scripted](CapturePlan::scripted) raw capture. An operator's billed
     /// capture may hold real credentials in its driver's logs. A sandboxed
     /// run's logs hold the operator's identity through the account variables
@@ -87,6 +88,16 @@ mod recorder {
             Sink::Raw { out, .. } if plan.scripted() => Some(out.as_path().join(DRIVER_COPY)),
             _ => None,
         }
+    }
+
+    /// Whether `plan`'s capture, as `record` tells it, worked: it captured
+    /// something (`wrote`), it is whole, every turn it planned ran, and each
+    /// ended as scripted.
+    fn capture_worked(plan: &CapturePlan, record: &CaptureRecord, wrote: &[PathBuf]) -> bool {
+        !wrote.is_empty()
+            && record.incomplete.is_none()
+            && (plan.second_turn().is_none() || record.second_turn.is_some())
+            && exited_as_scripted(&plan.source, &plan.scenario, record)
     }
 
     /// `text` with every needle replaced by [`REDACTED`], a longer needle first
@@ -171,13 +182,12 @@ mod recorder {
         Ok(DriverCopy { files, notices })
     }
 
-    /// Copy the driver's logs in `scratch` into `run_copy`, where a sandboxed
+    /// Copy the driver's logs in `scratch` into `run_copy`, where a scripted
     /// run's upload finds them, redacting `needles()`. A copy that is whole
-    /// closes `scratch`; otherwise, or with no copy, `scratch` is kept for the
-    /// diagnosis of a capture that did not work when its driver left anything in
-    /// [`driver_dir`], and named in `log`.
+    /// leaves `scratch` to its drop; otherwise, or with no copy, `scratch` is
+    /// kept, and named in `log`, when its driver left anything in [`driver_dir`].
     fn keep_scratch(
-        scratch: tempfile::TempDir,
+        scratch: &mut tempfile::TempDir,
         run_copy: Option<&Path>,
         needles: impl FnOnce() -> BTreeSet<String>,
         log: &mut impl Write,
@@ -209,16 +219,60 @@ mod recorder {
         }
         let left =
             std::fs::read_dir(driver_dir(scratch.path())).is_ok_and(|mut d| d.next().is_some());
-        if run_copy.is_some() && whole {
-            // The run dir holds the redacted copy; the originals are not left unnamed.
-            let _ = scratch.close();
-        } else if left {
-            let kept = scratch.keep();
+        if left && !(run_copy.is_some() && whole) {
+            scratch.disable_cleanup(true);
             let _ = writeln!(
                 log,
                 "the driver's logs stay in {}",
-                driver_dir(&kept).display()
+                driver_dir(scratch.path()).display()
             );
+        }
+    }
+
+    /// The recorder's scratch, whose driver's logs [`keep_scratch`] keeps as
+    /// it drops, so a run that exits on an error keeps them too; only a
+    /// capture that [worked](Self::worked), with no run copy, lets them go.
+    struct Scratch {
+        dir: tempfile::TempDir,
+        /// Where a scripted run's logs are copied however it ran: only the
+        /// verdict its tier reaches after this exits says whether it passed,
+        /// and the tier drops a passing run's copy.
+        run_copy: Option<PathBuf>,
+        needles: fn() -> BTreeSet<String>,
+        /// Set only once the capture is known to have worked.
+        worked: bool,
+    }
+
+    impl Scratch {
+        /// `dir`, whose logs a copy into `run_copy` redacts `needles()` from.
+        fn new(
+            dir: tempfile::TempDir,
+            run_copy: Option<PathBuf>,
+            needles: fn() -> BTreeSet<String>,
+        ) -> Self {
+            Self {
+                dir,
+                run_copy,
+                needles,
+                worked: false,
+            }
+        }
+
+        fn path(&self) -> &Path {
+            self.dir.path()
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            if self.run_copy.is_some() || !self.worked {
+                keep_scratch(
+                    &mut self.dir,
+                    self.run_copy.as_deref(),
+                    self.needles,
+                    &mut std::io::stderr(),
+                );
+            }
         }
     }
 
@@ -421,7 +475,6 @@ mod recorder {
         crate::bounded::kill_child_on_signal()?;
         let (source, scenario) = (plan.source.clone(), plan.scenario.clone());
         let cmd = plan.first_turn.strings();
-        let run_copy = driver_destination(plan);
         let env: Vec<(String, String)> = plan.cli_env.clone().into_iter().collect();
 
         let Some(descriptor) = registry::descriptor_for(&source) else {
@@ -453,8 +506,13 @@ mod recorder {
             None => capture_workspace()?,
         };
         let (workspace, _recording) = prepare_workspace(ws, plan.seed.as_ref())?;
-        let sandbox = tempfile::tempdir()?;
-        let endpoint = Endpoint::in_dir(sandbox.path(), "capture");
+        // Before the daemon, so it drops after the daemon's kill, its log whole.
+        let mut scratch = Scratch::new(
+            tempfile::tempdir()?,
+            driver_destination(plan),
+            operator_identity,
+        );
+        let endpoint = Endpoint::in_dir(scratch.path(), "capture");
         let tap = Tap::bind(
             &endpoint,
             plan.tee
@@ -466,29 +524,18 @@ mod recorder {
         let started = SystemTime::now();
         let wiring = CliWiring {
             endpoint: &endpoint,
-            scratch: sandbox.path(),
+            scratch: scratch.path(),
         };
-        let daemon = match RunningDaemon::start(
+        let daemon = RunningDaemon::start(
             plan.daemon.as_ref(),
             *DAEMON_BOOT.here(),
             &workspace,
             &wiring,
             &env,
-        ) {
-            Ok(daemon) => daemon,
-            Err(e) => {
-                keep_scratch(
-                    sandbox,
-                    run_copy.as_deref(),
-                    operator_identity,
-                    &mut std::io::stderr(),
-                );
-                return Err(e);
-            }
-        };
+        )?;
         let budget = turn_budget(plan);
         let end = run_turn(wired(&cmd, &workspace, &wiring, &env)?, budget)?;
-        let give_up_reason = give_up_reason(sandbox.path());
+        let give_up_reason = give_up_reason(scratch.path());
         let second_outcome = match plan.second_turn() {
             Some(_) if end == ProcessExit::OutOfTime => {
                 eprintln!("the first turn outran its budget, so its second turn did not run");
@@ -516,7 +563,6 @@ mod recorder {
             }
             None => None,
         };
-        let second_turn_skipped = plan.second_turn().is_some() && second_outcome.is_none();
         // Whatever the turns did: a server they left up would outlive the run.
         let server_stop = match &plan.server_stop {
             Some(words) => Some(ServerStop {
@@ -533,24 +579,10 @@ mod recorder {
 
         // A committed capture is complete or not written at all.
         let incomplete = match incomplete {
-            Some(e) if matches!(plan.sink, Sink::Committed { .. }) => {
-                keep_scratch(
-                    sandbox,
-                    run_copy.as_deref(),
-                    operator_identity,
-                    &mut std::io::stderr(),
-                );
-                return Err(e);
-            }
+            Some(e) if matches!(plan.sink, Sink::Committed { .. }) => return Err(e),
             kept => kept,
         };
         if let Some(why) = committed_foreign_hooks(&plan.sink, &source, &payloads) {
-            keep_scratch(
-                sandbox,
-                run_copy.as_deref(),
-                operator_identity,
-                &mut std::io::stderr(),
-            );
             return Err(std::io::Error::other(why));
         }
         std::fs::create_dir_all(&dest)?;
@@ -567,53 +599,36 @@ mod recorder {
             wrote.push(write_payloads(&payloads, &dest)?);
         }
 
+        let capture = CaptureRecord {
+            workspace: std::fs::canonicalize(&workspace).unwrap_or(workspace),
+            cli,
+            version,
+            end,
+            give_up_reason,
+            incomplete: incomplete.as_ref().map(ToString::to_string),
+            second_turn: second_outcome,
+            server_stop,
+            note_survived,
+        };
         let Sink::Committed { command, prompt } = &plan.sink else {
             // An empty raw capture is still recorded: a hook that never fired
             // is evidence about the run, which a missing record would hide.
-            let record = CaptureRecord {
-                workspace: std::fs::canonicalize(&workspace).unwrap_or(workspace),
-                cli,
-                version,
-                end,
-                give_up_reason,
-                incomplete: incomplete.as_ref().map(ToString::to_string),
-                second_turn: second_outcome,
-                server_stop,
-                note_survived,
-            };
             std::fs::write(
                 dest.join(CAPTURE_RECORD),
-                format!("{}\n", serde_json::to_string_pretty(&record)?),
+                format!("{}\n", serde_json::to_string_pretty(&capture)?),
             )?;
             for p in &wrote {
                 println!("wrote raw {} ({} lines)", p.display(), count_lines(p));
             }
-            if incomplete.is_some()
-                || second_turn_skipped
-                || !exited_as_scripted(&source, &scenario, &record)
-            {
-                keep_scratch(
-                    sandbox,
-                    run_copy.as_deref(),
-                    operator_identity,
-                    &mut std::io::stderr(),
-                );
-            }
+            scratch.worked = capture_worked(plan, &capture, &wrote);
             return incomplete.map_or(Ok(()), Err);
         };
         if wrote.is_empty() {
-            eprintln!(
+            return Err(std::io::Error::other(format!(
                 "captured nothing — no hook fired and no transcript was created{}; did the turn run?",
                 root.map(|r| format!(" under {}", r.display()))
                     .unwrap_or_default()
-            );
-            keep_scratch(
-                sandbox,
-                run_copy.as_deref(),
-                operator_identity,
-                &mut std::io::stderr(),
-            );
-            std::process::exit(1);
+            )));
         }
 
         let (deidentified, not_json, sentinel_reads) = deidentify(&source, &wrote, |file| {
@@ -629,8 +644,8 @@ mod recorder {
                 seed: plan.seed.clone(),
                 sentinel_reads,
                 ..record(
-                    &cli,
-                    &version,
+                    &capture.cli,
+                    &capture.version,
                     today(),
                     command.as_str(),
                     deidentified.clone(),
@@ -648,14 +663,9 @@ mod recorder {
         };
         if end != ProcessExit::Exited(0) {
             eprintln!("WARNING: the CLI exited ({end}) — this capture may be truncated");
-            keep_scratch(
-                sandbox,
-                run_copy.as_deref(),
-                operator_identity,
-                &mut std::io::stderr(),
-            );
         }
         pii?;
+        scratch.worked = capture_worked(plan, &capture, &wrote);
         println!("next: just test conformance   then   cargo insta review");
         Ok(())
     }
@@ -1127,7 +1137,7 @@ mod recorder {
     };
     /// How many last lines of its log, and of its probes', a daemon that never
     /// served carries in its error: a failed run's uploaded dir keeps the
-    /// recorder's error; both logs stay in its scratch.
+    /// recorder's error.
     const DAEMON_LOG_TAIL: usize = 40;
 
     /// A capture's daemon, run with the CLI's wiring so its hooks reach the
@@ -1261,8 +1271,9 @@ mod recorder {
         let mut f = std::fs::File::create(&out)?;
         for p in payloads {
             // The shim already stamped `_pixtuoid_source`.
-            let v: serde_json::Value = serde_json::from_str(p.trim())
-                .unwrap_or_else(|e| panic!("a captured payload is not JSON: {e}: {p:?}"));
+            let v: serde_json::Value = serde_json::from_str(p.trim()).map_err(|e| {
+                std::io::Error::other(format!("a captured payload is not JSON: {e}: {p:?}"))
+            })?;
             writeln!(f, "{}", serde_json::to_string(&v)?)?;
         }
         Ok(out)
@@ -1531,7 +1542,7 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
-        use pixtuoid_core::harness::plan::Argv;
+        use pixtuoid_core::harness::plan::{Argv, Word};
         use std::collections::BTreeMap;
 
         /// An operator nobody's bytes carry, so no test reads the machine's.
@@ -3324,18 +3335,20 @@ mod recorder {
                 std::fs::write(scratch.join("capture.sock.lock"), "").expect("lock");
                 std::fs::create_dir_all(driver_dir(scratch)).expect("driver dir");
             };
-            let bare = tempfile::tempdir().expect("scratch");
+            let mut bare = tempfile::tempdir().expect("scratch");
             top_level(bare.path());
             let at = bare.path().to_path_buf();
-            keep_scratch(bare, None, BTreeSet::new, &mut std::io::sink());
+            keep_scratch(&mut bare, None, BTreeSet::new, &mut std::io::sink());
+            drop(bare);
             assert!(!at.exists(), "top-level entries alone go");
 
-            let used = tempfile::tempdir().expect("scratch");
+            let mut used = tempfile::tempdir().expect("scratch");
             top_level(used.path());
             let log = driver_dir(used.path()).join("openclaw-agent.log");
             std::fs::write(&log, "refused").expect("log");
             let at = used.path().to_path_buf();
-            keep_scratch(used, None, BTreeSet::new, &mut std::io::sink());
+            keep_scratch(&mut used, None, BTreeSet::new, &mut std::io::sink());
+            drop(used);
             assert!(log.is_file(), "a driver's log stays");
             std::fs::remove_dir_all(&at).expect("cleanup");
         }
@@ -3355,7 +3368,7 @@ mod recorder {
         }
 
         #[test]
-        fn only_a_sandboxed_capture_copies_its_driver_dir_into_its_run_dir() {
+        fn only_a_scripted_capture_copies_its_driver_dir_into_its_run_dir() {
             let out = std::env::temp_dir().join("run");
             let line = |w: &[&str]| {
                 let args: Vec<String> = w.iter().map(|s| (*s).to_owned()).collect();
@@ -3382,6 +3395,102 @@ mod recorder {
             assert_eq!(
                 driver_destination(&hermetic),
                 Some(std::path::absolute(&out).expect("abs").join(DRIVER_COPY))
+            );
+        }
+
+        #[test]
+        fn a_payload_that_is_not_json_is_an_error() {
+            let dest = tempfile::tempdir().expect("dest");
+            let payloads = ["{\"ok\":1}".to_owned(), "not json".to_owned()];
+            let refused = write_payloads(&payloads, dest.path()).expect_err("not JSON");
+            assert!(refused.to_string().contains("not json"), "{refused}");
+        }
+
+        #[test]
+        fn a_capture_works_only_when_it_captured_something_whole_and_ran_every_turn_as_scripted() {
+            let record = CaptureRecord {
+                workspace: PathBuf::from("/ws"),
+                cli: "kimi".into(),
+                version: "1".into(),
+                end: ProcessExit::Exited(0),
+                give_up_reason: None,
+                incomplete: None,
+                second_turn: None,
+                server_stop: None,
+                note_survived: true,
+            };
+            let plan = isolated_operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]);
+            let wrote = [PathBuf::from(HOOK_PAYLOADS)];
+            assert!(capture_worked(&plan, &record, &wrote));
+            assert!(
+                !capture_worked(&plan, &record, &[]),
+                "a run that exits 0 and captures nothing did not work"
+            );
+            let cut_short = CaptureRecord {
+                incomplete: Some("the tap stopped accepting".into()),
+                ..record.clone()
+            };
+            assert!(!capture_worked(&plan, &cut_short, &wrote));
+            let unscripted = CaptureRecord {
+                end: ProcessExit::Exited(1),
+                ..record.clone()
+            };
+            assert!(!capture_worked(&plan, &unscripted, &wrote));
+            let second = Argv::try_from(vec![Word::try_from("kimi".to_owned()).expect("word")])
+                .expect("argv");
+            let two_turns = CapturePlan {
+                sink: Sink::Raw {
+                    out: AbsPath::try_from(std::env::temp_dir()).expect("absolute"),
+                    second_turn: Some(second),
+                },
+                ..plan
+            };
+            assert!(
+                !capture_worked(&two_turns, &record, &wrote),
+                "its second turn never ran"
+            );
+        }
+
+        /// A scratch whose driver logged, dropped with `run_copy` and
+        /// `worked`: its root and where its driver's log was.
+        fn dropped(run_copy: Option<PathBuf>, worked: bool) -> (PathBuf, PathBuf) {
+            let logged = driver_logs_with(&[(DAEMON_LOG, b"served")]);
+            let mut scratch = Scratch::new(logged, run_copy, BTreeSet::new);
+            scratch.worked = worked;
+            let at = scratch.path().to_path_buf();
+            let log = driver_dir(&at).join(DAEMON_LOG);
+            drop(scratch);
+            (at, log)
+        }
+
+        #[test]
+        fn a_run_that_did_not_work_keeps_its_drivers_logs() {
+            let run = tempfile::tempdir().expect("run dir");
+            let copy = run.path().join(DRIVER_COPY);
+            let (_, log) = dropped(Some(copy.clone()), false);
+            assert!(
+                copy.join(DAEMON_LOG).is_file(),
+                "a scripted run's are copied"
+            );
+            assert!(!log.exists(), "its whole copy lets the scratch go");
+
+            let (at, log) = dropped(None, false);
+            assert!(log.is_file(), "another's stay in its scratch");
+            std::fs::remove_dir_all(at).expect("cleanup");
+        }
+
+        #[test]
+        fn a_capture_that_worked_keeps_only_a_scripted_runs_logs() {
+            assert!(
+                !dropped(None, true).1.exists(),
+                "an operator's capture that worked"
+            );
+            let run = tempfile::tempdir().expect("run dir");
+            let copy = run.path().join(DRIVER_COPY);
+            dropped(Some(copy.clone()), true);
+            assert!(
+                copy.join(DAEMON_LOG).is_file(),
+                "only the tier's verdict says whether a scripted run passed"
             );
         }
 
@@ -3576,16 +3685,17 @@ mod recorder {
         /// `keep_scratch` over `files`, naming `ada-lovelace`: the run dir it copied
         /// into, what it logged, and whether the scratch was left behind.
         fn kept_scratch_log(files: &[(&str, &[u8])]) -> (tempfile::TempDir, String, bool) {
-            let scratch = driver_logs_with(files);
+            let mut scratch = driver_logs_with(files);
             let at = scratch.path().to_path_buf();
             let into = tempfile::tempdir().expect("run dir");
             let mut log = Vec::new();
             keep_scratch(
-                scratch,
+                &mut scratch,
                 Some(into.path()),
                 || BTreeSet::from(["ada-lovelace".to_owned()]),
                 &mut log,
             );
+            drop(scratch);
             let kept = at.exists();
             if kept {
                 std::fs::remove_dir_all(at).expect("cleanup");
@@ -3595,18 +3705,19 @@ mod recorder {
 
         #[test]
         fn a_copy_that_fails_keeps_and_names_the_scratch() {
-            let scratch = driver_logs_with(&[("a.log", b"fine")]);
+            let mut scratch = driver_logs_with(&[("a.log", b"fine")]);
             let at = scratch.path().to_path_buf();
             let run = tempfile::tempdir().expect("run dir");
             let blocker = run.path().join("a-file");
             std::fs::write(&blocker, "").expect("write");
             let mut log = Vec::new();
             keep_scratch(
-                scratch,
+                &mut scratch,
                 Some(&blocker.join("driver")),
                 BTreeSet::new,
                 &mut log,
             );
+            drop(scratch);
             let log = String::from_utf8(log).expect("utf8");
             assert!(log.contains("copy failed"), "{log}");
             assert!(log.contains("stay in"), "{log}");
