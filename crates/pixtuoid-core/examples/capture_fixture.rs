@@ -3451,33 +3451,29 @@ mod recorder {
             );
         }
 
-        /// Where a run that failed after its scratch existed, its driver having
-        /// logged, had its driver's log.
-        fn failed_after_the_scratch(run_copy: Option<PathBuf>) -> PathBuf {
-            let mut log = PathBuf::new();
-            let fail = || -> std::io::Result<()> {
-                let scratch = Scratch::new(tempfile::tempdir()?, run_copy, BTreeSet::new);
-                std::fs::create_dir_all(driver_dir(scratch.path()))?;
-                log = driver_dir(scratch.path()).join(DAEMON_LOG);
-                std::fs::write(&log, "served")?;
-                Err(std::io::Error::other("the second turn would not spawn"))
-            };
-            assert!(fail().is_err());
+        /// Where a scratch whose driver logged, dropped with `run_copy` and
+        /// `worked`, had its driver's log.
+        fn dropped(run_copy: Option<PathBuf>, worked: bool) -> PathBuf {
+            let logged = driver_logs_with(&[(DAEMON_LOG, b"served")]);
+            let mut scratch = Scratch::new(logged, run_copy, BTreeSet::new);
+            scratch.worked = worked;
+            let log = driver_dir(scratch.path()).join(DAEMON_LOG);
+            drop(scratch);
             log
         }
 
         #[test]
-        fn an_exit_on_an_error_keeps_the_drivers_logs() {
+        fn a_run_that_did_not_work_keeps_its_drivers_logs() {
             let run = tempfile::tempdir().expect("run dir");
             let copy = run.path().join(DRIVER_COPY);
-            let log = failed_after_the_scratch(Some(copy.clone()));
+            let log = dropped(Some(copy.clone()), false);
             assert!(
                 copy.join(DAEMON_LOG).is_file(),
                 "a scripted run's are copied"
             );
             assert!(!log.exists(), "its whole copy lets the scratch go");
 
-            let log = failed_after_the_scratch(None);
+            let log = dropped(None, false);
             assert!(log.is_file(), "another's stay in its scratch");
             let scratch = log.ancestors().nth(2).expect("the scratch");
             std::fs::remove_dir_all(scratch).expect("cleanup");
@@ -3485,20 +3481,13 @@ mod recorder {
 
         #[test]
         fn a_capture_that_worked_keeps_only_a_scripted_runs_logs() {
-            let worked = |run_copy: Option<PathBuf>| {
-                let scratch = tempfile::tempdir().expect("scratch");
-                let mut scratch = Scratch::new(scratch, run_copy, BTreeSet::new);
-                std::fs::create_dir_all(driver_dir(scratch.path())).expect("driver dir");
-                let log = driver_dir(scratch.path()).join(DAEMON_LOG);
-                std::fs::write(&log, "served").expect("log");
-                scratch.worked = true;
-                drop(scratch);
-                log
-            };
-            assert!(!worked(None).exists(), "an operator's capture that worked");
+            assert!(
+                !dropped(None, true).exists(),
+                "an operator's capture that worked"
+            );
             let run = tempfile::tempdir().expect("run dir");
             let copy = run.path().join(DRIVER_COPY);
-            worked(Some(copy.clone()));
+            dropped(Some(copy.clone()), true);
             assert!(
                 copy.join(DAEMON_LOG).is_file(),
                 "only the tier's verdict says whether a scripted run worked"
