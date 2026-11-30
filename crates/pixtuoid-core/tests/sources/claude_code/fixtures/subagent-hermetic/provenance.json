@@ -32,9 +32,9 @@
   },
   "sentinel_reads": {
     "223ba89b-ade4-4f22-8f47-2743db3e7c64.jsonl": [
-      "11:/message/usage/cache_creation_input_tokens",
-      "14:/message/usage/cache_creation_input_tokens",
-      "17:/message/usage/cache_creation_input_tokens"
+      "12:/message/usage/cache_creation_input_tokens",
+      "15:/message/usage/cache_creation_input_tokens",
+      "18:/message/usage/cache_creation_input_tokens"
     ],
     "agent-aba10d54b185af779.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",

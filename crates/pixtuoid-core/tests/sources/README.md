@@ -74,8 +74,9 @@ came, with no stamp check, strip or scan.
   names it, which `merge.rs` orders the two streams by, whether or not a
   decoder reads it, unless no decoder reads anything else on its line. A
   transcript line nothing reads goes, write stamp or not, unless its going
-  would change what the transcript's first line decodes to read alone, as a
-  first sight can read it: that line stays, blanked whole.
+  would change what a first sight reading only the transcript's first line
+  derives, its events or the cwd and parent it registers: that line stays,
+  blanked whole.
   - `/Users/dev` stays the convention for a home path a decoder DOES read. A
     capture redacted by hand says so in its `note`: without that, a reader
     can't tell an edited capture from an untouched one, the distinction the

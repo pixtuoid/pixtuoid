@@ -347,9 +347,15 @@ fn events_of(source: &str, drive: &Drive, lines: &[Value], transcript: bool) -> 
         let head: String = lines.iter().map(|l| format!("{l}\n")).collect();
         first_sight.push(format!("{:?}", filter(head.as_bytes())));
     }
-    // A first sight can read the first line alone, before the next lands.
-    if let Some(first) = lines.first().filter(|_| transcript) {
-        first_sight.push(format!("{:?}", drive.lines([first.to_string()]).events));
+    // A first sight can read the first line alone, before the next lands, and
+    // registers its session from that line's own cwd and parent.
+    if let Some(&first) = lines.first().filter(|_| transcript) {
+        first_sight.push(format!(
+            "{:?} {:?} {:?}",
+            drive.lines([first.to_string()]).events,
+            registry::cwd_extractor_for(source)(first),
+            parent.and_then(|f| f(first))
+        ));
     }
     let presence = lines
         .iter()
@@ -986,6 +992,36 @@ mod tests {
         let (planted, planted_reads, _p) = stripped(true);
         assert_eq!(planted, bytes);
         assert_eq!(planted_reads, reads);
+    }
+
+    /// An unread line ahead of a line carrying a cwd stays, blanked whole.
+    #[test]
+    fn an_unread_line_ahead_of_a_cwd_stays_blanked_whole() {
+        const UNREAD: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-25T18:50:49.400Z"}"#;
+        let src = transcript_in(
+            "claude-code",
+            &sources_root().join("claude_code/fixtures/tool-run-hermetic"),
+        );
+        let (_d, transcript) = stripped_copy_of(&src);
+        let committed = std::fs::read_to_string(&transcript).expect("read");
+        let from_cwd: String = (committed.lines())
+            .skip_while(|l| l.trim() == "{}")
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let first: Value =
+            serde_json::from_str(from_cwd.lines().next().expect("a line")).expect("json");
+        assert!(
+            registry::cwd_extractor_for("claude-code")(&first).is_some(),
+            "its first read line carries a cwd"
+        );
+        std::fs::write(&transcript, format!("{UNREAD}\n{from_cwd}")).expect("write");
+
+        strip_unread("claude-code", std::slice::from_ref(&transcript)).expect("strip");
+
+        assert_eq!(
+            std::fs::read_to_string(&transcript).expect("read"),
+            format!("{{}}\n{from_cwd}")
+        );
     }
 
     /// A string field off the first hook payload, so an assertion follows the

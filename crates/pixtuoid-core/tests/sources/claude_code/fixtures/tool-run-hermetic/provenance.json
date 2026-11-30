@@ -33,8 +33,8 @@
   },
   "sentinel_reads": {
     "c6025595-27be-440e-827a-ccf76c95a29a.jsonl": [
-      "11:/message/usage/cache_creation_input_tokens",
-      "12:/message/usage/cache_creation_input_tokens"
+      "12:/message/usage/cache_creation_input_tokens",
+      "13:/message/usage/cache_creation_input_tokens"
     ]
   }
 }

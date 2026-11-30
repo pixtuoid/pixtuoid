@@ -32,8 +32,8 @@
   },
   "sentinel_reads": {
     "0a03a4ad-5cc2-4c00-84b0-6b2c06865668.jsonl": [
-      "11:/message/usage/cache_creation_input_tokens",
-      "14:/message/usage/cache_creation_input_tokens"
+      "12:/message/usage/cache_creation_input_tokens",
+      "15:/message/usage/cache_creation_input_tokens"
     ]
   }
 }
