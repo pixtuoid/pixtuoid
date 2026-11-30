@@ -167,7 +167,8 @@ fn the_walk_sees_every_provenance_on_disk() {
          a file outside every layout shape is one no rule applies to"
     );
     // Provenance counting cannot see an orphan that declares NOTHING, so account
-    // for the WIRE files too: each must belong to a capture the walk returned.
+    // for the WIRE files too: each must be a transcript its capture's source admits,
+    // or its hook payloads.
     let mut wire_on_disk: BTreeSet<PathBuf> = BTreeSet::new();
     fn wire(dir: &Path, out: &mut BTreeSet<PathBuf>) {
         for e in read_dir_or_panic(dir) {
@@ -201,7 +202,9 @@ fn the_walk_sees_every_provenance_on_disk() {
         orphans.is_empty(),
         "wire bytes no capture claims — a `.jsonl` dropped straight into \
          `<module>/fixtures/`, or a whole unregistered `<name>/fixtures/` dir, \
-         declares no provenance and so nothing decodes or scans it:\n  {}",
+         declares no provenance and so nothing decodes or scans it; or a file inside \
+         a capture that its source's admit rule (`harness::transcripts_in`) refuses, \
+         which no decoder reads:\n  {}",
         orphans.join("\n  ")
     );
     // The PREMISE, not a hand-picked count floor: three sibling floors for this
