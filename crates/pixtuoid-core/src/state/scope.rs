@@ -123,9 +123,9 @@ pub(crate) enum StampSeed<'a> {
     },
 }
 
-/// Mark every not-yet-exiting descendant of each of `seeds` exiting, over
-/// `parent_id` links — and, when `stamp_seed` is [`StampSeed::Yes`], each seed
-/// itself (via [`fsm::mark_exiting`], so the earliest `exiting_at` wins).
+/// Mark each seed's not-yet-exiting descendants exiting, but a child
+/// [`StampSeed::No`] spares and its subtree, over `parent_id` links — and, when
+/// `stamp_seed` is [`StampSeed::Yes`], each seed itself (via [`fsm::mark_exiting`], so the earliest `exiting_at` wins).
 /// Idempotent through that write-once stamp, NOT by pruning the walk at an
 /// exiting node: one keeps its original `exiting_at` but is still traversed, so
 /// a descendant registered under it after it started exiting is reached.
@@ -527,7 +527,7 @@ mod tests {
     #[test]
     fn a_node_spared_under_a_leaving_child_leaves_with_it() {
         let id = |n| AgentId::from_parts("cc", n);
-        let scene = spare_from_root(&|seed, child| (seed, child) == (id("sibling"), id("nephew")));
+        let scene = spare_from_root(&|seed, child| (seed, child) == (id("root"), id("nephew")));
         assert!(leaves(&scene, "sibling") && leaves(&scene, "nephew"));
     }
 

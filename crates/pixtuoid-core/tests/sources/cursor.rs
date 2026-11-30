@@ -4,8 +4,8 @@
 //! which the conformance harness's one-AgentId rule cannot hold.
 //!
 //! They pin that the child is a session of its own, linked to its parent by its
-//! nested transcript path or else by the parent's foreground `Task` post, that
-//! the dispatch ends on that post, and that no post ends a background child.
+//! nested transcript path or else by the parent's `Task` post, that a foreground
+//! dispatch ends on that post, and that no post ends a background child.
 
 use std::collections::BTreeSet;
 
@@ -92,23 +92,11 @@ fn a_task_dispatch_ends_on_the_post_that_carries_its_id() {
 /// and ends it.
 #[test]
 fn a_child_naming_no_parent_is_linked_and_ended_by_its_parents_task_post() {
-    let rows: Vec<(String, serde_json::Value)> = lines()
-        .into_iter()
-        .map(|l| {
-            let v = serde_json::from_str(&l).expect("a payload");
-            (l, v)
-        })
-        .collect();
-    let session = |v: &serde_json::Value| v["session_id"].as_str().expect("keyed").to_owned();
-    let event = |v: &serde_json::Value| v["hook_event_name"].as_str().map(str::to_owned);
-    let parent = rows
-        .iter()
-        .find(|(_, v)| event(v).as_deref() == Some("sessionStart"))
-        .map(|(_, v)| session(v))
-        .expect("the parent starts");
-    let cut = rows.iter().filter(|(_, v)| match event(v).as_deref() {
-        Some("sessionEnd") => false,
-        Some("postToolUse") => session(v) == parent,
+    let lines = lines();
+    let (wire, parent) = parse(&lines);
+    let cut = lines.iter().zip(&wire).filter(|(_, v)| match event(v) {
+        "sessionEnd" => false,
+        "postToolUse" => session(v) == parent,
         _ => true,
     });
     let d = Drive::hooks().lines(cut.map(|(l, _)| l.clone()));
@@ -123,7 +111,7 @@ fn a_child_naming_no_parent_is_linked_and_ended_by_its_parents_task_post() {
         )),
         "no event of the child's names its parent"
     );
-    let parent = pixtuoid_core::AgentId::from_parts("cursor", &parent);
+    let parent = agent(&parent);
     let child = d
         .scene
         .agents
@@ -154,7 +142,7 @@ fn a_child_is_linked_to_its_parent_once_its_post_names_the_nested_transcript() {
         .to_string()
     };
     let nested = format!("subagents/{child}.jsonl");
-    let child_id = pixtuoid_core::AgentId::from_parts("cursor", child);
+    let child_id = agent(child);
     let lines = [
         line("sessionStart", parent, "", None),
         line("preToolUse", parent, "Task", None),
@@ -165,7 +153,7 @@ fn a_child_is_linked_to_its_parent_once_its_post_names_the_nested_transcript() {
     d.assert_clean("a nested child's post");
     assert_eq!(
         d.scene.agents.get(&child_id).map(|s| s.parent_id),
-        Some(Some(pixtuoid_core::AgentId::from_parts("cursor", parent)))
+        Some(Some(agent(parent)))
     );
     let done = Drive::hooks().lines(lines.into_iter().chain([line(
         "postToolUse",
@@ -203,17 +191,12 @@ fn session(v: &serde_json::Value) -> &str {
 }
 
 fn agent(session: &str) -> pixtuoid_core::AgentId {
-    pixtuoid_core::AgentId::from_parts("cursor", session)
+    pixtuoid_core::AgentId::from_parts(pixtuoid_core::source::cursor::SOURCE_NAME, session)
 }
 
-fn background_run() -> BackgroundRun {
-    /// The child a `Task` post names, and whether it ran in the background.
-    fn dispatched(v: &serde_json::Value) -> Option<(String, bool)> {
-        let output: serde_json::Value = serde_json::from_str(v["tool_output"].as_str()?).ok()?;
-        let child = output["agentId"].as_str()?.to_owned();
-        Some((child, output["isBackground"].as_bool()?))
-    }
-    let lines = scenario("background-delegation");
+/// A scenario's payloads in wire order, and the session its first
+/// `sessionStart` opens: its parent's.
+fn parse(lines: &[String]) -> (Vec<serde_json::Value>, String) {
     let wire: Vec<serde_json::Value> = lines
         .iter()
         .map(|l| serde_json::from_str(l).expect("a payload"))
@@ -224,6 +207,18 @@ fn background_run() -> BackgroundRun {
         .map(session)
         .expect("the parent starts")
         .to_owned();
+    (wire, parent)
+}
+
+fn background_run() -> BackgroundRun {
+    /// The child a `Task` post names, and whether it ran in the background.
+    fn dispatched(v: &serde_json::Value) -> Option<(String, bool)> {
+        let output: serde_json::Value = serde_json::from_str(v["tool_output"].as_str()?).ok()?;
+        let child = output["agentId"].as_str()?.to_owned();
+        Some((child, output["isBackground"].as_bool()?))
+    }
+    let lines = scenario("background-delegation");
+    let (wire, parent) = parse(&lines);
     let posts: Vec<(usize, String, bool)> = (0..wire.len())
         .filter(|&at| event(&wire[at]) == "postToolUse" && session(&wire[at]) == parent)
         .filter_map(|at| dispatched(&wire[at]).map(|(child, bg)| (at, child, bg)))
@@ -264,7 +259,7 @@ fn no_drain_ends_a_background_child_and_its_parents_end_does() {
     assert_eq!(
         agents[&agent(&run.bg_child)].parent_id,
         Some(agent(&run.parent)),
-        "its nested transcript links the background child"
+        "the background child is linked to its parent"
     );
     assert!(
         agents[&agent(&run.fg_child)].exiting_at.is_some(),

@@ -1570,7 +1570,6 @@ impl Reducer {
             tracing::debug!(agent_id = ?id, "b1 grace elapsed — cascading completed subtree");
             fired.push(id);
         }
-        // The delegating parent keeps running; only its subtree walks out.
         let background = &self.corr.background;
         let spared = |seed: AgentId, child: AgentId| background.get(&child) == Some(&seed);
         scope::cascade_exit(scene, &fired, scope::StampSeed::No { spared: &spared }, now);
