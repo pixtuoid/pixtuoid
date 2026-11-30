@@ -6,7 +6,7 @@
       "latency": 300
     },
     {
-      "match": {"toolResultContains": "{note}"},
+      "match": {"toolResultContains": "{note}", "sequenceIndex": 0},
       "response": {"toolCalls": [{"name": "task_complete", "arguments": {"summary": "pong"}}]},
       "latency": 300
     }
