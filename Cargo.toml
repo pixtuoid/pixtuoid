@@ -124,7 +124,7 @@ anyhow             = "1"
 thiserror          = "2"
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-notify             = "8"
+notify             = "9"
 pixtuoid-lofi      = "0.3"
 ratatui            = "0.30"
 crossterm          = "0.29"
@@ -179,7 +179,7 @@ vt100              = "0.18"
 # What kills a child with its whole process group or Job Object: the recorder's
 # `crates/pixtuoid-core/examples/support/bounded.rs`, the binary's host-CLI
 # runner (`install::io::output_within`) and doctor's version probe.
-process-wrap       = { version = "10", default-features = false, features = ["std", "process-group", "job-object"] }
+process-wrap       = { version = "11", default-features = false, features = ["std", "process-group", "job-object"] }
 # Not crossterm's copy: holding to it would freeze this dev-only crate behind
 # crossterm, a cost larger than its second compile.
 signal-hook        = "0.4"
