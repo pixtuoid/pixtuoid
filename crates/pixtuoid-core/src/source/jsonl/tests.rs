@@ -4467,7 +4467,8 @@ fn root_events_rescan_wherever_events_may_have_been_lost() {
     };
     let written = PathBuf::from("/r/p/s.jsonl");
     let write = notify::EventKind::Modify(ModifyKind::Data(DataChange::Any));
-    events.handle_event(Ok(notify::Event::new(write).add_path(written.clone())));
+    let wrote = |path: &str| Ok(notify::Event::new(write).add_path(PathBuf::from(path)));
+    events.handle_event(wrote("/r/p/s.jsonl"));
     assert_eq!(walks.try_recv(), Ok(written));
     assert!(
         rescans.try_recv().is_err(),
@@ -4479,6 +4480,12 @@ fn root_events_rescan_wherever_events_may_have_been_lost() {
     assert!(rescans.try_recv().is_ok(), "a rescan rescans");
     events.handle_event(Err(notify::Error::generic("a subtree went unwatched")));
     assert!(rescans.try_recv().is_ok(), "an error may hide lost events");
+    events.handle_event(wrote("/r/p/s.jsonl"));
+    events.handle_event(wrote("/r/p/t.jsonl"));
+    assert!(
+        rescans.try_recv().is_ok(),
+        "a write the full channel drops is lost"
+    );
 }
 
 #[tokio::test]

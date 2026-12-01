@@ -237,9 +237,10 @@ impl notify::EventHandler for RootEvents {
                 Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
                     if self.backpressure.on_failure() {
                         tracing::warn!(
-                            "notify path channel saturated under load — dropping paths; the 60s poll re-walks them"
+                            "notify path channel saturated under load — dropping paths; a rescan re-walks them"
                         );
                     }
+                    self.rescan.send();
                 }
                 Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {}
             }
@@ -392,7 +393,7 @@ impl JsonlWatcher {
         drop(exit_tx);
 
         // Bound on buffered notify PATHS (#585) so a reducer stall can't grow it
-        // without limit; drop-on-Full is safe because the poll re-walks.
+        // without limit; drop-on-Full is safe because a rescan re-walks.
         const NOTIFY_PATH_CHANNEL_CAP: usize = 1024;
         let (notify_tx, mut notify_rx) =
             tokio::sync::mpsc::channel::<PathBuf>(NOTIFY_PATH_CHANNEL_CAP);
