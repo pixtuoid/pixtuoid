@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::HOOK_PAYLOADS;
-use pixtuoid_core::harness::{Drive, Driven, Fold};
+use pixtuoid_core::harness::{Drive, Driven, Fold, WireLine};
 use pixtuoid_core::source::{AgentEvent, ToolDetail};
 use pixtuoid_core::state::ActivityState;
 
@@ -32,7 +32,7 @@ fn sessions() -> (String, String) {
         .find_map(|dir| {
             fixture_lines(&dir.join("updates.jsonl"))
                 .iter()
-                .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid json"))
+                .map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).expect("valid json"))
                 .find(|v| v["params"]["update"]["sessionUpdate"] == "subagent_spawned")
                 .map(|v| {
                     let parent = dir.file_name().expect("named").to_string_lossy();
@@ -109,7 +109,7 @@ fn a_child_outlives_its_first_stop_gate_and_leaves_on_its_own_session_end() {
     );
     let wire: Vec<serde_json::Value> = lines
         .iter()
-        .map(|l| serde_json::from_str(l).expect("valid json"))
+        .map(|l| serde_json::from_str(l.as_str()).expect("valid json"))
         .collect();
     let child_key = wire
         .iter()
@@ -160,7 +160,7 @@ fn a_child_outlives_its_first_stop_gate_and_leaves_on_its_own_session_end() {
 /// One lane of `background-subagent-hermetic`, read line by line: the spawn
 /// call each line starts, the call it ends, and the child whose own end it is.
 struct Lane {
-    lines: Vec<String>,
+    lines: Vec<WireLine>,
     starts: Vec<Option<String>>,
     ends: Vec<Option<String>>,
     child_ends: Vec<Option<String>>,
@@ -175,7 +175,8 @@ impl Lane {
         );
         let (mut starts, mut ends, mut child_ends) = (Vec::new(), Vec::new(), Vec::new());
         for line in &lines {
-            let [start, end, child_end] = roles(&serde_json::from_str(line).expect("valid json"));
+            let [start, end, child_end] =
+                roles(&serde_json::from_str(line.as_str()).expect("valid json"));
             starts.push(start);
             ends.push(end);
             child_ends.push(child_end);
@@ -244,7 +245,7 @@ fn no_spawns_return_ends_a_child_still_working_on_either_transport() {
             .join(HOOK_PAYLOADS),
     )
     .iter()
-    .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid json"))
+    .map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).expect("valid json"))
     .find(|v| v["hookEventName"] == "session_start")
     .and_then(|v| v["sessionId"].as_str().map(str::to_owned))
     .expect("the parent starts");

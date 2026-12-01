@@ -8,7 +8,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use mutatis::{Candidates, Context, Mutate, Session, mutators as m};
 use serde_json::{Number, Value};
 
-use super::{DEFAULT_NOW_EPOCH_SECS, DRIVEN_DESKS, Drive, Driven};
+use super::{DEFAULT_NOW_EPOCH_SECS, DRIVEN_DESKS, Drive, Driven, WireBody, WireLine};
 use crate::remote::{self, Answer, Ask, Hello, PairLink, RemoteOffice, Reply};
 use crate::source::admit::{kind_of, lines, whole};
 use crate::source::decoder::{HeadVerdict, PathKind};
@@ -19,10 +19,23 @@ use crate::state::MAX_FLOORS;
 
 /// A hook connection's bytes, framed as the listener frames them: a last line
 /// needs no `\n`, unlike a transcript's, and one that isn't UTF-8 ends the
-/// connection.
-pub fn hook(bytes: &[u8]) -> Driven {
+/// connection. Nothing comes back: the drive is the harness's, so no test
+/// asserts on a composed connection through it.
+pub fn hook(bytes: &[u8]) {
+    hooked(bytes);
+}
+
+/// What [`hook`] decodes, for the test holding it to the listener's framing
+/// (`source::hook`), which only that module's `handle_conn` reaches.
+#[cfg(test)]
+pub(crate) fn hook_events(bytes: &[u8]) -> Vec<crate::AgentEvent> {
+    hooked(bytes).events
+}
+
+/// [`hook`]'s drive.
+fn hooked(bytes: &[u8]) -> Driven {
     let lines = (bytes.split(|b| *b == b'\n')).map_while(|line| std::str::from_utf8(line).ok());
-    Drive::hooks().lines(lines)
+    Drive::hooks().lines(lines.map(|line| WireLine::unchecked(line.to_owned())))
 }
 
 /// What [`hook`] never reaches of the endpoint's wire.
@@ -40,12 +53,18 @@ pub fn endpoint(bytes: &[u8]) {
 }
 
 /// `<source>\n<path>\n<transcript>`: everything `source`'s registry row reads of
-/// a transcript, then [`Drive`]. A source by name, not by index, so a new row
-/// leaves every accumulated input meaning what it did, and a path because a
-/// nested transcript's parent is its path's. `None` when a header is missing, the
-/// first names no transcript source, or the watcher wouldn't read the path or the
-/// body (its row's head filter).
-pub fn transcript(bytes: &[u8]) -> Option<Driven> {
+/// a transcript, then [`Drive`], whose fold nothing gets back, as [`hook`]'s.
+/// A source by name, not by index, so a new row leaves every accumulated input
+/// meaning what it did, and a path because a nested transcript's parent is its
+/// path's.
+pub fn transcript(bytes: &[u8]) {
+    transcribed(bytes);
+}
+
+/// [`transcript`]'s drive; `None` when a header is missing, the first names no
+/// transcript source, or the watcher wouldn't read the path or the body (its
+/// row's head filter).
+fn transcribed(bytes: &[u8]) -> Option<Driven> {
     let mut parts = bytes.splitn(3, |b| *b == b'\n');
     let source = std::str::from_utf8(parts.next()?).ok()?;
     let path = std::str::from_utf8(parts.next()?).ok()?;
@@ -72,7 +91,7 @@ pub fn transcript(bytes: &[u8]) -> Option<Driven> {
     }
     #[cfg(feature = "native")]
     native_reads(row, source, Path::new(path), body, &parsed);
-    Some(drive.body(body))
+    Some(drive.body(&WireBody::unchecked(body.to_vec())))
 }
 
 #[cfg(feature = "native")]
@@ -281,12 +300,12 @@ mod tests {
     fn a_hook_connection_is_framed_as_the_listener_frames_it() {
         let payload = br#"{"_pixtuoid_source":"claude-code","session_id":"s","cwd":"/repo","hook_event_name":"SessionStart"}"#;
         assert_eq!(
-            hook(payload).registered(),
+            hooked(payload).registered(),
             1,
             "a last line needs no newline"
         );
         let past_a_bad_line = [b"\xff\n".as_slice(), payload].concat();
-        assert_eq!(hook(&past_a_bad_line).registered(), 0);
+        assert_eq!(hooked(&past_a_bad_line).registered(), 0);
     }
 
     #[cfg(feature = "native")]
@@ -296,7 +315,7 @@ mod tests {
         for seed in ["status", "reply"] {
             let bytes = std::fs::read(dir.join(seed)).unwrap();
             endpoint(&bytes);
-            assert_eq!(hook(&bytes).registered(), 0, "{seed}");
+            assert_eq!(hooked(&bytes).registered(), 0, "{seed}");
         }
         let reply = std::fs::read(dir.join("reply")).unwrap();
         serde_json::from_slice::<crate::source::hook::OwnerStatus>(&reply).unwrap();
@@ -305,7 +324,7 @@ mod tests {
     #[test]
     fn a_transcript_folds_under_the_source_its_first_line_names() {
         let input = format!("claude-code\n/p/session.jsonl\n{LINE}\n");
-        let driven = transcript(input.as_bytes()).expect("a transcript source");
+        let driven = transcribed(input.as_bytes()).expect("a transcript source");
         assert_eq!(driven.registered(), 1);
         assert!(driven.wire_events() > 0, "{driven:?}");
     }
@@ -314,7 +333,7 @@ mod tests {
     fn the_path_line_keys_a_transcript_as_the_watcher_would() {
         let drive = |path: &str| {
             let input = format!("omp\n{path}\n{OMP_HEADER}\n");
-            let driven = transcript(input.as_bytes()).expect("a transcript source");
+            let driven = transcribed(input.as_bytes()).expect("a transcript source");
             driven.scene.agents.keys().copied().collect::<Vec<_>>()
         };
         let session = "2026-08-10T10-11-12-000Z_0197fa30";
@@ -327,9 +346,9 @@ mod tests {
 
     #[test]
     fn what_the_watcher_would_not_read_drives_nothing() {
-        assert!(transcript(b"grok\n/s/updates.jsonl\n{}\n").is_some());
-        assert!(transcript(b"grok\n/s/chat_history.jsonl\n{}\n").is_none());
-        let omp = |path: &str, body: &str| transcript(format!("omp\n{path}\n{body}\n").as_bytes());
+        assert!(transcribed(b"grok\n/s/updates.jsonl\n{}\n").is_some());
+        assert!(transcribed(b"grok\n/s/chat_history.jsonl\n{}\n").is_none());
+        let omp = |path: &str, body: &str| transcribed(format!("omp\n{path}\n{body}\n").as_bytes());
         assert!(omp("/s/session.jsonl", OMP_HEADER).is_some());
         assert!(omp("/s/session.txt", OMP_HEADER).is_none());
         assert!(omp("/s/session/changes.jsonl", "{\"type\":\"call\"}").is_none());
@@ -345,7 +364,7 @@ mod tests {
             "no newline",
         ];
         for input in inputs {
-            assert!(transcript(input.as_bytes()).is_none(), "{input}");
+            assert!(transcribed(input.as_bytes()).is_none(), "{input}");
         }
     }
 

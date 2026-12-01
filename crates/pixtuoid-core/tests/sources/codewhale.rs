@@ -16,7 +16,7 @@ fn codewhale_subagent_outlives_its_dispatch_and_ends_on_its_own_complete() {
     );
     let complete = lines
         .iter()
-        .position(|l| l.contains(r#""event":"subagent_complete""#))
+        .position(|l| l.as_str().contains(r#""event":"subagent_complete""#))
         .expect("the child completes");
     let (hooks, mut fold) = (Drive::hooks(), Fold::default());
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -79,9 +79,9 @@ fn a_cold_session_idle_registers_its_own_session_not_a_blank_slot() {
             .join("codewhale/fixtures/permission-hermetic/hook-payloads.jsonl"),
     )
     .into_iter()
-    .find(|l| l.contains(r#""event":"session_idle""#))
+    .find(|l| l.as_str().contains(r#""event":"session_idle""#))
     .expect("the recorded run settles idle");
-    let v: serde_json::Value = serde_json::from_str(&idle).expect("valid hook json");
+    let v: serde_json::Value = serde_json::from_str(idle.as_str()).expect("valid hook json");
     let d = Drive::hooks().lines([&idle]);
     d.assert_clean("a cold codewhale session_idle");
     let id = AgentId::from_parts("codewhale", v["session_id"].as_str().expect("session_id"));

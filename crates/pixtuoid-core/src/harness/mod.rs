@@ -23,6 +23,7 @@
 //!    [`Transport`](crate::Transport) says for what), so it is not a free
 //!    parameter.
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
@@ -305,6 +306,117 @@ pub const DRIVEN_DESKS: usize = 64;
 /// driver wants to observe.
 const SEED_CWD: &str = "/pixtuoid/harness";
 
+/// One line of real wire bytes, the only line [`Drive::lines`], [`Fold::feed`]
+/// and [`Drive::merges`] take: a composed fixture pins its author's belief
+/// about the wire, not the wire (`tests/sources/README.md`), so one fails to
+/// compile,
+///
+/// ```compile_fail,E0277
+/// let drive = pixtuoid_core::harness::Drive::hooks();
+/// drive.lines([r#"{"hook_event_name":"SessionStart"}"#]);
+/// ```
+///
+/// and outside the harness only [`Self::read_recorded`] and the recorder's
+/// `tap::Tap` make one:
+///
+/// ```compile_fail,E0624
+/// pixtuoid_core::harness::WireLine::unchecked("{}".to_owned());
+/// ```
+#[derive(Clone, Debug)]
+pub struct WireLine(String);
+
+impl WireLine {
+    /// The non-blank lines of `file`, a committed capture's.
+    ///
+    /// # Errors
+    ///
+    /// If `file` cannot be read or lies in no recorded capture.
+    pub fn read_recorded(file: &Path) -> std::io::Result<Vec<Self>> {
+        recorded_capture(file)?;
+        Ok((std::fs::read_to_string(file)?.lines())
+            .filter(|l| !l.trim().is_empty())
+            .map(|l| Self(l.to_owned()))
+            .collect())
+    }
+
+    /// A line the harness itself vouches for: a hermetic run's, the tap's, a
+    /// fuzz input's, a strip probe's, or a rule test's of the harness itself.
+    pub(in crate::harness) fn unchecked(line: String) -> Self {
+        Self(line)
+    }
+
+    /// Its text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for WireLine {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A file of real wire bytes, cut into lines as the watcher cuts a read: the
+/// only bytes [`Drive::body`] and [`Fold::feed_body`] take.
+#[derive(Clone, Debug)]
+pub struct WireBody(Vec<u8>);
+
+impl WireBody {
+    /// The bytes of `file`, a committed capture's.
+    ///
+    /// # Errors
+    ///
+    /// If `file` cannot be read or lies in no recorded capture.
+    pub fn read_recorded(file: &Path) -> std::io::Result<Self> {
+        recorded_capture(file)?;
+        std::fs::read(file).map(Self)
+    }
+
+    /// The bytes of `file`, a transcript in this host's local corpus, which
+    /// no provenance vouches for: `corpus_check`'s census reads the real wire
+    /// wherever a CLI wrote it.
+    ///
+    /// # Errors
+    ///
+    /// If `file` cannot be read.
+    pub fn read_local_corpus(file: &Path) -> std::io::Result<Self> {
+        std::fs::read(file).map(Self)
+    }
+
+    /// Bytes the harness itself vouches for, as [`WireLine::unchecked`].
+    pub(in crate::harness) fn unchecked(bytes: Vec<u8>) -> Self {
+        Self(bytes)
+    }
+
+    /// Its bytes.
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// `Ok` when `file` lies in a scenario of the committed corpus,
+/// `<module>/fixtures/<scenario>/`, whose `provenance.json` parses: a file
+/// written anywhere else, a hand-built decoder input under `decode/` among
+/// them, is no recording. Canonical, so no `..` reaches out of one.
+fn recorded_capture(file: &Path) -> std::io::Result<()> {
+    let (root, file) = (sources_root().canonicalize()?, file.canonicalize()?);
+    let scenario = file.ancestors().find(|dir| {
+        dir.parent().is_some_and(|fixtures| {
+            fixtures.file_name() == Some(std::ffi::OsStr::new("fixtures"))
+                && fixtures.parent().and_then(Path::parent) == Some(root.as_path())
+        })
+    });
+    let Some(scenario) = scenario else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("{}: in no capture under {}", file.display(), root.display()),
+        ));
+    };
+    provenance::Provenance::read(&scenario.join(PROVENANCE))?;
+    Ok(())
+}
+
 /// The decode-and-fold pipeline for one source's bytes.
 #[derive(Debug)]
 pub struct Drive {
@@ -515,10 +627,10 @@ impl Drive {
 
     /// Drive a recording's `lines` end to end, at one instant, as one live read.
     /// A caller that renders the scene feeds a [`Fold`] at its render's instant.
-    pub fn lines<I, S>(&self, lines: I) -> Driven
+    pub fn lines<I>(&self, lines: I) -> Driven
     where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
+        I: IntoIterator,
+        I::Item: Borrow<WireLine>,
     {
         let mut fold = Fold::default();
         fold.feed(self, lines, default_now());
@@ -526,7 +638,7 @@ impl Drive {
     }
 
     /// [`Self::lines`] over a recording's bytes ([`Fold::feed_body`]).
-    pub fn body(&self, body: &[u8]) -> Driven {
+    pub fn body(&self, body: &WireBody) -> Driven {
         let mut fold = Fold::default();
         fold.feed_body(self, body, default_now());
         fold.finish()
@@ -636,19 +748,20 @@ impl Default for Fold {
 impl Fold {
     /// Decode `lines` through `drive` (blank lines skipped, every other line
     /// parsed and decoded) as one live read, and fold its lives at `at`.
-    pub fn feed<I, S>(&mut self, drive: &Drive, lines: I, at: SystemTime)
+    pub fn feed<I>(&mut self, drive: &Drive, lines: I, at: SystemTime)
     where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
+        I: IntoIterator,
+        I::Item: Borrow<WireLine>,
     {
-        self.run(drive, lines.into_iter().map(Some), at);
+        let lines: Vec<I::Item> = lines.into_iter().collect();
+        self.run(drive, lines.iter().map(|l| Some(l.borrow().as_str())), at);
     }
 
     /// [`Self::feed`] over a recording's bytes, cut into lines as the watcher cuts
     /// them: a line that is not UTF-8 is unparseable, and costs only itself.
-    pub fn feed_body(&mut self, drive: &Drive, body: &[u8], at: SystemTime) {
+    pub fn feed_body(&mut self, drive: &Drive, body: &WireBody, at: SystemTime) {
         use crate::source::admit::{lines, whole};
-        let lines = lines(whole(body)).map(Result::ok);
+        let lines = lines(whole(body.as_bytes())).map(Result::ok);
         self.run(drive, lines, at);
     }
 
@@ -941,10 +1054,16 @@ fn shape_of(line: &str) -> String {
 mod tests {
     use super::*;
 
+    /// `line`, composed: a rule test of the harness's own folding hands it in,
+    /// as nothing past the harness can.
+    fn wire(line: impl ToString) -> WireLine {
+        WireLine::unchecked(line.to_string())
+    }
+
     #[test]
     fn a_daemon_payload_reaches_the_scene_on_the_presence_channel() {
         let up = r#"{"type":"gateway_start","gatewayPort":49242,"_pixtuoid_source":"openclaw"}"#;
-        let d = Drive::hooks().lines([up]);
+        let d = Drive::hooks().lines([wire(up)]);
         assert_eq!(d.scene.daemons().count(), 1, "{d:?}");
         assert!(d.events.is_empty(), "never an AgentEvent: {d:?}");
     }
@@ -952,7 +1071,7 @@ mod tests {
     #[test]
     fn a_daemon_payload_its_decoder_refuses_is_a_decode_error() {
         let bad = r#"{"gatewayPort":49242,"_pixtuoid_source":"openclaw"}"#;
-        let d = Drive::hooks().lines([bad]);
+        let d = Drive::hooks().lines([wire(bad)]);
         assert_eq!(d.decode_errors.len(), 1, "{d:?}");
         assert_eq!(d.scene.daemons().count(), 0, "{d:?}");
     }
@@ -968,24 +1087,23 @@ mod tests {
             .map(|l| serde_json::from_str::<Value>(l).expect("json"))
             .find(|v| v["type"] == "tool_call")
             .expect("a tool_call line");
-        let crumbs = Drive::hooks().lines([call.to_string()]).breadcrumbs;
+        let crumbs = Drive::hooks().lines([wire(&call)]).breadcrumbs;
         assert!(crumbs.is_empty(), "{crumbs:?}");
         let mut dropped = call;
         dropped.as_object_mut().expect("an object").remove("callId");
-        let crumbs = Drive::hooks().lines([dropped.to_string()]).breadcrumbs;
+        let crumbs = Drive::hooks().lines([wire(&dropped)]).breadcrumbs;
         assert!(crumbs.iter().any(|c| c.contains("callId")), "{crumbs:?}");
     }
 
     /// An omp transcript line carrying only tool activity — nothing in it
     /// registers a session.
-    fn tool_line() -> String {
-        serde_json::json!({
+    fn tool_line() -> WireLine {
+        wire(serde_json::json!({
             "type": "message",
             "message": {"role": "assistant", "content": [
                 {"type": "toolCall", "id": "tu-1", "name": "bash", "arguments": {"command": "ls"}}
             ]}
-        })
-        .to_string()
+        }))
     }
 
     const TRANSCRIPT: &str = "/h/.omp/agent/sessions/-h-p/2026-09-19T18-16-13-370Z_01a0bae2-133a-769f-851a-927926fbca45.jsonl";
@@ -1029,13 +1147,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let mut fold = Fold::default();
-        fold.feed(&drive, [tool_line(), title.to_string()], at);
+        fold.feed(&drive, [tool_line(), wire(&title)], at);
         let first = slots(&fold);
         assert!(
             matches!(&first[..], [(label, None)] if &*label.text() == "om·Named"),
             "{first:?}"
         );
-        fold.feed(&drive, [no_life.to_string()], at);
+        fold.feed(&drive, [wire(&no_life)], at);
         assert_eq!(fold.driven().seeds.len(), 1, "a feed showing no life");
         fold.feed(&drive, [tool_line()], at);
         assert_eq!(fold.driven().seeds.len(), 2, "a feed showing life");
@@ -1052,10 +1170,10 @@ mod tests {
             "type": "function_call", "name": "exec_command", "arguments": "{}", "call_id": "call_1",
         }});
         let mut fold = Fold::default();
-        fold.feed(&child, [head.to_string(), call.to_string()], at);
+        fold.feed(&child, [wire(&head), wire(&call)], at);
         let linked = slots(&fold);
         assert!(matches!(linked[..], [(_, Some(_))]), "{linked:?}");
-        fold.feed(&child, [call.to_string()], at);
+        fold.feed(&child, [wire(&call)], at);
         assert_eq!(fold.driven().seeds.len(), 2, "a child's feed showing life");
         assert_eq!(slots(&fold), linked);
     }
@@ -1068,7 +1186,7 @@ mod tests {
         let at = default_now();
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
-        fold.feed(&drive, [tool_line(), exit.to_string()], at);
+        fold.feed(&drive, [tool_line(), wire(&exit)], at);
         let resumed = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
         fold.tick(resumed);
         assert_eq!(fold.driven().registered(), 0, "the first life walked out");
@@ -1086,12 +1204,12 @@ mod tests {
         let at = default_now();
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
-        fold.feed(&drive, [tool_line(), exit.to_string()], at);
+        fold.feed(&drive, [tool_line(), wire(&exit)], at);
         let after = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
         fold.tick(after);
         let fed = fold.driven().events.len();
         let trailer = serde_json::json!({"type": "thinking_level_change", "thinkingLevel": "high"});
-        fold.feed(&drive, [trailer.to_string()], after);
+        fold.feed(&drive, [wire(&trailer)], after);
         let d = fold.finish();
         assert!(
             d.events.len() > fed,
@@ -1109,7 +1227,7 @@ mod tests {
         let head = serde_json::json!({"type": "session", "cwd": "/repo/head"});
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
-        let batch = [head.to_string(), tool_line(), exit.to_string()];
+        let batch = [wire(&head), tool_line(), wire(&exit)];
         fold.feed(&drive, batch, default_now());
         let d = fold.finish();
         let lifecycle: Vec<&str> = (d.events.iter())
@@ -1139,12 +1257,11 @@ mod tests {
         let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
         let (tool, exit, trailer) = (
             tool_line(),
-            serde_json::json!({"type": "custom", "customType": "session_exit"}).to_string(),
-            serde_json::json!({"type": "thinking_level_change", "thinkingLevel": "high"})
-                .to_string(),
+            wire(serde_json::json!({"type": "custom", "customType": "session_exit"})),
+            wire(serde_json::json!({"type": "thinking_level_change", "thinkingLevel": "high"})),
         );
-        let lifecycle = |recording: &[&String]| {
-            let d = drive.lines(recording);
+        let lifecycle = |recording: &[&WireLine]| {
+            let d = drive.lines(recording.iter().copied());
             let starts_and_ends = (d.events.iter()).filter_map(|e| match e {
                 AgentEvent::SessionStart { .. } => Some("start"),
                 AgentEvent::SessionEnd { .. } => Some("end"),
@@ -1169,7 +1286,7 @@ mod tests {
     #[test]
     fn the_wire_is_every_event_but_each_lifes_seed() {
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
-        let recording = [tool_line(), exit.to_string(), tool_line()];
+        let recording = [tool_line(), wire(&exit), tool_line()];
         let drive = || Drive::transcript(SOURCE, TRANSCRIPT).unwrap();
         let seeded = drive().seeded().lines(&recording);
         assert_eq!(seeded.seeds.len(), 2, "{:?}", seeded.events);
@@ -1186,11 +1303,7 @@ mod tests {
         let head = serde_json::json!({"type": "session", "cwd": "/repo/head"});
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
-        fold.feed(
-            &drive,
-            [head.to_string(), tool_line(), exit.to_string()],
-            at,
-        );
+        fold.feed(&drive, [wire(&head), tool_line(), wire(&exit)], at);
         let resumed = at + crate::state::reducer::EXIT_GRACE_WINDOW + CASCADE_TICK;
         fold.tick(resumed);
         let fed = fold.driven().events.len();
@@ -1210,7 +1323,7 @@ mod tests {
         let drive = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().seeded();
         let exit = serde_json::json!({"type": "custom", "customType": "session_exit"});
         let mut fold = Fold::default();
-        let feed = [tool_line(), exit.to_string(), tool_line()];
+        let feed = [tool_line(), wire(&exit), tool_line()];
         fold.feed(&drive, feed, default_now());
         let d = fold.finish();
         let lifecycle: Vec<&str> = (d.events.iter())
@@ -1245,15 +1358,49 @@ mod tests {
 
     #[test]
     fn blank_lines_are_skipped_and_non_json_counts_as_unparseable() {
-        let d = Drive::transcript(SOURCE, TRANSCRIPT).unwrap().lines([
-            "",
-            "   ",
-            "not json at all",
-            "{}",
-        ]);
+        let lines = ["", "   ", "not json at all", "{}"];
+        let d = (Drive::transcript(SOURCE, TRANSCRIPT).unwrap()).lines(lines.map(wire));
         assert_eq!(d.lines, 2, "only the non-blank lines are driven");
         assert_eq!(d.unparseable, 1);
         assert!(d.decode_errors.is_empty());
+    }
+
+    /// A body is cut as the watcher cuts a read (`source::admit`), so a census
+    /// counts what the watcher reads: a line that is not UTF-8 costs only
+    /// itself, and an unterminated last one waits for its end.
+    #[test]
+    fn a_body_is_cut_as_the_watcher_cuts_a_read() {
+        let line = tool_line();
+        let line = line.as_str().as_bytes();
+        let body = [line, b"\n{\"x\":\"\xff\"}\n", line].concat();
+        let d = (Drive::transcript(SOURCE, TRANSCRIPT).unwrap()).body(&WireBody::unchecked(body));
+        assert_eq!((d.lines, d.unparseable), (2, 1));
+        assert!(!d.events.is_empty(), "the whole UTF-8 line decodes");
+    }
+
+    /// A committed capture's file reads as recorded, and a file written
+    /// anywhere else does not: a test's own, a hand-built decoder input, or one
+    /// a `..` reaches from a capture.
+    #[test]
+    fn only_a_committed_captures_file_reads_as_recorded() {
+        let capture = sources_root().join("dsh/fixtures/subagent-hermetic");
+        let recorded = capture.join(HOOK_PAYLOADS);
+        let lines = WireLine::read_recorded(&recorded).expect("recorded");
+        assert!(!lines.is_empty());
+        assert!(WireBody::read_recorded(&recorded).is_ok());
+        let d = tempfile::tempdir().expect("tempdir");
+        let composed = d.path().join(HOOK_PAYLOADS);
+        std::fs::write(&composed, "{}\n").expect("write");
+        let decoder_input = Path::new("decode/fixtures/hooks/pre_tool_use_write.json");
+        let unrecorded = [
+            composed,
+            sources_root().join(decoder_input),
+            capture.join("../../..").join(decoder_input),
+        ];
+        for file in &unrecorded {
+            assert!(WireLine::read_recorded(file).is_err(), "{file:?}");
+            assert!(WireBody::read_recorded(file).is_err(), "{file:?}");
+        }
     }
 
     #[test]
@@ -1265,7 +1412,7 @@ mod tests {
             "cwd": "/repo"
         })
         .to_string();
-        let d = Drive::hooks().lines([payload]);
+        let d = Drive::hooks().lines([wire(payload)]);
         assert_eq!(d.registered(), 1);
     }
 
@@ -1283,7 +1430,7 @@ mod tests {
 
     #[test]
     fn a_decoder_error_is_recorded_with_the_lines_shape_not_its_content() {
-        let d = Drive::hooks().lines([PROSE_LINE]);
+        let d = Drive::hooks().lines([wire(PROSE_LINE)]);
 
         assert_eq!(d.decode_errors.len(), 1);
         assert_eq!(d.decode_errors[0].line, 1);
@@ -1306,7 +1453,7 @@ mod tests {
         let d = Drive::transcript(SOURCE, TRANSCRIPT)
             .unwrap()
             .seeded()
-            .lines(garbage);
+            .lines(garbage.map(wire));
         assert_eq!(
             d.registered(),
             1,
@@ -1332,7 +1479,7 @@ mod tests {
 
     #[test]
     fn line_failure_display_carries_position_and_shape_not_content() {
-        let d = Drive::hooks().lines([PROSE_LINE]);
+        let d = Drive::hooks().lines([wire(PROSE_LINE)]);
         let rendered = d.decode_errors[0].to_string();
         assert!(rendered.starts_with("line 1: "), "got {rendered}");
         assert!(rendered.contains("type=\"assistant\""), "got {rendered}");
@@ -1349,11 +1496,10 @@ mod tests {
     #[test]
     fn a_transient_class_resolved_by_a_later_line_still_counts_as_reached() {
         let start = tool_line();
-        let end = serde_json::json!({
+        let end = wire(serde_json::json!({
             "type": "message",
             "message": {"role": "toolResult", "toolCallId": "tu-1"}
-        })
-        .to_string();
+        }));
         let d = Drive::transcript(SOURCE, TRANSCRIPT)
             .unwrap()
             .seeded()

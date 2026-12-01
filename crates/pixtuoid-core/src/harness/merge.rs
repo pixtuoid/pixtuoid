@@ -10,12 +10,15 @@
 //! corpus rule, orders a recorded run's every file to list a child's calls
 //! after its own end.
 
+use std::borrow::Borrow;
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
 use super::reads::{Spelling, WRITE_STAMPS};
-use super::{BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, FileKind, Fold};
+use super::{
+    BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, FileKind, Fold, WireLine,
+};
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
 use crate::state::ActivityState;
@@ -111,7 +114,7 @@ impl Drive {
     /// Every order `hooks` and this transcript's `lines` can reach the reducer
     /// in ([`Merges`]); `None` for a drive of hooks alone, of records, or of a
     /// source whose transcript carries no write stamp (`reads::WRITE_STAMPS`).
-    pub fn merges<S: AsRef<str>>(&self, hooks: &[S], lines: &[S]) -> Option<Merges> {
+    pub fn merges<S: Borrow<WireLine>>(&self, hooks: &[S], lines: &[S]) -> Option<Merges> {
         let Decode::Transcript {
             source,
             records: false,
@@ -181,7 +184,7 @@ fn stamp_of(v: &Value, spelling: Spelling) -> Option<(Duration, Duration)> {
 /// stamped lines around it, and one ahead of the file's first stamp no sooner
 /// than the earlier of that stamp and `other_earliest`, the other stream's
 /// earliest stamp (`None` for the hooks, which are read first).
-fn written<S: AsRef<str>>(
+fn written<S: Borrow<WireLine>>(
     decode: &Decode,
     lines: &[S],
     mut read: impl FnMut(&str, Vec<AgentEvent>) -> Vec<Delivered>,
@@ -194,7 +197,7 @@ fn written<S: AsRef<str>>(
     let mut at = SystemTime::UNIX_EPOCH;
     let lines = lines
         .iter()
-        .map(AsRef::as_ref)
+        .map(|l| l.borrow().as_str())
         .filter(|l| !l.trim().is_empty());
     for (index, line) in lines.enumerate() {
         let mut own = None;
@@ -552,44 +555,50 @@ mod tests {
         )
     }
 
-    fn hook(event: &str, ms: u64) -> String {
-        json!({
-            "_pixtuoid_source": "codex",
-            "hook_event_name": event,
-            "session_id": SESSION,
-            "cwd": "/repo",
-            "tool_name": "Bash",
-            "tool_input": {"command": "ls"},
-            "tool_use_id": "call_1",
-            FORWARDED_AT_STAMP: ms,
-        })
-        .to_string()
+    fn hook(event: &str, ms: u64) -> WireLine {
+        WireLine::unchecked(
+            json!({
+                "_pixtuoid_source": "codex",
+                "hook_event_name": event,
+                "session_id": SESSION,
+                "cwd": "/repo",
+                "tool_name": "Bash",
+                "tool_input": {"command": "ls"},
+                "tool_use_id": "call_1",
+                FORWARDED_AT_STAMP: ms,
+            })
+            .to_string(),
+        )
     }
 
-    fn call(ms: u64) -> String {
-        json!({
-            "timestamp": iso(ms),
-            "type": "response_item",
-            "payload": {"type": "function_call", "name": "exec_command",
-                        "arguments": "{\"cmd\":\"ls\"}", "call_id": "call_1"},
-        })
-        .to_string()
+    fn call(ms: u64) -> WireLine {
+        WireLine::unchecked(
+            json!({
+                "timestamp": iso(ms),
+                "type": "response_item",
+                "payload": {"type": "function_call", "name": "exec_command",
+                            "arguments": "{\"cmd\":\"ls\"}", "call_id": "call_1"},
+            })
+            .to_string(),
+        )
     }
 
-    fn output(ms: u64) -> String {
-        json!({
-            "timestamp": iso(ms),
-            "type": "response_item",
-            "payload": {"type": "function_call_output", "call_id": "call_1", "output": "ok"},
-        })
-        .to_string()
+    fn output(ms: u64) -> WireLine {
+        WireLine::unchecked(
+            json!({
+                "timestamp": iso(ms),
+                "type": "response_item",
+                "payload": {"type": "function_call_output", "call_id": "call_1", "output": "ok"},
+            })
+            .to_string(),
+        )
     }
 
     /// `line` with no stamp of its own.
-    fn unstamped(line: &str) -> String {
-        let mut line: Value = serde_json::from_str(line).expect("json");
+    fn unstamped(line: &WireLine) -> WireLine {
+        let mut line: Value = serde_json::from_str(line.as_str()).expect("json");
         line.as_object_mut().expect("a line").remove("timestamp");
-        line.to_string()
+        WireLine::unchecked(line.to_string())
     }
 
     /// Each order's [`Merged::arrivals`].
@@ -690,7 +699,7 @@ mod tests {
         let ms = |d: Duration| u64::try_from(d.as_millis()).expect("ms");
         let poll = ms(DEFAULT_POLL_INTERVAL);
         let stamped_at = poll;
-        let eventless = json!({"timestamp": iso(stamped_at)}).to_string();
+        let eventless = WireLine::unchecked(json!({"timestamp": iso(stamped_at)}).to_string());
         let hooks = [
             hook("SessionStart", stamped_at + poll / 2),
             hook("PreToolUse", stamped_at + poll + poll / 2),
@@ -832,9 +841,11 @@ mod tests {
     }
 
     /// A grok `updates.jsonl` line written at `secs`, as the recorded ones are.
-    fn grok_line(secs: u64, method: &str, update: Value) -> String {
+    fn grok_line(secs: u64, method: &str, update: Value) -> WireLine {
         let params = json!({"sessionId": "", "update": update, "_meta": {}});
-        json!({"timestamp": secs, "method": method, "params": params}).to_string()
+        WireLine::unchecked(
+            json!({"timestamp": secs, "method": method, "params": params}).to_string(),
+        )
     }
 
     /// A line that ends its own session registers nothing, and a life after an
@@ -921,7 +932,7 @@ mod tests {
 
     #[test]
     fn a_drive_with_no_write_stamp_to_order_by_has_no_merge() {
-        let none: [&str; 0] = [];
+        let none: [WireLine; 0] = [];
         assert!(Drive::hooks().merges(&none, &none).is_none());
         let copilot = "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
         assert!(

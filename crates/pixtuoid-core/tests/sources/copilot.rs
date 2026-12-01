@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use pixtuoid_core::harness::{Drive, Driven, Reach};
+use pixtuoid_core::harness::{Drive, Driven, Reach, WireLine};
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::state::{ActivityState, ToolUse};
 
@@ -43,7 +43,7 @@ fn the_recorded_auto_deny_resolves_its_wait() {
     // Its shutdown would end the slot this reads.
     let lines = super::captures::fixture_lines(&t)
         .into_iter()
-        .filter(|l| !l.contains(r#""type":"session.shutdown""#));
+        .filter(|l| !l.as_str().contains(r#""type":"session.shutdown""#));
     let d = Drive::transcript_at("copilot", &t)
         .expect("copilot has a line decoder")
         .lines(lines);
@@ -58,12 +58,12 @@ fn an_esc_at_the_prompt_resolves_its_wait() {
     // Its shutdown would end the slot this reads.
     let lines: Vec<_> = super::captures::fixture_lines(&t)
         .into_iter()
-        .filter(|l| !l.contains(r#""type":"session.shutdown""#))
+        .filter(|l| !l.as_str().contains(r#""type":"session.shutdown""#))
         .collect();
     assert!(
         !lines
             .iter()
-            .any(|l| l.contains(r#""type":"tool.execution_complete""#)),
+            .any(|l| l.as_str().contains(r#""type":"tool.execution_complete""#)),
         "the call completes here, so this recording proves nothing"
     );
     let d = Drive::transcript_at("copilot", &t)
@@ -81,7 +81,7 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
     // Its shutdown would end the parent this reads.
     let lines = super::captures::fixture_lines(&t)
         .into_iter()
-        .filter(|l| !l.contains(r#""type":"session.shutdown""#));
+        .filter(|l| !l.as_str().contains(r#""type":"session.shutdown""#));
     let d = Drive::transcript_at("copilot", &t)
         .expect("copilot has a line decoder")
         .seeded()
@@ -116,12 +116,12 @@ fn a_failed_child_leaves_and_its_parent_stops_delegating() {
 
 /// A recording's lines, and the fresh tokens of its `session.usage_record`s by
 /// the child each names in its top-level `agentId`, `None` for the root.
-fn usage_records(scenario: &str) -> (PathBuf, Vec<String>, BTreeMap<Option<String>, u64>) {
+fn usage_records(scenario: &str) -> (PathBuf, Vec<WireLine>, BTreeMap<Option<String>, u64>) {
     let t = transcript(scenario);
     let lines = super::captures::fixture_lines(&t);
     let mut by_agent = BTreeMap::new();
     for line in &lines {
-        let v: serde_json::Value = serde_json::from_str(line).expect("recorded JSON");
+        let v: serde_json::Value = serde_json::from_str(line.as_str()).expect("recorded JSON");
         if v["type"] != "session.usage_record" {
             continue;
         }
@@ -140,7 +140,7 @@ fn usage_records(scenario: &str) -> (PathBuf, Vec<String>, BTreeMap<Option<Strin
 fn a_resumed_run_counts_each_call_once() {
     let (t, lines, records) = usage_records("resume-hermetic");
     let shutdowns = (lines.iter())
-        .filter(|l| l.contains(r#""type":"session.shutdown""#))
+        .filter(|l| l.as_str().contains(r#""type":"session.shutdown""#))
         .count();
     let expected: u64 = records.values().sum();
     assert!(
@@ -162,7 +162,7 @@ fn a_resumed_run_counts_each_call_once() {
 fn a_rewinds_re_read_counts_no_call_twice() {
     let (t, lines, records) = usage_records("resume-hermetic");
     let last_end = (lines.iter())
-        .rposition(|l| l.contains(r#""type":"session.shutdown""#))
+        .rposition(|l| l.as_str().contains(r#""type":"session.shutdown""#))
         .expect("a recorded shutdown");
     let live = &lines[..last_end];
     let d = Drive::transcript_at("copilot", &t)

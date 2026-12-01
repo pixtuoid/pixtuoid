@@ -15,7 +15,8 @@ use pixtuoid_core::source::jsonl::JsonlWatcher;
 use crate::{
     TRAIL, Watched, a_first_sight_ends, ag_step_line, cc_watcher, codex_meta_line, codex_watcher,
     codex_work_line, collect_for, collect_until, copilot_tool_line, fast_watch, first_of, recorded,
-    spawn_copilot, split_before_last, stage, start_id, starts_call, vouch_snapshot, write_lines,
+    spawn_copilot, split_before_last, stage, start_id, starts_call, text, vouch_snapshot,
+    write_lines,
 };
 
 #[tokio::test]
@@ -566,7 +567,7 @@ async fn a_resumed_session_is_live_at_first_sight() {
             }
         )
     });
-    let (root, _) = stage(&transcript, &dir, &head);
+    let (root, _) = stage(&transcript, &dir, &text(&head));
     let (tx, rx) = mpsc::channel(64);
     let handle = spawn_copilot(root.path().to_path_buf(), tx);
     let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());

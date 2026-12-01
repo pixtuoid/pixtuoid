@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use pixtuoid_core::harness::HOOK_PAYLOADS;
-use pixtuoid_core::harness::{Drive, Driven};
+use pixtuoid_core::harness::{Drive, Driven, WireLine};
 use pixtuoid_core::source::{AgentEvent, registry};
 
 use super::captures::{conformance_scenarios, fixture_lines, saves_transcript};
@@ -41,7 +41,7 @@ struct Decoded {
     /// The hook payload LINES as committed, so a presence-only source can pin
     /// its own decoder against the byte-real fixture (its `hooks` drive decodes
     /// to zero `AgentEvent`s by design).
-    hook_lines: Vec<String>,
+    hook_lines: Vec<WireLine>,
 }
 
 impl Decoded {
@@ -102,7 +102,7 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
     });
 
     let hooks_path = dir.join(HOOK_PAYLOADS);
-    let hook_lines: Vec<String> = if hooks_path.exists() {
+    let hook_lines: Vec<WireLine> = if hooks_path.exists() {
         fixture_lines(&hooks_path)
     } else {
         Vec::new()
@@ -277,7 +277,7 @@ fn all_source_fixtures_decode_and_coalesce() {
             let decoded: Vec<_> = d
                 .hook_lines
                 .iter()
-                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+                .filter_map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).ok())
                 .filter_map(|v| {
                     pixtuoid_core::source::openclaw::decode_openclaw_hook_payload(v.as_object()?)
                         .ok()

@@ -729,7 +729,7 @@ mod tests {
             }
             assert_eq!(
                 listened,
-                crate::harness::fuzz::hook(&bytes).events,
+                crate::harness::fuzz::hook_events(&bytes),
                 "{bytes:?}"
             );
         }

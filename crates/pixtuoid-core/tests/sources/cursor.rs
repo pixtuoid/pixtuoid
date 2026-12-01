@@ -9,17 +9,17 @@
 
 use std::collections::BTreeSet;
 
-use pixtuoid_core::harness::Drive;
+use pixtuoid_core::harness::{Drive, WireLine};
 use pixtuoid_core::source::{AgentEvent, ToolDetail};
 
-fn scenario(name: &str) -> Vec<String> {
+fn scenario(name: &str) -> Vec<WireLine> {
     super::captures::fixture_lines(
         &super::captures::sources_root()
             .join(format!("cursor/fixtures/{name}/hook-payloads.jsonl")),
     )
 }
 
-fn lines() -> Vec<String> {
+fn lines() -> Vec<WireLine> {
     scenario("delegation")
 }
 
@@ -153,7 +153,7 @@ fn a_child_is_linked_to_its_parent_once_its_post_names_the_nested_transcript() {
 /// `cursor/fixtures/background-delegation`: a background dispatch, then a
 /// foreground one, each post's line and the child it names.
 struct BackgroundRun {
-    lines: Vec<String>,
+    lines: Vec<WireLine>,
     wire: Vec<serde_json::Value>,
     parent: String,
     bg_post: usize,
@@ -176,10 +176,10 @@ fn agent(session: &str) -> pixtuoid_core::AgentId {
 
 /// A scenario's payloads in wire order, and the session its first
 /// `sessionStart` opens: its parent's.
-fn parse(lines: &[String]) -> (Vec<serde_json::Value>, String) {
+fn parse(lines: &[WireLine]) -> (Vec<serde_json::Value>, String) {
     let wire: Vec<serde_json::Value> = lines
         .iter()
-        .map(|l| serde_json::from_str(l).expect("a payload"))
+        .map(|l| serde_json::from_str(l.as_str()).expect("a payload"))
         .collect();
     let parent = wire
         .iter()

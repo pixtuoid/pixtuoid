@@ -6,12 +6,12 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::harness::{Drive, FileKind, Fold};
+use pixtuoid_core::harness::{Drive, FileKind, Fold, WireBody, WireLine};
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::claude_code::SOURCE_NAME as SRC;
 
 /// The watcher's first sight of a transcript, before any line of it decodes.
-const FIRST_SIGHT: [&str; 0] = [];
+const FIRST_SIGHT: [WireLine; 0] = [];
 
 fn t0() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)
@@ -29,13 +29,13 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
     let child_lines = super::captures::fixture_lines(child_transcript);
     let named = child_lines
         .iter()
-        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).ok())
         .find_map(|v| v["attributionAgent"].as_str().map(str::to_owned))
         .expect("the child names its agent");
     let hook_lines = super::captures::fixture_lines(&recorded_hooks());
     let wire: Vec<serde_json::Value> = hook_lines
         .iter()
-        .map(|l| serde_json::from_str(l).expect("valid hook json"))
+        .map(|l| serde_json::from_str(l.as_str()).expect("valid hook json"))
         .collect();
     let at = |event: &str| {
         wire.iter()
@@ -86,11 +86,11 @@ fn recorded_hooks() -> PathBuf {
 }
 
 /// The recording's `events` payloads, in file order.
-fn recorded_lines(events: &[&str]) -> Vec<String> {
+fn recorded_lines(events: &[&str]) -> Vec<WireLine> {
     super::captures::fixture_lines(&recorded_hooks())
         .into_iter()
         .filter(|l| {
-            serde_json::from_str::<serde_json::Value>(l).expect("valid hook json")
+            serde_json::from_str::<serde_json::Value>(l.as_str()).expect("valid hook json")
                 ["hook_event_name"]
                 .as_str()
                 .is_some_and(|e| events.contains(&e))
@@ -167,8 +167,8 @@ fn keyed(transcript: &std::path::Path) -> AgentId {
 fn children_exiting(files: &[&std::path::Path]) -> Vec<Option<bool>> {
     let mut fold = Fold::default();
     for t in files {
-        let bytes = std::fs::read(t).expect("a committed recording");
-        fold.feed_body(&drive(t).seeded(), &bytes, t0());
+        let body = WireBody::read_recorded(t).expect("a committed recording");
+        fold.feed_body(&drive(t).seeded(), &body, t0());
     }
     let d = fold.finish();
     d.assert_clean("claude-code transcripts");
@@ -268,7 +268,7 @@ fn each_blocked_stop_is_recorded_as_a_call_after_the_childs_reply() {
             panic!("{scenario}: one child: {:?}", r.children);
         };
         let calls: Vec<bool> = (super::captures::fixture_lines(child).iter())
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).ok())
             .filter(|v| v["type"] == "assistant")
             .map(|v| {
                 (v["message"]["content"].as_array().into_iter().flatten())
@@ -313,8 +313,8 @@ fn a_jsonl_registered_child_exits_on_its_notice_with_no_twin() {
     );
     fold.feed(&hooks, recorded_lines(&["SubagentStart"]), t0());
     let root = recorded("subagent-hermetic").root;
-    let bytes = std::fs::read(&root).expect("a committed recording");
-    fold.feed_body(&drive(&root).seeded(), &bytes, t0());
+    let body = WireBody::read_recorded(&root).expect("a committed recording");
+    fold.feed_body(&drive(&root).seeded(), &body, t0());
     let d = fold.finish();
     d.assert_clean("claude-code JSONL-registered subagent");
     assert!(
@@ -329,7 +329,7 @@ fn a_jsonl_registered_child_exits_on_its_notice_with_no_twin() {
     let bare = recorded_lines(&["SubagentStart"])
         .iter()
         .find_map(|l| {
-            let v: serde_json::Value = serde_json::from_str(l).expect("valid hook json");
+            let v: serde_json::Value = serde_json::from_str(l.as_str()).expect("valid hook json");
             v["agent_id"].as_str().map(str::to_owned)
         })
         .expect("SubagentStart names its agent");
@@ -347,8 +347,8 @@ fn a_childs_start_reordered_after_its_notice_does_not_mint_a_phantom() {
     let root = recorded("subagent-hermetic").root;
     let (hooks, mut fold) = (Drive::hooks(), Fold::default());
     fold.feed(&hooks, recorded_lines(&["SessionStart"]), t0());
-    let bytes = std::fs::read(&root).expect("a committed recording");
-    fold.feed_body(&drive(&root), &bytes, t0());
+    let body = WireBody::read_recorded(&root).expect("a committed recording");
+    fold.feed_body(&drive(&root), &body, t0());
     let start = recorded_lines(&["SubagentStart"]);
     // Applied TWICE: the gate must not consume the tombstone.
     fold.feed(&hooks, start.iter().chain(&start), t0());
@@ -470,7 +470,7 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
     let driven = Drive::transcript_at(SRC, &transcript)
         .expect("a transcript source")
         .seeded()
-        .body(body.as_bytes());
+        .body(&WireBody::read_recorded(&transcript).expect("a committed recording"));
     driven.assert_clean("claude-code tool run");
     let meter: u64 = driven.scene.agents.values().map(|a| a.tokens_used).sum();
     assert_eq!(meter, per_message);
@@ -486,7 +486,9 @@ fn a_recorded_session_with_no_transcript_follows_its_switch() {
     let named = |event: &str, key: &str| -> String {
         lines
             .iter()
-            .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid hook json"))
+            .map(|l| {
+                serde_json::from_str::<serde_json::Value>(l.as_str()).expect("valid hook json")
+            })
             .find(|v| v["hook_event_name"] == event)
             .and_then(|v| v[key].as_str().map(str::to_owned))
             .unwrap_or_else(|| panic!("the recording's {event} names its {key}"))

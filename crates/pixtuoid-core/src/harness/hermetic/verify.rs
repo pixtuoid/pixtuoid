@@ -24,7 +24,8 @@ use crate::harness::reads::{
     blank_of, child_pointer, embedded_json, is_hook_payloads, is_shim_stamp, string_leaves,
 };
 use crate::harness::{
-    CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, captures, read_json,
+    CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, WireBody, WireLine,
+    captures, read_json,
 };
 use crate::source::registry::ChildEndInference;
 use crate::{AgentEvent, AgentId};
@@ -724,7 +725,7 @@ fn judge(
     let payloads = hook_lines(dir)?;
     let observed: BTreeSet<String> = payloads
         .iter()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|l| serde_json::from_str::<Value>(l.as_str()).ok())
         .filter_map(|v| (p.event_name)(&v).map(Cow::into_owned))
         .collect();
     for want in scenario.expects {
@@ -765,10 +766,10 @@ fn judge(
         else {
             continue;
         };
-        let bytes = std::fs::read(t)?;
+        let body = WireBody::unchecked(std::fs::read(t)?);
         absorb(
             &t.display().to_string(),
-            drive.seeded().body(&bytes),
+            drive.seeded().body(&body),
             findings,
         );
     }
@@ -1508,12 +1509,13 @@ fn breadcrumbs(scene: &str, findings: &mut Vec<(Label, String)>) {
     }
 }
 
-fn hook_lines(dir: &Path) -> std::io::Result<Vec<String>> {
+/// A run's hook payloads: the shim's own output, so wire bytes.
+fn hook_lines(dir: &Path) -> std::io::Result<Vec<WireLine>> {
     match std::fs::read_to_string(dir.join(HOOK_PAYLOADS)) {
         Ok(text) => Ok(text
             .lines()
             .filter(|l| !l.trim().is_empty())
-            .map(str::to_owned)
+            .map(|l| WireLine::unchecked(l.to_owned()))
             .collect()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e),

@@ -726,9 +726,10 @@ async fn codex_permission_hermetic_fixture_drives_the_reducer_through_its_turn()
     tokio::fs::write(&transcript, &body).await.unwrap();
 
     // The read of the finite fixture ends on the event its last line decodes to.
+    let recorded = pixtuoid_core::harness::WireLine::read_recorded(&fixture).expect("recorded");
     let last = pixtuoid_core::harness::Drive::transcript_at("codex", &transcript)
         .expect("a transcript source")
-        .lines(body.lines())
+        .lines(recorded)
         .events
         .pop()
         .expect("the fixture decodes");
