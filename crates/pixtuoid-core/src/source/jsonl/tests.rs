@@ -2714,6 +2714,32 @@ async fn an_old_records_file_is_seeded_at_its_end() {
     assert_eq!(cursor, Some(body.len() as u64));
 }
 
+/// A fresh Workflow journal is read though its tail holds no turn: the
+/// recency a session's transcript is judged by would seed it at its end and
+/// drop the agent ends it records.
+#[tokio::test]
+async fn a_fresh_journal_is_read_though_its_tail_holds_no_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.jsonl");
+    let body =
+        "{\"type\":\"started\",\"agentId\":\"a1\"}\n{\"type\":\"result\",\"agentId\":\"a1\"}\n";
+    tokio::fs::write(&path, body).await.unwrap();
+    let decoders = SourceDecoders {
+        decode_line: decode_cc_line,
+        activity_recency: cc_activity_recency,
+        classifier: crate::source::claude_code::classify_path,
+        ..t_decoders()
+    };
+    let (cursors, seen) = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+    let child = AgentId::from_parts("test", "agent-a1");
+    assert!(
+        matches!(&events[..], [(Transport::Jsonl, AgentEvent::SessionEnd { agent_id, as_child: true })]
+            if *agent_id == child),
+        "{events:?}"
+    );
+}
+
 /// An oversized transcript that registers reads its sidecar too: a finished
 /// child never appended again would otherwise never be paired with its call.
 #[tokio::test]
