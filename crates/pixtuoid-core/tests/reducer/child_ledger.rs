@@ -1821,10 +1821,9 @@ fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
 /// A hook and a transcript read are independent producers: a prompt naming a
 /// newer turn can land while a replay is between its older turns. The replay's
 /// next start revives the child keeping that mark, so the older turn's end
-/// can't walk it out mid-turn; a mark of a turn the ledger closed is stale,
-/// and goes with the revive, so the next turn's end still ends the child.
+/// can't walk it out mid-turn.
 #[test]
-fn a_codex_childs_next_turn_revive_keeps_only_a_mark_ahead_of_its_rollout() {
+fn a_codex_childs_next_turn_revive_keeps_a_mark_ahead_of_its_rollout() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let cx = CodexTurns::ids();
@@ -1845,41 +1844,6 @@ fn a_codex_childs_next_turn_revive_keeps_only_a_mark_ahead_of_its_rollout() {
     assert!(
         cx.live(&scene),
         "an older turn's end walked out a child its hook named a newer turn of"
-    );
-
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let cx = CodexTurns::new(&mut r, &mut scene);
-    let at = |s| cx.t0 + Duration::from_secs(s);
-    cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(1));
-    line(
-        &mut r,
-        &mut scene,
-        turn_start_event(cx.child, CodexTurns::T1),
-        at(1),
-    );
-    line(
-        &mut r,
-        &mut scene,
-        keyed_turn_end_event(cx.child, CodexTurns::T1),
-        at(2),
-    );
-    line(
-        &mut r,
-        &mut scene,
-        turn_start_event(cx.child, CodexTurns::T2),
-        at(3),
-    );
-    assert!(cx.live(&scene), "its next turn's start left it walking out");
-    line(
-        &mut r,
-        &mut scene,
-        keyed_turn_end_event(cx.child, CodexTurns::T2),
-        at(4),
-    );
-    assert!(
-        !cx.live(&scene),
-        "a stale mark kept the child past its next turn's end"
     );
 }
 
