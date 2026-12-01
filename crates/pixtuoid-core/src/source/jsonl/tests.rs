@@ -2663,6 +2663,47 @@ async fn a_sidecar_is_read_once_its_registration_stands() {
     assert_eq!(links(&third), 0, "read once: {third:?}");
 }
 
+/// A sidecar its CLI writes after the transcript's last line is read on a
+/// later walk all the same, though the transcript holds nothing new.
+#[tokio::test]
+async fn a_sidecar_written_after_the_transcripts_last_line_is_read() {
+    fn sidecar(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
+        vec![AgentEvent::ParentLink {
+            agent_id: AgentId::from_parts(s, "agent-a1"),
+            parent_id: AgentId::from_parts(s, "p"),
+            background: false,
+        }]
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent-a1.jsonl");
+    let decoders = SourceDecoders {
+        decode_line: t_decode_lifecycle,
+        sidecar: Some(crate::source::decoder::Sidecar {
+            suffix: ".meta.json",
+            has_one: |_| true,
+            decode: sidecar,
+        }),
+        ..t_decoders()
+    };
+    let links = |events: &[(Transport, AgentEvent)]| {
+        (events.iter())
+            .filter(|(_, e)| matches!(e, AgentEvent::ParentLink { .. }))
+            .count()
+    };
+    let (cursors, seen) = Default::default();
+    let window = Duration::from_secs(3600);
+    tokio::fs::write(&path, "{\"type\":\"tool_use\"}\n")
+        .await
+        .unwrap();
+    let first = walk_decoded(&path, window, decoders, &cursors, &seen).await;
+    assert_eq!(links(&first), 0, "not written yet: {first:?}");
+    tokio::fs::write(dir.path().join("agent-a1.meta.json"), "{}")
+        .await
+        .unwrap();
+    let second = walk_decoded(&path, window, decoders, &cursors, &seen).await;
+    assert_eq!(links(&second), 1, "{second:?}");
+}
+
 /// A Workflow journal over the pending cap claims no slot of its own, and the
 /// rescan of its tail sends the agent ends it holds.
 #[tokio::test]
@@ -2691,27 +2732,34 @@ async fn an_oversized_records_file_registers_nothing_and_keeps_its_child_ends() 
     assert_eq!(seen.lock().await.get(&path), None, "no claim");
 }
 
-/// An old file of records is as old as the sessions it records, so it is
-/// seeded at its end and sends nothing.
+/// A file of records is as old as the sessions it records: one last written
+/// past the window is seeded at its end and sends nothing, one inside it is
+/// read.
 #[tokio::test]
-async fn an_old_records_file_is_seeded_at_its_end() {
+async fn a_records_file_past_the_window_is_seeded_at_its_end_and_one_inside_is_read() {
     fn records(_p: &Path) -> PathKind {
         PathKind::Records
     }
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("journal.jsonl");
+    const WINDOW: Duration = Duration::from_secs(3600);
+    // Wide enough that the walk's own clock read never crosses the bound.
+    const MARGIN: Duration = Duration::from_secs(60);
     let body = "{\"subtype\":\"session_end\"}\n";
-    tokio::fs::write(&path, body).await.unwrap();
-    backdate_one_hour(&path);
-    let decoders = SourceDecoders {
-        classifier: records,
-        ..t_decoders()
-    };
-    let (cursors, seen) = Default::default();
-    let events = walk_decoded(&path, Duration::from_secs(60), decoders, &cursors, &seen).await;
-    assert!(events.is_empty(), "{events:?}");
-    let cursor = cursors.lock().await.get(&path).copied();
-    assert_eq!(cursor, Some(body.len() as u64));
+    for (age, read) in [(WINDOW + MARGIN, false), (WINDOW - MARGIN, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("journal.jsonl");
+        tokio::fs::write(&path, body).await.unwrap();
+        let mtime = std::time::SystemTime::now() - age;
+        filetime::set_file_mtime(&path, filetime::FileTime::from_system_time(mtime)).unwrap();
+        let decoders = SourceDecoders {
+            classifier: records,
+            ..t_decoders()
+        };
+        let (cursors, seen) = Default::default();
+        let events = walk_decoded(&path, WINDOW, decoders, &cursors, &seen).await;
+        assert_eq!(events.is_empty(), !read, "{age:?}: {events:?}");
+        let cursor = cursors.lock().await.get(&path).copied();
+        assert_eq!(cursor, Some(body.len() as u64), "{age:?}");
+    }
 }
 
 /// A fresh Workflow journal is read though its tail holds no turn: the

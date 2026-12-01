@@ -376,6 +376,8 @@ pub(super) async fn walk_jsonl(
         cursor_now
     };
     if cursor_now == file_len {
+        // Its CLI may write the sidecar after the transcript's last line.
+        read_sidecar(path, decoders, ctx).await;
         return;
     }
     if file_len - cursor_now > MAX_PENDING_BYTES {
@@ -594,8 +596,8 @@ pub(super) async fn walk_jsonl(
     read_sidecar(path, decoders, ctx).await;
 }
 
-/// Send what `path`'s sidecar holds, once: after a read its registration
-/// stands on, the first time the file holds one whole value.
+/// Send what `path`'s sidecar holds, once: on a walk its registration stands
+/// on, the first time the file holds one whole value.
 async fn read_sidecar(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
     let file = match ctx.seen.lock().await.get_mut(path) {
         Some(Sight::Claimed(claim)) => Sidecar::unread(decoders.sidecar, claim, path),

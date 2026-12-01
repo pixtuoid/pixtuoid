@@ -263,28 +263,38 @@ pub(crate) fn extract_top_level_cwd(v: &Value) -> Option<PathBuf> {
 /// `<parent>/subagents/<child>.jsonl`.
 pub(crate) const SUBAGENTS_DIR: &str = "subagents";
 
-/// Whether a transcript path is a CC subagent transcript. Matched as a whole
-/// path COMPONENT (never a substring) so a project dir merely *containing* the
-/// word (e.g. `subagents-paper`) is not mistaken for one, and so Windows
-/// backslash-separated paths match too.
-pub(crate) fn is_subagent_path(path: &Path) -> bool {
-    path.components().any(|c| c.as_os_str() == SUBAGENTS_DIR)
+/// How many components a subagent's transcript lies below its
+/// [`SUBAGENTS_DIR`]: its own name, or a Workflow run's `workflows/<run>/` and
+/// its name ([`classify_path`](crate::source::claude_code::classify_path)).
+const BELOW_SUBAGENTS: [usize; 2] = [1, 3];
+
+/// Where `path`'s own `subagents` dir sits among its components: the nearest
+/// one over the file, at a depth [`BELOW_SUBAGENTS`] allows. Matched as a whole
+/// COMPONENT (never a substring), so a project dir merely *containing* the word
+/// (`subagents-paper`) is none, and so Windows backslash paths match too; an
+/// ancestor of the config dir that happens to be named so is none either.
+fn subagents_dir(path: &Path) -> Option<(usize, Vec<&std::ffi::OsStr>)> {
+    let parts: Vec<&std::ffi::OsStr> = path.components().map(|c| c.as_os_str()).collect();
+    let at = parts.iter().rposition(|c| *c == SUBAGENTS_DIR)?;
+    BELOW_SUBAGENTS
+        .contains(&(parts.len() - 1 - at))
+        .then_some((at, parts))
 }
 
-/// Detect a CC subagent by the `subagents` path component and link it to its
-/// parent via the directory component immediately before it (`<parent-uuid>`).
-/// That UUID equals the parent's own id, so the link resolves even when the
-/// subagent transcript lands under a DIFFERENT project dir than the parent (a
-/// git-worktree cwd-split). CC-layout-specific.
+/// Whether a transcript path is a CC subagent transcript ([`subagents_dir`]).
+pub(crate) fn is_subagent_path(path: &Path) -> bool {
+    subagents_dir(path).is_some()
+}
+
+/// Detect a CC subagent by its `subagents` dir ([`subagents_dir`]) and link it
+/// to its parent via the directory component immediately before it
+/// (`<parent-uuid>`). That UUID equals the parent's own id, so the link resolves
+/// even when the subagent transcript lands under a DIFFERENT project dir than
+/// the parent (a git-worktree cwd-split). CC-layout-specific.
 pub(crate) fn detect_parent_id(path: &Path, source: &str) -> Option<AgentId> {
-    let mut prev: Option<&str> = None;
-    for c in path.components() {
-        if c.as_os_str() == SUBAGENTS_DIR {
-            return prev.map(|uuid| AgentId::from_parts(source, uuid));
-        }
-        prev = c.as_os_str().to_str();
-    }
-    None
+    let (at, parts) = subagents_dir(path)?;
+    let uuid = parts.get(at.checked_sub(1)?)?.to_str()?;
+    Some(AgentId::from_parts(source, uuid))
 }
 
 /// `"{prefix}·{basename}"` from a working directory, or `None` when `cwd` has no
@@ -1029,6 +1039,19 @@ mod tests {
             detect_parent_id(Path::new("subagents/agent-1.jsonl"), "claude-code"),
             None
         );
+    }
+
+    /// Only the layout's own `subagents` dir names a parent: one an ancestor of
+    /// the config dir is named makes neither a child nor a parent.
+    #[test]
+    fn detect_parent_id_ignores_an_ancestor_named_subagents() {
+        let home = Path::new("/home/subagents/.claude/projects/p");
+        let child = home.join("abc123/subagents/agent-a1.jsonl");
+        let expected = AgentId::from_parts("claude-code", "abc123");
+        assert_eq!(detect_parent_id(&child, "claude-code"), Some(expected));
+        let root = home.join("abc123.jsonl");
+        assert_eq!(detect_parent_id(&root, "claude-code"), None);
+        assert!(!is_subagent_path(&root));
     }
 
     #[test]
