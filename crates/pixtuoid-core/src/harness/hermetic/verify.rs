@@ -24,7 +24,7 @@ use crate::harness::reads::{
     blank_of, child_pointer, embedded_json, is_hook_payloads, is_shim_stamp, string_leaves,
 };
 use crate::harness::{
-    CaptureRecord, Drive, Driven, HOOK_PAYLOADS, ProcessExit, Reach, captures, read_json,
+    CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, captures, read_json,
 };
 use crate::source::registry::ChildEndInference;
 use crate::{AgentEvent, AgentId};
@@ -752,21 +752,21 @@ fn judge(
     if !payloads.is_empty() {
         absorb(HOOK_PAYLOADS, Drive::hooks().lines(&payloads), findings);
     }
-    for t in jsonl_files_under(dir)
-        .into_iter()
-        .filter(|f| !is_hook_payloads(f))
-    {
-        let Some(drive) = Drive::transcript_at(p.source, &t) else {
+    let files = crate::harness::capture_files_under(p.source, dir);
+    // A seeded transcript's drive reads its sidecar itself.
+    for t in &files {
+        let Some(drive) = Drive::for_file(p.source, t)
+            .filter(|d| matches!(d.kind(), FileKind::Session | FileKind::Records))
+        else {
             continue;
         };
-        let bytes = std::fs::read(&t)?;
+        let bytes = std::fs::read(t)?;
         absorb(
             &t.display().to_string(),
             drive.seeded().body(&bytes),
             findings,
         );
     }
-    let files = crate::harness::capture_files_under(p.source, dir);
     for call in crate::harness::merge::calls_after_child_end(p.source, &files)? {
         findings.push((Label::Fail, format!("a child worked past its end: {call}")));
     }
@@ -815,14 +815,14 @@ fn judge(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
-            Launch::Called,
+            ChildStart::Called,
             findings,
         ),
         Shape::Fleet => subagent(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
-            Launch::Scripted,
+            ChildStart::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
@@ -867,7 +867,10 @@ fn new_types(
     };
     for (at, value) in b.new_in(
         p.source,
-        &dropped::pairs(p.source, &jsonl_files_under(dir))?,
+        &dropped::pairs(
+            p.source,
+            &crate::harness::capture_files_under(p.source, dir),
+        )?,
     )? {
         findings.push((
             Label::New,
@@ -1114,7 +1117,7 @@ fn turn_ended(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 
 /// How a delegating run's parent starts its child.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Launch {
+enum ChildStart {
     /// By a dispatch call, which shows the parent Delegating.
     Called,
     /// By a script its own call launches ([`Shape::Fleet`]), which dispatches
@@ -1129,7 +1132,7 @@ fn delegated(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
-    launch: Launch,
+    child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
     let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
@@ -1235,7 +1238,7 @@ fn delegated(
     } else if !children.iter().all(|&(child, parent)| ended(child, parent)) {
         findings.push((Label::Fail, "the child session never ended".into()));
     }
-    if launch == Launch::Called
+    if child_start == ChildStart::Called
         && !children
             .iter()
             .all(|&(_, parent)| reaches.contains(&(parent, Reach::Delegating)))
@@ -1249,10 +1252,10 @@ fn subagent(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
-    launch: Launch,
+    child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let children = delegated(events, reaches, inference, launch, findings);
+    let children = delegated(events, reaches, inference, child_start, findings);
     // A call shown on both is the child's work on the parent's sprite (#1701).
     let calls = |id: AgentId| -> BTreeSet<&str> {
         events
@@ -1317,7 +1320,7 @@ fn child_ended_early(
             _ => false,
         })
     };
-    if !delegated(events, reaches, inference, Launch::Called, findings)
+    if !delegated(events, reaches, inference, ChildStart::Called, findings)
         .iter()
         .all(|&(_, parent)| ended(parent))
     {
@@ -2364,7 +2367,13 @@ mod tests {
             .flatten()
             .collect();
         let mut findings = Vec::new();
-        subagent(events, &reaches, inference, Launch::Called, &mut findings);
+        subagent(
+            events,
+            &reaches,
+            inference,
+            ChildStart::Called,
+            &mut findings,
+        );
         findings
     }
 
@@ -2603,7 +2612,7 @@ mod tests {
                 &run,
                 &reaches,
                 ChildEndInference::Durable,
-                Launch::Called,
+                ChildStart::Called,
                 &mut findings,
             );
             assert!(

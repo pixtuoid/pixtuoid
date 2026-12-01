@@ -304,7 +304,7 @@ fn a_jsonl_registered_child_exits_on_its_notice_with_no_twin() {
     assert!(
         !d.scene
             .agents
-            .contains_key(&AgentId::from_parts("claude-code", &bare)),
+            .contains_key(&AgentId::from_parts(SRC, &bare)),
         "no bare-keyed phantom twin"
     );
 }
@@ -435,7 +435,7 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
         "no message spans two lines here, so this recording proves nothing"
     );
 
-    let driven = Drive::transcript_at("claude-code", &transcript)
+    let driven = Drive::transcript_at(SRC, &transcript)
         .expect("a transcript source")
         .seeded()
         .body(body.as_bytes());
@@ -448,7 +448,7 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
 /// `SessionStart`'s and then its switch's, which the slot follows.
 #[test]
 fn a_recorded_session_with_no_transcript_follows_its_switch() {
-    let hooks = super::captures::scenario_dir("claude-code", "model-switch-hermetic")
+    let hooks = super::captures::scenario_dir(SRC, "model-switch-hermetic")
         .join(pixtuoid_core::harness::HOOK_PAYLOADS);
     let lines = super::captures::fixture_lines(&hooks);
     let named = |event: &str, key: &str| -> String {

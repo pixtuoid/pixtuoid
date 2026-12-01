@@ -108,8 +108,8 @@ fn moved_past(read: &str, gone: &BTreeSet<usize>) -> Option<String> {
 }
 
 /// `file`'s `lines` blanked as [`strip_unread`] blanks them, a line that goes
-/// left `null`; `false` when no decoder reads `file`, which a strip leaves as
-/// it is.
+/// left `null`; `false` only for a source with no line decoder, whose files a
+/// strip leaves as they are.
 pub(crate) fn strip_lines(source: &str, file: &Path, lines: &mut [Value]) -> bool {
     let Some(drive) = Drive::for_file(source, file) else {
         return false;
