@@ -983,6 +983,17 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             now,
             Transport::Hook,
         );
+        // A foreground one whose dispatch never ends.
+        r.apply(
+            &mut scene,
+            AgentEvent::Dispatched {
+                agent_id: AgentId::from_parts("claude-code", &format!("f{i}")),
+                parent_id: a,
+                tool_use_id: "task0".into(),
+            },
+            now,
+            Transport::Jsonl,
+        );
         r.apply(
             &mut scene,
             AgentEvent::ToolUseStart {

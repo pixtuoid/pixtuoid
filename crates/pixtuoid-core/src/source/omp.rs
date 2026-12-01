@@ -24,8 +24,8 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, MAX_DECODED_FIELD_CHARS, ellipsize, extract_top_level_cwd, first_non_blank_str,
-    generic_tool_display, non_empty, required,
+    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, extract_top_level_cwd,
+    first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
@@ -55,8 +55,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The nested stem CHAIN, so a subagent task id can't collide across
             // sessions.
             id_from_path: omp_id_from_path,
-            path_filter: admits_transcript,
+            classify: classify_path,
             head_filter: Some(omp_head),
+            sidecar: None,
             cwd_extractor: extract_top_level_cwd,
             parent_extractor: None,
             #[cfg(feature = "native")]
@@ -108,11 +109,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// reviews the session, it is no subagent of it (`isAdvisorTranscriptName` in
 /// `advisor/transcript-recorder.ts:29-35`, read at `session/sub-sessions.ts:101-106`,
 /// v18.20.2).
-pub(crate) fn admits_transcript(path: &Path) -> bool {
-    !path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .is_some_and(|name| name.starts_with("__advisor."))
+pub(crate) fn classify_path(path: &Path) -> PathKind {
+    let advisor = (path.file_name().and_then(|s| s.to_str()))
+        .is_some_and(|name| name.starts_with("__advisor."));
+    if advisor {
+        PathKind::Ignored
+    } else {
+        PathKind::Session
+    }
 }
 
 /// omp's loader takes a file as a session only when its first record, past the

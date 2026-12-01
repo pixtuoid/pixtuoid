@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::source::registry;
 
-/// Every `.jsonl` under `root` that this source's registry `path_filter` and
-/// `head_filter` admit, recursed without following a symlinked entry.
+/// Every `.jsonl` under `root` that this source's registry classifier takes, a
+/// transcript only where its `head_filter` admits it, and its records too,
+/// recursed without following a symlinked entry.
 ///
 /// The per-entry rule is `admit::classify` and the row's head filter, shared with
 /// the production watcher — the recorder COMMITS one of these files as a golden,
@@ -21,9 +22,11 @@ use crate::source::registry;
 /// production never reads. Only the traversal is local; a file whose head is
 /// still undecided holds nothing to record.
 pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+    use crate::source::admit::{Entry, classify};
+    use crate::source::decoder::{HeadFilter, PathClassifier, PathKind};
     fn walk(
-        admits: &dyn Fn(&Path) -> bool,
-        head_filter: Option<crate::source::decoder::HeadFilter>,
+        kind: PathClassifier,
+        head_filter: Option<HeadFilter>,
         dir: &Path,
         out: &mut Vec<PathBuf>,
     ) {
@@ -35,9 +38,10 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
             let Ok(meta) = std::fs::symlink_metadata(&p) else {
                 continue;
             };
-            match crate::source::admit::classify(&meta, &p, admits) {
-                crate::source::admit::Entry::Recurse => walk(admits, head_filter, &p, out),
-                crate::source::admit::Entry::Take
+            match classify(&meta, &p, kind) {
+                Entry::Recurse => walk(kind, head_filter, &p, out),
+                Entry::Take(PathKind::Records) => out.push(p),
+                Entry::Take(_)
                     if head_filter.is_none_or(|head_filter| admits_head(&p, head_filter)) =>
                 {
                     out.push(p)
@@ -46,14 +50,18 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    fn admits_head(path: &Path, head_filter: crate::source::decoder::HeadFilter) -> bool {
+    fn admits_head(path: &Path, head_filter: HeadFilter) -> bool {
         let cap = crate::source::first_sight::HEAD_BYTES as u64;
         crate::source::read_bounded_bytes(path, cap)
             .is_ok_and(|head| head_filter(&head) == crate::source::decoder::HeadVerdict::Admits)
     }
-    let admits = registry::path_filter_for(source);
     let mut out = Vec::new();
-    walk(&admits, registry::head_filter_for(source), root, &mut out);
+    walk(
+        registry::classifier_for(source),
+        registry::head_filter_for(source),
+        root,
+        &mut out,
+    );
     out
 }
 
@@ -371,7 +379,12 @@ pub struct SecondTurn {
 /// other row is a delegation, a second sprite the one-AgentId rule refuses.
 /// Exact, so a capture leaves conformance only by a reviewed line here.
 pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
+    ("claude-code", "subagent-busy-parent-hermetic"),
     ("claude-code", "subagent-hermetic"),
+    ("claude-code", "subagent-interrupt-hermetic"),
+    ("claude-code", "subagent-stop-hook-fg-hermetic"),
+    ("claude-code", "subagent-stop-hook-hermetic"),
+    ("claude-code", "workflow-hermetic"),
     ("codewhale", "child-error-hermetic"),
     ("codex", "subagent-hermetic"),
     ("codex", "subagent-stop-hook-hermetic"),
@@ -423,11 +436,11 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// Every `.jsonl` under the capture, sorted. Recursive: copilot and grok keep
-    /// a scenario's transcript under its session directory, beside the hook
-    /// payloads at the top.
-    pub(crate) fn jsonl_files(&self) -> Vec<PathBuf> {
-        jsonl_files_under(&self.dir)
+    /// Every file of the capture, sorted ([`capture_files_under`]). Recursive:
+    /// copilot and grok keep a scenario's transcript under its session
+    /// directory, beside the hook payloads at the top.
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
+        capture_files_under(&self.source, &self.dir)
     }
 
     /// Its `provenance.json`.
@@ -483,6 +496,32 @@ pub fn jsonl_files_under(dir: &Path) -> Vec<PathBuf> {
         .into_iter()
         .filter(|p| p.extension().is_some_and(|x| x == "jsonl") && !p.starts_with(&driver))
         .collect()
+}
+
+/// Every file of a `source` capture under `dir`, sorted: its `.jsonl` files
+/// ([`jsonl_files_under`]) and the sidecar of each of its transcripts there,
+/// which the recorder copies, strips, scans and replaces with them.
+pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
+    let mut files = jsonl_files_under(dir);
+    let sidecars: Vec<PathBuf> = (files.iter())
+        .filter_map(|t| sidecar_of(source, t))
+        .filter(|s| s.is_file())
+        .collect();
+    files.extend(sidecars);
+    files.sort();
+    files
+}
+
+/// The parent a first sight reads off a `source` transcript's path, as its
+/// registration names it (a Claude Code subagent's root).
+pub fn parent_by_path(source: &str, transcript: &Path) -> Option<crate::AgentId> {
+    crate::source::decoder::detect_parent_id(transcript, source)
+}
+
+/// Where `source` writes the sidecar of its transcript at `transcript`, if it
+/// writes one for it.
+pub fn sidecar_of(source: &str, transcript: &Path) -> Option<PathBuf> {
+    registry::sidecar_for(source)?.path_for(transcript)
 }
 
 /// A kind of token a CLI or the recorder mints afresh each run.
@@ -749,13 +788,14 @@ fn with_masks_named(text: &str, mut name: impl FnMut(usize, &str) -> String) -> 
 ///
 /// If a file cannot be read.
 pub fn canonical_capture(
+    source: &str,
     dir: &Path,
     reads: &BTreeMap<String, BTreeSet<String>>,
 ) -> std::io::Result<Option<Canonical>> {
     let flat = |row: usize| format!("⟨{}⟩", MASKS[row].name);
     let masked = |text: &str| with_masks_named(text, |row, _| flat(row));
     let mut files = Vec::new();
-    for file in jsonl_files_under(dir) {
+    for file in capture_files_under(source, dir) {
         let path = slashed_under(dir, &file)?;
         let text = std::fs::read_to_string(&file)?;
         files.push(((masked(&path), masked(&text)), (path, text)));
@@ -922,7 +962,7 @@ mod tests {
             std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
             std::fs::write(to, text).expect("write");
         }
-        canonical_capture(d.path(), &BTreeMap::new())
+        canonical_capture("claude-code", d.path(), &BTreeMap::new())
             .expect("readable")
             .map(|(files, _)| files)
     }
@@ -953,7 +993,7 @@ mod tests {
             std::fs::create_dir_all(d.path().join("s")).expect("mkdir");
             std::fs::write(d.path().join(&file), format!(r#"{{"id":"{id}"}}"#)).expect("write");
             let reads = BTreeMap::from([(file, BTreeSet::from(["1:/x".to_owned()]))]);
-            canonical_capture(d.path(), &reads)
+            canonical_capture("claude-code", d.path(), &reads)
                 .expect("readable")
                 .expect("canonical")
         };
@@ -1323,7 +1363,7 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_applies_the_sources_own_path_filter() {
+    fn the_walk_applies_the_sources_own_classifier() {
         // grok writes five jsonl siblings per session; one is the transcript.
         let d = tempfile::tempdir().expect("tempdir");
         for name in ["updates.jsonl", "rewind_points.jsonl", "notes.txt"] {

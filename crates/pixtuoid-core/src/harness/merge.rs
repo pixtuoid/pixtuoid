@@ -107,10 +107,15 @@ struct Mark {
 
 impl Drive {
     /// Every order `hooks` and this transcript's `lines` can reach the reducer
-    /// in ([`Merges`]); `None` for a drive of hooks alone, or of a source whose
-    /// transcript carries no write stamp (`reads::WRITE_STAMPS`).
+    /// in ([`Merges`]); `None` for a drive of hooks alone, of records, or of a
+    /// source whose transcript carries no write stamp (`reads::WRITE_STAMPS`).
     pub fn merges<S: AsRef<str>>(&self, hooks: &[S], lines: &[S]) -> Option<Merges> {
-        let Decode::Transcript { source, .. } = &self.decode else {
+        let Decode::Transcript {
+            source,
+            records: false,
+            ..
+        } = &self.decode
+        else {
             return None;
         };
         let &(_, key, spelling) = WRITE_STAMPS.iter().find(|(s, ..)| s == source)?;
@@ -373,6 +378,140 @@ impl Iterator for Merges {
         self.next = self.after(&order);
         Some(self.folded(&order))
     }
+}
+
+/// Each child of a recorded run that calls a tool after its own end, as
+/// `<child>: <call>`: the run's files (`capture_files_under`) decoded, their
+/// lines in the order their stamps say they were written, a hook's at its
+/// forwarded-at stamp and a transcript line's at its write stamp
+/// ([`WRITE_STAMPS`]), one with none at its file's last stamp before it, and
+/// a file with none after every stamped line. A child's end is its
+/// `SessionEnd { as_child: true }`, or the end of the call its
+/// [`AgentEvent::Dispatched`] names, unless a background `ParentLink` came
+/// first; a start (`SessionStart`, `TurnStart`) opens its next life. The
+/// definition [`AgentEvent::SessionEnd`]'s `as_child` states, which a stop a
+/// hook can veto, read as an end, breaks: its continuation calls on.
+///
+/// # Errors
+///
+/// If a file cannot be read.
+pub fn calls_after_child_end(
+    source: &str,
+    files: &[std::path::PathBuf],
+) -> std::io::Result<Vec<String>> {
+    use std::collections::{HashMap, HashSet};
+    let stamp_key = WRITE_STAMPS.iter().find(|(s, ..)| *s == source);
+    let mut lines: Vec<(Option<Duration>, usize, usize, Vec<AgentEvent>)> = Vec::new();
+    let mut links = HashMap::new();
+    let mut d = Driven::empty();
+    tracing::subscriber::with_default(BreadcrumbSink::default(), || -> std::io::Result<()> {
+        for (nth, file) in files.iter().enumerate() {
+            let hooks = super::reads::is_hook_payloads(file);
+            let drive = if hooks {
+                Drive::hooks()
+            } else if let Some(sidecar) = Drive::sidecar_at(source, file) {
+                sidecar
+            } else if let Some(transcript) = Drive::transcript_at(source, file) {
+                transcript
+            } else {
+                continue;
+            };
+            let text = std::fs::read_to_string(file)?;
+            let mut last = None;
+            for (at, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+                let mut own = None;
+                let events = drive.decode.line(Some(line), &mut d, |v: &Value| {
+                    own = if hooks {
+                        v.get(FORWARDED_AT_STAMP)
+                            .and_then(Value::as_u64)
+                            .map(Duration::from_millis)
+                    } else {
+                        stamp_key
+                            .and_then(|&(_, key, spelling)| stamp_of(v.get(key)?, spelling))
+                            .map(|(since, _)| since)
+                    };
+                });
+                last = own.or(last);
+                for event in events.unwrap_or_default() {
+                    if let AgentEvent::Dispatched {
+                        agent_id,
+                        parent_id,
+                        tool_use_id,
+                    } = event
+                    {
+                        links.insert((parent_id, tool_use_id), agent_id);
+                    } else {
+                        lines.push((last, nth, at, vec![event]));
+                    }
+                }
+            }
+        }
+        Ok(())
+    })?;
+    // A file's unstamped lines ahead of its first stamp share that stamp.
+    for nth in 0..files.len() {
+        let first = (lines.iter())
+            .find(|(at, n, ..)| *n == nth && at.is_some())
+            .and_then(|(at, ..)| *at);
+        for line in lines
+            .iter_mut()
+            .filter(|(at, n, ..)| *n == nth && at.is_none())
+        {
+            line.0 = first;
+        }
+    }
+    lines.sort_by_key(|(at, nth, line, _)| (at.is_none(), *at, *nth, *line));
+    let (mut ended, mut background) = (HashSet::new(), HashMap::new());
+    let mut found = Vec::new();
+    for (_, nth, at, events) in lines {
+        let called = |call: Option<&str>| {
+            let file = files[nth].file_name().unwrap_or_default().to_string_lossy();
+            format!("{file}:{}: a call {call:?} after its child's end", at + 1)
+        };
+        let Some(event) = events.into_iter().next() else {
+            continue;
+        };
+        match event {
+            AgentEvent::SessionEnd {
+                agent_id,
+                as_child: true,
+            } => {
+                ended.insert(agent_id);
+            }
+            AgentEvent::ParentLink {
+                agent_id,
+                parent_id,
+                background: true,
+            } => {
+                background.insert(agent_id, parent_id);
+            }
+            AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: Some(call),
+            } => {
+                if let Some(&child) = links.get(&(agent_id, call))
+                    && background.get(&child) != Some(&agent_id)
+                {
+                    ended.insert(child);
+                }
+            }
+            AgentEvent::SessionStart { agent_id, .. } | AgentEvent::TurnStart { agent_id, .. } => {
+                ended.remove(&agent_id);
+            }
+            AgentEvent::ToolUseStart {
+                agent_id,
+                tool_use_id,
+                ..
+            } if ended.contains(&agent_id) => found.push(called(tool_use_id.as_deref())),
+            AgentEvent::ToolUsePending {
+                agent_id,
+                tool_use_id,
+                ..
+            } if ended.contains(&agent_id) => found.push(called(Some(&tool_use_id))),
+            _ => {}
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

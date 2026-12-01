@@ -254,7 +254,7 @@ pub fn verify_source(p: &Profile, dirs: &[PathBuf]) -> std::io::Result<Verdict> 
     for dir in dirs {
         let manifest: Manifest = read_json(&dir.join(MANIFEST))?;
         ran.extend(p.scenarios.iter().filter(|s| s.name == manifest.scenario));
-        for file in jsonl_files_under(dir) {
+        for file in crate::harness::capture_files_under(p.source, dir) {
             let mut lines = json_lines(&file)?;
             for line in &lines {
                 if is_hook_payloads(&file)
@@ -499,7 +499,7 @@ pub(crate) fn committed_reads(p: &Profile) -> std::io::Result<Fields> {
         if capture.source != p.source {
             continue;
         }
-        for file in capture.jsonl_files() {
+        for file in capture.files() {
             for line in json_lines(&file)? {
                 reads.add(p, &file, &line, false);
             }
@@ -583,7 +583,8 @@ pub(crate) fn scenario_reads<'a>(
 ) -> std::io::Result<Fields> {
     let mut reads = Fields::default();
     for s in scenarios {
-        for file in jsonl_files_under(&crate::harness::sources_root().join(s.fixture(p.source))) {
+        let fixture = crate::harness::sources_root().join(s.fixture(p.source));
+        for file in crate::harness::capture_files_under(p.source, &fixture) {
             for line in json_lines(&file)? {
                 reads.add(p, &file, &line, false);
             }
@@ -765,6 +766,10 @@ fn judge(
             findings,
         );
     }
+    let files = crate::harness::capture_files_under(p.source, dir);
+    for call in crate::harness::merge::calls_after_child_end(p.source, &files)? {
+        findings.push((Label::Fail, format!("a child worked past its end: {call}")));
+    }
 
     // A daemon renders presence, not a desk sprite, so its turn is judged there.
     if p.descriptor().is_daemon() {
@@ -783,7 +788,11 @@ fn judge(
         | Shape::ModelError
         | Shape::Cancel
         | Shape::ModelSwitch => 1,
-        Shape::Subagent | Shape::ChildError | Shape::Succession => 2,
+        Shape::Subagent
+        | Shape::Fleet
+        | Shape::ChildError
+        | Shape::ChildCancel
+        | Shape::Succession => 2,
     };
     started_in(
         &events,
@@ -806,10 +815,18 @@ fn judge(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
+            Dispatch::Called,
+            findings,
+        ),
+        Shape::Fleet => subagent(
+            &events,
+            &reaches,
+            p.descriptor().caps().child_end_inference,
+            Dispatch::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
-        Shape::ChildError => child_error(
+        Shape::ChildError | Shape::ChildCancel => child_error(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
@@ -1095,13 +1112,24 @@ fn turn_ended(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
     }
 }
 
+/// How a delegating run's parent starts its child.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dispatch {
+    /// By a dispatch call, which shows the parent Delegating.
+    Called,
+    /// By a script its own call launches ([`Shape::Fleet`]), which dispatches
+    /// nothing.
+    Scripted,
+}
+
 /// Each (child, parent) of a delegating run, once what every delegation shows
 /// is judged: the child registered under its parent and ended, and the parent
-/// went Delegating.
+/// went Delegating where a call dispatched the child.
 fn delegated(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
+    dispatch: Dispatch,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
     let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
@@ -1166,10 +1194,29 @@ fn delegated(
             _ => {}
         }
     }
+    // The reducer's `Reducer::end_dispatched`: the end of the call that ran a
+    // child, unless its parent said the child runs on past it.
+    let ran_on = |child: AgentId, parent: AgentId| {
+        events.iter().any(|e| {
+            matches!(e, AgentEvent::ParentLink { agent_id, parent_id, background: true }
+                if *agent_id == child && *parent_id == parent)
+        })
+    };
+    let dispatched = |child: AgentId, parent: AgentId, call: &str| {
+        !ran_on(child, parent)
+            && events.iter().any(|e| {
+                matches!(e, AgentEvent::Dispatched { agent_id, parent_id, tool_use_id }
+                    if *agent_id == child && *parent_id == parent && tool_use_id == call)
+            })
+    };
     let ended = |child: AgentId, parent: AgentId| {
         (inference.dispatch_end_ends_child(false) && untracked_ends.contains(&parent))
             || events.iter().any(|e| match e {
                 AgentEvent::SessionEnd { agent_id, .. } => *agent_id == child,
+                AgentEvent::ToolUseEnd {
+                    agent_id,
+                    tool_use_id: Some(t),
+                } if dispatched(child, *agent_id, t) => true,
                 // The reducer's b1 cascade walks a drained Task's subtree out; no
                 // hermetic profile emits the background `ParentLink` whose child it spares.
                 AgentEvent::ToolUseEnd {
@@ -1187,9 +1234,10 @@ fn delegated(
     } else if !children.iter().all(|&(child, parent)| ended(child, parent)) {
         findings.push((Label::Fail, "the child session never ended".into()));
     }
-    if !children
-        .iter()
-        .all(|&(_, parent)| reaches.contains(&(parent, Reach::Delegating)))
+    if dispatch == Dispatch::Called
+        && !children
+            .iter()
+            .all(|&(_, parent)| reaches.contains(&(parent, Reach::Delegating)))
     {
         findings.push((Label::Fail, "the parent never went Delegating".into()));
     }
@@ -1200,9 +1248,10 @@ fn subagent(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
+    dispatch: Dispatch,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let children = delegated(events, reaches, inference, findings);
+    let children = delegated(events, reaches, inference, dispatch, findings);
     // A call shown on both is the child's work on the parent's sprite (#1701).
     let calls = |id: AgentId| -> BTreeSet<&str> {
         events
@@ -1247,8 +1296,10 @@ fn subagent(
     }
 }
 
-/// The child's failure is the script's to show: the parent's reply matches
-/// only its error (`a_child_error_script_errs_the_childs_request_and_answers_only_its_error`).
+/// A child that ends early, by its model's error or the user's cancel: it
+/// ends, and so does its parent's turn or session. A child's failure is the
+/// script's to show: the parent's reply matches only its error
+/// (`a_child_error_script_errs_the_childs_request_and_answers_only_its_error`).
 fn child_error(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
@@ -1265,7 +1316,7 @@ fn child_error(
             _ => false,
         })
     };
-    if !delegated(events, reaches, inference, findings)
+    if !delegated(events, reaches, inference, Dispatch::Called, findings)
         .iter()
         .all(|&(_, parent)| ended(parent))
     {
@@ -1380,9 +1431,11 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         Shape::ModelError => Some("degraded"),
         Shape::Permission
         | Shape::Subagent
+        | Shape::Fleet
         | Shape::ChildError
         | Shape::Succession
         | Shape::Cancel
+        | Shape::ChildCancel
         | Shape::ModelSwitch => None,
     }
 }
@@ -1504,7 +1557,7 @@ mod tests {
 
     fn run_of(src: &Path, source: &str, scenario: &str, scene: &str) -> tempfile::TempDir {
         let d = tempfile::tempdir().expect("tempdir");
-        for f in jsonl_files_under(src) {
+        for f in crate::harness::capture_files_under(source, src) {
             let to = d.path().join(f.strip_prefix(src).expect("under"));
             std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
             std::fs::copy(&f, &to).expect("copy");
@@ -2211,9 +2264,7 @@ mod tests {
         let unkeyed = |mut v: Value| {
             if v["hook_event_name"] == "SessionStart" {
                 root = v["session_id"].clone();
-            } else if v["hook_event_name"] != "SubagentStart"
-                && v["hook_event_name"] != "SubagentStop"
-            {
+            } else if v["hook_event_name"] != "SubagentStart" {
                 let o = v.as_object_mut().expect("a payload");
                 if o.remove("agent_id").is_some() {
                     o.insert("session_id".into(), root.clone());
@@ -2311,7 +2362,7 @@ mod tests {
             .flatten()
             .collect();
         let mut findings = Vec::new();
-        subagent(events, &reaches, inference, &mut findings);
+        subagent(events, &reaches, inference, Dispatch::Called, &mut findings);
         findings
     }
 
@@ -2546,7 +2597,13 @@ mod tests {
             ),
         ] {
             let mut findings = Vec::new();
-            subagent(&run, &reaches, ChildEndInference::Durable, &mut findings);
+            subagent(
+                &run,
+                &reaches,
+                ChildEndInference::Durable,
+                Dispatch::Called,
+                &mut findings,
+            );
             assert!(
                 findings.iter().any(|f| f.1 == missing),
                 "a class one slot reached is not another's: {findings:?}"
@@ -2591,20 +2648,18 @@ mod tests {
 
     #[test]
     fn a_child_that_names_no_parent_or_never_ends_fails() {
-        // The lines that end each child: dsh's and claude-code's own end,
-        // reasonix's dispatch return and its turn's end (either ends the
-        // parent's id-less Task, under AnyTaskEnd).
+        // The lines that end each child: dsh's own end, reasonix's dispatch
+        // return and its turn's end (either ends the parent's id-less Task,
+        // under AnyTaskEnd), and claude-code's notice on its root's transcript.
         let dsh: fn(&Value) -> bool =
             |v| v["type"] == "session_end" && v.get("parentSession").is_some();
         let reasonix: fn(&Value) -> bool = |v| {
             v["event"] == "Stop" || (v["event"] == "PostToolUse" && v["toolName"] == "spawn_agents")
         };
-        let claude: fn(&Value) -> bool = |v| v["hook_event_name"] == "SubagentStop";
         let never = "child session never ended";
         for (source, scene, end) in [
             ("dsh", DS_DELEGATE_SCENE, dsh),
             ("reasonix", RX_DELEGATE_SCENE, reasonix),
-            ("claude-code", CC_DELEGATE_SCENE, claude),
         ] {
             let d = recorded(source, "subagent", scene);
             let v = verify(d.path()).expect("verify");
@@ -2613,6 +2668,12 @@ mod tests {
             let v = verify(d.path()).expect("verify");
             assert!(has(&v, Label::Fail, never), "{source}: {:?}", v.findings());
         }
+        let d = recorded("claude-code", "subagent", CC_DELEGATE_SCENE);
+        let v = verify(d.path()).expect("verify");
+        assert!(!has(&v, Label::Fail, never), "{:?}", v.findings());
+        edit_transcripts(d.path(), |line| !line.contains("task-notification"));
+        let v = verify(d.path()).expect("verify");
+        assert!(has(&v, Label::Fail, never), "{:?}", v.findings());
         let d = recorded("dsh", "subagent", DS_DELEGATE_SCENE);
         edit_hooks(d.path(), |mut v| {
             if let Some(o) = v.as_object_mut() {

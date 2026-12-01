@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, accept_all_paths, ellipsize, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, ellipsize, every_path_a_session, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, Hyphen, SourceCaps, SourceDescriptor, SourceKind, Transcript,
@@ -49,8 +49,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         transcript: Some(Transcript {
             line_decoder: decode_copilot_line,
             id_from_path: copilot_id_from_path,
-            path_filter: accept_all_paths,
+            classify: every_path_a_session,
             head_filter: None,
+            sidecar: None,
             cwd_extractor: extract_copilot_cwd,
             parent_extractor: None,
             #[cfg(feature = "native")]

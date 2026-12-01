@@ -237,17 +237,33 @@ pub enum AgentEvent {
         /// links under the parent, until a word without it.
         background: bool,
     },
+    /// The call of its parent's that runs `agent_id` and returns once the
+    /// child does, whatever the outcome (its return, a throw, the user's
+    /// interrupt): that call's end ends the child, unless a background
+    /// [`ParentLink`](Self::ParentLink) says the child runs on past it. It
+    /// registers no slot.
+    Dispatched {
+        /// The child.
+        agent_id: AgentId,
+        /// The agent whose call it is.
+        parent_id: AgentId,
+        /// The call.
+        tool_use_id: String,
+    },
     /// A session ended — marks the slot exiting (GC'd after the grace window).
     SessionEnd {
         /// The ending agent.
         agent_id: AgentId,
         /// True ONLY when this end's SUBJECT is a CHILD agent ending *as a
-        /// child*. Source-trait CONTRACT: only subagent-END decoders may stamp
-        /// `true`; every other constructor stamps `false` on a root end. The
-        /// reducer's lifecycle record keys on the stamp: `true`, or any end of a
-        /// child it already knows, starts the child's gate on a late transcript
-        /// re-registration, and any other `false` from a hook makes only a hook
-        /// start revive the root for the straggler window.
+        /// child*, on a record its CLI writes once every hook has decided:
+        /// never on a stop a hook can veto, which the child outlives (CC's and
+        /// codex's `SubagentStop`); `captures::no_child_calls_after_its_own_end`
+        /// fails a recorded run whose child works past one. Every other
+        /// constructor stamps `false` on a root end. The reducer's lifecycle
+        /// record keys on the stamp: `true`, or any end of a child it already
+        /// knows, starts the child's gate on a late transcript re-registration,
+        /// and any other `false` from a hook makes only a hook start revive the
+        /// root for the straggler window.
         as_child: bool,
     },
     /// Emitted by a watcher once per liveness-probe refresh for EVERY session
@@ -579,6 +595,7 @@ impl AgentEvent {
             AgentEvent::Rename { agent_id, .. } => *agent_id,
             AgentEvent::LabelHint { agent_id, .. } => *agent_id,
             AgentEvent::ParentLink { agent_id, .. } => *agent_id,
+            AgentEvent::Dispatched { agent_id, .. } => *agent_id,
             AgentEvent::SessionEnd { agent_id, .. } => *agent_id,
             AgentEvent::ProofOfLife { agent_id, .. } => *agent_id,
             AgentEvent::Identity { agent_id, .. } => *agent_id,
@@ -608,6 +625,7 @@ impl AgentEvent {
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }
             | AgentEvent::ParentLink { .. }
+            | AgentEvent::Dispatched { .. }
             | AgentEvent::SessionEnd { .. }
             | AgentEvent::ProofOfLife { .. }
             | AgentEvent::Identity { .. }
@@ -668,6 +686,11 @@ impl AgentEvent {
                 reading_id,
                 copy_id: _,
             } => (reading_id.as_mut(), None),
+            AgentEvent::Dispatched {
+                agent_id: _,
+                parent_id: _,
+                tool_use_id,
+            } => (Some(tool_use_id), None),
             AgentEvent::SessionStart { .. }
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }

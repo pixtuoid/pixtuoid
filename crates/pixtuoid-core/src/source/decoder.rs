@@ -111,6 +111,60 @@ pub(crate) type CwdExtractor = fn(&Value) -> Option<PathBuf>;
 /// (`detect_parent_id` reads a nested one), on or before its cwd's line.
 pub(crate) type ParentExtractor = fn(&Value) -> Option<String>;
 
+/// A file a CLI writes beside a transcript about that transcript's session,
+/// one JSON value it rewrites whole rather than appends to: read once its
+/// session registers, by the watcher and `harness::Drive` alike, the first
+/// time it holds a whole value, since the CLI may write it after the
+/// transcript's first lines.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    not(any(feature = "native", feature = "harness")),
+    expect(dead_code, reason = "only a tree walk reads it")
+)]
+pub(crate) struct Sidecar {
+    /// What its file name adds to its transcript's file stem.
+    pub(crate) suffix: &'static str,
+    /// Whether the transcript at a path has one.
+    pub(crate) has_one: fn(&Path) -> bool,
+    /// Its events, for the transcript at the normalized path the line decoder
+    /// reads.
+    pub(crate) decode: fn(transcript: &str, source: &str, sidecar: &Value) -> Vec<AgentEvent>,
+}
+
+#[cfg(any(feature = "native", feature = "harness"))]
+impl Sidecar {
+    /// How much of one is read: Claude Code's own cap on reading its
+    /// `agent-<id>.meta.json` (`cz(g,65536)` in the 2.1.332 bundle).
+    pub(crate) const MAX_BYTES: usize = 64 * 1024;
+
+    /// Where the transcript at `transcript` keeps its sidecar, if it has one.
+    pub(crate) fn path_for(self, transcript: &Path) -> Option<PathBuf> {
+        let stem = transcript.file_stem()?.to_str()?;
+        (self.has_one)(transcript)
+            .then(|| transcript.with_file_name(format!("{stem}{}", self.suffix)))
+    }
+
+    /// The transcript whose sidecar `file` is, if it is one.
+    #[cfg(feature = "harness")]
+    pub(crate) fn transcript_of(self, file: &Path) -> Option<PathBuf> {
+        let stem = file.file_name()?.to_str()?.strip_suffix(self.suffix)?;
+        let transcript = file.with_file_name(format!("{stem}.jsonl"));
+        (self.has_one)(&transcript).then_some(transcript)
+    }
+
+    /// The events `bytes`, the file's opening [`Self::MAX_BYTES`], hold for the
+    /// transcript `transcript`; `None` until they hold one whole JSON value.
+    pub(crate) fn events(
+        self,
+        bytes: &[u8],
+        transcript: &str,
+        source: &str,
+    ) -> Option<Vec<AgentEvent>> {
+        let value = serde_json::from_slice(bytes).ok()?;
+        Some((self.decode)(transcript, source, &value))
+    }
+}
+
 /// Derives the opaque session-id string a transcript PATH keys its agent on —
 /// what the JSONL watcher's first-sight `SessionStart` carries, and therefore
 /// what a hook event must agree with or one session renders as two sprites.
@@ -120,17 +174,29 @@ pub(crate) fn default_id_from_path(p: &Path) -> String {
     normalize_path_key(&p.to_string_lossy())
 }
 
-/// Decides by PATH which `.jsonl` FILES can be a source's transcripts — checked
-/// after the extension gate, so it filters files, never directories. A source dir
-/// often holds SIBLINGS that must never be walked: grok's rewrite-on-resume
-/// `chat_history.jsonl`, Antigravity's duplicate `transcript_full.jsonl`, CC's
-/// foreign-schema workflow `journal.jsonl`. The default (`accept_all_paths`)
-/// admits every transcript; a source whose own loader decides by content adds a
-/// `HeadFilter`.
-pub type PathFilter = fn(&Path) -> bool;
+/// What a `.jsonl` FILE under a source's root is, by its PATH: checked after
+/// the extension gate, so it classifies files, never directories. The watcher,
+/// `harness::Drive` and the recorder each read one through its row's
+/// [`PathClassifier`], so all three take the same files the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PathKind {
+    /// A session's transcript, whose first sight registers its session; a
+    /// source whose own loader decides by content adds a `HeadFilter`.
+    Session,
+    /// Records its CLI writes of other sessions' work (CC's Workflow journal):
+    /// tailed and decoded, with no first sight, no registration of its own.
+    Records,
+    /// Never walked: a sibling rewritten whole (grok's `chat_history.jsonl`), a
+    /// second copy of a transcript (Antigravity's `transcript_full.jsonl`), or
+    /// a file the CLI itself leaves out of its sessions (omp's advisor).
+    Ignored,
+}
 
-pub(crate) fn accept_all_paths(_p: &Path) -> bool {
-    true
+/// A source's [`PathKind`] for each path.
+pub(crate) type PathClassifier = fn(&Path) -> PathKind;
+
+pub(crate) fn every_path_a_session(_p: &Path) -> PathKind {
+    PathKind::Session
 }
 
 /// What a `.jsonl` file's opening bytes say of whether it is a transcript, for a
@@ -180,6 +246,22 @@ pub(crate) const SUBAGENTS_DIR: &str = "subagents";
 /// backslash-separated paths match too.
 pub(crate) fn is_subagent_path(path: &Path) -> bool {
     path.components().any(|c| c.as_os_str() == SUBAGENTS_DIR)
+}
+
+/// Detect a CC subagent by the `subagents` path component and link it to its
+/// parent via the directory component immediately before it (`<parent-uuid>`).
+/// That UUID equals the parent's own id, so the link resolves even when the
+/// subagent transcript lands under a DIFFERENT project dir than the parent (a
+/// git-worktree cwd-split). CC-layout-specific.
+pub(crate) fn detect_parent_id(path: &Path, source: &str) -> Option<AgentId> {
+    let mut prev: Option<&str> = None;
+    for c in path.components() {
+        if c.as_os_str() == SUBAGENTS_DIR {
+            return prev.map(|uuid| AgentId::from_parts(source, uuid));
+        }
+        prev = c.as_os_str().to_str();
+    }
+    None
 }
 
 /// `"{prefix}·{basename}"` from a working directory, or `None` when `cwd` has no

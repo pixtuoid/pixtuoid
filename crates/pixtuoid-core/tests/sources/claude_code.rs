@@ -1,5 +1,6 @@
 //! Claude Code subagent lifecycle (parallels the sibling `codex` module), its
-//! wire the hermetic tier's recording, `claude_code/fixtures/subagent-hermetic/`.
+//! wire the hermetic tier's recordings, `claude_code/fixtures/subagent*-hermetic/`
+//! and `workflow-hermetic/`: each child ends on its CLI's record of its run.
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
@@ -20,7 +21,11 @@ fn t0() -> SystemTime {
 /// path; the parent's `SessionEnd` then takes it out too.
 #[test]
 fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
-    let child_lines = super::captures::fixture_lines(&child_transcript().0);
+    let children = recorded("subagent-hermetic").children;
+    let [child_transcript] = &children[..] else {
+        panic!("one child's transcript: {children:?}");
+    };
+    let child_lines = super::captures::fixture_lines(child_transcript);
     let named = child_lines
         .iter()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
@@ -99,72 +104,170 @@ fn hook_child() -> AgentId {
         .0
 }
 
-/// The recording's child transcript, and the logical path the watcher finds
-/// it at: nested under its root's session.
-fn child_transcript() -> (PathBuf, String) {
+/// A recording's transcripts: its root's, and each subagent's, nested under
+/// its root's session as the watcher finds it.
+struct Recorded {
+    root: PathBuf,
+    children: Vec<PathBuf>,
+    /// Records its CLI writes of the children (a Workflow's journal).
+    records: Vec<PathBuf>,
+}
+
+fn recorded(scenario: &str) -> Recorded {
     const SRC: &str = "claude-code";
-    let dir = pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC)
-        .join("subagent-hermetic");
+    let dir =
+        pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC).join(scenario);
     let transcripts = pixtuoid_core::harness::transcripts_in(SRC, &dir);
-    let stem = |t: &std::path::Path| {
-        t.file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default()
+    let named = |t: &PathBuf, prefix: &str| {
+        t.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(prefix))
     };
-    let (child, root): (Vec<_>, Vec<_>) = transcripts
-        .iter()
-        .partition(|t| stem(t).starts_with("agent-"));
-    let ([child], [root]) = (&child[..], &root[..]) else {
-        panic!("a root's and a child's transcript: {transcripts:?}");
+    let (records, sessions): (Vec<_>, Vec<_>) =
+        transcripts.into_iter().partition(|t| named(t, "journal."));
+    let (children, roots): (Vec<_>, Vec<_>) =
+        sessions.into_iter().partition(|t| named(t, "agent-"));
+    let [root] = &roots[..] else {
+        panic!("{scenario}: one root's transcript: {roots:?}");
     };
-    let logical = format!("/proj/{}/subagents/{}.jsonl", stem(root), stem(child));
-    (child.to_path_buf(), logical)
+    Recorded {
+        root: root.clone(),
+        children,
+        records,
+    }
 }
 
+fn drive(transcript: &std::path::Path) -> Drive {
+    Drive::transcript_at("claude-code", transcript).expect("claude-code has a line decoder")
+}
+
+/// The recording's child transcript, read as the watcher reads it.
 fn child_drive() -> Drive {
-    Drive::transcript("claude-code", &child_transcript().1)
-        .expect("claude-code has a line decoder")
-        .seeded()
+    let children = recorded("subagent-hermetic").children;
+    let [child] = &children[..] else {
+        panic!("one child's transcript: {children:?}");
+    };
+    drive(child).seeded()
 }
 
-#[test]
-fn cc_subagent_hook_pair_registers_links_and_exits_its_child() {
-    let d = Drive::hooks().lines(recorded_lines(&[
-        "SessionStart",
-        "SubagentStart",
-        "SubagentStop",
-    ]));
-    d.assert_clean("claude-code subagent hook pair");
-    let root = d.root().expect("the recording starts a session");
-    let (child, linked) = d
-        .linked_child()
-        .expect("SubagentStart registers a linked child");
-    assert_eq!(linked, root, "SubagentStart links the recorded root");
-
-    let slot = d
-        .scene
-        .agents
-        .get(&child)
-        .expect("SubagentStart must register the child");
-    assert_eq!(slot.parent_id, Some(root), "the child links to its parent");
-    assert!(
-        slot.exiting_at.is_some(),
-        "SubagentStop must mark the child exiting (the Workflow-fleet \
-         desk-starvation fix — no b1, no stale-sweep wait)"
-    );
-    assert!(
-        d.scene
-            .agents
-            .get(&root)
-            .expect("parent still present")
-            .exiting_at
-            .is_none(),
-        "parent must keep running after its subagent stops"
-    );
+/// The agent a transcript's stem keys.
+fn keyed(transcript: &std::path::Path) -> AgentId {
+    let stem = transcript.file_stem().unwrap_or_default().to_string_lossy();
+    AgentId::from_parts("claude-code", &stem)
 }
 
+/// Whether each `agent-*` transcript among `transcripts`, read in order, left
+/// its child exiting; `None` for a child no slot holds.
+fn children_exiting(transcripts: &[&std::path::Path]) -> Vec<Option<bool>> {
+    let mut fold = Fold::default();
+    for t in transcripts {
+        let bytes = std::fs::read(t).expect("a committed recording");
+        fold.feed_body(&drive(t).seeded(), &bytes, t0());
+    }
+    let d = fold.finish();
+    d.assert_clean("claude-code transcripts");
+    let is_child = |t: &&&std::path::Path| {
+        t.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("agent-"))
+    };
+    for root in transcripts.iter().filter(|t| !is_child(t)) {
+        if let Some(slot) = d.scene.agents.get(&keyed(root)) {
+            assert!(slot.exiting_at.is_none(), "a root has no transcript end");
+        }
+    }
+    (transcripts.iter().filter(is_child))
+        .map(|t| {
+            d.scene
+                .agents
+                .get(&keyed(t))
+                .map(|s| s.exiting_at.is_some())
+        })
+        .collect()
+}
+
+/// A background child (CC's default) leaves on its run's notice, which its
+/// idle root takes as a `user` row CC stamps for its own task.
 #[test]
-fn cc_jsonl_registered_subagent_exits_cleanly_on_hook_subagent_stop() {
+fn a_background_child_leaves_on_its_notice() {
+    let r = recorded("subagent-hermetic");
+    let [child] = &r.children[..] else {
+        panic!("one child: {:?}", r.children);
+    };
+    let live = children_exiting(&[child]);
+    assert!(
+        live == [Some(false)],
+        "the child's own lines end nothing: {live:?}"
+    );
+    let left = children_exiting(&[child, &r.root]);
+    assert!(left == [Some(true)], "{left:?}");
+}
+
+/// A busy root takes its child's notice mid-turn, as a `queued_command`
+/// attachment its own step's end delivers, and the child leaves on it.
+#[test]
+fn a_busy_parents_child_leaves_on_the_notice_it_takes_mid_turn() {
+    let r = recorded("subagent-busy-parent-hermetic");
+    let root = std::fs::read_to_string(&r.root).expect("a committed recording");
+    assert!(
+        root.lines().any(|l| l.contains("\"queued_command\"")),
+        "the notice rides an attachment here"
+    );
+    let mut transcripts: Vec<&std::path::Path> = r.children.iter().map(PathBuf::as_path).collect();
+    transcripts.push(&r.root);
+    let left = children_exiting(&transcripts);
+    assert!(left.iter().all(|&gone| gone == Some(true)), "{left:?}");
+}
+
+/// A foreground child, past the stop the seed's hook blocked, leaves with the
+/// call that ran it, which its metadata file names beside its transcript.
+#[test]
+fn a_foreground_child_leaves_with_the_call_that_ran_it() {
+    let r = recorded("subagent-stop-hook-fg-hermetic");
+    let [child] = &r.children[..] else {
+        panic!("one child: {:?}", r.children);
+    };
+    assert!(
+        pixtuoid_core::harness::sidecar_of("claude-code", child).is_some_and(|m| m.is_file()),
+        "its metadata file is recorded beside it"
+    );
+    let live = children_exiting(&[child]);
+    assert!(live == [Some(false)], "{live:?}");
+    let left = children_exiting(&[child, &r.root]);
+    assert!(left == [Some(true)], "{left:?}");
+}
+
+/// Esc while a foreground child streams fires no hook that names it; the
+/// root's transcript ends the call that ran it, which ends the child.
+#[test]
+fn an_interrupted_foreground_child_leaves_with_the_call_that_ran_it() {
+    let r = recorded("subagent-interrupt-hermetic");
+    let [child] = &r.children[..] else {
+        panic!("one child: {:?}", r.children);
+    };
+    let left = children_exiting(&[child, &r.root]);
+    assert!(left == [Some(true)], "{left:?}");
+}
+
+/// A Workflow run's agent, past the stop the seed's hook blocked, leaves on
+/// its run's journal record of its result.
+#[test]
+fn a_workflow_agent_leaves_on_its_journal_result() {
+    let r = recorded("workflow-hermetic");
+    let [child] = &r.children[..] else {
+        panic!("one agent: {:?}", r.children);
+    };
+    let [journal] = &r.records[..] else {
+        panic!("one journal: {:?}", r.records);
+    };
+    let live = children_exiting(&[child, &r.root]);
+    assert!(live == [Some(false)], "{live:?}");
+    let left = children_exiting(&[child, &r.root, journal]);
+    assert!(left == [Some(true)], "{left:?}");
+}
+
+/// The JSONL-registered child and its hook's start coalesce on one slot, which
+/// its notice exits.
+#[test]
+fn a_jsonl_registered_child_exits_on_its_notice_with_no_twin() {
     let child = hook_child();
     let (hooks, mut fold) = (Drive::hooks(), Fold::default());
     fold.feed(&hooks, recorded_lines(&["SessionStart"]), t0());
@@ -173,12 +276,10 @@ fn cc_jsonl_registered_subagent_exits_cleanly_on_hook_subagent_stop() {
         fold.driven().scene.agents.contains_key(&child),
         "JSONL registered it"
     );
-
-    fold.feed(
-        &hooks,
-        recorded_lines(&["SubagentStart", "SubagentStop"]),
-        t0(),
-    );
+    fold.feed(&hooks, recorded_lines(&["SubagentStart"]), t0());
+    let root = recorded("subagent-hermetic").root;
+    let bytes = std::fs::read(&root).expect("a committed recording");
+    fold.feed_body(&drive(&root).seeded(), &bytes, t0());
     let d = fold.finish();
     d.assert_clean("claude-code JSONL-registered subagent");
     assert!(
@@ -188,7 +289,7 @@ fn cc_jsonl_registered_subagent_exits_cleanly_on_hook_subagent_stop() {
             .expect("the hook events must coalesce onto the JSONL slot, not mint a twin")
             .exiting_at
             .is_some(),
-        "hook SubagentStop must exit the JSONL-registered subagent slot"
+        "its notice must exit the JSONL-registered subagent slot"
     );
     let bare = recorded_lines(&["SubagentStart"])
         .iter()
@@ -205,21 +306,22 @@ fn cc_jsonl_registered_subagent_exits_cleanly_on_hook_subagent_stop() {
     );
 }
 
+/// #242: the child's start reordered after its notice registers nothing.
 #[test]
-fn cc_reordered_subagent_stop_before_start_does_not_mint_a_phantom() {
+fn a_childs_start_reordered_after_its_notice_does_not_mint_a_phantom() {
+    let root = recorded("subagent-hermetic").root;
+    let (hooks, mut fold) = (Drive::hooks(), Fold::default());
+    fold.feed(&hooks, recorded_lines(&["SessionStart"]), t0());
+    let bytes = std::fs::read(&root).expect("a committed recording");
+    fold.feed_body(&drive(&root), &bytes, t0());
     let start = recorded_lines(&["SubagentStart"]);
-    let mut lines = recorded_lines(&["SessionStart"]);
-    lines.extend(recorded_lines(&["SubagentStop"]));
     // Applied TWICE: the gate must not consume the tombstone.
-    lines.extend(start.iter().chain(&start).cloned());
-    let d = Drive::hooks().lines(&lines);
-    d.assert_clean("claude-code reordered subagent hooks");
-
+    fold.feed(&hooks, start.iter().chain(&start), t0());
+    let d = fold.finish();
+    d.assert_clean("claude-code reordered subagent start");
     assert!(
-        !d.scene
-            .agents
-            .contains_key(&d.linked_child().expect("a linked child").0),
-        "a SubagentStart reordered after its own Stop must not register"
+        !d.scene.agents.contains_key(&hook_child()),
+        "a SubagentStart reordered after its own notice must not register"
     );
     let parent = d
         .scene

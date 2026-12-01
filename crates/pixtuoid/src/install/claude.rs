@@ -19,10 +19,10 @@ pub(crate) const EVENTS: &[&str] = &[
     // A tool gate arrives as `PermissionRequest`. The decoder has read this
     // event since Codex needed it — unregistered, the bytes never came.
     "PermissionRequest",
-    // The ONLY end signal a Workflow-fleet subagent gets: no per-agent Agent
-    // tool_use, no transcript end marker.
+    // A subagent's registration ahead of its transcript, and a resumed one's
+    // return. Its `SubagentStop` is a gate a hook can veto, which ends nothing:
+    // CC records each run's end in a transcript the watcher reads.
     "SubagentStart",
-    "SubagentStop",
     // A session with no transcript names its model nowhere else after a switch.
     "PostModelSwitch",
     "SessionEnd",
@@ -480,7 +480,7 @@ mod tests {
                 "session_id": "sess",
                 "transcript_path": "/p/sess.jsonl",
                 "cwd": "/repo",
-                // Required by the SubagentStart/Stop arms; inert for every other event.
+                // Required by the SubagentStart arm; inert for every other event.
                 "agent_id": "a0000000000000001",
             });
             assert!(
@@ -505,7 +505,6 @@ mod tests {
                 "Notification",
                 "PermissionRequest",
                 "SubagentStart",
-                "SubagentStop",
                 "PostModelSwitch",
                 "SessionEnd",
             ],

@@ -105,7 +105,8 @@ skipping one is not partial coverage.
   entry; a death, exit or TTL signal for an absent id no-ops.
 - **Lifecycle authority**: user- or model-controllable content (transcript
   text, message bodies, tool args) never drives a state transition; only
-  structural markers and liveness signals do.
+  structural markers (a field the CLI writes, or a header the CLI builds
+  inside an envelope it stamps) and liveness signals do.
 - **Upgrade path**: state a released version wrote survives. A fresh-install
   assumption that wipes an upgrader's config is blocking (#457).
 - **Env**: a set-but-empty var reads as unset (`platform::path_env`/`text_env`).

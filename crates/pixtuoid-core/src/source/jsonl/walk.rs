@@ -9,7 +9,7 @@ use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
 use crate::AgentId;
-use crate::source::decoder::{HeadFilter, HeadVerdict};
+use crate::source::decoder::{HeadFilter, HeadVerdict, PathKind, Sidecar};
 use crate::source::first_sight::{
     HEAD_BYTES, HeadFields, Life, Registration, Sight, each_life, extract_head_fields,
     first_sight_start, holds_life, last_life, transcript_session,
@@ -277,7 +277,7 @@ pub(super) async fn walk_jsonl(
     use crate::source::admit::{Entry, classify};
     // Shared with the offline drivers, so a fixture can never be recorded from a
     // file production would not read (#931).
-    let entry = classify(&meta, path, &|p| (decoders.path_filter)(p));
+    let entry = classify(&meta, path, decoders.classify);
     if entry == Entry::SkipSymlink {
         // debug!, not warn!: a persistent symlink re-logs on every scan pass.
         debug!(path = ?path, "symlinked entry skipped");
@@ -305,13 +305,14 @@ pub(super) async fn walk_jsonl(
         }
         return;
     }
-    if entry != Entry::Take {
+    let Entry::Take(kind) = entry else {
         return;
-    }
+    };
+    let records = kind == PathKind::Records;
     // Judged until it decides, and only before the path is known: an admitted
     // file takes a cursor, a refused one stays refused however it grows, and an
     // undecided one is asked again on its next walk.
-    if let Some(filter) = decoders.head_filter {
+    if let Some(filter) = decoders.head_filter.filter(|_| !records) {
         if seen.lock().await.get(path) == Some(&Sight::Refused) {
             return;
         }
@@ -334,17 +335,17 @@ pub(super) async fn walk_jsonl(
         let entry = cursors_g.get(path).copied();
         (entry.is_some(), entry.unwrap_or(0))
     };
-    if !known
-        && should_seed_at_eof(
-            &meta,
-            window,
-            path,
-            source,
-            decoders,
-            probe_admits(path, decoders, ctx).await,
-        )
-        .await
-    {
+    // Records name no session of their own, so only their age is a first sight's
+    // to judge: the sessions an old file records are as old.
+    let historical = || async {
+        if records {
+            !meta.modified().ok().is_some_and(|m| within(m, window))
+        } else {
+            let probe_live = probe_admits(path, decoders, ctx).await;
+            should_seed_at_eof(&meta, window, path, source, decoders, probe_live).await
+        }
+    };
+    if !known && historical().await {
         cursors.lock().await.insert(path.to_path_buf(), file_len);
         return;
     }
@@ -382,6 +383,11 @@ pub(super) async fn walk_jsonl(
             max = MAX_PENDING_BYTES,
             "pending bytes over the cap; skipping backlog to end"
         );
+        if records {
+            cursors.lock().await.insert(path.to_path_buf(), file_len);
+            rescan_skipped_tail(path, decoders, ctx).await;
+            return;
+        }
         // A skipped span may bury the session's end, leaving the slot to the
         // slow stale-sweep. Unconditional (a KNOWN file's span can end mid-skip) and
         // cursor-independent, so it must run before the seed below.
@@ -444,6 +450,7 @@ pub(super) async fn walk_jsonl(
         if matches!(seen.lock().await.get(path), Some(Sight::Claimed(_))) {
             rescan_skipped_tail(path, decoders, ctx).await;
         }
+        read_sidecar(path, decoders, ctx).await;
         return;
     }
 
@@ -492,6 +499,15 @@ pub(super) async fn walk_jsonl(
             }
         };
         decoded.extend(decode_line(&transcript_path_str, source, v));
+    }
+    // A file of records holds no life of its own to register or judge.
+    if records {
+        for ev in decoded {
+            if tx.send((Transport::Jsonl, ev)).await.is_err() {
+                return;
+            }
+        }
+        return;
     }
 
     let own = own_agent(path, source, decoders);
@@ -573,6 +589,37 @@ pub(super) async fn walk_jsonl(
             return;
         }
     }
+    read_sidecar(path, decoders, ctx).await;
+}
+
+/// Send what `path`'s sidecar holds, once: after a read its registration
+/// stands on, the first time the file holds one whole value.
+async fn read_sidecar(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
+    let unread =
+        |sight: Option<&Sight>| matches!(sight, Some(Sight::Claimed(r)) if !r.sidecar_read);
+    if !unread(ctx.seen.lock().await.get(path)) {
+        return;
+    }
+    let file = decoders.sidecar.and_then(|s| Some((s, s.path_for(path)?)));
+    let events = match file {
+        None => Vec::new(),
+        Some((sidecar, file)) => {
+            let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
+            let read = read_prefix(&file, Sidecar::MAX_BYTES).await;
+            match read.and_then(|bytes| sidecar.events(&bytes, &transcript, ctx.source)) {
+                Some(events) => events,
+                None => return,
+            }
+        }
+    };
+    if let Some(Sight::Claimed(r)) = ctx.seen.lock().await.get_mut(path) {
+        r.sidecar_read = true;
+    }
+    for ev in events {
+        if ctx.tx.send((Transport::Jsonl, ev)).await.is_err() {
+            return;
+        }
+    }
 }
 
 /// Pre-drain guard for the exit-path drains: a transcript truncated/recreated
@@ -630,6 +677,7 @@ async fn emit_registration(
             let registration = Registration {
                 start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
                 label: Some(label),
+                sidecar_read: false,
             };
             seen.lock()
                 .await
@@ -718,8 +766,8 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span and re-emit what the skip buried: its
 /// IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a
-/// start or a keyed end, its last ultracode setting, and each agent's last
-/// model and level. Mid-attach to a delegating session whose backlog exceeds
+/// start or a keyed end, each child end, its last ultracode setting, and each
+/// agent's last model and level. Mid-attach to a delegating session whose backlog exceeds
 /// `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving the
 /// reducer no Task in flight: the parent never shows Delegating and the b1
 /// completion cascade never arms. A re-emitted start shows the turn the session
@@ -743,6 +791,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
+    let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
     let parsed = crate::source::admit::lines(&buf)
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line.ok()?).ok());
@@ -766,6 +815,17 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
                 }
                 AgentEvent::TurnStart { .. } | AgentEvent::TurnEnd { turn: Some(_), .. } => {
                     last_bracket = Some(ev);
+                }
+                // A child's end its CLI recorded here (a delivered notice, a
+                // journal's result), which nothing else re-sends: buried, it
+                // would leave the child to the stale sweep.
+                AgentEvent::SessionEnd {
+                    agent_id,
+                    as_child: true,
+                } => {
+                    if !child_ends.contains(agent_id) {
+                        child_ends.push(*agent_id);
+                    }
                 }
                 // No TTL ends ultracode, so a buried exit would leave it on.
                 AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
@@ -793,8 +853,13 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
     let info = (last_info.into_iter()).filter_map(|(agent_id, (model, effort))| {
         AgentEvent::model_info(agent_id, model.as_deref(), effort.as_deref())
     });
+    let ended = (child_ends.into_iter()).map(|agent_id| AgentEvent::SessionEnd {
+        agent_id,
+        as_child: true,
+    });
     let rest = (pending.into_iter().map(|(_, ev)| ev))
         .chain(end)
+        .chain(ended)
         .chain(last_ultracode)
         .chain(info);
     for ev in start.into_iter().chain(rest) {

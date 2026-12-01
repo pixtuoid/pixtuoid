@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::AgentEvent;
-use crate::source::decoder::{CwdExtractor, ParentExtractor, SUBAGENTS_DIR};
+use crate::source::decoder::{CwdExtractor, ParentExtractor, detect_parent_id};
 
 /// How much of a transcript's head a first sight reads, so registration never
 /// reads a whole multi-MB transcript.
@@ -60,6 +60,10 @@ pub(crate) struct Registration {
     /// `Rename` a read decoded for it since. `None` in the harness, which builds
     /// no `NativeTranscript` label deriver.
     pub(crate) label: Option<String>,
+    /// Whether its source's [`Sidecar`](crate::source::decoder::Sidecar) was
+    /// read for it, which happens once: a re-registration resends no word of
+    /// a life it may have outlived.
+    pub(crate) sidecar_read: bool,
 }
 
 /// What a decoded event says of its transcript's session.
@@ -118,22 +122,6 @@ pub(crate) fn each_life(events: Vec<AgentEvent>, own: AgentId) -> Vec<Vec<AgentE
     }
     lives.push(life);
     lives
-}
-
-/// Detect a CC subagent by the `subagents` path component and link it to its
-/// parent via the directory component immediately before it (`<parent-uuid>`).
-/// That UUID equals the parent's own id, so the link resolves even when the
-/// subagent transcript lands under a DIFFERENT project dir than the parent (a
-/// git-worktree cwd-split). CC-layout-specific.
-pub(crate) fn detect_parent_id(path: &Path, source: &str) -> Option<AgentId> {
-    let mut prev: Option<&str> = None;
-    for c in path.components() {
-        if c.as_os_str() == SUBAGENTS_DIR {
-            return prev.map(|uuid| AgentId::from_parts(source, uuid));
-        }
-        prev = c.as_os_str().to_str();
-    }
-    None
 }
 
 /// Pulls a display label out of ONE decoded head line, for a source that names

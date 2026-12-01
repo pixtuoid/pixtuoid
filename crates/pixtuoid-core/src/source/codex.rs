@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    accept_all_paths, generic_tool_display, hook_identity, hook_tool_id_key, hook_tool_name,
+    every_path_a_session, generic_tool_display, hook_identity, hook_tool_id_key, hook_tool_name,
     make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
@@ -46,8 +46,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             line_decoder: decode_codex_line,
             // The rollout filename's trailing UUID (the stem also has a timestamp).
             id_from_path: codex_id_from_path,
-            path_filter: accept_all_paths,
+            classify: every_path_a_session,
             head_filter: None,
+            sidecar: None,
             cwd_extractor: extract_codex_cwd,
             parent_extractor: Some(extract_codex_parent),
             #[cfg(feature = "native")]

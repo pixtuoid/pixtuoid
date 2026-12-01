@@ -24,10 +24,21 @@ const TUI: tui::Tui = tui::Tui {
         // ignores keys for (`AM=150`).
         dwell: std::time::Duration::from_secs(7),
     }],
-    cancel: &[],
+    // Esc interrupts the running turn, a subagent's with it
+    // (`claude_code/fixtures/subagent-interrupt-hermetic`).
+    cancel: &[tui::Key::Esc],
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Renders,
 };
+
+/// What every delegating run fires of the hooks pixtuoid registers.
+const SUBAGENT_HOOKS: &[&str] = &[
+    "SessionStart",
+    "PreToolUse",
+    "PostToolUse",
+    "SubagentStart",
+    "SessionEnd",
+];
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::claude_code::SOURCE_NAME,
@@ -145,15 +156,71 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "subagent",
             shape: Shape::Subagent,
             surface: Surface::Headless,
-            expects: &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "SubagentStart",
-                "SubagentStop",
-                "SessionEnd",
-            ],
+            expects: SUBAGENT_HOOKS,
             turn: Turn::PROFILE,
+        },
+        // The seed's SubagentStop hook blocks the child's first stop, which
+        // keeps it running (code.claude.com/docs/en/hooks#subagentstop), so
+        // only its run's notice after its second stop ends it.
+        Scenario {
+            name: "subagent-stop-hook",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: SUBAGENT_HOOKS,
+            turn: Turn {
+                seed: Some("subagent-stop-hook"),
+                ..Turn::PROFILE
+            },
+        },
+        // The same in the foreground, which the seed's
+        // `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` makes every dispatch
+        // (code.claude.com/docs/en/sub-agents), so the end of the call that ran
+        // it ends it.
+        Scenario {
+            name: "subagent-stop-hook-fg",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: SUBAGENT_HOOKS,
+            turn: Turn {
+                seed: Some("subagent-stop-hook-fg"),
+                ..Turn::PROFILE
+            },
+        },
+        // Esc while a foreground child streams its reply: no hook names the
+        // child, and the call that ran it ends.
+        Scenario {
+            name: "subagent-interrupt",
+            shape: Shape::ChildCancel,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["SessionStart", "PreToolUse", "SubagentStart", "SessionEnd"],
+            turn: Turn {
+                seed: Some("subagent-interrupt"),
+                ..Turn::PROFILE
+            },
+        },
+        // A background child finishes while its parent's own Bash step runs,
+        // so it takes the child's notice mid-turn, as an attachment.
+        Scenario {
+            name: "subagent-busy-parent",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: SUBAGENT_HOOKS,
+            turn: Turn {
+                seed: Some("subagent-busy-parent"),
+                ..Turn::PROFILE
+            },
+        },
+        // A Workflow run's agent, whose first stop the seed's hook blocks,
+        // which only the run's journal ends.
+        Scenario {
+            name: "workflow",
+            shape: Shape::Fleet,
+            surface: Surface::Headless,
+            expects: SUBAGENT_HOOKS,
+            turn: Turn {
+                seed: Some("workflow"),
+                ..Turn::PROFILE
+            },
         },
         Scenario {
             name: "permission",
@@ -173,7 +240,9 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    not_yet_literals: &[],
+    // A run that fails, is killed or stopped, and a subagent's own dispatch,
+    // which no script reaches.
+    not_yet_literals: &["failed", "killed", "stopped", "parentAgentId"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

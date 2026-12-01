@@ -31,7 +31,9 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use crate::source::daemon::{PresenceMsg, apply_presence};
-use crate::source::decoder::{DecodeError, LineDecoder, decode_hook_payload, display_safe};
+use crate::source::decoder::{
+    DecodeError, LineDecoder, PathKind, Sidecar, decode_hook_payload, display_safe,
+};
 use crate::source::first_sight::{
     HEAD_BYTES, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
     holds_life, last_life, transcript_session,
@@ -57,10 +59,11 @@ pub(crate) use captures::source_home;
 pub use captures::{
     BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, Canonical, Capture, CaptureRecord,
     DRIVER_COPY, DRIVER_DIR_ENV, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, OUTSIDE_CONFORMANCE,
-    PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_root,
-    capture_sandbox, capture_workspace, capture_workspace_tail, captures, files_under,
-    fixtures_dir, jsonl_files_under, required_version_probe, slashed_under, transcript_in,
-    transcripts_in, transcripts_under, version_answer, wait_until,
+    PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base,
+    capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
+    captures, files_under, fixtures_dir, jsonl_files_under, parent_by_path, required_version_probe,
+    sidecar_of, slashed_under, transcript_in, transcripts_in, transcripts_under, version_answer,
+    wait_until,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
@@ -318,11 +321,20 @@ enum Decode {
         decode: LineDecoder,
         source: String,
         logical: String,
+        /// Its file is records ([`PathKind::Records`]), which name no agent
+        /// of their own, so no read of it registers or judges one.
+        records: bool,
     },
     /// Carries NO source: `decode_hook_payload` routes on the payload's own
     /// `_pixtuoid_source` stamp, so a source passed in here would be inert at
     /// best and a lie at worst.
     Hooks,
+    /// A transcript's sidecar file, decoded for that transcript.
+    Sidecar {
+        decode: fn(&str, &str, &Value) -> Vec<AgentEvent>,
+        source: String,
+        transcript: String,
+    },
 }
 
 impl Decode {
@@ -356,7 +368,13 @@ impl Decode {
                 decode,
                 source,
                 logical,
+                ..
             } => Some(decode(logical, source, v)),
+            Self::Sidecar {
+                decode,
+                source,
+                transcript,
+            } => Some(decode(transcript, source, &v)),
             Self::Hooks => {
                 if let Some((source, presence)) = v.as_object().and_then(registry::presence_of) {
                     match presence {
@@ -404,9 +422,38 @@ impl Drive {
                 decode,
                 source: source.to_string(),
                 logical: key.to_string(),
+                records: registry::classifier_for(source)(Path::new(key)) == PathKind::Records,
             },
             seeded: false,
         })
+    }
+
+    /// Drive a transcript's sidecar file at `path` through its source's
+    /// sidecar decoder, on `Transport::Jsonl`, as the watcher reads it for its
+    /// transcript; `None` for a file that is no sidecar of `source`'s.
+    pub(crate) fn sidecar_at(source: &str, path: &Path) -> Option<Self> {
+        let sidecar = registry::sidecar_for(source)?;
+        let transcript = sidecar.transcript_of(path)?;
+        Some(Self {
+            transport: Transport::Jsonl,
+            decode: Decode::Sidecar {
+                decode: sidecar.decode,
+                source: source.to_string(),
+                transcript: crate::id::normalize_path_key(&transcript.to_string_lossy()),
+            },
+            seeded: false,
+        })
+    }
+
+    /// Whether it drives a transcript, which a first sight reads.
+    pub(crate) fn is_transcript(&self) -> bool {
+        matches!(self.decode, Decode::Transcript { .. })
+    }
+
+    /// Whether it drives a file of records, which carries no write stamp to
+    /// order beside a session's hooks.
+    pub fn reads_records(&self) -> bool {
+        matches!(self.decode, Decode::Transcript { records: true, .. })
     }
 
     /// Drive hook payloads through the shared `decode_hook_payload` on
@@ -458,10 +505,14 @@ impl Drive {
         fold.finish()
     }
 
-    /// The source and key a transcript drive's own agent keys on.
+    /// The source and key a transcript drive's own agent keys on; `None` for
+    /// hooks or records.
     fn keyed_on(&self) -> Option<(&str, &Path)> {
         let Decode::Transcript {
-            source, logical, ..
+            source,
+            logical,
+            records: false,
+            ..
         } = &self.decode
         else {
             return None;
@@ -635,11 +686,22 @@ impl Fold {
             Some(Sighted { head, .. }) => drive.seed(&read, head),
             None => drive.seed(&read, &read),
         };
+        let sidecar_read = matches!(
+            sighted,
+            Some(Sighted {
+                sight: Sight::Claimed(Registration {
+                    sidecar_read: true,
+                    ..
+                }),
+                ..
+            })
+        );
         let sight = match (verdict, &seed) {
             (Some(Life::Ended), _) => Sight::Ended,
             (_, Some(start)) => Sight::Claimed(Registration {
                 start: start.clone(),
                 label: None,
+                sidecar_read,
             }),
             (_, None) => return seed,
         };
@@ -706,7 +768,39 @@ impl Fold {
             );
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
+        fed.extend(self.sidecar(drive, own).into_iter().map(Delivered::Wire));
         fed
+    }
+
+    /// What the transcript's sidecar holds, read once, as the watcher's
+    /// `read_sidecar`: after a read its claim stands on, the first time the
+    /// file holds one whole value.
+    fn sidecar(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
+        let Some(Sighted {
+            sight: Sight::Claimed(claim),
+            ..
+        }) = own.and_then(|id| self.sights.get_mut(&id))
+        else {
+            return Vec::new();
+        };
+        let Some((source, path)) = drive.keyed_on().filter(|_| !claim.sidecar_read) else {
+            return Vec::new();
+        };
+        let file = registry::sidecar_for(source).and_then(|s| Some((s, s.path_for(path)?)));
+        let events = match file {
+            None => Vec::new(),
+            Some((sidecar, file)) => {
+                let cap = Sidecar::MAX_BYTES as u64;
+                let read = crate::source::read_bounded_bytes(&file, cap).ok();
+                let transcript = path.to_string_lossy();
+                match read.and_then(|bytes| sidecar.events(&bytes, &transcript, source)) {
+                    Some(events) => events,
+                    None => return Vec::new(),
+                }
+            }
+        };
+        claim.sidecar_read = true;
+        events
     }
 
     /// Fold [`Self::deliver`]'s delivery for one read.

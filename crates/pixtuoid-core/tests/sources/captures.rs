@@ -509,6 +509,30 @@ fn every_capture_is_recorded_at_its_sources_pin() {
     );
 }
 
+/// A child's end is a record its CLI writes once every hook has decided
+/// (`AgentEvent::SessionEnd`'s `as_child`): in no recorded run does a child
+/// call a tool past one. A stop a hook can veto, read as an end, fails here on
+/// the recording whose seed blocks it, as the continuation calls on.
+#[test]
+fn no_child_calls_after_its_own_end() {
+    let mut worked_on = Vec::new();
+    for c in every_capture() {
+        let files = pixtuoid_core::harness::capture_files_under(&c.source, &c.dir);
+        let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
+            .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
+        worked_on.extend(
+            calls
+                .into_iter()
+                .map(|call| format!("{}: {call}", c.label())),
+        );
+    }
+    assert!(
+        worked_on.is_empty(),
+        "a child worked past its end:\n  {}",
+        worked_on.join("\n  ")
+    );
+}
+
 /// A `recorded` provenance must be FALSIFIABLE by its own bytes; one that is not
 /// is a claim, not a record — a wholly false one (`cli: codex`, `version:
 /// 0.0.0-A-LIE`) passed every gate in this tree until an equivalent of this ran.

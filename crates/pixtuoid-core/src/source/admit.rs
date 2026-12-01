@@ -1,6 +1,6 @@
 //! The one rule for what the watcher reads of a source's tree: which entries are
-//! its transcripts by path (`classify`; a row's head filter decides the rest by
-//! content) and which bytes of one are its lines ([`lines`]).
+//! its files by path, and as what (`classify`; a row's head filter decides the
+//! rest by content), and which bytes of one are its lines ([`lines`]).
 //!
 //! The entry rule is built whenever `native` or `harness` is on, either alone
 //! being enough: the production watcher is behind `native` and the offline
@@ -15,49 +15,54 @@ use std::path::Path;
 use std::str::Utf8Error;
 
 #[cfg(any(feature = "native", feature = "harness"))]
+use crate::source::decoder::{PathClassifier, PathKind};
+
+#[cfg(any(feature = "native", feature = "harness"))]
 /// What the walker should do with one directory entry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Entry {
     /// A real directory — descend.
     Recurse,
-    /// A file this source's path rule admits.
-    Take,
+    /// A file this source's classifier takes, as the kind it says: never
+    /// [`PathKind::Ignored`], which is a [`Entry::Skip`].
+    Take(PathKind),
     /// A symlink of either kind. Its own variant because the watcher logs this
     /// case and only this case — folded into `Skip`, the caller has to re-ask
     /// `is_symlink()` to tell them apart.
     SkipSymlink,
-    /// Not a transcript: wrong extension, or the source's path filter declined it.
+    /// Not a source file: wrong extension, or its classifier ignores it.
     Skip,
 }
 
 #[cfg(any(feature = "native", feature = "harness"))]
-/// Classify one entry from its `symlink_metadata` and the source's own filter.
+/// Classify one entry from its `symlink_metadata` and the source's own
+/// classifier.
 ///
 /// A symlinked entry is refused before anything else: a directory link would
 /// recurse a loop or drag a foreign tree into this source's id space, and a file
 /// link would double-count one transcript.
-pub(crate) fn classify(
-    meta: &std::fs::Metadata,
-    path: &Path,
-    admits: &dyn Fn(&Path) -> bool,
-) -> Entry {
+pub(crate) fn classify(meta: &std::fs::Metadata, path: &Path, classify: PathClassifier) -> Entry {
     if meta.file_type().is_symlink() {
         return Entry::SkipSymlink;
     }
     if meta.is_dir() {
         return Entry::Recurse;
     }
-    if is_transcript(path, admits) {
-        Entry::Take
-    } else {
-        Entry::Skip
+    match kind_of(path, classify) {
+        PathKind::Ignored => Entry::Skip,
+        kind => Entry::Take(kind),
     }
 }
 
 #[cfg(any(feature = "native", feature = "harness"))]
-/// Whether a file at `path` is a transcript of the source whose filter is `admits`.
-pub(crate) fn is_transcript(path: &Path, admits: &dyn Fn(&Path) -> bool) -> bool {
-    path.extension().and_then(|s| s.to_str()) == Some("jsonl") && admits(path)
+/// What a file at `path` is to the source whose classifier is `classify`: one
+/// without the `.jsonl` extension is none of its files.
+pub(crate) fn kind_of(path: &Path, classify: PathClassifier) -> PathKind {
+    if path.extension().and_then(|s| s.to_str()) == Some("jsonl") {
+        classify(path)
+    } else {
+        PathKind::Ignored
+    }
 }
 
 /// `span`'s whole lines: everything through its last `\n`. What follows is a line
@@ -110,37 +115,40 @@ mod tests {
         let (dir_link, file_link) = (d.path().join("dl"), d.path().join("fl.jsonl"));
         std::os::unix::fs::symlink(&real_dir, &dir_link).expect("symlink");
         std::os::unix::fs::symlink(&real_file, &file_link).expect("symlink");
-        let yes = |_: &Path| true;
+        let yes = crate::source::decoder::every_path_a_session;
         assert_eq!(
-            classify(&meta_of(&dir_link), &dir_link, &yes),
+            classify(&meta_of(&dir_link), &dir_link, yes),
             Entry::SkipSymlink
         );
         assert_eq!(
-            classify(&meta_of(&file_link), &file_link, &yes),
+            classify(&meta_of(&file_link), &file_link, yes),
             Entry::SkipSymlink
         );
         assert_eq!(
-            classify(&meta_of(&real_dir), &real_dir, &yes),
+            classify(&meta_of(&real_dir), &real_dir, yes),
             Entry::Recurse
         );
         assert_eq!(
-            classify(&meta_of(&real_file), &real_file, &yes),
-            Entry::Take
+            classify(&meta_of(&real_file), &real_file, yes),
+            Entry::Take(PathKind::Session)
         );
     }
 
     #[test]
-    fn the_extension_and_the_sources_own_filter_both_gate_a_take() {
+    fn the_extension_and_the_sources_own_classifier_both_gate_a_take() {
         let d = tempfile::tempdir().expect("tempdir");
         let txt = d.path().join("notes.txt");
         let jsonl = d.path().join("updates.jsonl");
         std::fs::write(&txt, "x").expect("write");
         std::fs::write(&jsonl, "{}").expect("write");
-        let yes = |_: &Path| true;
-        let no = |_: &Path| false;
-        assert_eq!(classify(&meta_of(&txt), &txt, &yes), Entry::Skip);
-        assert_eq!(classify(&meta_of(&jsonl), &jsonl, &yes), Entry::Take);
-        assert_eq!(classify(&meta_of(&jsonl), &jsonl, &no), Entry::Skip);
+        let records = |_: &Path| PathKind::Records;
+        let ignored = |_: &Path| PathKind::Ignored;
+        assert_eq!(classify(&meta_of(&txt), &txt, records), Entry::Skip);
+        assert_eq!(
+            classify(&meta_of(&jsonl), &jsonl, records),
+            Entry::Take(PathKind::Records)
+        );
+        assert_eq!(classify(&meta_of(&jsonl), &jsonl, ignored), Entry::Skip);
     }
 
     #[test]

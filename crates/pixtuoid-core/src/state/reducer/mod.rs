@@ -352,12 +352,16 @@ impl Reducer {
         // What no slot holds: a backlog marker for an id that never
         // registered, a gone slot's turns, closed and newest, which
         // `remove_agent_correlation` keeps through a revive, and a background
-        // child whose slot and parent's are both gone: their one release.
+        // or dispatched child whose slot and parent's are both gone: their one
+        // release.
         self.corr.turns.retain(|id| scene.agents.contains_key(id));
         self.corr
             .caught_up
             .retain(|id| scene.agents.contains_key(id));
         self.corr.background.retain(|child, parent| {
+            scene.agents.contains_key(child) || scene.agents.contains_key(parent)
+        });
+        self.corr.dispatched.retain(|(parent, _), child| {
             scene.agents.contains_key(child) || scene.agents.contains_key(parent)
         });
     }
@@ -398,6 +402,13 @@ impl Reducer {
         } = self.preprocess(scene, &event, id, now, from)
         else {
             return;
+        };
+        let ended_call = match &event {
+            AgentEvent::ToolUseEnd {
+                agent_id,
+                tool_use_id: Some(call),
+            } if observed.is_some_and(|o| o.rose) => Some((*agent_id, call.clone())),
+            _ => None,
         };
 
         match event {
@@ -588,6 +599,39 @@ impl Reducer {
                     self.corr.caught_up.insert(agent_id);
                 }
             }
+            AgentEvent::Dispatched {
+                agent_id,
+                parent_id,
+                tool_use_id,
+            } => {
+                if self.corr.calls.has_ended(&parent_id, &tool_use_id) {
+                    self.end_dispatched(scene, agent_id, parent_id, from, now);
+                } else {
+                    let call = (parent_id, Arc::from(tool_use_id));
+                    self.corr.dispatched.insert(call, agent_id);
+                }
+            }
+        }
+        if let Some((parent, call)) = ended_call
+            && let Some(child) = self.corr.dispatched.remove(&(parent, Arc::from(call)))
+        {
+            self.end_dispatched(scene, child, parent, from, now);
+        }
+    }
+
+    /// The end of the call `parent` ran `child` by
+    /// ([`AgentEvent::Dispatched`]): the child's end, but for a child its
+    /// parent said runs on past the call.
+    fn end_dispatched(
+        &mut self,
+        scene: &mut SceneState,
+        child: AgentId,
+        parent: AgentId,
+        from: Transport,
+        now: SystemTime,
+    ) {
+        if self.corr.background.get(&child) != Some(&parent) {
+            self.apply_session_end(scene, child, true, from, now);
         }
     }
 

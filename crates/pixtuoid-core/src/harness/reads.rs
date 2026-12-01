@@ -70,6 +70,12 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
             file.clone(),
             sentinel_reads_of(source, &drive, &mut lines, is_hook_payloads(file)),
         );
+        // A sidecar is one value, which its CLI writes with no line end.
+        let ends = |out: &mut String| {
+            if drive.is_transcript() || is_hook_payloads(file) {
+                out.push('\n');
+            }
+        };
         let (mut out, mut gone) = (String::new(), BTreeSet::new());
         for (i, here) in per_line.into_iter().enumerate() {
             strip.blanked += here;
@@ -82,7 +88,7 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
             } else {
                 out.push_str(&serde_json::to_string(&lines[i])?);
             }
-            out.push('\n');
+            ends(&mut out);
         }
         if !gone.is_empty() {
             strip.gone.insert(file.clone(), gone);
@@ -120,7 +126,7 @@ pub(crate) fn strip_lines(source: &str, file: &Path, lines: &mut [Value]) -> boo
 /// Each line's count of subtrees blanked, `lines` rewritten in place.
 fn strip_with(source: &str, drive: &Drive, file: &Path, lines: &mut [Value]) -> Vec<usize> {
     let stamped = is_hook_payloads(file);
-    let base = events_of(source, drive, lines, !stamped);
+    let base = events_of(source, drive, lines, drive.is_transcript());
     (0..lines.len())
         .map(|i| probe(source, drive, lines, &base, i, "", stamped))
         .collect()
@@ -172,7 +178,7 @@ fn sentinel_reads_of(
     lines: &mut [Value],
     stamped: bool,
 ) -> BTreeSet<String> {
-    let base = events_of(source, drive, lines, !stamped);
+    let base = events_of(source, drive, lines, drive.is_transcript());
     let mut read = BTreeSet::new();
     let written: Vec<usize> = (0..lines.len()).filter(|&i| !is_gone(&lines[i])).collect();
     for (n, &i) in written.iter().enumerate() {
@@ -186,7 +192,7 @@ fn sentinel_reads_of(
                 continue;
             };
             let blank = std::mem::replace(slot, sentinel);
-            if events_of(source, drive, lines, !stamped) != base {
+            if events_of(source, drive, lines, drive.is_transcript()) != base {
                 read.insert(format!("{}:{at}", n + 1));
             }
             if let Some(slot) = lines[i].pointer_mut(&at) {
@@ -241,7 +247,7 @@ pub fn strip_corpus(root: &Path, mut report: impl FnMut(&Capture, &Strip)) -> st
         let path = capture.provenance_path();
         let mut record = Provenance::read(&path)?;
         let Provenance::Recorded(r) = &mut record;
-        let files = capture.jsonl_files();
+        let files = capture.files();
         if files.is_empty() {
             continue;
         }
@@ -295,7 +301,8 @@ fn drive_for(source: &str, file: &Path) -> Option<Drive> {
     if is_hook_payloads(file) {
         Some(Drive::hooks())
     } else {
-        Drive::transcript(source, &file.to_string_lossy())
+        Drive::sidecar_at(source, file)
+            .or_else(|| Drive::transcript(source, &file.to_string_lossy()))
     }
 }
 
@@ -496,6 +503,12 @@ pub(crate) fn string_leaves(v: &Value, at: &str, out: &mut BTreeSet<(String, Str
             if let Some(inner) = embedded_json(s) {
                 string_leaves(&inner, at, out);
             }
+            // Each text line too, the unit `probe_text_lines` keeps: a
+            // decoder that matches a line holds its literal there.
+            if s.contains('\n') {
+                let lines = s.split('\n').filter(|l| !l.is_empty());
+                out.extend(lines.map(|l| (at.to_owned(), l.to_owned())));
+            }
             out.insert((at.to_owned(), s.clone()));
         }
         _ => {}
@@ -519,7 +532,9 @@ fn probe(
     at: &str,
     stamped: bool,
 ) -> usize {
-    if at.is_empty() && !stamped {
+    // A transcript line goes whole; a hook payload, or a sidecar's one value,
+    // keeps its frame.
+    if at.is_empty() && drive.is_transcript() {
         let line = std::mem::replace(&mut lines[i], Value::Null);
         if events_of(source, drive, lines, true) == *base {
             return usize::from(blank_of(&line).is_some());
@@ -533,13 +548,13 @@ fn probe(
         return 0;
     };
     let kept = std::mem::replace(slot, neutral);
-    if events_of(source, drive, lines, !stamped) == *base {
+    if events_of(source, drive, lines, drive.is_transcript()) == *base {
         return 1;
     }
     if let Value::String(text) = &kept
         && text.contains('\n')
     {
-        return probe_text_lines(source, drive, lines, base, (i, at), text, stamped);
+        return probe_text_lines(source, drive, lines, base, (i, at), text);
     }
     let children: Vec<String> = match &kept {
         Value::Array(a) => (0..a.len()).map(|k| format!("{at}/{k}")).collect(),
@@ -569,7 +584,6 @@ fn probe_text_lines(
     base: &Decoded,
     (i, at): (usize, &str),
     text: &str,
-    stamped: bool,
 ) -> usize {
     let mut kept: Vec<&str> = text.split('\n').collect();
     let mut went = 0;
@@ -583,7 +597,7 @@ fn probe_text_lines(
         let mut fewer = kept.clone();
         fewer.remove(k);
         set(lines, &fewer);
-        if events_of(source, drive, lines, !stamped) == *base {
+        if events_of(source, drive, lines, drive.is_transcript()) == *base {
             kept = fewer;
             went += 1;
         } else {
@@ -1119,7 +1133,7 @@ mod tests {
                 failures.push(format!("{label}: no record to judge its reads against"));
                 continue;
             };
-            let jsonl = capture.jsonl_files();
+            let jsonl = capture.files();
             if jsonl.is_empty() {
                 failures.push(format!("{label}: a provenance with no bytes under it"));
                 continue;

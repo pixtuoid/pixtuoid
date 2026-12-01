@@ -40,9 +40,9 @@ mod recorder {
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
         DRIVER_DIR_ENV, Drive, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE, ProcessExit,
-        SecondTurn, ServerStop, canonical_capture, capture_base, capture_root, capture_workspace,
-        capture_workspace_tail, files_under, jsonl_files_under, outlived, required_version_probe,
-        slashed_under, sources_root, version_answer, wait_until,
+        SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under, capture_root,
+        capture_workspace, capture_workspace_tail, files_under, outlived, required_version_probe,
+        sidecar_of, slashed_under, sources_root, version_answer, wait_until,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -592,7 +592,7 @@ mod recorder {
         // permission gate is a hook event, so the two are harvested together.
         if let Some(root) = root.as_deref() {
             for fresh in born_transcripts(&source, root, started, plan.sandboxed()) {
-                wrote.push(place_transcript(&source, &fresh, &dest)?);
+                wrote.extend(place_transcript(&source, &fresh, &dest)?);
             }
         }
         if !payloads.is_empty() {
@@ -756,7 +756,7 @@ mod recorder {
         // Stripped apart from the fixture, which it replaces only if it differs.
         let staged = tempfile::tempdir()?;
         let mut fresh = Vec::new();
-        for raw in jsonl_files_under(run) {
+        for raw in capture_files_under(&manifest.source, run) {
             let to = staged
                 .path()
                 .join(raw.strip_prefix(run).map_err(std::io::Error::other)?);
@@ -811,14 +811,19 @@ mod recorder {
                     sentinel_reads: old.sentinel_reads.clone(),
                     ..fresh_record.clone()
                 })
-            && let Some(bytes) = canonical_capture(&dest, &old.sentinel_reads)?
-            && canonical_capture(staged.path(), &fresh_record.sentinel_reads)?.as_ref()
+            && let Some(bytes) = canonical_capture(&manifest.source, &dest, &old.sentinel_reads)?
+            && canonical_capture(
+                &manifest.source,
+                staged.path(),
+                &fresh_record.sentinel_reads,
+            )?
+            .as_ref()
                 == Some(&bytes)
         {
             println!("kept {named}: the run moved only its ids and clocks");
             return Ok(());
         }
-        for old in jsonl_files_under(&dest)
+        for old in capture_files_under(&manifest.source, &dest)
             .into_iter()
             .chain([dest.join(PROVENANCE)])
         {
@@ -951,12 +956,19 @@ mod recorder {
     }
 
     /// Where `fresh` lands under `dest`: under as few of its own parent dirs as
-    /// keep the session `source` keys it on (grok's is the parent dir's name),
-    /// so flattening never renames the session after the scenario. Asked of the
-    /// source's own id deriver, never a table of which sources those are; one
-    /// keyed on the whole path, which any placement changes, lands flat.
+    /// keep the session `source` keys it on (grok's is the parent dir's name)
+    /// and the parent its path names (a Claude Code subagent's nests under its
+    /// root's), so flattening never renames the session after the scenario or
+    /// orphans it. Asked of the source's own id deriver and the first sight's
+    /// parent reader, never a table of which sources those are; one keyed on
+    /// the whole path, which any placement changes, lands flat.
     fn placement(source: &str, fresh: &Path, dest: &Path) -> PathBuf {
-        let derive = registry::id_deriver_for(source);
+        let derive = |path: &Path| {
+            (
+                registry::id_deriver_for(source)(path),
+                pixtuoid_core::harness::parent_by_path(source, path),
+            )
+        };
         let name = fresh.file_name().expect("a walked file has a name");
         let dirs: Vec<&std::ffi::OsStr> = fresh
             .parent()
@@ -978,13 +990,25 @@ mod recorder {
             .unwrap_or_else(|| dest.join(name))
     }
 
-    fn place_transcript(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<PathBuf> {
-        let out = no_clobber(placement(source, fresh, dest));
-        if let Some(dir) = out.parent() {
-            std::fs::create_dir_all(dir)?;
+    /// `fresh` placed under `dest`, and its sidecar beside it where its CLI
+    /// wrote one: the files placed.
+    fn place_transcript(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
+        let placed = placement(source, fresh, dest);
+        let mut pairs = vec![(fresh.to_path_buf(), placed.clone())];
+        if let (Some(from), Some(to)) = (sidecar_of(source, fresh), sidecar_of(source, &placed))
+            && from.is_file()
+        {
+            pairs.push((from, to));
         }
-        std::fs::copy(fresh, &out)?;
-        Ok(out)
+        let place = |(from, to): (PathBuf, PathBuf)| {
+            let out = no_clobber(to);
+            if let Some(dir) = out.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::copy(&from, &out)?;
+            Ok(out)
+        };
+        pairs.into_iter().map(place).collect()
     }
 
     /// A re-record of an existing scenario is drift EVIDENCE, so it lands beside the
@@ -1544,6 +1568,7 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
+        use pixtuoid_core::harness::jsonl_files_under;
         use pixtuoid_core::harness::plan::{Argv, Word};
         use std::collections::BTreeMap;
 
@@ -2695,7 +2720,7 @@ mod recorder {
         }
 
         #[test]
-        fn a_harvested_transcript_keeps_the_dirs_its_session_is_keyed_on() {
+        fn a_harvested_transcript_keeps_the_dirs_its_session_and_parent_are_keyed_on() {
             let dest = Path::new("/fixture");
             // grok keys its session on the parent dir's name.
             let grok = Path::new("/sb/.grok/sessions/%2Fw/0198-abc/updates.jsonl");
@@ -2711,6 +2736,12 @@ mod recorder {
             );
             let cc = Path::new("/sb/.claude/projects/-w/5f2c.jsonl");
             assert_eq!(placement("claude-code", cc, dest), dest.join("5f2c.jsonl"));
+            // Its subagent's parent is the dir its `subagents` nests in.
+            let child = Path::new("/sb/.claude/projects/-w/5f2c/subagents/agent-a1.jsonl");
+            assert_eq!(
+                placement("claude-code", child, dest),
+                dest.join("5f2c/subagents/agent-a1.jsonl")
+            );
             // agy keys its session on the conversation dir `ag_id_from_path` names.
             let ag =
                 Path::new("/sb/.gemini/antigravity-cli/brain/9/.system_generated/logs/t.jsonl");

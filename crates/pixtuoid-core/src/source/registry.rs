@@ -14,7 +14,7 @@ use crate::source::jsonl::{ActivityRecency, CwdDeriver, LabelDeriver};
 use serde_json::{Map, Value};
 
 use crate::source::decoder::{
-    CwdExtractor, HeadFilter, IdDeriver, LineDecoder, ParentExtractor, PathFilter,
+    CwdExtractor, HeadFilter, IdDeriver, LineDecoder, ParentExtractor, PathClassifier, Sidecar,
     default_id_from_path, extract_top_level_cwd,
 };
 use crate::source::{
@@ -159,11 +159,13 @@ pub(crate) struct SourceCaps {
 
 /// What a subagent dispatch's end says about its child; where it says the
 /// child returned, the end walks the parent's subtree out (b1), but a child a
-/// background [`AgentEvent::ParentLink`] named.
+/// background [`AgentEvent::ParentLink`] named. A child's own end is its CLI's
+/// record, as [`AgentEvent::SessionEnd`]'s `as_child` defines it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChildEndInference {
-    /// Nothing: a dispatch can return while its child runs, and each child
-    /// turn ends by its own event.
+    /// Nothing: a dispatch can return while its child runs. Its decoder's
+    /// `as_child` end is the record, or the end of the call an
+    /// [`AgentEvent::Dispatched`] names.
     None,
     /// A tracked dispatch's end means its child returned: the dispatch blocks
     /// until then, unless its post names the child a background one
@@ -269,16 +271,17 @@ pub(crate) struct Transcript {
     /// `harness::Drive` — ONE derivation, so a driven transcript keys exactly as
     /// production does. `default_id_from_path` is the path-keyed default.
     pub(crate) id_from_path: IdDeriver,
-    /// WHICH `.jsonl` files under this source's root are its transcripts by path. Read
-    /// by the JSONL watcher AND by any offline driver that WALKS a tree — a
-    /// census over the unfiltered set counts files production never reads.
-    /// `accept_all_paths` is the admit-everything default.
+    /// What each `.jsonl` file under this source's root is by path. Read by the
+    /// JSONL watcher and by any offline driver that WALKS a tree, as a census
+    /// over every file counts files production never reads; a decoder whose
+    /// records share its transcripts' tree routes by the same function.
+    /// `every_path_a_session` is the default.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),
         expect(dead_code, reason = "only a tree walk reads it")
     )]
-    pub(crate) path_filter: PathFilter,
-    /// Which of the files `path_filter` admits are transcripts by what they hold,
+    pub(crate) classify: PathClassifier,
+    /// Which of the files `classify` takes as sessions are transcripts by what they hold,
     /// for a source whose own loader decides that by content; `None` takes every
     /// one. Read by the same walkers, for the same reason.
     #[cfg_attr(
@@ -286,6 +289,14 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) head_filter: Option<HeadFilter>,
+    /// The file its CLI writes beside a transcript about the session, which
+    /// the walkers read once it registers; `None` for a source that writes
+    /// none.
+    #[cfg_attr(
+        not(any(feature = "native", feature = "harness")),
+        expect(dead_code, reason = "only a tree walk reads it")
+    )]
+    pub(crate) sidecar: Option<Sidecar>,
     /// First-sight cwd extractor for the walker's transcript head scan. The
     /// walker dispatches by the SCANNED source, so one source's shape is never
     /// tried against another's transcript.
@@ -468,11 +479,11 @@ impl SourceDescriptor {
         self.transcript().map(|t| t.id_from_path)
     }
 
-    /// Which `.jsonl` files are this source's transcripts by path (`None` without
-    /// a transcript tree to walk).
+    /// What each `.jsonl` file of this source's is by path (`None` without a
+    /// transcript tree to walk).
     #[cfg(feature = "harness")]
-    pub(crate) fn path_filter(&self) -> Option<PathFilter> {
-        self.transcript().map(|t| t.path_filter)
+    pub(crate) fn classifier(&self) -> Option<PathClassifier> {
+        self.transcript().map(|t| t.classify)
     }
 
     /// Which of those are transcripts by what they hold (`None` takes every one).
@@ -659,15 +670,22 @@ pub fn id_deriver_for(source: &str) -> IdDeriver {
         .unwrap_or(default_id_from_path)
 }
 
-/// Which `.jsonl` files under this source's root ARE its transcripts by path: an offline
-/// driver that walks a tree must select the SAME files the watcher's row does, or
-/// its census counts what production never reads.
-/// Admits everything for an unregistered source name.
+/// What each `.jsonl` file under this source's root is by path: an offline
+/// driver that walks a tree must take the SAME files the watcher's row does, as
+/// the same kind, or its census counts what production never reads. Every
+/// path is a session for an unregistered source name.
 #[cfg(feature = "harness")]
-pub(crate) fn path_filter_for(source: &str) -> PathFilter {
+pub(crate) fn classifier_for(source: &str) -> PathClassifier {
     descriptor_for(source)
-        .and_then(|d| d.path_filter())
-        .unwrap_or(crate::source::decoder::accept_all_paths)
+        .and_then(|d| d.classifier())
+        .unwrap_or(crate::source::decoder::every_path_a_session)
+}
+
+/// The file this source writes beside its transcripts, which a driver reads as
+/// the watcher does (`None` for one that writes none).
+#[cfg(feature = "harness")]
+pub(crate) fn sidecar_for(source: &str) -> Option<Sidecar> {
+    transcript_for(source)?.sidecar
 }
 
 /// The content half of the same choice, for the same reason.
@@ -869,67 +887,82 @@ mod tests {
 
     #[cfg(any(feature = "native", feature = "harness"))]
     #[test]
-    fn path_filter_for_rejects_each_sources_own_foreign_siblings() {
+    fn classifier_for_takes_each_sources_own_files_as_what_they_are() {
+        use crate::source::decoder::PathKind::{Ignored, Records, Session};
         use std::path::Path;
-        let reject: &[(&str, &str)] = &[
+        let rows = [
             (
                 claude_code::SOURCE_NAME,
                 "/h/.claude/projects/-h-p/uuid/subagents/workflows/wf_1/journal.jsonl",
+                Records,
+            ),
+            (
+                claude_code::SOURCE_NAME,
+                "/h/.claude/projects/-h-p/uuid/subagents/workflows/wf_1/agent-xyz.jsonl",
+                Session,
             ),
             (
                 antigravity::SOURCE_NAME,
                 "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript_full.jsonl",
-            ),
-            (
-                grok::SOURCE_NAME,
-                "/h/.grok/sessions/%2Fr/s1/chat_history.jsonl",
-            ),
-            (grok::SOURCE_NAME, "/h/.grok/sessions/%2Fr/s1/events.jsonl"),
-            (
-                omp::SOURCE_NAME,
-                "/h/.omp/agent/sessions/e/2026_0199/__advisor.jsonl",
-            ),
-            (
-                omp::SOURCE_NAME,
-                "/h/.omp/agent/sessions/e/2026_0199/Reader/__advisor.reviewer.jsonl",
-            ),
-        ];
-        for (source, path) in reject {
-            assert!(
-                !path_filter_for(source)(Path::new(path)),
-                "{source} must not walk {path}"
-            );
-        }
-
-        let admit: &[(&str, &str)] = &[
-            (
-                claude_code::SOURCE_NAME,
-                "/h/.claude/projects/-h-p/uuid/subagents/workflows/wf_1/agent-xyz.jsonl",
+                Ignored,
             ),
             (
                 antigravity::SOURCE_NAME,
                 "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript.jsonl",
+                Session,
             ),
-            (grok::SOURCE_NAME, "/h/.grok/sessions/%2Fr/s1/updates.jsonl"),
             (
-                codex::SOURCE_NAME,
-                "/h/.codex/sessions/2026/05/29/rollout-x.jsonl",
+                grok::SOURCE_NAME,
+                "/h/.grok/sessions/%2Fr/s1/chat_history.jsonl",
+                Ignored,
             ),
-            (omp::SOURCE_NAME, "/h/.omp/agent/sessions/e/2026_0199.jsonl"),
+            (
+                grok::SOURCE_NAME,
+                "/h/.grok/sessions/%2Fr/s1/events.jsonl",
+                Ignored,
+            ),
+            (
+                grok::SOURCE_NAME,
+                "/h/.grok/sessions/%2Fr/s1/updates.jsonl",
+                Session,
+            ),
+            (
+                omp::SOURCE_NAME,
+                "/h/.omp/agent/sessions/e/2026_0199/__advisor.jsonl",
+                Ignored,
+            ),
+            (
+                omp::SOURCE_NAME,
+                "/h/.omp/agent/sessions/e/2026_0199/Reader/__advisor.reviewer.jsonl",
+                Ignored,
+            ),
+            (
+                omp::SOURCE_NAME,
+                "/h/.omp/agent/sessions/e/2026_0199.jsonl",
+                Session,
+            ),
             (
                 omp::SOURCE_NAME,
                 "/h/.omp/agent/sessions/e/2026_0199/Reader.jsonl",
+                Session,
+            ),
+            (
+                codex::SOURCE_NAME,
+                "/h/.codex/sessions/2026/05/29/rollout-x.jsonl",
+                Session,
             ),
             (
                 copilot::SOURCE_NAME,
                 "/h/.copilot/session-state/019e/events.jsonl",
+                Session,
             ),
-            ("not-a-source", "/anything.jsonl"),
+            ("not-a-source", "/anything.jsonl", Session),
         ];
-        for (source, path) in admit {
-            assert!(
-                path_filter_for(source)(Path::new(path)),
-                "{source} must walk {path}"
+        for (source, path, kind) in rows {
+            assert_eq!(
+                classifier_for(source)(Path::new(path)),
+                kind,
+                "{source}: {path}"
             );
         }
     }
