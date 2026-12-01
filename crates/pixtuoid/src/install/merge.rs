@@ -41,8 +41,6 @@ pub(crate) struct SentinelPlugin {
     pub(crate) sentinel: &'static str,
     /// How an issue names it ("the omp extension").
     pub(crate) what: &'static str,
-    /// The source whose CLI an issue says to reconnect.
-    pub(crate) source: &'static str,
 }
 
 impl SentinelPlugin {

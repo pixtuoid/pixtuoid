@@ -32,7 +32,6 @@ pub(crate) const REMOVED_STUB: &str = "// pixtuoid omp extension removed by disc
 const EXTENSION: SentinelPlugin = SentinelPlugin {
     sentinel: SENTINEL,
     what: "the omp extension",
-    source: pixtuoid_core::source::omp::SOURCE_NAME,
 };
 
 /// The extensions root is core's [`omp_extensions_dir`], never a second copy of
@@ -146,17 +145,6 @@ mod tests {
             sound.shim,
             ShimRef::Absolute(std::path::PathBuf::from("/opt/bin/pixtuoid-hook")),
             "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
-        );
-
-        let foreign = verify_schema("export default function () {}\n");
-        assert_eq!(foreign.shim, ShimRef::Unknown);
-        assert!(
-            foreign
-                .issues
-                .iter()
-                .any(|i| i.contains("reconnect Oh My Pi")),
-            "a sentinel-less file must be a HARD issue naming the remedy — got {:?}",
-            foreign.issues
         );
 
         let unsubstituted = format!("// {SENTINEL}\nconst HOOK_PATH = {HOOK_PLACEHOLDER};\n");

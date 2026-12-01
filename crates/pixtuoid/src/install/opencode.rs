@@ -30,7 +30,6 @@ pub(crate) const REMOVED_STUB: &str = "// pixtuoid opencode plugin removed by di
 const PLUGIN: SentinelPlugin = SentinelPlugin {
     sentinel: SENTINEL,
     what: "the opencode plugin",
-    source: pixtuoid_core::source::opencode::SOURCE_NAME,
 };
 
 /// What pixtuoid's disconnect wrote before it supported opencode 2.
@@ -148,17 +147,6 @@ mod tests {
             sound.shim,
             ShimRef::Absolute(std::path::PathBuf::from("/opt/bin/pixtuoid-hook")),
             "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
-        );
-
-        let foreign = verify_schema("export default function () {}\n");
-        assert_eq!(foreign.shim, ShimRef::Unknown);
-        assert!(
-            foreign
-                .issues
-                .iter()
-                .any(|i| i.contains("reconnect opencode")),
-            "a sentinel-less file must be a HARD issue naming the remedy — got {:?}",
-            foreign.issues
         );
 
         let unsubstituted = format!("// {SENTINEL}\nconst HOOK_PATH = {HOOK_PLACEHOLDER};\n");

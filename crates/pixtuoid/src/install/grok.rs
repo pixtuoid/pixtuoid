@@ -173,11 +173,6 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         return SchemaParse::broken("the grok hooks file no longer parses as JSON");
     };
     let reconnect = reconnect(pixtuoid_core::source::grok::SOURCE_NAME);
-    if doc.get(SENTINEL_KEY).is_none() {
-        return SchemaParse::broken(format!(
-            "the grok hooks file is missing or replaced (sentinel absent) — {reconnect}"
-        ));
-    }
     let mut issues = Vec::new();
     let mut shim = ShimRef::Unknown;
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
@@ -334,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_flags_missing_events_lost_env_and_foreign_files() {
+    fn verify_flags_missing_events_a_lost_env_a_matcher_and_bad_json() {
         let installed = render_hooks("/opt/bin/pixtuoid-hook").unwrap();
         let sound = verify_schema(&installed);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
@@ -374,7 +369,6 @@ mod tests {
                 .any(|i| i.contains("matcher"))
         );
 
-        assert!(!verify_schema(r#"{"hooks":{}}"#).issues.is_empty());
         assert!(!verify_schema("not json").issues.is_empty());
     }
 

@@ -65,7 +65,6 @@ pub(crate) const REMOVED_STUB: &str = "# pixtuoid hermes plugin removed by disco
 const PLUGIN: SentinelPlugin = SentinelPlugin {
     sentinel: SENTINEL,
     what: "the Hermes plugin",
-    source: pixtuoid_core::source::hermes::SOURCE_NAME,
 };
 
 fn home() -> Result<PathBuf> {
@@ -242,7 +241,6 @@ mod tests {
     fn verify_reports_every_way_the_plugin_can_be_dead() {
         let unbaked = PLUGIN_TEMPLATE.replace(HOOK_PLACEHOLDER, "None");
         for (content, why) in [
-            ("def register(ctx):\n    pass\n", "reconnect Hermes Agent"),
             (PLUGIN_TEMPLATE, "never substituted"),
             (unbaked.as_str(), "could not read HOOK_PATH"),
         ] {
