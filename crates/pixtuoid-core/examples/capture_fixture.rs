@@ -996,17 +996,19 @@ mod recorder {
 
     /// `fresh` placed under `dest`, and its meta file beside it where its CLI
     /// wrote one: the files placed. [`no_clobber`]'s rule holds for the pair as
-    /// one, so both land beside the committed pair when either is committed, and
-    /// neither pairs with the other run's.
+    /// one, a meta file the run never wrote included, so what lands goes beside
+    /// the committed pair when either half is committed, and nothing pairs with
+    /// the other run's.
     fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
         let placed = placement(source, fresh, dest);
-        let mut pairs = vec![(fresh.to_path_buf(), placed.clone())];
-        if let (Some(from), Some(to)) = (meta_file_of(source, fresh), meta_file_of(source, &placed))
+        let meta = meta_file_of(source, &placed);
+        let committed = placed.exists() || meta.as_ref().is_some_and(|m| m.exists());
+        let mut pairs = vec![(fresh.to_path_buf(), placed)];
+        if let (Some(from), Some(to)) = (meta_file_of(source, fresh), meta)
             && from.is_file()
         {
             pairs.push((from, to));
         }
-        let committed = pairs.iter().any(|(_, to)| to.exists());
         let place = |(from, to): (PathBuf, PathBuf)| {
             let out = if committed { new_copy_of(&to) } else { to };
             if let Some(dir) = out.parent() {
@@ -2773,38 +2775,49 @@ mod recorder {
             assert!(no_clobber(p).to_string_lossy().ends_with(".new"));
         }
 
-        /// A transcript and its meta file land as one pair: both beside the
-        /// committed ones when either is committed, so neither pairs with the
-        /// other run's, and both under their own names when neither is.
+        /// A transcript and its meta file land as one pair, though the run wrote
+        /// no meta file: beside the committed pair when either half of it is
+        /// committed, so neither pairs with the other run's, and under their own
+        /// names when neither is.
         #[test]
         fn a_transcript_and_its_meta_file_are_placed_as_one_pair() {
-            let src = tempfile::tempdir().expect("src");
-            let fresh = src.path().join("p/s1/subagents/agent-a1.jsonl");
-            let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
-            std::fs::create_dir_all(fresh.parent().expect("a parent")).expect("mkdir");
-            std::fs::write(&fresh, "{}\n").expect("write");
-            std::fs::write(&meta, "{}").expect("write");
-            for committed in [
-                None,
-                Some("s1/subagents/agent-a1.jsonl"),
-                Some("s1/subagents/agent-a1.meta.json"),
+            const TRANSCRIPT: &str = "s1/subagents/agent-a1.jsonl";
+            const META: &str = "s1/subagents/agent-a1.meta.json";
+            for (with_meta, committed) in [
+                (true, None),
+                (true, Some(TRANSCRIPT)),
+                (true, Some(META)),
+                (false, None),
+                (false, Some(META)),
             ] {
-                let dest = tempfile::tempdir().expect("dest");
+                let (src, dest) = (
+                    tempfile::tempdir().expect("src"),
+                    tempfile::tempdir().expect("dest"),
+                );
+                let fresh = src.path().join("p").join(TRANSCRIPT);
+                std::fs::create_dir_all(fresh.parent().expect("a parent")).expect("mkdir");
+                std::fs::write(&fresh, "{}\n").expect("write");
+                if with_meta {
+                    let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
+                    std::fs::write(&meta, "{}").expect("write");
+                }
                 if let Some(at) = committed.map(|c| dest.path().join(c)) {
                     std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
                     std::fs::write(&at, "{}").expect("write");
                 }
                 let placed = place_harvested("claude-code", &fresh, dest.path()).expect("placed");
                 let own = placement("claude-code", &fresh, dest.path());
-                let own = [
-                    own.clone(),
-                    meta_file_of("claude-code", &own).expect("its meta file"),
-                ];
+                let meta = meta_file_of("claude-code", &own).expect("its meta file");
+                let own: Vec<PathBuf> =
+                    [own].into_iter().chain(with_meta.then_some(meta)).collect();
                 let landed: Vec<PathBuf> = match committed {
                     Some(_) => own.iter().map(|p| new_copy_of(p)).collect(),
-                    None => own.to_vec(),
+                    None => own,
                 };
-                assert_eq!(placed, landed, "{committed:?} committed");
+                assert_eq!(
+                    placed, landed,
+                    "{committed:?} committed, a meta file {with_meta}"
+                );
             }
         }
 
