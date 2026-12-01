@@ -522,8 +522,8 @@ pub(super) async fn walk_jsonl(
     // A known file's read from the top follows a truncation or a re-vouch.
     let replays = if known { cursor_now == 0 } else { replaying };
     // Declared per read, and per agent a read names: a transcript carries its
-    // children's events, and the reducer forgets an agent at ends this watcher
-    // never hears of, such as a hook's or a sweep's.
+    // children's events, and the reducer drops a declaration once no slot holds
+    // it, after ends this watcher never hears of (a hook's, a sweep's).
     let agents: BTreeSet<AgentId> = decoded.iter().map(AgentEvent::agent_id).collect();
     let backlog = |replaying| {
         (agents.iter()).map(move |&agent_id| AgentEvent::Backlog {
@@ -575,7 +575,7 @@ pub(super) async fn walk_jsonl(
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
-        // sight, since the reducer drops a declaration no slot holds.
+        // sight.
         for ev in backlog(replays)
             .filter(|_| !replays || nth == 0)
             .chain(life)

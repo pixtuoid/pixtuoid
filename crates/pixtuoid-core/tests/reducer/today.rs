@@ -91,6 +91,8 @@ fn slot_of(scene: &SceneState, a: AgentId) -> (u64, u32) {
 /// check of what came before.
 #[derive(Clone, Copy)]
 enum Beat {
+    /// A hook's start at the row's instant, not the shared `start`'s wall clock,
+    /// which from `t0`'s date on lands past an ended slot's walkout.
     Start,
     /// A hook's identity, which seats an unknown agent as a start does.
     Identity,
@@ -126,8 +128,14 @@ fn play(rows: &[(&str, &[Beat])]) {
         for beat in *beats {
             let (event, transport) = match *beat {
                 Start => {
-                    start(&mut r, &mut scene, a);
-                    continue;
+                    let event = AgentEvent::SessionStart {
+                        agent_id: a,
+                        source: "claude-code".into(),
+                        session_id: "a".into(),
+                        cwd: "/repo".into(),
+                        parent_id: None,
+                    };
+                    (event, HOOK)
                 }
                 Reap => {
                     let past_grace = at + EXIT_GRACE_WINDOW + Duration::from_millis(1);

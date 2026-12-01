@@ -272,9 +272,8 @@ pub(super) struct Correlation {
     /// Agents whose transcript events are live work, per
     /// [`AgentEvent::Backlog`](crate::AgentEvent::Backlog). Absent is closed: a
     /// reader that fails to declare costs its agent the count, and never counts
-    /// a replay. A marker is its read's, which no end of a life ends, so only
-    /// [`Reducer::tick`](super::reducer::Reducer::tick) drops one, once no slot
-    /// holds it.
+    /// a replay. A marker is its read's: no end of a life clears it, and
+    /// [`Reducer::tick`](super::reducer::Reducer::tick) drops one no slot holds.
     pub(super) caught_up: HashSet<AgentId>,
     /// Slots whose model an [`AgentEvent::ModelInfo`](crate::AgentEvent::ModelInfo)
     /// set, which no [`AgentEvent::ModelHint`](crate::AgentEvent::ModelHint)
