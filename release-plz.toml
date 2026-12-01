@@ -56,13 +56,16 @@ commit_parsers = [
 
 [[package]]
 name = "pixtuoid"
-# release-plz's single-changelog recipe (docs: extra/single-changelog, "One
-# package"): the released package owns the root file and names the crates whose
-# commits it carries. The list is every other PUBLISHED workspace member:
-# release-plz drops a `publish = false` crate (pixtuoid-web) from an update
-# entirely, so naming it would be inert. A commit touching no packaged file —
-# site/, ci, and npm/ or release.yml packaging too — stays out: add a
-# user-facing one by hand on the release PR, as the last act before merging.
+# release-plz's single-changelog recipe
+# (https://release-plz.dev/docs/extra/single-changelog#one-package): the released
+# package owns the root file and names the crates whose commits it carries.
+# The list is every other PUBLISHED workspace member: `changelog_include` adds a
+# listed package's commits to this changelog
+# (https://release-plz.dev/docs/config#the-changelog_include-field), and an
+# unpublished crate's commits change nothing the released package carries. A commit touching no packaged file —
+# site/, ci, and npm/ or release.yml packaging too — stays out
+# (https://release-plz.dev/docs/faq#release-plz-opens-a-pr-too-often):
+# add a user-facing one by hand on the release PR, as the last act before merging.
 changelog_update = true
 changelog_path = "./CHANGELOG.md"
 changelog_include = ["pixtuoid-core", "pixtuoid-scene", "pixtuoid-hook"]
@@ -79,5 +82,5 @@ git_tag_enable = true
 git_release_enable = true
 git_release_draft = true
 # Titled as its tag: the default prefixes the package in a multi-package
-# workspace (release-plz.dev/docs/config, `git_release_name`).
+# workspace (https://release-plz.dev/docs/config#the-git_release_name-field-package-section).
 git_release_name = "v{{ version }}"
