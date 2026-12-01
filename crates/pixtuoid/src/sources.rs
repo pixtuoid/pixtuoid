@@ -977,8 +977,8 @@ mod tests {
         shim_hooks: None,
     };
 
-    /// Each launch re-copies a stale copy, so a re-copy that failed, or waited for the
-    /// user to re-enable the plugin, lands later.
+    /// Each launch re-copies a stale copy of files that give back their shim, so a
+    /// re-copy that failed, or waited for the user to re-enable the plugin, lands later.
     #[test]
     fn a_launch_re_copies_a_stale_copy_only_while_enabled() {
         use std::sync::atomic::Ordering::SeqCst;

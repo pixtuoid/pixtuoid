@@ -1926,6 +1926,32 @@ fn codex_doctor_names_a_stale_copy_until_it_is_re_copied() {
     });
 }
 
+/// A launch re-copies nothing from a primary that gives back no shim, so doctor
+/// promises no re-copy of a torn one: its parse issue is the whole verdict.
+#[test]
+fn codex_doctor_names_no_stale_copy_of_a_torn_primary() {
+    with_fake_hosts(|_| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let hooks = plugin_hooks_path(tmp.path());
+        let hook = Some(std::env::current_exe().unwrap());
+        install_target_from(&CODEX, Some(hooks.clone()), hook).unwrap();
+        let whole = std::fs::read_to_string(&hooks).unwrap();
+        let half = whole.lines().count() / 2;
+        let torn: String = whole
+            .lines()
+            .take(half)
+            .map(|l| l.to_owned() + "\n")
+            .collect();
+        std::fs::write(&hooks, torn).unwrap();
+        let v = verify_target(&CODEX, Some(hooks));
+        assert!(
+            v.issues.len() == 1 && v.issues[0].contains("parses as JSON"),
+            "{:?}",
+            v.issues
+        );
+    });
+}
+
 /// Codex refuses to re-add a marketplace name from another source, so a connect
 /// after pixtuoid's config dir moved removes the old one first, and only then.
 #[test]

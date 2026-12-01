@@ -126,12 +126,15 @@ pub(crate) fn verify_target(
     if shims.iter().all(|s| *s == ShimRef::Unknown) {
         notes.push("could not read the shim path from the managed hook command".into());
     }
-    if let Some(files) = t.primary.owned_files() {
-        verify_owned_drift(t, files, &path, &mut issues, &mut notes);
-    }
+    let owned = (t.primary.owned_files())
+        .and_then(|files| verify_owned_drift(t, files, &path, &mut issues, &mut notes));
     if let Some(host) = t.host() {
         match (host.is_registered)() {
-            Ok(true) => match host.copy().map(|c| (c.stale)(&path)) {
+            // A launch re-copies nothing from files that give back no shim (`converge`).
+            Ok(true) => match (host.copy())
+                .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
+                .map(|c| (c.stale)(&path))
+            {
                 Some(Ok(true)) => issues.push(format!(
                     "{name} runs an older copy of the plugin (a launch re-copies it; the log \
                      names a re-copy that failed)"
@@ -237,36 +240,41 @@ pub(crate) fn shim_command(shim: &std::path::Path, source: &str) -> std::process
     command
 }
 
-/// The HARD issue for owned files that differ from this binary's render. Each launch
-/// rewrites them ([`converge`]), so the boot warning shows it only when that failed. A
-/// missing file is the primary's read or [`verify_beside`]'s to report.
+/// The HARD issue for owned files that differ from this binary's render, and the state
+/// it read, `None` when it couldn't. Each launch rewrites them ([`converge`]), so the
+/// boot warning shows it only when that failed. A missing file is the primary's read or
+/// [`verify_beside`]'s to report.
 fn verify_owned_drift(
     t: &Target,
     files: target::OwnedFiles,
     primary: &std::path::Path,
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
-) {
-    match owned_state(files, t.hook_command, primary) {
-        Ok(OwnedState::Differs(stale)) => {
-            let present: Vec<String> = stale
-                .iter()
-                .filter(|(p, _)| p.exists())
-                .map(|(p, _)| crate::display_path(p))
-                .collect();
-            if !present.is_empty() {
-                issues.push(format!(
-                    "{} differs from the plugin this pixtuoid ships (a launch rewrites it; \
-                     the log names a rewrite that failed)",
-                    present.join(", ")
-                ));
-            }
+) -> Option<OwnedState> {
+    let state = match owned_state(files, t.hook_command, primary) {
+        Ok(state) => state,
+        Err(e) => {
+            notes.push(format!(
+                "could not compare the plugin files with this pixtuoid's: {e:#}"
+            ));
+            return None;
         }
-        Ok(OwnedState::Current | OwnedState::Unknown) => {}
-        Err(e) => notes.push(format!(
-            "could not compare the plugin files with this pixtuoid's: {e:#}"
-        )),
+    };
+    if let OwnedState::Differs(stale) = &state {
+        let present: Vec<String> = stale
+            .iter()
+            .filter(|(p, _)| p.exists())
+            .map(|(p, _)| crate::display_path(p))
+            .collect();
+        if !present.is_empty() {
+            issues.push(format!(
+                "{} differs from the plugin this pixtuoid ships (a launch rewrites it; \
+                 the log names a rewrite that failed)",
+                present.join(", ")
+            ));
+        }
     }
+    Some(state)
 }
 
 /// How a target's owned files on disk compare with this binary's render of them.
@@ -319,8 +327,8 @@ pub(crate) struct Converged {
 
 /// Rewrite each of `t`'s owned files that differs from this binary's render. Nothing
 /// else: a config merge or a host registration is a consent only `connect` asks for,
-/// so [`converge_files`] is never handed either. `None` on [`OwnedState::Unknown`],
-/// whose files no copy the CLI runs may be refreshed from either.
+/// so [`converge_files`] is never handed either. `None` on [`OwnedState::Unknown`]:
+/// the caller then refreshes no copy the CLI runs from these files.
 pub(crate) fn converge(t: &Target, config: Option<PathBuf>) -> Result<Option<Converged>> {
     let Some(files) = t.primary.owned_files() else {
         return Ok(Some(Converged::default()));
