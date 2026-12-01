@@ -2120,12 +2120,13 @@ fn a_late_hook_of_a_codex_childs_ended_turn_is_refused_inside_the_straggler_wind
 }
 
 /// Its root's end, landing while a child walks out after its own turn end,
-/// outlives the child's slot. No start of the child, its rollout's or its
-/// hooks', registers it then, under the walking-out root whose removal would
-/// leave that slot behind, nor once the root has gone, as an orphan, through
-/// the window #244 refuses a dead child's echo for.
+/// outlives the child's slot. No attempt of the child, its rollout's or its
+/// prompt's start or a late hook's identity, registers it then, under the
+/// walking-out root whose removal would leave that slot behind, nor once the
+/// root has gone, as an orphan, through the window #244 refuses a dead child's
+/// echo for.
 #[test]
-fn a_codex_child_comes_back_by_no_start_under_a_root_that_walks_out_or_left() {
+fn a_codex_child_comes_back_by_no_attempt_under_a_root_that_walks_out_or_left() {
     use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
     const ROOT_LAG: Duration = Duration::from_secs(1);
     let just = Duration::from_millis(1);
@@ -2141,8 +2142,9 @@ fn a_codex_child_comes_back_by_no_start_under_a_root_that_walks_out_or_left() {
     let hook = |cx: &CodexTurns, r: &mut Reducer, scene: &mut SceneState, at| {
         cx.hook(r, scene, late_hook.clone(), Some(CodexTurns::CHILD), at);
     };
-    type Start<'a> = &'a dyn Fn(&CodexTurns, &mut Reducer, &mut SceneState, SystemTime);
-    let starts: [(&str, Start); 3] = [("rollout", &rollout), ("prompt", &prompt), ("hook", &hook)];
+    type Attempt<'a> = &'a dyn Fn(&CodexTurns, &mut Reducer, &mut SceneState, SystemTime);
+    let attempts: [(&str, Attempt); 3] =
+        [("rollout", &rollout), ("prompt", &prompt), ("hook", &hook)];
     let mut came_back = Vec::new();
     let afters = [
         EXIT_GRACE_WINDOW + just,
@@ -2151,7 +2153,7 @@ fn a_codex_child_comes_back_by_no_start_under_a_root_that_walks_out_or_left() {
         CHILD_END_GATE_TTL - just,
     ];
     for after in afters {
-        for (what, start) in starts {
+        for (what, attempt) in attempts {
             let mut scene = SceneState::uniform(4);
             let mut r = Reducer::new();
             let cx = CodexTurns::new(&mut r, &mut scene);
@@ -2185,7 +2187,7 @@ fn a_codex_child_comes_back_by_no_start_under_a_root_that_walks_out_or_left() {
                 after < ROOT_LAG + EXIT_GRACE_WINDOW,
                 "{after:?}: the root walks out until its own walkout ends"
             );
-            start(&cx, &mut r, &mut scene, at);
+            attempt(&cx, &mut r, &mut scene, at);
             if scene.agents.contains_key(&cx.child) {
                 came_back.push(format!("{what} {after:?} past its end"));
             }
