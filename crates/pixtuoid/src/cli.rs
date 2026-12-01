@@ -257,7 +257,6 @@ pub(crate) enum Cmd {
 #[derive(Debug, Subcommand)]
 pub(crate) enum SourcesAction {
     /// Make these ids the connected set: every other source disconnects.
-    // Declarative: it backs the Raycast multi-select checkbox-form.
     Set {
         #[command(flatten)]
         sources: SourceIdArgs,
