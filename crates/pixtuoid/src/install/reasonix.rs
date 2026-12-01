@@ -553,7 +553,7 @@ mod tests {
     #[test]
     fn a_disconnected_manifest_holds_no_hooks_and_still_names_us() {
         assert!(holds_hooks(&render_manifest("/x/pixtuoid-hook").unwrap()).unwrap());
-        let removed = removed_manifest().unwrap();
+        let removed = crate::install::target::REASONIX.removed();
         assert!(!holds_hooks(&removed).unwrap());
         assert!(host_plugin::names_us(&removed));
     }

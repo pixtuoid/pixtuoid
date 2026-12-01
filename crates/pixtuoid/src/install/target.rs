@@ -124,6 +124,16 @@ impl Target {
             Pickup::NextStart | Pickup::Watches => None,
         }
     }
+
+    /// What a disconnect writes to its owned primary, so a test checks the wiring
+    /// rather than a module constant.
+    #[cfg(test)]
+    pub(crate) fn removed(&self) -> String {
+        let Primary::Owned { removed, .. } = self.primary else {
+            panic!("{} merges into a config", self.name);
+        };
+        removed().expect("renders")
+    }
 }
 
 #[derive(Debug)]

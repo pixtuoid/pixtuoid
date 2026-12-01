@@ -187,12 +187,13 @@ mod tests {
     #[test]
     fn only_the_installed_extension_holds_hooks_and_the_stub_is_inert() {
         assert!(holds_hooks(&render_extension("/opt/bin/pixtuoid-hook").unwrap()).unwrap());
+        let removed = crate::install::target::OMP.removed();
         assert!(
-            REMOVED_STUB.contains("export default function () {}"),
+            removed.contains("export default function () {}"),
             "stub is a valid inert module — omp still imports and calls it"
         );
         let foreign = "export default function (pi) {}\n";
-        for content in [foreign, REMOVED_STUB] {
+        for content in [foreign, &removed] {
             assert!(!holds_hooks(content).unwrap(), "{content}");
         }
     }

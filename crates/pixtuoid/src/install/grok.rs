@@ -286,9 +286,10 @@ mod tests {
     #[test]
     fn only_the_installed_file_holds_hooks_and_the_stub_registers_none() {
         assert!(holds_hooks(&render_hooks("/opt/bin/pixtuoid-hook").unwrap()).unwrap());
-        let doc: Value = serde_json::from_str(REMOVED_STUB).unwrap();
+        let removed = crate::install::target::GROK.removed();
+        let doc: Value = serde_json::from_str(&removed).unwrap();
         assert_eq!(doc["hooks"], json!({}), "stub registers zero hooks");
-        assert!(!holds_hooks(REMOVED_STUB).unwrap());
+        assert!(!holds_hooks(&removed).unwrap());
         assert!(!holds_hooks(r#"{"hooks":{"PreToolUse":[]}}"#).unwrap());
     }
 

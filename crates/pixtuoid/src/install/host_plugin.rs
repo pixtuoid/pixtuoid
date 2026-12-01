@@ -203,7 +203,16 @@ mod tests {
     fn only_a_hooks_file_with_hooks_holds_any() {
         let installed = render_hooks(&["Stop"], &json!({ "hooks": [] })).unwrap();
         assert!(holds_hooks(&installed, CLAUDE_SHAPE).unwrap());
-        assert!(!holds_hooks(REMOVED_HOOKS, CLAUDE_SHAPE).unwrap());
+        for t in [
+            &crate::install::target::CLAUDE,
+            &crate::install::target::CODEX,
+        ] {
+            assert!(
+                !holds_hooks(&t.removed(), CLAUDE_SHAPE).unwrap(),
+                "{}",
+                t.name
+            );
+        }
     }
 
     /// A plugin file carries no sentinel, so one with no hooks must not be reported

@@ -257,7 +257,8 @@ mod tests {
     #[test]
     fn only_the_installed_plugin_holds_hooks() {
         assert!(holds_hooks(&render_plugin("/opt/pixtuoid-hook").unwrap()).unwrap());
-        for content in [REMOVED_STUB, "def register(ctx):\n    pass\n"] {
+        let removed = crate::install::target::HERMES.removed();
+        for content in [&removed, "def register(ctx):\n    pass\n"] {
             assert!(!holds_hooks(content).unwrap(), "{content}");
         }
     }

@@ -289,7 +289,8 @@ mod tests {
     #[test]
     fn only_a_plugin_with_our_hook_holds_hooks() {
         assert!(holds_hooks(&render_hooks(CMD).unwrap()).unwrap());
-        assert!(!holds_hooks(host_plugin::REMOVED_HOOKS).unwrap());
+        let removed = crate::install::target::ANTIGRAVITY.removed();
+        assert!(!holds_hooks(&removed).unwrap());
     }
 
     #[test]

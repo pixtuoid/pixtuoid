@@ -225,7 +225,8 @@ mod tests {
     /// The stub is still loaded as a plugin, so it must be a valid one.
     #[test]
     fn the_removed_stub_and_the_render_are_loadable_plugins() {
-        assert!(exports_a_plugin(REMOVED_STUB), "{REMOVED_STUB}");
+        let removed = crate::install::target::OPENCODE.removed();
+        assert!(exports_a_plugin(&removed), "{removed}");
         assert!(exports_a_plugin(
             &render_plugin("/opt/bin/pixtuoid-hook").unwrap()
         ));
@@ -236,7 +237,8 @@ mod tests {
     fn only_the_installed_plugin_holds_hooks() {
         assert!(holds_hooks(&render_plugin("/opt/bin/pixtuoid-hook").unwrap()).unwrap());
         let foreign = "export const myPlugin = async () => ({})\n";
-        for content in [foreign, REMOVED_STUB, V1_REMOVED_STUB] {
+        let removed = crate::install::target::OPENCODE.removed();
+        for content in [foreign, &removed, V1_REMOVED_STUB] {
             assert!(!holds_hooks(content).unwrap(), "{content}");
         }
     }
