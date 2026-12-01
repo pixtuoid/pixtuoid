@@ -1131,7 +1131,6 @@ mod tests {
 
     #[tokio::test]
     async fn handle_conn_stamps_a_tool_less_antigravity_session_s_pid() {
-        use crate::source::decoder::EVENT_STAMP;
         let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
         let (mut client, server) = tokio::io::duplex(4096);
         let task = tokio::spawn(handle_conn(
@@ -1144,7 +1143,7 @@ mod tests {
         for event in ["SessionStart", "Stop"] {
             let line = serde_json::json!({
                 SOURCE_STAMP: "antigravity",
-                EVENT_STAMP: event,
+                "hookEventName": event,
                 "conversationId": "c1",
                 "workspacePaths": ["/repo"],
                 "_pid": i32::MAX,

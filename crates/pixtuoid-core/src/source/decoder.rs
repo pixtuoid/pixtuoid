@@ -323,7 +323,7 @@ pub const FORWARDED_AT_STAMP: &str = "_shim_ts_ms";
 
 /// Every key the shim stamps on a hook payload.
 #[doc(hidden)]
-pub const SHIM_STAMPS: [&str; 4] = [FORWARDED_AT_STAMP, SOURCE_STAMP, EVENT_STAMP, PID_STAMP];
+pub const SHIM_STAMPS: [&str; 3] = [FORWARDED_AT_STAMP, SOURCE_STAMP, PID_STAMP];
 
 /// The CLI a hook payload belongs to — read ONLY from the shim-owned
 /// [`SOURCE_STAMP`]. CC's public `source` field carries the SessionStart REASON
@@ -348,36 +348,28 @@ pub(crate) fn test_decode(source: &str, v: &Value) -> DecodeResult<Vec<AgentEven
     decode_hook_payload(stamped)
 }
 
-/// Payloads that decode to NOTHING, quietly. A DAEMON source's payloads ride the
-/// sibling presence channel and carry no `hook_event_name` at all. grok scans
-/// `~/.claude/settings.json` AND `~/.cursor/hooks.json` BY DEFAULT
-/// (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:67-77` at
-/// `xai-org/grok-build` `2bdd1d6a63`, grok's cite base: [`crate::source::grok`]'s module doc)
-/// and fires the shim installed there with its OWN camelCase payload, so a
-/// duplicate arrives tagged `claude-code`/`cursor` beside the grok-tagged one.
+/// Payloads that decode to NOTHING, quietly: a DAEMON source's, which ride the
+/// sibling presence channel and carry no `hook_event_name` at all, and those its
+/// row says were cross-fired ([`CrossFire`](crate::source::registry::CrossFire)).
 fn decodes_to_nothing(
     source: &str,
     obj: &serde_json::Map<String, Value>,
     desc: Option<&'static crate::source::registry::SourceDescriptor>,
 ) -> bool {
-    if desc.is_some_and(|d| d.is_daemon()) {
+    let Some(desc) = desc else {
+        return false;
+    };
+    if desc.is_daemon() {
         return true;
     }
-    let cc = source == crate::source::claude_code::SOURCE_NAME;
-    // trace, not warn — and scoped to those two targets, so a FUTURE camelCase
-    // source falls through and surfaces as an OBSERVED decode error instead.
-    if (cc || source == crate::source::cursor::SOURCE_NAME)
-        && obj.contains_key(crate::source::grok::HOOK_EVENT_NAME)
-    {
-        tracing::trace!(source, "dropping grok cross-fired hook payload");
-        return true;
+    let is_cross_fired = desc
+        .hook()
+        .and_then(HookDecoding::cross_fired)
+        .is_some_and(|fired_by_another| fired_by_another(obj));
+    if is_cross_fired {
+        tracing::trace!(source, "dropping a cross-fired hook payload");
     }
-    // cursor's duplicates through Claude Code's hooks, `source/cursor.rs`'s module doc.
-    if cc && obj.contains_key("cursor_version") {
-        tracing::trace!("dropping a cursor hook payload on the claude-code channel");
-        return true;
-    }
-    false
+    is_cross_fired
 }
 
 /// `obj`'s string field `key`, `None` when absent or EMPTY: an empty id or
@@ -476,10 +468,6 @@ pub(crate) fn hook_identity(
         non_empty(obj, "cwd").map(std::path::PathBuf::from),
     )
 }
-
-/// Where the shim stamps an installed command's `--hook-event`, for a CLI whose
-/// payload names no event.
-pub const EVENT_STAMP: &str = "_pixtuoid_event";
 
 /// Decode one hook payload into the event sequence the reducer applies.
 ///
@@ -2288,7 +2276,7 @@ mod tests {
             ),
             (
                 antigravity::SOURCE_NAME,
-                json!({EVENT_STAMP: "PreToolUse"}),
+                json!({"hookEventName": "PreToolUse"}),
                 "conversationId",
             ),
             (dsh::SOURCE_NAME, json!({"type": "tool_call"}), "sessionId"),
@@ -2432,7 +2420,7 @@ mod tests {
             ),
             (
                 antigravity::SOURCE_NAME,
-                json!({EVENT_STAMP: UNKNOWN, "conversationId": "s"}),
+                json!({"hookEventName": UNKNOWN, "conversationId": "s"}),
             ),
             (dsh::SOURCE_NAME, json!({"type": UNKNOWN, "sessionId": "s"})),
             (omp::SOURCE_NAME, json!({"type": UNKNOWN, "sessionId": "s"})),

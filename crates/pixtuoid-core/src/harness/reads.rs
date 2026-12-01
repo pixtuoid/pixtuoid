@@ -479,9 +479,7 @@ fn kept_key(source: &str, stamped: bool, at: &str, key: &str) -> bool {
 }
 
 /// Each non-empty string leaf of `v` under `at`, as `(pointer, value)`, a
-/// string that holds JSON read on under its own pointer. A shim stamp counts:
-/// `_pixtuoid_event` is the only place a hook's name arrives for a CLI that
-/// does not send it (antigravity).
+/// string that holds JSON read on under its own pointer.
 pub(crate) fn string_leaves(v: &Value, at: &str, out: &mut BTreeSet<(String, String)>) {
     match v {
         Value::Object(m) => {
@@ -838,19 +836,7 @@ mod tests {
             ("grok", "model-error-hermetic"), // its agent_error line decodes to nothing
         ] {
             let (_d, hooks) = stripped_copy(source, scenario, HOOK_PAYLOADS);
-            // A stamp these captures lack (`_pixtuoid_event`) is planted, so no slot passes as
-            // absent on both sides.
-            let (_, mut lines) = parsed_lines(&hooks).expect("read").expect("json");
-            for line in &mut lines {
-                for key in crate::source::decoder::SHIM_STAMPS {
-                    if line.get(key).is_none() {
-                        line[key] = "planted".into();
-                    }
-                }
-            }
-            let text: Vec<String> = lines.iter().map(Value::to_string).collect();
-            std::fs::write(&hooks, text.join("\n") + "\n").expect("write");
-            let stamps = |p: &Path| -> Vec<[serde_json::Value; 4]> {
+            let stamps = |p: &Path| -> Vec<_> {
                 parsed_lines(p)
                     .expect("read")
                     .expect("json")

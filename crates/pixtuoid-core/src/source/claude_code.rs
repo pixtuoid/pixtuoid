@@ -13,8 +13,8 @@ use crate::source::decoder::{
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, HookDecoding, Hyphen, SourceCaps, SourceDescriptor,
-    SourceKind, ToolIdKey, Transcript,
+    ChildEndInference, FocusChannel, HookDecoding, HookObject, Hyphen, SourceCaps,
+    SourceDescriptor, SourceKind, ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, CopyId};
 
@@ -53,6 +53,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // They swap the event's SUBJECT (child AgentId ≠ session AgentId), which
             // the shared arms can't express; Stop is a fleet subagent's ONLY end (#241).
             extend: decode_cc_hook_custom,
+            cross_fired: Some(cross_fired),
         }),
         caps: SourceCaps {
             // A Windows kill or crash: `cc_probe` reads no registry off unix, and
@@ -75,6 +76,12 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     #[cfg(feature = "native")]
     native: native::NATIVE,
 };
+
+/// What grok and cursor-agent cross-fire through Claude Code's hooks.
+fn cross_fired(obj: &HookObject) -> bool {
+    crate::source::grok::cross_fired_through_another_config(obj)
+        || crate::source::cursor::cross_fired_through_claude_code(obj)
+}
 
 const ATTACHMENT_ULTRA_ENTER: &str = "ultra_effort_enter";
 const ATTACHMENT_ULTRA_EXIT: &str = "ultra_effort_exit";

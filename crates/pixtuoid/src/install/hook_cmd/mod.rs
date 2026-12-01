@@ -18,15 +18,15 @@ pub(crate) fn windows_short_path(long: &str) -> Option<String> {
 }
 
 /// The shim's source/event flag tokens — the ONE spelling shared by the WRITERS
-/// and the READERS (`verify::shell_shim_ref`, Jcode's `managed_path`). Both
-/// surrounding spaces are part of the token, so every site splices/splits on the
-/// exact same bytes and a rename can't produce a compiler-invisible write↔read
-/// desync (a path with the un-stripped tail baked in reads as "shim missing").
+/// and, for `--source`, the READERS (`verify::shell_shim_ref`, Jcode's
+/// `managed_path`). Both surrounding spaces are part of the token, so every site
+/// splices/splits on the exact same bytes and a rename can't produce a
+/// compiler-invisible write↔read desync (a path with the un-stripped tail baked
+/// in reads as "shim missing").
 /// The pixtuoid-hook crate parses the BARE argv tokens, a copy
 /// `the_shim_reads_every_token_its_writers_spell` pins.
 pub(crate) const SOURCE_FLAG: &str = " --source ";
 pub(crate) const EVENT_FLAG: &str = " --event ";
-pub(crate) const HOOK_EVENT_FLAG: &str = " --hook-event ";
 
 /// The env var the shim reads the source from when no `--source` rides;
 /// `the_shim_reads_every_token_its_writers_spell` pins the shim's copy.
@@ -216,12 +216,12 @@ mod tests {
         assert_eq!(shell_single_quote("a'b"), r#"'a'\''b'"#);
     }
 
-    // `verify::posix_unquote` must reverse this byte-for-byte, or the on-disk shim
+    // `verify::shell_shim_ref` must recover this byte-for-byte, or the on-disk shim
     // path can't be recovered → a false "shim binary missing" in `doctor` / the
     // Sources panel.
     #[test]
     fn quoting_round_trips_through_the_verify_reader() {
-        use crate::install::verify::posix_unquote;
+        use crate::install::verify::{ShimRef, shell_shim_ref};
         for p in [
             "/opt/bin/pixtuoid-hook",
             "/Users/Jane Doe/bin/pixtuoid-hook",
@@ -231,9 +231,9 @@ mod tests {
             r"/opt/a\b/pixtuoid-hook",
         ] {
             assert_eq!(
-                posix_unquote(&shell_single_quote(p)),
-                p,
-                "shell_single_quote → posix_unquote drifted for {p:?}"
+                shell_shim_ref(&shell_single_quote(p)),
+                ShimRef::Absolute(p.into()),
+                "shell_single_quote → shell_shim_ref drifted for {p:?}"
             );
         }
     }
@@ -254,7 +254,7 @@ mod tests {
 
 #[cfg(test)]
 mod parity {
-    use super::{EVENT_FLAG, HOOK_EVENT_FLAG, SOURCE_ENV, SOURCE_FLAG};
+    use super::{EVENT_FLAG, SOURCE_ENV, SOURCE_FLAG};
 
     /// The hook writers splice the source name unquoted into a shell or cmd.exe
     /// command line.
@@ -275,7 +275,7 @@ mod parity {
     #[test]
     fn the_shim_reads_every_token_its_writers_spell() {
         let shim = include_str!("../../../../pixtuoid-hook/src/main.rs");
-        for token in [SOURCE_FLAG, EVENT_FLAG, HOOK_EVENT_FLAG, SOURCE_ENV] {
+        for token in [SOURCE_FLAG, EVENT_FLAG, SOURCE_ENV] {
             let bare = format!("\"{}\"", token.trim());
             assert!(shim.contains(&bare), "the shim reads no {bare}");
         }

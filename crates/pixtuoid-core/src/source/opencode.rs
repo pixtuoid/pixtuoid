@@ -58,6 +58,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         hook: Some(HookDecoding::ClaimsAll {
             envelope: ENVELOPE,
             decode: decode_oc_hook_payload,
+            cross_fired: None,
         }),
         caps: SourceCaps {
             // A TUI quit fires nothing (`opencode/fixtures/cancel-hermetic`), and the

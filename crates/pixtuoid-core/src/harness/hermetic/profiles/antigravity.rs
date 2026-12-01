@@ -10,8 +10,8 @@ use crate::harness::hermetic::{
     ConfigFile, Package, PerOs, Profile, Scenario, Shape, Surface, Turn,
 };
 
-fn shim_stamped_event(v: &Value) -> Option<Cow<'_, str>> {
-    v.get(crate::source::decoder::EVENT_STAMP)?
+fn envelope_event(v: &Value) -> Option<Cow<'_, str>> {
+    v.get(crate::source::antigravity::ENVELOPE.event_field)?
         .as_str()
         .map(Cow::Borrowed)
 }
@@ -79,7 +79,7 @@ pub(crate) const PROFILE: Profile = Profile {
     ],
     script_vars: &[],
     not_yet: &[],
-    event_name: shim_stamped_event,
+    event_name: envelope_event,
     not_yet_fields: &[],
     not_yet_literals: &[],
     children_inherit_cwd: false,

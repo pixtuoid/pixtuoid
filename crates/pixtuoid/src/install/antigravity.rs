@@ -2,16 +2,12 @@
 //! `~/.gemini/config/plugins/pixtuoid/` (antigravity.google/docs/plugins.md,
 //! "Manual plugin installation"), so pixtuoid writes only its own files. `agy plugin
 //! install` would only copy a dir to that same place.
-//!
-//! agy's payload names no event, so each command bakes [`HOOK_EVENT_FLAG`] and the
-//! event for the shim to stamp.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 
-use crate::install::hook_cmd::HOOK_EVENT_FLAG;
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
@@ -78,17 +74,16 @@ pub(crate) fn detect_installed() -> bool {
     gemini_dir().is_some_and(|dir| dir.join(CLI_APP_DATA_DIR).exists())
 }
 
-/// The BASE command, which [`render_hooks`] extends per event. agy shells it
-/// (`sh -c`, `cmd /c`), so the OS forms are
+/// agy shells a hook's command (`sh -c`, `cmd /c`), so the OS forms are
 /// [`crate::install::hook_cmd::shell_hook_command`]'s.
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     let p = merge::hook_path_str(resolved)?;
     crate::install::hook_cmd::shell_hook_command(p, SOURCE_NAME)
 }
 
-pub(crate) fn render_hooks(base_cmd: &str) -> Result<String> {
+pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     Ok(serde_json::to_string_pretty(
-        &json!({ NAME: hook_set(base_cmd) }),
+        &json!({ NAME: hook_set(hook_cmd) }),
     )?)
 }
 
@@ -150,18 +145,15 @@ fn is_registered() -> Result<bool> {
         .any(|plugin| plugin["name"] == NAME && plugin["enabled"] == true))
 }
 
-fn hook_set(base_cmd: &str) -> Value {
+fn hook_set(hook_cmd: &str) -> Value {
+    let handler = json!({ "type": "command", "command": hook_cmd });
     let set: Map<String, Value> = AG_EVENTS
         .iter()
         .map(|&(event, grouped)| {
-            let handler = json!({
-                "type": "command",
-                "command": format!("{base_cmd}{HOOK_EVENT_FLAG}{event}"),
-            });
             let handlers = if grouped {
-                json!([{ "matcher": "*", "hooks": [handler] }])
+                json!([{ "matcher": "*", "hooks": [handler.clone()] }])
             } else {
-                json!([handler])
+                json!([handler.clone()])
             };
             (event.to_owned(), handlers)
         })
@@ -191,32 +183,15 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         ));
     };
     let mut missing = Vec::new();
-    let mut mislabelled = Vec::new();
     let mut shim = ShimRef::Unknown;
     for &(event, grouped) in AG_EVENTS {
-        let Some(cmd) = installed_command(set, event, grouped) else {
-            missing.push(event);
-            continue;
-        };
-        let own = shell_shim_ref(cmd);
-        let other_shim = if shim == ShimRef::Unknown {
-            shim = own;
-            false
-        } else {
-            own != shim
-        };
-        // The shim stamps whatever event the command names.
-        if other_shim || !cmd.ends_with(&format!("{HOOK_EVENT_FLAG}{event}")) {
-            mislabelled.push(event);
+        match installed_command(set, event, grouped) {
+            Some(cmd) if shim == ShimRef::Unknown => shim = shell_shim_ref(cmd),
+            Some(_) => {}
+            None => missing.push(event),
         }
     }
     let mut extra = Vec::new();
-    if !mislabelled.is_empty() {
-        extra.push(format!(
-            "the `{NAME}` hook's command for {} names another event or shim",
-            mislabelled.join(", ")
-        ));
-    }
     // agy skips a hook switched off by `"enabled": false` (antigravity.google/docs/hooks.md,
     // "Hook definition fields").
     if set.get("enabled") == Some(&Value::Bool(false)) {
@@ -281,11 +256,7 @@ mod tests {
         let doc = rendered();
         let set = &doc[NAME];
         for &(event, grouped) in AG_EVENTS {
-            assert_eq!(
-                installed_command(set, event, grouped),
-                Some(format!("{CMD} --hook-event {event}").as_str()),
-                "{event}"
-            );
+            assert_eq!(installed_command(set, event, grouped), Some(CMD), "{event}");
             if grouped {
                 assert_eq!(set[event][0]["matcher"], "*", "{event} matches every tool");
             } else {
@@ -326,27 +297,6 @@ mod tests {
         );
 
         let mut doc = rendered();
-        doc[NAME]["SessionStart"][0]["command"] = json!(format!("{CMD} --hook-event Stop"));
-        let parse = verify_schema(&doc.to_string());
-        assert!(
-            parse.issues.iter().any(|i| i.contains("SessionStart")),
-            "{:?}",
-            parse.issues
-        );
-
-        let mut doc = rendered();
-        doc[NAME]["Stop"][0]["command"] = json!(format!(
-            "{} --hook-event Stop",
-            CMD.replace("/opt/", "/old/")
-        ));
-        let parse = verify_schema(&doc.to_string());
-        assert!(
-            parse.issues.iter().any(|i| i.contains("Stop")),
-            "{:?}",
-            parse.issues
-        );
-
-        let mut doc = rendered();
         doc[NAME]["enabled"] = json!(false);
         let parse = verify_schema(&doc.to_string());
         assert!(
@@ -364,7 +314,7 @@ mod tests {
         use pixtuoid_core::source::decoder::decode_hook_payload;
         for &(event, _) in AG_EVENTS {
             let payload = json!({
-                pixtuoid_core::source::decoder::EVENT_STAMP: event,
+                "hookEventName": event,
                 "_pixtuoid_source": SOURCE_NAME,
                 "conversationId": "c1",
                 "workspacePaths": ["/repo"],

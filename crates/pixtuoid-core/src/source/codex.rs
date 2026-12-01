@@ -57,6 +57,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             tool_id_key: ToolIdKey::ToolUse,
             // Its arms and why: `decode_codex_hook_custom`.
             extend: decode_codex_hook_custom,
+            cross_fired: None,
         }),
         caps: SourceCaps {
             // A kill or crash fires no `SessionEnd`, which is teardown-only (#710),
