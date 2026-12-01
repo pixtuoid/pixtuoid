@@ -137,9 +137,8 @@ pub(crate) fn spawn_pipeline(
         DayCount::local(),
     ));
 
-    // Source-death side channel: a fatal source exit must reach the painter's
-    // footer. Deliberately NOT an AgentEvent — the one event channel carries agent
-    // activity, not source lifecycle.
+    // Source-death side channel, deliberately NOT an AgentEvent: the one event
+    // channel carries agent activity, not source lifecycle.
     let (deaths_tx, deaths_rx) = watch::channel(Vec::new());
     let mut manager = SourceManager::new();
     for src in sources {
