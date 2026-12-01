@@ -128,8 +128,10 @@ impl Drive {
         let mut decoded = Driven::empty();
         // Each line arrives alone, so it is a read of its own.
         let (own, mut fold) = (self.own_agent(), Fold::default());
+        fold.vouched(self, hooks.iter().chain(lines).map(|l| &l.borrow().vouch));
         let read = |line: &WireLine, events| {
-            fold.deliver(self, own, &[Some(line.as_str())], events, Some(&line.vouch))
+            let unchecked = line.vouch == super::Vouch::Unchecked;
+            fold.deliver(self, own, &[Some(line.as_str())], events, unchecked)
         };
         let sink = BreadcrumbSink::default();
         let (hooks, transcript) = tracing::subscriber::with_default(sink.clone(), || {

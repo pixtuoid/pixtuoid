@@ -47,16 +47,14 @@ fn sessions() -> (String, String) {
 
 /// SEEDED, and via the harness rather than a hand-built `SessionStart`: the
 /// parent registers from the watcher's first-sight seed keyed by grok's own
-/// registry row, so this cannot drift from what production does. The logical
-/// path reproduces grok's real layout because the id comes from the PARENT dir.
+/// registry row, so this cannot drift from what production does.
 fn transcript() -> Driven {
     let (parent, _) = sessions();
-    let d = Drive::transcript("grok", &format!("{parent}/updates.jsonl"))
+    let path = capture().join(&parent).join("updates.jsonl");
+    let d = Drive::transcript_at("grok", &path)
         .expect("grok has a line decoder")
         .seeded()
-        .lines(fixture_lines(
-            &capture().join(&parent).join("updates.jsonl"),
-        ));
+        .lines(fixture_lines(&path));
     d.assert_clean("grok delegation transcript");
     d
 }
@@ -157,6 +155,13 @@ fn a_child_outlives_its_first_stop_gate_and_leaves_on_its_own_session_end() {
     );
 }
 
+/// `file` of `background-subagent-hermetic`.
+fn background(file: &str) -> PathBuf {
+    sources_root()
+        .join("grok/fixtures/background-subagent-hermetic")
+        .join(file)
+}
+
 /// One lane of `background-subagent-hermetic`, read line by line: the spawn
 /// call each line starts, the call it ends, and the child whose own end it is.
 struct Lane {
@@ -168,11 +173,7 @@ struct Lane {
 
 impl Lane {
     fn read(file: &str, roles: impl Fn(&serde_json::Value) -> [Option<String>; 3]) -> Self {
-        let lines = fixture_lines(
-            &sources_root()
-                .join("grok/fixtures/background-subagent-hermetic")
-                .join(file),
-        );
+        let lines = fixture_lines(&background(file));
         let (mut starts, mut ends, mut child_ends) = (Vec::new(), Vec::new(), Vec::new());
         for line in &lines {
             let [start, end, child_end] =
@@ -239,16 +240,12 @@ impl Lane {
 /// transport, and its own end is.
 #[test]
 fn no_spawns_return_ends_a_child_still_working_on_either_transport() {
-    let parent = fixture_lines(
-        &sources_root()
-            .join("grok/fixtures/background-subagent-hermetic")
-            .join(HOOK_PAYLOADS),
-    )
-    .iter()
-    .map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).expect("valid json"))
-    .find(|v| v["hookEventName"] == "session_start")
-    .and_then(|v| v["sessionId"].as_str().map(str::to_owned))
-    .expect("the parent starts");
+    let parent = fixture_lines(&background(HOOK_PAYLOADS))
+        .iter()
+        .map(|l| serde_json::from_str::<serde_json::Value>(l.as_str()).expect("valid json"))
+        .find(|v| v["hookEventName"] == "session_start")
+        .and_then(|v| v["sessionId"].as_str().map(str::to_owned))
+        .expect("the parent starts");
     let text = |v: &serde_json::Value| v.as_str().map(str::to_owned);
     let hooks = Lane::read(HOOK_PAYLOADS, |v| {
         let parents = v["sessionId"] == parent.as_str();
@@ -284,7 +281,7 @@ fn no_spawns_return_ends_a_child_still_working_on_either_transport() {
     });
     let parent = AgentId::from_parts("grok", &parent);
     let child = hooks.outlives_the_last_spawn(&Drive::hooks(), parent, "the hook lane");
-    let seeded = Drive::transcript("grok", &transcript)
+    let seeded = Drive::transcript_at("grok", &background(&transcript))
         .expect("grok has a line decoder")
         .seeded();
     assert_eq!(
