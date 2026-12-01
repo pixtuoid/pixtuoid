@@ -173,9 +173,9 @@ pub(super) type BuildWatcher = Box<dyn Fn() -> notify::Result<Box<dyn Watcher + 
 pub(super) type BuildShared = Box<dyn Fn(&Path) -> notify::Result<Box<dyn Watcher + Send>> + Send>;
 
 /// How a [`Placement`]'s watches are hosted. Each placement gets fresh
-/// watchers: notify's backends key watches by path, so re-watching a recreated
-/// directory on a kept watcher lets the dead one's late removal (inotify's
-/// `DELETE_SELF`, Windows' silent unwatch) take the new watch with it.
+/// watchers, whose drop ends every old watch, one on a directory already gone
+/// included: macOS's kqueue dir watcher keeps a path it holds (`Vnodes::add`),
+/// so a recreated directory re-watched on a kept one would stay unwatched.
 pub(super) enum Backend {
     /// Both watches on one watcher, its events routed by [`Routed`]: one
     /// inotify instance per root, against `inotify(7)`'s per-user
