@@ -236,7 +236,7 @@ pub fn verify_lifecycle(dir: &Path) -> std::io::Result<Verdict> {
 /// Judge `p`'s runs together, `dirs` being all of them, for what no one
 /// scenario owns: a `not_yet` hook any run fired is Stale; the field census
 /// over `p`'s committed captures, where a kind or a field upstream renamed or
-/// dropped fails though the decoder still parses the line; and the literal
+/// dropped fails though the decoder still parses the unit; and the literal
 /// census (`literal_census`) over the fixtures of the scenarios that ran,
 /// where a value upstream renamed fails though every path still arrives.
 ///
@@ -358,13 +358,14 @@ fn literal_census(
 }
 
 /// The field census proper: each kind a committed capture has must be produced
-/// by some run, unless it is a hook `owed_hooks` names or a transcript kind
-/// whose every read field, `/type` included, `owed_fields` names; each read field of
-/// a produced kind carried, unless `owed_fields` names it; an owed field
-/// carried is Stale. A committed transcript line the strip left untyped has no
-/// kind to match: some run's transcript line must carry all of its read fields
-/// together, as a reader that keys on those fields alone takes any line that
-/// has them (a head scan's `cwd_extractor`).
+/// by some run, unless it is a hook `owed_hooks` names or a transcript or meta
+/// file kind whose every read field, a transcript's `/type` included,
+/// `owed_fields` names; each read field of a produced kind carried, unless
+/// `owed_fields` names it; an owed field carried is Stale. A committed
+/// transcript line the strip left untyped has no kind to match: some run's
+/// transcript line must carry all of its read fields together, as a reader
+/// that keys on those fields alone takes any line that has them (a head scan's
+/// `cwd_extractor`).
 fn census(
     reads: &Fields,
     carried: &Fields,
@@ -433,8 +434,8 @@ fn census(
 pub(crate) struct Fields {
     /// Every leaf of each kind of unit.
     by_kind: BTreeMap<String, BTreeSet<String>>,
-    /// The leaves of each unit taken whole: every one of a run's but its hook
-    /// payloads', or a committed capture's untyped transcript lines.
+    /// The leaves of each transcript line taken whole: every one of a run's, or
+    /// a committed capture's untyped ones.
     units: BTreeSet<BTreeSet<String>>,
     /// Every string leaf of each kind of unit, as `(pointer, value)`; a string
     /// that holds JSON (codex's `arguments`) is read on, under its pointer.
@@ -458,8 +459,8 @@ impl Fields {
             return;
         }
         let kind = kind_of(p, file, unit);
-        let untyped = !stamped && kind == TX;
-        if run && !stamped || untyped {
+        let untyped = kind == TX;
+        if kind.starts_with(TX) && (run || untyped) {
             self.units.insert(leaves.clone());
         }
         if run || !untyped {
@@ -476,7 +477,7 @@ impl Fields {
         out
     }
 
-    /// Whether a line of `kind` carried `path`.
+    /// Whether a unit of `kind` carried `path`.
     #[cfg(test)]
     pub(crate) fn has(&self, kind: &str, path: &str) -> bool {
         self.by_kind.get(kind).is_some_and(|p| p.contains(path))
@@ -4130,6 +4131,28 @@ mod tests {
         );
         let whole = fields(&[], &[&["/payload/cwd", "/payload/id", "/payload/more"]]);
         assert!(census(&reads, &whole, &[], &[], "s").is_empty());
+    }
+
+    /// The reader an untyped line feeds reads transcript lines, so a run's meta
+    /// file carrying its fields carries them to no reader of it.
+    #[test]
+    fn a_run_meta_file_carries_no_untyped_transcript_lines_reads() {
+        let p = profile("claude-code").expect("profile");
+        let untyped = serde_json::json!({"type": "", "cwd": "/w", "sessionId": "s"});
+        let (mut reads, mut carried) = (Fields::default(), Fields::default());
+        reads.add(p, Path::new("p/s1.jsonl"), &untyped, false);
+        let meta = Path::new("p/s1/subagents/agent-a1.meta.json");
+        carried.add(
+            p,
+            meta,
+            &serde_json::json!({"cwd": "/w", "sessionId": "s"}),
+            true,
+        );
+        let found = census(&reads, &carried, &[], &[], "s");
+        assert!(
+            found.len() == 1 && found[0].1.contains("with no type"),
+            "{found:?}"
+        );
     }
 
     #[test]
