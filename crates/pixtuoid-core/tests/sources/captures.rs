@@ -14,6 +14,11 @@ pub(crate) use pixtuoid_core::harness::sources_root;
 use pixtuoid_core::source::decoder::{FORWARDED_AT_STAMP, SOURCE_STAMP};
 use pixtuoid_core::source::registry;
 
+/// The capture of `scenario` that `source` recorded.
+pub(crate) fn scenario_dir(source: &str, scenario: &str) -> PathBuf {
+    pixtuoid_core::harness::fixtures_dir(&sources_root(), source).join(scenario)
+}
+
 /// A committed capture: the bytes, the record of where they came from, and the
 /// source the LAYOUT says owns them.
 pub(crate) struct Capture {

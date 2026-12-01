@@ -112,27 +112,10 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
         "the child's first life is GC'd after its turn end"
     );
 
-    // Turn N+1 is appended only after the straggler's read, so each is a read
-    // of its own.
     let next = serde_json::json!({
         "type": "event_msg",
         "payload": { "type": "task_started", "turn_id": "t2" }
     });
-    append(&rollout, &format!("{next}\n"));
-    let straggler = collect_until(
-        &mut rx,
-        "the straggler re-sends the held claim's start",
-        |e| start_id(e) == Some(child),
-    )
-    .await;
-    for (transport, ev) in straggler {
-        let late = ended + STRAGGLER_TTL - Duration::from_millis(1);
-        r.apply(&mut scene, ev, late, transport);
-    }
-    assert!(
-        !scene.agents.contains_key(&child),
-        "a straggler of the ended life came back (#242)"
-    );
     append(&rollout, &format!("{next}\n"));
     let revival = collect_until(
         &mut rx,
@@ -140,10 +123,10 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
         |e| start_id(e) == Some(child),
     )
     .await;
-    // Inside the #244 gate, which an end read from the child's own rollout
-    // never arms.
-    let turn = ended + STRAGGLER_TTL;
-    assert!(turn < ended + CHILD_END_GATE_TTL);
+    // Inside the straggler window and the #244 gate, which a start the rollout
+    // wrote after the end it reads passes.
+    let turn = ended + EXIT_GRACE_WINDOW + Duration::from_millis(1);
+    assert!(turn < ended + STRAGGLER_TTL && turn < ended + CHILD_END_GATE_TTL);
     for (transport, ev) in revival {
         r.apply(&mut scene, ev, turn, transport);
     }

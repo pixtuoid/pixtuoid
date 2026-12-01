@@ -892,10 +892,18 @@ impl Reducer {
                 cwd: &cwd,
             };
             let caught_up = self.corr.caught_up.contains(&agent_id);
+            let turns = &self.corr.turns;
+            let named = (turns.named(&agent_id))
+                .filter(|named| turns.opens(agent_id, named))
+                .cloned();
             self.enrich_existing_start(scene, agent_id, ctx, None, true, now);
-            // The read the watcher declared caught up goes on past the revive.
+            // The read the watcher declared caught up goes on past the revive,
+            // and so does a turn its hooks named that the read has yet to reach.
             if caught_up {
                 self.corr.caught_up.insert(agent_id);
+            }
+            if let Some(named) = named {
+                self.corr.turns.name(agent_id, named);
             }
         }
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
@@ -1321,9 +1329,11 @@ impl Reducer {
             // #242: hook deliveries ride per-connection tasks, so an end can be
             // DECODED ahead of its life's trailing events. A hook start after
             // the walkout is the child's next turn, judged below: the slot's
-            // own revive covered the window before it.
+            // own revive covered the window before it. So is a transcript's
+            // start after an end read from that same transcript, which
+            // delivers its lines in order.
             _ if corr.ended_within_straggler_window(id, now)
-                && !(from == Transport::Hook
+                && !((from == Transport::Hook || corr.last_end_was_own_turn(id))
                     && attempt.kind == AttemptKind::Start
                     && corr.child_ended_before(id, now, EXIT_GRACE_WINDOW)) =>
             {
