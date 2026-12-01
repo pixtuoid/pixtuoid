@@ -427,12 +427,7 @@ fn grok_s_hook_set_item_survives_its_last_turn_s_lagging_end() {
 /// What an order leaves of a slot that the order must not decide: its
 /// presence, whether it is exiting, its parent, its activity with its item's
 /// call id and tool kind, its tool-call count, its tokens, its model, its
-/// effort level and whether ultracode is on. Its presence
-/// and `exiting` still read the clock: the fold's final tick is the run's
-/// last arrival plus `harness::CASCADE_TICK`, and a slot goes once its exit is
-/// `EXIT_GRACE_WINDOW` old, so a slot whose exit can start on either side of
-/// `EXIT_GRACE_WINDOW` before that tick can be gone in one order and still
-/// exiting in another, whatever the merge does.
+/// effort level and whether ultracode is on ([`alike`]).
 #[derive(Debug, PartialEq)]
 struct Final {
     exiting: bool,
@@ -473,6 +468,21 @@ fn finals(m: &Merged) -> BTreeMap<AgentId, Final> {
             (agent, last)
         })
         .collect()
+}
+
+/// Whether two orders' [`finals`] agree, but for a slot one leaves exiting and
+/// the other already removed: the fold's final tick is the run's last arrival
+/// plus `harness::CASCADE_TICK`, a slot goes once its exit is
+/// `EXIT_GRACE_WINDOW` old, and an end a transcript line records starts that
+/// exit when the order delivers the line.
+fn alike(a: &BTreeMap<AgentId, Final>, b: &BTreeMap<AgentId, Final>) -> bool {
+    a.keys()
+        .chain(b.keys())
+        .all(|id| match (a.get(id), b.get(id)) {
+            (Some(x), Some(y)) => x == y,
+            (Some(left), None) | (None, Some(left)) => left.exiting,
+            (None, None) => true,
+        })
 }
 
 /// The registry rows with both a transcript and hooks: a CLI that gains the
@@ -560,6 +570,8 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         | AgentEvent::ToolUseEnd { .. }
         | AgentEvent::ToolUsePending { .. }
         | AgentEvent::TurnEnd { .. }
+        // It opens, closes and supersedes no turn.
+        | AgentEvent::TurnNamed { .. }
         | AgentEvent::UserActionRequest { .. }
         | AgentEvent::UserActionResolved {
             by: Resolution::Approved(_) | Resolution::Turn(_),
@@ -710,13 +722,15 @@ fn every_order_of_a_two_transport_run_ends_alike() {
                 echoed |= assert_ended_calls_stay_ended(run, m);
                 match &first {
                     None => first = Some((m.arrivals(), finals(m))),
-                    Some((order, first_finals)) => assert_eq!(
-                        finals(m),
-                        *first_finals,
-                        "{}: {:?} leaves its slots otherwise than {order:?}",
-                        run.name,
-                        m.arrivals()
-                    ),
+                    Some((order, first_finals)) => {
+                        let these = finals(m);
+                        assert!(
+                            alike(&these, first_finals),
+                            "{}: {:?} leaves its slots otherwise than {order:?}:\n{these:?}\n{first_finals:?}",
+                            run.name,
+                            m.arrivals()
+                        );
+                    }
                 }
             });
             assert!(orders >= 2, "{}: one order", run.name);

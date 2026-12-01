@@ -65,6 +65,12 @@ fn child_end_inference(slot: &AgentSlot) -> ChildEndInference {
     caps_of(slot).map_or(ChildEndInference::TaskDrain, |c| c.child_end_inference)
 }
 
+/// Whether `slot` is a child its own turn end ends
+/// ([`ChildEndInference::OwnTurnEnd`]).
+fn ends_with_own_turn(slot: &AgentSlot) -> bool {
+    slot.parent_id.is_some() && child_end_inference(slot) == ChildEndInference::OwnTurnEnd
+}
+
 fn shows_untracked_task(slot: &AgentSlot) -> bool {
     matches!(
         slot.state,
@@ -448,6 +454,11 @@ impl Reducer {
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, from, now);
             }
+            AgentEvent::TurnNamed { agent_id, turn } => {
+                if scene.agents.contains_key(&agent_id) {
+                    self.corr.turns.name(agent_id, turn);
+                }
+            }
             AgentEvent::UserActionRequest { .. } if !observed.is_none_or(|o| o.rose) => {}
             AgentEvent::UserActionRequest {
                 agent_id,
@@ -803,9 +814,15 @@ impl Reducer {
         from: Transport,
         now: SystemTime,
     ) {
-        let Some(brackets) = scene.agents.get(&agent_id).map(brackets_turns) else {
+        let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
+        // Its next turn is its next life's, which only a registration revives,
+        // and that revive would close a turn opened here and lose its end.
+        if slot.exiting_at.is_some() && ends_with_own_turn(slot) {
+            return;
+        }
+        let brackets = brackets_turns(slot);
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
             return;
         };
@@ -824,7 +841,8 @@ impl Reducer {
     }
 
     /// The `TurnEnd` arm: the agent's work ends, unless the ledger finds the
-    /// end [`End::Stale`].
+    /// end [`End::Stale`]; a child its own turn end ends leaves on the end of
+    /// the turn its hooks last named, or on any where none named one.
     fn apply_turn_end(
         &mut self,
         scene: &mut SceneState,
@@ -855,6 +873,16 @@ impl Reducer {
         };
         let resolved = self.close_turn(scene, agent_id, ended, from);
         self.end_item(scene, agent_id, resolved, applies, now);
+        let named_turn_ended = applies
+            && (self.corr.turns.named(&agent_id)).is_none_or(|named| Some(named) == turn.as_ref());
+        if named_turn_ended
+            && let Some(slot) = scene.agents.get_mut(&agent_id)
+            && ends_with_own_turn(slot)
+        {
+            self.corr.note_own_turn_end(agent_id, now);
+            // The child alone: a running grandchild ends on its own turn end.
+            fsm::mark_exiting(slot, now);
+        }
     }
 
     /// A turn's `ended`, on `from`: it ends the calls of the turns it closes,

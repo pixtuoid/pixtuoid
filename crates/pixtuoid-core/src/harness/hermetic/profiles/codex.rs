@@ -375,6 +375,27 @@ trust_level = "trusted"
                 ..Turn::PROFILE
             },
         },
+        // The seed's SubagentStop hook blocks the child's first stop, whose turn
+        // goes on (`core/src/session/turn.rs:854-894` at rust-v0.172.0).
+        Scenario {
+            name: "subagent-stop-hook",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "SubagentStart",
+                "SubagentStop",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn {
+                seed: Some("subagent-stop-hook"),
+                ..Turn::PROFILE
+            },
+        },
     ],
     script_vars: &[],
     not_yet: &[],

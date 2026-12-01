@@ -77,7 +77,7 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
         "type": "event_msg",
         "payload": { "type": "task_started", "turn_id": "t1" }
     });
-    write_lines(&rollout, &[meta, work.clone()]).await;
+    write_lines(&rollout, &[meta, work]).await;
     let claim = collect_until(
         &mut rx,
         "the watcher must claim the child's flat rollout",
@@ -88,28 +88,37 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
         r.apply(&mut scene, ev, SystemTime::now(), transport);
     }
 
-    apply_hook(
-        &mut r,
-        &mut scene,
-        serde_json::json!({
-            "hook_event_name": "SubagentStop",
-            "session_id": "parent-sess",
-            "agent_id": child_uuid,
-            "_pixtuoid_source": "codex",
-        }),
-    );
+    let end = serde_json::json!({
+        "type": "event_msg",
+        "payload": { "type": "task_complete", "turn_id": "t1" }
+    });
+    append(&rollout, &format!("{end}\n"));
+    let ended = SystemTime::now();
+    let read = collect_until(
+        &mut rx,
+        "the watcher must read the child's turn end",
+        |e| matches!(e, AgentEvent::TurnEnd { agent_id, .. } if *agent_id == child),
+    )
+    .await;
+    for (transport, ev) in read {
+        r.apply(&mut scene, ev, ended, transport);
+    }
     r.tick(
         &mut scene,
-        SystemTime::now() + EXIT_GRACE_WINDOW + Duration::from_secs(1),
+        ended + EXIT_GRACE_WINDOW + Duration::from_millis(1),
     );
     assert!(
         !scene.agents.contains_key(&child),
-        "the child's first life is GC'd after the SubagentStop"
+        "the child's first life is GC'd after its turn end"
     );
 
     // Turn N+1 is appended only after the straggler's read, so each is a read
     // of its own.
-    append(&rollout, &format!("{work}\n"));
+    let next = serde_json::json!({
+        "type": "event_msg",
+        "payload": { "type": "task_started", "turn_id": "t2" }
+    });
+    append(&rollout, &format!("{next}\n"));
     let straggler = collect_until(
         &mut rx,
         "the straggler re-sends the held claim's start",
@@ -117,24 +126,25 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
     )
     .await;
     for (transport, ev) in straggler {
-        // Past the #242 straggler window, so only the #244 gate refuses it.
-        let late = SystemTime::now() + STRAGGLER_TTL + Duration::from_secs(1);
+        let late = ended + STRAGGLER_TTL - Duration::from_millis(1);
         r.apply(&mut scene, ev, late, transport);
     }
     assert!(
         !scene.agents.contains_key(&child),
-        "a straggler inside the end gate is the stop's echo (#244)"
+        "a straggler of the ended life came back (#242)"
     );
-    append(&rollout, &format!("{work}\n"));
+    append(&rollout, &format!("{next}\n"));
     let revival = collect_until(
         &mut rx,
         "turn N+1 must re-send the held claim's start",
         |e| start_id(e) == Some(child),
     )
     .await;
+    // Inside the #244 gate, which an end read from the child's own rollout
+    // never arms.
+    let turn = ended + STRAGGLER_TTL;
+    assert!(turn < ended + CHILD_END_GATE_TTL);
     for (transport, ev) in revival {
-        // Inside the end gate a transcript start of the child is its echo (#244).
-        let turn = SystemTime::now() + CHILD_END_GATE_TTL;
         r.apply(&mut scene, ev, turn, transport);
     }
     assert!(

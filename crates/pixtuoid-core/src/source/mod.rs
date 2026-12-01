@@ -157,6 +157,16 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
     },
+    /// The turn a hook says its agent is in, ahead of what its transcript
+    /// writes of it (a codex child's `UserPromptSubmit`): it opens, closes and
+    /// supersedes no turn, and only that turn's end ends a child its own turn
+    /// end ends.
+    TurnNamed {
+        /// The agent the hook names the turn of.
+        agent_id: AgentId,
+        /// The turn.
+        turn: TurnKey,
+    },
     /// The agent is blocked on a permission/input prompt — the slot goes RequiresAction.
     ///
     /// `#[non_exhaustive]`: keeps adding a field non-breaking
@@ -564,6 +574,7 @@ impl AgentEvent {
             AgentEvent::ToolUsePending { agent_id, .. } => *agent_id,
             AgentEvent::TurnStart { agent_id, .. } => *agent_id,
             AgentEvent::TurnEnd { agent_id, .. } => *agent_id,
+            AgentEvent::TurnNamed { agent_id, .. } => *agent_id,
             AgentEvent::UserActionRequest { agent_id, .. } => *agent_id,
             AgentEvent::UserActionResolved { agent_id, .. } => *agent_id,
             AgentEvent::Rename { agent_id, .. } => *agent_id,
@@ -594,6 +605,7 @@ impl AgentEvent {
             | AgentEvent::UserActionRequest { .. }
             | AgentEvent::UserActionResolved { .. } => true,
             AgentEvent::SessionStart { .. }
+            | AgentEvent::TurnNamed { .. }
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }
             | AgentEvent::ParentLink { .. }
@@ -648,7 +660,8 @@ impl AgentEvent {
                 Resolution::Approved(id) => (Some(id), None),
                 Resolution::Turn(turn) => (None, Some(turn)),
             },
-            AgentEvent::TurnStart { agent_id: _, turn } => (None, Some(turn)),
+            AgentEvent::TurnStart { agent_id: _, turn }
+            | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),
             AgentEvent::TurnEnd { agent_id: _, turn } => (None, turn.as_mut()),
             AgentEvent::Usage {
                 agent_id: _,

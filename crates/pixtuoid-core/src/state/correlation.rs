@@ -13,8 +13,9 @@ use crate::state::requests::ActionRequests;
 use crate::state::turns::TurnLedger;
 
 /// How long the trailing events of a life a hook ended, or of a child's
-/// [`ChildEnd::Reported`] end, are refused (#242, either transport), and how long a top-level life a hook
-/// ended revives only on a hook start. Hook connections are per-connection
+/// [`ChildEnd::Reported`] or [`ChildEnd::OwnTurn`] end, are refused (#242,
+/// either transport), and how long a top-level life a hook ended revives only
+/// on a hook start. Hook connections are per-connection
 /// spawned tasks, so a session's SessionEnd and a trailing TurnEnd/ToolUseEnd can
 /// be DELIVERED reordered, and the straggler's `Identity` would otherwise
 /// re-register the ended session with NO SessionEnd left to remove it. The
@@ -68,7 +69,7 @@ pub(super) struct Lifecycle {
     /// The last APPLIED parent link.
     pub(super) parent_id: Option<AgentId>,
     /// The child's end; its slot's removal stamps one only when none came, and
-    /// a reported end replaces an inferred one.
+    /// an end of its own replaces an inferred one.
     pub(super) child_end: Option<ChildEnd>,
     /// When a hook ended this top-level life.
     pub(super) hook_ended_at: Option<SystemTime>,
@@ -86,6 +87,10 @@ impl Lifecycle {
 pub(super) enum ChildEnd {
     /// Its CLI's own SessionEnd for it.
     Reported(SystemTime),
+    /// The end of its own turn its hooks last named
+    /// ([`ChildEndInference::OwnTurnEnd`](crate::source::registry::ChildEndInference::OwnTurnEnd)),
+    /// read from its own transcript.
+    OwnTurn(SystemTime),
     /// Its slot was removed with no end of its own, after a cascade or a stale
     /// sweep: pixtuoid's guess.
     Inferred(SystemTime),
@@ -94,7 +99,7 @@ pub(super) enum ChildEnd {
 impl ChildEnd {
     fn at(self) -> SystemTime {
         match self {
-            Self::Reported(at) | Self::Inferred(at) => at,
+            Self::Reported(at) | Self::OwnTurn(at) | Self::Inferred(at) => at,
         }
     }
 }
@@ -353,15 +358,16 @@ impl Correlation {
             .is_some_and(|end| elapsed_at_least(now, end.at(), age))
     }
 
-    /// Whether `id` ended within [`STRAGGLER_TTL`] by a hook or by a reported
-    /// child end: a reordered trailing event of that life is a straggler.
+    /// Whether `id` ended within [`STRAGGLER_TTL`] by a hook or by a child end
+    /// of its CLI's own: a reordered trailing event of that life is a
+    /// straggler.
     pub(super) fn ended_within_straggler_window(&self, id: AgentId, now: SystemTime) -> bool {
         self.lifecycles.get(&id).is_some_and(|l| {
-            let reported = match l.child_end {
-                Some(ChildEnd::Reported(at)) => Some(at),
-                _ => None,
+            let own = match l.child_end {
+                Some(ChildEnd::Reported(at) | ChildEnd::OwnTurn(at)) => Some(at),
+                Some(ChildEnd::Inferred(_)) | None => None,
             };
-            [l.hook_ended_at, reported]
+            [l.hook_ended_at, own]
                 .into_iter()
                 .flatten()
                 .any(|ts| is_fresh(now, ts, STRAGGLER_TTL))
@@ -379,11 +385,13 @@ impl Correlation {
     }
 
     /// `id`'s end as a child within [`CHILD_END_GATE_TTL`] — the #244 gate's
-    /// predicate.
+    /// predicate. A [`ChildEnd::OwnTurn`] arms none: that end was read from
+    /// the child's own transcript, so no late first sight of it follows.
     pub(super) fn recent_child_end(&self, id: AgentId, now: SystemTime) -> Option<ChildEnd> {
         self.lifecycles
             .get(&id)
             .and_then(|l| l.child_end)
+            .filter(|end| !matches!(end, ChildEnd::OwnTurn(_)))
             .filter(|end| is_fresh(now, end.at(), CHILD_END_GATE_TTL))
     }
 
@@ -425,6 +433,11 @@ impl Correlation {
         } else if by == Transport::Hook {
             self.lifecycles.entry(id).or_default().hook_ended_at = Some(now);
         }
+    }
+
+    /// The child `id` ended with its own turn ([`ChildEnd::OwnTurn`]).
+    pub(super) fn note_own_turn_end(&mut self, id: AgentId, now: SystemTime) {
+        self.lifecycles.entry(id).or_default().child_end = Some(ChildEnd::OwnTurn(now));
     }
 
     /// `id`'s slot was removed: a child with no end of its own ends here,
