@@ -950,12 +950,14 @@ fn same_dir_artifact_misses_collapse_to_one_short_line_scattered_ones_do_not() {
 #[test]
 fn no_targets_uninstall_merge_claims_a_change_on_an_empty_config() {
     for t in crate::install::target::TARGETS {
-        let changed = t.primary.uninstall("").map(|o| o.changed);
-        assert!(
-            matches!(changed, Ok(false)),
-            "{}: an empty config bears no hooks to remove — got {changed:?}",
-            t.name
-        );
+        for empty in ["", "   \n"] {
+            let changed = t.primary.uninstall(empty).map(|o| o.changed);
+            assert!(
+                matches!(changed, Ok(false)),
+                "{}: an empty config ({empty:?}) bears no hooks to remove — got {changed:?}",
+                t.name
+            );
+        }
     }
 }
 

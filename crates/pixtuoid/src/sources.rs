@@ -1195,6 +1195,9 @@ mod tests {
             temp_env::with_vars(
                 [
                     ("XDG_CONFIG_HOME", Some(config.path())),
+                    // The launch heals OpenCode's retired stub too, whose path this
+                    // variable outranks.
+                    ("OPENCODE_CONFIG_DIR", None),
                     (install::io::HOOK_OVERRIDE_ENV, Some(hook.as_path())),
                 ],
                 || {

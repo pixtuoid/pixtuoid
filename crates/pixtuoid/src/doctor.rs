@@ -2564,7 +2564,7 @@ mod tests {
     }
 
     #[test]
-    fn diagnose_surfaces_an_install_broken_verdict_through_the_injected_config_root() {
+    fn diagnose_surfaces_an_install_broken_verdict_through_an_injected_primary_path() {
         use crate::install::{install_target, target::CLAUDE};
         let tmp = tempfile::TempDir::new().unwrap();
         let cfg = tmp.path().join("m/pixtuoid/hooks/hooks.json");
@@ -2578,7 +2578,7 @@ mod tests {
         });
         assert!(
             d.is_broken(),
-            "an install with a missing shim must read broken through the injected root"
+            "an install with a missing shim must read broken through the injected path"
         );
         assert!(
             (d.broken_install().map(|i| &i.issues).into_iter().flatten())

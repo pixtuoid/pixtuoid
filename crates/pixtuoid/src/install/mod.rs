@@ -40,8 +40,9 @@ pub(crate) struct InstalledPrimary(PathBuf);
 
 /// The primary `t`'s pixtuoid hooks are installed in, `None` when they aren't. Errs
 /// toward INCLUDED wherever it cannot tell: an UNREADABLE config counts as installed,
-/// because we cannot look and so must not claim otherwise, and a merged config that
-/// reads but cannot be PARSED falls back to the marker probe (`config_mentions_us`).
+/// because we cannot look and so must not claim otherwise; a merged config that reads
+/// but cannot be PARSED falls back to the marker probe (`config_mentions_us`); and an
+/// owned primary no format reads counts as installed ([`target::Primary::uninstall`]).
 pub(crate) fn installed_primary(
     t: &'static Target,
     config: Option<PathBuf>,
