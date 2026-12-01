@@ -144,9 +144,13 @@ impl TurnLedger {
         self.open.get(id)
     }
 
-    /// `id`'s hooks named its turn `key`.
+    /// `id`'s hooks named its turn `key`, kept only if a start of it
+    /// [`opens`](Self::opens) it: a hook delivered past its turn's end names
+    /// nothing.
     pub(crate) fn name(&mut self, id: AgentId, key: TurnKey) {
-        self.named.insert(id, key);
+        if self.opens(id, &key) {
+            self.named.insert(id, key);
+        }
     }
 
     /// The turn `id`'s hooks last named in this life, if any did.
@@ -481,6 +485,12 @@ mod tests {
             turns.end(id(), Some(&key("a")), Brackets::OneStream),
             End::Applied { implied: None },
             "the open turn's own end no longer applies"
+        );
+        turns.name(id(), key("a"));
+        assert_eq!(
+            turns.named(&id()),
+            Some(&key("b")),
+            "a closed turn's late name replaced the mark"
         );
         assert_eq!(
             turns.start(id(), key("b")),

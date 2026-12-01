@@ -1772,6 +1772,48 @@ fn a_codex_childs_next_turn_starting_on_its_rollout_first_loses_no_end() {
     );
 }
 
+/// Each prompt hook rides its own connection task (#242), so one can land after
+/// its turn ended and the next turn's prompt: a closed turn names nothing, and
+/// the next turn's end still ends the child.
+#[test]
+fn a_late_prompt_of_a_closed_turn_names_no_turn() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let cx = CodexTurns::new(&mut r, &mut scene);
+    let at = |ms| cx.t0 + Duration::from_millis(ms);
+    read(
+        &mut r,
+        &mut scene,
+        turn_start_event(cx.child, CodexTurns::T1),
+        at(1_000),
+    );
+    read(
+        &mut r,
+        &mut scene,
+        keyed_turn_end_event(cx.child, CodexTurns::T1),
+        at(2_000),
+    );
+    read(
+        &mut r,
+        &mut scene,
+        turn_start_event(cx.child, CodexTurns::T2),
+        at(2_017),
+    );
+    cx.prompt(&mut r, &mut scene, CodexTurns::T2, at(2_034));
+    cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(2_035));
+    assert!(cx.live(&scene), "its late prompt walked it out");
+    read(
+        &mut r,
+        &mut scene,
+        keyed_turn_end_event(cx.child, CodexTurns::T2),
+        at(3_000),
+    );
+    assert!(
+        !cx.live(&scene),
+        "a closed turn's late prompt kept the child past its next turn's end"
+    );
+}
+
 /// A hook and a transcript read are independent producers: a prompt naming a
 /// newer turn can land while a replay is between its older turns. The replay's
 /// next start revives the child keeping that mark, so the older turn's end
@@ -2076,6 +2118,84 @@ fn a_late_hook_of_a_codex_childs_ended_turn_is_refused_inside_the_straggler_wind
     assert!(
         scene.agents.contains_key(&cx.child),
         "past the window its hook registered nothing"
+    );
+}
+
+/// Its root's end, landing while a child walks out after its own turn end,
+/// outlives the child's slot. No start of the child, its rollout's or its
+/// hooks', registers it then, under the walking-out root whose removal would
+/// leave that slot behind, nor once the root has gone, as an orphan, through
+/// the window #244 refuses a dead child's echo for.
+#[test]
+fn a_codex_child_comes_back_by_no_start_under_a_root_that_walks_out_or_left() {
+    use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
+    const ROOT_LAG: Duration = Duration::from_secs(1);
+    let just = Duration::from_millis(1);
+    let late_hook = serde_json::json!({"hook_event_name": "PostToolUse", "turn_id": CodexTurns::T2,
+        "tool_name": "Bash", "tool_use_id": "call_late"});
+    let rollout = |cx: &CodexTurns, r: &mut Reducer, scene: &mut SceneState, at| {
+        cx.first_sight(r, scene, Some(cx.root), at);
+        read(r, scene, turn_start_event(cx.child, CodexTurns::T2), at);
+    };
+    let prompt = |cx: &CodexTurns, r: &mut Reducer, scene: &mut SceneState, at| {
+        cx.prompt(r, scene, CodexTurns::T2, at);
+    };
+    let hook = |cx: &CodexTurns, r: &mut Reducer, scene: &mut SceneState, at| {
+        cx.hook(r, scene, late_hook.clone(), Some(CodexTurns::CHILD), at);
+    };
+    type Start<'a> = &'a dyn Fn(&CodexTurns, &mut Reducer, &mut SceneState, SystemTime);
+    let starts: [(&str, Start); 3] = [("rollout", &rollout), ("prompt", &prompt), ("hook", &hook)];
+    let mut came_back = Vec::new();
+    let afters = [
+        EXIT_GRACE_WINDOW + just,
+        STRAGGLER_TTL + just,
+        ROOT_LAG + EXIT_GRACE_WINDOW + just,
+        CHILD_END_GATE_TTL - just,
+    ];
+    for after in afters {
+        for (what, start) in starts {
+            let mut scene = SceneState::uniform(4);
+            let mut r = Reducer::new();
+            let cx = CodexTurns::new(&mut r, &mut scene);
+            let end = cx.t0 + Duration::from_secs(1);
+            cx.prompt(&mut r, &mut scene, CodexTurns::T1, cx.t0);
+            read(
+                &mut r,
+                &mut scene,
+                turn_start_event(cx.child, CodexTurns::T1),
+                cx.t0,
+            );
+            read(
+                &mut r,
+                &mut scene,
+                keyed_turn_end_event(cx.child, CodexTurns::T1),
+                end,
+            );
+            sess_end(
+                &mut r,
+                &mut scene,
+                cx.root,
+                false,
+                end + ROOT_LAG,
+                Transport::Hook,
+            );
+            let at = end + after;
+            r.tick(&mut scene, at);
+            assert!(!scene.agents.contains_key(&cx.child), "its walkout ended");
+            assert_eq!(
+                scene.agents.contains_key(&cx.root),
+                after < ROOT_LAG + EXIT_GRACE_WINDOW,
+                "{after:?}: the root walks out until its own walkout ends"
+            );
+            start(&cx, &mut r, &mut scene, at);
+            if scene.agents.contains_key(&cx.child) {
+                came_back.push(format!("{what} {after:?} past its end"));
+            }
+        }
+    }
+    assert!(
+        came_back.is_empty(),
+        "registered under a root that walks out or left: {came_back:?}"
     );
 }
 

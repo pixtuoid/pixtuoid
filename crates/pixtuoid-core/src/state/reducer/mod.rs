@@ -248,6 +248,9 @@ enum Refusal {
     Straggler,
     /// A re-registration of a child that already ended (#244).
     ChildEnded,
+    /// A re-registration of a child its own turn end walked out, under no
+    /// live parent.
+    NoLiveParent,
     /// A transcript sight of a top-level life a hook ended.
     HookOwnsRevival,
 }
@@ -268,6 +271,12 @@ impl Refusal {
                 ?session_id,
                 ?proposed_parent,
                 "skipped child SessionStart — the child already ended (#244)"
+            ),
+            Self::NoLiveParent => tracing::debug!(
+                ?agent_id,
+                ?session_id,
+                ?proposed_parent,
+                "skipped child SessionStart — its own turn ended and its parent left or walks out"
             ),
             Self::HookOwnsRevival => tracing::debug!(
                 ?agent_id,
@@ -892,10 +901,7 @@ impl Reducer {
                 cwd: &cwd,
             };
             let caught_up = self.corr.caught_up.contains(&agent_id);
-            let turns = &self.corr.turns;
-            let named = (turns.named(&agent_id))
-                .filter(|named| turns.opens(agent_id, named))
-                .cloned();
+            let named = self.corr.turns.named(&agent_id).cloned();
             self.enrich_existing_start(scene, agent_id, ctx, None, true, now);
             // The read the watcher declared caught up goes on past the revive,
             // and so does a turn its hooks named that the read has yet to reach.
@@ -1293,9 +1299,10 @@ impl Reducer {
         let parent_lives =
             |p: &AgentId| scene.agents.get(p).is_some_and(|s| s.exiting_at.is_none());
         if let Some(slot) = scene.agents.get(&id) {
-            // An exiting root revives on a fresh start, an exiting child only
-            // on a hook start or its own next turn while its linked parent
-            // lives: a late duplicate can't un-exit a cascaded subagent.
+            // An exiting root revives on a fresh start, an exiting child on a
+            // hook start under a live parent or on its own next turn under one
+            // that lives or has no slot yet: a late duplicate can't un-exit a
+            // cascaded subagent.
             let revive = slot.exiting_at.is_some()
                 && match attempt.kind {
                     AttemptKind::Start if starts_fresh => {
@@ -1326,6 +1333,16 @@ impl Reducer {
         }
         let refusal = match attempt.kind {
             AttemptKind::Start if starts_fresh => revival_owned.then_some(Refusal::HookOwnsRevival),
+            // A child its own turn end walked out comes back under a live
+            // parent alone: one walking out would leave behind a slot
+            // registered now, and one with no slot is gone, since its rollout
+            // registers in the scan that registered this child, its process
+            // holding both open.
+            _ if corr.last_end_was_own_turn(id)
+                && !attempt.parent.as_ref().is_some_and(parent_lives) =>
+            {
+                Some(Refusal::NoLiveParent)
+            }
             // #242: hook deliveries ride per-connection tasks, so an end can be
             // DECODED ahead of its life's trailing events. A hook start after
             // the walkout is the child's next turn, judged below: the slot's

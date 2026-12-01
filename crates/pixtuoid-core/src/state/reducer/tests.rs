@@ -272,7 +272,7 @@ fn an_action_request_is_evicted_on_apply_path_sweep() {
 /// Every attempt against every end it can meet, on both sides of each window.
 #[test]
 fn authorizes_decides_each_attempt_by_the_end_it_meets() {
-    use super::{Attempt, AttemptKind, Refusal, Verdict};
+    use super::{Attempt, AttemptKind, EXIT_GRACE_WINDOW, Refusal, Verdict};
     use crate::AgentId;
     use crate::source::{AgentEvent, Transport};
     use crate::state::SceneState;
@@ -289,11 +289,26 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
         at(AttemptKind::Start, None),
         at(AttemptKind::Start, Some(parent)),
     );
-    let identity = at(AttemptKind::Identity, None);
+    let (identity, child_identity) = (
+        at(AttemptKind::Identity, None),
+        at(AttemptKind::Identity, Some(parent)),
+    );
     let (hook, jsonl) = (Transport::Hook, Transport::Jsonl);
     use Verdict::{Create, Refuse};
+    let parent_start = AgentEvent::SessionStart {
+        agent_id: parent,
+        source: "codex".into(),
+        session_id: "p".into(),
+        cwd: PathBuf::from("/repo"),
+        parent_id: None,
+    };
+    #[derive(Clone, Copy, Debug)]
+    enum End {
+        Hook { as_child: bool },
+        OwnTurn { parent_lives: bool },
+    }
 
-    // No slot: the attempt meets only the recorded end.
+    // No slot: the attempt meets only the recorded end and its parent's slot.
     for (end, rows) in [
         (
             None,
@@ -304,7 +319,7 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
             ],
         ),
         (
-            Some(false),
+            Some(End::Hook { as_child: false }),
             vec![
                 (root, hook, t0 + STRAGGLER_TTL - ms, Create),
                 (
@@ -330,7 +345,7 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
             ],
         ),
         (
-            Some(true),
+            Some(End::Hook { as_child: true }),
             vec![
                 (root, jsonl, t0 + STRAGGLER_TTL - ms, Create),
                 (
@@ -367,11 +382,82 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
                 (child, jsonl, t0 + CHILD_END_GATE_TTL, Create),
             ],
         ),
+        (
+            Some(End::OwnTurn { parent_lives: true }),
+            vec![
+                (
+                    child,
+                    hook,
+                    t0 + EXIT_GRACE_WINDOW - ms,
+                    Refuse(Refusal::Straggler),
+                ),
+                (child, hook, t0 + EXIT_GRACE_WINDOW, Create),
+                (
+                    child,
+                    jsonl,
+                    t0 + EXIT_GRACE_WINDOW - ms,
+                    Refuse(Refusal::Straggler),
+                ),
+                (child, jsonl, t0 + EXIT_GRACE_WINDOW, Create),
+                (
+                    child_identity,
+                    hook,
+                    t0 + STRAGGLER_TTL - ms,
+                    Refuse(Refusal::Straggler),
+                ),
+                (child_identity, hook, t0 + STRAGGLER_TTL, Create),
+                (
+                    child_identity,
+                    jsonl,
+                    t0 + STRAGGLER_TTL - ms,
+                    Refuse(Refusal::Straggler),
+                ),
+                (child_identity, jsonl, t0 + STRAGGLER_TTL, Create),
+            ],
+        ),
+        (
+            Some(End::OwnTurn {
+                parent_lives: false,
+            }),
+            vec![
+                (
+                    child,
+                    hook,
+                    t0 + EXIT_GRACE_WINDOW,
+                    Refuse(Refusal::NoLiveParent),
+                ),
+                (
+                    child,
+                    jsonl,
+                    t0 + EXIT_GRACE_WINDOW,
+                    Refuse(Refusal::NoLiveParent),
+                ),
+                (
+                    child_identity,
+                    hook,
+                    t0 + STRAGGLER_TTL,
+                    Refuse(Refusal::NoLiveParent),
+                ),
+                (
+                    child_identity,
+                    jsonl,
+                    t0 + CHILD_END_GATE_TTL,
+                    Refuse(Refusal::NoLiveParent),
+                ),
+            ],
+        ),
     ] {
         let mut r = super::Reducer::new();
-        let scene = SceneState::uniform(4);
-        if let Some(as_child) = end {
-            r.corr.note_end(id, Transport::Hook, as_child, t0);
+        let mut scene = SceneState::uniform(4);
+        match end {
+            None => {}
+            Some(End::Hook { as_child }) => r.corr.note_end(id, hook, as_child, t0),
+            Some(End::OwnTurn { parent_lives }) => {
+                if parent_lives {
+                    r.apply(&mut scene, parent_start.clone(), t0, hook);
+                }
+                r.corr.note_own_turn_end(id, t0);
+            }
         }
         for (attempt, from, now, want) in rows {
             assert_eq!(
@@ -387,18 +473,7 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
     // re-admits the child, under its live parent, explicit or remembered.
     let mut r = super::Reducer::new();
     let mut scene = SceneState::uniform(4);
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: "codex".into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
+    r.apply(&mut scene, parent_start.clone(), t0, hook);
     r.corr
         .link_applied_parent(id, parent, crate::state::correlation::LinkedLife::Live);
     r.corr.note_removed(id, t0);
@@ -490,6 +565,38 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
         enrich(false),
         "a cascaded subagent never revives in place"
     );
+
+    // A child its own turn's end walked out: its next turn revives it under a
+    // parent that lives or has no slot yet, and after no other end.
+    let next_turn = at(AttemptKind::NextTurn, Some(parent));
+    for (parent_exiting, own_turn, want) in [
+        (Some(false), true, enrich(true)),
+        (None, true, enrich(true)),
+        (Some(true), true, enrich(false)),
+        (Some(false), false, enrich(false)),
+    ] {
+        let mut r = super::Reducer::new();
+        let mut scene = SceneState::uniform(4);
+        if parent_exiting.is_some() {
+            r.apply(&mut scene, parent_start.clone(), t0, hook);
+        }
+        r.apply(&mut scene, start(Some(parent)), t0, hook);
+        if own_turn {
+            r.corr.note_own_turn_end(id, t0);
+        } else {
+            r.corr.note_end(id, hook, true, t0);
+        }
+        for (agent, exiting) in [(id, true), (parent, parent_exiting == Some(true))] {
+            if exiting && let Some(slot) = scene.agents.get_mut(&agent) {
+                slot.exiting_at = Some(t0);
+            }
+        }
+        assert_eq!(
+            r.authorizes(&scene, id, next_turn, jsonl, t0 + ms),
+            want,
+            "parent exiting {parent_exiting:?}, own turn {own_turn}"
+        );
+    }
 }
 
 /// A parentless start that adopts its remembered parent makes the slot a

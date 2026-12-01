@@ -19,7 +19,7 @@ use crate::{
 async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn() {
     use pixtuoid_core::source::decoder::decode_hook_payload;
     use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, EXIT_GRACE_WINDOW, STRAGGLER_TTL};
-    use pixtuoid_core::{Reducer, SceneState};
+    use pixtuoid_core::{ActivityState, Reducer, SceneState};
 
     fast_watch();
     let dir = TempDir::new().unwrap();
@@ -119,10 +119,14 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
     append(&rollout, &format!("{next}\n"));
     let revival = collect_until(
         &mut rx,
-        "turn N+1 must re-send the held claim's start",
-        |e| start_id(e) == Some(child),
+        "turn N+1 must re-send the held claim's start, then its turn's",
+        |e| matches!(e, AgentEvent::TurnStart { agent_id, .. } if *agent_id == child),
     )
     .await;
+    assert!(
+        revival.iter().any(|(_, e)| start_id(e) == Some(child)),
+        "turn N+1 re-sent no start of the held claim"
+    );
     // Inside the straggler window and the #244 gate, which a start the rollout
     // wrote after the end it reads passes.
     let turn = ended + EXIT_GRACE_WINDOW + Duration::from_millis(1);
@@ -130,9 +134,14 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
     for (transport, ev) in revival {
         r.apply(&mut scene, ev, turn, transport);
     }
+    let slot = scene
+        .agents
+        .get(&child)
+        .expect("turn N+1 must re-register the child");
     assert!(
-        scene.agents.contains_key(&child),
-        "turn N+1 must re-register the child"
+        slot.exiting_at.is_none() && slot.state == ActivityState::Running { item: None },
+        "turn N+1 left the child out of work: {:?}",
+        slot.state
     );
     assert_eq!(
         scene.agents.get(&child).map(|s| s.parent_id),
