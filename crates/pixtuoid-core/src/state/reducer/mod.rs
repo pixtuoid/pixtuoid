@@ -846,19 +846,9 @@ impl Reducer {
             if !revives {
                 return;
             }
-            let (source, session_id, cwd) = (
-                Arc::clone(&slot.source),
-                Arc::clone(&slot.session_id),
-                Arc::clone(&slot.cwd),
-            );
-            let ctx = IdentityCtx {
-                source: &source,
-                session_id: &session_id,
-                cwd: &cwd,
-            };
             let caught_up = self.corr.caught_up.contains(&agent_id);
             let named = self.corr.turns.named(&agent_id).cloned();
-            self.enrich_existing_start(scene, agent_id, ctx, None, true, now);
+            self.revive_in_place(scene, agent_id, now);
             // The read the watcher declared caught up goes on past the revive,
             // and so does a turn its hooks named that the read has yet to reach.
             if caught_up {
@@ -1403,18 +1393,26 @@ impl Reducer {
             }
         }
         slot.last_event_at = now;
-        // Seating skips one walking out, so a desk may have freed mid-exit.
-        let seat = revive && slot.desk.is_none();
         if revive {
-            // Route through fsm so an in-flight Running span folds into
-            // `running_ms` — a direct `state = Idle` here silently dropped it.
-            fsm::resurrect_in_place(slot, now);
-            // Retire the dead life's correlation as `sweep_exited` would have;
-            // `recent_proof_of_life` deliberately SURVIVES a resurrect.
-            self.remove_agent_correlation(&agent_id);
-            if let Some(p) = slot.parent_id {
-                self.corr.link_applied_parent(agent_id, p, LinkedLife::Live);
-            }
+            self.revive_in_place(scene, agent_id, now);
+        }
+    }
+
+    /// Bring `agent_id`'s exiting slot back where it stands, as a new life.
+    fn revive_in_place(&mut self, scene: &mut SceneState, agent_id: AgentId, now: SystemTime) {
+        let Some(slot) = scene.agents.get_mut(&agent_id) else {
+            return;
+        };
+        // Seating skips one walking out, so a desk may have freed mid-exit.
+        let seat = slot.desk.is_none();
+        // Route through fsm so an in-flight Running span folds into
+        // `running_ms` — a direct `state = Idle` here silently dropped it.
+        fsm::resurrect_in_place(slot, now);
+        // Retire the dead life's correlation as `sweep_exited` would have;
+        // `recent_proof_of_life` deliberately SURVIVES a resurrect.
+        self.remove_agent_correlation(&agent_id);
+        if let Some(p) = slot.parent_id {
+            self.corr.link_applied_parent(agent_id, p, LinkedLife::Live);
         }
         if seat {
             scene.seat_unseated(|_| true, |_| Some(now));
