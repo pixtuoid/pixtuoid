@@ -517,14 +517,9 @@ fn looks_random(suffix: &str) -> bool {
 /// run starts and again as it ends.
 const SUBAGENT_META: Sidecar = Sidecar {
     suffix: META_SUFFIX,
-    has_one: is_subagent_transcript,
+    has_one: crate::source::decoder::is_subagent_path,
     decode: decode_meta,
 };
-
-/// Whether a transcript is a subagent's, `agent-<id>.jsonl`.
-fn is_subagent_transcript(transcript: &Path) -> bool {
-    cc_id_from_path(transcript).starts_with(SUBAGENT_STEM)
-}
 
 /// What a subagent's transcript stem starts with ([`subagent_session`]).
 const SUBAGENT_STEM: &str = "agent-";
@@ -547,7 +542,7 @@ fn decode_meta(transcript: &str, source: &str, meta: &Value) -> Vec<AgentEvent> 
         Some("foreground") => {}
         Some("background") | None => return Vec::new(),
         Some(other) => {
-            crate::source::drift::unknown_event(source, other);
+            crate::source::drift::unknown_event(source, &format!("requestShape:{other}"));
             return Vec::new();
         }
     }
@@ -1521,7 +1516,7 @@ mod tests {
                 &logs,
                 SOURCE_NAME,
                 crate::source::drift::DriftKind::UnknownEvent,
-                &[("name", "detached")]
+                &[("name", "requestShape:detached")]
             ),
             "{logs}"
         );

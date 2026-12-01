@@ -966,7 +966,7 @@ mod recorder {
         let derive = |path: &Path| {
             (
                 registry::id_deriver_for(source)(path),
-                pixtuoid_core::harness::parent_by_path(source, path),
+                pixtuoid_core::harness::detect_parent_id(path, source),
             )
         };
         let name = fresh.file_name().expect("a walked file has a name");

@@ -512,9 +512,9 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// The parent a first sight reads off a `source` transcript's path, as its
-/// registration names it (a Claude Code subagent's root).
-pub fn parent_by_path(source: &str, transcript: &Path) -> Option<crate::AgentId> {
+/// [`decoder::detect_parent_id`](crate::source::decoder::detect_parent_id), for
+/// the recorder and the tests outside the crate.
+pub fn detect_parent_id(transcript: &Path, source: &str) -> Option<crate::AgentId> {
     crate::source::decoder::detect_parent_id(transcript, source)
 }
 

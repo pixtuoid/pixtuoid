@@ -7,8 +7,8 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, Reducer, STRAGGLER_TTL};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, identity, keyed_turn_end_event, sess_end, start, start_as, tool_use_end,
-    tool_use_start, turn_end, turn_start_event,
+    HOOK_AND_TRANSCRIPT, cc_notice, identity, keyed_turn_end_event, sess_end, start, start_as,
+    tool_use_end, tool_use_start, turn_end, turn_start_event,
 };
 
 #[test]
@@ -318,24 +318,6 @@ fn ended_child(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentId, Sy
     r.tick(scene, stop + EXIT_GRACE_WINDOW + Duration::from_secs(1));
     assert!(!scene.agents.contains_key(&child), "child GC'd");
     (parent, child, stop)
-}
-
-/// A claude-code background child's end: its run's notice on its root's
-/// transcript, as CC writes one for an idle root
-/// (`claude_code/fixtures/subagent-hermetic`).
-fn cc_notice(r: &mut Reducer, scene: &mut SceneState, sid: &str, agent: &str, at: SystemTime) {
-    let text = format!(
-        "<task-notification>\n<task-id>{agent}</task-id>\n<status>completed</status>\n\
-         </task-notification>"
-    );
-    let line = serde_json::json!({"type": "user", "timestamp": "2026-11-30T18:04:29.468Z",
-        "origin": {"kind": "task-notification", "producer": "session-task"},
-        "message": {"role": "user", "content": text}});
-    let transcript = format!("/p/{sid}.jsonl");
-    let decode = pixtuoid_core::source::claude_code::decode_cc_line;
-    for ev in decode(&transcript, "claude-code", line) {
-        r.apply(scene, ev, at, Transport::Jsonl);
-    }
 }
 
 /// A transcript's late first sight of a child that already ended is its echo

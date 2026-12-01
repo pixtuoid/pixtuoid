@@ -1220,9 +1220,7 @@ mod tests {
     fn a_cancel_runs_on_a_tui_whose_row_names_its_cancel_keys() {
         // A headless run has no way to cancel its turn.
         for p in PROFILES {
-            for s in (p.scenarios.iter())
-                .filter(|s| matches!(s.shape, Shape::Cancel | Shape::ChildCancel))
-            {
+            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
                 let Surface::Tui { row } = s.surface else {
                     panic!("{}/{} runs headless", p.source, s.name);
                 };
@@ -1242,9 +1240,7 @@ mod tests {
         let reply = stream_reply();
         assert!(reply.starts_with(&format!("{STREAM_CUE}\n")));
         for p in PROFILES {
-            for s in (p.scenarios.iter())
-                .filter(|s| matches!(s.shape, Shape::Cancel | Shape::ChildCancel))
-            {
+            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )

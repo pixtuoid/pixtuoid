@@ -9,9 +9,9 @@ use pixtuoid_core::state::{ActivityState, SceneState, ToolUse};
 use serde_json::json;
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, delegating_pair, delegating_pair_on,
-    start, start_as, tool_use_end, tool_use_start, turn_end, user_action_request,
-    user_action_request_for,
+    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, cc_notice, delegating_pair,
+    delegating_pair_on, start, start_as, tool_use_end, tool_use_start, turn_end,
+    user_action_request, user_action_request_for,
 };
 
 #[track_caller]
@@ -2178,11 +2178,6 @@ fn a_claude_code_background_child_outlives_its_launch() {
         "agent_type": "general-purpose"});
     let returned = json!({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "toolu_1",
         "tool_response": {"status": "async_launched", "agentId": "a234ddfa51533488f"}});
-    let notice = json!({"type": "user", "timestamp": "2026-11-27T17:51:03.440Z",
-        "origin": {"kind": "task-notification", "producer": "session-task"},
-        "message": {"role": "user", "content": "<task-notification>\n\
-            <task-id>a234ddfa51533488f</task-id>\n<status>completed</status>\n\
-            </task-notification>"}});
     let child = AgentId::from_parts("claude-code", "agent-a234ddfa51533488f");
     for start_first in [true, false] {
         let mut scene = SceneState::uniform(4);
@@ -2221,11 +2216,7 @@ fn a_claude_code_background_child_outlives_its_launch() {
                 .is_some_and(|s| s.exiting_at.is_none()),
             "start_first={start_first}: the launch's drain walked the running child out"
         );
-        let transcript = format!("/p/{SID}.jsonl");
-        let decode = pixtuoid_core::source::claude_code::decode_cc_line;
-        for ev in decode(&transcript, "claude-code", notice.clone()) {
-            r.apply(&mut scene, ev, past, Transport::Jsonl);
-        }
+        cc_notice(&mut r, &mut scene, SID, "a234ddfa51533488f", past);
         assert!(
             scene.agents[&child].exiting_at.is_some(),
             "start_first={start_first}: its run's notice ends it"

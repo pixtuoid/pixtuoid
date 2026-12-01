@@ -595,26 +595,19 @@ pub(super) async fn walk_jsonl(
 /// Send what `path`'s sidecar holds, once: after a read its registration
 /// stands on, the first time the file holds one whole value.
 async fn read_sidecar(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
-    let unread =
-        |sight: Option<&Sight>| matches!(sight, Some(Sight::Claimed(r)) if !r.sidecar_read);
-    if !unread(ctx.seen.lock().await.get(path)) {
-        return;
-    }
-    let file = decoders.sidecar.and_then(|s| Some((s, s.path_for(path)?)));
-    let events = match file {
-        None => Vec::new(),
-        Some((sidecar, file)) => {
-            let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
-            let read = read_prefix(&file, Sidecar::MAX_BYTES).await;
-            match read.and_then(|bytes| sidecar.events(&bytes, &transcript, ctx.source)) {
-                Some(events) => events,
-                None => return,
-            }
-        }
+    let file = match ctx.seen.lock().await.get_mut(path) {
+        Some(Sight::Claimed(claim)) => Sidecar::unread(decoders.sidecar, claim, path),
+        _ => None,
     };
-    if let Some(Sight::Claimed(r)) = ctx.seen.lock().await.get_mut(path) {
-        r.sidecar_read = true;
-    }
+    let Some((sidecar, file)) = file else {
+        return;
+    };
+    let read = read_prefix(&file, Sidecar::MAX_BYTES).await;
+    let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
+    let events = match ctx.seen.lock().await.get_mut(path) {
+        Some(Sight::Claimed(claim)) => sidecar.take(claim, read, &transcript, ctx.source),
+        _ => return,
+    };
     for ev in events {
         if ctx.tx.send((Transport::Jsonl, ev)).await.is_err() {
             return;

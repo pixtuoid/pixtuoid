@@ -61,9 +61,9 @@ pub use captures::{
     DRIVER_COPY, DRIVER_DIR_ENV, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, OUTSIDE_CONFORMANCE,
     PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base,
     capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
-    captures, files_under, fixtures_dir, jsonl_files_under, parent_by_path, required_version_probe,
-    sidecar_of, slashed_under, transcript_in, transcripts_in, transcripts_under, version_answer,
-    wait_until,
+    captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under,
+    required_version_probe, sidecar_of, slashed_under, transcript_in, transcripts_in,
+    transcripts_under, version_answer, wait_until,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
@@ -776,31 +776,25 @@ impl Fold {
     /// `read_sidecar`: after a read its claim stands on, the first time the
     /// file holds one whole value.
     fn sidecar(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
-        let Some(Sighted {
-            sight: Sight::Claimed(claim),
-            ..
-        }) = own.and_then(|id| self.sights.get_mut(&id))
+        let (
+            Some((source, path)),
+            Some(Sighted {
+                sight: Sight::Claimed(claim),
+                ..
+            }),
+        ) = (
+            drive.keyed_on(),
+            own.and_then(|id| self.sights.get_mut(&id)),
+        )
         else {
             return Vec::new();
         };
-        let Some((source, path)) = drive.keyed_on().filter(|_| !claim.sidecar_read) else {
+        let Some((sidecar, file)) = Sidecar::unread(registry::sidecar_for(source), claim, path)
+        else {
             return Vec::new();
         };
-        let file = registry::sidecar_for(source).and_then(|s| Some((s, s.path_for(path)?)));
-        let events = match file {
-            None => Vec::new(),
-            Some((sidecar, file)) => {
-                let cap = Sidecar::MAX_BYTES as u64;
-                let read = crate::source::read_bounded_bytes(&file, cap).ok();
-                let transcript = path.to_string_lossy();
-                match read.and_then(|bytes| sidecar.events(&bytes, &transcript, source)) {
-                    Some(events) => events,
-                    None => return Vec::new(),
-                }
-            }
-        };
-        claim.sidecar_read = true;
-        events
+        let read = crate::source::read_bounded_bytes(&file, Sidecar::MAX_BYTES as u64).ok();
+        sidecar.take(claim, read, &path.to_string_lossy(), source)
     }
 
     /// Fold [`Self::deliver`]'s delivery for one read.
