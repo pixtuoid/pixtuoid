@@ -26,6 +26,7 @@ mutants.out.old/
 
 # Recorder output awaiting a diff — promote it or delete it, never commit it.
 *.jsonl.new
+*.meta.json.new
 provenance.json.new
 
 # Any of these switches Claude Code to CLAUDE.md-only, hiding every AGENTS.md.

@@ -172,38 +172,21 @@ fn the_walk_sees_every_provenance_on_disk() {
          a file outside every layout shape is one no rule applies to"
     );
     // Provenance counting cannot see an orphan that declares NOTHING, so account
-    // for the WIRE files too: every `.jsonl`, and every file a capture holds but
-    // its record, must be one its capture claims.
-    let mut wire_on_disk: BTreeSet<PathBuf> = BTreeSet::new();
-    fn wire(dir: &Path, out: &mut BTreeSet<PathBuf>) {
-        for e in read_dir_or_panic(dir) {
-            let p = e.path();
-            if p.is_dir() {
-                wire(&p, out);
-            } else if p.extension().and_then(|s| s.to_str()) == Some("jsonl") {
-                out.insert(p);
-            }
-        }
-    }
-    wire(&sources_root(), &mut wire_on_disk);
-    for c in every_capture() {
-        let held = pixtuoid_core::harness::files_under(&c.dir).into_iter();
-        wire_on_disk.extend(held.filter(|f| *f != c.provenance_path));
-    }
+    // for the WIRE files too.
     let rel = |p: &Path| {
         pixtuoid_core::harness::slashed_under(&sources_root(), p)
             .expect("every wire file is under tests/sources")
     };
-    let claimed: BTreeSet<PathBuf> = every_capture().iter().flat_map(Capture::claimed).collect();
-    let orphans: Vec<String> = wire_on_disk.difference(&claimed).map(|p| rel(p)).collect();
+    let orphans: Vec<String> = (pixtuoid_core::harness::unclaimed(&sources_root()).iter())
+        .map(|p| rel(p))
+        .collect();
     assert!(
         orphans.is_empty(),
         "wire bytes no capture claims — a `.jsonl` dropped straight into \
          `<module>/fixtures/`, or a whole unregistered `<name>/fixtures/` dir, \
-         declares no provenance and so nothing decodes or scans it; or a file inside \
-         a capture outside what it claims (`harness::capture_files_under`), one its \
-         source's watcher refuses or a sidecar no transcript has, which no decoder \
-         reads:\n  {}",
+         declares no provenance and so nothing decodes or scans it; or one inside a \
+         capture its source's watcher refuses, or a sidecar no transcript has \
+         (`harness::unclaimed`):\n  {}",
         orphans.join("\n  ")
     );
     // The PREMISE, not a hand-picked count floor: three sibling floors for this

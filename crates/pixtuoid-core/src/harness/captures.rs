@@ -510,8 +510,8 @@ pub fn jsonl_files_under(dir: &Path) -> Vec<PathBuf> {
 /// Every file of a `source` capture under `dir`, sorted: what its watcher reads
 /// there ([`watched_under`]), its [`HOOK_PAYLOADS`] and each read transcript's
 /// sidecar, but a run dir's [`DRIVER_COPY`]. The recorder copies, strips, scans
-/// and replaces these; the corpus gates claim them, and what else a capture
-/// holds is an orphan.
+/// and replaces these; the corpus gates claim them, and a wire file beside them
+/// they don't is an orphan ([`unclaimed`]).
 pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
     let driver = dir.join(DRIVER_COPY);
     let mut files: Vec<PathBuf> = (watched_under(source, dir).into_iter())
@@ -526,6 +526,26 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
     files.sort();
     files.dedup();
     files
+}
+
+/// Each file under a corpus `root` named as wire bytes, a `.jsonl` or a
+/// registered source's sidecar, that no capture claims ([`capture_files_under`]),
+/// sorted: nothing decodes or scans it.
+pub fn unclaimed(root: &Path) -> Vec<PathBuf> {
+    let claimed: std::collections::BTreeSet<PathBuf> = (captures(root).iter())
+        .flat_map(|c| capture_files_under(&c.source, &c.dir))
+        .collect();
+    let suffixes: Vec<&str> = (registry::registered_source_names())
+        .filter_map(|source| Some(registry::sidecar_for(source)?.suffix))
+        .collect();
+    let is_wire = |file: &Path| {
+        file.extension().is_some_and(|x| x == "jsonl")
+            || (file.file_name().and_then(|n| n.to_str()))
+                .is_some_and(|n| suffixes.iter().any(|s| n.ends_with(s)))
+    };
+    (files_under(root).into_iter())
+        .filter(|f| is_wire(f) && !claimed.contains(f))
+        .collect()
 }
 
 /// The first sight's parent reader, `decoder::detect_parent_id`, for the
@@ -1400,6 +1420,47 @@ mod tests {
         std::fs::write(d.path().join("born.jsonl"), "{\"type\":\"title\"}\n").expect("write");
         let got = transcripts_under("omp", d.path());
         assert_eq!(got, [d.path().join("Reader.jsonl")]);
+    }
+
+    /// A corpus's unclaimed wire files are each `.jsonl` and each sidecar-named
+    /// file no capture claims: one dropped beside the captures, one a capture's
+    /// source refuses, a sidecar no transcript has. The recorder's `.new`
+    /// copies and a file of another name are no wire bytes.
+    #[test]
+    fn a_corpus_lists_the_wire_files_no_capture_claims() {
+        let write = |path: &Path| {
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(path, "{}\n").expect("write");
+        };
+        let root = tempfile::tempdir().expect("tempdir");
+        let cc = fixtures_dir(root.path(), "claude-code");
+        let subagents = cc.join("s/r/subagents");
+        let logs = fixtures_dir(root.path(), "antigravity").join("s/c/.system_generated/logs");
+        for path in [
+            cc.join("loose.jsonl"),
+            cc.join("s").join(PROVENANCE),
+            cc.join("s").join(HOOK_PAYLOADS),
+            cc.join("s").join(format!("{HOOK_PAYLOADS}.new")),
+            cc.join("s/r.jsonl"),
+            cc.join("s/r.jsonl.new"),
+            cc.join("s/.DS_Store"),
+            subagents.join("agent-a1.jsonl"),
+            subagents.join("agent-a1.meta.json"),
+            subagents.join("agent-a1.meta.json.new"),
+            subagents.join("agent-a2.meta.json"),
+            logs.join("transcript.jsonl"),
+            logs.join("transcript_full.jsonl"),
+        ] {
+            write(&path);
+        }
+        assert_eq!(
+            unclaimed(root.path()),
+            [
+                logs.join("transcript_full.jsonl"),
+                cc.join("loose.jsonl"),
+                subagents.join("agent-a2.meta.json"),
+            ]
+        );
     }
 
     /// A capture's files are what its source's watcher reads, its hook payloads

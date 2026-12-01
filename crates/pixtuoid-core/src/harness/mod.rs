@@ -63,7 +63,7 @@ pub use captures::{
     capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
     captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under,
     required_version_probe, sidecar_of, slashed_under, transcript_in, transcripts_in,
-    transcripts_under, version_answer, wait_until, watched_under,
+    transcripts_under, unclaimed, version_answer, wait_until, watched_under,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
@@ -319,7 +319,9 @@ pub struct Drive {
 pub enum FileKind {
     /// Hook payloads, one per line, each with the shim's stamps.
     Hooks,
-    /// A file the classifier calls `PathKind::Session`.
+    /// A transcript its classifier doesn't call `PathKind::Records`: a drive
+    /// doesn't consult `PathKind::Ignored`, so it is handed a capture's files
+    /// ([`capture_files_under`]).
     Session,
     /// A file the classifier calls `PathKind::Records`.
     Records,
@@ -416,8 +418,8 @@ impl Drive {
     }
 
     /// The drive for a capture's `file` of `source`'s: its hook payloads, a
-    /// transcript's sidecar, or a transcript; `None` for a file no decoder of
-    /// `source`'s reads.
+    /// transcript's sidecar, or a transcript; `None` only for a source with no
+    /// line decoder.
     pub(crate) fn for_file(source: &str, file: &Path) -> Option<Self> {
         if reads::is_hook_payloads(file) {
             Some(Self::hooks())
