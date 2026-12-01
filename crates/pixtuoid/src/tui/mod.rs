@@ -370,7 +370,7 @@ pub(crate) struct TuiSession {
     pub config_path: std::path::PathBuf,
     pub desk_cap: Option<usize>,
     pub pets: Vec<pet::Pet>,
-    pub source_health:
+    pub source_deaths:
         tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
     /// The hook socket (Unix) / named pipe (Windows) the daemon bound.
     pub socket_path: std::path::PathBuf,
@@ -492,7 +492,7 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
         config_path,
         desk_cap,
         pets,
-        mut source_health,
+        mut source_deaths,
         socket_path,
         connected,
         log,
@@ -545,9 +545,9 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                     renderer.due_at(due.into_std());
                     now = ui.now();
                     snapshot = scene_rx.borrow_and_update().clone();
-                    let health = source_health.borrow_and_update().clone();
+                    let deaths = source_deaths.borrow_and_update().clone();
                     let volume_flash = audio_ctl.tick(std::time::Instant::now());
-                    renderer.set_frames(ui.build_frames(now, &snapshot, &health), now);
+                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths), now);
                     renderer.set_volume_flash(volume_flash);
                     renderer.render(&snapshot, now)?;
 

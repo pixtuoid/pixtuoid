@@ -247,7 +247,7 @@ impl TransitionLog {
 pub(crate) const TRANSITION_LOG_CAPACITY: usize = 1 << 16;
 
 /// Headless stdout's bounded queue. Its producers (the reducer's transitions,
-/// headless's health lines) never block: a line that finds it full flags a
+/// headless's death lines) never block: a line that finds it full flags a
 /// stall, which ends the run, since dropping or merging lines would leave the
 /// log silently incomplete.
 #[derive(Clone)]
@@ -304,7 +304,7 @@ impl LogQueue {
     }
 }
 
-/// Format a `SourceDeath` for the headless stdout health line. Both fields are
+/// Format a `SourceDeath` for the headless stdout death line. Both fields are
 /// `sanitize_line`d before printing: `error` is `format!("{e:#}")` of an `anyhow` chain
 /// that can embed external strings carrying terminal escapes, and `source` is sanitized
 /// too for defense-in-depth.
@@ -316,7 +316,7 @@ pub(crate) fn format_source_death(d: &SourceDeath) -> String {
     )
 }
 
-/// The not-yet-surfaced tail of the grow-only `SourceDeath` health watch, advancing
+/// The not-yet-surfaced tail of the grow-only `SourceDeath` watch, advancing
 /// `seen` past it. Each consumer surfaces a death exactly once by tracking a running
 /// count — logging the whole borrow on every change would re-warn all prior deaths,
 /// reading as repeated crashes in forensics.
