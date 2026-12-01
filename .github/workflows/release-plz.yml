@@ -90,7 +90,7 @@ jobs:
           if ! drift="$(diff -u --label homebrew-core --label "$COMMITTED" <(printf '%s\n' "$theirs") "$COMMITTED")"; then
             report "homebrew-core's formula differs from $COMMITTED" "$(printf '~~~diff\n%s\n~~~' "$drift")"
           fi
-      # SHA-pinned: the step sees the PAT (release-plz's security.md), and the
+      # SHA-pinned: the step sees the PAT (release-plz.dev/docs/github/security), and the
       # SHA also pins the release-plz binary the action installs. Dependabot
       # moves the pin.
       - id: release-plz
