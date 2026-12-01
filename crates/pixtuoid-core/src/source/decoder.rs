@@ -219,7 +219,7 @@ pub(crate) enum PathKind {
     /// source whose own loader decides by content adds a `HeadFilter`.
     Session,
     /// Records its CLI writes of other sessions' work (CC's Workflow journal):
-    /// tailed and decoded, with no first sight, no registration of its own.
+    /// tailed and decoded, with no registration of its own.
     Records,
     /// Never walked: a sibling rewritten whole (grok's `chat_history.jsonl`), a
     /// second copy of a transcript (Antigravity's `transcript_full.jsonl`), or

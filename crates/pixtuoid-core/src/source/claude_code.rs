@@ -105,7 +105,8 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// `agent_id` beside the ROOT's `session_id`
 /// (<https://code.claude.com/docs/en/hooks>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
-/// (`Ok(None)`), but a dispatch's post, whose child may run on past it.
+/// (`Ok(None)`), but its `PostToolUse`, whose dispatch's child may run on past
+/// it.
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_start};
     match hook.event {
@@ -119,19 +120,18 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
                     shared_hook_arms(hook, crate::source::registry::descriptor_for(hook.source))?
                 }
             };
-            let Some(evs) = evs else {
-                return Ok(None);
-            };
-            let caller = evs.first().map(AgentEvent::agent_id);
             let response = hook.obj.get("tool_response").and_then(Value::as_object);
-            let ran_on = caller
-                .zip(response.and_then(|r| runs_on(hook.source, r)))
-                .map(|(parent_id, agent_id)| AgentEvent::ParentLink {
-                    agent_id,
-                    parent_id,
-                    background: true,
-                });
-            Ok(Some(ran_on.into_iter().chain(evs).collect()))
+            Ok(evs.map(|evs| {
+                let caller = evs.first().map(AgentEvent::agent_id);
+                let ran_on = caller
+                    .zip(response.and_then(|r| runs_on(hook.source, r)))
+                    .map(|(parent_id, agent_id)| AgentEvent::ParentLink {
+                        agent_id,
+                        parent_id,
+                        background: true,
+                    });
+                ran_on.into_iter().chain(evs).collect()
+            }))
         }
         _ => subagent_fired(hook, subagent_session),
     }

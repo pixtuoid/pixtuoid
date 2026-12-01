@@ -632,9 +632,7 @@ mod recorder {
         }
 
         let (deidentified, not_json, sentinel_reads) = deidentify(&source, &wrote, |file| {
-            // A `.new` beside committed bytes is read under the name it replaces.
-            let file = file.with_extension("").with_extension("jsonl");
-            slashed_under(&dest, &file)
+            slashed_under(&dest, &replaced(file))
         })?;
         report_not_json(&not_json);
         let record_path = write_provenance(
@@ -1020,6 +1018,14 @@ mod recorder {
             PathBuf::from(s)
         } else {
             p
+        }
+    }
+
+    /// The committed name a [`no_clobber`] copy at `p` is read under.
+    fn replaced(p: &Path) -> PathBuf {
+        match p.extension() {
+            Some(ext) if ext == "new" => p.with_extension(""),
+            _ => p.to_path_buf(),
         }
     }
 
@@ -1585,6 +1591,18 @@ mod recorder {
 
         fn promoted(run: &Path, root: &Path) -> std::io::Result<()> {
             promote(run, root, &needles(), captured(), &mut std::io::sink())
+        }
+
+        #[test]
+        fn a_new_copy_is_read_under_the_name_it_replaces() {
+            for (written, read) in [
+                ("s/x.jsonl", "s/x.jsonl"),
+                ("s/x.jsonl.new", "s/x.jsonl"),
+                ("s/agent-a1.meta.json", "s/agent-a1.meta.json"),
+                ("s/agent-a1.meta.json.new", "s/agent-a1.meta.json"),
+            ] {
+                assert_eq!(replaced(Path::new(written)), Path::new(read), "{written}");
+            }
         }
 
         #[test]

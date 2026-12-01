@@ -274,8 +274,9 @@ fn an_omp_child_started_again_after_shutdown_is_readmitted_but_its_transcript_ec
     );
 }
 
-/// A claude-code child that started under its parent, stopped, and was GC'd:
-/// its lifecycle remembers it. Returns the parent, the child and the stop.
+/// A claude-code child that started under its parent, ended on its notice and
+/// was GC'd: its lifecycle remembers it. Returns the parent, the child and
+/// when its notice landed.
 fn ended_child(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentId, SystemTime) {
     use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
     use serde_json::json;
@@ -307,17 +308,17 @@ fn ended_child(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentId, Sy
         t0 + Duration::from_secs(1),
     );
     assert!(scene.agents.contains_key(&child), "child registered");
-    let stop = t0 + Duration::from_secs(2);
+    let noticed = t0 + Duration::from_secs(2);
     cc_notice(
         r,
         scene,
         "01000000-0000-7000-8000-0000000000cc",
         "a0000000000000001",
-        stop,
+        noticed,
     );
-    r.tick(scene, stop + EXIT_GRACE_WINDOW + Duration::from_secs(1));
+    r.tick(scene, noticed + EXIT_GRACE_WINDOW + Duration::from_secs(1));
     assert!(!scene.agents.contains_key(&child), "child GC'd");
-    (parent, child, stop)
+    (parent, child, noticed)
 }
 
 /// A transcript's late first sight of a child that already ended is its echo
@@ -1111,10 +1112,10 @@ fn a_resumed_subagent_revives_in_place_while_its_exit_animates() {
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.start(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
     assert!(!cc.live(&scene), "its notice ends its run");
-    cc.start(&mut r, &mut scene, stop + Duration::from_millis(37));
+    cc.start(&mut r, &mut scene, noticed + Duration::from_millis(37));
     assert!(cc.live(&scene), "the next turn's Start revives it");
     assert_eq!(scene.agents[&cc.child].parent_id, Some(cc.root));
 }
@@ -1128,9 +1129,9 @@ fn an_identity_first_subagent_is_not_revived_by_its_delayed_start() {
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.tool(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
     assert_eq!(scene.agents[&cc.child].parent_id, None, "Identity-first");
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
-    cc.start(&mut r, &mut scene, stop + Duration::from_millis(40));
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
+    cc.start(&mut r, &mut scene, noticed + Duration::from_millis(40));
     assert!(
         !cc.live(&scene),
         "a reordered Start revived a finished life"
@@ -1147,13 +1148,13 @@ fn an_identity_first_subagents_delayed_start_keeps_its_end_for_the_straggler_win
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.tool(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
-    cc.start(&mut r, &mut scene, stop + Duration::from_millis(40));
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
+    cc.start(&mut r, &mut scene, noticed + Duration::from_millis(40));
     assert_eq!(scene.agents[&cc.child].parent_id, Some(cc.root));
     r.tick(
         &mut scene,
-        stop + EXIT_GRACE_WINDOW + Duration::from_millis(1),
+        noticed + EXIT_GRACE_WINDOW + Duration::from_millis(1),
     );
     assert!(
         !scene.agents.contains_key(&cc.child),
@@ -1162,13 +1163,13 @@ fn an_identity_first_subagents_delayed_start_keeps_its_end_for_the_straggler_win
     cc.tool(
         &mut r,
         &mut scene,
-        stop + EXIT_GRACE_WINDOW + (STRAGGLER_TTL - EXIT_GRACE_WINDOW) / 2,
+        noticed + EXIT_GRACE_WINDOW + (STRAGGLER_TTL - EXIT_GRACE_WINDOW) / 2,
     );
     assert!(
         !scene.agents.contains_key(&cc.child),
         "a straggler re-registered the finished life"
     );
-    cc.tool(&mut r, &mut scene, stop + STRAGGLER_TTL);
+    cc.tool(&mut r, &mut scene, noticed + STRAGGLER_TTL);
     assert_eq!(
         scene.agents.get(&cc.child).map(|s| s.parent_id),
         Some(Some(cc.root)),
@@ -1184,10 +1185,10 @@ fn an_identity_first_subagent_resumed_inside_its_walkout_revives_in_place() {
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.tool(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
-    cc.start(&mut r, &mut scene, stop + Duration::from_millis(40));
-    cc.start(&mut r, &mut scene, stop + Duration::from_secs(1));
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
+    cc.start(&mut r, &mut scene, noticed + Duration::from_millis(40));
+    cc.start(&mut r, &mut scene, noticed + Duration::from_secs(1));
     assert!(cc.live(&scene), "the next turn's Start was refused");
     assert_eq!(scene.agents[&cc.child].parent_id, Some(cc.root));
 }
@@ -1201,18 +1202,18 @@ fn a_resumed_subagent_past_its_exit_is_readmitted_under_its_parent() {
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.start(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
     r.tick(
         &mut scene,
-        stop + EXIT_GRACE_WINDOW + Duration::from_millis(1),
+        noticed + EXIT_GRACE_WINDOW + Duration::from_millis(1),
     );
     assert!(
         !scene.agents.contains_key(&cc.child),
         "gone after its walkout"
     );
-    let resume = stop + Duration::from_millis(16_874);
-    assert!(resume > stop + STRAGGLER_TTL && resume < stop + CHILD_END_GATE_TTL);
+    let resume = noticed + Duration::from_millis(16_874);
+    assert!(resume > noticed + STRAGGLER_TTL && resume < noticed + CHILD_END_GATE_TTL);
     cc.start(&mut r, &mut scene, resume);
     assert!(cc.live(&scene), "the resumed turn was refused");
     assert_eq!(scene.agents[&cc.child].parent_id, Some(cc.root));
@@ -1226,19 +1227,19 @@ fn a_resumed_subagent_whose_parent_left_is_refused() {
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.start(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
     cc.hook(
         &mut r,
         &mut scene,
         serde_json::json!({"hook_event_name": "SessionEnd"}),
-        stop,
+        noticed,
     );
     r.tick(
         &mut scene,
-        stop + EXIT_GRACE_WINDOW + Duration::from_millis(1),
+        noticed + EXIT_GRACE_WINDOW + Duration::from_millis(1),
     );
-    cc.start(&mut r, &mut scene, stop + Duration::from_millis(16_874));
+    cc.start(&mut r, &mut scene, noticed + Duration::from_millis(16_874));
     assert!(
         !scene.agents.contains_key(&cc.child),
         "readmitted under a parent that left"
@@ -1293,10 +1294,10 @@ fn a_revived_subagent_keeps_its_parent_memory_past_the_old_ends_ttl() {
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.start(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
-    cc.start(&mut r, &mut scene, stop + Duration::from_millis(37));
-    let later = stop + CHILD_END_RELINK_TTL + Duration::from_secs(1);
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
+    cc.start(&mut r, &mut scene, noticed + Duration::from_millis(37));
+    let later = noticed + CHILD_END_RELINK_TTL + Duration::from_secs(1);
     r.tick(&mut scene, later);
     cc.notice(&mut r, &mut scene, later);
     r.tick(
@@ -1325,9 +1326,9 @@ fn a_resumed_subagent_between_its_walkout_and_the_straggler_ttl_is_readmitted() 
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.start(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
-    let resume = stop + EXIT_GRACE_WINDOW + (STRAGGLER_TTL - EXIT_GRACE_WINDOW) / 2;
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
+    let resume = noticed + EXIT_GRACE_WINDOW + (STRAGGLER_TTL - EXIT_GRACE_WINDOW) / 2;
     r.tick(&mut scene, resume);
     assert!(
         !scene.agents.contains_key(&cc.child),
@@ -1344,13 +1345,13 @@ fn a_resumed_subagent_between_its_walkout_and_the_straggler_ttl_is_readmitted() 
 /// #242: a short subagent's notice decoded ahead of its own Start, milliseconds
 /// apart, registers nothing.
 #[test]
-fn a_subagents_start_decoded_after_its_own_stop_is_refused() {
+fn a_subagents_start_decoded_after_its_own_notice_is_refused() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
-    let stop = cc.t0 + Duration::from_secs(1);
-    cc.notice(&mut r, &mut scene, stop);
-    cc.start(&mut r, &mut scene, stop + Duration::from_millis(5));
+    let noticed = cc.t0 + Duration::from_secs(1);
+    cc.notice(&mut r, &mut scene, noticed);
+    cc.start(&mut r, &mut scene, noticed + Duration::from_millis(5));
     assert!(
         !scene.agents.contains_key(&cc.child),
         "a reordered Start minted a phantom"
@@ -1360,33 +1361,33 @@ fn a_subagents_start_decoded_after_its_own_stop_is_refused() {
 /// A notice that lands on a subagent still walking out ends a turn whose own
 /// Start comes after it, reordered (#242): that Start is no next turn.
 #[test]
-fn a_turns_start_reordered_after_its_stop_onto_a_walking_out_subagent_is_no_revive() {
+fn a_turns_start_reordered_after_its_notice_onto_a_walking_out_subagent_is_no_revive() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
     cc.start(&mut r, &mut scene, cc.t0 + Duration::from_secs(1));
-    let stop = cc.t0 + Duration::from_secs(2);
-    cc.notice(&mut r, &mut scene, stop);
-    let next_stop = stop + Duration::from_secs(1);
-    cc.notice(&mut r, &mut scene, next_stop);
-    cc.start(&mut r, &mut scene, next_stop + Duration::from_millis(5));
+    let noticed = cc.t0 + Duration::from_secs(2);
+    cc.notice(&mut r, &mut scene, noticed);
+    let next_notice = noticed + Duration::from_secs(1);
+    cc.notice(&mut r, &mut scene, next_notice);
+    cc.start(&mut r, &mut scene, next_notice + Duration::from_millis(5));
     assert!(!cc.live(&scene), "a turn's reordered Start revived it");
 }
 
 /// The walkout bound from below: a Start just inside it, its notice decoded
 /// first and no slot ever, is still #242's reorder.
 #[test]
-fn a_subagents_start_just_inside_the_walkout_after_its_own_stop_is_refused() {
+fn a_subagents_start_just_inside_the_walkout_after_its_own_notice_is_refused() {
     use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let cc = CcTurns::new(&mut r, &mut scene);
-    let stop = cc.t0 + Duration::from_secs(1);
-    cc.notice(&mut r, &mut scene, stop);
+    let noticed = cc.t0 + Duration::from_secs(1);
+    cc.notice(&mut r, &mut scene, noticed);
     cc.start(
         &mut r,
         &mut scene,
-        stop + EXIT_GRACE_WINDOW - Duration::from_millis(1),
+        noticed + EXIT_GRACE_WINDOW - Duration::from_millis(1),
     );
     assert!(
         !scene.agents.contains_key(&cc.child),

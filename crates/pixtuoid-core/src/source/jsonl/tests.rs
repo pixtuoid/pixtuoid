@@ -2582,8 +2582,8 @@ async fn an_oversized_backlog_keeps_its_child_ends() {
     );
 }
 
-/// A file of records is read whole on its first sight, its events sent as
-/// they decode, and registers nothing of its own.
+/// A file of records is read whole when the walk first meets it, its events
+/// sent as they decode, and registers nothing of its own.
 #[tokio::test]
 async fn a_records_file_registers_nothing_and_sends_what_it_records() {
     fn records(_p: &Path) -> PathKind {

@@ -826,7 +826,7 @@ fn judge(
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
-        Shape::ChildError | Shape::ChildCancel => child_error(
+        Shape::ChildError | Shape::ChildCancel => child_ended_early(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
@@ -1301,7 +1301,7 @@ fn subagent(
 /// ends, and so does its parent's turn or session. A child's failure is the
 /// script's to show: the parent's reply matches only its error
 /// (`a_child_error_script_errs_the_childs_request_and_answers_only_its_error`).
-fn child_error(
+fn child_ended_early(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
@@ -2519,7 +2519,7 @@ mod tests {
         ];
         let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)], inference| {
             let mut findings = Vec::new();
-            child_error(events, reaches, inference, &mut findings);
+            child_ended_early(events, reaches, inference, &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
         let (delegating, drain) = ([(parent, Reach::Delegating)], ChildEndInference::TaskDrain);

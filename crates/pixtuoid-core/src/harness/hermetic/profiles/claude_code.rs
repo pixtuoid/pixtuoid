@@ -31,7 +31,7 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Renders,
 };
 
-/// What every delegating run fires of the hooks pixtuoid registers.
+/// What every delegating run that returns fires of the hooks pixtuoid registers.
 const SUBAGENT_HOOKS: &[&str] = &[
     "SessionStart",
     "PreToolUse",

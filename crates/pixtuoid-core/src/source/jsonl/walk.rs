@@ -336,8 +336,9 @@ pub(super) async fn walk_jsonl(
         let entry = cursors_g.get(path).copied();
         (entry.is_some(), entry.unwrap_or(0))
     };
-    // Records name no session of their own, so only their age is a first sight's
-    // to judge: the sessions an old file records are as old.
+    // Records name no session of their own, so only their age decides whether
+    // the walk that first meets them reads them: the sessions an old file
+    // records are as old.
     let historical = || async {
         if records {
             !meta.modified().ok().is_some_and(|m| within(m, window))
