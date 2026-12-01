@@ -1505,6 +1505,10 @@ impl CodexTurns {
         by: Option<&str>,
         at: SystemTime,
     ) {
+        // Codex stamps each hook with its session's id, a child's its root's,
+        // and its cwd (`codex-rs/core/src/hook_runtime.rs:208`, `:284`, `:328`,
+        // `:433`, `:717` at rust-v0.172.0): the recording's empty ones are its
+        // strip's blanks of fields no decoder reads there.
         v["session_id"] = serde_json::json!(Self::ROOT);
         v["cwd"] = serde_json::json!("/repo");
         v["_pixtuoid_source"] = serde_json::json!("codex");
