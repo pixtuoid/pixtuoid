@@ -1757,6 +1757,61 @@ fn a_late_prompt_of_a_closed_turn_names_no_turn() {
     );
 }
 
+/// Swapped prompts can also leave the mark on the turn still open (#242): its
+/// end walks the child out, and the next turn's start, written after it, brings
+/// it back without that mark, in the same read or the next, so the next turn's
+/// end still ends it.
+#[test]
+fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
+    use pixtuoid_core::ActivityState;
+    for split in [false, true] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let cx = CodexTurns::new(&mut r, &mut scene);
+        let at = |s| cx.t0 + Duration::from_secs(s);
+        cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(1));
+        read(
+            &mut r,
+            &mut scene,
+            turn_start_event(cx.child, CodexTurns::T1),
+            at(1),
+        );
+        cx.prompt(&mut r, &mut scene, CodexTurns::T2, at(5));
+        cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(5));
+        let lines = [
+            keyed_turn_end_event(cx.child, CodexTurns::T1),
+            turn_start_event(cx.child, CodexTurns::T2),
+        ];
+        let reads: Vec<&[AgentEvent]> = if split {
+            lines.chunks(1).collect()
+        } else {
+            vec![&lines]
+        };
+        for (s, events) in (6..).zip(reads) {
+            cx.first_sight(&mut r, &mut scene, Some(cx.root), at(s));
+            for ev in events {
+                read(&mut r, &mut scene, ev.clone(), at(s));
+            }
+        }
+        assert!(
+            cx.live(&scene),
+            "split {split}: T2's start left it walking out"
+        );
+        assert_eq!(cx.state(&scene), ActivityState::Running { item: None });
+        cx.first_sight(&mut r, &mut scene, Some(cx.root), at(9));
+        read(
+            &mut r,
+            &mut scene,
+            keyed_turn_end_event(cx.child, CodexTurns::T2),
+            at(9),
+        );
+        assert!(
+            !cx.live(&scene),
+            "split {split}: a stale mark kept the child past T2's end"
+        );
+    }
+}
+
 /// A hook and a transcript read are independent producers: a prompt naming a
 /// newer turn can land while a replay is between its older turns. The replay's
 /// next start revives the child keeping that mark, so the older turn's end
