@@ -2,9 +2,10 @@
 //! is watched exactly while it exists. No notify backend can watch an absent
 //! path, and inotify and Windows drop a watch whose directory is deleted, so a
 //! non-recursive watch also sits on the root's nearest existing ancestor —
-//! notify's advice for a watched path that may be removed (`Watcher::watch`'s
-//! docs). Its events only wake [`RootWatch::reconcile`], which re-reads the
-//! filesystem, so a lost or coalesced event can't leave the watch stale.
+//! notify's advice for a watched path that may be removed (notify 9.0.0
+//! `lib.rs:132-135`). Its paths only wake [`RootWatch::reconcile`], which
+//! re-reads the filesystem, so a lost or coalesced event can't leave the watch
+//! stale.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -256,8 +257,9 @@ impl Backend {
 /// A shared watcher's events, routed by path: those strictly inside the root
 /// are the root's; the rest — the root itself, the anchor and its other
 /// entries, such as CC's `history.jsonl` beside its projects root — only
-/// nudge. Exact on inotify and Windows: their events join the watched path,
-/// spelled as [`absolute_root`] spells every root.
+/// nudge. A lost-events notice goes to both, whatever paths it names. Exact on
+/// inotify and Windows: their events join the watched path, spelled as
+/// [`absolute_root`] spells every root.
 #[derive(Clone)]
 pub(super) struct Routed<H> {
     pub(super) root: PathBuf,
@@ -269,7 +271,6 @@ impl<H: EventHandler> EventHandler for Routed<H> {
     fn handle_event(&mut self, res: notify::Result<notify::Event>) {
         let mut event = match res {
             Ok(event) if !event.need_rescan() => event,
-            // Lost events: either watch's, whatever paths the notice names.
             lost => {
                 self.nudge.send();
                 self.root_events.handle_event(lost);
@@ -347,8 +348,8 @@ pub(crate) struct RootWatch {
 
 impl RootWatch {
     /// `root` arrives spelled by [`absolute_root`]. `root_events` receives the
-    /// root watch's events; the anchor's only wake `nudge`'s receiver, so an
-    /// ancestor's own files never reach `root_events`.
+    /// root watch's events; the anchor's paths only wake `nudge`'s receiver, so
+    /// an ancestor's own files never reach `root_events`.
     pub(crate) fn new<H: EventHandler + Clone>(
         root: PathBuf,
         mode: RecursiveMode,

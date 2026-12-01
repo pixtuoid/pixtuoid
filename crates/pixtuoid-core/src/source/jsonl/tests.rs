@@ -4474,7 +4474,8 @@ fn root_events_rescan_wherever_events_may_have_been_lost() {
         rescans.try_recv().is_err(),
         "a delivered write loses nothing"
     );
-    // FSEvents names the directory whose events it dropped.
+    // FSEvents names the directory whose events it dropped (notify 9.0.0
+    // `fsevent.rs:1089-1104`).
     let rescan = notify::Event::new(notify::EventKind::Other).set_flag(Flag::Rescan);
     events.handle_event(Ok(rescan.add_path(PathBuf::from("/r/p"))));
     assert!(rescans.try_recv().is_ok(), "a rescan rescans");

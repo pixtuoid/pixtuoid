@@ -93,9 +93,6 @@ async fn a_recreated_root_is_rewatched() {
 /// An empty anchor's own removal must wake a reconcile: on Linux an open
 /// handle on it would hold back inotify's `DELETE_SELF` until it closed
 /// (`fs/dcache.c`'s `d_delete`), leaving the recreated root to the poll.
-/// Windows reports nothing for a watched dir's own removal (notify's
-/// `windows.rs` unwatches it silently), so there it does wait for the poll.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_root_recreated_under_a_removed_empty_anchor_is_watched() {
     let dir = TempDir::new().unwrap();
@@ -158,8 +155,9 @@ impl Drop for CwdGuard {
 }
 
 /// A relative root (a relative `CLAUDE_CONFIG_DIR`) absent at boot is watched
-/// once it appears: spelled relative, it names no ancestor above the cwd to
-/// anchor on, which leaves its appearance to the poll.
+/// once it appears, through the anchor `absolute_root` gives it: spelled
+/// relative, it would name no ancestor above the cwd, leaving its appearance
+/// to the poll.
 #[tokio::test]
 async fn a_relative_root_absent_at_boot_is_watched_once_it_appears() {
     let dir = TempDir::new().unwrap();
@@ -201,7 +199,8 @@ async fn a_root_under_a_symlink_keys_each_transcript_once() {
 /// A directory linked inside the root keys each transcript once: the scan
 /// follows no link, and an inotify watch that follows one reports a write
 /// under each path reaching it (notify's `docs/UPGRADING_V8_TO_V9.md:365-366`
-/// at `notify-9.0.0`). FSEvents reports only the real path.
+/// at `notify-9.0.0`). Of the native backends built here, only inotify follows
+/// a link in a tree (notify 9.0.0 `config.rs:138-140`).
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_directory_linked_inside_the_root_keys_each_transcript_once() {
