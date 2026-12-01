@@ -3710,7 +3710,7 @@ mod tests {
     fn a_type_a_run_drops_that_its_recording_never_did_is_new_and_passes() {
         let p = profile("copilot").expect("profile");
         let d = recorded("copilot", "tool-run", "");
-        let files = jsonl_files_under(d.path());
+        let files = crate::harness::capture_files_under("copilot", d.path());
         let baseline = Dropped::of_files("copilot", &files).expect("baseline");
         let check = |baseline: Option<&Dropped>| {
             let mut findings = Vec::new();
@@ -3753,6 +3753,40 @@ mod tests {
         let (v, unjudged) = check(None);
         assert!(v.findings().is_empty());
         assert_eq!(unjudged, Some(Unjudged::NoBaseline));
+    }
+
+    /// A sidecar value its decoder drops that the recording never did is New
+    /// too: the run's sidecars are judged as the recording's baseline holds them.
+    /// A value it reads or breadcrumbs, an unknown `requestShape` among them, is
+    /// kept by the strip and so never dropped; a type it never reads is.
+    #[test]
+    fn a_sidecar_value_a_run_drops_that_its_recording_never_did_is_new() {
+        let p = profile("claude-code").expect("profile");
+        let d = recorded("claude-code", "subagent", "");
+        let files = crate::harness::capture_files_under("claude-code", d.path());
+        let baseline = Dropped::of_files("claude-code", &files).expect("baseline");
+        let new = || {
+            let mut findings = Vec::new();
+            new_types(p, d.path(), Some(&baseline), &mut findings).expect("judge");
+            Verdict::new(findings)
+        };
+        assert!(new().findings().is_empty(), "{:?}", new().findings());
+        let metas: Vec<&PathBuf> = (files.iter())
+            .filter(|f| f.to_string_lossy().ends_with(".meta.json"))
+            .collect();
+        assert!(!metas.is_empty(), "the recording holds its child's meta");
+        for meta in metas {
+            let mut v: Value =
+                serde_json::from_str(&std::fs::read_to_string(meta).expect("read")).expect("json");
+            v["type"] = "agent-meta".into();
+            std::fs::write(meta, v.to_string()).expect("write");
+        }
+        let v = new();
+        assert!(
+            has(&v, Label::New, "/type: `agent-meta`"),
+            "{:?}",
+            v.findings()
+        );
     }
 
     /// `verify` carries why its run could not judge new types, as its

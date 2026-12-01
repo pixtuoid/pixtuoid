@@ -15,7 +15,7 @@ use crate::harness::captures::json_lines;
 use crate::harness::provenance::{Dropped, Provenance};
 use crate::harness::reads::{is_hook_payloads, string_leaves, strip_lines};
 
-/// One transcript's lines, raw and as the strip keeps them.
+/// One file's lines, raw and as the strip keeps them.
 pub(crate) type Pair = (Vec<Value>, Vec<Value>);
 
 impl Dropped {
@@ -78,8 +78,9 @@ impl Dropped {
     }
 }
 
-/// Each transcript of `files` the strip applies to, as a [`Pair`]: a hook
-/// payload's unread name already breadcrumbs (`drift::unknown_event`).
+/// Each file of `files` the strip applies to, its hook payloads aside, as a
+/// [`Pair`]: a hook payload's unread name already breadcrumbs
+/// (`drift::unknown_event`).
 ///
 /// # Errors
 ///
