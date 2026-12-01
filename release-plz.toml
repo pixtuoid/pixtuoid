@@ -60,12 +60,12 @@ name = "pixtuoid"
 # (https://release-plz.dev/docs/extra/single-changelog#one-package): the released
 # package owns the root file and names the crates whose commits it carries.
 # The list is every other PUBLISHED workspace member: release-plz publishes no
-# `publish = false` crate (pixtuoid-web), though it still bumps that crate's local
-# dependency versions
-# (https://release-plz.dev/docs/faq#what-packages-does-release-plz-publish);
+# `publish = false` crate, though it still bumps that crate's local dependency
+# versions (https://release-plz.dev/docs/faq#what-packages-does-release-plz-publish);
 # naming it would be inert (opinion). A commit touching no packaged file —
-# site/, ci, and npm/ or release.yml packaging too — stays out: add a
-# user-facing one by hand on the release PR, as the last act before merging.
+# site/, ci, and npm/ or release.yml packaging too — stays out
+# (https://release-plz.dev/docs/faq#does-the-changelog-include-the-commits-from-the-whole-repo):
+# add a user-facing one by hand on the release PR, as the last act before merging.
 changelog_update = true
 changelog_path = "./CHANGELOG.md"
 changelog_include = ["pixtuoid-core", "pixtuoid-scene", "pixtuoid-hook"]

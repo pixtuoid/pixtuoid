@@ -18,7 +18,8 @@ runs:
         fi
     # The pinned install-action knows only the wasm-bindgen versions released
     # by its own date, and Cargo.lock moves on its own lane: a fallback keeps a
-    # lock bump from reddening this step. cargo-install, not the default
+    # lock bump from reddening this step
+    # (https://github.com/taiki-e/install-action/blob/v2.90.5/main.sh#L1019-L1034). cargo-install, not the default
     # cargo-binstall, which gets the job token
     # (https://github.com/taiki-e/install-action/blob/v2.90.5/README.md#security)
     # and runs prebuilt third-party binaries

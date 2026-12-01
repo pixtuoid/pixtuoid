@@ -65,8 +65,7 @@ serde_json         = { workspace = true, features = ["preserve_order"] }
 toml               = { workspace = true }
 toml_edit          = { workspace = true }
 # Strict YAML parse: Hermes's plugin list, and the gate a user's YAML passes
-# before yaml-edit edits it, whose parser recovers from syntax errors
-# (https://github.com/jelmer/yaml-edit/blob/v0.3.6/README.md?plain=1#L9, "Error recovery").
+# before yaml-edit edits it (`install::merge::yaml_file` says why).
 saphyr             = "0.3.1"
 shell-words        = "1.1.1"
 # Lossless YAML edits, so a write to a user's file (dsh's patch list, Hermes's

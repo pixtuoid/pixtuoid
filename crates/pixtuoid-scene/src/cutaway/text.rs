@@ -115,7 +115,8 @@ const RULE_COL: u16 = GLYPH_W / 2;
 
 /// `c`'s glyph when it is a box-drawing line or a block element: computed, not
 /// taken from a font, to fill the whole cell so neighbours join. The idea is
-/// WezTerm's for the same blocks (<https://wezterm.org/config/lua/config/custom_block_glyphs.html>:
+/// WezTerm's for the same blocks
+/// (<https://wezterm.org/config/lua/config/custom_block_glyphs.html#custom_block_glyphs-true>:
 /// "its own idea of what the glyphs … should be"); the geometry is ours.
 pub(crate) fn ruled(c: char) -> Option<Rows> {
     const FULL: std::ops::Range<u16> = 0..ADVANCE;
