@@ -375,17 +375,7 @@ mod tests {
     use super::*;
     use crate::runtime::today::TodayFile;
     use crate::runtime::{FALLBACK_DESKS, TRANSITION_LOG_CAPACITY};
-    use pixtuoid_core::source::manager::SourceDeath;
     use tokio::sync::watch;
-
-    type DeathsPair = (
-        watch::Sender<Vec<SourceDeath>>,
-        watch::Receiver<Vec<SourceDeath>>,
-    );
-
-    fn deaths() -> DeathsPair {
-        watch::channel(Vec::new())
-    }
 
     /// A reader that never drains: every write parks forever.
     struct Stalled;
@@ -777,7 +767,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), reduce(batch(CAPACITY).await, sink))
             .await
             .expect("the reducer never blocks on its reader");
-        let (_deaths_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let err =
             headless_loop_with_signal(log, deaths_rx, Box::pin(std::future::pending()), Stalled)
                 .await
@@ -801,7 +791,7 @@ mod tests {
         }
         let out = crate::test_capture::Buf::default();
         let (quit_tx, quit_rx) = tokio::sync::oneshot::channel::<()>();
-        let (_deaths_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let run = tokio::spawn(headless_loop_with_signal(
             log,
             deaths_rx,
@@ -826,7 +816,7 @@ mod tests {
     #[tokio::test]
     async fn headless_loop_shuts_down_on_a_delivered_signal() {
         let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
-        let (_deaths_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let fired = headless_loop_with_signal(
             log,
             deaths_rx,
@@ -842,7 +832,7 @@ mod tests {
     async fn headless_loop_ends_when_the_reader_leaves() {
         let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
         assert!(log.queue.push("agents=[] daemons=[]".into()));
-        let (_deaths_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let res = tokio::time::timeout(
             Duration::from_secs(5),
             headless_loop_with_signal(
