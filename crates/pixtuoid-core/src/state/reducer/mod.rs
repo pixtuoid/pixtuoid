@@ -1266,8 +1266,9 @@ impl Reducer {
                     }
                     // Its CLI's record that it works again, read after the turn
                     // end that walked it out on the transcript that wrote both,
-                    // in order. A parent walking out cascaded it; one with no
-                    // slot yet is a root a startup scan lists after it.
+                    // in order. Under a parent walking out, cascaded or not, it
+                    // stays out, as that parent's sweep would leave it behind;
+                    // one with no slot yet is a root a startup scan lists after it.
                     AttemptKind::NextTurn => {
                         corr.last_end_was_own_turn(id)
                             && slot.parent_id.as_ref().is_some_and(|p| {
