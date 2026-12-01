@@ -21,7 +21,7 @@ tests/
 │   │                    hand-built decoder inputs, not captures (`harness::captures` skips it)
 │   ├── conformance.rs   per-source SessionStart→tool snapshot harness (insta), a
 │   │                    `harness::Drive` shell; also pins first-sight seed ↔ decoder keying
-│   ├── manager.rs       SourceManager spawn/health
+│   ├── manager.rs       SourceManager spawn
 │   ├── merge.rs         a run's hook and transcript lines in every arrival order (`harness::merge`),
 │   │                    and each unkeyed fact a capture decodes from one transport alone
 │   ├── <module>/        one home per registered source, named as its `source/` module:

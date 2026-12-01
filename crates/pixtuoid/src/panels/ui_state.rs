@@ -475,14 +475,14 @@ impl UiState {
         });
     }
 
-    /// Compute this frame's renderer mirrors from the live scene + health
+    /// Compute this frame's renderer mirrors from the live scene + source deaths
     /// snapshot. Mutates the pieces that are themselves per-frame state: the
     /// dashboard reanchor/scroll clamp and the onboarding close-fade expiry.
     pub(crate) fn build_frames(
         &mut self,
         now: SystemTime,
         scene: &SceneState,
-        health: &[SourceDeath],
+        deaths: &[SourceDeath],
     ) -> RenderFrames {
         let unsaved: Vec<&str> = self
             .unsaved
@@ -490,7 +490,7 @@ impl UiState {
             .filter(|&(_, &failed)| failed)
             .map(|(setting, _)| setting.name())
             .collect();
-        let warning = footer_warning(health, &unsaved, &self.drift.prefixes());
+        let warning = footer_warning(deaths, &unsaved, &self.drift.prefixes());
 
         // Re-anchor the selection by AgentId — an agent may have exited.
         let dashboard_frame = if self.dashboard.open {
@@ -526,7 +526,7 @@ impl UiState {
                     now,
                     &self.connection.rows,
                     scene,
-                    health,
+                    deaths,
                     self.running_job.as_ref(),
                 ),
                 selected: self.connection.selected,

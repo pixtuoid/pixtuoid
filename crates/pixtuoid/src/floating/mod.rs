@@ -153,13 +153,13 @@ pub(crate) struct PipelineBoot {
 pub(crate) struct LivePipeline {
     pub(crate) scene_rx: tokio::sync::watch::Receiver<std::sync::Arc<pixtuoid_core::SceneState>>,
     pub(crate) floor_caps: tokio::sync::watch::Sender<[usize; pixtuoid_core::state::MAX_FLOORS]>,
-    health_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
+    deaths_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
 }
 
 impl LivePipeline {
     /// The sources that died, for the Sources panel and the footer.
-    pub(crate) fn health(&self) -> Vec<pixtuoid_core::source::manager::SourceDeath> {
-        self.health_rx.borrow().clone()
+    pub(crate) fn deaths(&self) -> Vec<pixtuoid_core::source::manager::SourceDeath> {
+        self.deaths_rx.borrow().clone()
     }
 }
 
@@ -181,7 +181,7 @@ impl PipelineBoot {
         );
         let (sink, scene_rx) = crate::runtime::pipeline::SceneSink::latest(boot_caps);
         let crate::runtime::pipeline::Pipeline {
-            health_rx,
+            deaths_rx,
             floor_caps,
         } = crate::runtime::pipeline::spawn_pipeline(
             self.socket_path,
@@ -204,12 +204,12 @@ impl PipelineBoot {
         // Deduped by count: the watch value is a grow-only Vec, so logging the whole
         // borrow on every change would re-warn all prior deaths.
         {
-            let mut health_rx = health_rx.clone();
+            let mut deaths_rx = deaths_rx.clone();
             let proxy = self.proxy.clone();
             self.rt.spawn(async move {
                 let mut deaths_seen = 0usize;
-                while health_rx.changed().await.is_ok() {
-                    let deaths = health_rx.borrow_and_update().clone();
+                while deaths_rx.changed().await.is_ok() {
+                    let deaths = deaths_rx.borrow_and_update().clone();
                     for death in crate::runtime::unseen_deaths(&deaths, &mut deaths_seen) {
                         tracing::warn!(
                             source = %death.source,
@@ -228,7 +228,7 @@ impl PipelineBoot {
         LivePipeline {
             scene_rx,
             floor_caps,
-            health_rx,
+            deaths_rx,
         }
     }
 }

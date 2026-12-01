@@ -3,8 +3,8 @@ use tokio::task::JoinHandle;
 
 use crate::source::{DynSource, TaggedSender};
 
-/// A source's fatal exit, published on the health channel so the binary can
-/// surface it (#157). `non_exhaustive` + [`SourceDeath::new`] keep a future
+/// A source's fatal exit, published on [`SourceManager::spawn`]'s `deaths`
+/// channel so the binary can surface it (#157). `non_exhaustive` + [`SourceDeath::new`] keep a future
 /// field from being a break: Cargo's mitigation for an all-public struct
 /// (<https://doc.rust-lang.org/cargo/reference/semver.html#struct-add-public-field-when-no-private>).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,18 +59,12 @@ impl SourceManager {
 
     /// Spawn one tokio task per source. Each task gets its own clone of `tx`,
     /// so the channel stays open as long as any source is alive. A source's
-    /// error is logged via `tracing` and does not abort its siblings.
-    pub fn spawn(self, tx: TaggedSender) -> Vec<JoinHandle<()>> {
-        // `send_modify` works with no receivers, so the no-health path can
-        // share one implementation with the health one.
-        let (deaths, _) = watch::channel(Vec::new());
-        self.spawn_with_health(tx, deaths)
-    }
-
-    /// Like [`SourceManager::spawn`], additionally APPENDING each source's
-    /// fatal exit onto the `deaths` watch channel (#157) — a death must reach
-    /// a surface the user watches, not only `tracing`.
-    pub fn spawn_with_health(
+    /// error is logged via `tracing` and does not abort its siblings, and its
+    /// fatal exit is APPENDED onto the `deaths` watch channel (#157) — a death
+    /// must reach a surface the user watches, not only `tracing`. A caller
+    /// that doesn't listen passes `watch::channel(Vec::new()).0`: `send_modify`
+    /// works with no receivers.
+    pub fn spawn(
         self,
         tx: TaggedSender,
         deaths: watch::Sender<Vec<SourceDeath>>,
@@ -121,13 +115,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fatal_source_exit_is_published_on_the_health_channel() {
+    async fn fatal_source_exit_is_published_on_the_deaths_channel() {
         let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
         let (deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let handles = SourceManager::new()
             .with_source(Box::new(DyingSource))
             .with_source(Box::new(HealthySource))
-            .spawn_with_health(tx, deaths_tx);
+            .spawn(tx, deaths_tx);
         for h in handles {
             h.await.unwrap();
         }
@@ -160,7 +154,7 @@ mod tests {
         let (deaths_tx, _deaths_rx) = watch::channel(Vec::new());
         for h in SourceManager::new()
             .with_source(Box::new(HostileSource))
-            .spawn_with_health(tx, deaths_tx)
+            .spawn(tx, deaths_tx)
         {
             h.await.unwrap();
         }
@@ -175,11 +169,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn spawn_without_health_listener_does_not_panic_on_death() {
+    async fn spawn_without_deaths_listener_does_not_panic_on_death() {
         let (tx, _rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(8);
         for h in SourceManager::new()
             .with_source(Box::new(DyingSource))
-            .spawn(tx)
+            .spawn(tx, watch::channel(Vec::new()).0)
         {
             h.await.unwrap();
         }

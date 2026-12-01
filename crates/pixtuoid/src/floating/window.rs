@@ -465,12 +465,12 @@ impl FloatingApp {
             conditions: self.conditions(),
             pets: PetInputs::default(),
         };
-        let health = self
+        let deaths = self
             .live
             .as_ref()
-            .map(super::LivePipeline::health)
+            .map(super::LivePipeline::deaths)
             .unwrap_or_default();
-        let frames = self.ui.build_frames(now, &scene, &health);
+        let frames = self.ui.build_frames(now, &scene, &deaths);
         let live = self.renderer.render_live(
             at,
             WindowFrame {

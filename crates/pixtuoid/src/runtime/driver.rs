@@ -104,12 +104,12 @@ async fn run_async(cfg: RunConfig, tui: Option<Boot>) -> Result<Option<QuitSigna
         None => {
             let (sink, log) = SceneSink::transitions(super::TRANSITION_LOG_CAPACITY);
             let pipeline = super::pipeline::spawn_pipeline(socket_path, connected, boot_caps, sink);
-            headless_loop(log, pipeline.health_rx).await
+            headless_loop(log, pipeline.deaths_rx).await
         }
         Some((pack, plan, motions)) => {
             let (sink, scene_rx) = SceneSink::latest(boot_caps);
             let super::pipeline::Pipeline {
-                health_rx,
+                deaths_rx,
                 floor_caps,
             } = super::pipeline::spawn_pipeline(
                 socket_path.clone(),
@@ -127,7 +127,7 @@ async fn run_async(cfg: RunConfig, tui: Option<Boot>) -> Result<Option<QuitSigna
                 config_path,
                 desk_cap,
                 pets,
-                source_health: health_rx,
+                deaths_rx,
                 socket_path,
                 connected,
                 log,
@@ -298,11 +298,11 @@ pub(crate) async fn reducer_task(
 
 async fn headless_loop(
     log: HeadlessLog,
-    health_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
+    deaths_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
 ) -> Result<Option<QuitSignal>> {
     headless_loop_with_signal(
         log,
-        health_rx,
+        deaths_rx,
         Box::pin(QuitArms::arm().signalled()),
         std::io::stdout(),
     )
@@ -313,7 +313,7 @@ async fn headless_loop(
 /// error when it stopped reading.
 async fn headless_loop_with_signal(
     log: HeadlessLog,
-    mut health_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
+    mut deaths_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
     mut quit: std::pin::Pin<Box<dyn std::future::Future<Output = QuitSignal> + Send>>,
     out: impl std::io::Write + Send + 'static,
 ) -> Result<Option<QuitSignal>> {
@@ -342,8 +342,8 @@ async fn headless_loop_with_signal(
                 tracing::info!("stdout closed — shutting down");
                 return Ok(None);
             }
-            Ok(()) = health_rx.changed() => {
-                let deaths = health_rx.borrow_and_update().clone();
+            Ok(()) = deaths_rx.changed() => {
+                let deaths = deaths_rx.borrow_and_update().clone();
                 for d in super::unseen_deaths(&deaths, &mut deaths_seen) {
                     queue.push(super::format_source_death(d));
                 }
@@ -375,17 +375,7 @@ mod tests {
     use super::*;
     use crate::runtime::today::TodayFile;
     use crate::runtime::{FALLBACK_DESKS, TRANSITION_LOG_CAPACITY};
-    use pixtuoid_core::source::manager::SourceDeath;
     use tokio::sync::watch;
-
-    type HealthPair = (
-        watch::Sender<Vec<SourceDeath>>,
-        watch::Receiver<Vec<SourceDeath>>,
-    );
-
-    fn health() -> HealthPair {
-        watch::channel(Vec::new())
-    }
 
     /// A reader that never drains: every write parks forever.
     struct Stalled;
@@ -777,9 +767,9 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), reduce(batch(CAPACITY).await, sink))
             .await
             .expect("the reducer never blocks on its reader");
-        let (_health_tx, health_rx) = health();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let err =
-            headless_loop_with_signal(log, health_rx, Box::pin(std::future::pending()), Stalled)
+            headless_loop_with_signal(log, deaths_rx, Box::pin(std::future::pending()), Stalled)
                 .await
                 .expect_err("a stalled reader ends the run");
         let msg = err.to_string();
@@ -801,10 +791,10 @@ mod tests {
         }
         let out = crate::test_capture::Buf::default();
         let (quit_tx, quit_rx) = tokio::sync::oneshot::channel::<()>();
-        let (_health_tx, health_rx) = health();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let run = tokio::spawn(headless_loop_with_signal(
             log,
-            health_rx,
+            deaths_rx,
             Box::pin(async move {
                 let _ = quit_rx.await;
                 QuitSignal::test()
@@ -826,10 +816,10 @@ mod tests {
     #[tokio::test]
     async fn headless_loop_shuts_down_on_a_delivered_signal() {
         let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
-        let (_health_tx, health_rx) = health();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let fired = headless_loop_with_signal(
             log,
-            health_rx,
+            deaths_rx,
             Box::pin(async { QuitSignal::test() }),
             std::io::sink(),
         )
@@ -842,12 +832,12 @@ mod tests {
     async fn headless_loop_ends_when_the_reader_leaves() {
         let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
         assert!(log.queue.push("agents=[] daemons=[]".into()));
-        let (_health_tx, health_rx) = health();
+        let (_deaths_tx, deaths_rx) = watch::channel(Vec::new());
         let res = tokio::time::timeout(
             Duration::from_secs(5),
             headless_loop_with_signal(
                 log,
-                health_rx,
+                deaths_rx,
                 Box::pin(std::future::pending()),
                 crate::test_io::FailOnce::new(0, std::io::ErrorKind::BrokenPipe),
             ),
