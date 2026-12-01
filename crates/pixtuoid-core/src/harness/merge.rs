@@ -413,7 +413,7 @@ pub fn calls_after_child_end(
             };
             let hooks = drive.kind() == FileKind::Hooks;
             let text = std::fs::read_to_string(file)?;
-            let mut last = None;
+            let (mut first, mut last) = (None, None);
             for (at, line) in
                 (super::captures::wire_units(source, file, &text).into_iter()).enumerate()
             {
@@ -429,6 +429,7 @@ pub fn calls_after_child_end(
                             .map(|(since, _)| since)
                     };
                 });
+                first = first.or(own);
                 last = own.or(last);
                 for event in events.unwrap_or_default() {
                     if let AgentEvent::Dispatched {
@@ -443,21 +444,12 @@ pub fn calls_after_child_end(
                     }
                 }
             }
+            for line in (lines.iter_mut()).filter(|l| l.1 == nth && l.0.is_none()) {
+                line.0 = first;
+            }
         }
         Ok(())
     })?;
-    // A file's unstamped lines ahead of its first stamp share that stamp.
-    for nth in 0..files.len() {
-        let first = (lines.iter())
-            .find(|(at, n, ..)| *n == nth && at.is_some())
-            .and_then(|(at, ..)| *at);
-        for line in lines
-            .iter_mut()
-            .filter(|(at, n, ..)| *n == nth && at.is_none())
-        {
-            line.0 = first;
-        }
-    }
     lines.sort_by_key(|(at, nth, line, _)| (at.is_none(), *at, *nth, *line));
     // Each end of each child since its last start, by its stamp and its file:
     // a later one never stands in for an earlier.
@@ -1054,6 +1046,29 @@ mod tests {
         let hooks = [cc_dispatch_end(1000, json!({})), cc_child_call(2000)];
         let hooks: String = hooks.iter().map(|l| format!("{l}\n")).collect();
         let found = cc_calls_over(&[(name, pretty), (HOOK_PAYLOADS, hooks)]);
+        assert_eq!(found.len(), 1, "{found:?}");
+    }
+
+    /// An unstamped line ahead of a file's first stamp sits at that stamp,
+    /// whether or not its line holds events: a notice ahead of a stamped
+    /// eventless line at 1000 ends the child before a call another file stamps
+    /// 2000, though the file's first event line after it is stamped 3000.
+    #[test]
+    fn an_unstamped_leading_end_sits_at_its_files_first_stamp() {
+        let mut unstamped = cc_notice(0);
+        unstamped
+            .as_object_mut()
+            .expect("an object")
+            .remove("timestamp");
+        let eventless = json!({"type": "system", "timestamp": iso(1000)});
+        let mut later = cc_notice(3000);
+        later["message"]["content"] = "<task-notification>\n<task-id>a9</task-id>\n\
+            <status>completed</status>\n</task-notification>"
+            .into();
+        let found = cc_calls_after_child_end(&[
+            ("s1.jsonl", vec![unstamped, eventless, later]),
+            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
+        ]);
         assert_eq!(found.len(), 1, "{found:?}");
     }
 
