@@ -36,7 +36,8 @@
     - .github/actions/gen-wasm/action.yml
   why: >-
     The site jobs run both, and a second rust-cache in one job empties the
-    first's target. Post steps run last-first
+    first's target whenever the second saves (setup-cargo-just saves on main
+    only, past a cache miss). Post steps run last-first
     (https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L71),
     so the second's cleanup removes the `~/.cargo/bin` files present before it
     ran, cargo among them
