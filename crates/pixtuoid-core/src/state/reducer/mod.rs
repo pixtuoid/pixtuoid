@@ -1317,8 +1317,9 @@ impl Reducer {
             {
                 Some(Refusal::Straggler)
             }
-            // #244: inside the child gate a transcript registration is the dead
-            // child's late first sight.
+            // #244: inside the child gate a re-registration is the dead child's
+            // late first sight, unless it comes `after_end` under a parent that
+            // still lives.
             _ => match corr.recent_child_end(id, now) {
                 None => None,
                 // The CLI starting the child again (a CC resume, a codex
