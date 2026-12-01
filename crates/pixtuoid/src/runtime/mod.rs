@@ -304,7 +304,7 @@ impl LogQueue {
     }
 }
 
-/// Format a `SourceDeath` for the headless stdout death line. Both fields are
+/// Format a `SourceDeath` for the death line headless and serve print. Both fields are
 /// `sanitize_line`d before printing: `error` is `format!("{e:#}")` of an `anyhow` chain
 /// that can embed external strings carrying terminal escapes, and `source` is sanitized
 /// too for defense-in-depth.
