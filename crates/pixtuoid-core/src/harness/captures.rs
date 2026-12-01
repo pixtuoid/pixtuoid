@@ -507,17 +507,24 @@ pub fn jsonl_files_under(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Every file of a `source` capture under `dir`, sorted: its `.jsonl` files
-/// ([`jsonl_files_under`]) and the sidecar of each of its transcripts there,
-/// which the recorder copies, strips, scans and replaces with them.
+/// Every file of a `source` capture under `dir`, sorted: what its watcher reads
+/// there ([`watched_under`]), its [`HOOK_PAYLOADS`] and each read transcript's
+/// sidecar, but a run dir's [`DRIVER_COPY`]. The recorder copies, strips, scans
+/// and replaces these; the corpus gates claim them, and what else a capture
+/// holds is an orphan.
 pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
-    let mut files = jsonl_files_under(dir);
+    let driver = dir.join(DRIVER_COPY);
+    let mut files: Vec<PathBuf> = (watched_under(source, dir).into_iter())
+        .filter(|p| !p.starts_with(&driver))
+        .collect();
     let sidecars: Vec<PathBuf> = (files.iter())
         .filter_map(|t| sidecar_of(source, t))
         .filter(|s| s.is_file())
         .collect();
     files.extend(sidecars);
+    files.extend(Some(dir.join(HOOK_PAYLOADS)).filter(|hooks| hooks.is_file()));
     files.sort();
+    files.dedup();
     files
 }
 
@@ -1393,6 +1400,51 @@ mod tests {
         std::fs::write(d.path().join("born.jsonl"), "{\"type\":\"title\"}\n").expect("write");
         let got = transcripts_under("omp", d.path());
         assert_eq!(got, [d.path().join("Reader.jsonl")]);
+    }
+
+    /// A capture's files are what its source's watcher reads, its hook payloads
+    /// and each read transcript's sidecar: a file the classifier refuses, a
+    /// sidecar no transcript has and a run's driver copy are none of them.
+    #[test]
+    fn a_captures_files_are_what_its_watcher_reads_its_hooks_and_their_sidecars() {
+        let write = |path: &Path| {
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(path, "{}\n").expect("write");
+        };
+        let d = tempfile::tempdir().expect("tempdir");
+        let logs = d.path().join("s/.system_generated/logs");
+        for path in [
+            logs.join("transcript.jsonl"),
+            logs.join("transcript_full.jsonl"),
+            d.path().join(HOOK_PAYLOADS),
+        ] {
+            write(&path);
+        }
+        assert_eq!(
+            capture_files_under("antigravity", d.path()),
+            [d.path().join(HOOK_PAYLOADS), logs.join("transcript.jsonl")]
+        );
+        let d = tempfile::tempdir().expect("tempdir");
+        let subagents = d.path().join("r/subagents");
+        for path in [
+            d.path().join("r.jsonl"),
+            subagents.join("agent-a1.jsonl"),
+            subagents.join("agent-a1.meta.json"),
+            subagents.join("agent-a2.meta.json"),
+            d.path().join(DRIVER_COPY).join("log.jsonl"),
+            d.path().join(HOOK_PAYLOADS),
+        ] {
+            write(&path);
+        }
+        assert_eq!(
+            capture_files_under("claude-code", d.path()),
+            [
+                d.path().join(HOOK_PAYLOADS),
+                subagents.join("agent-a1.jsonl"),
+                subagents.join("agent-a1.meta.json"),
+                d.path().join("r.jsonl"),
+            ]
+        );
     }
 
     #[test]
