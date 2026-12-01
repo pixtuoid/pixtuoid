@@ -1586,6 +1586,35 @@ fn a_codex_childs_turn_end_ends_it() {
     );
 }
 
+/// A turn end naming no turn, drift, ends the turn open on its rollout: it is
+/// the named turn's end when that turn is open, and no other's.
+#[test]
+fn a_codex_childs_turnless_end_is_the_end_of_its_open_turn() {
+    for (named, ends) in [(CodexTurns::T1, true), (CodexTurns::T2, false)] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let cx = CodexTurns::new(&mut r, &mut scene);
+        let at = |s| cx.t0 + Duration::from_secs(s);
+        read(
+            &mut r,
+            &mut scene,
+            turn_start_event(cx.child, CodexTurns::T1),
+            at(1),
+        );
+        cx.prompt(&mut r, &mut scene, named, at(1));
+        let turnless = AgentEvent::TurnEnd {
+            agent_id: cx.child,
+            turn: None,
+        };
+        read(&mut r, &mut scene, turnless, at(2));
+        assert_eq!(
+            !cx.live(&scene),
+            ends,
+            "named {named}: whether the end of its open turn ended it"
+        );
+    }
+}
+
 /// A rollout read late: the child's next turn began on its hooks, and raised a
 /// request, before its last turn's end arrived. That end closes its own turn
 /// alone.

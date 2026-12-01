@@ -918,8 +918,9 @@ impl Reducer {
         };
         let resolved = self.close_turn(scene, agent_id, ended, from);
         self.end_item(scene, agent_id, resolved, applies, now);
+        let ended_turn = turn.as_ref().or(implied.as_ref());
         let named_turn_ended = applies
-            && (self.corr.turns.named(&agent_id)).is_none_or(|named| Some(named) == turn.as_ref());
+            && (self.corr.turns.named(&agent_id)).is_none_or(|named| Some(named) == ended_turn);
         if named_turn_ended
             && let Some(slot) = scene.agents.get_mut(&agent_id)
             && ends_with_own_turn(slot)
