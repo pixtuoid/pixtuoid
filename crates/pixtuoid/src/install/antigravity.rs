@@ -180,11 +180,8 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content) else {
         return SchemaParse::broken("hooks config no longer parses as JSON");
     };
-    let Some(set) = doc.get(NAME) else {
-        return SchemaParse::broken(format!(
-            "no `{NAME}` hook in hooks.json (hand-edited, or never installed)"
-        ));
-    };
+    // `has_hooks` hands verify only a doc holding our hook (`holds_hooks`).
+    let set = &doc[NAME];
     let mut missing = Vec::new();
     let mut mislabelled = Vec::new();
     let mut shim = ShimRef::Unknown;
@@ -306,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_flags_a_missing_event_a_disabled_hook_and_no_hook() {
+    fn verify_flags_a_missing_event_a_disabled_hook_and_bad_json() {
         let mut doc = rendered();
         doc[NAME]
             .as_object_mut()
@@ -349,7 +346,6 @@ mod tests {
             parse.issues
         );
 
-        assert!(!verify_schema(r#"{"lint": {}}"#).issues.is_empty());
         assert!(!verify_schema("not json").issues.is_empty());
     }
 

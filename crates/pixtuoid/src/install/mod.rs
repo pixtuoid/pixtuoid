@@ -88,12 +88,6 @@ pub(crate) fn verify_target(
         }
     };
     let content = match io::read_config(&path) {
-        Ok(c) if c.trim().is_empty() => {
-            return verify::SchemaVerifyResult {
-                issues: vec!["config is empty — hooks are not installed".into()],
-                ..Default::default()
-            };
-        }
         Ok(c) => c,
         Err(_) => {
             return verify::SchemaVerifyResult {

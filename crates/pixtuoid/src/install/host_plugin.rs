@@ -157,8 +157,8 @@ pub(crate) fn verify_hooks(
     // `assemble`'s own wording names a sentinel no plugin file carries.
     if !any {
         return SchemaParse::broken(
-            "the plugin file holds no pixtuoid hooks (hand-edited, or emptied by a \
-             disconnect) — reconnect via the Sources panel",
+            "the plugin file holds no pixtuoid hooks (hand-edited) — reconnect via the \
+             Sources panel",
         );
     }
     assemble(&missing, any, shim, vec![])
@@ -210,7 +210,10 @@ mod tests {
     /// as missing it.
     #[test]
     fn a_plugin_file_with_no_hooks_says_so_without_naming_a_sentinel() {
-        for content in ["{}", r#"{"hooks":{}}"#] {
+        for content in [
+            r#"{"hooks":{"Notification":[]}}"#,
+            r#"{"hooks":{"Stop":[]}}"#,
+        ] {
             let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"], |_| ShimRef::Unknown);
             assert_eq!(v.issues.len(), 1, "{content}: {:?}", v.issues);
             assert!(

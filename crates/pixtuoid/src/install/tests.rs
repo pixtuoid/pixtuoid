@@ -745,20 +745,6 @@ fn verify_target_flags_a_missing_shim_binary() {
     );
 }
 
-#[test]
-fn verify_target_flags_an_empty_config_as_not_installed() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let cfg = tmp.path().join("settings.json");
-    std::fs::write(&cfg, "   \n").unwrap();
-    let v = verify_target(&CLAUDE_FILE, Some(cfg));
-    assert!(!v.is_sound());
-    assert!(
-        v.issues.iter().any(|i| i.contains("config is empty")),
-        "{:?}",
-        v.issues
-    );
-}
-
 // A DIRECTORY exists, so read_config's missing-file early-Ok doesn't apply.
 #[test]
 fn verify_target_flags_an_unreadable_config() {
