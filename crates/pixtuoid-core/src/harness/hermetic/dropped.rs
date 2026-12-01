@@ -13,9 +13,9 @@ use super::{Profile, Scenario, literals};
 use crate::harness::PROVENANCE;
 use crate::harness::captures::json_units;
 use crate::harness::provenance::{Dropped, Provenance};
-use crate::harness::reads::{is_hook_payloads, string_leaves, strip_lines};
+use crate::harness::reads::{is_hook_payloads, string_leaves, strip_units};
 
-/// One file's lines, raw and as the strip keeps them.
+/// One file's units, raw and as the strip keeps them.
 pub(crate) type Pair = (Vec<Value>, Vec<Value>);
 
 impl Dropped {
@@ -90,7 +90,7 @@ pub(crate) fn pairs(source: &str, files: &[PathBuf]) -> std::io::Result<Vec<Pair
     for file in files.iter().filter(|f| !is_hook_payloads(f)) {
         let raw = json_units(source, file)?;
         let mut kept = raw.clone();
-        if strip_lines(source, file, &mut kept) {
+        if strip_units(source, file, &mut kept) {
             out.push((raw, kept));
         }
     }

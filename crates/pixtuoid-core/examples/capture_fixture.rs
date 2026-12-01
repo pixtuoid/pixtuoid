@@ -42,8 +42,8 @@ mod recorder {
         DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
         ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
         capture_root, capture_workspace, capture_workspace_tail, files_under, meta_file_of,
-        outlived, replaced, required_version_probe, slashed_under, sources_root, version_answer,
-        wait_until,
+        new_copy_of, outlived, replaced, required_version_probe, slashed_under, sources_root,
+        version_answer, wait_until,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -1014,13 +1014,7 @@ mod recorder {
     /// A re-record of an existing scenario is drift EVIDENCE, so it lands beside the
     /// original to be diffed rather than overwriting a committed, redacted capture.
     fn no_clobber(p: PathBuf) -> PathBuf {
-        if p.exists() {
-            let mut s = p.into_os_string();
-            s.push(".new");
-            PathBuf::from(s)
-        } else {
-            p
-        }
+        if p.exists() { new_copy_of(&p) } else { p }
     }
 
     // ── plumbing ─────────────────────────────────────────────────────────────────

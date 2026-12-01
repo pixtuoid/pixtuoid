@@ -464,11 +464,22 @@ impl Capture {
     }
 }
 
-/// The committed name a file at `path` is read under: a `.new` copy, which the
-/// recorder writes beside committed bytes, reads as the file it replaces.
+/// What the recorder adds to a committed file's name for the copy it writes
+/// beside it, to diff rather than overwrite.
+const NEW_COPY: &str = "new";
+
+/// Where the recorder writes its copy of the committed file at `path`.
+pub fn new_copy_of(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".{NEW_COPY}"));
+    PathBuf::from(name)
+}
+
+/// The committed name a file at `path` is read under: the inverse of
+/// [`new_copy_of`] for a copy, and the path itself for anything else.
 pub fn replaced(path: &Path) -> PathBuf {
     match path.extension() {
-        Some(ext) if ext == "new" => path.with_extension(""),
+        Some(ext) if ext == NEW_COPY => path.with_extension(""),
         _ => path.to_path_buf(),
     }
 }
@@ -1491,13 +1502,9 @@ mod tests {
 
     #[test]
     fn a_new_copy_is_read_under_the_name_it_replaces() {
-        for (written, read) in [
-            ("s/x.jsonl", "s/x.jsonl"),
-            ("s/x.jsonl.new", "s/x.jsonl"),
-            ("s/agent-a1.meta.json", "s/agent-a1.meta.json"),
-            ("s/agent-a1.meta.json.new", "s/agent-a1.meta.json"),
-        ] {
-            assert_eq!(replaced(Path::new(written)), Path::new(read), "{written}");
+        for committed in ["s/x.jsonl", "s/agent-a1.meta.json"].map(Path::new) {
+            assert_eq!(replaced(committed), committed);
+            assert_eq!(replaced(&new_copy_of(committed)), committed);
         }
     }
 

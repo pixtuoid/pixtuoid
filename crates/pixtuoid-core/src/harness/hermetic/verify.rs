@@ -264,7 +264,7 @@ pub fn verify_source(p: &Profile, dirs: &[PathBuf]) -> std::io::Result<Verdict> 
                 }
                 carried.add(p, &file, line, true);
             }
-            if crate::harness::reads::strip_lines(p.source, &file, &mut lines) {
+            if crate::harness::reads::strip_units(p.source, &file, &mut lines) {
                 for line in &lines {
                     kept.add(p, &file, line, false);
                 }
@@ -487,6 +487,8 @@ impl Fields {
 /// is blank.
 const TX: &str = "tx:";
 const HOOK: &str = "hook:";
+/// A meta file's whole kind: its one value has no `type` to split it by.
+const META: &str = "meta:";
 
 /// The fields a decoder reads in `p`'s committed captures: a committed
 /// recording is `reads::strip_unread`'s fixed point, so its non-blank leaves
@@ -508,11 +510,13 @@ pub(crate) fn committed_reads(p: &Profile) -> std::io::Result<Fields> {
     Ok(reads)
 }
 
-/// A line's kind: the hook event of a payload, the `type` of a transcript
-/// line.
+/// A unit's kind: the hook event of a payload, [`META`] for a meta file, the
+/// `type` of any other line.
 fn kind_of(p: &Profile, file: &Path, line: &Value) -> String {
     if is_hook_payloads(file) {
         format!("{HOOK}{}", (p.event_name)(line).as_deref().unwrap_or("?"))
+    } else if Drive::for_file(p.source, file).is_some_and(|d| d.kind() == FileKind::MetaFile) {
+        META.to_owned()
     } else {
         format!("{TX}{}", line["type"].as_str().unwrap_or("?"))
     }
@@ -3814,6 +3818,16 @@ mod tests {
         let (v, unjudged) = check(None);
         assert!(v.findings().is_empty());
         assert_eq!(unjudged, Some(Unjudged::NoBaseline));
+    }
+
+    /// The census files a meta file's fields under their own kind, never a
+    /// transcript line's.
+    #[test]
+    fn a_meta_files_fields_are_their_own_kind() {
+        let p = profile("claude-code").expect("profile");
+        let reads = committed_reads(p).expect("the committed reads");
+        assert!(reads.has(META, "/toolUseId"), "{:?}", reads.by_kind.keys());
+        assert!(!reads.has(&format!("{TX}?"), "/toolUseId"));
     }
 
     /// A meta file value its decoder drops that the recording never did is New

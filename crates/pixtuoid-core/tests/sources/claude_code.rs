@@ -162,22 +162,23 @@ fn keyed(transcript: &std::path::Path) -> AgentId {
     )
 }
 
-/// Whether each child's transcript among `transcripts`, read in order, left
-/// its child exiting; `None` for a child no slot holds.
-fn children_exiting(transcripts: &[&std::path::Path]) -> Vec<Option<bool>> {
+/// Whether each child's transcript among `files`, transcripts and records read
+/// in order, left its child exiting; `None` for a child no slot holds.
+fn children_exiting(files: &[&std::path::Path]) -> Vec<Option<bool>> {
     let mut fold = Fold::default();
-    for t in transcripts {
+    for t in files {
         let bytes = std::fs::read(t).expect("a committed recording");
         fold.feed_body(&drive(t).seeded(), &bytes, t0());
     }
     let d = fold.finish();
     d.assert_clean("claude-code transcripts");
-    for root in transcripts.iter().filter(|t| !is_child(t)) {
+    let is_root = |f: &&&std::path::Path| drive(f).kind() == FileKind::Session && !is_child(f);
+    for root in files.iter().filter(is_root) {
         if let Some(slot) = d.scene.agents.get(&keyed(root)) {
             assert!(slot.exiting_at.is_none(), "a root has no transcript end");
         }
     }
-    (transcripts.iter().filter(|t| is_child(t)))
+    (files.iter().filter(|t| is_child(t)))
         .map(|t| {
             d.scene
                 .agents
