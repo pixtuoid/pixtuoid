@@ -214,11 +214,11 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
 };
 
 /// Whether another Antigravity app fired the hook: the App and the IDE load
-/// installed plugins too (antigravity.google/docs/hooks.md, "Managing hooks in the
-/// Antigravity App"; antigravity.google/docs/plugins.md, "Standalone IDE plugin
-/// installation"), each naming transcripts under an app data dir of its own
-/// (antigravity.google/docs/hooks#common-input-fields, `transcriptPath`). No recording
-/// shows whether they name the event.
+/// installed plugins too (antigravity.google/docs/hooks#managing-hooks-in-the-antigravity-app,
+/// antigravity.google/docs/plugins#standalone-ide-plugin-installation), each naming
+/// transcripts under an app data dir of its own
+/// (antigravity.google/docs/hooks#common-input-fields). No recording shows whether
+/// they name the event.
 fn cross_fired_by_another_app(obj: &HookObject) -> bool {
     non_empty(obj, "transcriptPath").is_some_and(|p| {
         !Path::new(p)
@@ -282,8 +282,7 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 tool_use_id: call_id(),
             },
         ],
-        // Turn end, as the execution loop terminates
-        // (antigravity.google/docs/hooks#supported-events, `Stop`): the
+        // Turn end, as the execution loop terminates (antigravity.google/docs/hooks#stop): the
         // session lives on to the next prompt.
         "Stop" => vec![AgentEvent::turn_end(agent_id)],
         _ => return Ok(None),
