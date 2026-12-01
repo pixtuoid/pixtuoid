@@ -1441,7 +1441,6 @@ struct CodexTurns {
 
 impl CodexTurns {
     const ROOT: &'static str = "01a22fb4-9b3f-7331-89e3-2eaff53f5df9";
-    const ROOT_TURN: &'static str = "01a22fb4-9b75-7773-b0b2-63d08dba815b";
     const CHILD: &'static str = "01a22fb4-a7ac-7aa0-8759-8533364d683c";
     const T1: &'static str = "01a22fb4-a7e4-7e41-a4a2-2bc057e60685";
     const T2: &'static str = "01a22fb4-b2c6-7d18-9e3a-4f5b6c7d8e01";
@@ -1517,7 +1516,7 @@ impl CodexTurns {
 
     fn root_prompt(&self, r: &mut Reducer, scene: &mut SceneState, at: SystemTime) {
         let v = serde_json::json!({"hook_event_name": "UserPromptSubmit",
-            "turn_id": Self::ROOT_TURN, "model": "gpt-5.5"});
+            "turn_id": "", "model": "gpt-5.5"});
         self.hook(r, scene, v, None, at);
     }
 
