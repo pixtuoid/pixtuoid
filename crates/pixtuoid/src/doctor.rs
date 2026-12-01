@@ -272,17 +272,17 @@ impl SourceDiagnostics {
 
 /// The install check runs whenever the source's target has managed hooks
 /// installed, NOT gated on the connected flag — the report must surface a stale
-/// broken install even on a disconnected source. `config` injects a config root
-/// (`None` in prod) so an install-broken verdict is exercisable through the SAME
-/// root both the `has_hooks` gate and `verify_target` read.
+/// broken install even on a disconnected source. `config` overrides the primary's path
+/// (`None` in prod) so an install-broken verdict is exercisable hermetically.
 pub(crate) fn diagnose(
     source: &str,
     log: &str,
     config: Option<std::path::PathBuf>,
 ) -> SourceDiagnostics {
-    let install = crate::install::target::by_source(source)
-        .filter(|t| crate::install::has_hooks(t, config.clone()))
-        .map(|t| crate::install::verify_target(t, config.clone()));
+    let install = crate::install::target::by_source(source).and_then(|t| {
+        let primary = crate::install::installed_primary(t, config)?;
+        Some(crate::install::verify_target(t, &primary))
+    });
     SourceDiagnostics {
         install,
         drift: scan_log_for_source(log, source),
@@ -2564,9 +2564,7 @@ mod tests {
     }
 
     #[test]
-    fn diagnose_surfaces_an_install_broken_verdict_through_the_injected_config_root() {
-        // BOTH the has_hooks gate and verify_target must read the SAME injected
-        // root, or the broken verdict is unreachable hermetically.
+    fn diagnose_surfaces_an_install_broken_verdict_through_an_injected_primary_path() {
         use crate::install::{install_target, target::CLAUDE};
         let tmp = tempfile::TempDir::new().unwrap();
         let cfg = tmp.path().join("m/pixtuoid/hooks/hooks.json");
@@ -2580,7 +2578,7 @@ mod tests {
         });
         assert!(
             d.is_broken(),
-            "an install with a missing shim must read broken through the injected root"
+            "an install with a missing shim must read broken through the injected path"
         );
         assert!(
             (d.broken_install().map(|i| &i.issues).into_iter().flatten())

@@ -36,26 +36,17 @@ pub(crate) fn bake_hook_path(
     Ok(template.replace(HOOK_PLACEHOLDER, &json))
 }
 
-/// A code artifact pixtuoid renders whole, which [`Self::sentinel`] marks as ours.
+/// A code artifact pixtuoid renders whole, which [`Self::sentinel`] marks as holding
+/// pixtuoid's hooks.
 pub(crate) struct SentinelPlugin {
     pub(crate) sentinel: &'static str,
-    /// What an uninstall leaves: loadable, inert, and no longer ours.
-    pub(crate) removed_stub: &'static str,
     /// How an issue names it ("the omp extension").
     pub(crate) what: &'static str,
-    /// The source whose CLI an issue says to reconnect.
-    pub(crate) source: &'static str,
 }
 
 impl SentinelPlugin {
-    /// `changed` only when the content is ours (carries the sentinel) — a foreign
-    /// file, the removed stub, or empty content is left untouched.
-    pub(crate) fn uninstall(&self, content: &str) -> MergeOutcome {
-        let ours = content.contains(self.sentinel);
-        MergeOutcome {
-            changed: ours,
-            content: if ours { self.removed_stub } else { content }.to_string(),
-        }
+    pub(crate) fn holds_hooks(&self, content: &str) -> bool {
+        content.contains(self.sentinel)
     }
 }
 

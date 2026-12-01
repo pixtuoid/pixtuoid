@@ -15,9 +15,7 @@ use saphyr::{MappingOwned, ScalarOwned, YamlOwned};
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge::{self, SentinelPlugin};
-use crate::install::target::{
-    CliConfig, HostRegistration, MergeOutcome, PluginReload, Refresh, Unregistered,
-};
+use crate::install::target::{CliConfig, HostRegistration, PluginReload, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef};
 
 pub(crate) const HOST: HostRegistration = HostRegistration {
@@ -38,8 +36,8 @@ pub(crate) const HOST: HostRegistration = HostRegistration {
 
 const CLI: io::HostCli = io::HostCli { command: "hermes" };
 
-/// Marks the plugin as ours — absent from the removed-stub, so an uninstall of
-/// a foreign or removed file is a clean no-op.
+/// Marks the plugin as holding pixtuoid's hooks (`holds_hooks`); the removed stub
+/// lacks it, so a re-disconnect is a no-op.
 const SENTINEL: &str = "@pixtuoid-hermes-plugin";
 
 /// The template's shim declaration, as [`crate::install::verify::baked_hook_path_after`]
@@ -66,9 +64,7 @@ pub(crate) const REMOVED_STUB: &str = "# pixtuoid hermes plugin removed by disco
 
 const PLUGIN: SentinelPlugin = SentinelPlugin {
     sentinel: SENTINEL,
-    removed_stub: REMOVED_STUB,
     what: "the Hermes plugin",
-    source: pixtuoid_core::source::hermes::SOURCE_NAME,
 };
 
 fn home() -> Result<PathBuf> {
@@ -106,8 +102,8 @@ pub(crate) fn installed_shim(content: &str) -> ShimRef {
         .map_or(ShimRef::Unknown, ShimRef::Absolute)
 }
 
-pub(crate) fn uninstall(content: &str) -> Result<MergeOutcome> {
-    Ok(PLUGIN.uninstall(content))
+pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
+    Ok(PLUGIN.holds_hooks(content))
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
@@ -245,7 +241,6 @@ mod tests {
     fn verify_reports_every_way_the_plugin_can_be_dead() {
         let unbaked = PLUGIN_TEMPLATE.replace(HOOK_PLACEHOLDER, "None");
         for (content, why) in [
-            ("def register(ctx):\n    pass\n", "reconnect Hermes Agent"),
             (PLUGIN_TEMPLATE, "never substituted"),
             (unbaked.as_str(), "could not read HOOK_PATH"),
         ] {
@@ -260,14 +255,12 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_leaves_a_stub_that_is_no_longer_ours() {
-        let installed = render_plugin("/opt/pixtuoid-hook").unwrap();
-        let out = uninstall(&installed).unwrap();
-        assert!(out.changed);
-        assert_eq!(out.content, REMOVED_STUB);
-        assert!(!uninstall(&out.content).unwrap().changed);
-        assert!(!uninstall("").unwrap().changed);
-        assert!(!uninstall("def register(ctx):\n    pass\n").unwrap().changed);
+    fn only_the_installed_plugin_holds_hooks() {
+        assert!(holds_hooks(&render_plugin("/opt/pixtuoid-hook").unwrap()).unwrap());
+        let removed = crate::install::target::HERMES.removed();
+        for content in [&removed, "def register(ctx):\n    pass\n"] {
+            assert!(!holds_hooks(content).unwrap(), "{content}");
+        }
     }
 
     #[cfg(unix)]

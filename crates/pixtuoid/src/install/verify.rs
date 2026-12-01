@@ -47,20 +47,15 @@ pub(crate) fn reconnect(source: &'static str) -> String {
     format!("reconnect {cli}")
 }
 
-/// All there is to check of a code artifact: its sentinel, a substituted
-/// placeholder, and the `shim` read back from its baked `HOOK_PATH`.
+/// All there is to check of a code artifact
+/// [`installed_primary`](crate::install::installed_primary) found its sentinel in: a
+/// substituted placeholder, and the `shim` read back from its baked `HOOK_PATH`.
 pub(crate) fn sentinel_plugin_schema(
     plugin: &crate::install::merge::SentinelPlugin,
     content: &str,
     shim: ShimRef,
 ) -> SchemaParse {
     let what = plugin.what;
-    if !content.contains(plugin.sentinel) {
-        return SchemaParse::broken(format!(
-            "{what} is missing or replaced (sentinel absent) — {}",
-            reconnect(plugin.source)
-        ));
-    }
     if content.contains(crate::install::merge::HOOK_PLACEHOLDER) {
         return SchemaParse::broken(format!(
             "{what}'s shim-path placeholder was never substituted"

@@ -33,27 +33,36 @@ use target::{BinaryStrategy, Primary, Target};
 /// own config is cleaned by command ([`target::HostRegistration::shim_hooks`]).
 pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 
-/// Whether `t`'s config currently bears pixtuoid hooks — whether its source is
-/// connected (`sources::connected`), and the gate for `verify_target`, which would
-/// report an uninstalled config as "broken". Errs toward INCLUDED wherever it
-/// cannot tell: an UNREADABLE config counts as installed, because
-/// we cannot look and so must not claim otherwise, and one that reads but cannot be
-/// PARSED falls back to the marker probe (`config_mentions_us`).
-pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
-    // The gate (this) and the verify it guards MUST read the SAME config, or
-    // `diagnose` through an injected root could never observe an install.
-    let path = match primary_path(t, config) {
-        Ok(p) => p,
-        Err(_) => return false,
-    };
-    match io::read_config(&path) {
-        Ok(c) if c.trim().is_empty() => false,
-        // An uninstall that ERRS means "we could not tell" — never "installed".
-        Ok(c) => (t.primary.uninstall())(&c)
+/// A primary [`installed_primary`] found installed, the one [`verify_target`]
+/// verifies: verify would report an uninstalled config as "broken".
+#[derive(Debug)]
+pub(crate) struct InstalledPrimary(PathBuf);
+
+/// The primary `t`'s pixtuoid hooks are installed in, `None` when they aren't. Errs
+/// toward INCLUDED wherever it cannot tell: an UNREADABLE config counts as installed,
+/// because we cannot look and so must not claim otherwise; a merged config that reads
+/// but cannot be PARSED falls back to the marker probe (`config_mentions_us`); and an
+/// owned primary no format reads counts as installed ([`target::Primary::uninstall`]).
+pub(crate) fn installed_primary(
+    t: &'static Target,
+    config: Option<PathBuf>,
+) -> Option<InstalledPrimary> {
+    let path = primary_path(t, config).ok()?;
+    let installed = match io::read_config(&path) {
+        Ok(c) => t
+            .primary
+            .uninstall(&c)
             .map(|o| o.changed)
             .unwrap_or_else(|_| config_mentions_us(&c)),
         Err(_) => true,
-    }
+    };
+    installed.then_some(InstalledPrimary(path))
+}
+
+/// Whether `t`'s config currently bears pixtuoid hooks ([`installed_primary`]):
+/// whether its source is connected (`sources::connected`).
+pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
+    installed_primary(t, config).is_some()
 }
 
 const PLUGIN_MENTION: &str = "pixtuoid";
@@ -67,36 +76,20 @@ fn config_mentions_us(content: &str) -> bool {
     content.to_ascii_lowercase().contains(PLUGIN_MENTION)
 }
 
-/// Verify a target's installed config is structurally SOUND (the silent-dead check) —
-/// read-only, false-positive-free. Call only when hooks are claimed installed
-/// (`has_hooks(t, config)`, same `config`). Returns the primary's per-source verify
-/// verdict PLUS the shim-on-disk checks this (the only I/O) layer adds. `config`
-/// overrides the default path; `None` = the target's default.
+/// Verify that `primary` is structurally SOUND (the silent-dead check) — read-only,
+/// false-positive-free. Returns the primary's per-source verify verdict PLUS the
+/// shim-on-disk checks this (the only I/O) layer adds.
 pub(crate) fn verify_target(
     t: &'static Target,
-    config: Option<PathBuf>,
+    primary: &InstalledPrimary,
 ) -> verify::SchemaVerifyResult {
     use verify::ShimRef;
-    let path = match primary_path(t, config) {
-        Ok(p) => p,
-        Err(_) => {
-            return verify::SchemaVerifyResult {
-                issues: vec!["no config path resolves (no home dir)".into()],
-                ..Default::default()
-            };
-        }
-    };
-    let content = match io::read_config(&path) {
-        Ok(c) if c.trim().is_empty() => {
-            return verify::SchemaVerifyResult {
-                issues: vec!["config is empty — hooks are not installed".into()],
-                ..Default::default()
-            };
-        }
+    let path = primary.0.as_path();
+    let content = match io::read_config(path) {
         Ok(c) => c,
         Err(_) => {
             return verify::SchemaVerifyResult {
-                issues: vec![format!("config unreadable: {}", crate::display_path(&path))],
+                issues: vec![format!("config unreadable: {}", crate::display_path(path))],
                 ..Default::default()
             };
         }
@@ -132,12 +125,15 @@ pub(crate) fn verify_target(
     if shims.iter().all(|s| *s == ShimRef::Unknown) {
         notes.push("could not read the shim path from the managed hook command".into());
     }
-    if let Some(files) = t.primary.owned_files() {
-        verify_owned_drift(t, files, &path, &mut issues, &mut notes);
-    }
+    let owned = (t.primary.owned_files())
+        .and_then(|files| verify_owned_drift(t, files, path, &mut issues, &mut notes));
     if let Some(host) = t.host() {
         match (host.is_registered)() {
-            Ok(true) => match host.copy().map(|c| (c.stale)(&path)) {
+            // A launch re-copies nothing from files that give back no shim (`converge`).
+            Ok(true) => match (host.copy())
+                .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
+                .map(|c| (c.stale)(path))
+            {
                 Some(Ok(true)) => issues.push(format!(
                     "{name} runs an older copy of the plugin (a launch re-copies it; the log \
                      names a re-copy that failed)"
@@ -243,36 +239,41 @@ pub(crate) fn shim_command(shim: &std::path::Path, source: &str) -> std::process
     command
 }
 
-/// The HARD issue for owned files that differ from this binary's render. Each launch
-/// rewrites them ([`converge`]), so the boot warning shows it only when that failed. A
-/// missing file is the primary's read or [`verify_beside`]'s to report.
+/// The HARD issue for owned files that differ from this binary's render, and the state
+/// it read, `None` when it couldn't. Each launch rewrites them ([`converge`]), so the
+/// boot warning shows it only when that failed. A missing file is the primary's read or
+/// [`verify_beside`]'s to report.
 fn verify_owned_drift(
     t: &Target,
     files: target::OwnedFiles,
     primary: &std::path::Path,
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
-) {
-    match owned_state(files, t.hook_command, primary) {
-        Ok(OwnedState::Differs(stale)) => {
-            let present: Vec<String> = stale
-                .iter()
-                .filter(|(p, _)| p.exists())
-                .map(|(p, _)| crate::display_path(p))
-                .collect();
-            if !present.is_empty() {
-                issues.push(format!(
-                    "{} differs from the plugin this pixtuoid ships (a launch rewrites it; \
-                     the log names a rewrite that failed)",
-                    present.join(", ")
-                ));
-            }
+) -> Option<OwnedState> {
+    let state = match owned_state(files, t.hook_command, primary) {
+        Ok(state) => state,
+        Err(e) => {
+            notes.push(format!(
+                "could not compare the plugin files with this pixtuoid's: {e:#}"
+            ));
+            return None;
         }
-        Ok(OwnedState::Current | OwnedState::Unknown) => {}
-        Err(e) => notes.push(format!(
-            "could not compare the plugin files with this pixtuoid's: {e:#}"
-        )),
+    };
+    if let OwnedState::Differs(stale) = &state {
+        let present: Vec<String> = stale
+            .iter()
+            .filter(|(p, _)| p.exists())
+            .map(|(p, _)| crate::display_path(p))
+            .collect();
+        if !present.is_empty() {
+            issues.push(format!(
+                "{} differs from the plugin this pixtuoid ships (a launch rewrites it; \
+                 the log names a rewrite that failed)",
+                present.join(", ")
+            ));
+        }
     }
+    Some(state)
 }
 
 /// How a target's owned files on disk compare with this binary's render of them.
@@ -325,10 +326,11 @@ pub(crate) struct Converged {
 
 /// Rewrite each of `t`'s owned files that differs from this binary's render. Nothing
 /// else: a config merge or a host registration is a consent only `connect` asks for,
-/// so [`converge_files`] is never handed either.
-pub(crate) fn converge(t: &Target, config: Option<PathBuf>) -> Result<Converged> {
+/// so [`converge_files`] is never handed either. `None` on [`OwnedState::Unknown`]:
+/// the caller then neither re-copies these files to the CLI nor reloads them into it.
+pub(crate) fn converge(t: &Target, config: Option<PathBuf>) -> Result<Option<Converged>> {
     let Some(files) = t.primary.owned_files() else {
-        return Ok(Converged::default());
+        return Ok(Some(Converged::default()));
     };
     let primary = write_path(t, config)?;
     converge_files(files, t.hook_command, &primary)
@@ -338,10 +340,12 @@ fn converge_files(
     files: target::OwnedFiles,
     hook_command: target::HookCommand,
     primary: &std::path::Path,
-) -> Result<Converged> {
+) -> Result<Option<Converged>> {
     let mut done = Converged::default();
-    let OwnedState::Differs(stale) = owned_state(files, hook_command, primary)? else {
-        return Ok(done);
+    let stale = match owned_state(files, hook_command, primary)? {
+        OwnedState::Differs(stale) => stale,
+        OwnedState::Current => return Ok(Some(done)),
+        OwnedState::Unknown => return Ok(None),
     };
     for (p, _) in stale {
         // Re-derived under the lock: a concurrent connect may have re-pointed the shim.
@@ -357,7 +361,7 @@ fn converge_files(
             Err(e) => done.failed.push((p, e)),
         }
     }
-    Ok(done)
+    Ok(Some(done))
 }
 
 /// Put each file a convergence rewrote back to the content it replaced, which a
@@ -671,7 +675,7 @@ fn strip_cli_config(config: Option<&target::CliConfig>) -> Result<bool> {
 /// Remove the entries `uninstall` recognizes from `path` under its lock; whether
 /// it rewrote. Never rewrites on a semantic no-op.
 fn strip_managed(
-    uninstall: fn(&str) -> Result<target::MergeOutcome>,
+    uninstall: impl Fn(&str) -> Result<target::MergeOutcome> + Copy,
     path: &std::path::Path,
 ) -> Result<bool> {
     if !strip_needed(uninstall, path)? {
@@ -691,7 +695,7 @@ fn strip_managed(
 /// creates the parent dir and a `.lock` sidecar, and materializing ~/.reasonix on a
 /// no-op would flip that target's presence probe.
 fn strip_needed(
-    uninstall: fn(&str) -> Result<target::MergeOutcome>,
+    uninstall: impl Fn(&str) -> Result<target::MergeOutcome>,
     path: &std::path::Path,
 ) -> Result<bool> {
     if !target::config_present(path) {
@@ -703,7 +707,7 @@ fn strip_needed(
 /// `uninstall` over `content`, read from `path`. Its `changed` is semantic: a byte
 /// compare would falsely fire on hand formatting.
 fn strip_outcome(
-    uninstall: fn(&str) -> Result<target::MergeOutcome>,
+    uninstall: impl Fn(&str) -> Result<target::MergeOutcome>,
     path: &std::path::Path,
     content: &str,
 ) -> Result<target::MergeOutcome> {
@@ -722,24 +726,25 @@ fn write_beside(files: &[(PathBuf, String)]) -> Result<()> {
     Ok(())
 }
 
-/// Rewrite `t`'s [`RetiredStub`](target::RetiredStub) where it sits byte-exact;
-/// whether it did. A missing file is left missing.
+/// Rewrite `t`'s retired stub, where it sits byte-exact, to what a disconnect now
+/// leaves; whether it did. A missing file is left missing.
 pub(crate) fn heal_retired_stub(t: &Target, config: Option<PathBuf>) -> Result<bool> {
     let Primary::Owned {
-        retired: Some(stub),
+        retired: Some(was),
+        removed,
         ..
-    } = &t.primary
+    } = t.primary
     else {
         return Ok(false);
     };
     let path = primary_path(t, config)?;
     // Checked before the lock, which would create its file beside a CLI the
     // user may not have.
-    if io::read_config(&path)? != stub.was {
+    if io::read_config(&path)? != was {
         return Ok(false);
     }
     write_owned_file(&path, || {
-        Ok((io::read_config(&path)? == stub.was).then(|| stub.now.to_owned()))
+        (io::read_config(&path)? == was).then(removed).transpose()
     })
     .map(|replaced| replaced.is_some())
 }
@@ -798,7 +803,7 @@ pub(crate) fn uninstall_target(t: &Target, config: Option<PathBuf>) -> Result<Un
     if let Some(host) = t.host() {
         check_cli_config(host.shim_hooks.as_ref())?;
     }
-    let mut removed = strip_managed(t.primary.uninstall(), &path)?;
+    let mut removed = strip_managed(|c| t.primary.uninstall(c), &path)?;
     // Before the deregister, as neither strip needs the CLI: a failing deregister
     // leaves a registered plugin whose hooks are gone, or whose copy fires into a
     // disconnected source, which drops the events.

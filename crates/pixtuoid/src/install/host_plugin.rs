@@ -8,7 +8,6 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
 use crate::install::io;
-use crate::install::target::MergeOutcome;
 use crate::install::verify::{SchemaParse, ShimRef, assemble};
 
 /// The marketplace and the plugin share one name, so the plugin id is
@@ -158,28 +157,24 @@ pub(crate) fn verify_hooks(
     // `assemble`'s own wording names a sentinel no plugin file carries.
     if !any {
         return SchemaParse::broken(
-            "the plugin file holds no pixtuoid hooks (hand-edited, or emptied by a \
-             disconnect) — reconnect via the Sources panel",
+            "the plugin file holds no pixtuoid hooks (hand-edited) — reconnect via the \
+             Sources panel",
         );
     }
     assemble(&missing, any, shim, vec![])
 }
 
 /// Whether `content` holds any hooks at `at`, which a disconnect then removes.
-pub(crate) fn holds_hooks(content: &str, at: HooksAt) -> bool {
-    serde_json::from_str::<Value>(content)
-        .ok()
-        .and_then(|doc| doc.pointer(at.hooks)?.as_object().map(|h| !h.is_empty()))
-        .unwrap_or(false)
+pub(crate) fn holds_hooks(content: &str, at: HooksAt) -> Result<bool> {
+    let doc: Value = serde_json::from_str(content)?;
+    Ok(doc
+        .pointer(at.hooks)
+        .and_then(Value::as_object)
+        .is_some_and(|h| !h.is_empty()))
 }
 
-/// A [`CLAUDE_SHAPE`] hooks file as a disconnect leaves it.
-pub(crate) fn uninstall_hooks(content: &str) -> Result<MergeOutcome> {
-    Ok(MergeOutcome {
-        content: "{}\n".to_string(),
-        changed: holds_hooks(content, CLAUDE_SHAPE),
-    })
-}
+/// A plugin hooks file as a disconnect leaves it, should the plugin stay registered.
+pub(crate) const REMOVED_HOOKS: &str = "{}\n";
 
 #[cfg(test)]
 mod tests {
@@ -205,19 +200,29 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_empties_the_file_and_reports_a_change_only_with_hooks() {
+    fn only_a_hooks_file_with_hooks_holds_any() {
         let installed = render_hooks(&["Stop"], &json!({ "hooks": [] })).unwrap();
-        let out = uninstall_hooks(&installed).unwrap();
-        assert!(out.changed);
-        assert!(!uninstall_hooks(&out.content).unwrap().changed);
-        assert!(!uninstall_hooks("").unwrap().changed);
+        assert!(holds_hooks(&installed, CLAUDE_SHAPE).unwrap());
+        for t in [
+            &crate::install::target::CLAUDE,
+            &crate::install::target::CODEX,
+        ] {
+            assert!(
+                !holds_hooks(&t.removed(), CLAUDE_SHAPE).unwrap(),
+                "{}",
+                t.name
+            );
+        }
     }
 
     /// A plugin file carries no sentinel, so one with no hooks must not be reported
     /// as missing it.
     #[test]
     fn a_plugin_file_with_no_hooks_says_so_without_naming_a_sentinel() {
-        for content in ["{}", r#"{"hooks":{}}"#] {
+        for content in [
+            r#"{"hooks":{"Notification":[]}}"#,
+            r#"{"hooks":{"Stop":[]}}"#,
+        ] {
             let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"], |_| ShimRef::Unknown);
             assert_eq!(v.issues.len(), 1, "{content}: {:?}", v.issues);
             assert!(

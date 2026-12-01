@@ -17,10 +17,9 @@ use anyhow::Result;
 
 use crate::install::io;
 use crate::install::merge::SentinelPlugin;
-use crate::install::target::MergeOutcome;
 
-/// Marks the plugin as ours — absent from the removed-stub, so an uninstall of
-/// a foreign/removed file is a clean no-op.
+/// Marks the plugin as holding pixtuoid's hooks (`holds_hooks`); the removed stub
+/// lacks it, so a re-disconnect is a no-op.
 const SENTINEL: &str = "@pixtuoid-opencode-plugin";
 
 const PLUGIN_TEMPLATE: &str = include_str!("opencode_plugin.ts");
@@ -30,9 +29,7 @@ pub(crate) const REMOVED_STUB: &str = "// pixtuoid opencode plugin removed by di
 
 const PLUGIN: SentinelPlugin = SentinelPlugin {
     sentinel: SENTINEL,
-    removed_stub: REMOVED_STUB,
     what: "the opencode plugin",
-    source: pixtuoid_core::source::opencode::SOURCE_NAME,
 };
 
 /// What pixtuoid's disconnect wrote before it supported opencode 2.
@@ -96,8 +93,8 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     crate::install::merge::hook_path_str(resolved).map(str::to_string)
 }
 
-pub(crate) fn uninstall(content: &str) -> Result<MergeOutcome> {
-    Ok(PLUGIN.uninstall(content))
+pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
+    Ok(PLUGIN.holds_hooks(content))
 }
 
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
@@ -150,17 +147,6 @@ mod tests {
             sound.shim,
             ShimRef::Absolute(std::path::PathBuf::from("/opt/bin/pixtuoid-hook")),
             "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
-        );
-
-        let foreign = verify_schema("export default function () {}\n");
-        assert_eq!(foreign.shim, ShimRef::Unknown);
-        assert!(
-            foreign
-                .issues
-                .iter()
-                .any(|i| i.contains("reconnect opencode")),
-            "a sentinel-less file must be a HARD issue naming the remedy — got {:?}",
-            foreign.issues
         );
 
         let unsubstituted = format!("// {SENTINEL}\nconst HOOK_PATH = {HOOK_PLACEHOLDER};\n");
@@ -227,18 +213,6 @@ mod tests {
         assert!(out.contains(r#""/weird/pi\"x\\hook""#));
     }
 
-    #[test]
-    fn uninstall_replaces_our_plugin_with_a_sentinel_free_stub() {
-        let installed = render_plugin("/opt/bin/pixtuoid-hook").unwrap();
-        let removed = uninstall(&installed).unwrap();
-        assert!(removed.changed);
-        assert!(
-            !removed.content.contains(SENTINEL),
-            "stub must drop the sentinel so detection flips"
-        );
-        assert_eq!(removed.content, REMOVED_STUB);
-    }
-
     /// Whether `content` default-exports an `{ id, setup }` object, one of the
     /// two shapes opencode loads (`{ id, effect }` is the other,
     /// `packages/core/src/plugin/module.ts:78-91`).
@@ -251,7 +225,8 @@ mod tests {
     /// The stub is still loaded as a plugin, so it must be a valid one.
     #[test]
     fn the_removed_stub_and_the_render_are_loadable_plugins() {
-        assert!(exports_a_plugin(REMOVED_STUB), "{REMOVED_STUB}");
+        let removed = crate::install::target::OPENCODE.removed();
+        assert!(exports_a_plugin(&removed), "{removed}");
         assert!(exports_a_plugin(
             &render_plugin("/opt/bin/pixtuoid-hook").unwrap()
         ));
@@ -259,22 +234,13 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_of_a_foreign_or_removed_file_is_a_no_op() {
+    fn only_the_installed_plugin_holds_hooks() {
+        assert!(holds_hooks(&render_plugin("/opt/bin/pixtuoid-hook").unwrap()).unwrap());
         let foreign = "export const myPlugin = async () => ({})\n";
-        assert!(!uninstall(foreign).unwrap().changed);
-        assert!(!uninstall(REMOVED_STUB).unwrap().changed);
-        assert!(!uninstall("").unwrap().changed);
-        // `changed` is the connected fact (`install::has_hooks`), so the stub an
-        // older pixtuoid's disconnect wrote must stay disconnected.
-        assert!(!uninstall(V1_REMOVED_STUB).unwrap().changed);
-    }
-
-    #[test]
-    fn install_then_uninstall_round_trips_the_content_sentinel() {
-        let installed = render_plugin("/opt/bin/pixtuoid-hook").unwrap();
-        assert!(installed.contains(SENTINEL));
-        let removed = uninstall(&installed).unwrap();
-        assert!(!removed.content.contains(SENTINEL));
+        let removed = crate::install::target::OPENCODE.removed();
+        for content in [foreign, &removed, V1_REMOVED_STUB] {
+            assert!(!holds_hooks(content).unwrap(), "{content}");
+        }
     }
 
     #[test]

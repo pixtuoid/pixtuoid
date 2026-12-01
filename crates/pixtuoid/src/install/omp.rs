@@ -19,22 +19,19 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::install::merge::SentinelPlugin;
-use crate::install::target::MergeOutcome;
 
-/// Marks the extension as ours — absent from the removed-stub, so an uninstall
-/// of a foreign/removed file is a clean no-op.
+/// Marks the extension as holding pixtuoid's hooks (`holds_hooks`); the removed stub
+/// lacks it, so a re-disconnect is a no-op.
 const SENTINEL: &str = "@pixtuoid-omp-extension";
 
 pub(crate) const EXTENSION_TEMPLATE: &str = include_str!("omp_extension.ts");
 
 /// A valid empty ES module WITHOUT the sentinel, so a re-uninstall is a no-op.
-const REMOVED_STUB: &str = "// pixtuoid omp extension removed by disconnecting omp in pixtuoid's Sources panel (press s).\nexport default function () {}\n";
+pub(crate) const REMOVED_STUB: &str = "// pixtuoid omp extension removed by disconnecting omp in pixtuoid's Sources panel (press s).\nexport default function () {}\n";
 
 const EXTENSION: SentinelPlugin = SentinelPlugin {
     sentinel: SENTINEL,
-    removed_stub: REMOVED_STUB,
     what: "the omp extension",
-    source: pixtuoid_core::source::omp::SOURCE_NAME,
 };
 
 /// The extensions root is core's [`omp_extensions_dir`], never a second copy of
@@ -64,8 +61,8 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     crate::install::merge::hook_path_str(resolved).map(str::to_string)
 }
 
-pub(crate) fn uninstall(content: &str) -> Result<MergeOutcome> {
-    Ok(EXTENSION.uninstall(content))
+pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
+    Ok(EXTENSION.holds_hooks(content))
 }
 
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
@@ -150,17 +147,6 @@ mod tests {
             "the baked HOOK_PATH must be reported, or the shim-on-disk check is skipped"
         );
 
-        let foreign = verify_schema("export default function () {}\n");
-        assert_eq!(foreign.shim, ShimRef::Unknown);
-        assert!(
-            foreign
-                .issues
-                .iter()
-                .any(|i| i.contains("reconnect Oh My Pi")),
-            "a sentinel-less file must be a HARD issue naming the remedy — got {:?}",
-            foreign.issues
-        );
-
         let unsubstituted = format!("// {SENTINEL}\nconst HOOK_PATH = {HOOK_PLACEHOLDER};\n");
         assert!(
             verify_schema(&unsubstituted)
@@ -199,26 +185,17 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_replaces_our_extension_with_a_sentinel_free_stub() {
-        let installed = render_extension("/opt/bin/pixtuoid-hook").unwrap();
-        let removed = uninstall(&installed).unwrap();
-        assert!(removed.changed);
+    fn only_the_installed_extension_holds_hooks_and_the_stub_is_inert() {
+        assert!(holds_hooks(&render_extension("/opt/bin/pixtuoid-hook").unwrap()).unwrap());
+        let removed = crate::install::target::OMP.removed();
         assert!(
-            !removed.content.contains(SENTINEL),
-            "stub must drop the sentinel so detection flips"
-        );
-        assert!(
-            removed.content.contains("export default function () {}"),
+            removed.contains("export default function () {}"),
             "stub is a valid inert module — omp still imports and calls it"
         );
-    }
-
-    #[test]
-    fn uninstall_of_a_foreign_or_removed_file_is_a_no_op() {
         let foreign = "export default function (pi) {}\n";
-        assert!(!uninstall(foreign).unwrap().changed);
-        assert!(!uninstall(REMOVED_STUB).unwrap().changed);
-        assert!(!uninstall("").unwrap().changed);
+        for content in [foreign, &removed] {
+            assert!(!holds_hooks(content).unwrap(), "{content}");
+        }
     }
 
     /// The one string deciding whether omp ever LOADS what install writes.

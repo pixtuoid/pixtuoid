@@ -3,7 +3,7 @@
 //! grok discovers hooks from every `*.json` in `{grok_home}/hooks/` (global
 //! scope, ALWAYS trusted), so pixtuoid writes its OWN file
 //! `{grok_home}/hooks/pixtuoid.json` and never merges into a shared settings
-//! file. `uninstall` replaces it with a sentinel-free empty stub because
+//! file. A disconnect replaces it with a sentinel-free empty stub because
 //! the write-only orchestrator cannot delete.
 //!
 //! **Source attribution rides the handler `env` map** ([`SOURCE_ENV`] set to
@@ -18,7 +18,6 @@ use serde_json::{Value, json};
 
 use crate::install::hook_cmd::SOURCE_ENV;
 use crate::install::io;
-use crate::install::target::MergeOutcome;
 use crate::install::verify::{SchemaParse, ShimRef, reconnect};
 
 /// The KEY is the detection signal; the value is only a human note for anyone
@@ -29,7 +28,7 @@ const SENTINEL_NOTE: &str =
 
 /// Written on uninstall: a valid hooks file registering nothing, WITHOUT the
 /// sentinel, so a re-uninstall is a clean no-op.
-const REMOVED_STUB: &str = "{\n  \"_note\": \"pixtuoid hooks removed by disconnecting grok in pixtuoid's Sources panel (press s).\",\n  \"hooks\": {}\n}\n";
+pub(crate) const REMOVED_STUB: &str = "{\n  \"_note\": \"pixtuoid hooks removed by disconnecting grok in pixtuoid's Sources panel (press s).\",\n  \"hooks\": {}\n}\n";
 
 /// SECONDS — grok's settings-file unit. grok awaits hooks INLINE on the session
 /// actor, so this caps a wedged shim at 2s instead of the 5s default per event.
@@ -138,20 +137,10 @@ pub(crate) fn installed_shim(content: &str) -> ShimRef {
     verify_schema(content).shim
 }
 
-/// Replace our file with the sentinel-free stub. A foreign file (no sentinel
-/// key), an already-removed stub, or empty content is a semantic no-op.
-pub(crate) fn uninstall(content: &str) -> Result<MergeOutcome> {
-    let ours = serde_json::from_str::<Value>(content.trim())
-        .ok()
-        .is_some_and(|v| v.get(SENTINEL_KEY).is_some());
-    Ok(MergeOutcome {
-        changed: ours,
-        content: if ours {
-            REMOVED_STUB.to_string()
-        } else {
-            content.to_string()
-        },
-    })
+pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
+    Ok(serde_json::from_str::<Value>(content)?
+        .get(SENTINEL_KEY)
+        .is_some())
 }
 
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
@@ -181,14 +170,9 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
 /// hand-added matcher whose group upstream rejects.
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content.trim()) else {
-        return SchemaParse::broken("~/.grok/hooks/pixtuoid.json does not parse as JSON");
+        return SchemaParse::broken("the grok hooks file no longer parses as JSON");
     };
     let reconnect = reconnect(pixtuoid_core::source::grok::SOURCE_NAME);
-    if doc.get(SENTINEL_KEY).is_none() {
-        return SchemaParse::broken(format!(
-            "the grok hooks file is missing or replaced (sentinel absent) — {reconnect}"
-        ));
-    }
     let mut issues = Vec::new();
     let mut shim = ShimRef::Unknown;
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
@@ -300,16 +284,13 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_writes_the_sentinel_free_stub_and_round_trips() {
-        let installed = render_hooks("/opt/bin/pixtuoid-hook").unwrap();
-        let removed = uninstall(&installed).unwrap();
-        assert!(removed.changed);
-        let doc: Value = serde_json::from_str(&removed.content).unwrap();
-        assert!(doc.get(SENTINEL_KEY).is_none(), "stub drops the sentinel");
+    fn only_the_installed_file_holds_hooks_and_the_stub_registers_none() {
+        assert!(holds_hooks(&render_hooks("/opt/bin/pixtuoid-hook").unwrap()).unwrap());
+        let removed = crate::install::target::GROK.removed();
+        let doc: Value = serde_json::from_str(&removed).unwrap();
         assert_eq!(doc["hooks"], json!({}), "stub registers zero hooks");
-        assert!(!uninstall(&removed.content).unwrap().changed);
-        assert!(!uninstall(r#"{"hooks":{"PreToolUse":[]}}"#).unwrap().changed);
-        assert!(!uninstall("").unwrap().changed);
+        assert!(!holds_hooks(&removed).unwrap());
+        assert!(!holds_hooks(r#"{"hooks":{"PreToolUse":[]}}"#).unwrap());
     }
 
     #[test]
@@ -349,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_flags_missing_events_lost_env_and_foreign_files() {
+    fn verify_flags_missing_events_a_lost_env_a_matcher_and_bad_json() {
         let installed = render_hooks("/opt/bin/pixtuoid-hook").unwrap();
         let sound = verify_schema(&installed);
         assert!(sound.issues.is_empty(), "{:?}", sound.issues);
@@ -389,7 +370,6 @@ mod tests {
                 .any(|i| i.contains("matcher"))
         );
 
-        assert!(!verify_schema(r#"{"hooks":{}}"#).issues.is_empty());
         assert!(!verify_schema("not json").issues.is_empty());
     }
 

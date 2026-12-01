@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
-use crate::install::target::{CliConfig, HostRegistration, MergeOutcome, Refresh, Unregistered};
+use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
 use pixtuoid_core::source::antigravity::{CLI_APP_DATA_DIR, SOURCE_NAME, gemini_dir};
 
@@ -91,13 +91,8 @@ pub(crate) fn installed_shim(content: &str) -> ShimRef {
     verify_schema(content).shim
 }
 
-/// What a disconnect leaves should agy stay unreachable: a plugin with no hooks.
-pub(crate) fn uninstall(content: &str) -> Result<MergeOutcome> {
-    let ours = serde_json::from_str::<Value>(content).is_ok_and(|doc| doc.get(NAME).is_some());
-    Ok(MergeOutcome {
-        content: "{}\n".to_string(),
-        changed: ours,
-    })
+pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
+    Ok(serde_json::from_str::<Value>(content)?.get(NAME).is_some())
 }
 
 /// `enable` because a connect overrides a user's earlier `disable`.
@@ -177,11 +172,8 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content) else {
         return SchemaParse::broken("hooks config no longer parses as JSON");
     };
-    let Some(set) = doc.get(NAME) else {
-        return SchemaParse::broken(format!(
-            "no `{NAME}` hook in hooks.json (hand-edited, or never installed)"
-        ));
-    };
+    // `installed_primary` hands verify only a doc holding our hook (`holds_hooks`).
+    let set = &doc[NAME];
     let mut missing = Vec::new();
     let mut shim = ShimRef::Unknown;
     for &(event, grouped) in AG_EVENTS {
@@ -266,10 +258,10 @@ mod tests {
     }
 
     #[test]
-    fn an_uninstall_is_ours_only_on_a_plugin_with_our_hook() {
-        assert!(uninstall(&render_hooks(CMD).unwrap()).unwrap().changed);
-        assert!(!uninstall("{}\n").unwrap().changed);
-        assert!(!uninstall("not json").unwrap().changed);
+    fn only_a_plugin_with_our_hook_holds_hooks() {
+        assert!(holds_hooks(&render_hooks(CMD).unwrap()).unwrap());
+        let removed = crate::install::target::ANTIGRAVITY.removed();
+        assert!(!holds_hooks(&removed).unwrap());
     }
 
     #[test]
@@ -283,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_flags_a_missing_event_a_disabled_hook_and_no_hook() {
+    fn verify_flags_a_missing_event_a_disabled_hook_and_bad_json() {
         let mut doc = rendered();
         doc[NAME]
             .as_object_mut()
@@ -305,7 +297,6 @@ mod tests {
             parse.issues
         );
 
-        assert!(!verify_schema(r#"{"lint": {}}"#).issues.is_empty());
         assert!(!verify_schema("not json").issues.is_empty());
     }
 
