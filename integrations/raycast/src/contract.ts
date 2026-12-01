@@ -17,7 +17,7 @@ export interface SourceStatus {
   cli_present: boolean;
   /**
    * The source's worst issue as one line, or `null` if none was found: a broken
-   * install or decode drift, for connected sources only.
+   * install or decode drift, set for a source connected in config, its CLI present or not.
    */
   health?: string | null;
 }
