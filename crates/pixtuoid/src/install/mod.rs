@@ -47,7 +47,6 @@ pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
         Err(_) => return false,
     };
     match io::read_config(&path) {
-        Ok(c) if c.trim().is_empty() => false,
         Ok(c) => t
             .primary
             .uninstall(&c)

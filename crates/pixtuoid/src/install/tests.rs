@@ -11,36 +11,6 @@ const CLAUDE_FILE: Target = Target {
     ..CLAUDE
 };
 
-static FAKE: Target = Target {
-    name: "fake",
-    core_source: "fake",
-    default_config_path: || Ok(std::path::PathBuf::from("/nonexistent/fake")),
-    hook_command: |_, _| Ok("x".into()),
-    primary: Primary::Config {
-        merge_install: |c, _| {
-            Ok(MergeOutcome {
-                content: c.to_string(),
-                changed: false,
-            })
-        },
-        merge_uninstall: |c| {
-            Ok(MergeOutcome {
-                content: c.to_string(),
-                changed: false,
-            })
-        },
-        verify_schema: |_| crate::install::verify::SchemaParse::broken("test fake"),
-        beside: None,
-        no_owned_route: "",
-    },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
-    presence_probe: || false,
-    post_install_hint: None,
-    pickup: Pickup::NextStart,
-    registers: Vec::new,
-    consumes: &[],
-};
-
 // A fn-pointer `default_config_path` can't capture a TempDir, so FAKE2/FAKE_DIR
 // use a fixed temp path; the PID suffix keeps concurrent runs from racing on it.
 fn fake2_config_path() -> std::path::PathBuf {
@@ -276,11 +246,6 @@ fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
 }
 
 #[test]
-fn has_hooks_empty_config_is_false() {
-    assert!(!has_hooks(&FAKE, None));
-}
-
-#[test]
 fn has_hooks_unreadable_config_is_true() {
     let dir = fake_dir_config_path();
     let _ = std::fs::remove_file(&dir);
@@ -331,8 +296,6 @@ fn has_hooks_changed_vs_unchanged_arms() {
     let path = fake2_config_path();
     std::fs::write(&path, "model = \"x\"\n").unwrap();
     assert!(has_hooks(&FAKE2, None));
-    // Whitespace-only content trims to empty, so the empty arm answers and the
-    // changed arm is never reached.
     std::fs::write(&path, "   \n").unwrap();
     assert!(!has_hooks(&FAKE2, None));
     let _ = std::fs::remove_file(&path);
@@ -982,10 +945,8 @@ fn same_dir_artifact_misses_collapse_to_one_short_line_scattered_ones_do_not() {
     );
 }
 
-/// WHY `has_hooks`' empty-config guard is only a fast path: every target's
-/// uninstall merge already reports an empty document as unchanged. A future target
-/// that claimed `changed` for an empty config would read as INSTALLED without the
-/// guard, making it load-bearing — and reds here instead.
+/// The empty rule `has_hooks` reads: a target that claimed `changed` for an empty
+/// config would read a missing or emptied one as INSTALLED.
 #[test]
 fn no_targets_uninstall_merge_claims_a_change_on_an_empty_config() {
     for t in crate::install::target::TARGETS {
