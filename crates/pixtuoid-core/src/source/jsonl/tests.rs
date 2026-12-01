@@ -480,14 +480,20 @@ async fn walk_once_live(
     drain_events(&mut rx)
 }
 
+fn set_mtime(path: &Path, mtime: std::time::SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(mtime))
+        .unwrap();
+}
+
 fn backdate_one_hour(path: &Path) {
-    filetime::set_file_mtime(
+    set_mtime(
         path,
-        filetime::FileTime::from_system_time(
-            std::time::SystemTime::now() - Duration::from_secs(3600),
-        ),
-    )
-    .unwrap();
+        std::time::SystemTime::now() - Duration::from_secs(3600),
+    );
 }
 
 async fn walk_once(
@@ -2749,7 +2755,7 @@ async fn a_records_file_past_the_window_is_seeded_at_its_end_and_one_inside_is_r
         let path = dir.path().join("journal.jsonl");
         tokio::fs::write(&path, body).await.unwrap();
         let mtime = std::time::SystemTime::now() - age;
-        filetime::set_file_mtime(&path, filetime::FileTime::from_system_time(mtime)).unwrap();
+        set_mtime(&path, mtime);
         let decoders = SourceDecoders {
             classifier: records,
             ..t_decoders()
