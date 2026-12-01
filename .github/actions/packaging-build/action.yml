@@ -25,12 +25,15 @@ runs:
         version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
         # A tag's tarball is its `git archive` (docs.github.com/en/repositories/
         # working-with-files/using-files/downloading-source-code-archives), and
-        # its name gives `test do` the version it asserts.
+        # its name gives `test do` the version it asserts
+        # (https://docs.brew.sh/Formula-Cookbook#version-detection-failures).
         tarball="$RUNNER_TEMP/pixtuoid-$version.tar.gz"
         git archive --format=tar.gz --prefix="pixtuoid-$version/" -o "$tarball" HEAD
         sha="$(shasum -a 256 "$tarball" | cut -d' ' -f1)"
         brew tap-new --no-git "$TAP"
-        # url and sha256 go where the autobump writes them; pixtuoid.rb leaves both to it.
+        # url and sha256 go where the autobump writes them
+        # (https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L4-L5);
+        # pixtuoid.rb leaves both to it.
         awk -v url="file://$tarball" -v sha="$sha" \
           '{ print } /^  homepage / { print "  url \"" url "\""; print "  sha256 \"" sha "\"" }' \
           "$GITHUB_ACTION_PATH/pixtuoid.rb" >"$(brew --repository "$TAP")/Formula/pixtuoid.rb"

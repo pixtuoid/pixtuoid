@@ -64,7 +64,7 @@ name = "pixtuoid"
 # versions (https://release-plz.dev/docs/faq#what-packages-does-release-plz-publish);
 # naming it would be inert (opinion). A commit touching no packaged file —
 # site/, ci, and npm/ or release.yml packaging too — stays out
-# (https://release-plz.dev/docs/faq#does-the-changelog-include-the-commits-from-the-whole-repo):
+# (https://release-plz.dev/docs/faq#release-plz-opens-a-pr-too-often):
 # add a user-facing one by hand on the release PR, as the last act before merging.
 changelog_update = true
 changelog_path = "./CHANGELOG.md"

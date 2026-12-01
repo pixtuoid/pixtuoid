@@ -121,7 +121,8 @@ const RULE_COL: u16 = GLYPH_W / 2;
 pub(crate) fn ruled(c: char) -> Option<Rows> {
     const FULL: std::ops::Range<u16> = 0..ADVANCE;
     const TALL: std::ops::Range<u16> = 0..LINE_H;
-    // Unicode's partial blocks come in eighths of the cell.
+    // Unicode's partial blocks come in eighths of the cell
+    // (https://www.unicode.org/charts/PDF/U2580.pdf, U+2581-U+258F).
     const EIGHTHS: u16 = 8;
     let (half_w, half_h) = (ADVANCE / 2, LINE_H / 2);
     let mut rows = Rows::default();
