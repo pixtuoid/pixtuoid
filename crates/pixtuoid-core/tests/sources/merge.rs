@@ -13,7 +13,7 @@ use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
 use serde_json::Value;
 
-use super::captures::{Capture, every_capture, fixture_lines, sources_root};
+use super::captures::{Capture, every_capture, fixture_lines, scenario_dir, sources_root};
 
 /// One recorded run's two streams.
 struct Run {
@@ -28,7 +28,7 @@ struct Run {
 
 impl Run {
     fn of(source: &str, scenario: &str) -> Self {
-        let dir = pixtuoid_core::harness::fixtures_dir(&sources_root(), source).join(scenario);
+        let dir = scenario_dir(source, scenario);
         let transcript = pixtuoid_core::harness::transcript_in(source, &dir)
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"));
         Self::of_transcript(source, &dir.join(HOOK_PAYLOADS), transcript)
@@ -423,19 +423,12 @@ fn a_code_mode_cell_s_gated_call_stands_until_its_resolution() {
 /// out, so every order of its blocked stop's run leaves it exiting or gone.
 #[test]
 fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
-    use super::codex::{STOP_HOOK, capture, child_rollout};
+    use super::codex::{STOP_HOOK, child_rollout, ids, line_of};
     let (rollout, _) = child_rollout(STOP_HOOK);
-    let hooks = capture(STOP_HOOK).join(HOOK_PAYLOADS);
+    let hooks = scenario_dir("codex", STOP_HOOK).join(HOOK_PAYLOADS);
     let mut run = Run::of_transcript("codex", &hooks, rollout);
-    let event = |v: &Value| text(v, "/hook_event_name").map(str::to_owned);
-    let child = (run.hook_values.iter())
-        .find(|v| event(v).as_deref() == Some("SubagentStart"))
-        .and_then(|v| text(v, "/agent_id"))
-        .map(|c| AgentId::from_parts("codex", c))
-        .expect("the root spawns the child");
-    let root_end = (run.hook_values.iter())
-        .position(|v| event(v).as_deref() == Some("SessionEnd"))
-        .expect("the root ends");
+    let (_, child) = ids(STOP_HOOK);
+    let root_end = line_of(&run.hooks, "SessionEnd", false);
     run.hooks.truncate(root_end);
     run.hook_values.truncate(root_end);
     run.each(|m| {

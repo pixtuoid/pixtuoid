@@ -17,12 +17,10 @@ const SRC: &str = "codex";
 const SUBAGENT: &str = "subagent-hermetic";
 pub(super) const STOP_HOOK: &str = "subagent-stop-hook-hermetic";
 
-pub(super) fn capture(scenario: &str) -> PathBuf {
-    pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC).join(scenario)
-}
-
 fn hooks_of(scenario: &str) -> Vec<String> {
-    super::captures::fixture_lines(&capture(scenario).join(HOOK_PAYLOADS))
+    super::captures::fixture_lines(
+        &super::captures::scenario_dir(SRC, scenario).join(HOOK_PAYLOADS),
+    )
 }
 
 fn hook_lines() -> Vec<String> {
@@ -32,7 +30,7 @@ fn hook_lines() -> Vec<String> {
 /// The scenario's child rollout, the one whose head names a parent, and its
 /// lines.
 pub(super) fn child_rollout(scenario: &str) -> (PathBuf, Vec<String>) {
-    pixtuoid_core::harness::transcripts_in(SRC, &capture(scenario))
+    pixtuoid_core::harness::transcripts_in(SRC, &super::captures::scenario_dir(SRC, scenario))
         .into_iter()
         .map(|t| (super::captures::fixture_lines(&t), t))
         .find(|(lines, _)| parsed(&lines[0])["payload"]["parent_thread_id"].is_string())
@@ -54,9 +52,9 @@ fn parsed(line: &str) -> Value {
     serde_json::from_str(line).expect("valid json")
 }
 
-/// The root and the child the capture's SubagentStart names.
-fn ids() -> (AgentId, AgentId) {
-    let start = hook_lines()
+/// The root and the child `scenario`'s SubagentStart names.
+pub(super) fn ids(scenario: &str) -> (AgentId, AgentId) {
+    let start = hooks_of(scenario)
         .iter()
         .map(|l| parsed(l))
         .find(|v| v["hook_event_name"] == "SubagentStart")
@@ -72,7 +70,7 @@ fn fired(v: &Value, event: &str, by_child: bool) -> bool {
 }
 
 /// The line of `event` the root (`by_child: false`) or the child fired.
-fn line_of(lines: &[String], event: &str, by_child: bool) -> usize {
+pub(super) fn line_of(lines: &[String], event: &str, by_child: bool) -> usize {
     lines
         .iter()
         .position(|l| fired(&parsed(l), event, by_child))
@@ -94,7 +92,7 @@ fn live(d: &Driven, id: AgentId) -> bool {
 
 #[test]
 fn a_codex_child_works_under_its_root_and_its_turn_end_ends_it_alone() {
-    let (parent, child) = ids();
+    let (parent, child) = ids(SUBAGENT);
     let lines = hook_lines();
     // Short of the root's own end, which the capture closes with.
     let hooks = &lines[..line_of(&lines, "SessionEnd", false)];
@@ -159,13 +157,7 @@ fn a_child_outlives_its_blocked_subagent_stop_and_leaves_on_its_turn_end() {
         at.filter(move |(_, v)| fired(v, event, true))
             .map(|(at, _)| at)
     };
-    let child = AgentId::from_parts(
-        SRC,
-        by_child("SubagentStart")
-            .next()
-            .and_then(|at| wire[at]["agent_id"].as_str())
-            .expect("the root spawns the child"),
-    );
+    let (_, child) = ids(STOP_HOOK);
     let blocked = by_child("SubagentStop").next().expect("the child stops");
     let second_round = by_child("PreToolUse")
         .find(|&at| at > blocked)
@@ -205,7 +197,7 @@ fn a_child_outlives_its_blocked_subagent_stop_and_leaves_on_its_turn_end() {
 /// hook of the child's revives it.
 #[test]
 fn a_spawn_returning_after_its_child_started_leaves_the_child_running() {
-    let (_, child) = ids();
+    let (_, child) = ids(SUBAGENT);
     let mut lines = hook_lines();
     let start = lines.remove(line_of(&lines, "SubagentStart", true));
     let returned = line_of(&lines, "PostToolUse", false);
@@ -223,7 +215,7 @@ fn a_spawn_returning_after_its_child_started_leaves_the_child_running() {
 /// watcher's first sight reads: the seed carries both.
 #[test]
 fn a_seeded_child_rollout_starts_under_the_parent_its_head_names() {
-    let (parent, child) = ids();
+    let (parent, child) = ids(SUBAGENT);
     let (rollout, lines) = child_rollout(SUBAGENT);
     let head = parsed(&lines[0]);
     let d = rollout_drive(&rollout).lines(&lines);
