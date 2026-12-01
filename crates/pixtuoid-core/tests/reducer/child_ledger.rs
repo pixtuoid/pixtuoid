@@ -1443,6 +1443,7 @@ impl CodexTurns {
     const CHILD: &'static str = "01a215c7-13b5-7f42-953a-1dbe799dbad5";
     const T1: &'static str = "01a215c7-13df-7123-99e4-2f41c361b574";
     const T2: &'static str = "01a215c7-2e10-7c3a-8f4e-6b1d2c9a7e05";
+    const T3: &'static str = "01a215c7-3f21-7a44-9b5c-7d2e3f4a5b16";
 
     fn ids() -> Self {
         Self {
@@ -1676,6 +1677,71 @@ fn a_codex_childs_next_turn_starting_on_its_rollout_first_loses_no_end() {
     assert!(
         !cx.live(&scene),
         "its next turn's end left the child working"
+    );
+}
+
+/// A hook and a transcript read are independent producers: a prompt naming a
+/// newer turn can land while a replay is between its older turns. The replay's
+/// next start revives the child keeping that mark, so the older turn's end
+/// can't walk it out mid-turn; a mark of a turn the ledger closed is stale,
+/// and goes with the revive, so the next turn's end still ends the child.
+#[test]
+fn a_codex_childs_next_turn_revive_keeps_only_a_mark_ahead_of_its_rollout() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let cx = CodexTurns::ids();
+    cx.first_sight(&mut r, &mut scene, Some(cx.root), cx.t0);
+    for ev in [
+        turn_start_event(cx.child, CodexTurns::T1),
+        keyed_turn_end_event(cx.child, CodexTurns::T1),
+    ] {
+        read(&mut r, &mut scene, ev, cx.t0);
+    }
+    cx.prompt(&mut r, &mut scene, CodexTurns::T3, cx.t0);
+    for ev in [
+        turn_start_event(cx.child, CodexTurns::T2),
+        keyed_turn_end_event(cx.child, CodexTurns::T2),
+    ] {
+        read(&mut r, &mut scene, ev, cx.t0);
+    }
+    assert!(
+        cx.live(&scene),
+        "an older turn's end walked out a child its hook named a newer turn of"
+    );
+
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let cx = CodexTurns::new(&mut r, &mut scene);
+    let at = |s| cx.t0 + Duration::from_secs(s);
+    cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(1));
+    read(
+        &mut r,
+        &mut scene,
+        turn_start_event(cx.child, CodexTurns::T1),
+        at(1),
+    );
+    read(
+        &mut r,
+        &mut scene,
+        keyed_turn_end_event(cx.child, CodexTurns::T1),
+        at(2),
+    );
+    read(
+        &mut r,
+        &mut scene,
+        turn_start_event(cx.child, CodexTurns::T2),
+        at(3),
+    );
+    assert!(cx.live(&scene), "its next turn's start left it walking out");
+    read(
+        &mut r,
+        &mut scene,
+        keyed_turn_end_event(cx.child, CodexTurns::T2),
+        at(4),
+    );
+    assert!(
+        !cx.live(&scene),
+        "a stale mark kept the child past its next turn's end"
     );
 }
 

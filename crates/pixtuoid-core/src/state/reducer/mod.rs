@@ -848,10 +848,18 @@ impl Reducer {
                 cwd: &cwd,
             };
             let caught_up = self.corr.caught_up.contains(&agent_id);
+            let turns = &self.corr.turns;
+            let named = (turns.named(&agent_id))
+                .filter(|named| turns.opens(agent_id, named))
+                .cloned();
             self.enrich_existing_start(scene, agent_id, ctx, None, true, now);
-            // The read the watcher declared caught up goes on past the revive.
+            // The read the watcher declared caught up goes on past the revive,
+            // and so does a turn its hooks named that the read has yet to reach.
             if caught_up {
                 self.corr.caught_up.insert(agent_id);
+            }
+            if let Some(named) = named {
+                self.corr.turns.name(agent_id, named);
             }
         }
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
