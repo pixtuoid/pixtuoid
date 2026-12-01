@@ -5,7 +5,7 @@ use pixtuoid_core::source::{AgentEvent, CopyId, Transport};
 use pixtuoid_core::state::reducer::{COPY_RETENTION, EXIT_GRACE_WINDOW, Reducer};
 use pixtuoid_core::state::{SceneState, Today};
 
-use crate::start;
+use crate::{keyed_turn_end_event, start, turn_start_event};
 
 use Beat::{
     Both, Call, Day, End, HookCall, HookCallEnd, HookDispatch, HookTokens, Identity, Live, Message,
@@ -293,6 +293,37 @@ fn a_hostile_reading_saturates_the_count() {
         "twice the most it holds",
         &[Start, HookTokens(MOST), HookTokens(MOST), Day(MOST, 0)],
     )]);
+}
+
+/// A codex child's next turn read in the same live read as its last turn's
+/// end brings it back partway through: the rest of that read is still live
+/// work.
+#[test]
+fn a_read_that_brings_a_codex_child_back_counts_toward_the_day() {
+    let (mut r, mut scene) = counting();
+    let root = AgentId::from_parts("codex", "root");
+    let child = AgentId::from_parts("codex", "child");
+    for (agent_id, parent_id) in [(root, None), (child, Some(root))] {
+        let seen = AgentEvent::SessionStart {
+            agent_id,
+            source: "codex".into(),
+            session_id: format!("{agent_id:?}"),
+            cwd: "/repo".into(),
+            parent_id,
+        };
+        r.apply(&mut scene, seen, t0(), TAIL);
+    }
+    r.apply(&mut scene, turn_start_event(child, "t1"), t0(), TAIL);
+    for ev in [
+        backlog(child, false),
+        keyed_turn_end_event(child, "t1"),
+        turn_start_event(child, "t2"),
+        usage(child, 7, Some("r1")),
+    ] {
+        r.apply(&mut scene, ev, t0(), TAIL);
+    }
+    assert!(scene.agents[&child].exiting_at.is_none(), "t2 left it out");
+    assert_eq!(counted(&scene), (7, 0));
 }
 
 #[test]

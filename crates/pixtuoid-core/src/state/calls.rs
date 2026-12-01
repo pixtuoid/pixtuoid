@@ -114,6 +114,7 @@ impl<'a> Fact<'a> {
             | AgentEvent::SessionStart { .. }
             | AgentEvent::TurnStart { .. }
             | AgentEvent::TurnEnd { .. }
+            | AgentEvent::TurnNamed { .. }
             | AgentEvent::Rename { .. }
             | AgentEvent::LabelHint { .. }
             | AgentEvent::ModelHint { .. }

@@ -139,33 +139,6 @@ fn codex_subagent_start_links_child_to_parent() {
 }
 
 #[test]
-fn codex_subagent_stop_ends_child_not_parent() {
-    let ev = decode_single(json!({
-        "hook_event_name": "SubagentStop",
-        "session_id": "parent-sess",
-        "agent_id": "child-agent",
-        "agent_type": "default",
-        "stop_hook_active": false,
-        "_pixtuoid_source": "codex"
-    }));
-    match ev {
-        AgentEvent::SessionEnd { agent_id, as_child } => {
-            assert_eq!(
-                agent_id,
-                AgentId::from_parts("codex", "child-agent"),
-                "ends the CHILD (keyed on agent_id), never the parent session"
-            );
-            assert!(
-                as_child,
-                "a SubagentStop end must carry the as_child stamp (the reducer's \
-                 child ledger keys on it, #244/#246)"
-            );
-        }
-        other => panic!("expected SessionEnd, got {other:?}"),
-    }
-}
-
-#[test]
 fn cc_subagent_start_keys_prefixed_child_and_links_parent() {
     for agent_type in ["general-purpose", "workflow-subagent"] {
         let ev = decode_single(json!({

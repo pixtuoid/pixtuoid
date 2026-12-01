@@ -13,7 +13,7 @@ use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
 use serde_json::Value;
 
-use super::captures::{Capture, every_capture, fixture_lines, sources_root};
+use super::captures::{Capture, every_capture, fixture_lines, scenario_dir, sources_root};
 
 /// One recorded run's two streams.
 struct Run {
@@ -28,7 +28,7 @@ struct Run {
 
 impl Run {
     fn of(source: &str, scenario: &str) -> Self {
-        let dir = pixtuoid_core::harness::fixtures_dir(&sources_root(), source).join(scenario);
+        let dir = scenario_dir(source, scenario);
         let transcript = pixtuoid_core::harness::transcript_in(source, &dir)
             .unwrap_or_else(|found| panic!("one {source} transcript, found {found:?}"));
         Self::of_transcript(source, &dir.join(HOOK_PAYLOADS), transcript)
@@ -419,20 +419,43 @@ fn a_code_mode_cell_s_gated_call_stands_until_its_resolution() {
     }
 }
 
+/// Short of its root's end, nothing but its own turn's end walks a codex child
+/// out, so every order of its blocked stop's run leaves it exiting or gone.
+#[test]
+fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
+    use super::codex::{STOP_HOOK, child_rollout, ids, line_of};
+    let (rollout, _) = child_rollout(STOP_HOOK);
+    let hooks = scenario_dir("codex", STOP_HOOK).join(HOOK_PAYLOADS);
+    let mut run = Run::of_transcript("codex", &hooks, rollout);
+    let (_, child) = ids(STOP_HOOK);
+    let root_end = line_of(&run.hooks, "SessionEnd", false);
+    run.hooks.truncate(root_end);
+    run.hook_values.truncate(root_end);
+    run.each(|m| {
+        let order = m.arrivals();
+        assert!(
+            ever_slotted(m).contains(&child),
+            "{}: {order:?} never registered the child",
+            run.name
+        );
+        assert!(
+            (m.driven.scene.agents.get(&child)).is_none_or(|s| s.exiting_at.is_some()),
+            "{}: {order:?} left the child working",
+            run.name
+        );
+    });
+}
+
 #[test]
 fn grok_s_hook_set_item_survives_its_last_turn_s_lagging_end() {
     a_hook_set_item_survives_a_lagging_jsonl_turn_end(&Run::of("grok", "two-turn-hermetic"));
 }
 
-/// What an order leaves of a slot that the order must not decide: its
-/// presence, whether it is exiting, its parent, its activity with its item's
-/// call id and tool kind, its tool-call count, its tokens, its model, its
-/// effort level and whether ultracode is on. Its presence
-/// and `exiting` still read the clock: the fold's final tick is the run's
-/// last arrival plus `harness::CASCADE_TICK`, and a slot goes once its exit is
-/// `EXIT_GRACE_WINDOW` old, so a slot whose exit can start on either side of
-/// `EXIT_GRACE_WINDOW` before that tick can be gone in one order and still
-/// exiting in another, whatever the merge does.
+/// What an order leaves of a slot that the order must not decide: whether it
+/// is exiting, its parent, its activity with its item's call id and tool kind,
+/// its tool-call count, its tokens, its model, its effort level and whether
+/// ultracode is on. Its presence an order decides for an exiting slot alone
+/// ([`fold_finals`]).
 #[derive(Debug, PartialEq)]
 struct Final {
     exiting: bool,
@@ -445,7 +468,7 @@ struct Final {
     ultracode: bool,
 }
 
-/// Each slot `m` left, by agent: a slot only some orders leave differs too.
+/// Each slot `m` left, by agent.
 fn finals(m: &Merged) -> BTreeMap<AgentId, Final> {
     let slots = m.driven.scene.agents.iter();
     slots
@@ -473,6 +496,40 @@ fn finals(m: &Merged) -> BTreeMap<AgentId, Final> {
             (agent, last)
         })
         .collect()
+}
+
+/// Each agent `m` held a slot for at some step.
+fn ever_slotted(m: &Merged) -> BTreeSet<AgentId> {
+    let held = m.steps.iter().filter(|s| s.state.is_some());
+    held.map(|s| s.event.agent_id()).collect()
+}
+
+/// Folds `these`, one order's [`finals`], into `seen`, the earlier orders',
+/// and returns each agent whose slot they disagree on. A slot only one side
+/// holds must be exiting there, and the other side's order removed it: the
+/// fold's final tick is the run's last arrival plus `harness::CASCADE_TICK`, a
+/// slot goes once its exit is `EXIT_GRACE_WINDOW` old, and an end a transcript
+/// line records starts that exit when the order delivers the line. Such an
+/// exiting slot joins `seen`, so every later order's copy is compared with it.
+fn fold_finals(
+    seen: &mut BTreeMap<AgentId, Final>,
+    these: BTreeMap<AgentId, Final>,
+) -> Vec<AgentId> {
+    let mut differ: Vec<AgentId> = (seen.iter())
+        .filter(|(id, held)| !these.contains_key(id) && !held.exiting)
+        .map(|(id, _)| *id)
+        .collect();
+    for (id, this) in these {
+        match seen.get(&id) {
+            Some(held) if *held != this => differ.push(id),
+            Some(_) => {}
+            None if this.exiting => {
+                seen.insert(id, this);
+            }
+            None => differ.push(id),
+        }
+    }
+    differ
 }
 
 /// The registry rows with both a transcript and hooks: a CLI that gains the
@@ -560,6 +617,8 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         | AgentEvent::ToolUseEnd { .. }
         | AgentEvent::ToolUsePending { .. }
         | AgentEvent::TurnEnd { .. }
+        // It opens, closes and supersedes no turn.
+        | AgentEvent::TurnNamed { .. }
         | AgentEvent::UserActionRequest { .. }
         | AgentEvent::UserActionResolved {
             by: Resolution::Approved(_) | Resolution::Turn(_),
@@ -708,15 +767,26 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             let mut first = None;
             let orders = run.each(|m| {
                 echoed |= assert_ended_calls_stay_ended(run, m);
-                match &first {
-                    None => first = Some((m.arrivals(), finals(m))),
-                    Some((order, first_finals)) => assert_eq!(
-                        finals(m),
-                        *first_finals,
-                        "{}: {:?} leaves its slots otherwise than {order:?}",
-                        run.name,
-                        m.arrivals()
-                    ),
+                match &mut first {
+                    None => first = Some((m.arrivals(), ever_slotted(m), finals(m))),
+                    Some((order, held, seen)) => {
+                        assert_eq!(
+                            ever_slotted(m),
+                            *held,
+                            "{}: {:?} registers otherwise than {order:?}",
+                            run.name,
+                            m.arrivals()
+                        );
+                        let differ = fold_finals(seen, finals(m));
+                        assert!(
+                            differ.is_empty(),
+                            "{}: {:?} leaves {differ:?} otherwise than the orders before it, \
+                             the first {order:?}:\n{:?}\n{seen:?}",
+                            run.name,
+                            m.arrivals(),
+                            finals(m)
+                        );
+                    }
                 }
             });
             assert!(orders >= 2, "{}: one order", run.name);
