@@ -213,12 +213,11 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
     },
 };
 
-/// Whether another Antigravity app fired the hook: the App and the IDE load
-/// installed plugins too (antigravity.google/docs/hooks#managing-hooks-in-the-antigravity-app,
-/// antigravity.google/docs/plugins#standalone-ide-plugin-installation), each naming
-/// transcripts under an app data dir of its own
-/// (antigravity.google/docs/hooks#common-input-fields). No recording shows whether
-/// they name the event.
+/// Whether another Antigravity app fired the hook: the App and the IDE load installed plugins
+/// too (antigravity.google/docs/hooks#managing-hooks-in-the-antigravity-app,
+/// antigravity.google/docs/plugins#standalone-ide-plugin-installation), each naming transcripts
+/// under an app data dir of its own (antigravity.google/docs/hooks#common-input-fields). No
+/// recording shows whether they name the event.
 fn cross_fired_by_another_app(obj: &HookObject) -> bool {
     non_empty(obj, "transcriptPath").is_some_and(|p| {
         !Path::new(p)
