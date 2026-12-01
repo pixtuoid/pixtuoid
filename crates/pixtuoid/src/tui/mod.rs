@@ -374,7 +374,7 @@ pub(crate) struct TuiSession {
         tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
     /// The hook socket (Unix) / named pipe (Windows) the daemon bound.
     pub socket_path: std::path::PathBuf,
-    /// The Sources panel's mutation seam: a toggle calls `connected.set(src, on)`, which
+    /// The Sources panel's mutation seam: a change calls `connected.set(src, on)`, which
     /// the reducer task's reconciler observes (gate + graceful evict).
     pub connected: crate::runtime::ConnectedSources,
     /// Where the warn-floor log lives, for the Sources panel's drift history.
@@ -1358,6 +1358,15 @@ mod apply_key_action_tests {
             self.ui.select_connection_source(source_id);
         }
 
+        /// [`Self::sources_on`] `source_id`'s row, connected and its install
+        /// broken.
+        fn sources_broken_on(&mut self, source_id: &str) {
+            self.sources_on(source_id, &[source_id]);
+            let selected = self.ui.connection.selected;
+            self.ui.connection.rows[selected].health =
+                Some(crate::sources::Health::Broken("install broken: x".into()));
+        }
+
         /// Onboarding open on `welcome`, as a first run shows it.
         fn onboarding(welcome: crate::panels::welcome::WelcomeUi) -> Self {
             let mut h = Self::new();
@@ -1507,6 +1516,70 @@ mod apply_key_action_tests {
         assert_eq!(h.ui.connection.last_result, Some(gone.line(name("codex"))));
         let codex = h.ui.connection.rows.iter().find(|r| r.source_id == "codex");
         assert!(codex.is_some_and(|r| r.state == crate::sources::ConnState::Disconnected));
+    }
+
+    /// A broken row names its reconnect, which runs off the loop at one press,
+    /// asking nothing, as a connect does.
+    #[test]
+    fn a_broken_row_reconnects_at_one_press() {
+        let mut h = Harness::new();
+        h.sources_broken_on("codex");
+        let frame = h.frame();
+        assert!(
+            frame.contains("\u{26a0} install broken: x \u{2014} press r to reconnect"),
+            "{frame}"
+        );
+        h.apply(KeyAction::ConnectionReconnect);
+        assert_eq!(h.ui.connection.confirm, None);
+        let frame = h.frame();
+        assert!(frame.contains("connecting \u{2026}"), "{frame}");
+        h.open_gate(false);
+        h.settle();
+        assert_eq!(
+            h.ui.connection.last_result,
+            Some(format!("\u{2713} {} connected", name("codex")))
+        );
+    }
+
+    #[test]
+    fn a_failed_reconnect_says_why() {
+        let mut h = Harness::new();
+        h.sources_broken_on("codex");
+        h.apply(KeyAction::ConnectionReconnect);
+        h.open_gate(true);
+        h.settle();
+        assert_eq!(
+            h.ui.connection.last_result,
+            Some(format!(
+                "{}: connect failed \u{2014} the gate said so",
+                name("codex")
+            ))
+        );
+    }
+
+    /// A reconnect can fail for good (no shim left to bake), so the toggle of a
+    /// broken row still disconnects it.
+    #[test]
+    fn a_broken_rows_toggle_still_asks_to_disconnect() {
+        let mut h = Harness::new();
+        h.sources_broken_on("codex");
+        h.apply(KeyAction::ConnectionToggle);
+        assert_eq!(h.ui.connection.confirm, Some(h.ui.connection.selected));
+        assert_eq!(h.ui.running_job, None);
+    }
+
+    /// No key or device connects a CLI this machine lacks.
+    #[test]
+    fn a_reconnect_of_a_missing_cli_is_its_hint() {
+        let mut h = Harness::new();
+        h.sources_broken_on("codex");
+        let selected = h.ui.connection.selected;
+        let row = &mut h.ui.connection.rows[selected];
+        row.state = crate::sources::ConnState::NoCli { connected: true };
+        let hint = crate::panels::connection::no_action_hint(row);
+        h.apply(KeyAction::ConnectionReconnect);
+        assert_eq!(h.ui.connection.last_result, Some(hint));
+        assert_eq!(h.ui.running_job, None);
     }
 
     /// A quit lets a running job end, a killed CLI's rollback included,
