@@ -72,7 +72,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `spawn_agent` returns at launch
             // (`codex-rs/core/src/tools/handlers/multi_agents/spawn.rs:217-220`),
             // a blocking hook continues a child's turn past its SubagentStop
-            // (`codex-rs/core/src/session/turn.rs:854-894`), and its rollout's
+            // (`codex-rs/core/src/session/turn.rs:852-894`), and its rollout's
             // turn end follows the hooks (`codex-rs/core/src/tasks/mod.rs:1059-1097`).
             // Codex's own status reads a completed turn as the child done and
             // its next start as it running again, but keeps an interrupted
@@ -141,9 +141,9 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // readiness).
         "SubagentStart" => subagent_start(hook, str::to_owned).map(Some),
         // A child's prompt names the turn it opens
-        // (`codex-rs/core/src/hook_runtime.rs:709-718` at rust-v0.172.0) ahead
-        // of its rollout, so a late read of an earlier turn's end can't end the
-        // child mid-turn.
+        // (`codex-rs/core/src/hook_runtime.rs:709-718` at rust-v0.172.0), and
+        // can arrive before the watcher reads the earlier turn's end, which then
+        // can't end the child mid-turn.
         "UserPromptSubmit" => {
             let Some(mut evs) = subagent_fired(hook, str::to_owned)? else {
                 return Ok(None);

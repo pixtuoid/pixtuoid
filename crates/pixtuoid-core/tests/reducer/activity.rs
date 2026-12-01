@@ -1241,7 +1241,7 @@ use pixtuoid_core::source::Resolution;
 use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::state::reducer::STRAGGLER_TTL;
 
-use crate::{keyed_turn_end, turn_start};
+use crate::{keyed_turn_end_event, turn_start_event};
 
 fn turn(k: &str) -> TurnKey {
     TurnKey::Id(k.into())
@@ -1294,7 +1294,7 @@ fn a_keyed_turn_end_settles_its_turn_once() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "t1"),
+        turn_start_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -1310,7 +1310,7 @@ fn a_keyed_turn_end_settles_its_turn_once() {
     apply(
         &mut r,
         &mut scene,
-        keyed_turn_end(id, "t1"),
+        keyed_turn_end_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -1328,7 +1328,7 @@ fn a_keyed_turn_end_settles_its_turn_once() {
     apply(
         &mut r,
         &mut scene,
-        keyed_turn_end(id, "t1"),
+        keyed_turn_end_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -1347,7 +1347,7 @@ fn a_bracketed_turn_runs_between_its_items_and_settles_at_its_end() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "t1"),
+        turn_start_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -1370,7 +1370,7 @@ fn a_bracketed_turn_runs_between_its_items_and_settles_at_its_end() {
     apply(
         &mut r,
         &mut scene,
-        keyed_turn_end(id, "t1"),
+        keyed_turn_end_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -1388,7 +1388,13 @@ fn a_turn_start_scopes_but_does_not_show_on_a_source_that_does_not_bracket() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
     let id = grok(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    apply(&mut r, &mut scene, turn_start(id, "k"), t0, Transport::Hook);
+    apply(
+        &mut r,
+        &mut scene,
+        turn_start_event(id, "k"),
+        t0,
+        Transport::Hook,
+    );
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
     user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
     apply(
@@ -1413,7 +1419,13 @@ fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
     let id = grok(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     for k in ["k1", "k2"] {
-        apply(&mut r, &mut scene, turn_start(id, k), t0, Transport::Hook);
+        apply(
+            &mut r,
+            &mut scene,
+            turn_start_event(id, k),
+            t0,
+            Transport::Hook,
+        );
     }
     tool_use_start(
         &mut r,
@@ -1428,7 +1440,7 @@ fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
     apply(
         &mut r,
         &mut scene,
-        keyed_turn_end(id, "k1"),
+        keyed_turn_end_event(id, "k1"),
         t0,
         Transport::Jsonl,
     );
@@ -1462,7 +1474,7 @@ fn a_turn_start_leaves_a_standing_request_to_its_answer() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "t1"),
+        turn_start_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -1477,17 +1489,17 @@ fn on_one_ordered_stream_another_turns_start_or_end_ends_the_open_one() {
     let next_turn_open = ActivityState::Running { item: None };
     for (next, then) in [
         (
-            turn_start as fn(AgentId, &str) -> AgentEvent,
+            turn_start_event as fn(AgentId, &str) -> AgentEvent,
             next_turn_open,
         ),
-        (keyed_turn_end, ActivityState::Idle),
+        (keyed_turn_end_event, ActivityState::Idle),
     ] {
         let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
         let id = codex(&mut r, &mut scene);
         apply(
             &mut r,
             &mut scene,
-            turn_start(id, "t1"),
+            turn_start_event(id, "t1"),
             t0,
             Transport::Jsonl,
         );
@@ -1515,7 +1527,7 @@ fn on_split_brackets_another_turns_end_leaves_the_open_one() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "k1"),
+        turn_start_event(id, "k1"),
         t0,
         Transport::Hook,
     );
@@ -1531,7 +1543,7 @@ fn on_split_brackets_another_turns_end_leaves_the_open_one() {
     apply(
         &mut r,
         &mut scene,
-        keyed_turn_end(id, "k2"),
+        keyed_turn_end_event(id, "k2"),
         t0,
         Transport::Jsonl,
     );
@@ -1557,7 +1569,7 @@ fn a_dead_lifes_late_turn_end_leaves_the_revived_slots_call() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "k1"),
+        turn_start_event(id, "k1"),
         t0,
         Transport::Hook,
     );
@@ -1598,7 +1610,7 @@ fn a_dead_lifes_late_turn_end_leaves_the_revived_slots_call() {
     apply(
         &mut r,
         &mut scene,
-        keyed_turn_end(id, "k1"),
+        keyed_turn_end_event(id, "k1"),
         revived + STRAGGLER_TTL,
         Transport::Jsonl,
     );
@@ -1686,13 +1698,13 @@ fn the_end_of_a_turn_whose_start_went_unseen_ends_what_the_turn_left() {
 fn a_turnless_request_ends_with_the_turn_it_was_raised_in() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let id = AgentId::from_parts("opencode", "ses_p");
-    for close in [keyed_turn_end(id, "t1"), turn_start(id, "t2")] {
+    for close in [keyed_turn_end_event(id, "t1"), turn_start_event(id, "t2")] {
         let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
         start_as(&mut r, &mut scene, id, "opencode");
         apply(
             &mut r,
             &mut scene,
-            turn_start(id, "t1"),
+            turn_start_event(id, "t1"),
             t0,
             Transport::Hook,
         );
@@ -1716,7 +1728,7 @@ fn a_codex_request_binds_its_tools_pending_call_and_resolves_on_its_output() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "t1"),
+        turn_start_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -1792,7 +1804,7 @@ fn a_codex_request_resolves_on_its_calls_run_its_turns_stop_or_its_turns_end() {
         ),
         (
             "its turn ended",
-            |id| keyed_turn_end(id, "t1"),
+            |id| keyed_turn_end_event(id, "t1"),
             Transport::Jsonl,
             true,
         ),
@@ -1803,7 +1815,7 @@ fn a_codex_request_resolves_on_its_calls_run_its_turns_stop_or_its_turns_end() {
         apply(
             &mut r,
             &mut scene,
-            turn_start(id, "t1"),
+            turn_start_event(id, "t1"),
             t0,
             Transport::Jsonl,
         );
@@ -1834,7 +1846,7 @@ fn a_pre_use_delivered_after_its_request_joins_it() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "t1"),
+        turn_start_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );
@@ -2178,7 +2190,7 @@ fn a_lagging_end_of_a_refused_turn_keeps_the_next_turns_prompt() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "n"),
+        turn_start_event(id, "n"),
         t0,
         Transport::Jsonl,
     );
@@ -2218,14 +2230,14 @@ fn a_lagging_end_of_a_refused_turn_keeps_the_next_turns_prompt() {
     apply(
         &mut r,
         &mut scene,
-        keyed_turn_end(id, "n"),
+        keyed_turn_end_event(id, "n"),
         t2,
         Transport::Jsonl,
     );
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "m"),
+        turn_start_event(id, "m"),
         t2,
         Transport::Jsonl,
     );
@@ -2386,7 +2398,7 @@ fn a_codex_post_tool_use_ends_the_call_its_rollout_started() {
     apply(
         &mut r,
         &mut scene,
-        turn_start(id, "t1"),
+        turn_start_event(id, "t1"),
         t0,
         Transport::Jsonl,
     );

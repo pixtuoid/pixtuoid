@@ -157,9 +157,9 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
     },
-    /// The turn a hook says its agent is in, ahead of what its transcript
-    /// writes of it (a codex child's `UserPromptSubmit`): it opens, closes and
-    /// supersedes no turn.
+    /// The turn a hook says its agent is in, which can arrive before the
+    /// watcher reads its transcript's earlier lines (a codex child's
+    /// `UserPromptSubmit`): it opens, closes and supersedes no turn.
     TurnNamed {
         /// The agent the hook names the turn of.
         agent_id: AgentId,

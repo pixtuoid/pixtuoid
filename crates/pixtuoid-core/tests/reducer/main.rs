@@ -153,14 +153,14 @@ fn turn_end(r: &mut Reducer, scene: &mut SceneState, id: AgentId, at: SystemTime
     );
 }
 
-fn turn_start(id: AgentId, k: &str) -> AgentEvent {
+fn turn_start_event(id: AgentId, k: &str) -> AgentEvent {
     AgentEvent::TurnStart {
         agent_id: id,
         turn: pixtuoid_core::state::TurnKey::Id(k.into()),
     }
 }
 
-fn keyed_turn_end(id: AgentId, k: &str) -> AgentEvent {
+fn keyed_turn_end_event(id: AgentId, k: &str) -> AgentEvent {
     AgentEvent::TurnEnd {
         agent_id: id,
         turn: Some(pixtuoid_core::state::TurnKey::Id(k.into())),

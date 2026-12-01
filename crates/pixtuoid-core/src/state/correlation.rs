@@ -351,7 +351,7 @@ impl Correlation {
     }
 
     /// Whether `id`'s last child end is its own turn's.
-    pub(super) fn ended_own_turn(&self, id: AgentId) -> bool {
+    pub(super) fn last_end_was_own_turn(&self, id: AgentId) -> bool {
         self.lifecycles
             .get(&id)
             .is_some_and(|l| matches!(l.child_end, Some(ChildEnd::OwnTurn(_))))

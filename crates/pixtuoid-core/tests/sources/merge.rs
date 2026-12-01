@@ -447,7 +447,7 @@ fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
     run.each(|m| {
         let order = m.arrivals();
         assert!(
-            registered(m).contains(&child),
+            ever_slotted(m).contains(&child),
             "{}: {order:?} never registered the child",
             run.name
         );
@@ -512,7 +512,7 @@ fn finals(m: &Merged) -> BTreeMap<AgentId, Final> {
 }
 
 /// Each agent `m` held a slot for at some step.
-fn registered(m: &Merged) -> BTreeSet<AgentId> {
+fn ever_slotted(m: &Merged) -> BTreeSet<AgentId> {
     let held = m.steps.iter().filter(|s| s.state.is_some());
     held.map(|s| s.event.agent_id()).collect()
 }
@@ -781,10 +781,10 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             let orders = run.each(|m| {
                 echoed |= assert_ended_calls_stay_ended(run, m);
                 match &mut first {
-                    None => first = Some((m.arrivals(), registered(m), finals(m))),
+                    None => first = Some((m.arrivals(), ever_slotted(m), finals(m))),
                     Some((order, held, seen)) => {
                         assert_eq!(
-                            registered(m),
+                            ever_slotted(m),
                             *held,
                             "{}: {:?} registers otherwise than {order:?}",
                             run.name,

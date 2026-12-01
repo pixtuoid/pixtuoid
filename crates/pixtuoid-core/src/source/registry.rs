@@ -180,7 +180,8 @@ pub(crate) enum ChildEndInference {
     /// veto. The end of the turn its hooks last named
     /// ([`AgentEvent::TurnNamed`](crate::AgentEvent::TurnNamed)) ends it, or,
     /// with no hook naming one, any applied end. Its next turn is its next
-    /// life, which a start brings back, its transcript's after that end too
+    /// life: a hook's start brings it back, and so does its transcript's start
+    /// of that turn after that end
     /// ([`Reducer::authorizes`](crate::state::reducer::Reducer::authorizes)).
     OwnTurnEnd,
 }
