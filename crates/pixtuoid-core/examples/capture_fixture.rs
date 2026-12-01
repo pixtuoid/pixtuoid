@@ -2775,10 +2775,6 @@ mod recorder {
             assert!(no_clobber(p).to_string_lossy().ends_with(".new"));
         }
 
-        /// A transcript and its meta file land as one pair, though the run wrote
-        /// no meta file: beside the committed pair when either half of it is
-        /// committed, so neither pairs with the other run's, and under their own
-        /// names when neither is.
         #[test]
         fn a_transcript_and_its_meta_file_are_placed_as_one_pair() {
             const TRANSCRIPT: &str = "s1/subagents/agent-a1.jsonl";
