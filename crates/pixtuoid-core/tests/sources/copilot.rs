@@ -50,25 +50,26 @@ fn the_recorded_auto_deny_resolves_its_wait() {
     assert_the_refusal_resolves_its_wait("auto-deny", &d);
 }
 
-/// No headless run reaches the prompt, so these lines are hand-trimmed from a
-/// pty run against aimock: unread keys dropped or blanked, and the turn's
-/// `assistant.turn_end` and `abort` kept to show no `tool.execution_complete`
-/// follows.
+/// Esc at the TUI's prompt, recorded: the turn aborts and its call never
+/// completes, and the wait still resolves.
 #[test]
 fn an_esc_at_the_prompt_resolves_its_wait() {
-    let d = Drive::transcript(
-        "copilot",
-        "/p/session-state/492b82f3-6fb8-427d-be59-e06c2d723d5c/events.jsonl",
-    )
-    .expect("copilot has a line decoder")
-    .seeded()
-    .lines([
-        r#"{"type":"tool.execution_start","data":{"toolCallId":"call_-Dbzv4Ev_Get6cFh","toolName":"bash","arguments":{"command":"rm NOTE.txt","description":""},"turnId":"","model":"","toolTitle":""},"id":"","timestamp":"","parentId":""}"#,
-        r#"{"type":"permission.requested","data":{"requestId":"","permissionRequest":{"kind":"shell","toolCallId":"call_-Dbzv4Ev_Get6cFh","fullCommandText":"","shellType":""},"agentMode":"","permissionMode":""},"id":"","timestamp":"","parentId":""}"#,
-        r#"{"type":"permission.completed","data":{"requestId":"","toolCallId":"call_-Dbzv4Ev_Get6cFh","result":{"kind":"cancelled","reason":""}},"id":"","timestamp":"","parentId":""}"#,
-        r#"{"type":"assistant.turn_end","data":{"turnId":""},"id":"","timestamp":"","parentId":""}"#,
-        r#"{"type":"abort","data":{"reason":""},"id":"","timestamp":"","parentId":""}"#,
-    ]);
+    let t = transcript("esc-refusal-hermetic");
+    // Its shutdown would end the slot this reads.
+    let lines: Vec<_> = super::captures::fixture_lines(&t)
+        .into_iter()
+        .filter(|l| !l.contains(r#""type":"session.shutdown""#))
+        .collect();
+    assert!(
+        !lines
+            .iter()
+            .any(|l| l.contains(r#""type":"tool.execution_complete""#)),
+        "the call completes here, so this recording proves nothing"
+    );
+    let d = Drive::transcript_at("copilot", &t)
+        .expect("copilot has a line decoder")
+        .seeded()
+        .lines(lines);
     assert_the_refusal_resolves_its_wait("Esc cancel", &d);
 }
 
