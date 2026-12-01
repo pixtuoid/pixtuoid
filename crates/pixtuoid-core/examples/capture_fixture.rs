@@ -1526,14 +1526,14 @@ mod recorder {
         reads::strip_corpus(root, |capture, strip| {
             report_not_json(&strip.not_json);
             println!(
-                "{}: blanked {}, {} lines went (each non-empty one also counted as blanked)",
+                "{}: blanked {}, {} units went (each non-empty one also counted as blanked)",
                 capture
                     .dir
                     .strip_prefix(root)
                     .unwrap_or(&capture.dir)
                     .display(),
                 strip.blanked,
-                strip.lines_gone()
+                strip.units_gone()
             );
         })
     }

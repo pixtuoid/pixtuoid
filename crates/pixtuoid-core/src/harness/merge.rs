@@ -380,13 +380,13 @@ impl Iterator for Merges {
     }
 }
 
-/// Each call of a recorded run's child after its own end, by the file and line
-/// that names it: the run's files (`capture_files_under`) decoded, their
-/// lines in the order their stamps say they were written, a hook's at its
-/// forwarded-at stamp and a transcript line's at its write stamp
-/// (`reads::WRITE_STAMPS`), one with none at its file's nearest stamp before it,
-/// or at its first where none comes before; two files' lines that share a
-/// stamp, or of which one has none, are no evidence of their order. A child's
+/// Each call of a recorded run's child after its own end, by the file and unit
+/// ([`wire_units`](super::wire_units)) that names it: the run's files
+/// (`capture_files_under`) decoded, their units in the order their stamps say
+/// they were written, a hook's at its forwarded-at stamp and a transcript's at
+/// its write stamp (`reads::WRITE_STAMPS`), one with none at its file's nearest
+/// stamp before it, or at its first where none comes before; two files' units
+/// that share a stamp, or of which one has none, are no evidence of their order. A child's
 /// end is its `SessionEnd { as_child: true }`, or the end of the call its
 /// [`AgentEvent::Dispatched`] names, unless a background `ParentLink` came
 /// first; a start (`SessionStart`, `TurnStart`) opens its next life. A decoder
@@ -403,7 +403,7 @@ pub fn calls_after_child_end(
 ) -> std::io::Result<Vec<String>> {
     use std::collections::HashMap;
     let stamp_key = WRITE_STAMPS.iter().find(|(s, ..)| *s == source);
-    let mut lines: Vec<(Option<Duration>, usize, usize, AgentEvent)> = Vec::new();
+    let mut events: Vec<(Option<Duration>, usize, usize, AgentEvent)> = Vec::new();
     let mut links = HashMap::new();
     let mut d = Driven::empty();
     tracing::subscriber::with_default(BreadcrumbSink::default(), || -> std::io::Result<()> {
@@ -414,11 +414,11 @@ pub fn calls_after_child_end(
             let hooks = drive.kind() == FileKind::Hooks;
             let text = std::fs::read_to_string(file)?;
             let (mut first, mut last) = (None, None);
-            for (at, line) in
+            for (n, unit) in
                 (super::captures::wire_units(source, file, &text).into_iter()).enumerate()
             {
                 let mut own = None;
-                let events = drive.decode.line(Some(line), &mut d, |v: &Value| {
+                let decoded = drive.decode.line(Some(unit), &mut d, |v: &Value| {
                     own = if hooks {
                         v.get(FORWARDED_AT_STAMP)
                             .and_then(Value::as_u64)
@@ -431,7 +431,7 @@ pub fn calls_after_child_end(
                 });
                 first = first.or(own);
                 last = own.or(last);
-                for event in events.unwrap_or_default() {
+                for event in decoded.unwrap_or_default() {
                     if let AgentEvent::Dispatched {
                         agent_id,
                         parent_id,
@@ -440,23 +440,23 @@ pub fn calls_after_child_end(
                     {
                         links.insert((parent_id, tool_use_id), agent_id);
                     } else {
-                        lines.push((last, nth, at, event));
+                        events.push((last, nth, n, event));
                     }
                 }
             }
-            for line in (lines.iter_mut()).filter(|l| l.1 == nth && l.0.is_none()) {
-                line.0 = first;
+            for event in (events.iter_mut()).filter(|e| e.1 == nth && e.0.is_none()) {
+                event.0 = first;
             }
         }
         Ok(())
     })?;
-    lines.sort_by_key(|(at, nth, line, _)| (at.is_none(), *at, *nth, *line));
+    events.sort_by_key(|(stamp, nth, n, _)| (stamp.is_none(), *stamp, *nth, *n));
     // Each end of each child since its last start, by its stamp and its file:
     // a later one never stands in for an earlier.
     let mut ended: HashMap<crate::AgentId, Vec<(Option<Duration>, usize)>> = HashMap::new();
     let mut background = HashMap::new();
     let mut found = Vec::new();
-    for (stamp, nth, at, event) in lines {
+    for (stamp, nth, n, event) in events {
         let after_end = |child: &crate::AgentId| {
             (ended.get(child).into_iter().flatten()).any(|&(end, file)| {
                 file == nth || end.zip(stamp).is_some_and(|(end, call)| end < call)
@@ -465,8 +465,8 @@ pub fn calls_after_child_end(
         let called = |call: Option<&str>| {
             let file = files[nth].file_name().unwrap_or_default().to_string_lossy();
             format!(
-                "{file}:{}: the child's call {call:?} after its own end",
-                at + 1
+                "{file} unit {}: the child's call {call:?} after its own end",
+                n + 1
             )
         };
         match event {
@@ -1004,7 +1004,7 @@ mod tests {
         assert_eq!(
             found,
             [format!(
-                "{HOOK_PAYLOADS}:1: the child's call Some(\"t1\") after its own end"
+                "{HOOK_PAYLOADS} unit 1: the child's call Some(\"t1\") after its own end"
             )]
         );
     }
@@ -1032,7 +1032,7 @@ mod tests {
         assert_eq!(
             found,
             [format!(
-                "{HOOK_PAYLOADS}:2: the child's call Some(\"t1\") after its own end"
+                "{HOOK_PAYLOADS} unit 2: the child's call Some(\"t1\") after its own end"
             )]
         );
     }

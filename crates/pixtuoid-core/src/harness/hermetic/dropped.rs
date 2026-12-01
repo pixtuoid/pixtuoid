@@ -122,8 +122,8 @@ fn baseline_at(fixture: &Path) -> std::io::Result<Option<Dropped>> {
     Ok(Provenance::read_if_any(&path)?.and_then(|p| p.dropped().cloned()))
 }
 
-/// Each `(pointer, value)` a raw line holds at one of `at`'s pointers that its
-/// kept line does not: what the strip blanked there.
+/// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that its
+/// kept unit does not: what the strip blanked there.
 fn blanked(at: &BTreeMap<String, BTreeSet<String>>, pairs: &[Pair]) -> BTreeSet<(String, String)> {
     let mut out = BTreeSet::new();
     for (raw, kept) in pairs {

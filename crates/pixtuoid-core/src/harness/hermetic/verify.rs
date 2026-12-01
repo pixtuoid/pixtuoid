@@ -255,18 +255,18 @@ pub fn verify_source(p: &Profile, dirs: &[PathBuf]) -> std::io::Result<Verdict> 
         let manifest: Manifest = read_json(&dir.join(MANIFEST))?;
         ran.extend(p.scenarios.iter().filter(|s| s.name == manifest.scenario));
         for file in crate::harness::capture_files_under(p.source, dir) {
-            let mut lines = json_units(p.source, &file)?;
-            for line in &lines {
+            let mut units = json_units(p.source, &file)?;
+            for unit in &units {
                 if is_hook_payloads(&file)
-                    && let Some(event) = (p.event_name)(line)
+                    && let Some(event) = (p.event_name)(unit)
                 {
                     fired.insert(event.into_owned());
                 }
-                carried.add(p, &file, line, true);
+                carried.add(p, &file, unit, true);
             }
-            if crate::harness::reads::strip_units(p.source, &file, &mut lines) {
-                for line in &lines {
-                    kept.add(p, &file, line, false);
+            if crate::harness::reads::strip_units(p.source, &file, &mut units) {
+                for unit in &units {
+                    kept.add(p, &file, unit, false);
                 }
             }
         }
@@ -412,14 +412,14 @@ fn census(
             }
         }
     }
-    for line in &reads.lines {
-        if !carried.lines.iter().any(|l| line.is_subset(l)) {
-            let paths: Vec<&str> = line.iter().map(String::as_str).collect();
+    for unit in &reads.units {
+        if !carried.units.iter().any(|u| unit.is_subset(u)) {
+            let paths: Vec<&str> = unit.iter().map(String::as_str).collect();
             findings.push((
                 Label::Fail,
                 format!(
                     "a committed transcript line with no type reads {}, \
-                     and no run of {source} carried them in one line",
+                     and no run of {source} carried them in one unit",
                     paths.join(" ")
                 ),
             ));
@@ -431,40 +431,40 @@ fn census(
 /// What a set of captures holds, for the field and literal censuses.
 #[derive(Debug, Default)]
 pub(crate) struct Fields {
-    /// Every leaf of each kind of line.
+    /// Every leaf of each kind of unit.
     by_kind: BTreeMap<String, BTreeSet<String>>,
-    /// The leaves of each transcript line taken whole: every one of a run's,
-    /// or a committed capture's untyped ones.
-    lines: BTreeSet<BTreeSet<String>>,
-    /// Every string leaf of each kind of line, as `(pointer, value)`; a string
+    /// The leaves of each unit taken whole: every one of a run's but its hook
+    /// payloads', or a committed capture's untyped transcript lines.
+    units: BTreeSet<BTreeSet<String>>,
+    /// Every string leaf of each kind of unit, as `(pointer, value)`; a string
     /// that holds JSON (codex's `arguments`) is read on, under its pointer.
     values: BTreeMap<String, BTreeSet<(String, String)>>,
-    /// Every key any line spells, blank or not, and each `.`-joined chain of
+    /// Every key any unit spells, blank or not, and each `.`-joined chain of
     /// nested ones (`location.directory`): a key the strip blanked still
     /// arrived.
     keys: BTreeSet<String>,
 }
 
 impl Fields {
-    /// Add `line` of `file`; one with no value, as the strip leaves a line no
+    /// Add `unit` of `file`; one with no value, as the strip leaves a unit no
     /// decoder reads, adds only its keys. A committed (`run == false`) transcript
-    /// line the strip left untyped goes to `lines` alone, since its blank
-    /// `type` is no kind a run's line could have.
-    fn add(&mut self, p: &Profile, file: &Path, line: &Value, run: bool) {
-        key_chains(line, &mut Vec::new(), &mut self.keys);
+    /// line the strip left untyped goes to `units` alone, since its blank `type`
+    /// is no kind a run's unit could have.
+    fn add(&mut self, p: &Profile, file: &Path, unit: &Value, run: bool) {
+        key_chains(unit, &mut Vec::new(), &mut self.keys);
         let stamped = is_hook_payloads(file);
-        let leaves: BTreeSet<String> = leaves(line, stamped).into_iter().collect();
+        let leaves: BTreeSet<String> = leaves(unit, stamped).into_iter().collect();
         if leaves.is_empty() {
             return;
         }
-        let kind = kind_of(p, file, line);
+        let kind = kind_of(p, file, unit);
         let untyped = !stamped && kind == TX;
         if run && !stamped || untyped {
-            self.lines.insert(leaves.clone());
+            self.units.insert(leaves.clone());
         }
         if run || !untyped {
             let values = self.values.entry(kind.clone()).or_default();
-            string_leaves(line, "", values);
+            string_leaves(unit, "", values);
             self.by_kind.entry(kind).or_default().extend(leaves);
         }
     }
@@ -502,8 +502,8 @@ pub(crate) fn committed_reads(p: &Profile) -> std::io::Result<Fields> {
             continue;
         }
         for file in capture.files() {
-            for line in json_units(p.source, &file)? {
-                reads.add(p, &file, &line, false);
+            for unit in json_units(p.source, &file)? {
+                reads.add(p, &file, &unit, false);
             }
         }
     }
@@ -511,14 +511,14 @@ pub(crate) fn committed_reads(p: &Profile) -> std::io::Result<Fields> {
 }
 
 /// A unit's kind: the hook event of a payload, [`META`] for a meta file, the
-/// `type` of any other line.
-fn kind_of(p: &Profile, file: &Path, line: &Value) -> String {
+/// `type` of any other unit.
+fn kind_of(p: &Profile, file: &Path, unit: &Value) -> String {
     if is_hook_payloads(file) {
-        format!("{HOOK}{}", (p.event_name)(line).as_deref().unwrap_or("?"))
+        format!("{HOOK}{}", (p.event_name)(unit).as_deref().unwrap_or("?"))
     } else if Drive::for_file(p.source, file).is_some_and(|d| d.kind() == FileKind::MetaFile) {
         META.to_owned()
     } else {
-        format!("{TX}{}", line["type"].as_str().unwrap_or("?"))
+        format!("{TX}{}", unit["type"].as_str().unwrap_or("?"))
     }
 }
 
@@ -589,8 +589,8 @@ pub(crate) fn scenario_reads<'a>(
     for s in scenarios {
         let fixture = crate::harness::sources_root().join(s.fixture(p.source));
         for file in crate::harness::capture_files_under(p.source, &fixture) {
-            for line in json_units(p.source, &file)? {
-                reads.add(p, &file, &line, false);
+            for unit in json_units(p.source, &file)? {
+                reads.add(p, &file, &unit, false);
             }
         }
     }
@@ -3966,7 +3966,7 @@ mod tests {
         assert_eq!(leaves(&v, false).len(), 4);
     }
 
-    fn fields(kinds: &[(&str, &[&str])], lines: &[&[&str]]) -> Fields {
+    fn fields(kinds: &[(&str, &[&str])], units: &[&[&str]]) -> Fields {
         let set = |paths: &[&str]| {
             paths
                 .iter()
@@ -3978,7 +3978,7 @@ mod tests {
                 .iter()
                 .map(|(k, p)| ((*k).to_owned(), set(p)))
                 .collect(),
-            lines: lines.iter().map(|l| set(l)).collect(),
+            units: units.iter().map(|u| set(u)).collect(),
             values: BTreeMap::new(),
             keys: BTreeSet::new(),
         }
@@ -4075,7 +4075,7 @@ mod tests {
             &serde_json::json!({"type": ""}),
             false,
         );
-        assert!(f.by_kind.is_empty() && f.lines.is_empty(), "{f:?}");
+        assert!(f.by_kind.is_empty() && f.units.is_empty(), "{f:?}");
     }
 
     #[test]
