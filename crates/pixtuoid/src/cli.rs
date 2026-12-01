@@ -87,7 +87,7 @@ pub(crate) struct SourceIdArgs {
 pub(crate) struct JsonArgs {
     /// Emit machine-readable JSON instead of text.
     // `global` so `sources` honors it both before and after `set` (`sources
-    // --json set …` == `sources set … --json`), the natural Raycast/script form.
+    // --json set …` == `sources set … --json`), the natural script form.
     #[arg(long, global = true)]
     pub(crate) json: bool,
 }
