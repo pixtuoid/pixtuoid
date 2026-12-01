@@ -455,26 +455,40 @@ mod made {
     }
 }
 
-/// PURE diff of the CURRENT connected-set against the DESIRED one — the
-/// declarative "connected set = exactly these" semantics `sources set` needs.
-/// Ids outside the source registry are ignored here; the I/O wrapper validates
-/// them up front so an unknown id is a loud error, not a silent drop.
+/// What wanting a source connected, or not, asks of it: a connected source whose
+/// install is broken is not the connection wanted, so wanting it connects it
+/// again, the repair. `broken` reads the install, so it is asked only of a
+/// wanted, connected source, the one case it decides.
+fn plan(want: bool, connected: bool, broken: impl FnOnce() -> bool) -> Action {
+    match (want, connected) {
+        (true, false) => Action::Connect,
+        (true, true) if broken() => Action::Connect,
+        (false, true) => Action::Disconnect,
+        _ => Action::NoOp,
+    }
+}
+
+/// PURE [`plan`] of every source from the CURRENT connected-set to the DESIRED
+/// one — the declarative "connected set = exactly these" semantics `sources set`
+/// needs. Ids outside the source registry are ignored here; the I/O wrapper
+/// validates them up front so an unknown id is a loud error, not a silent drop.
 pub(crate) fn plan_reconcile(
     current: &HashSet<String>,
     desired: &HashSet<String>,
+    broken: impl Fn(&str) -> bool,
 ) -> Vec<(&'static str, Action)> {
     registry::registered_source_names()
         .map(|sid| {
-            let want = desired.contains(sid);
-            let have = current.contains(sid);
-            let action = match (want, have) {
-                (true, false) => Action::Connect,
-                (false, true) => Action::Disconnect,
-                _ => Action::NoOp,
-            };
+            let action = plan(desired.contains(sid), current.contains(sid), || broken(sid));
             (sid, action)
         })
         .collect()
+}
+
+/// Whether `sid`'s install is broken, by the verdict doctor and the Sources panel
+/// show.
+fn install_broken(sid: &str) -> bool {
+    crate::doctor::diagnose(sid, "", None).is_broken()
 }
 
 /// Declarative apply: make the connected set EXACTLY `desired`, reporting each
@@ -493,7 +507,7 @@ fn reconcile_from(
     current: &HashSet<String>,
     desired: &HashSet<String>,
 ) -> Vec<SourceChange> {
-    plan_reconcile(current, desired)
+    plan_reconcile(current, desired, install_broken)
         .into_iter()
         .map(|(sid, action)| {
             let done = match action {
@@ -581,9 +595,9 @@ fn disconnected_change(sid: &'static str, done: DisconnectOutcome) -> Made {
     )
 }
 
-/// What a toggle of a source in a [`ConnState`] does, the Sources panel's
-/// [`keys::SOURCE_TOGGLE`](crate::panels::keys::SOURCE_TOGGLE) and a paired
-/// device's change alike.
+/// What the Sources panel's
+/// [`keys::SOURCE_TOGGLE`](crate::panels::keys::SOURCE_TOGGLE) does to a source in
+/// a [`ConnState`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToggleIntent {
     /// It is connected, so it disconnects; the panel asks first.
@@ -604,9 +618,9 @@ pub(crate) fn toggle_intent(state: ConnState) -> ToggleIntent {
     }
 }
 
-/// A paired device's change of `source` to `on`, by the Sources panel's rules, made
-/// and audited for the device `who`: what it did, or `None` for a source this
-/// build doesn't know.
+/// A paired device's change of `source` to `on`, [`plan`]ned as `sources set` plans
+/// one, made and audited for the device `who`: what it did, or `None` for a source
+/// this build doesn't know.
 #[cfg(feature = "serve")]
 pub(crate) fn device_change(
     cfg: &Path,
@@ -632,33 +646,34 @@ fn device_change_with(
         tracing::info!(device = ?who, source = ?source, on, outcome = %"unsupported", "a device changed a source");
         return None;
     };
-    let no_cli = !cli_present(target_of(sid));
-    let state = conn_state(no_cli, connected.is_connected(sid));
-    let made = change_from(cfg, connected, sid, on, state);
+    let made = change_from(cfg, connected, sid, on, || cli_present(target_of(sid)));
     let outcome = made.outcome();
     tracing::info!(device = ?who, source = ?source, on, outcome = %outcome, "a device changed a source");
     Some(made.into_changed())
 }
 
-/// [`device_change`] of `sid` in `state`.
+/// [`device_change`] of `sid`, whose CLI `present` says this machine has.
 #[cfg(feature = "serve")]
 fn change_from(
     cfg: &Path,
     connected: &ConnectedSources,
     sid: &'static str,
     on: bool,
-    state: ConnState,
+    present: impl FnOnce() -> bool,
 ) -> Made {
-    match toggle_intent(state) {
-        ToggleIntent::Connect if on => {}
-        ToggleIntent::Disconnect if !on => {}
-        ToggleIntent::Hint if on => return Made::no_cli(sid),
-        _ => return unchanged(sid, on),
+    let is_connected = connected.is_connected(sid);
+    // As in the Sources panel, a CLI this machine lacks is never connected.
+    if on && !present() {
+        return if is_connected {
+            unchanged(sid, on)
+        } else {
+            Made::no_cli(sid)
+        };
     }
-    let done = if on {
-        connect_source(cfg, connected, sid)
-    } else {
-        disconnect_source(cfg, connected, sid)
+    let done = match plan(on, is_connected, || install_broken(sid)) {
+        Action::Connect => connect_source(cfg, connected, sid),
+        Action::Disconnect => disconnect_source(cfg, connected, sid),
+        Action::NoOp => return unchanged(sid, on),
     };
     done.unwrap_or_else(|e| {
         tracing::warn!(source = sid, error = ?e, "a device's change failed");
@@ -1184,10 +1199,10 @@ mod tests {
         assert_eq!(seen.into_inner(), ["claude", "opencode", "omp", "dsh"]);
     }
 
-    /// A primary that gives back no shim leaves only a reconnect to know what to
-    /// bake, so a launch copies none of it over the copy the CLI runs.
-    #[test]
-    fn a_launch_refreshes_no_copy_of_a_primary_that_gives_back_no_shim() {
+    /// `f` over a Codex install whose owned hooks file is torn in half, a primary
+    /// that reads connected and broken, under the fake plugin hosts in the dir it
+    /// is handed.
+    fn with_a_torn_codex(f: impl FnOnce(&Path)) {
         let t = &crate::install::target::CODEX;
         crate::install::tests::with_fake_hosts(|fake| {
             let config = tempfile::TempDir::new().unwrap();
@@ -1195,7 +1210,7 @@ mod tests {
             temp_env::with_vars(
                 [
                     ("XDG_CONFIG_HOME", Some(config.path())),
-                    // The launch heals OpenCode's retired stub too, whose path this
+                    // A launch heals OpenCode's retired stub too, whose path this
                     // variable outranks.
                     ("OPENCODE_CONFIG_DIR", None),
                     (install::io::HOOK_OVERRIDE_ENV, Some(hook.as_path())),
@@ -1211,16 +1226,64 @@ mod tests {
                         .map(|l| l.to_owned() + "\n")
                         .collect();
                     std::fs::write(&hooks, torn).unwrap();
-                    let refreshed = converge_owned(&set(&[t.core_source]));
-                    assert!(
-                        refreshed.is_empty(),
-                        "{:?}",
-                        refreshed.iter().map(|t| t.name).collect::<Vec<_>>()
-                    );
+                    f(fake);
                 },
+            );
+        });
+    }
+
+    /// A primary that gives back no shim leaves only a reconnect to know what to
+    /// bake, so a launch copies none of it over the copy the CLI runs.
+    #[test]
+    fn a_launch_refreshes_no_copy_of_a_primary_that_gives_back_no_shim() {
+        let t = &crate::install::target::CODEX;
+        with_a_torn_codex(|fake| {
+            let refreshed = converge_owned(&set(&[t.core_source]));
+            assert!(
+                refreshed.is_empty(),
+                "{:?}",
+                refreshed.iter().map(|t| t.name).collect::<Vec<_>>()
             );
             let calls = std::fs::read_to_string(fake.join("calls.log")).unwrap();
             assert_eq!(calls.matches("codex plugin add").count(), 1, "{calls}");
+        });
+    }
+
+    /// `sources set` of a source that reads connected but whose install is broken
+    /// reconnects it, which repairs it.
+    #[test]
+    fn reconcile_reconnects_a_wanted_source_whose_install_is_broken() {
+        let codex = crate::install::target::CODEX.core_source;
+        let broken = || crate::doctor::diagnose(codex, "", None).is_broken();
+        with_a_torn_codex(|_| {
+            assert!(broken(), "the torn install is broken");
+            let dir = tempfile::tempdir().unwrap();
+            let cfg = dir.path().join("config.toml");
+            let wanted = set(&[codex]);
+            let outcomes: std::collections::HashMap<_, _> = reconcile_from(&cfg, &wanted, &wanted)
+                .into_iter()
+                .map(|(id, done)| (id, done.unwrap().outcome()))
+                .collect();
+            assert_eq!(outcomes[codex], WireOutcome::Connected);
+            assert!(!broken(), "the reconnect repaired it");
+        });
+    }
+
+    /// A device that wants connected a source whose install is broken reconnects
+    /// it, and once repaired, a retry changes nothing more.
+    #[cfg(feature = "serve")]
+    #[test]
+    fn a_device_reconnects_a_source_whose_install_is_broken() {
+        let codex = crate::install::target::CODEX.core_source;
+        with_a_torn_codex(|_| {
+            let dir = tempfile::tempdir().unwrap();
+            let cfg = dir.path().join("config.toml");
+            let live = ConnectedSources::new(set(&[codex]));
+            let repaired = device_change(&cfg, &live, "dev", codex, true).unwrap();
+            assert_eq!(repaired.outcome(), Outcome::Connected);
+            assert!(!crate::doctor::diagnose(codex, "", None).is_broken());
+            let again = device_change(&cfg, &live, "dev", codex, true).unwrap();
+            assert_eq!(again.outcome(), Outcome::NoOp);
         });
     }
 
@@ -1878,18 +1941,41 @@ mod tests {
     fn plan_reconcile_is_declarative_and_idempotent() {
         let current = set(&["claude-code", "codex"]);
         let desired = set(&["claude-code", "cursor"]);
-        let plan: std::collections::HashMap<_, _> =
-            plan_reconcile(&current, &desired).into_iter().collect();
+        let sound = |_: &str| false;
+        let plan: std::collections::HashMap<_, _> = plan_reconcile(&current, &desired, sound)
+            .into_iter()
+            .collect();
         assert_eq!(plan["codex"], Action::Disconnect, "in current, not desired");
         assert_eq!(plan["cursor"], Action::Connect, "in desired, not current");
         assert_eq!(plan["claude-code"], Action::NoOp, "in both");
         assert_eq!(plan["antigravity"], Action::NoOp);
 
-        let steady = plan_reconcile(&desired, &desired);
+        let steady = plan_reconcile(&desired, &desired, sound);
         assert!(
             steady.iter().all(|(_, a)| *a == Action::NoOp),
             "matching state ⇒ no changes"
         );
+    }
+
+    /// A broken install decides only a source wanted and connected, so that is
+    /// the only one whose install is read.
+    #[test]
+    fn plan_reconcile_reconnects_only_a_wanted_broken_source() {
+        let current = set(&["claude-code", "codex"]);
+        let desired = set(&["claude-code", "cursor"]);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let broken = |sid: &str| {
+            asked.borrow_mut().push(sid.to_owned());
+            true
+        };
+        let plan: std::collections::HashMap<_, _> = plan_reconcile(&current, &desired, broken)
+            .into_iter()
+            .collect();
+        assert_eq!(plan["claude-code"], Action::Connect, "wanted and broken");
+        assert_eq!(plan["codex"], Action::Disconnect, "broken, not wanted");
+        assert_eq!(plan["cursor"], Action::Connect);
+        assert_eq!(plan["antigravity"], Action::NoOp);
+        assert_eq!(asked.into_inner(), ["claude-code"]);
     }
 
     #[test]
