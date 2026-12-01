@@ -157,24 +157,49 @@ impl Drop for CwdGuard {
     }
 }
 
-/// A relative root (a relative `CLAUDE_CONFIG_DIR`) is spelled once: notify's
-/// events come back absolute, so a scan under the relative spelling keys one
-/// transcript under two cursors and replays it from the top.
+/// A relative root (a relative `CLAUDE_CONFIG_DIR`) absent at boot is watched
+/// once it appears: spelled relative, it names no ancestor above the cwd to
+/// anchor on, which leaves its appearance to the poll.
 #[tokio::test]
-async fn a_relative_root_keys_each_transcript_once() {
+async fn a_relative_root_absent_at_boot_is_watched_once_it_appears() {
     let dir = TempDir::new().unwrap();
-    // Canonical, as FSEvents reports it: macOS's temp dir sits under a symlink.
-    let base = dunce::canonicalize(dir.path()).unwrap();
-    let root = base.join("sessions");
+    // Declared after `dir`, so the cwd is restored before the dir is removed.
+    let _cwd = CwdGuard(std::env::current_dir().unwrap());
+    std::env::set_current_dir(dir.path()).unwrap();
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let watcher = codex_watcher(std::path::PathBuf::from("sessions"));
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+
+    // Past the boot's reconcile, so only the anchor sees the root appear.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let root = dir.path().join("sessions");
+    tokio::fs::create_dir(&root).await.unwrap();
+    let uuid = "ff000000-0000-7000-8000-0000000000f5";
+    write_session(&root, uuid).await;
+    expect_session_start(&mut rx, uuid, "a session under the relative root").await;
+    assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
+    handle.abort();
+}
+
+/// A root spelled through a symlink (a stow-managed `~/.claude`) keys each
+/// transcript once: an event spelled otherwise than the scan's listing, as
+/// FSEvents resolves it, keys one transcript under two cursors and replays it
+/// from the top. notify reports the spelling it watched (notify 9.0.0
+/// `lib.rs:510-513`).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_root_under_a_symlink_keys_each_transcript_once() {
+    let dir = TempDir::new().unwrap();
+    let real = dir.path().join("real");
+    tokio::fs::create_dir(&real).await.unwrap();
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    let root = dir.path().join("link").join("sessions");
     tokio::fs::create_dir(&root).await.unwrap();
     let uuid = "ff000000-0000-7000-8000-0000000000f6";
     write_session(&root, uuid).await;
-    // Declared after `dir`, so the cwd is restored before the dir is removed.
-    let _cwd = CwdGuard(std::env::current_dir().unwrap());
-    std::env::set_current_dir(&base).unwrap();
 
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let watcher = codex_watcher(std::path::PathBuf::from("sessions"));
+    let watcher = codex_watcher(root.clone());
     let handle = tokio::spawn(async move { watcher.run(tx).await });
 
     let id = AgentId::from_parts("codex", uuid);
@@ -303,7 +328,7 @@ mod held_open {
     /// session's does: inotify reports nothing written into a directory it
     /// has not yet watched.
     fn root_for(dir: &TempDir, wire: &Wire) -> std::path::PathBuf {
-        let root = dunce::canonicalize(dir.path()).unwrap().join("sessions");
+        let root = dir.path().join("sessions");
         std::fs::create_dir_all(root.join(wire.path).parent().unwrap()).unwrap();
         root
     }

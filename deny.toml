@@ -29,6 +29,9 @@ allow = [
 exceptions = [
     { allow = ["OFL-1.1"], crate = "pixtuoid" },
     { allow = ["OFL-1.1"], crate = "pixtuoid-scene" },
+    # notify's hard dependency. BSL-1.0 asks for no notice in machine-executable
+    # form (https://www.boost.org/LICENSE_1_0.txt), so a binary ships none.
+    { allow = ["BSL-1.0"], crate = "xxhash-rust" },
 ]
 
 [bans]

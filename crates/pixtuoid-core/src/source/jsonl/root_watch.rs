@@ -158,9 +158,9 @@ async fn read_placement(root: &Path) -> io::Result<Placement> {
 }
 
 /// The one spelling of a watch root, taken where a root enters the watching:
-/// notify makes a relative watch path absolute against the cwd, and its events
-/// carry that spelling (notify 8.2.0 `inotify.rs:547-551`,
-/// `windows.rs:530-534`), so every other consumer must hold it too.
+/// spelled relative, a root names no ancestor above the cwd to anchor on, and
+/// notify reports events in the spelling it watched (notify 9.0.0
+/// `lib.rs:510-513`), so every other consumer must hold it too.
 pub(crate) fn absolute_root(root: PathBuf) -> PathBuf {
     std::path::absolute(&root).unwrap_or(root)
 }
@@ -304,8 +304,8 @@ fn tree_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher +
 
 /// A watcher of one directory's entries. Not notify's on macOS, where an anchor
 /// can be `$HOME`: its FSEvents stream would span the subtree, ~/Documents
-/// included, and its kqueue backend (built only without FSEvents, notify's
-/// `lib.rs`) recursively watches each new child.
+/// included, and its kqueue backend is built only in place of the FSEvents a
+/// root's tree watch needs (notify 9.0.0 `lib.rs:647-661`).
 fn dir_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher + Send>> {
     #[cfg(target_os = "macos")]
     let watcher = kqueue::KqueueDirWatcher::new(handler, Config::default())?;
