@@ -12,6 +12,7 @@ use crate::panels::connection::{
     ConnState, ConnectionFrame, ConnectionRow, LiveFacet, LiveInfo, no_action_hint,
 };
 use crate::panels::keys;
+use crate::sources::Health;
 use pixtuoid_scene::theme::Theme;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -80,8 +81,9 @@ pub(crate) fn paint_connection_panel(
         Line::from(""),
         Line::from(Span::styled(
             format!(
-                "{INDENT}j/k move \u{00b7} {} toggle \u{00b7} {}/esc close",
+                "{INDENT}j/k move \u{00b7} {} toggle \u{00b7} {} reconnect \u{00b7} {}/esc close",
                 keys::SOURCE_TOGGLE,
+                keys::SOURCE_RECONNECT,
                 keys::SOURCES
             ),
             dim,
@@ -118,7 +120,15 @@ pub(crate) fn paint_connection_panel(
         scroll(&if let Some(op) = live.in_flight {
             format!("{} \u{2026}", op.progress_word())
         } else if let Some(h) = &row.health {
-            h.clone()
+            // A CLI this machine lacks gets the reconnect key's hint instead.
+            match (h, row.state) {
+                (Health::Broken(_), ConnState::Connected) => format!(
+                    "{} \u{2014} press {} to reconnect",
+                    h.line(),
+                    keys::SOURCE_RECONNECT
+                ),
+                _ => h.line(),
+            }
         } else {
             // The install path is surfaced ONLY when Connected — otherwise it is a
             // meaningless future destination.
@@ -336,7 +346,7 @@ mod tests {
         let header = column_header();
         let header_live_col = header.find("Live").expect("header has a Live column");
 
-        for health in [None, Some("install broken".to_string())] {
+        for health in [None, Some(Health::Broken("install broken".into()))] {
             let r = ConnectionRow {
                 source_id: "claude",
                 label_prefix: "cc",
@@ -705,7 +715,7 @@ mod tests {
     fn a_long_selection_detail_scrolls_in_one_row() {
         let detail = codex_off_path();
         let mut r = row("codex", "cx", ConnState::Connected);
-        r.health = Some(detail.clone());
+        r.health = Some(Health::Broken(detail.clone()));
         let frame = ConnectionFrame {
             open: true,
             rows: vec![(r, LiveInfo::default())],

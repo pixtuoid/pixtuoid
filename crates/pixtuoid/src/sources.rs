@@ -714,7 +714,27 @@ pub struct ConnectionRow {
     /// `None` ⇒ connect/disconnect is a flag-only flip (no hooks to write).
     pub target: Option<&'static Target>,
     /// Cached health summary: a CONNECTED row's worst issue; `None` for any other.
-    pub health: Option<String>,
+    pub health: Option<Health>,
+}
+
+/// What [`row_health`] found wrong with a connected source, typed because only
+/// a broken install's row offers the reconnect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Health {
+    /// Its [`broken_summary`](crate::doctor::SourceDiagnostics::broken_summary).
+    Broken(String),
+    /// Its decode drift events.
+    Drift(u64),
+}
+
+impl Health {
+    /// The line every surface shows it as.
+    pub(crate) fn line(&self) -> String {
+        match self {
+            Self::Broken(summary) => format!("⚠ {summary}"),
+            Self::Drift(n) => format!("⚠ {n} decode drift — run `pixtuoid doctor`"),
+        }
+    }
 }
 
 /// Per-target filesystem facts, injected so `build_rows_from` is pure. `Some`
@@ -731,7 +751,7 @@ pub(crate) struct RowInput {
     pub target: Option<&'static Target>,
     pub facts: Option<RowFacts>,
     pub connected: bool,
-    pub health: Option<String>,
+    pub health: Option<Health>,
 }
 
 /// Whether `target`'s CLI is on this machine, which a source with no install
@@ -751,17 +771,14 @@ fn conn_state(no_cli: bool, connected: bool) -> ConnState {
     }
 }
 
-/// A source's worst diagnostic as its Sources row shows it, glyph-prefixed:
-/// install-broken (hooks can't fire) outranks decode drift.
-pub(crate) fn row_health(d: &crate::doctor::SourceDiagnostics) -> Option<String> {
+/// A source's worst diagnostic, as its Sources row shows it: install-broken
+/// (hooks can't fire) outranks decode drift.
+pub(crate) fn row_health(d: &crate::doctor::SourceDiagnostics) -> Option<Health> {
     if let Some(broken) = d.broken_summary() {
-        return Some(format!("⚠ {broken}"));
+        return Some(Health::Broken(broken));
     }
     let n = d.drift.total();
-    if n > 0 {
-        return Some(format!("⚠ {n} decode drift — run `pixtuoid doctor`"));
-    }
-    None
+    (n > 0).then_some(Health::Drift(n))
 }
 
 pub(crate) fn build_rows_from(inputs: Vec<RowInput>) -> Vec<ConnectionRow> {
@@ -843,7 +860,7 @@ fn status_from_row(r: &ConnectionRow) -> SourceStatus {
         display_name: r.display_name.to_string(),
         connected: matches!(r.state, ConnState::Connected),
         cli_present: !matches!(r.state, ConnState::NoCli { .. }),
-        health: r.health.clone(),
+        health: r.health.as_ref().map(Health::line),
     }
 }
 
@@ -936,17 +953,14 @@ mod tests {
             issues: vec!["shim binary missing: /x".into()],
             ..Default::default()
         });
-        let s = health(broken, drifted(2)).unwrap();
-        assert!(
-            s.contains("install broken") && s.contains("shim binary missing"),
-            "{s}"
+        assert_eq!(
+            health(broken, drifted(2)),
+            Some(Health::Broken(
+                "install broken: shim binary missing: /x".into()
+            )),
+            "install-broken must win"
         );
-        assert!(!s.contains("decode drift"), "install-broken must win: {s}");
-        assert!(
-            health(sound(), drifted(3))
-                .unwrap()
-                .contains("3 decode drift")
-        );
+        assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
             notes: vec!["pixtuoid-hook not on PATH".into()],
             ..Default::default()
@@ -1453,7 +1467,12 @@ mod tests {
         let another_death = [SourceDeath::new("codex", "boom")];
         for (health, deaths, drifted, attention) in [
             (None, &[][..], &[][..], false),
-            (Some("⚠ install broken".to_owned()), &[], &[], true),
+            (
+                Some(Health::Broken("install broken".to_owned())),
+                &[],
+                &[],
+                true,
+            ),
             (None, &death, &[], true),
             (None, &another_death, &[], false),
             (None, &[], &["cc"], true),
@@ -1496,7 +1515,7 @@ mod tests {
         const SENTINEL: &str = "/Users/someone/.sentinel/settings.json";
         let row = ConnectionRow {
             config_path: Some(PathBuf::from(SENTINEL)),
-            health: Some(format!("⚠ install broken: {SENTINEL}")),
+            health: Some(Health::Broken(format!("install broken: {SENTINEL}"))),
             ..plain_row(ConnState::Connected)
         };
         let rows = vec![device_row(&row, &[], &[])];

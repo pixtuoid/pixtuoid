@@ -401,6 +401,8 @@ pub(crate) enum KeyAction {
     /// Connecting is immediate; disconnecting arms a confirm first, since it removes
     /// hooks and walks characters out.
     ConnectionToggle,
+    /// Connecting again is immediate too: it is a connect.
+    ConnectionReconnect,
     ConnectionConfirm,
     ConnectionCancelConfirm,
     ConnectionClose,
@@ -417,8 +419,9 @@ pub(crate) enum KeyAction {
 /// the sources, or a read of the panel's rows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PanelJob {
-    /// The panel's toggle: connect `source_id` when `on`, else disconnect it.
-    Toggle {
+    /// The panel's change of one source: connect `source_id` when `on`, else
+    /// disconnect it.
+    Change {
         source_id: &'static str,
         name: &'static str,
         on: bool,
@@ -433,7 +436,7 @@ impl PanelJob {
     /// What it does to `source_id`, when it changes that source at all.
     fn op_for(&self, source_id: &str) -> Option<connection::SourceOp> {
         match self {
-            Self::Toggle {
+            Self::Change {
                 source_id: id, on, ..
             } => (*id == source_id).then(|| connection::SourceOp::of(*on)),
             Self::Onboarding(ids) => ids
@@ -446,7 +449,7 @@ impl PanelJob {
     /// The line that refuses a change while this job runs.
     fn busy_line(&self) -> String {
         match self {
-            Self::Toggle { name, on, .. } => format!(
+            Self::Change { name, on, .. } => format!(
                 "{name}: still {} \u{2014} one change at a time",
                 connection::SourceOp::of(*on).progress_word()
             ),
@@ -501,7 +504,7 @@ pub(crate) fn run_job(input: JobInput) -> JobDone {
         log,
     } = input;
     let (onboarding, notices) = match job {
-        PanelJob::Toggle {
+        PanelJob::Change {
             source_id,
             name,
             on,
@@ -712,6 +715,21 @@ fn set_connected(
     ChangeNotice::of(source_id, &done, connection::SourceOp::of(on), name)
 }
 
+/// The selected Sources row's state, source and name, and the line a key that
+/// can do nothing to it shows.
+fn selected_source(
+    ui: &connection::ConnectionUi,
+) -> Option<(connection::ConnState, &'static str, &'static str, String)> {
+    ui.rows.get(ui.selected).map(|r| {
+        (
+            r.state,
+            r.source_id,
+            r.display_name,
+            connection::no_action_hint(r),
+        )
+    })
+}
+
 /// How the panel words a change of the source named `name`:
 /// [`Changed::line`](pixtuoid_core::remote::Changed::line)'s, which a paired device
 /// shows too, or on a failure of `op` its reason.
@@ -727,7 +745,8 @@ fn result_line(
 }
 
 /// A change's line about one source, and the row it is about, which the
-/// panel selects: on a failed row [`keys::SOURCE_TOGGLE`] retries the change.
+/// panel selects: on a failed row [`keys::SOURCE_TOGGLE`], or after a reconnect
+/// [`keys::SOURCE_RECONNECT`], retries the change.
 #[derive(Debug, Clone)]
 struct ChangeNotice {
     source_id: &'static str,
@@ -776,8 +795,8 @@ fn onboarding_notices(outcomes: &[crate::sources::SourceChange]) -> Vec<ChangeNo
 
 /// Show a finished change's notices on the Sources panel, its rows now
 /// `rows`: on the open panel as its result line, else, for a notice that is
-/// not quiet, by opening it on the first failed row, where
-/// [`keys::SOURCE_TOGGLE`] retries it, or on the first noted one.
+/// not quiet, by opening it on the first failed row, where [`ChangeNotice`]'s
+/// key retries it, or on the first noted one.
 fn surface_notices(
     ui: &mut ui_state::UiState,
     rows: Vec<connection::ConnectionRow>,
@@ -842,6 +861,9 @@ pub(crate) mod keys {
     pub(crate) const SOURCES: KeyCode = KeyCode::Char('s');
     /// The Sources panel's: connects or disconnects the selected source.
     pub(crate) const SOURCE_TOGGLE: KeyCode = KeyCode::Char('t');
+    /// The Sources panel's: connects the selected source again, the reconnect a
+    /// broken install's remedy names.
+    pub(crate) const SOURCE_RECONNECT: KeyCode = KeyCode::Char('r');
     /// The Sources panel's answers to a disconnect's question.
     pub(crate) const CONFIRM: KeyCode = KeyCode::Char('y');
     pub(crate) const DECLINE: KeyCode = KeyCode::Char('n');
@@ -928,6 +950,7 @@ pub(crate) fn dispatch_key(
             (KeyCode::Up, _) | (KeyCode::Char('k'), _) => KeyAction::ConnectionUp,
             (KeyCode::Down, _) | (KeyCode::Char('j'), _) => KeyAction::ConnectionDown,
             (keys::SOURCE_TOGGLE, _) => KeyAction::ConnectionToggle,
+            (keys::SOURCE_RECONNECT, _) => KeyAction::ConnectionReconnect,
             _ => KeyAction::None,
         };
     }
@@ -1122,20 +1145,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
         KeyAction::ConnectionUp => cx.ui.connection_move(-1),
         KeyAction::ConnectionDown => cx.ui.connection_move(1),
         KeyAction::ConnectionToggle => {
-            let action = cx
-                .ui
-                .connection
-                .rows
-                .get(cx.ui.connection.selected)
-                .map(|r| {
-                    (
-                        r.state,
-                        r.source_id,
-                        r.display_name,
-                        connection::no_action_hint(r),
-                    )
-                });
-            if let Some((state, source_id, name, hint)) = action {
+            if let Some((state, source_id, name, hint)) = selected_source(&cx.ui.connection) {
                 use crate::sources::{ToggleIntent, toggle_intent};
                 match toggle_intent(state) {
                     // Refused before its question, as `start_job` refuses a
@@ -1148,7 +1158,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
                     }
                     ToggleIntent::Connect => start_job(
                         cx,
-                        PanelJob::Toggle {
+                        PanelJob::Change {
                             source_id,
                             name,
                             on: true,
@@ -1161,6 +1171,21 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
                 }
             }
         }
+        KeyAction::ConnectionReconnect => match selected_source(&cx.ui.connection) {
+            // As the toggle's hint: a CLI this machine lacks is never connected.
+            Some((connection::ConnState::NoCli { .. }, _, _, hint)) => {
+                cx.ui.connection.last_result = Some(hint);
+            }
+            Some((_, source_id, name, _)) => start_job(
+                cx,
+                PanelJob::Change {
+                    source_id,
+                    name,
+                    on: true,
+                },
+            ),
+            None => {}
+        },
         KeyAction::ConnectionConfirm => {
             let action = cx
                 .ui
@@ -1172,7 +1197,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
             if let Some((source_id, name)) = action {
                 start_job(
                     cx,
-                    PanelJob::Toggle {
+                    PanelJob::Change {
                         source_id,
                         name,
                         on: false,
@@ -1884,6 +1909,10 @@ mod dispatch_tests {
             KeyAction::ConnectionToggle
         );
         assert_eq!(
+            dispatch_key(KeyCode::Char('r'), NONE, s, nav()),
+            KeyAction::ConnectionReconnect
+        );
+        assert_eq!(
             dispatch_key(KeyCode::Char('i'), NONE, s, nav()),
             KeyAction::None
         );
@@ -1943,6 +1972,7 @@ mod dispatch_tests {
         for k in [
             KeyCode::Char('j'),
             KeyCode::Char('k'),
+            KeyCode::Char('r'),
             KeyCode::Char('i'),
             KeyCode::Char('u'),
         ] {
@@ -2128,7 +2158,7 @@ mod dispatch_tests {
             "the rows are read from the files"
         );
 
-        let off = run(PanelJob::Toggle {
+        let off = run(PanelJob::Change {
             source_id: "copilot",
             name: "Copilot CLI",
             on: false,
@@ -2379,7 +2409,7 @@ pub(crate) mod noted {
             }
         };
         let (onboarding, notices) = match &input.job {
-            &super::PanelJob::Toggle {
+            &super::PanelJob::Change {
                 source_id,
                 name,
                 on,

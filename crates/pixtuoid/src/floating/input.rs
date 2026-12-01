@@ -172,6 +172,7 @@ fn repeats(action: KeyAction) -> bool {
         | KeyAction::DashboardClose
         | KeyAction::ToggleConnection
         | KeyAction::ConnectionToggle
+        | KeyAction::ConnectionReconnect
         | KeyAction::ConnectionConfirm
         | KeyAction::ConnectionCancelConfirm
         | KeyAction::ConnectionClose
