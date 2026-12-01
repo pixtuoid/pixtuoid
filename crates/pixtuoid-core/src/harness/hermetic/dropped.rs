@@ -1,8 +1,8 @@
-//! The baseline a New finding is judged against: at each discriminator of a
-//! source's transcript, the values its decoders dropped. A hermetic recording
-//! writes it into its scenario's provenance ([`Dropped`]); a run that drops a
-//! value there its recording did not is New, a type the CLI added that no
-//! decoder reads.
+//! The baseline a New finding is judged against: at each discriminator of the
+//! files a source's decoders read, hook payloads aside, the values they dropped.
+//! A hermetic recording writes it into its scenario's provenance ([`Dropped`]);
+//! a run that drops a value there its recording did not is New, a type the CLI
+//! added that no decoder reads.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
