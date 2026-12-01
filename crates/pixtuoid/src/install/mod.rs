@@ -33,13 +33,19 @@ use target::{BinaryStrategy, Primary, Target};
 /// own config is cleaned by command ([`target::HostRegistration::shim_hooks`]).
 pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 
-/// The primary `t`'s pixtuoid hooks are installed in, `None` when they aren't: the
-/// file [`verify_target`] reads, which would report an uninstalled config as "broken".
-/// Errs toward INCLUDED wherever it cannot tell: an UNREADABLE config counts as
-/// installed, because we cannot look and so must not claim otherwise, and a merged
-/// config that reads but cannot be PARSED falls back to the marker probe
-/// (`config_mentions_us`).
-pub(crate) fn installed_primary(t: &'static Target, config: Option<PathBuf>) -> Option<PathBuf> {
+/// A primary [`installed_primary`] found installed, the only file [`verify_target`]
+/// reads: verify would report an uninstalled config as "broken".
+#[derive(Debug)]
+pub(crate) struct InstalledPrimary(PathBuf);
+
+/// The primary `t`'s pixtuoid hooks are installed in, `None` when they aren't. Errs
+/// toward INCLUDED wherever it cannot tell: an UNREADABLE config counts as installed,
+/// because we cannot look and so must not claim otherwise, and a merged config that
+/// reads but cannot be PARSED falls back to the marker probe (`config_mentions_us`).
+pub(crate) fn installed_primary(
+    t: &'static Target,
+    config: Option<PathBuf>,
+) -> Option<InstalledPrimary> {
     let path = primary_path(t, config).ok()?;
     let installed = match io::read_config(&path) {
         Ok(c) => t
@@ -49,7 +55,7 @@ pub(crate) fn installed_primary(t: &'static Target, config: Option<PathBuf>) -> 
             .unwrap_or_else(|_| config_mentions_us(&c)),
         Err(_) => true,
     };
-    installed.then_some(path)
+    installed.then_some(InstalledPrimary(path))
 }
 
 /// Whether `t`'s config currently bears pixtuoid hooks ([`installed_primary`]):
@@ -69,15 +75,15 @@ fn config_mentions_us(content: &str) -> bool {
     content.to_ascii_lowercase().contains(PLUGIN_MENTION)
 }
 
-/// Verify that `path`, the primary [`installed_primary`] found installed, is
-/// structurally SOUND (the silent-dead check) — read-only, false-positive-free.
-/// Returns the primary's per-source verify verdict PLUS the shim-on-disk checks this
-/// (the only I/O) layer adds.
+/// Verify that `primary` is structurally SOUND (the silent-dead check) — read-only,
+/// false-positive-free. Returns the primary's per-source verify verdict PLUS the
+/// shim-on-disk checks this (the only I/O) layer adds.
 pub(crate) fn verify_target(
     t: &'static Target,
-    path: &std::path::Path,
+    primary: &InstalledPrimary,
 ) -> verify::SchemaVerifyResult {
     use verify::ShimRef;
+    let path = primary.0.as_path();
     let content = match io::read_config(path) {
         Ok(c) => c,
         Err(_) => {
@@ -320,7 +326,7 @@ pub(crate) struct Converged {
 /// Rewrite each of `t`'s owned files that differs from this binary's render. Nothing
 /// else: a config merge or a host registration is a consent only `connect` asks for,
 /// so [`converge_files`] is never handed either. `None` on [`OwnedState::Unknown`]:
-/// the caller then refreshes no copy the CLI runs from these files.
+/// the caller then neither re-copies these files to the CLI nor reloads them into it.
 pub(crate) fn converge(t: &Target, config: Option<PathBuf>) -> Result<Option<Converged>> {
     let Some(files) = t.primary.owned_files() else {
         return Ok(Some(Converged::default()));

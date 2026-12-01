@@ -47,7 +47,8 @@ pub(crate) fn reconnect(source: &'static str) -> String {
     format!("reconnect {cli}")
 }
 
-/// All there is to check of a code artifact `has_hooks` found its sentinel in: a
+/// All there is to check of a code artifact
+/// [`installed_primary`](crate::install::installed_primary) found its sentinel in: a
 /// substituted placeholder, and the `shim` read back from its baked `HOOK_PATH`.
 pub(crate) fn sentinel_plugin_schema(
     plugin: &crate::install::merge::SentinelPlugin,

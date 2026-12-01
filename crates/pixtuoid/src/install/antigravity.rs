@@ -180,7 +180,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content) else {
         return SchemaParse::broken("hooks config no longer parses as JSON");
     };
-    // `has_hooks` hands verify only a doc holding our hook (`holds_hooks`).
+    // `installed_primary` hands verify only a doc holding our hook (`holds_hooks`).
     let set = &doc[NAME];
     let mut missing = Vec::new();
     let mut mislabelled = Vec::new();
