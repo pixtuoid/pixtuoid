@@ -39,7 +39,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             line_decoder: decode_cc_line,
             // The filename stem IS the session UUID the hook keys on.
             id_from_path: cc_id_from_path,
-            classify: classify_path,
+            classifier: classify_path,
             head_filter: None,
             sidecar: Some(SUBAGENT_META),
             cwd_extractor: extract_top_level_cwd,

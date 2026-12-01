@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::provenance::{Deidentified, Provenance};
-use super::{Capture, Drive, LineFailure, captures};
+use super::{Capture, Drive, FileKind, LineFailure, captures};
 use crate::source::daemon::DecodedPresence;
 use crate::source::registry;
 
@@ -65,17 +65,10 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
                 continue;
             }
         };
-        let per_line = strip_with(source, &drive, file, &mut lines);
-        strip.sentinel_reads.insert(
-            file.clone(),
-            sentinel_reads_of(source, &drive, &mut lines, is_hook_payloads(file)),
-        );
-        // A sidecar is one value, which its CLI writes with no line end.
-        let ends = |out: &mut String| {
-            if drive.is_transcript() || is_hook_payloads(file) {
-                out.push('\n');
-            }
-        };
+        let per_line = strip_with(source, &drive, &mut lines);
+        strip
+            .sentinel_reads
+            .insert(file.clone(), sentinel_reads_of(source, &drive, &mut lines));
         let (mut out, mut gone) = (String::new(), BTreeSet::new());
         for (i, here) in per_line.into_iter().enumerate() {
             strip.blanked += here;
@@ -88,7 +81,9 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
             } else {
                 out.push_str(&serde_json::to_string(&lines[i])?);
             }
-            ends(&mut out);
+            if drive.kind() != FileKind::Sidecar {
+                out.push('\n');
+            }
         }
         if !gone.is_empty() {
             strip.gone.insert(file.clone(), gone);
@@ -119,16 +114,15 @@ pub(crate) fn strip_lines(source: &str, file: &Path, lines: &mut [Value]) -> boo
     let Some(drive) = drive_for(source, file) else {
         return false;
     };
-    strip_with(source, &drive, file, lines);
+    strip_with(source, &drive, lines);
     true
 }
 
 /// Each line's count of subtrees blanked, `lines` rewritten in place.
-fn strip_with(source: &str, drive: &Drive, file: &Path, lines: &mut [Value]) -> Vec<usize> {
-    let stamped = is_hook_payloads(file);
-    let base = events_of(source, drive, lines, drive.is_transcript());
+fn strip_with(source: &str, drive: &Drive, lines: &mut [Value]) -> Vec<usize> {
+    let base = events_of(source, drive, lines);
     (0..lines.len())
-        .map(|i| probe(source, drive, lines, &base, i, "", stamped))
+        .map(|i| probe(source, drive, lines, &base, i, ""))
         .collect()
 }
 
@@ -150,16 +144,16 @@ fn sentinel_for(leaf: &Value) -> Option<Value> {
 }
 
 /// Each blank leaf under `at` in `v`, by pointer, a [`kept_key`] aside.
-fn blank_leaves(source: &str, stamped: bool, v: &Value, at: &str, out: &mut Vec<String>) {
+fn blank_leaves(source: &str, kind: FileKind, v: &Value, at: &str, out: &mut Vec<String>) {
     match v {
         Value::Object(m) => m
             .iter()
-            .filter(|(k, _)| !kept_key(source, stamped, at, k))
-            .for_each(|(k, x)| blank_leaves(source, stamped, x, &child_pointer(at, k), out)),
+            .filter(|(k, _)| !kept_key(source, kind, at, k))
+            .for_each(|(k, x)| blank_leaves(source, kind, x, &child_pointer(at, k), out)),
         Value::Array(a) => a
             .iter()
             .enumerate()
-            .for_each(|(k, x)| blank_leaves(source, stamped, x, &format!("{at}/{k}"), out)),
+            .for_each(|(k, x)| blank_leaves(source, kind, x, &format!("{at}/{k}"), out)),
         leaf if sentinel_for(leaf).is_some() => out.push(at.to_owned()),
         _ => {}
     }
@@ -172,18 +166,13 @@ fn blank_leaves(source: &str, stamped: bool, v: &Value, at: &str, out: &mut Vec<
 /// bytes cannot say, so a capture's record keeps the set its strip saw, and one
 /// a decoder reads LATER is a field that decoder never saw a value of
 /// (`a_committed_scenario_strips_to_its_events_and_bytes_and_blanked_no_field_a_decoder_reads`).
-fn sentinel_reads_of(
-    source: &str,
-    drive: &Drive,
-    lines: &mut [Value],
-    stamped: bool,
-) -> BTreeSet<String> {
-    let base = events_of(source, drive, lines, drive.is_transcript());
+fn sentinel_reads_of(source: &str, drive: &Drive, lines: &mut [Value]) -> BTreeSet<String> {
+    let base = events_of(source, drive, lines);
     let mut read = BTreeSet::new();
     let written: Vec<usize> = (0..lines.len()).filter(|&i| !is_gone(&lines[i])).collect();
     for (n, &i) in written.iter().enumerate() {
         let mut blanks = Vec::new();
-        blank_leaves(source, stamped, &lines[i], "", &mut blanks);
+        blank_leaves(source, drive.kind(), &lines[i], "", &mut blanks);
         for at in blanks {
             let Some(slot) = lines[i].pointer_mut(&at) else {
                 continue;
@@ -192,7 +181,7 @@ fn sentinel_reads_of(
                 continue;
             };
             let blank = std::mem::replace(slot, sentinel);
-            if events_of(source, drive, lines, drive.is_transcript()) != base {
+            if events_of(source, drive, lines) != base {
                 read.insert(format!("{}:{at}", n + 1));
             }
             if let Some(slot) = lines[i].pointer_mut(&at) {
@@ -341,7 +330,8 @@ type Decoded = (
 /// trailing slash, and grok's `workspaceRoot` fallback differs by exactly that.
 /// Over the lines the strip writes, a line's own reads listed only where it has
 /// any: a line that derives nothing reads the same there or gone.
-fn events_of(source: &str, drive: &Drive, lines: &[Value], transcript: bool) -> Decoded {
+fn events_of(source: &str, drive: &Drive, lines: &[Value]) -> Decoded {
+    let transcript = drive.kind() == FileKind::Session;
     let lines: Vec<&Value> = lines.iter().filter(|l| !is_gone(l)).collect();
     let d = drive.lines(lines.iter().map(|l| l.to_string()));
     let parent = registry::parent_extractor_for(source);
@@ -402,9 +392,9 @@ pub(crate) fn blank_of(node: &Value) -> Option<Value> {
 /// What [`probe`] writes over `node`: [`blank_of`], but a hook payload's root
 /// keeps its shim stamps, since without its source stamp a line is no source's
 /// and decodes to nothing, read or not.
-fn neutral_of(stamped: bool, at: &str, node: &Value) -> Option<Value> {
+fn neutral_of(kind: FileKind, at: &str, node: &Value) -> Option<Value> {
     match node {
-        Value::Object(m) if stamped && at.is_empty() => {
+        Value::Object(m) if kind == FileKind::Hooks && at.is_empty() => {
             let stamps: serde_json::Map<String, Value> = m
                 .iter()
                 .filter(|(k, _)| is_shim_stamp(at, k))
@@ -467,12 +457,13 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     ("omp", "timestamp", Spelling::Rfc3339),
 ];
 
-/// Whether `key` under `at` is a `transcript`'s write stamp, which the strip
+/// Whether `key` under `at` is a line-framed file's write stamp, which the strip
 /// keeps whether or not a decoder reads it, but on a line that goes or blanks
 /// whole: the merge test (`tests/sources/merge.rs`) orders a session's two
-/// streams by it.
-pub(crate) fn is_write_stamp(source: &str, transcript: bool, at: &str, key: &str) -> bool {
-    transcript
+/// streams by it, and the corpus rule ([`calls_after_child_end`](super::merge::calls_after_child_end))
+/// a run's every file.
+fn is_write_stamp(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
+    matches!(kind, FileKind::Session | FileKind::Records)
         && at.is_empty()
         && WRITE_STAMPS
             .iter()
@@ -480,9 +471,9 @@ pub(crate) fn is_write_stamp(source: &str, transcript: bool, at: &str, key: &str
 }
 
 /// Whether `key` under `at` is one the strip keeps whatever the decoders read:
-/// a hook payload's shim stamp, or a transcript's write stamp.
-fn kept_key(source: &str, stamped: bool, at: &str, key: &str) -> bool {
-    (stamped && is_shim_stamp(at, key)) || is_write_stamp(source, !stamped, at, key)
+/// a hook payload's shim stamp, or a line-framed file's write stamp.
+fn kept_key(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
+    (kind == FileKind::Hooks && is_shim_stamp(at, key)) || is_write_stamp(source, kind, at, key)
 }
 
 /// Each non-empty string leaf of `v` under `at`, as `(pointer, value)`, a
@@ -524,13 +515,13 @@ fn probe(
     base: &Decoded,
     i: usize,
     at: &str,
-    stamped: bool,
 ) -> usize {
-    // A transcript line goes whole; a hook payload, or a sidecar's one value,
-    // keeps its frame.
-    if at.is_empty() && drive.is_transcript() {
+    let kind = drive.kind();
+    // A line of a transcript or of records goes whole; a hook payload, or a
+    // sidecar's one value, keeps its frame.
+    if at.is_empty() && matches!(kind, FileKind::Session | FileKind::Records) {
         let line = std::mem::replace(&mut lines[i], Value::Null);
-        if events_of(source, drive, lines, true) == *base {
+        if events_of(source, drive, lines) == *base {
             return usize::from(blank_of(&line).is_some());
         }
         lines[i] = line;
@@ -538,11 +529,11 @@ fn probe(
     let slot = lines[i]
         .pointer_mut(at)
         .expect("`at` is a pointer into the line's own value");
-    let Some(neutral) = neutral_of(stamped, at, slot) else {
+    let Some(neutral) = neutral_of(kind, at, slot) else {
         return 0;
     };
     let kept = std::mem::replace(slot, neutral);
-    if events_of(source, drive, lines, drive.is_transcript()) == *base {
+    if events_of(source, drive, lines) == *base {
         return 1;
     }
     if let Value::String(text) = &kept
@@ -554,7 +545,7 @@ fn probe(
         Value::Array(a) => (0..a.len()).map(|k| format!("{at}/{k}")).collect(),
         Value::Object(m) => m
             .keys()
-            .filter(|k| !kept_key(source, stamped, at, k))
+            .filter(|k| !kept_key(source, kind, at, k))
             .map(|k| child_pointer(at, k))
             .collect(),
         _ => Vec::new(),
@@ -564,7 +555,7 @@ fn probe(
         .expect("`at` is a pointer into the line's own value") = kept;
     children
         .iter()
-        .map(|child| probe(source, drive, lines, base, i, child, stamped))
+        .map(|child| probe(source, drive, lines, base, i, child))
         .sum()
 }
 
@@ -591,7 +582,7 @@ fn probe_text_lines(
         let mut fewer = kept.clone();
         fewer.remove(k);
         set(lines, &fewer);
-        if events_of(source, drive, lines, drive.is_transcript()) == *base {
+        if events_of(source, drive, lines) == *base {
             kept = fewer;
             went += 1;
         } else {
@@ -626,12 +617,7 @@ mod tests {
             .iter()
             .filter_map(|f| {
                 let (_, lines) = parsed_lines(f).ok()?.ok()?;
-                Some(events_of(
-                    source,
-                    &drive_for(source, f)?,
-                    &lines,
-                    !is_hook_payloads(f),
-                ))
+                Some(events_of(source, &drive_for(source, f)?, &lines))
             })
             .collect()
     }
@@ -717,7 +703,7 @@ mod tests {
             "an unread text line stayed: {kept:?}"
         );
         let drive = drive_for("codex", &rollout).expect("a transcript");
-        let base = events_of("codex", &drive, &stripped, true);
+        let base = events_of("codex", &drive, &stripped);
         let kept: Vec<&str> = kept.split('\n').collect();
         assert!(
             kept.len() > 1 || !kept[0].is_empty(),
@@ -728,7 +714,7 @@ mod tests {
             fewer.remove(k);
             stripped[at]["payload"]["input"] = fewer.join("\n").into();
             assert_ne!(
-                events_of("codex", &drive, &stripped, true),
+                events_of("codex", &drive, &stripped),
                 base,
                 "text line {k} ({:?}) stayed, yet no decoder reads it",
                 kept[k]

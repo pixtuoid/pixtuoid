@@ -23,9 +23,11 @@ use crate::source::decoder::{PathClassifier, PathKind};
 pub(crate) enum Entry {
     /// A real directory — descend.
     Recurse,
-    /// A file this source's classifier takes, as the kind it says: never
-    /// [`PathKind::Ignored`], which is a [`Entry::Skip`].
-    Take(PathKind),
+    /// A session's transcript this source's classifier takes
+    /// ([`PathKind::Session`]).
+    Session,
+    /// A file of records it takes ([`PathKind::Records`]).
+    Records,
     /// A symlink of either kind. Its own variant because the watcher logs this
     /// case and only this case — folded into `Skip`, the caller has to re-ask
     /// `is_symlink()` to tell them apart.
@@ -41,25 +43,26 @@ pub(crate) enum Entry {
 /// A symlinked entry is refused before anything else: a directory link would
 /// recurse a loop or drag a foreign tree into this source's id space, and a file
 /// link would double-count one transcript.
-pub(crate) fn classify(meta: &std::fs::Metadata, path: &Path, classify: PathClassifier) -> Entry {
+pub(crate) fn classify(meta: &std::fs::Metadata, path: &Path, classifier: PathClassifier) -> Entry {
     if meta.file_type().is_symlink() {
         return Entry::SkipSymlink;
     }
     if meta.is_dir() {
         return Entry::Recurse;
     }
-    match kind_of(path, classify) {
+    match kind_of(path, classifier) {
+        PathKind::Session => Entry::Session,
+        PathKind::Records => Entry::Records,
         PathKind::Ignored => Entry::Skip,
-        kind => Entry::Take(kind),
     }
 }
 
 #[cfg(any(feature = "native", feature = "harness"))]
-/// What a file at `path` is to the source whose classifier is `classify`: one
+/// What a file at `path` is to the source whose classifier is `classifier`: one
 /// without the `.jsonl` extension is none of its files.
-pub(crate) fn kind_of(path: &Path, classify: PathClassifier) -> PathKind {
+pub(crate) fn kind_of(path: &Path, classifier: PathClassifier) -> PathKind {
     if path.extension().and_then(|s| s.to_str()) == Some("jsonl") {
-        classify(path)
+        classifier(path)
     } else {
         PathKind::Ignored
     }
@@ -130,7 +133,7 @@ mod tests {
         );
         assert_eq!(
             classify(&meta_of(&real_file), &real_file, yes),
-            Entry::Take(PathKind::Session)
+            Entry::Session
         );
     }
 
@@ -144,10 +147,7 @@ mod tests {
         let records = |_: &Path| PathKind::Records;
         let ignored = |_: &Path| PathKind::Ignored;
         assert_eq!(classify(&meta_of(&txt), &txt, records), Entry::Skip);
-        assert_eq!(
-            classify(&meta_of(&jsonl), &jsonl, records),
-            Entry::Take(PathKind::Records)
-        );
+        assert_eq!(classify(&meta_of(&jsonl), &jsonl, records), Entry::Records);
         assert_eq!(classify(&meta_of(&jsonl), &jsonl, ignored), Entry::Skip);
     }
 

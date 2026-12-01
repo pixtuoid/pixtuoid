@@ -50,11 +50,10 @@ impl Capture {
         p.is_file().then_some(p)
     }
 
-    /// The files it claims as wire bytes: its transcripts and hook payloads.
+    /// The files it claims as wire bytes: its transcripts, records, sidecars and
+    /// hook payloads.
     pub(crate) fn claimed(&self) -> Vec<PathBuf> {
-        let mut fs = self.transcripts();
-        fs.extend(self.hook_payloads());
-        fs
+        pixtuoid_core::harness::capture_files_under(&self.source, &self.dir)
     }
 
     /// Its directory under `tests/sources`, as the recorder and the issues
@@ -522,7 +521,7 @@ fn every_capture_is_recorded_at_its_sources_pin() {
 fn no_child_calls_after_its_own_end() {
     let mut worked_on = Vec::new();
     for c in every_capture() {
-        let files = pixtuoid_core::harness::capture_files_under(&c.source, &c.dir);
+        let files = c.claimed();
         let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
             .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
         worked_on.extend(

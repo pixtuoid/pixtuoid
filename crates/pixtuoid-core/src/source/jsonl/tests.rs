@@ -750,7 +750,7 @@ async fn walk_jsonl_honors_the_classifier() {
     let seen = Arc::new(Mutex::new(HashMap::new()));
     let live = Arc::new(Mutex::new(HashSet::new()));
     let decoders = SourceDecoders {
-        classify: skip_full,
+        classifier: skip_full,
         ..t_decoders()
     };
     let ctx = WatchCtx {
@@ -1629,7 +1629,7 @@ fn t_decoders() -> SourceDecoders {
         derive_label: t_label,
         activity_recency: super::no_activity_recency,
         id_derive: super::folded::FoldedDeriver::new(default_id_from_path),
-        classify: every_path_a_session,
+        classifier: every_path_a_session,
         head_filter: None,
         sidecar: None,
         cwd_derive: no_cwd_from_path,
@@ -2596,7 +2596,7 @@ async fn a_records_file_registers_nothing_and_sends_what_it_records() {
         .await
         .unwrap();
     let decoders = SourceDecoders {
-        classify: records,
+        classifier: records,
         ..t_decoders()
     };
     let (cursors, seen) = Default::default();
@@ -2677,7 +2677,7 @@ async fn an_oversized_records_file_registers_nothing_and_keeps_its_child_ends() 
     tokio::fs::write(&path, body).await.unwrap();
     let decoders = SourceDecoders {
         decode_line: decode_cc_line,
-        classify: crate::source::claude_code::classify_path,
+        classifier: crate::source::claude_code::classify_path,
         ..t_decoders()
     };
     let (cursors, seen) = Default::default();
@@ -2704,7 +2704,7 @@ async fn an_old_records_file_is_seeded_at_its_end() {
     tokio::fs::write(&path, body).await.unwrap();
     backdate_one_hour(&path);
     let decoders = SourceDecoders {
-        classify: records,
+        classifier: records,
         ..t_decoders()
     };
     let (cursors, seen) = Default::default();

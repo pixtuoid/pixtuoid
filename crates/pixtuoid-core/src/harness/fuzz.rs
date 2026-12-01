@@ -51,7 +51,7 @@ pub fn transcript(bytes: &[u8]) -> Option<Driven> {
     let path = std::str::from_utf8(parts.next()?).ok()?;
     let body = parts.next()?;
     let row = registry::transcript_for(source)?;
-    let refused = match kind_of(Path::new(path), row.classify) {
+    let refused = match kind_of(Path::new(path), row.classifier) {
         PathKind::Ignored => true,
         PathKind::Records => false,
         PathKind::Session => row

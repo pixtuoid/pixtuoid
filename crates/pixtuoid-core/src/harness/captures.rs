@@ -14,18 +14,18 @@ use crate::source::registry;
 
 /// Every `.jsonl` under `root` that this source's registry classifier takes, a
 /// transcript only where its `head_filter` admits it, and its records too,
-/// recursed without following a symlinked entry.
+/// recursed without following a symlinked entry: what its watcher reads.
 ///
 /// The per-entry rule is `admit::classify` and the row's head filter, shared with
 /// the production watcher — the recorder COMMITS one of these files as a golden,
 /// so a predicate it did not apply would let a fixture teach the decoder a shape
 /// production never reads. Only the traversal is local; a file whose head is
 /// still undecided holds nothing to record.
-pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
     use crate::source::admit::{Entry, classify};
-    use crate::source::decoder::{HeadFilter, PathClassifier, PathKind};
+    use crate::source::decoder::{HeadFilter, PathClassifier};
     fn walk(
-        kind: PathClassifier,
+        classifier: PathClassifier,
         head_filter: Option<HeadFilter>,
         dir: &Path,
         out: &mut Vec<PathBuf>,
@@ -38,10 +38,10 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
             let Ok(meta) = std::fs::symlink_metadata(&p) else {
                 continue;
             };
-            match classify(&meta, &p, kind) {
-                Entry::Recurse => walk(kind, head_filter, &p, out),
-                Entry::Take(PathKind::Records) => out.push(p),
-                Entry::Take(_)
+            match classify(&meta, &p, classifier) {
+                Entry::Recurse => walk(classifier, head_filter, &p, out),
+                Entry::Records => out.push(p),
+                Entry::Session
                     if head_filter.is_none_or(|head_filter| admits_head(&p, head_filter)) =>
                 {
                     out.push(p)
@@ -63,6 +63,15 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
         &mut out,
     );
     out
+}
+
+/// Every session transcript of `source`'s under `root`: what [`watched_under`]
+/// takes but its records.
+pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+    let classifier = registry::classifier_for(source);
+    (watched_under(source, root).into_iter())
+        .filter(|p| classifier(p) == crate::source::decoder::PathKind::Session)
+        .collect()
 }
 
 /// Every transcript of `source`'s under a capture `dir`, sorted: what

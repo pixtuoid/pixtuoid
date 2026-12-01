@@ -55,7 +55,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The nested stem CHAIN, so a subagent task id can't collide across
             // sessions.
             id_from_path: omp_id_from_path,
-            classify: classify_path,
+            classifier: classify_path,
             head_filter: Some(omp_head),
             sidecar: None,
             cwd_extractor: extract_top_level_cwd,

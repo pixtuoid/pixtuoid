@@ -63,7 +63,7 @@ pub use captures::{
     capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
     captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under,
     required_version_probe, sidecar_of, slashed_under, transcript_in, transcripts_in,
-    transcripts_under, version_answer, wait_until,
+    transcripts_under, version_answer, wait_until, watched_under,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
@@ -313,6 +313,21 @@ pub struct Drive {
     seeded: bool,
 }
 
+/// What a [`Drive`]'s file is, which decides what reads of it the strip
+/// probes and how its lines frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    /// Hook payloads, one per line, each with the shim's stamps.
+    Hooks,
+    /// A session's transcript, which a first sight reads.
+    Session,
+    /// Records its CLI writes of other sessions' work, which no first sight
+    /// reads.
+    Records,
+    /// A transcript's sidecar: one value, written with no line end.
+    Sidecar,
+}
+
 /// Private so the decoder↔transport pairing stays a constructor's job, never a
 /// caller's.
 #[derive(Debug)]
@@ -445,15 +460,14 @@ impl Drive {
         })
     }
 
-    /// Whether it drives a transcript, which a first sight reads.
-    pub(crate) fn is_transcript(&self) -> bool {
-        matches!(self.decode, Decode::Transcript { .. })
-    }
-
-    /// Whether it drives a file of records, which carries no write stamp to
-    /// order beside a session's hooks.
-    pub fn reads_records(&self) -> bool {
-        matches!(self.decode, Decode::Transcript { records: true, .. })
+    /// What its file is.
+    pub fn kind(&self) -> FileKind {
+        match self.decode {
+            Decode::Hooks => FileKind::Hooks,
+            Decode::Transcript { records: false, .. } => FileKind::Session,
+            Decode::Transcript { records: true, .. } => FileKind::Records,
+            Decode::Sidecar { .. } => FileKind::Sidecar,
+        }
     }
 
     /// Drive hook payloads through the shared `decode_hook_payload` on

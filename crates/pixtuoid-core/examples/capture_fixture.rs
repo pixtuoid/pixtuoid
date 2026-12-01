@@ -906,7 +906,7 @@ mod recorder {
     ) -> Vec<PathBuf> {
         harvested(
             born_after(
-                &pixtuoid_core::harness::transcripts_under(source, root),
+                &pixtuoid_core::harness::watched_under(source, root),
                 started,
             ),
             sandboxed,

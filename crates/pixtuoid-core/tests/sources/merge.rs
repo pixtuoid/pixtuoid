@@ -556,10 +556,8 @@ fn two_stream_captures(source: &str) -> Vec<(Capture, PathBuf)> {
 fn runs_of(source: &str) -> Vec<Run> {
     (two_stream_captures(source).into_iter())
         .flat_map(|(c, hooks)| {
-            // Records carry no write stamp to order beside the hooks.
-            let sessions = (c.transcripts().into_iter())
-                .filter(|t| !Drive::transcript_at(source, t).is_some_and(|d| d.reads_records()));
-            sessions.map(move |t| Run::of_transcript(source, &hooks, t))
+            let transcripts = c.transcripts().into_iter();
+            transcripts.map(move |t| Run::of_transcript(source, &hooks, t))
         })
         .collect()
 }

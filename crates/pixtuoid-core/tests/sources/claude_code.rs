@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::harness::{Drive, Fold};
+use pixtuoid_core::harness::{Drive, FileKind, Fold};
 use pixtuoid_core::source::AgentEvent;
 
 /// The watcher's first sight of a transcript, before any line of it decodes.
@@ -116,17 +116,13 @@ struct Recorded {
 }
 
 fn recorded(scenario: &str) -> Recorded {
-    const SRC: &str = "claude-code";
     let dir = super::captures::scenario_dir(SRC, scenario);
-    let transcripts = pixtuoid_core::harness::transcripts_in(SRC, &dir);
-    let named = |t: &PathBuf, prefix: &str| {
-        t.file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with(prefix))
-    };
-    let (records, sessions): (Vec<_>, Vec<_>) =
-        transcripts.into_iter().partition(|t| named(t, "journal."));
-    let (children, roots): (Vec<_>, Vec<_>) =
-        sessions.into_iter().partition(|t| named(t, "agent-"));
+    let (children, roots): (Vec<_>, Vec<_>) = (pixtuoid_core::harness::transcripts_in(SRC, &dir))
+        .into_iter()
+        .partition(|t| is_child(t));
+    let records = (pixtuoid_core::harness::capture_files_under(SRC, &dir).into_iter())
+        .filter(|f| Drive::transcript_at(SRC, f).is_some_and(|d| d.kind() == FileKind::Records))
+        .collect();
     let [root] = &roots[..] else {
         panic!("{scenario}: one root's transcript: {roots:?}");
     };
@@ -137,8 +133,17 @@ fn recorded(scenario: &str) -> Recorded {
     }
 }
 
+const SRC: &str = "claude-code";
+
+/// Whether a file is a subagent's transcript: a session's whose path names a
+/// parent.
+fn is_child(file: &std::path::Path) -> bool {
+    drive(file).kind() == FileKind::Session
+        && pixtuoid_core::harness::detect_parent_id(file, SRC).is_some()
+}
+
 fn drive(transcript: &std::path::Path) -> Drive {
-    Drive::transcript_at("claude-code", transcript).expect("claude-code has a line decoder")
+    Drive::transcript_at(SRC, transcript).expect("claude-code has a line decoder")
 }
 
 /// The recording's child transcript, read as the watcher reads it.
@@ -150,13 +155,15 @@ fn child_drive() -> Drive {
     drive(child).seeded()
 }
 
-/// The agent a transcript's stem keys.
+/// The agent a transcript keys.
 fn keyed(transcript: &std::path::Path) -> AgentId {
-    let stem = transcript.file_stem().unwrap_or_default().to_string_lossy();
-    AgentId::from_parts("claude-code", &stem)
+    AgentId::from_parts(
+        SRC,
+        &pixtuoid_core::source::claude_code::cc_id_from_path(transcript),
+    )
 }
 
-/// Whether each `agent-*` transcript among `transcripts`, read in order, left
+/// Whether each child's transcript among `transcripts`, read in order, left
 /// its child exiting; `None` for a child no slot holds.
 fn children_exiting(transcripts: &[&std::path::Path]) -> Vec<Option<bool>> {
     let mut fold = Fold::default();
@@ -166,16 +173,12 @@ fn children_exiting(transcripts: &[&std::path::Path]) -> Vec<Option<bool>> {
     }
     let d = fold.finish();
     d.assert_clean("claude-code transcripts");
-    let is_child = |t: &&&std::path::Path| {
-        t.file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with("agent-"))
-    };
     for root in transcripts.iter().filter(|t| !is_child(t)) {
         if let Some(slot) = d.scene.agents.get(&keyed(root)) {
             assert!(slot.exiting_at.is_none(), "a root has no transcript end");
         }
     }
-    (transcripts.iter().filter(is_child))
+    (transcripts.iter().filter(|t| is_child(t)))
         .map(|t| {
             d.scene
                 .agents
@@ -215,7 +218,7 @@ fn a_busy_parents_child_leaves_on_the_notice_it_takes_mid_turn() {
     let mut transcripts: Vec<&std::path::Path> = r.children.iter().map(PathBuf::as_path).collect();
     transcripts.push(&r.root);
     let left = children_exiting(&transcripts);
-    assert!(left.iter().all(|&gone| gone == Some(true)), "{left:?}");
+    assert!(left == [Some(true)], "{left:?}");
 }
 
 /// A foreground child, past the stop the seed's hook blocked, leaves with the

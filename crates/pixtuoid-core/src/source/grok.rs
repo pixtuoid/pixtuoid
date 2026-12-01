@@ -74,7 +74,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             id_from_path: grok_id_from_path,
             // Session dirs carry siblings rewritten whole (the module doc's
             // transcript) that must never be tailed.
-            classify: classify_path,
+            classifier: classify_path,
             head_filter: None,
             sidecar: None,
             // Always-None: grok lines carry no cwd (`grok/fixtures/subagent-hermetic`)

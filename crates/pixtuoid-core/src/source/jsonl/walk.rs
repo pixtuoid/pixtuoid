@@ -9,7 +9,7 @@ use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
 use crate::AgentId;
-use crate::source::decoder::{HeadFilter, HeadVerdict, PathKind, Sidecar};
+use crate::source::decoder::{HeadFilter, HeadVerdict, Sidecar};
 use crate::source::first_sight::{
     HEAD_BYTES, HeadFields, Life, Registration, Sight, each_life, extract_head_fields,
     first_sight_start, holds_life, last_life, transcript_session,
@@ -277,7 +277,7 @@ pub(super) async fn walk_jsonl(
     use crate::source::admit::{Entry, classify};
     // Shared with the offline drivers, so a fixture can never be recorded from a
     // file production would not read (#931).
-    let entry = classify(&meta, path, decoders.classify);
+    let entry = classify(&meta, path, decoders.classifier);
     if entry == Entry::SkipSymlink {
         // debug!, not warn!: a persistent symlink re-logs on every scan pass.
         debug!(path = ?path, "symlinked entry skipped");
@@ -305,10 +305,11 @@ pub(super) async fn walk_jsonl(
         }
         return;
     }
-    let Entry::Take(kind) = entry else {
-        return;
+    let records = match entry {
+        Entry::Session => false,
+        Entry::Records => true,
+        Entry::Recurse | Entry::SkipSymlink | Entry::Skip => return,
     };
-    let records = kind == PathKind::Records;
     // Judged until it decides, and only before the path is known: an admitted
     // file takes a cursor, a refused one stays refused however it grows, and an
     // undecided one is asked again on its next walk.

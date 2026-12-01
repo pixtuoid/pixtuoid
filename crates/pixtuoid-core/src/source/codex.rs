@@ -46,7 +46,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             line_decoder: decode_codex_line,
             // The rollout filename's trailing UUID (the stem also has a timestamp).
             id_from_path: codex_id_from_path,
-            classify: every_path_a_session,
+            classifier: every_path_a_session,
             head_filter: None,
             sidecar: None,
             cwd_extractor: extract_codex_cwd,

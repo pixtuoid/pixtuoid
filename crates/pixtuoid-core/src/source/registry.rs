@@ -280,8 +280,8 @@ pub(crate) struct Transcript {
         not(any(feature = "native", feature = "harness")),
         expect(dead_code, reason = "only a tree walk reads it")
     )]
-    pub(crate) classify: PathClassifier,
-    /// Which of the files `classify` takes as sessions are transcripts by what they hold,
+    pub(crate) classifier: PathClassifier,
+    /// Which of the files `classifier` takes as sessions are transcripts by what they hold,
     /// for a source whose own loader decides that by content; `None` takes every
     /// one. Read by the same walkers, for the same reason.
     #[cfg_attr(
@@ -483,7 +483,7 @@ impl SourceDescriptor {
     /// transcript tree to walk).
     #[cfg(feature = "harness")]
     pub(crate) fn classifier(&self) -> Option<PathClassifier> {
-        self.transcript().map(|t| t.classify)
+        self.transcript().map(|t| t.classifier)
     }
 
     /// Which of those are transcripts by what they hold (`None` takes every one).

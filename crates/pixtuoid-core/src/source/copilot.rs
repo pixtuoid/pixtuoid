@@ -49,7 +49,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         transcript: Some(Transcript {
             line_decoder: decode_copilot_line,
             id_from_path: copilot_id_from_path,
-            classify: every_path_a_session,
+            classifier: every_path_a_session,
             head_filter: None,
             sidecar: None,
             cwd_extractor: extract_copilot_cwd,

@@ -33,7 +33,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         transcript: Some(Transcript {
             line_decoder: decode_ag_line,
             id_from_path: ag_id_from_path,
-            classify: classify_path,
+            classifier: classify_path,
             head_filter: None,
             sidecar: None,
             // AG step lines carry no cwd field at all
