@@ -1759,8 +1759,8 @@ fn a_late_prompt_of_a_closed_turn_names_no_turn() {
 
 /// Swapped prompts can also leave the mark on the turn still open (#242): its
 /// end walks the child out, and the next turn's start, written after it, brings
-/// it back without that mark, in the same read or the next, so the next turn's
-/// end still ends it.
+/// it back without that mark, in the next read or in the same one, which leaves
+/// no walkout to see, so the next turn's end still ends it.
 #[test]
 fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
     use pixtuoid_core::ActivityState;
@@ -1769,7 +1769,6 @@ fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
         let mut r = Reducer::new();
         let cx = CodexTurns::new(&mut r, &mut scene);
         let at = |s| cx.t0 + Duration::from_secs(s);
-        cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(1));
         read(
             &mut r,
             &mut scene,
@@ -1791,6 +1790,12 @@ fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
             cx.first_sight(&mut r, &mut scene, Some(cx.root), at(s));
             for ev in events {
                 read(&mut r, &mut scene, ev.clone(), at(s));
+            }
+            if split && s == 6 {
+                assert!(
+                    !cx.live(&scene),
+                    "T1's end left it working: the late T1 prompt never took the mark"
+                );
             }
         }
         assert!(
