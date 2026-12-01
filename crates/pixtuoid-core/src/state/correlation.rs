@@ -49,7 +49,10 @@ pub const CHILD_END_GATE_TTL: Duration = DEFAULT_POLL_INTERVAL.saturating_add(HA
 /// [`CHILD_END_GATE_TTL`] came back an ORPHAN, the exact phantom #246 exists
 /// to eliminate. The gate is
 /// unaffected: [`Correlation::recent_child_end`] applies its OWN
-/// freshness check, so a retained-but-stale record gates nothing.
+/// freshness check. This TTL does bound how long a retained
+/// [`ChildEnd::OwnTurn`] refuses a re-registration under no live parent
+/// ([`Correlation::last_end_was_own_turn`]), a refusal right at any age, so
+/// there the retention bounds only memory.
 #[doc(hidden)]
 pub const CHILD_END_RELINK_TTL: Duration = Duration::from_secs(300);
 

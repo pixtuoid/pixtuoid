@@ -1255,9 +1255,10 @@ impl Reducer {
         let parent_lives =
             |p: &AgentId| scene.agents.get(p).is_some_and(|s| s.exiting_at.is_none());
         if let Some(slot) = scene.agents.get(&id) {
-            // An exiting root revives on a fresh start, an exiting child only
-            // on a hook start or its own next turn while its linked parent
-            // lives: a late duplicate can't un-exit a cascaded subagent.
+            // An exiting root revives on a fresh start, an exiting child on a
+            // hook start under a live parent or on its own next turn under one
+            // that lives or has no slot yet: a late duplicate can't un-exit a
+            // cascaded subagent.
             let revive = slot.exiting_at.is_some()
                 && match attempt.kind {
                     AttemptKind::Start if starts_fresh => {
