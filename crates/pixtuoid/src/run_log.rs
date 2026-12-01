@@ -629,8 +629,7 @@ mod tests {
     fn aged(dir: &Path, name: &str, now: SystemTime, age: Duration) -> PathBuf {
         let path = dir.join(name);
         std::fs::write(&path, "x\n").unwrap();
-        let f = std::fs::File::options().write(true).open(&path).unwrap();
-        f.set_modified(now - age).unwrap();
+        std::fs::set_times(&path, std::fs::FileTimes::new().set_modified(now - age)).unwrap();
         path
     }
 
