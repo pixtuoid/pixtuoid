@@ -248,9 +248,6 @@ enum Refusal {
     Straggler,
     /// A re-registration of a child that already ended (#244).
     ChildEnded,
-    /// A re-registration of a child its own turn end walked out, under no
-    /// live parent.
-    NoLiveParent,
     /// A transcript sight of a top-level life a hook ended.
     HookOwnsRevival,
 }
@@ -271,12 +268,6 @@ impl Refusal {
                 ?session_id,
                 ?proposed_parent,
                 "skipped child SessionStart — the child already ended (#244)"
-            ),
-            Self::NoLiveParent => tracing::debug!(
-                ?agent_id,
-                ?session_id,
-                ?proposed_parent,
-                "skipped child SessionStart — its own turn ended and its parent left or walks out"
             ),
             Self::HookOwnsRevival => tracing::debug!(
                 ?agent_id,
@@ -1323,26 +1314,17 @@ impl Reducer {
                 };
             return Verdict::Enrich { revive };
         }
+        // A hook, or a transcript's line read after an end that same
+        // transcript wrote, which delivers its lines in order.
+        let after_end = from == Transport::Hook || corr.last_end_was_own_turn(id);
         let refusal = match attempt.kind {
             AttemptKind::Start if starts_fresh => revival_owned.then_some(Refusal::HookOwnsRevival),
-            // A child its own turn end walked out comes back under a live
-            // parent alone: one walking out would leave behind a slot
-            // registered now, and one with no slot is gone, since its rollout
-            // registers in the scan that registered this child, its process
-            // holding both open.
-            _ if corr.last_end_was_own_turn(id)
-                && !attempt.parent.as_ref().is_some_and(parent_lives) =>
-            {
-                Some(Refusal::NoLiveParent)
-            }
             // #242: hook deliveries ride per-connection tasks, so an end can be
-            // DECODED ahead of its life's trailing events. A hook start after
-            // the walkout is the child's next turn, judged below: the slot's
-            // own revive covered the window before it. So is a transcript's
-            // start after an end read from that same transcript, which
-            // delivers its lines in order.
+            // DECODED ahead of its life's trailing events. A start `after_end`
+            // past the walkout is the child's next turn, judged below: the
+            // slot's own revive covered the window before it.
             _ if corr.ended_within_straggler_window(id, now)
-                && !((from == Transport::Hook || corr.last_end_was_own_turn(id))
+                && !(after_end
                     && attempt.kind == AttemptKind::Start
                     && corr.child_ended_before(id, now, EXIT_GRACE_WINDOW)) =>
             {
@@ -1352,14 +1334,12 @@ impl Reducer {
             // child's late first sight.
             _ => match corr.recent_child_end(id, now) {
                 None => None,
-                // A hook is the CLI starting the child again (a CC resume),
-                // under a parent that still lives.
-                Some(_)
-                    if from == Transport::Hook
-                        && attempt.parent.as_ref().is_some_and(parent_lives) =>
-                {
-                    None
-                }
+                // The CLI starting the child again (a CC resume, a codex
+                // child's next turn), under a parent that still lives: one
+                // walking out would leave behind a slot registered now, and one
+                // with no slot is gone, since its rollout registers in the scan
+                // that registered this child, its process holding both open.
+                Some(_) if after_end && attempt.parent.as_ref().is_some_and(parent_lives) => None,
                 Some(_) => Some(Refusal::ChildEnded),
             },
         };
