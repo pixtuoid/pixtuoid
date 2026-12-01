@@ -4541,10 +4541,10 @@ async fn root_watch_fails_on_a_root_it_cannot_read() {
     assert!(result.is_err(), "an EACCES stat is a watch failure (#157)");
 }
 
-/// No watch hears an access event, so [`Nudge`] needn't filter one: the
-/// handlers read what they hear about, and inotify would report each open.
+/// [`root_watch::watch_config`] admits no access event, so [`Nudge`] needn't
+/// filter one.
 #[test]
-fn watches_hear_no_access_event() {
+fn watch_config_admits_no_access_event() {
     use notify::event::{AccessKind, AccessMode};
     let kinds = root_watch::watch_config().event_kinds();
     for access in [
