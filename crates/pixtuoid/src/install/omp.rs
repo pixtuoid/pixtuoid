@@ -20,8 +20,8 @@ use anyhow::Result;
 
 use crate::install::merge::SentinelPlugin;
 
-/// Marks the extension as ours — absent from the removed-stub, so an uninstall
-/// of a foreign/removed file is a clean no-op.
+/// Marks the extension as holding pixtuoid's hooks (`holds_hooks`); the removed stub
+/// lacks it, so a re-disconnect is a no-op.
 const SENTINEL: &str = "@pixtuoid-omp-extension";
 
 pub(crate) const EXTENSION_TEMPLATE: &str = include_str!("omp_extension.ts");

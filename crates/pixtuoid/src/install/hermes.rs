@@ -36,8 +36,8 @@ pub(crate) const HOST: HostRegistration = HostRegistration {
 
 const CLI: io::HostCli = io::HostCli { command: "hermes" };
 
-/// Marks the plugin as ours — absent from the removed-stub, so an uninstall of
-/// a foreign or removed file is a clean no-op.
+/// Marks the plugin as holding pixtuoid's hooks (`holds_hooks`); the removed stub
+/// lacks it, so a re-disconnect is a no-op.
 const SENTINEL: &str = "@pixtuoid-hermes-plugin";
 
 /// The template's shim declaration, as [`crate::install::verify::baked_hook_path_after`]

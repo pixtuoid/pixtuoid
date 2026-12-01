@@ -18,8 +18,8 @@ use anyhow::Result;
 use crate::install::io;
 use crate::install::merge::SentinelPlugin;
 
-/// Marks the plugin as ours — absent from the removed-stub, so an uninstall of
-/// a foreign/removed file is a clean no-op.
+/// Marks the plugin as holding pixtuoid's hooks (`holds_hooks`); the removed stub
+/// lacks it, so a re-disconnect is a no-op.
 const SENTINEL: &str = "@pixtuoid-opencode-plugin";
 
 const PLUGIN_TEMPLATE: &str = include_str!("opencode_plugin.ts");

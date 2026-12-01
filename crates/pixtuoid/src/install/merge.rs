@@ -36,7 +36,8 @@ pub(crate) fn bake_hook_path(
     Ok(template.replace(HOOK_PLACEHOLDER, &json))
 }
 
-/// A code artifact pixtuoid renders whole, which [`Self::sentinel`] marks as ours.
+/// A code artifact pixtuoid renders whole, which [`Self::sentinel`] marks as holding
+/// pixtuoid's hooks.
 pub(crate) struct SentinelPlugin {
     pub(crate) sentinel: &'static str,
     /// How an issue names it ("the omp extension").
