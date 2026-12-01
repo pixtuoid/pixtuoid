@@ -15,7 +15,7 @@ use pixtuoid_core::state::SceneState;
 
 // Re-exported so this module, the painter and the harness keep their
 // `connection::…` paths; the model itself lives in `crate::sources`.
-pub(crate) use crate::sources::{ConnState, ConnectionRow, build_rows, placeholder_rows};
+pub(crate) use crate::sources::{ConnState, ConnectionRow, Health, build_rows, placeholder_rows};
 
 /// WHAT is live for one row — a TYPED split, because the two source classes have
 /// nothing to count in common. An `Agent` source's liveness is its `AgentSlot`s; a
@@ -207,10 +207,9 @@ impl SourceOp {
 /// THE Sources-panel failure line, `{display_name}: {what failed} — {reason}`.
 ///
 /// Every site that words a failed bind/unbind rides this — the panel's own
-/// [`keys::SOURCE_TOGGLE`](crate::panels::keys::SOURCE_TOGGLE)
-/// toggle and the onboarding apply's surfacing, which routes its failures onto
-/// this very panel — so a retry on the row reads the sentence the failure first
-/// gave.
+/// [`PanelJob::Change`](crate::panels::PanelJob::Change), whichever key started
+/// it, and the onboarding apply's surfacing, which routes its failures onto this
+/// very panel — so a retry on the row reads the sentence the failure first gave.
 pub(crate) fn format_failure(op: SourceOp, display_name: &str, reason: &str) -> String {
     let what = match op {
         SourceOp::Connect => "connect failed",

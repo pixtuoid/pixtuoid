@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::panels::connection::ConnectionFrame;
+use crate::panels::connection::{ConnState, ConnectionFrame, Health};
 use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
 
 #[test]
@@ -119,11 +119,9 @@ fn connection_panel_renders_both_facets_borderless() {
     }
 }
 
-// The health string here is glyph-FREE, so the only ⚠ in the buffer is the
-// per-row flag the painter adds — proving the flag specifically.
-#[test]
-fn connection_panel_health_flag_and_detail_preempt_the_install_path() {
-    use crate::panels::connection::{ConnState, ConnectionRow, LiveInfo};
+/// The Sources panel open on one row, `reasonix` in `state` with `health`.
+fn health_panel(state: ConnState, health: Health) -> String {
+    use crate::panels::connection::{ConnectionRow, LiveInfo};
     let mut r = build(120, 44, vec![]);
     let scene = scene_with(vec![], 16);
     let rows = vec![(
@@ -131,10 +129,10 @@ fn connection_panel_health_flag_and_detail_preempt_the_install_path() {
             source_id: "reasonix",
             label_prefix: "rx",
             display_name: "Reasonix",
-            state: ConnState::Connected,
+            state,
             config_path: Some(std::path::PathBuf::from("~/.reasonix/settings.json")),
             target: None,
-            health: Some("install broken: shim binary missing".into()), // NO ⚠ prefix
+            health: Some(health),
         },
         LiveInfo::default(),
     )];
@@ -151,19 +149,49 @@ fn connection_panel_health_flag_and_detail_preempt_the_install_path() {
         t0(),
     );
     r.render(&scene, t0()).unwrap();
-    let text = frame_text(r.frame_buffer());
+    frame_text(r.frame_buffer())
+}
+
+#[test]
+fn connection_panel_health_flag_and_detail_preempt_the_install_path() {
+    let text = health_panel(
+        ConnState::Connected,
+        Health::Broken("install broken: shim binary missing".into()),
+    );
+    let row = text.lines().find(|l| l.contains("Reasonix")).unwrap_or("");
     assert!(
-        text.contains('\u{26a0}'),
-        "the per-row health flag (⚠) must render (health string carries none):\n{text}"
+        row.contains('\u{26a0}'),
+        "the per-row health flag (⚠) must render:\n{text}"
     );
     assert!(
-        text.contains("install broken"),
-        "the full reason must show in the detail line:\n{text}"
+        text.contains("\u{26a0} install broken: shim binary missing \u{2014} press r to reconnect"),
+        "the full reason and its repair must show in the detail line:\n{text}"
     );
     assert!(
         !text.contains("installed at"),
         "the health verdict must PREEMPT the install-path hint:\n{text}"
     );
+}
+
+/// A reconnect repairs neither drift nor a CLI this machine lacks.
+#[test]
+fn connection_panel_names_the_reconnect_only_where_it_repairs() {
+    for (state, health, shown) in [
+        (
+            ConnState::Connected,
+            Health::Drift(3),
+            "\u{26a0} 3 decode drift \u{2014} run `pixtuoid doctor`",
+        ),
+        (
+            ConnState::NoCli { connected: true },
+            Health::Broken("install broken: x".into()),
+            "\u{26a0} install broken: x",
+        ),
+    ] {
+        let text = health_panel(state, health);
+        assert!(text.contains(shown), "{text}");
+        assert!(!text.contains("to reconnect"), "{text}");
+    }
 }
 
 #[test]
@@ -387,7 +415,10 @@ fn connection_panel_empty_rows_renders_panel_with_blank_detail() {
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("Sources"), "title missing:\n{text}");
-    assert!(text.contains("j/k move"), "footer missing:\n{text}");
+    assert!(
+        text.contains("j/k move \u{b7} t toggle \u{b7} r reconnect \u{b7} s/esc close"),
+        "footer missing:\n{text}"
+    );
     assert!(
         !text.contains("installed at"),
         "empty rows → blank detail, no install hint:\n{text}"

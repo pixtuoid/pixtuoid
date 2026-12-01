@@ -87,7 +87,7 @@ pub(crate) struct SourceIdArgs {
 pub(crate) struct JsonArgs {
     /// Emit machine-readable JSON instead of text.
     // `global` so `sources` honors it both before and after `set` (`sources
-    // --json set …` == `sources set … --json`), the natural Raycast/script form.
+    // --json set …` == `sources set … --json`), the natural script form.
     #[arg(long, global = true)]
     pub(crate) json: bool,
 }
@@ -257,7 +257,6 @@ pub(crate) enum Cmd {
 #[derive(Debug, Subcommand)]
 pub(crate) enum SourcesAction {
     /// Make these ids the connected set: every other source disconnects.
-    // Declarative: it backs the Raycast multi-select checkbox-form.
     Set {
         #[command(flatten)]
         sources: SourceIdArgs,
