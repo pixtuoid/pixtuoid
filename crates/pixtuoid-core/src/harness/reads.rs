@@ -58,7 +58,7 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
         let Some(drive) = Drive::for_file(source, file) else {
             continue;
         };
-        let (raw, mut lines) = match parsed_lines(file)? {
+        let (raw, mut lines) = match parsed_lines(source, file)? {
             Ok(parsed) => parsed,
             Err(e) => {
                 strip.not_json.push((file.clone(), e.to_string()));
@@ -288,11 +288,11 @@ pub(crate) fn is_hook_payloads(file: &Path) -> bool {
 
 type Parsed = (Vec<String>, Vec<Value>);
 
-fn parsed_lines(file: &Path) -> std::io::Result<Result<Parsed, serde_json::Error>> {
+fn parsed_lines(source: &str, file: &Path) -> std::io::Result<Result<Parsed, serde_json::Error>> {
     let text = std::fs::read_to_string(file)?;
     let mut raw = Vec::new();
     let mut lines = Vec::new();
-    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+    for line in captures::wire_units(source, file, &text) {
         match serde_json::from_str(line) {
             Ok(v) => {
                 raw.push(line.to_string());
@@ -593,6 +593,54 @@ mod tests {
     use crate::harness::HOOK_PAYLOADS;
     use crate::harness::sources_root;
 
+    /// The strip reads a meta file split over lines as its one value, and
+    /// writes it back stripped.
+    #[test]
+    fn a_meta_file_split_over_lines_is_stripped_as_its_one_value() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let meta = d.path().join("r/subagents/agent-a1.meta.json");
+        std::fs::create_dir_all(meta.parent().expect("a parent")).expect("mkdir");
+        let value = serde_json::json!({"agentType": "general-purpose",
+            "requestShape": "foreground", "toolUseId": "toolu_a"});
+        std::fs::write(&meta, serde_json::to_string_pretty(&value).expect("json")).expect("write");
+        let strip = strip_unread("claude-code", std::slice::from_ref(&meta)).expect("strip");
+        assert!(strip.not_json.is_empty(), "{:?}", strip.not_json);
+        let kept: Value =
+            serde_json::from_str(&std::fs::read_to_string(&meta).expect("read")).expect("json");
+        assert_eq!(kept["agentType"], "", "no decoder reads it");
+        assert_eq!(kept["toolUseId"], "toolu_a");
+    }
+
+    /// The recorder's `.new` copy of a meta file or a journal is stripped as
+    /// the file it replaces, so it keeps what the decoders read there.
+    #[test]
+    fn a_new_copy_is_stripped_as_the_file_it_replaces() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let meta = d.path().join("r/subagents/agent-a1.meta.json.new");
+        let journal = d
+            .path()
+            .join("r/subagents/workflows/wf_1/journal.jsonl.new");
+        for (file, value) in [
+            (
+                &meta,
+                serde_json::json!({"requestShape": "foreground", "toolUseId": "toolu_a"}),
+            ),
+            (
+                &journal,
+                serde_json::json!({"type": "result", "agentId": "a1"}),
+            ),
+        ] {
+            std::fs::create_dir_all(file.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(file, value.to_string()).expect("write");
+        }
+        strip_unread("claude-code", &[meta.clone(), journal.clone()]).expect("strip");
+        let read = |file: &Path| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(file).expect("read")).expect("json")
+        };
+        assert_eq!(read(&meta)["toolUseId"], "toolu_a");
+        assert_eq!(read(&journal)["agentId"], "a1");
+    }
+
     #[test]
     fn a_child_pointer_escapes_tilde_before_slash() {
         assert_eq!(child_pointer("/a", "b"), "/a/b");
@@ -608,7 +656,7 @@ mod tests {
         files
             .iter()
             .filter_map(|f| {
-                let (_, lines) = parsed_lines(f).ok()?.ok()?;
+                let (_, lines) = parsed_lines(source, f).ok()?.ok()?;
                 Some(events_of(source, &Drive::for_file(source, f)?, &lines))
             })
             .collect()
@@ -673,7 +721,9 @@ mod tests {
         const PLANTED: &str = "// planted: a text line no decoder reads";
         let src = sources_root().join("codex/fixtures/code-mode-failure-hermetic");
         let (_d, rollout) = stripped_copy_of(&transcript_in("codex", &src));
-        let (_, mut lines) = parsed_lines(&rollout).expect("read").expect("json");
+        let (_, mut lines) = parsed_lines("codex", &rollout)
+            .expect("read")
+            .expect("json");
         let cell = |l: &Value| l["payload"]["input"].as_str().map(str::to_owned);
         let at = (lines.iter())
             .position(|l| cell(l).is_some_and(|s| s.contains("tools.")))
@@ -688,7 +738,9 @@ mod tests {
         strip_unread("codex", &files).expect("strip");
 
         assert_eq!(scenario_events("codex", &files), before);
-        let (_, mut stripped) = parsed_lines(&rollout).expect("read").expect("json");
+        let (_, mut stripped) = parsed_lines("codex", &rollout)
+            .expect("read")
+            .expect("json");
         let kept = cell(&stripped[at]).expect("a read string stays");
         assert!(
             !kept.contains(PLANTED),
@@ -765,7 +817,7 @@ mod tests {
         ));
         let cwds = |p: &Path| -> Vec<Option<PathBuf>> {
             let extract = registry::cwd_extractor_for("codex");
-            parsed_lines(p)
+            parsed_lines("codex", p)
                 .expect("read")
                 .expect("json")
                 .1
@@ -791,7 +843,7 @@ mod tests {
     fn a_hook_lines_cwd_is_unread_unless_a_decoder_reads_it() {
         const CWD: &str = "/planted/proj";
         let (_d, hooks) = stripped_copy("hermes", "permission-hermetic", HOOK_PAYLOADS);
-        let (_, mut lines) = parsed_lines(&hooks).expect("read").expect("json");
+        let (_, mut lines) = parsed_lines("hermes", &hooks).expect("read").expect("json");
         for line in &mut lines {
             line["cwd"] = CWD.into();
         }
@@ -800,7 +852,7 @@ mod tests {
 
         strip_unread("hermes", std::slice::from_ref(&hooks)).expect("strip");
 
-        let (_, stripped) = parsed_lines(&hooks).expect("read").expect("json");
+        let (_, stripped) = parsed_lines("hermes", &hooks).expect("read").expect("json");
         let outside = crate::source::hermes::OUTSIDE_A_TURN;
         for line in &stripped {
             let event = line["hook_event_name"].as_str().expect("an event");
@@ -823,7 +875,7 @@ mod tests {
         ] {
             let (_d, hooks) = stripped_copy(source, scenario, HOOK_PAYLOADS);
             let stamps = |p: &Path| -> Vec<_> {
-                parsed_lines(p)
+                parsed_lines(source, p)
                     .expect("read")
                     .expect("json")
                     .1
@@ -852,7 +904,7 @@ mod tests {
         ));
         let (_e, hooks) = stripped_copy("codex", "tool-run-hermetic", HOOK_PAYLOADS);
         for file in [&rollout, &hooks] {
-            let (_, mut lines) = parsed_lines(file).expect("read").expect("json");
+            let (_, mut lines) = parsed_lines("codex", file).expect("read").expect("json");
             for line in &mut lines {
                 if let Some(o) = line.as_object_mut().filter(|o| !o.is_empty()) {
                     o.insert("timestamp".into(), STAMP.into());
@@ -862,7 +914,9 @@ mod tests {
             std::fs::write(file, text.join("\n") + "\n").expect("write");
         }
         strip_unread("codex", &[rollout.clone(), hooks.clone()]).expect("strip");
-        let (_, rollout) = parsed_lines(&rollout).expect("read").expect("json");
+        let (_, rollout) = parsed_lines("codex", &rollout)
+            .expect("read")
+            .expect("json");
         let kept: Vec<&Value> = rollout
             .iter()
             .filter(|l| l.as_object().is_some_and(|o| !o.is_empty()))
@@ -871,7 +925,7 @@ mod tests {
         for line in kept {
             assert_eq!(line["timestamp"], STAMP, "{line}");
         }
-        let (_, hooks) = parsed_lines(&hooks).expect("read").expect("json");
+        let (_, hooks) = parsed_lines("codex", &hooks).expect("read").expect("json");
         for line in &hooks {
             assert_eq!(
                 line["timestamp"], "",

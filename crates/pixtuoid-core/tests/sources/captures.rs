@@ -319,11 +319,8 @@ fn no_identity_key_holds_a_value() {
         for wire in c.claimed() {
             let body = std::fs::read_to_string(&wire).expect("read");
             let mut found = BTreeSet::new();
-            for (i, line) in body
-                .lines()
-                .enumerate()
-                .filter(|(_, l)| !l.trim().is_empty())
-            {
+            let units = pixtuoid_core::harness::wire_units(&c.source, &wire, &body);
+            for (i, line) in units.into_iter().enumerate() {
                 // A line that will not parse is the input `strip_unread` declines a
                 // whole file for, so skipping it here would leave those bytes both
                 // unstripped and unchecked. Loud instead: fix the line.

@@ -1457,7 +1457,7 @@ fn dispatched_in(parent: AgentId, order: &[AgentEvent]) -> (SceneState, AgentId)
 
 /// A foreground child's end is the end of the call that ran it
 /// (`AgentEvent::Dispatched`), whichever lands first, as the transcript that
-/// writes the call's end and the metadata file that names it are read apart;
+/// writes the call's end and the meta file that names it are read apart;
 /// a subagent's own dispatch is paired the same way, and runs on. A
 /// background word ahead of that end, a child the user moved to the
 /// background, keeps it.

@@ -464,10 +464,35 @@ impl Capture {
     }
 }
 
-/// A file's lines that parse; the Drive reports the ones that don't.
-pub(crate) fn json_lines(file: &Path) -> std::io::Result<Vec<serde_json::Value>> {
-    Ok(std::fs::read_to_string(file)?
-        .lines()
+/// The committed name a file at `path` is read under: a `.new` copy, which the
+/// recorder writes beside committed bytes, reads as the file it replaces.
+pub fn replaced(path: &Path) -> PathBuf {
+    match path.extension() {
+        Some(ext) if ext == "new" => path.with_extension(""),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// A `source` capture file's JSON units, as its pipeline frames them: a meta
+/// file's whole text, one value whatever its line breaks, as the watcher reads
+/// it, and any other file's non-empty lines.
+pub fn wire_units<'a>(source: &str, file: &Path, text: &'a str) -> Vec<&'a str> {
+    let kind = crate::harness::Drive::for_file(source, file).map(|d| d.kind());
+    if kind == Some(crate::harness::FileKind::MetaFile) {
+        Some(text.trim())
+            .filter(|t| !t.is_empty())
+            .into_iter()
+            .collect()
+    } else {
+        text.lines().filter(|l| !l.trim().is_empty()).collect()
+    }
+}
+
+/// A file's units ([`wire_units`]) that parse; the Drive reports the ones that
+/// don't.
+pub(crate) fn json_units(source: &str, file: &Path) -> std::io::Result<Vec<serde_json::Value>> {
+    let text = std::fs::read_to_string(file)?;
+    Ok((wire_units(source, file, &text).into_iter())
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect())
 }
@@ -1462,6 +1487,30 @@ mod tests {
                 subagents.join("agent-a2.meta.json"),
             ]
         );
+    }
+
+    #[test]
+    fn a_new_copy_is_read_under_the_name_it_replaces() {
+        for (written, read) in [
+            ("s/x.jsonl", "s/x.jsonl"),
+            ("s/x.jsonl.new", "s/x.jsonl"),
+            ("s/agent-a1.meta.json", "s/agent-a1.meta.json"),
+            ("s/agent-a1.meta.json.new", "s/agent-a1.meta.json"),
+        ] {
+            assert_eq!(replaced(Path::new(written)), Path::new(read), "{written}");
+        }
+    }
+
+    /// A meta file is one value whatever its line breaks, as the watcher reads
+    /// it: every census reads its fields.
+    #[test]
+    fn a_meta_file_split_over_lines_reads_as_its_one_value() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let meta = d.path().join("r/subagents/agent-a1.meta.json");
+        std::fs::create_dir_all(meta.parent().expect("a parent")).expect("mkdir");
+        let value = serde_json::json!({"requestShape": "foreground", "toolUseId": "toolu_a"});
+        std::fs::write(&meta, serde_json::to_string_pretty(&value).expect("json")).expect("write");
+        assert_eq!(json_units("claude-code", &meta).expect("readable"), [value]);
     }
 
     /// A capture's files are what its source's watcher reads, its hook payloads

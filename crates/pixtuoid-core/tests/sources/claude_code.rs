@@ -221,7 +221,7 @@ fn a_busy_parents_child_leaves_on_the_notice_it_takes_mid_turn() {
 }
 
 /// A foreground child, past the stop the seed's hook blocked, leaves with the
-/// call that ran it, which its metadata file names beside its transcript.
+/// call that ran it, which its meta file names beside its transcript.
 #[test]
 fn a_foreground_child_leaves_with_the_call_that_ran_it() {
     let r = recorded("subagent-stop-hook-fg-hermetic");
@@ -230,7 +230,7 @@ fn a_foreground_child_leaves_with_the_call_that_ran_it() {
     };
     assert!(
         pixtuoid_core::harness::meta_file_of(SRC, child).is_some_and(|m| m.is_file()),
-        "its metadata file is recorded beside it"
+        "its meta file is recorded beside it"
     );
     let live = children_exiting(&[child]);
     assert!(live == [Some(false)], "{live:?}");

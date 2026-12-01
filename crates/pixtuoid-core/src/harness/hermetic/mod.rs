@@ -1958,12 +1958,13 @@ mod tests {
             .max_by_key(|e| e.with.is_some())
     }
 
-    /// Every JSON line of the committed capture in `dir`.
-    fn captured_lines(dir: &Path) -> Vec<Value> {
+    /// Every JSON line of `source`'s committed capture in `dir`.
+    fn captured_lines(source: &str, dir: &Path) -> Vec<Value> {
         crate::harness::jsonl_files_under(dir)
             .iter()
             .flat_map(|file| {
-                crate::harness::captures::json_lines(file).expect("a committed capture reads")
+                crate::harness::captures::json_units(source, file)
+                    .expect("a committed capture reads")
             })
             .collect()
     }
@@ -1997,7 +1998,7 @@ mod tests {
                     "{source}/{}: its recording of {exit} opens no turn",
                     exit.scenario,
                 );
-                let taken: BTreeSet<&TurnExit> = captured_lines(&dir)
+                let taken: BTreeSet<&TurnExit> = captured_lines(source, &dir)
                     .iter()
                     .filter_map(|line| exit_of(exits, line))
                     .collect();

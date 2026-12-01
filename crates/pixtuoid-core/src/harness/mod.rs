@@ -62,8 +62,8 @@ pub use captures::{
     PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base,
     capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
     captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under, meta_file_of,
-    required_version_probe, slashed_under, transcript_in, transcripts_in, transcripts_under,
-    unclaimed, version_answer, wait_until, watched_under,
+    replaced, required_version_probe, slashed_under, transcript_in, transcripts_in,
+    transcripts_under, unclaimed, version_answer, wait_until, watched_under, wire_units,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
@@ -417,10 +417,11 @@ impl Drive {
         Self::transcript(source, &path.to_string_lossy())
     }
 
-    /// The drive for a capture's `file` of `source`'s: its hook payloads, a
-    /// transcript's meta file, or a transcript; `None` only for a source with no
-    /// line decoder.
+    /// The drive for a capture's `file` of `source`'s, by the name it is read
+    /// under ([`replaced`]): its hook payloads, a transcript's meta file, or a
+    /// transcript; `None` only for a source with no line decoder.
     pub(crate) fn for_file(source: &str, file: &Path) -> Option<Self> {
+        let file = &replaced(file);
         if reads::is_hook_payloads(file) {
             Some(Self::hooks())
         } else {

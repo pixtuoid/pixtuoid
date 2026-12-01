@@ -42,7 +42,8 @@ mod recorder {
         DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
         ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
         capture_root, capture_workspace, capture_workspace_tail, files_under, meta_file_of,
-        outlived, required_version_probe, slashed_under, sources_root, version_answer, wait_until,
+        outlived, replaced, required_version_probe, slashed_under, sources_root, version_answer,
+        wait_until,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -1022,14 +1023,6 @@ mod recorder {
         }
     }
 
-    /// The committed name a [`no_clobber`] copy at `p` is read under.
-    fn replaced(p: &Path) -> PathBuf {
-        match p.extension() {
-            Some(ext) if ext == "new" => p.with_extension(""),
-            _ => p.to_path_buf(),
-        }
-    }
-
     // ── plumbing ─────────────────────────────────────────────────────────────────
 
     /// `ws` made afresh, and the lock held while the capture uses it: the
@@ -1592,18 +1585,6 @@ mod recorder {
 
         fn promoted(run: &Path, root: &Path) -> std::io::Result<()> {
             promote(run, root, &needles(), captured(), &mut std::io::sink())
-        }
-
-        #[test]
-        fn a_new_copy_is_read_under_the_name_it_replaces() {
-            for (written, read) in [
-                ("s/x.jsonl", "s/x.jsonl"),
-                ("s/x.jsonl.new", "s/x.jsonl"),
-                ("s/agent-a1.meta.json", "s/agent-a1.meta.json"),
-                ("s/agent-a1.meta.json.new", "s/agent-a1.meta.json"),
-            ] {
-                assert_eq!(replaced(Path::new(written)), Path::new(read), "{written}");
-            }
         }
 
         #[test]

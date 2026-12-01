@@ -18,7 +18,7 @@ use super::{
     LIFECYCLE_RECORD, MANIFEST, Manifest, Profile, SCENE_LOG, STEPS, Scenario, Shape, StepRecord,
     Surface, TURN_BUDGET, literals, profile, tui,
 };
-use crate::harness::captures::{json_lines, jsonl_files_under};
+use crate::harness::captures::{json_units, jsonl_files_under};
 use crate::harness::provenance::Dropped;
 use crate::harness::reads::{
     blank_of, child_pointer, embedded_json, is_hook_payloads, is_shim_stamp, string_leaves,
@@ -222,7 +222,7 @@ pub fn verify_lifecycle(dir: &Path) -> std::io::Result<Verdict> {
         .into_iter()
         .filter(|f| is_hook_payloads(f))
     {
-        delivered += json_lines(&file)?.len();
+        delivered += json_units(&manifest.source, &file)?.len();
     }
     if delivered > 0 {
         findings.push((
@@ -255,7 +255,7 @@ pub fn verify_source(p: &Profile, dirs: &[PathBuf]) -> std::io::Result<Verdict> 
         let manifest: Manifest = read_json(&dir.join(MANIFEST))?;
         ran.extend(p.scenarios.iter().filter(|s| s.name == manifest.scenario));
         for file in crate::harness::capture_files_under(p.source, dir) {
-            let mut lines = json_lines(&file)?;
+            let mut lines = json_units(p.source, &file)?;
             for line in &lines {
                 if is_hook_payloads(&file)
                     && let Some(event) = (p.event_name)(line)
@@ -500,7 +500,7 @@ pub(crate) fn committed_reads(p: &Profile) -> std::io::Result<Fields> {
             continue;
         }
         for file in capture.files() {
-            for line in json_lines(&file)? {
+            for line in json_units(p.source, &file)? {
                 reads.add(p, &file, &line, false);
             }
         }
@@ -585,7 +585,7 @@ pub(crate) fn scenario_reads<'a>(
     for s in scenarios {
         let fixture = crate::harness::sources_root().join(s.fixture(p.source));
         for file in crate::harness::capture_files_under(p.source, &fixture) {
-            for line in json_lines(&file)? {
+            for line in json_units(p.source, &file)? {
                 reads.add(p, &file, &line, false);
             }
         }

@@ -413,13 +413,10 @@ pub fn calls_after_child_end(
             };
             let hooks = drive.kind() == FileKind::Hooks;
             let text = std::fs::read_to_string(file)?;
-            let units: Vec<&str> = if drive.kind() == FileKind::MetaFile {
-                vec![text.trim()]
-            } else {
-                text.lines().filter(|l| !l.trim().is_empty()).collect()
-            };
             let mut last = None;
-            for (at, line) in units.into_iter().enumerate() {
+            for (at, line) in
+                (super::captures::wire_units(source, file, &text).into_iter()).enumerate()
+            {
                 let mut own = None;
                 let events = drive.decode.line(Some(line), &mut d, |v: &Value| {
                     own = if hooks {
@@ -1045,6 +1042,20 @@ mod tests {
         let hooks = [cc_dispatch_end(1000, json!({})), cc_child_call(2000)];
         let hooks: String = hooks.iter().map(|l| format!("{l}\n")).collect();
         let found = cc_calls_over(&[(name, pretty), (HOOK_PAYLOADS, hooks)]);
+        assert_eq!(found.len(), 1, "{found:?}");
+    }
+
+    /// One file's lines keep their order: a child's call that shares its end's
+    /// stamp later in the same file is found.
+    #[test]
+    fn a_child_call_stamped_with_its_end_later_in_the_same_file_is_found() {
+        let found = cc_calls_after_child_end(&[
+            cc_foreground_meta(),
+            (
+                HOOK_PAYLOADS,
+                vec![cc_dispatch_end(1000, json!({})), cc_child_call(1000)],
+            ),
+        ]);
         assert_eq!(found.len(), 1, "{found:?}");
     }
 

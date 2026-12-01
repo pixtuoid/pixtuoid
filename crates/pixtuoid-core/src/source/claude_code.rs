@@ -516,7 +516,7 @@ fn looks_random(suffix: &str) -> bool {
         && (suffix.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// The metadata file CC writes beside each subagent's transcript,
+/// The meta file CC writes beside each subagent's transcript,
 /// `agent-<id>.meta.json` (`C$n` and `WFe` in the 2.1.332 bundle), as the
 /// run starts and again as it ends.
 const SUBAGENT_META: MetaFile = MetaFile {
@@ -528,10 +528,10 @@ const SUBAGENT_META: MetaFile = MetaFile {
 /// What a subagent's transcript stem starts with ([`subagent_session`]).
 const SUBAGENT_STEM: &str = "agent-";
 
-/// What a subagent's metadata file name adds to its transcript's stem.
+/// What a subagent's meta file name adds to its transcript's stem.
 const META_SUFFIX: &str = ".meta.json";
 
-/// The call a foreground run's metadata names: CC writes its `toolUseId` and,
+/// The call a foreground run's meta file names: CC writes its `toolUseId` and,
 /// for a subagent's own dispatch, its `parentAgentId` (`C$n` in the 2.1.332
 /// bundle); the call returns once the run does, done or cancelled (the
 /// `subagent-stop-hook-fg` and `subagent-interrupt` recordings). A background
@@ -1450,10 +1450,10 @@ mod tests {
         assert_eq!(background_links(&post("completed", None)), []);
     }
 
-    /// A subagent's metadata (`C$n` in the 2.1.332 bundle) names the call that
+    /// A subagent's meta file (`C$n` in the 2.1.332 bundle) names the call that
     /// runs it in the foreground, in its own parent's transcript.
     #[test]
-    fn a_foreground_runs_metadata_names_its_dispatch() {
+    fn a_foreground_runs_meta_file_names_its_dispatch() {
         let transcript = "/h/.claude/projects/-p/s/subagents/agent-a1.jsonl";
         let meta = PathBuf::from("/h/.claude/projects/-p/s/subagents/agent-a1.meta.json");
         assert_eq!(
