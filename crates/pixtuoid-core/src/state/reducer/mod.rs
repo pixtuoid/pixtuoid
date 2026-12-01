@@ -1285,9 +1285,11 @@ impl Reducer {
             // #242: hook deliveries ride per-connection tasks, so an end can be
             // DECODED ahead of its life's trailing events. A hook start after
             // the walkout is the child's next turn, judged below: the slot's
-            // own revive covered the window before it.
+            // own revive covered the window before it. So is a transcript's
+            // start after an end read from that same transcript, which
+            // delivers its lines in order.
             _ if corr.ended_within_straggler_window(id, now)
-                && !(from == Transport::Hook
+                && !((from == Transport::Hook || corr.last_end_was_own_turn(id))
                     && attempt.kind == AttemptKind::Start
                     && corr.child_ended_before(id, now, EXIT_GRACE_WINDOW)) =>
             {
