@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::AgentId;
 use crate::source::AgentEvent;
-use crate::source::decoder::{CwdExtractor, ParentExtractor, SUBAGENTS_DIR};
+use crate::source::decoder::{CwdExtractor, ParentExtractor, detect_parent_id};
 
 /// How much of a transcript's head a first sight reads, so registration never
 /// reads a whole multi-MB transcript.
@@ -60,6 +60,10 @@ pub(crate) struct Registration {
     /// `Rename` a read decoded for it since. `None` in the harness, which builds
     /// no `NativeTranscript` label deriver.
     pub(crate) label: Option<String>,
+    /// Whether its source's [`MetaFile`](crate::source::decoder::MetaFile) was
+    /// read for it, which happens once: a re-registration resends no word of
+    /// a life it may have outlived.
+    pub(crate) meta_read: bool,
 }
 
 /// What a decoded event says of its transcript's session.
@@ -118,22 +122,6 @@ pub(crate) fn each_life(events: Vec<AgentEvent>, own: AgentId) -> Vec<Vec<AgentE
     }
     lives.push(life);
     lives
-}
-
-/// Detect a CC subagent by the `subagents` path component and link it to its
-/// parent via the directory component immediately before it (`<parent-uuid>`).
-/// That UUID equals the parent's own id, so the link resolves even when the
-/// subagent transcript lands under a DIFFERENT project dir than the parent (a
-/// git-worktree cwd-split). CC-layout-specific.
-pub(crate) fn detect_parent_id(path: &Path, source: &str) -> Option<AgentId> {
-    let mut prev: Option<&str> = None;
-    for c in path.components() {
-        if c.as_os_str() == SUBAGENTS_DIR {
-            return prev.map(|uuid| AgentId::from_parts(source, uuid));
-        }
-        prev = c.as_os_str().to_str();
-    }
-    None
 }
 
 /// Pulls a display label out of ONE decoded head line, for a source that names
@@ -257,7 +245,6 @@ pub(crate) fn first_sight_start(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::source::decoder::is_subagent_path;
     use crate::source::registry::cwd_extractor_for;
 
     /// The registration gate: a read that holds no life registers only as a
@@ -347,75 +334,6 @@ mod tests {
         };
         assert!(cwd(after(HEAD_BYTES - 1 - obj.len())).is_some());
         assert!(cwd(after(HEAD_BYTES - obj.len())).is_none());
-    }
-
-    #[test]
-    fn detect_parent_id_derives_grandparent_transcript_key() {
-        let parent: PathBuf = ["projects", "x", "abc123"].iter().collect();
-        let p = parent.join("subagents").join("agent-1.jsonl");
-        let expected = AgentId::from_parts("claude-code", "abc123");
-        assert_eq!(detect_parent_id(&p, "claude-code"), Some(expected));
-        assert!(is_subagent_path(&p));
-    }
-
-    #[test]
-    fn detect_parent_id_none_for_regular_and_lookalike_paths() {
-        assert_eq!(
-            detect_parent_id(
-                Path::new("/Users/me/.claude/projects/x/ses.jsonl"),
-                "claude-code"
-            ),
-            None
-        );
-        let lookalike = Path::new("/Users/me/.claude/projects/subagents-paper/ses.jsonl");
-        assert_eq!(detect_parent_id(lookalike, "claude-code"), None);
-        assert!(!is_subagent_path(lookalike));
-        assert_eq!(
-            detect_parent_id(Path::new("subagents/agent-1.jsonl"), "claude-code"),
-            None
-        );
-    }
-
-    #[test]
-    fn detect_parent_id_keys_on_parent_uuid_component() {
-        let sub =
-            Path::new("/Users/me/.claude/projects/-Users-me-proj/abc123/subagents/agent-1.jsonl");
-        let expected = AgentId::from_parts("claude-code", "abc123");
-        assert_eq!(detect_parent_id(sub, "claude-code"), Some(expected));
-    }
-
-    #[test]
-    fn detect_parent_id_survives_cwd_split() {
-        let under_a =
-            Path::new("/Users/me/.claude/projects/-PROJECT-A/abc123/subagents/agent-1.jsonl");
-        let under_b =
-            Path::new("/Users/me/.claude/projects/-PROJECT-B/abc123/subagents/agent-1.jsonl");
-        let expected = AgentId::from_parts("claude-code", "abc123");
-        assert_eq!(detect_parent_id(under_a, "claude-code"), Some(expected));
-        assert_eq!(detect_parent_id(under_b, "claude-code"), Some(expected));
-        assert_eq!(
-            detect_parent_id(under_a, "claude-code"),
-            detect_parent_id(under_b, "claude-code"),
-            "same <parent-uuid> under different project dirs resolves to the same parent"
-        );
-    }
-
-    #[test]
-    fn detect_parent_id_handles_workflow_nesting() {
-        let sub = Path::new(
-            "/Users/me/.claude/projects/p/abc123/subagents/workflows/wf_0d/agent-y.jsonl",
-        );
-        let expected = AgentId::from_parts("claude-code", "abc123");
-        assert_eq!(detect_parent_id(sub, "claude-code"), Some(expected));
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn detect_parent_id_handles_backslash_paths() {
-        let p = Path::new(r"C:\Users\Me\.claude\projects\x\abc123\subagents\agent-1.jsonl");
-        let expected = AgentId::from_parts("claude-code", "abc123");
-        assert_eq!(detect_parent_id(p, "claude-code"), Some(expected));
-        assert!(is_subagent_path(p));
     }
 
     #[test]

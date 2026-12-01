@@ -34,8 +34,8 @@ use walk::{RootRead, scan_root, walk_jsonl};
 use crate::source::decoder::LineDecoder;
 use crate::source::first_sight::{HeadLabel, Sight};
 
-use crate::source::decoder::HeadFilter;
-pub use crate::source::decoder::PathFilter;
+use crate::source::decoder::PathClassifier;
+use crate::source::decoder::{HeadFilter, MetaFile};
 pub use crate::source::decoder::{IdDeriver, TailActivity};
 
 /// Derives an agent's display label from its transcript `(path, source, cwd)`.
@@ -74,8 +74,9 @@ struct SourceDecoders {
     derive_label: LabelDeriver,
     activity_recency: ActivityRecency,
     id_derive: folded::FoldedDeriver,
-    path_filter: PathFilter,
+    classifier: PathClassifier,
     head_filter: Option<HeadFilter>,
+    meta_file: Option<MetaFile>,
     cwd_derive: CwdDeriver,
     head_label: Option<HeadLabel>,
 }
@@ -200,8 +201,9 @@ impl JsonlWatcher {
                 derive_label: native.derive_label.unwrap_or(default_prefixed_label),
                 activity_recency: native.activity_recency.unwrap_or(no_activity_recency),
                 id_derive: folded::FoldedDeriver::new(row.id_from_path),
-                path_filter: row.path_filter,
+                classifier: row.classifier,
                 head_filter: row.head_filter,
+                meta_file: row.meta_file,
                 cwd_derive: native.cwd_derive.unwrap_or(no_cwd_from_path),
                 head_label: native.head_label,
             },
@@ -240,14 +242,6 @@ impl JsonlWatcher {
     #[must_use]
     pub fn with_negative_vouch_min_span(mut self, span: Duration) -> Self {
         self.negative_vouch_min_span = span;
-        self
-    }
-
-    /// Override the [`PathFilter`] the source's registry row supplies; no
-    /// in-tree source needs it.
-    #[must_use]
-    pub fn with_path_filter(mut self, path_filter: PathFilter) -> Self {
-        self.decoders.path_filter = path_filter;
         self
     }
 

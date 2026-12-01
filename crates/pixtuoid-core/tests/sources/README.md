@@ -105,9 +105,10 @@ came, with no stamp check, strip or scan.
   clocks, as `promote`'s keep check (`examples/capture_fixture.rs`) judges;
   otherwise `just hermetic --record` replaces its bytes and record whole.
   `just capture-fixture` never overwrites committed bytes: it
-  writes `<name>.new` beside them, to diff rather than trust. Only `*.jsonl`
-  and `provenance.json` are read, so a `.new` you don't `mv` over the old
-  changes nothing.
+  writes `<name>.new` beside them, to diff rather than trust. Only `*.jsonl`,
+  each transcript's meta file (`harness::capture_files_under`) and
+  `provenance.json` are read, so a `.new` you don't `mv` over the old changes
+  nothing.
 - **It records only on Unix.** The corpus pins Unix realpaths and cwds, so on
   Windows the recorder writes only a raw `--out` capture, and refuses to
   record or promote.
@@ -156,6 +157,10 @@ tests/sources/<module>/fixtures/<scenario>/
     <transcript>.jsonl     # JSONL transcript lines, fed to the source's LineDecoder
                            # (JSONL-bearing sources only — a hook-only row,
                            # transcript: None, ships NO transcript)
+    <transcript><suffix>   # its meta file, one JSON value its CLI writes beside it
+                           # (Claude Code's agent-<id>.meta.json)
+    <records>.jsonl        # a file of records the classifier names, fed to the same
+                           # LineDecoder (Claude Code's Workflow journal.jsonl)
     hook-payloads.jsonl    # one hook payload per line, fed to decode_hook_payload
     provenance.json        # where the bytes came from (see Provenance); the recorder writes it
     # expected snapshot lives in tests/sources/<module>/snapshots/ (insta), generated on first run
@@ -172,8 +177,10 @@ coalescing assertion then compares a real id with a directory name:
 `grok/permission-flow` passed for months only because its hooks were composed
 to declare `sessionId: "permission-flow"`. So a recorded grok scenario nests,
 `<scenario>/<session-uuid>/updates.jsonl`. The recorder keeps the fewest
-parent dirs that leave the registry's own `id_deriver_for` id unchanged, and
-the harness recurses to find it.
+parent dirs that leave both the registry's own `id_deriver_for` id and the
+parent its path names (`harness::detect_parent_id`) unchanged, so a Claude Code
+subagent stays at `<root>/subagents/agent-<id>.jsonl`, and the harness
+recurses to find it.
 
 `conformance.rs` scans every capture except those
 `harness::OUTSIDE_CONFORMANCE` lists, and each home must be a registered source's. Hand-built inputs,

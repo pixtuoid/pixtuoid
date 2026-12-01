@@ -1,0 +1,37 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "HERMETIC-STOP", "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Read", "arguments": { "file_path": "{workspace}/NOTE.txt" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    },
+    {
+      "match": { "userMessage": "CHILD-TASK", "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Read", "arguments": { "file_path": "{workspace}/NOTE.txt" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    },
+    {
+      "match": { "toolResultContains": "{note}" },
+      "response": { "content": "pong", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "userMessage": "task-notification" },
+      "response": { "content": "The run read pong.", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "hasToolResult": true },
+      "response": { "content": "Waiting for the run.", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Workflow", "arguments": { "script": "export const meta = { name: 'hermetic-run', description: 'Read the note' }\nreturn await agent('CHILD-TASK: read NOTE.txt and report its text.', { label: 'a' })\n" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    }
+  ]
+}

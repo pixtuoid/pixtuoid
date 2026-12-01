@@ -119,6 +119,7 @@ impl<'a> Fact<'a> {
             | AgentEvent::LabelHint { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::ParentLink { .. }
+            | AgentEvent::Dispatched { .. }
             | AgentEvent::SessionEnd { .. }
             | AgentEvent::ProofOfLife { .. }
             | AgentEvent::Identity { .. }
@@ -550,6 +551,14 @@ impl CallLedger {
             .get(agent)
             .and_then(|calls| calls.by_id.get(call))
             .is_some_and(Call::is_task_in_flight)
+    }
+
+    /// Whether `agent`'s `call` has ended.
+    pub(crate) fn has_ended(&self, agent: &AgentId, call: &str) -> bool {
+        self.calls
+            .get(agent)
+            .and_then(|calls| calls.by_id.get(call))
+            .is_some_and(|record| record.phase == Phase::Ended)
     }
 
     /// Whether `agent` dispatched a Task that has not ended.

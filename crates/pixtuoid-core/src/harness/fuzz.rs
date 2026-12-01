@@ -10,8 +10,8 @@ use serde_json::{Number, Value};
 
 use super::{DEFAULT_NOW_EPOCH_SECS, DRIVEN_DESKS, Drive, Driven};
 use crate::remote::{self, Answer, Ask, Hello, PairLink, RemoteOffice, Reply};
-use crate::source::admit::{is_transcript, lines, whole};
-use crate::source::decoder::HeadVerdict;
+use crate::source::admit::{kind_of, lines, whole};
+use crate::source::decoder::{HeadVerdict, PathKind};
 use crate::source::registry;
 #[cfg(feature = "native")]
 use crate::source::registry::Transcript;
@@ -51,11 +51,14 @@ pub fn transcript(bytes: &[u8]) -> Option<Driven> {
     let path = std::str::from_utf8(parts.next()?).ok()?;
     let body = parts.next()?;
     let row = registry::transcript_for(source)?;
-    if !is_transcript(Path::new(path), &row.path_filter)
-        || row
+    let refused = match kind_of(Path::new(path), row.classifier) {
+        PathKind::Ignored => true,
+        PathKind::Records => false,
+        PathKind::Session => row
             .head_filter
-            .is_some_and(|judge| judge(body) != HeadVerdict::Admits)
-    {
+            .is_some_and(|judge| judge(body) != HeadVerdict::Admits),
+    };
+    if refused {
         return None;
     }
     let drive = Drive::transcript_at(source, Path::new(path))?.seeded();

@@ -12,18 +12,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::source::registry;
 
-/// Every `.jsonl` under `root` that this source's registry `path_filter` and
-/// `head_filter` admit, recursed without following a symlinked entry.
+/// Every `.jsonl` under `root` that this source's registry classifier takes, a
+/// transcript only where its `head_filter` admits it, and its records too,
+/// recursed without following a symlinked entry: what its watcher reads.
 ///
 /// The per-entry rule is `admit::classify` and the row's head filter, shared with
 /// the production watcher — the recorder COMMITS one of these files as a golden,
 /// so a predicate it did not apply would let a fixture teach the decoder a shape
 /// production never reads. Only the traversal is local; a file whose head is
 /// still undecided holds nothing to record.
-pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
+    use crate::source::admit::{Entry, classify};
+    use crate::source::decoder::{HeadFilter, PathClassifier};
     fn walk(
-        admits: &dyn Fn(&Path) -> bool,
-        head_filter: Option<crate::source::decoder::HeadFilter>,
+        classifier: PathClassifier,
+        head_filter: Option<HeadFilter>,
         dir: &Path,
         out: &mut Vec<PathBuf>,
     ) {
@@ -35,9 +38,10 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
             let Ok(meta) = std::fs::symlink_metadata(&p) else {
                 continue;
             };
-            match crate::source::admit::classify(&meta, &p, admits) {
-                crate::source::admit::Entry::Recurse => walk(admits, head_filter, &p, out),
-                crate::source::admit::Entry::Take
+            match classify(&meta, &p, classifier) {
+                Entry::Recurse => walk(classifier, head_filter, &p, out),
+                Entry::Records => out.push(p),
+                Entry::Session
                     if head_filter.is_none_or(|head_filter| admits_head(&p, head_filter)) =>
                 {
                     out.push(p)
@@ -46,15 +50,28 @@ pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    fn admits_head(path: &Path, head_filter: crate::source::decoder::HeadFilter) -> bool {
+    fn admits_head(path: &Path, head_filter: HeadFilter) -> bool {
         let cap = crate::source::first_sight::HEAD_BYTES as u64;
         crate::source::read_bounded_bytes(path, cap)
             .is_ok_and(|head| head_filter(&head) == crate::source::decoder::HeadVerdict::Admits)
     }
-    let admits = registry::path_filter_for(source);
     let mut out = Vec::new();
-    walk(&admits, registry::head_filter_for(source), root, &mut out);
+    walk(
+        registry::classifier_for(source),
+        registry::head_filter_for(source),
+        root,
+        &mut out,
+    );
     out
+}
+
+/// Every session transcript of `source`'s under `root`: what [`watched_under`]
+/// takes but its records.
+pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+    let classifier = registry::classifier_for(source);
+    (watched_under(source, root).into_iter())
+        .filter(|p| classifier(p) == crate::source::decoder::PathKind::Session)
+        .collect()
 }
 
 /// Every transcript of `source`'s under a capture `dir`, sorted: what
@@ -371,7 +388,12 @@ pub struct SecondTurn {
 /// other row is a delegation, a second sprite the one-AgentId rule refuses.
 /// Exact, so a capture leaves conformance only by a reviewed line here.
 pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
+    ("claude-code", "subagent-busy-parent-hermetic"),
     ("claude-code", "subagent-hermetic"),
+    ("claude-code", "subagent-interrupt-hermetic"),
+    ("claude-code", "subagent-stop-hook-fg-hermetic"),
+    ("claude-code", "subagent-stop-hook-hermetic"),
+    ("claude-code", "workflow-hermetic"),
     ("codewhale", "child-error-hermetic"),
     ("codex", "subagent-hermetic"),
     ("codex", "subagent-stop-hook-hermetic"),
@@ -423,11 +445,11 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// Every `.jsonl` under the capture, sorted. Recursive: copilot and grok keep
-    /// a scenario's transcript under its session directory, beside the hook
-    /// payloads at the top.
-    pub(crate) fn jsonl_files(&self) -> Vec<PathBuf> {
-        jsonl_files_under(&self.dir)
+    /// Every file of the capture, sorted ([`capture_files_under`]). Recursive:
+    /// copilot and grok keep a scenario's transcript under its session
+    /// directory, beside the hook payloads at the top.
+    pub(crate) fn files(&self) -> Vec<PathBuf> {
+        capture_files_under(&self.source, &self.dir)
     }
 
     /// Its `provenance.json`.
@@ -442,10 +464,46 @@ impl Capture {
     }
 }
 
-/// A file's lines that parse; the Drive reports the ones that don't.
-pub(crate) fn json_lines(file: &Path) -> std::io::Result<Vec<serde_json::Value>> {
-    Ok(std::fs::read_to_string(file)?
-        .lines()
+/// What the recorder adds to a committed file's name for the copy it writes
+/// beside it, to diff rather than overwrite.
+const NEW_COPY: &str = "new";
+
+/// Where the recorder writes its copy of the committed file at `path`.
+pub fn new_copy_of(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".{NEW_COPY}"));
+    PathBuf::from(name)
+}
+
+/// The committed name a file at `path` is read under: the inverse of
+/// [`new_copy_of`] for a copy, and the path itself for anything else.
+pub fn replaced(path: &Path) -> PathBuf {
+    match path.extension() {
+        Some(ext) if ext == NEW_COPY => path.with_extension(""),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// A `source` capture file's JSON units, as its pipeline frames them: a meta
+/// file's whole text, one value whatever its line breaks, as the watcher reads
+/// it, and any other file's non-empty lines.
+pub fn wire_units<'a>(source: &str, file: &Path, text: &'a str) -> Vec<&'a str> {
+    let kind = crate::harness::Drive::for_file(source, file).map(|d| d.kind());
+    if kind == Some(crate::harness::FileKind::MetaFile) {
+        Some(text.trim())
+            .filter(|t| !t.is_empty())
+            .into_iter()
+            .collect()
+    } else {
+        text.lines().filter(|l| !l.trim().is_empty()).collect()
+    }
+}
+
+/// A file's units ([`wire_units`]) that parse; the Drive reports the ones that
+/// don't.
+pub(crate) fn json_units(source: &str, file: &Path) -> std::io::Result<Vec<serde_json::Value>> {
+    let text = std::fs::read_to_string(file)?;
+    Ok((wire_units(source, file, &text).into_iter())
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect())
 }
@@ -483,6 +541,60 @@ pub fn jsonl_files_under(dir: &Path) -> Vec<PathBuf> {
         .into_iter()
         .filter(|p| p.extension().is_some_and(|x| x == "jsonl") && !p.starts_with(&driver))
         .collect()
+}
+
+/// Every file of a `source` capture under `dir`, sorted: what its watcher reads
+/// there ([`watched_under`]), its [`HOOK_PAYLOADS`] and each read transcript's
+/// meta file, but a run dir's [`DRIVER_COPY`]. The recorder copies, strips, scans
+/// and replaces these; the corpus gates claim them, and a wire file beside them
+/// they don't is an orphan ([`unclaimed`]).
+pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
+    let driver = dir.join(DRIVER_COPY);
+    let mut files: Vec<PathBuf> = (watched_under(source, dir).into_iter())
+        .filter(|p| !p.starts_with(&driver))
+        .collect();
+    let meta_files: Vec<PathBuf> = (files.iter())
+        .filter_map(|t| meta_file_of(source, t))
+        // Through a link, as the watcher's own open(2) of a meta file follows one.
+        .filter(|s| s.is_file())
+        .collect();
+    files.extend(meta_files);
+    files.extend(Some(dir.join(HOOK_PAYLOADS)).filter(|hooks| hooks.is_file()));
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// Each file under a corpus `root` named as wire bytes, a `.jsonl` or a
+/// registered source's meta file, that no capture claims ([`capture_files_under`]),
+/// sorted: nothing decodes or scans it.
+pub fn unclaimed(root: &Path) -> Vec<PathBuf> {
+    let claimed: std::collections::BTreeSet<PathBuf> = (captures(root).iter())
+        .flat_map(|c| capture_files_under(&c.source, &c.dir))
+        .collect();
+    let suffixes: Vec<&str> = (registry::registered_source_names())
+        .filter_map(|source| Some(registry::meta_file_for(source)?.suffix))
+        .collect();
+    let is_wire = |file: &Path| {
+        file.extension().is_some_and(|x| x == "jsonl")
+            || (file.file_name().and_then(|n| n.to_str()))
+                .is_some_and(|n| suffixes.iter().any(|s| n.ends_with(s)))
+    };
+    (files_under(root).into_iter())
+        .filter(|f| is_wire(f) && !claimed.contains(f))
+        .collect()
+}
+
+/// The first sight's parent reader, `decoder::detect_parent_id`, for the
+/// recorder and the tests outside the crate.
+pub fn detect_parent_id(transcript: &Path, source: &str) -> Option<crate::AgentId> {
+    crate::source::decoder::detect_parent_id(transcript, source)
+}
+
+/// Where `source` writes the meta file of its transcript at `transcript`, if it
+/// writes one for it.
+pub fn meta_file_of(source: &str, transcript: &Path) -> Option<PathBuf> {
+    registry::meta_file_for(source)?.path_for(transcript)
 }
 
 /// A kind of token a CLI or the recorder mints afresh each run.
@@ -749,13 +861,14 @@ fn with_masks_named(text: &str, mut name: impl FnMut(usize, &str) -> String) -> 
 ///
 /// If a file cannot be read.
 pub fn canonical_capture(
+    source: &str,
     dir: &Path,
     reads: &BTreeMap<String, BTreeSet<String>>,
 ) -> std::io::Result<Option<Canonical>> {
     let flat = |row: usize| format!("⟨{}⟩", MASKS[row].name);
     let masked = |text: &str| with_masks_named(text, |row, _| flat(row));
     let mut files = Vec::new();
-    for file in jsonl_files_under(dir) {
+    for file in capture_files_under(source, dir) {
         let path = slashed_under(dir, &file)?;
         let text = std::fs::read_to_string(&file)?;
         files.push(((masked(&path), masked(&text)), (path, text)));
@@ -922,7 +1035,7 @@ mod tests {
             std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
             std::fs::write(to, text).expect("write");
         }
-        canonical_capture(d.path(), &BTreeMap::new())
+        canonical_capture("claude-code", d.path(), &BTreeMap::new())
             .expect("readable")
             .map(|(files, _)| files)
     }
@@ -953,7 +1066,7 @@ mod tests {
             std::fs::create_dir_all(d.path().join("s")).expect("mkdir");
             std::fs::write(d.path().join(&file), format!(r#"{{"id":"{id}"}}"#)).expect("write");
             let reads = BTreeMap::from([(file, BTreeSet::from(["1:/x".to_owned()]))]);
-            canonical_capture(d.path(), &reads)
+            canonical_capture("claude-code", d.path(), &reads)
                 .expect("readable")
                 .expect("canonical")
         };
@@ -1323,7 +1436,7 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_applies_the_sources_own_path_filter() {
+    fn the_walk_applies_the_sources_own_classifier() {
         // grok writes five jsonl siblings per session; one is the transcript.
         let d = tempfile::tempdir().expect("tempdir");
         for name in ["updates.jsonl", "rewind_points.jsonl", "notes.txt"] {
@@ -1344,6 +1457,112 @@ mod tests {
         std::fs::write(d.path().join("born.jsonl"), "{\"type\":\"title\"}\n").expect("write");
         let got = transcripts_under("omp", d.path());
         assert_eq!(got, [d.path().join("Reader.jsonl")]);
+    }
+
+    /// A corpus's unclaimed wire files are each `.jsonl`, and each file named as
+    /// a meta file, that no capture claims: one dropped beside the captures, one
+    /// a capture's source refuses, a meta file no transcript has. The recorder's
+    /// `.new` copies and a file of another name are no wire bytes.
+    #[test]
+    fn a_corpus_lists_the_wire_files_no_capture_claims() {
+        let write = |path: &Path| {
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(path, "{}\n").expect("write");
+        };
+        let root = tempfile::tempdir().expect("tempdir");
+        let cc = fixtures_dir(root.path(), "claude-code");
+        let subagents = cc.join("s/r/subagents");
+        let logs = fixtures_dir(root.path(), "antigravity").join("s/c/.system_generated/logs");
+        for path in [
+            cc.join("loose.jsonl"),
+            cc.join("s").join(PROVENANCE),
+            cc.join("s").join(HOOK_PAYLOADS),
+            cc.join("s").join(format!("{HOOK_PAYLOADS}.new")),
+            cc.join("s/r.jsonl"),
+            cc.join("s/r.jsonl.new"),
+            cc.join("s/.DS_Store"),
+            subagents.join("agent-a1.jsonl"),
+            subagents.join("agent-a1.meta.json"),
+            subagents.join("agent-a1.meta.json.new"),
+            subagents.join("agent-a2.meta.json"),
+            logs.join("transcript.jsonl"),
+            logs.join("transcript_full.jsonl"),
+        ] {
+            write(&path);
+        }
+        assert_eq!(
+            unclaimed(root.path()),
+            [
+                logs.join("transcript_full.jsonl"),
+                cc.join("loose.jsonl"),
+                subagents.join("agent-a2.meta.json"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_copy_is_read_under_the_name_it_replaces() {
+        for committed in ["s/x.jsonl", "s/agent-a1.meta.json"].map(Path::new) {
+            assert_eq!(replaced(committed), committed);
+            assert_eq!(replaced(&new_copy_of(committed)), committed);
+        }
+    }
+
+    /// A meta file is one value whatever its line breaks, as the watcher reads
+    /// it: every census reads its fields.
+    #[test]
+    fn a_meta_file_split_over_lines_reads_as_its_one_value() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let meta = d.path().join("r/subagents/agent-a1.meta.json");
+        std::fs::create_dir_all(meta.parent().expect("a parent")).expect("mkdir");
+        let value = serde_json::json!({"requestShape": "foreground", "toolUseId": "toolu_a"});
+        std::fs::write(&meta, serde_json::to_string_pretty(&value).expect("json")).expect("write");
+        assert_eq!(json_units("claude-code", &meta).expect("readable"), [value]);
+    }
+
+    /// A capture's files are what its source's watcher reads, its hook payloads
+    /// and each read transcript's meta file: a file the classifier refuses, a
+    /// meta file no transcript has and a run's driver copy are none of them.
+    #[test]
+    fn a_captures_files_are_what_its_watcher_reads_its_hooks_and_their_meta_files() {
+        let write = |path: &Path| {
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(path, "{}\n").expect("write");
+        };
+        let d = tempfile::tempdir().expect("tempdir");
+        let logs = d.path().join("s/.system_generated/logs");
+        for path in [
+            logs.join("transcript.jsonl"),
+            logs.join("transcript_full.jsonl"),
+            d.path().join(HOOK_PAYLOADS),
+        ] {
+            write(&path);
+        }
+        assert_eq!(
+            capture_files_under("antigravity", d.path()),
+            [d.path().join(HOOK_PAYLOADS), logs.join("transcript.jsonl")]
+        );
+        let d = tempfile::tempdir().expect("tempdir");
+        let subagents = d.path().join("r/subagents");
+        for path in [
+            d.path().join("r.jsonl"),
+            subagents.join("agent-a1.jsonl"),
+            subagents.join("agent-a1.meta.json"),
+            subagents.join("agent-a2.meta.json"),
+            d.path().join(DRIVER_COPY).join("log.jsonl"),
+            d.path().join(HOOK_PAYLOADS),
+        ] {
+            write(&path);
+        }
+        assert_eq!(
+            capture_files_under("claude-code", d.path()),
+            [
+                d.path().join(HOOK_PAYLOADS),
+                subagents.join("agent-a1.jsonl"),
+                subagents.join("agent-a1.meta.json"),
+                d.path().join("r.jsonl"),
+            ]
+        );
     }
 
     #[test]

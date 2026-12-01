@@ -1,0 +1,21 @@
+{
+  "fixtures": [
+    {
+      "match": { "userMessage": "Write the title" },
+      "response": { "content": "Hermetic", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "userMessage": "CHILD-TASK", "hasToolResult": false },
+      "response": { "content": "{stream}", "usage": { "input_tokens": 12, "output_tokens": 7 } },
+      "latency": 500,
+      "chunkSize": 4
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Agent", "arguments": { "description": "HERMETIC-STREAM read the note", "prompt": "CHILD-TASK: read NOTE.txt and report its text.", "subagent_type": "general-purpose" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    }
+  ]
+}

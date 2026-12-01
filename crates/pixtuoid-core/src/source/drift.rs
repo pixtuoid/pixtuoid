@@ -125,12 +125,6 @@ pub enum ShapeDrift<'a> {
         /// The read hit its cap: ours, not an upstream format change.
         truncated: bool,
     },
-    /// A SubagentStop's transcript stem is not its prefixed agent id.
-    SubagentStem {
-        /// The transcript's stem, which the decode keys on.
-        stem: &'a str,
-        agent_id: &'a str,
-    },
 }
 
 /// A consumed upstream data SHAPE drifted: a registry or transcript value that
@@ -146,11 +140,6 @@ pub fn shape_drift(source: &str, shape: ShapeDrift<'_>) {
         ShapeDrift::RegistryUnparsed { path, truncated } => tracing::warn!(
             target: TARGET, source = %source, kind, path = ?path, truncated,
             "a registry file does not parse; liveness falls back to mtime gating"
-        ),
-        ShapeDrift::SubagentStem { stem, agent_id } => tracing::warn!(
-            target: TARGET, source = %source, kind,
-            stem = ?display_safe(stem), agent_id = ?display_safe(agent_id),
-            "a SubagentStop transcript stem is not its prefixed agent id; keying on the stem"
         ),
     }
 }
@@ -170,9 +159,9 @@ mod tests {
             unknown_dispatch("codex", "t");
             shape_drift(
                 "codex",
-                ShapeDrift::SubagentStem {
-                    stem: "s",
-                    agent_id: "a",
+                ShapeDrift::RegistryUnparsed {
+                    path: Path::new("/r.json"),
+                    truncated: false,
                 },
             );
         });
@@ -196,13 +185,7 @@ mod tests {
             unknown_event(source, "ev\u{1b}]0;PWNED\u{7}il\u{202e}Z");
             unknown_dispatch(source, "De\u{1b}[31mlegateZ");
             missing_field(source, "to\u{1b}olZ", "na\u{202e}meZ");
-            shape_drift(
-                source,
-                ShapeDrift::SubagentStem {
-                    stem: &"x".repeat(1000),
-                    agent_id: "a\u{202e}b",
-                },
-            );
+            unknown_event(source, &"x".repeat(1000));
         });
         for bad in ['\u{1b}', '\u{7}', '\u{202e}'] {
             assert!(
@@ -225,9 +208,6 @@ mod tests {
             !out.contains(&"x".repeat(200)),
             "an uncapped value became an uncapped log line:\n{out}"
         );
-        // A `?` field escapes U+202E on its own; only the stripped value
-        // proves `display_safe` ran.
-        assert!(out.contains("agent_id=\"ab\""), "{out}");
     }
 
     /// The diagnostic survives a long home path: what drifted, and whether the
