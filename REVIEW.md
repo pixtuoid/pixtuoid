@@ -131,8 +131,8 @@ concrete attack or invariant-breaking sequence against:
 1. **The shim and config writes**: AGENTS.md invariants 4–5, and
    `install/io.rs`'s lock, atomic-write and permission authority.
    - A config write is atomic, and never destructive on any error, skip or
-     default arm: an existing but unparseable file is never rewritten, and a
-     skip never strips pre-existing hooks.
+     default arm: an existing but unparseable file pixtuoid doesn't own whole
+     is never rewritten, and a skip never strips pre-existing hooks.
    - A shim change (`crates/pixtuoid-hook/`) audits the whole shim for
      never-panic: `args_os()`, no slicing of untrusted bytes, bounded reads,
      `exit(0)` on every error path (#198).

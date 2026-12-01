@@ -1302,13 +1302,20 @@ fn every_target_that_writes_a_config_names_us_in_it() {
     );
 }
 
-/// An owned primary is ours by its path, so one no format reads (a hand edit that
-/// broke it) stays connected for doctor to report, until a disconnect replaces it.
+/// An owned primary is ours by its path, so a torn one (a hand edit that broke it)
+/// stays connected until a disconnect replaces it, and verify reports one its format
+/// can't read. A code plugin's torn half keeps its line-1 sentinel, so it holds hooks.
 #[test]
 fn a_torn_owned_primary_reads_installed_until_a_disconnect_replaces_it() {
     with_fake_hosts(|_| {
+        let mut unread = 0;
         for t in crate::install::TARGETS {
-            let Primary::Owned { render, .. } = t.primary else {
+            let Primary::Owned {
+                render,
+                holds_hooks,
+                ..
+            } = t.primary
+            else {
                 continue;
             };
             let whole = render(io::HOOK_BIN).unwrap();
@@ -1323,15 +1330,21 @@ fn a_torn_owned_primary_reads_installed_until_a_disconnect_replaces_it() {
             std::fs::create_dir_all(cfg.parent().unwrap()).unwrap();
             std::fs::write(&cfg, &torn).unwrap();
             assert!(has_hooks(t, Some(cfg.clone())), "{}: {torn}", t.name);
-            assert!(
-                !verify_target(t, Some(cfg.clone())).is_sound(),
-                "{}: {torn}",
-                t.name
-            );
+            if holds_hooks(&torn).is_err() {
+                unread += 1;
+                let parse = (t.primary.verify())(&torn);
+                assert!(
+                    !parse.issues.is_empty(),
+                    "{}: a primary its format can't read must be a HARD verify issue — got {:?}",
+                    t.name,
+                    parse.issues
+                );
+            }
             uninstall_target(t, Some(cfg.clone()))
                 .unwrap_or_else(|e| panic!("{}: disconnect failed: {e:#}", t.name));
             assert!(!has_hooks(t, Some(cfg)), "{}", t.name);
         }
+        assert!(unread > 0, "no owned primary's format can fail to read it");
     });
 }
 

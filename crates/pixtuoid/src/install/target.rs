@@ -173,7 +173,7 @@ pub enum Primary {
         verify_schema: fn(content: &str) -> crate::install::verify::SchemaParse,
         /// A stub an older pixtuoid's disconnect wrote that the CLI no longer loads,
         /// which a launch rewrites to `removed`. `uninstall`'s `changed` is the
-        /// connected fact, so `holds_hooks` must never read it as ours.
+        /// connected fact, so `holds_hooks` must read it as holding none (`Ok(false)`).
         retired: Option<&'static str>,
     },
 }

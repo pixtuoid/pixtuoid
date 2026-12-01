@@ -48,7 +48,6 @@ pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
     };
     match io::read_config(&path) {
         Ok(c) if c.trim().is_empty() => false,
-        // An uninstall that ERRS means "we could not tell" — never "installed".
         Ok(c) => t
             .primary
             .uninstall(&c)
