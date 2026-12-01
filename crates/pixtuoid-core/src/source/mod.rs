@@ -159,8 +159,7 @@ pub enum AgentEvent {
     },
     /// The turn a hook says its agent is in, ahead of what its transcript
     /// writes of it (a codex child's `UserPromptSubmit`): it opens, closes and
-    /// supersedes no turn, and only that turn's end ends a child its own turn
-    /// end ends.
+    /// supersedes no turn.
     TurnNamed {
         /// The agent the hook names the turn of.
         agent_id: AgentId,

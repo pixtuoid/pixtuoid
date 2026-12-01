@@ -12,10 +12,10 @@ use crate::state::calls::CallLedger;
 use crate::state::requests::ActionRequests;
 use crate::state::turns::TurnLedger;
 
-/// How long the trailing events of a life a hook ended, or of a child's
-/// [`ChildEnd::Reported`] or [`ChildEnd::OwnTurn`] end, are refused (#242,
-/// either transport), and how long a top-level life a hook ended revives only
-/// on a hook start. Hook connections are per-connection
+/// How long the trailing events of a life a hook ended, or of a child end of
+/// its CLI's own ([`Correlation::ended_within_straggler_window`]), are refused
+/// (#242, either transport), and how long a top-level life a hook ended
+/// revives only on a hook start. Hook connections are per-connection
 /// spawned tasks, so a session's SessionEnd and a trailing TurnEnd/ToolUseEnd can
 /// be DELIVERED reordered, and the straggler's `Identity` would otherwise
 /// re-register the ended session with NO SessionEnd left to remove it. The
@@ -32,9 +32,9 @@ pub const STRAGGLER_TTL: Duration = Duration::from_secs(5);
 const HALF_A_POLL: Duration = Duration::from_secs(DEFAULT_POLL_INTERVAL.as_secs() / 2);
 
 /// How long a child's end keeps refusing a transcript re-registration of that
-/// child (#244). Sized past the watcher's poll backstop, the worst case for a
-/// late transcript first-sight, the dead child's echo; a hook past the
-/// straggler window is a new life, which
+/// child (#244), where [`Correlation::recent_child_end`] says. Sized past the
+/// watcher's poll backstop, the worst case for a late transcript first-sight,
+/// the dead child's echo; a hook past the straggler window is a new life, which
 /// [`authorizes`](crate::state::reducer::Reducer::authorizes) readmits under a
 /// live parent.
 #[doc(hidden)]
@@ -87,7 +87,7 @@ impl Lifecycle {
 pub(super) enum ChildEnd {
     /// Its CLI's own SessionEnd for it.
     Reported(SystemTime),
-    /// The end of its own turn its hooks last named
+    /// Its own turn's end
     /// ([`ChildEndInference::OwnTurnEnd`](crate::source::registry::ChildEndInference::OwnTurnEnd)),
     /// read from its own transcript.
     OwnTurn(SystemTime),
@@ -348,6 +348,13 @@ impl Correlation {
             .get(&id)
             .and_then(|l| l.child_end)
             .is_some_and(|end| end.at() > since)
+    }
+
+    /// Whether `id`'s last child end is its own turn's.
+    pub(super) fn ended_own_turn(&self, id: AgentId) -> bool {
+        self.lifecycles
+            .get(&id)
+            .is_some_and(|l| matches!(l.child_end, Some(ChildEnd::OwnTurn(_))))
     }
 
     /// Whether `id`'s child end is at least `age` old.

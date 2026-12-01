@@ -72,15 +72,16 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `spawn_agent` returns at launch
             // (`codex-rs/core/src/tools/handlers/multi_agents/spawn.rs:217-220`),
             // a blocking hook continues a child's turn past its SubagentStop
-            // (`core/src/session/turn.rs:854-894`), and its rollout's turn end
-            // follows the hooks (`core/src/tasks/mod.rs:1059-1097`). Codex's own
-            // status reads a completed turn as the child done and its next
-            // start as it running again (`core/src/agent/status.rs:6-24`); an
-            // interrupted child it keeps unfinished, but a `TurnEnd` carries no
-            // reason, so that child leaves until its next prompt readmits it. An
-            // ephemeral child writes no rollout (`exec/src/cli.rs:63-65`, its
-            // config its parent's, `core/src/agent/child_config.rs:144-146`), so
-            // it ends with its root or the short idle reap; all at rust-v0.172.0.
+            // (`codex-rs/core/src/session/turn.rs:854-894`), and its rollout's
+            // turn end follows the hooks (`codex-rs/core/src/tasks/mod.rs:1059-1097`).
+            // Codex's own status reads a completed turn as the child done and
+            // its next start as it running again, but keeps an interrupted
+            // child unfinished (`codex-rs/core/src/agent/status.rs:6-31`); a
+            // `TurnEnd` carries no reason, so that child leaves until its next
+            // start brings it back. An ephemeral child writes no rollout
+            // (`codex-rs/exec/src/cli.rs:63-65`, its config its parent's,
+            // `codex-rs/core/src/agent/child_config.rs:144-146`), so it ends with
+            // its root or the short idle reap; all at rust-v0.172.0.
             child_end_inference: ChildEndInference::OwnTurnEnd,
             child_hooks_unnamed: false,
             brackets_turns: true,
@@ -140,9 +141,9 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // readiness).
         "SubagentStart" => subagent_start(hook, str::to_owned).map(Some),
         // A child's prompt names the turn it opens
-        // (`core/src/hook_runtime.rs:709-718` at rust-v0.172.0) ahead of its
-        // rollout, so a late read of an earlier turn's end can't end the child
-        // mid-turn.
+        // (`codex-rs/core/src/hook_runtime.rs:709-718` at rust-v0.172.0) ahead
+        // of its rollout, so a late read of an earlier turn's end can't end the
+        // child mid-turn.
         "UserPromptSubmit" => {
             let Some(mut evs) = subagent_fired(hook, str::to_owned)? else {
                 return Ok(None);
@@ -238,10 +239,10 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
             ),
         ],
         // A stop, a root's `Stop` or a child's `SubagentStop`
-        // (`core/src/hook_runtime.rs:383-421`), runs only with no follow-up
-        // pending, yet a blocking hook continues the turn
-        // (`core/src/session/turn.rs:852-894` at rust-v0.172.0): it answers
-        // the turn's requests, and ends nothing.
+        // (`codex-rs/core/src/hook_runtime.rs:383-421`), runs only with no
+        // follow-up pending, yet a blocking hook continues the turn
+        // (`codex-rs/core/src/session/turn.rs:852-894` at rust-v0.172.0): it
+        // answers the turn's requests, and ends nothing.
         CallHook::Stop => turn
             .map(|turn| AgentEvent::UserActionResolved {
                 agent_id,
@@ -252,9 +253,11 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
     })
 }
 
-/// The turn a hook or rollout payload names; codex stamps every one
-/// (`codex-rs/hooks/src/schema.rs` at rust-v0.164.0), so a missing one is
-/// drift.
+/// The turn a hook or rollout payload names; codex stamps every one, a hook's
+/// by its schema (`codex-rs/hooks/src/schema.rs:1111-1181`) and a rollout
+/// bracket's from the same `sub_id` (`codex-rs/core/src/session/mod.rs:2730-2738`,
+/// `codex-rs/core/src/tasks/mod.rs:1059-1097`), at rust-v0.172.0, so a missing
+/// one is drift.
 fn turn_of(obj: &Map<String, Value>, event: &str) -> Option<TurnKey> {
     required(SOURCE_NAME, event, TURN_ID, |k| non_empty(obj, k)).map(|t| TurnKey::Id(t.into()))
 }

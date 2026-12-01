@@ -817,12 +817,28 @@ impl Reducer {
         let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
-        // Its next turn is its next life's, which only a registration revives,
-        // and that revive would close a turn opened here and lose its end.
-        if slot.exiting_at.is_some() && ends_with_own_turn(slot) {
-            return;
-        }
         let brackets = brackets_turns(slot);
+        // A walking-out child's next turn is its CLI's record that it works
+        // again, so it starts the next life here: the hook's start may come
+        // later, or, in a replay at first sight, never, and its revive would
+        // close a turn opened on the walking-out slot and lose that turn's end.
+        if slot.exiting_at.is_some()
+            && ends_with_own_turn(slot)
+            && self.corr.turns.opens(agent_id, &turn)
+        {
+            let (source, session_id, cwd, parent) = (
+                Arc::clone(&slot.source),
+                Arc::clone(&slot.session_id),
+                Arc::clone(&slot.cwd),
+                slot.parent_id,
+            );
+            let ctx = IdentityCtx {
+                source: &source,
+                session_id: &session_id,
+                cwd: &cwd,
+            };
+            self.apply_session_start(scene, agent_id, ctx, parent, from, now);
+        }
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
             return;
         };
@@ -841,8 +857,8 @@ impl Reducer {
     }
 
     /// The `TurnEnd` arm: the agent's work ends, unless the ledger finds the
-    /// end [`End::Stale`]; a child its own turn end ends leaves on the end of
-    /// the turn its hooks last named, or on any where none named one.
+    /// end [`End::Stale`]; it ends a child as [`ChildEndInference::OwnTurnEnd`]
+    /// says.
     fn apply_turn_end(
         &mut self,
         scene: &mut SceneState,
@@ -1211,17 +1227,19 @@ impl Reducer {
             |p: &AgentId| scene.agents.get(p).is_some_and(|s| s.exiting_at.is_none());
         if let Some(slot) = scene.agents.get(&id) {
             // An exiting root revives on a fresh start, an exiting child only
-            // on a hook start while its linked parent lives: a late duplicate
-            // can't un-exit a cascaded subagent.
+            // on a start while its linked parent lives: a late duplicate can't
+            // un-exit a cascaded subagent.
             let revive = slot.exiting_at.is_some()
                 && match attempt.kind {
                     AttemptKind::Start if starts_fresh => {
                         slot.parent_id.is_none() && !revival_owned
                     }
                     // An end that landed on the walking-out slot is a turn whose
-                    // own Start is still to come, reordered (#242).
+                    // own Start is still to come, reordered (#242). A
+                    // transcript's start counts only after an end read from that
+                    // same transcript, which delivers its lines in order.
                     AttemptKind::Start => {
-                        from == Transport::Hook
+                        (from == Transport::Hook || corr.ended_own_turn(id))
                             && slot.parent_id.as_ref().is_some_and(parent_lives)
                             && slot
                                 .exiting_at

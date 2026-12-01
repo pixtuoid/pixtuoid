@@ -1241,26 +1241,14 @@ use pixtuoid_core::source::Resolution;
 use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::state::reducer::STRAGGLER_TTL;
 
+use crate::{keyed_turn_end, turn_start};
+
 fn turn(k: &str) -> TurnKey {
     TurnKey::Id(k.into())
 }
 
 fn apply(r: &mut Reducer, scene: &mut SceneState, ev: AgentEvent, at: SystemTime, tp: Transport) {
     r.apply(scene, ev, at, tp);
-}
-
-fn turn_start(id: AgentId, k: &str) -> AgentEvent {
-    AgentEvent::TurnStart {
-        agent_id: id,
-        turn: turn(k),
-    }
-}
-
-fn keyed_turn_end(id: AgentId, k: &str) -> AgentEvent {
-    AgentEvent::TurnEnd {
-        agent_id: id,
-        turn: Some(turn(k)),
-    }
 }
 
 fn pending(id: AgentId, call: &str, tool: &str, k: &str) -> AgentEvent {

@@ -46,7 +46,7 @@ pub(crate) enum End {
     Stale,
 }
 
-/// Every agent's open turn and closed turns.
+/// Every agent's open turn, closed turns and hook-named turn.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
@@ -74,13 +74,15 @@ impl TurnLedger {
         open.len() + closed.values().map(HashSet::len).sum::<usize>() + newest.len() + named.len()
     }
 
+    /// Whether a start of `id`'s turn `key` opens it, not [`Start::Stale`].
+    pub(crate) fn opens(&self, id: AgentId, key: &TurnKey) -> bool {
+        !self.is_closed(id, key) && !self.is_older_than_newest(id, key)
+    }
+
     /// `id`'s turn `key` started.
     pub(crate) fn start(&mut self, id: AgentId, key: TurnKey) -> Start {
-        if self.is_closed(id, &key) {
-            return Start::Stale;
-        }
         // An in-order stream never goes back to an older position.
-        if self.is_older_than_newest(id, &key) {
+        if !self.opens(id, &key) {
             self.close(id, key);
             return Start::Stale;
         }
