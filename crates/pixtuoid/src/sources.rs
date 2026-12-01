@@ -716,7 +716,7 @@ pub struct ConnectionRow {
 }
 
 /// What [`row_health`] found wrong with a connected source, typed because only
-/// a broken install's row offers the reconnect.
+/// a broken install's row names the reconnect.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
     /// Its [`broken_summary`](crate::doctor::SourceDiagnostics::broken_summary).
