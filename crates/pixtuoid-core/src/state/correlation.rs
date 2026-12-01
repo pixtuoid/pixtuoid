@@ -35,8 +35,8 @@ const HALF_A_POLL: Duration = Duration::from_secs(DEFAULT_POLL_INTERVAL.as_secs(
 /// freshness [`Correlation::recent_child_end`] checks. Sized past the watcher's
 /// poll backstop, the worst case for a late transcript first-sight, the dead
 /// child's echo. Within it [`authorizes`](crate::state::reducer::Reducer::authorizes)
-/// readmits only a new life under a live parent: a hook past the straggler
-/// window, or a start after the child's own turn end ([`ChildEnd::OwnTurn`]).
+/// readmits only a new life under a live parent, and owns which starts count
+/// as one.
 #[doc(hidden)]
 pub const CHILD_END_GATE_TTL: Duration = DEFAULT_POLL_INTERVAL.saturating_add(HALF_A_POLL);
 
