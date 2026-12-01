@@ -4545,17 +4545,11 @@ async fn root_watch_fails_on_a_root_it_cannot_read() {
 /// filter one.
 #[test]
 fn watch_config_admits_no_access_event() {
-    use notify::event::{AccessKind, AccessMode};
-    let kinds = root_watch::watch_config().event_kinds();
-    for access in [
-        AccessKind::Open(AccessMode::Any),
-        AccessKind::Close(AccessMode::Write),
-    ] {
-        assert!(
-            !kinds.matches(&notify::EventKind::Access(access)),
-            "{access:?}"
-        );
-    }
+    assert!(
+        !root_watch::watch_config()
+            .event_kinds()
+            .intersects(notify::EventKindMask::ALL_ACCESS)
+    );
 }
 
 #[test]
