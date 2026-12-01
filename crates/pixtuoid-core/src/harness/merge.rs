@@ -380,11 +380,11 @@ impl Iterator for Merges {
     }
 }
 
-/// Each child of a recorded run that calls a tool after its own end, as
-/// `<child>: <call>`: the run's files (`capture_files_under`) decoded, their
+/// Each call of a recorded run's child after its own end, by the file and line
+/// that names it: the run's files (`capture_files_under`) decoded, their
 /// lines in the order their stamps say they were written, a hook's at its
 /// forwarded-at stamp and a transcript line's at its write stamp
-/// ([`WRITE_STAMPS`]), one with none at its file's last stamp before it, and
+/// (`reads::WRITE_STAMPS`), one with none at its file's last stamp before it, and
 /// a file with none after every stamped line. A child's end is its
 /// `SessionEnd { as_child: true }`, or the end of the call its
 /// [`AgentEvent::Dispatched`] names, unless a background `ParentLink` came

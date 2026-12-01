@@ -31,8 +31,7 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
         .find_map(|v| v["attributionAgent"].as_str().map(str::to_owned))
         .expect("the child names its agent");
-    let hook_lines =
-        super::captures::fixture_lines(&super::captures::sources_root().join(RECORDED_HOOKS));
+    let hook_lines = super::captures::fixture_lines(&recorded_hooks());
     let wire: Vec<serde_json::Value> = hook_lines
         .iter()
         .map(|l| serde_json::from_str(l).expect("valid hook json"))
@@ -80,11 +79,14 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
 
 /// The recording's hook payloads, which every re-record re-keys, so each id
 /// is read off them.
-const RECORDED_HOOKS: &str = "claude_code/fixtures/subagent-hermetic/hook-payloads.jsonl";
+fn recorded_hooks() -> PathBuf {
+    super::captures::scenario_dir("claude-code", "subagent-hermetic")
+        .join(pixtuoid_core::harness::HOOK_PAYLOADS)
+}
 
 /// The recording's `events` payloads, in file order.
 fn recorded_lines(events: &[&str]) -> Vec<String> {
-    super::captures::fixture_lines(&super::captures::sources_root().join(RECORDED_HOOKS))
+    super::captures::fixture_lines(&recorded_hooks())
         .into_iter()
         .filter(|l| {
             serde_json::from_str::<serde_json::Value>(l).expect("valid hook json")
@@ -115,8 +117,7 @@ struct Recorded {
 
 fn recorded(scenario: &str) -> Recorded {
     const SRC: &str = "claude-code";
-    let dir =
-        pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC).join(scenario);
+    let dir = super::captures::scenario_dir(SRC, scenario);
     let transcripts = pixtuoid_core::harness::transcripts_in(SRC, &dir);
     let named = |t: &PathBuf, prefix: &str| {
         t.file_name()
@@ -371,8 +372,7 @@ fn cc_hook_first_subagent_coalesces_with_later_jsonl_session_start() {
 /// child is the root's (#1701).
 #[test]
 fn a_recorded_background_childs_tools_land_on_the_child() {
-    let lines =
-        super::captures::fixture_lines(&super::captures::sources_root().join(RECORDED_HOOKS));
+    let lines = super::captures::fixture_lines(&recorded_hooks());
     let d = Drive::hooks().lines(lines);
     d.assert_clean("claude-code delegation hooks");
     let (child, root) = d.linked_child().expect("the run spawns a child");
@@ -403,8 +403,7 @@ fn a_recorded_background_childs_tools_land_on_the_child() {
 #[test]
 fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
     const SRC: &str = "claude-code";
-    let dir = pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC)
-        .join("tool-run-hermetic");
+    let dir = super::captures::scenario_dir(SRC, "tool-run-hermetic");
     let transcript = pixtuoid_core::harness::transcript_in(SRC, &dir)
         .unwrap_or_else(|found| panic!("one recorded transcript, found {found:?}"));
     let body = std::fs::read_to_string(&transcript).expect("a committed recording");
@@ -448,8 +447,7 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
 /// `SessionStart`'s and then its switch's, which the slot follows.
 #[test]
 fn a_recorded_session_with_no_transcript_follows_its_switch() {
-    let hooks = super::captures::sources_root()
-        .join("claude_code/fixtures/model-switch-hermetic")
+    let hooks = super::captures::scenario_dir("claude-code", "model-switch-hermetic")
         .join(pixtuoid_core::harness::HOOK_PAYLOADS);
     let lines = super::captures::fixture_lines(&hooks);
     let named = |event: &str, key: &str| -> String {

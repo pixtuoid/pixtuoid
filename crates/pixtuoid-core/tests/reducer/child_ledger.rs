@@ -1502,7 +1502,10 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
         let (scene, child) = dispatched_in(order);
         scene.agents[&child].exiting_at.is_some()
     };
-    assert!(!exiting(&[dispatched.clone()]), "its call still runs");
+    assert!(
+        !exiting(std::slice::from_ref(&dispatched)),
+        "its call still runs"
+    );
     assert!(exiting(&[dispatched.clone(), returned.clone()]));
     assert!(
         exiting(&[returned.clone(), dispatched.clone()]),
