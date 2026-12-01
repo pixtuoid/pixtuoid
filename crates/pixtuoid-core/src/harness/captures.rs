@@ -74,8 +74,8 @@ pub(crate) fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Every transcript of `source`'s under a capture `dir`, sorted: what
-/// [`transcripts_under`] admits but for the recorder's own hook payloads.
+/// Every transcript of `source`'s under a capture `dir`, sorted: the sessions
+/// [`watched_under`] takes, but for the recorder's own hook payloads.
 pub fn transcripts_in(source: &str, dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = transcripts_under(source, dir)
         .into_iter()
