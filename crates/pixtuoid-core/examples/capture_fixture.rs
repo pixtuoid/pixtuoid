@@ -991,7 +991,8 @@ mod recorder {
     }
 
     /// `fresh` placed under `dest`, and its meta file beside it where its CLI
-    /// wrote one: the files placed.
+    /// wrote one: the files placed, both beside the committed pair when either is
+    /// committed ([`no_clobber`]), so neither pairs with the other run's.
     fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
         let placed = placement(source, fresh, dest);
         let mut pairs = vec![(fresh.to_path_buf(), placed.clone())];
@@ -1000,8 +1001,9 @@ mod recorder {
         {
             pairs.push((from, to));
         }
+        let committed = pairs.iter().any(|(_, to)| to.exists());
         let place = |(from, to): (PathBuf, PathBuf)| {
-            let out = no_clobber(to);
+            let out = if committed { new_copy_of(&to) } else { to };
             if let Some(dir) = out.parent() {
                 std::fs::create_dir_all(dir)?;
             }
@@ -2764,6 +2766,34 @@ mod recorder {
             assert_eq!(no_clobber(p.clone()), p, "a fresh path is used as-is");
             std::fs::write(&p, "{}").expect("write");
             assert!(no_clobber(p).to_string_lossy().ends_with(".new"));
+        }
+
+        /// A transcript and its meta file land as one pair: both beside the
+        /// committed ones when either is committed, so neither pairs with the
+        /// other run's.
+        #[test]
+        fn a_transcript_and_its_meta_file_land_beside_the_committed_pair_together() {
+            let src = tempfile::tempdir().expect("src");
+            let fresh = src.path().join("p/s1/subagents/agent-a1.jsonl");
+            let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
+            std::fs::create_dir_all(fresh.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(&fresh, "{}\n").expect("write");
+            std::fs::write(&meta, "{}").expect("write");
+            for committed in [
+                "s1/subagents/agent-a1.jsonl",
+                "s1/subagents/agent-a1.meta.json",
+            ] {
+                let dest = tempfile::tempdir().expect("dest");
+                let at = dest.path().join(committed);
+                std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
+                std::fs::write(&at, "{}").expect("write");
+                let placed = place_harvested("claude-code", &fresh, dest.path()).expect("placed");
+                assert_eq!(placed.len(), 2, "{placed:?}");
+                assert!(
+                    placed.iter().all(|p| *p == new_copy_of(&replaced(p))),
+                    "{committed} committed: {placed:?}"
+                );
+            }
         }
 
         #[test]
