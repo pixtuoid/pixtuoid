@@ -503,12 +503,6 @@ pub(crate) fn string_leaves(v: &Value, at: &str, out: &mut BTreeSet<(String, Str
             if let Some(inner) = embedded_json(s) {
                 string_leaves(&inner, at, out);
             }
-            // Each text line too, the unit `probe_text_lines` keeps: a
-            // decoder that matches a line holds its literal there.
-            if s.contains('\n') {
-                let lines = s.split('\n').filter(|l| !l.is_empty());
-                out.extend(lines.map(|l| (at.to_owned(), l.to_owned())));
-            }
             out.insert((at.to_owned(), s.clone()));
         }
         _ => {}

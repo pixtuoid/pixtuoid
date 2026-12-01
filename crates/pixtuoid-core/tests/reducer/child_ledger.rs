@@ -1423,9 +1423,10 @@ fn a_parent_waits_with_its_subagent_on_a_permission_prompt() {
     );
 }
 
-/// A claude-code root dispatching `agent-a1` by call `toolu_a`, the child
-/// registered from its transcript, applied in `order` at one instant.
-fn dispatched_in(order: &[AgentEvent]) -> (SceneState, AgentId) {
+/// `parent`, the claude-code root `s` or a subagent it dispatched, dispatching
+/// `agent-a1` by call `toolu_a`, each child registered from its transcript,
+/// applied in `order` at one instant.
+fn dispatched_in(parent: AgentId, order: &[AgentEvent]) -> (SceneState, AgentId) {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -1440,11 +1441,13 @@ fn dispatched_in(order: &[AgentEvent]) -> (SceneState, AgentId) {
         cwd: PathBuf::from("/repo"),
         parent_id,
     };
-    let lead = [
-        start(root, None),
-        AgentEvent::tool_use_start(root, Some("toolu_a".into()), Some("Agent".into())),
-        start(child, Some(root)),
-    ];
+    let dispatch =
+        |by, call: &str| AgentEvent::tool_use_start(by, Some(call.into()), Some("Agent".into()));
+    let mut lead = vec![start(root, None)];
+    if parent != root {
+        lead.extend([dispatch(root, "toolu_p"), start(parent, Some(root))]);
+    }
+    lead.extend([dispatch(parent, "toolu_a"), start(child, Some(parent))]);
     for event in lead.into_iter().chain(order.iter().cloned()) {
         r.apply(&mut scene, event, at, Transport::Jsonl);
     }
@@ -1453,58 +1456,62 @@ fn dispatched_in(order: &[AgentEvent]) -> (SceneState, AgentId) {
 
 /// A foreground child's end is the end of the call that ran it
 /// (`AgentEvent::Dispatched`), whichever lands first, as the transcript that
-/// writes the call's end and the metadata file that names it are read apart.
-/// A background word ahead of that end, a child the user moved to the
+/// writes the call's end and the metadata file that names it are read apart;
+/// a subagent's own dispatch is paired the same way, and runs on. A
+/// background word ahead of that end, a child the user moved to the
 /// background, keeps it.
 #[test]
 fn a_dispatched_child_ends_with_the_call_that_ran_it() {
-    let (root, child) = (
-        AgentId::from_parts("claude-code", "s"),
-        AgentId::from_parts("claude-code", "agent-a1"),
-    );
-    let dispatched = AgentEvent::Dispatched {
-        agent_id: child,
-        parent_id: root,
-        tool_use_id: "toolu_a".into(),
-    };
-    let returned = AgentEvent::ToolUseEnd {
-        agent_id: root,
-        tool_use_id: Some("toolu_a".into()),
-    };
-    let ran_on = AgentEvent::ParentLink {
-        agent_id: child,
-        parent_id: root,
-        background: true,
-    };
-    let other_call = AgentEvent::ToolUseEnd {
-        agent_id: root,
-        tool_use_id: Some("toolu_b".into()),
-    };
-    let exiting = |order: &[AgentEvent]| {
-        let (scene, child) = dispatched_in(order);
-        scene.agents[&child].exiting_at.is_some()
-    };
-    assert!(
-        !exiting(std::slice::from_ref(&dispatched)),
-        "its call still runs"
-    );
-    assert!(exiting(&[dispatched.clone(), returned.clone()]));
-    assert!(
-        exiting(&[returned.clone(), dispatched.clone()]),
-        "the word lands after the call ended"
-    );
-    assert!(
-        !exiting(&[dispatched.clone(), other_call]),
-        "another call ended"
-    );
-    assert!(
-        !exiting(&[dispatched.clone(), ran_on.clone(), returned.clone()]),
-        "the child runs on past its call"
-    );
-    assert!(
-        !exiting(&[ran_on, returned, dispatched]),
-        "the child runs on past its call, the word last"
-    );
+    let child = AgentId::from_parts("claude-code", "agent-a1");
+    for parent in ["s", "agent-a0"].map(|key| AgentId::from_parts("claude-code", key)) {
+        let dispatched = AgentEvent::Dispatched {
+            agent_id: child,
+            parent_id: parent,
+            tool_use_id: "toolu_a".into(),
+        };
+        let returned = AgentEvent::ToolUseEnd {
+            agent_id: parent,
+            tool_use_id: Some("toolu_a".into()),
+        };
+        let ran_on = AgentEvent::ParentLink {
+            agent_id: child,
+            parent_id: parent,
+            background: true,
+        };
+        let other_call = AgentEvent::ToolUseEnd {
+            agent_id: parent,
+            tool_use_id: Some("toolu_b".into()),
+        };
+        let exiting = |order: &[AgentEvent]| {
+            let (scene, child) = dispatched_in(parent, order);
+            assert!(scene.agents[&parent].exiting_at.is_none(), "{parent:?}");
+            scene.agents[&child].exiting_at.is_some()
+        };
+        assert!(
+            !exiting(std::slice::from_ref(&dispatched)),
+            "{parent:?}: its call still runs"
+        );
+        assert!(
+            exiting(&[dispatched.clone(), returned.clone()]),
+            "{parent:?}"
+        );
+        assert!(
+            exiting(&[returned.clone(), dispatched.clone()]),
+            "{parent:?}: the word lands after the call ended"
+        );
+        assert!(
+            !exiting(&[dispatched.clone(), other_call]),
+            "{parent:?}: another call ended"
+        );
+        assert!(
+            !exiting(&[dispatched.clone(), ran_on.clone(), returned.clone()]),
+            "{parent:?}: the child runs on past its call"
+        );
+        assert!(
+            !exiting(&[ran_on, returned, dispatched]),
+            "{parent:?}: the child runs on past its call, the word last"
+        );
+    }
 }
 
 /// The shapes a codex child's turns arrive in (`codex/fixtures/subagent-hermetic`):

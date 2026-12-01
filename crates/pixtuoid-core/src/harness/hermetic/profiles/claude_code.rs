@@ -240,9 +240,9 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    // A run that fails, is killed or stopped, and a subagent's own dispatch,
-    // which no script reaches.
-    not_yet_literals: &["failed", "killed", "stopped", "parentAgentId"],
+    // A Workflow agent that fails, and a subagent's own dispatch, which no
+    // script reaches.
+    not_yet_literals: &["failed", "parentAgentId"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

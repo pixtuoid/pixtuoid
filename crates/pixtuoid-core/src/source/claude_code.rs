@@ -440,13 +440,16 @@ fn stopped_run(text: &str) -> Option<&str> {
     }
     let id = tagged(lines.next()?, "task-id").filter(|id| id.starts_with(AGENT_TASK))?;
     let mut line = lines.next()?;
-    for optional in ["tool-use-id", "task-type", "output-file"] {
+    for optional in NOTICE_OPTIONAL {
         if tagged(line, optional).is_some() {
             line = lines.next()?;
         }
     }
     STOPPED.contains(&tagged(line, "status")?).then_some(id)
 }
+
+/// The header lines [`stopped_run`] skips between a notice's id and its status.
+const NOTICE_OPTIONAL: [&str; 3] = ["tool-use-id", "task-type", "output-file"];
 
 /// What CC starts a subagent's task id, its agent id, with (`local_agent` in
 /// the 2.1.332 bundle's task-id prefixes): a Bash task's, a Workflow run's
@@ -1244,6 +1247,7 @@ mod tests {
             text.push_str(&format!("\n<task-id>{id}</task-id>"));
         }
         text.push_str("\n<tool-use-id>toolu_1Ife7QDYZclFl2EO</tool-use-id>");
+        text.push_str("\n<task-type>local_agent</task-type>");
         text.push_str("\n<output-file>/tmp/t/tasks/a1.output</output-file>");
         if let Some(status) = status {
             text.push_str(&format!("\n<status>{status}</status>"));
