@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use super::reads::{Spelling, WRITE_STAMPS};
-use super::{BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, Fold};
+use super::{BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, FileKind, Fold};
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
 use crate::state::ActivityState;
@@ -406,16 +406,10 @@ pub fn calls_after_child_end(
     let mut d = Driven::empty();
     tracing::subscriber::with_default(BreadcrumbSink::default(), || -> std::io::Result<()> {
         for (nth, file) in files.iter().enumerate() {
-            let hooks = super::reads::is_hook_payloads(file);
-            let drive = if hooks {
-                Drive::hooks()
-            } else if let Some(sidecar) = Drive::sidecar_at(source, file) {
-                sidecar
-            } else if let Some(transcript) = Drive::transcript_at(source, file) {
-                transcript
-            } else {
+            let Some(drive) = Drive::for_file(source, file) else {
                 continue;
             };
+            let hooks = drive.kind() == FileKind::Hooks;
             let text = std::fs::read_to_string(file)?;
             let mut last = None;
             for (at, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
@@ -466,7 +460,10 @@ pub fn calls_after_child_end(
     for (_, nth, at, event) in lines {
         let called = |call: Option<&str>| {
             let file = files[nth].file_name().unwrap_or_default().to_string_lossy();
-            format!("{file}:{}: a call {call:?} after its child's end", at + 1)
+            format!(
+                "{file}:{}: the child's call {call:?} after its own end",
+                at + 1
+            )
         };
         match event {
             AgentEvent::SessionEnd {
@@ -991,7 +988,7 @@ mod tests {
         assert_eq!(
             found,
             [format!(
-                "{HOOK_PAYLOADS}:1: a call Some(\"t1\") after its child's end"
+                "{HOOK_PAYLOADS}:1: the child's call Some(\"t1\") after its own end"
             )]
         );
     }
@@ -1008,7 +1005,7 @@ mod tests {
         assert_eq!(
             found,
             [format!(
-                "{HOOK_PAYLOADS}:2: a call Some(\"t1\") after its child's end"
+                "{HOOK_PAYLOADS}:2: the child's call Some(\"t1\") after its own end"
             )]
         );
     }

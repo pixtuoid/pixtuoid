@@ -815,14 +815,14 @@ fn judge(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
-            Dispatch::Called,
+            Launch::Called,
             findings,
         ),
         Shape::Fleet => subagent(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
-            Dispatch::Scripted,
+            Launch::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
@@ -1114,7 +1114,7 @@ fn turn_ended(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 
 /// How a delegating run's parent starts its child.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Dispatch {
+enum Launch {
     /// By a dispatch call, which shows the parent Delegating.
     Called,
     /// By a script its own call launches ([`Shape::Fleet`]), which dispatches
@@ -1129,7 +1129,7 @@ fn delegated(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
-    dispatch: Dispatch,
+    launch: Launch,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
     let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
@@ -1235,7 +1235,7 @@ fn delegated(
     } else if !children.iter().all(|&(child, parent)| ended(child, parent)) {
         findings.push((Label::Fail, "the child session never ended".into()));
     }
-    if dispatch == Dispatch::Called
+    if launch == Launch::Called
         && !children
             .iter()
             .all(|&(_, parent)| reaches.contains(&(parent, Reach::Delegating)))
@@ -1249,10 +1249,10 @@ fn subagent(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
-    dispatch: Dispatch,
+    launch: Launch,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let children = delegated(events, reaches, inference, dispatch, findings);
+    let children = delegated(events, reaches, inference, launch, findings);
     // A call shown on both is the child's work on the parent's sprite (#1701).
     let calls = |id: AgentId| -> BTreeSet<&str> {
         events
@@ -1317,7 +1317,7 @@ fn child_ended_early(
             _ => false,
         })
     };
-    if !delegated(events, reaches, inference, Dispatch::Called, findings)
+    if !delegated(events, reaches, inference, Launch::Called, findings)
         .iter()
         .all(|&(_, parent)| ended(parent))
     {
@@ -2364,7 +2364,7 @@ mod tests {
             .flatten()
             .collect();
         let mut findings = Vec::new();
-        subagent(events, &reaches, inference, Dispatch::Called, &mut findings);
+        subagent(events, &reaches, inference, Launch::Called, &mut findings);
         findings
     }
 
@@ -2603,7 +2603,7 @@ mod tests {
                 &run,
                 &reaches,
                 ChildEndInference::Durable,
-                Dispatch::Called,
+                Launch::Called,
                 &mut findings,
             );
             assert!(

@@ -55,7 +55,7 @@ impl Strip {
 pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
     let mut strip = Strip::default();
     for file in files {
-        let Some(drive) = drive_for(source, file) else {
+        let Some(drive) = Drive::for_file(source, file) else {
             continue;
         };
         let (raw, mut lines) = match parsed_lines(file)? {
@@ -111,7 +111,7 @@ fn moved_past(read: &str, gone: &BTreeSet<usize>) -> Option<String> {
 /// left `null`; `false` when no decoder reads `file`, which a strip leaves as
 /// it is.
 pub(crate) fn strip_lines(source: &str, file: &Path, lines: &mut [Value]) -> bool {
-    let Some(drive) = drive_for(source, file) else {
+    let Some(drive) = Drive::for_file(source, file) else {
         return false;
     };
     strip_with(source, &drive, lines);
@@ -286,15 +286,6 @@ pub(crate) fn is_hook_payloads(file: &Path) -> bool {
         .is_some_and(|n| n.starts_with(crate::harness::HOOK_PAYLOADS))
 }
 
-fn drive_for(source: &str, file: &Path) -> Option<Drive> {
-    if is_hook_payloads(file) {
-        Some(Drive::hooks())
-    } else {
-        Drive::sidecar_at(source, file)
-            .or_else(|| Drive::transcript(source, &file.to_string_lossy()))
-    }
-}
-
 type Parsed = (Vec<String>, Vec<Value>);
 
 fn parsed_lines(file: &Path) -> std::io::Result<Result<Parsed, serde_json::Error>> {
@@ -460,8 +451,9 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
 /// Whether `key` under `at` is a line-framed file's write stamp, which the strip
 /// keeps whether or not a decoder reads it, but on a line that goes or blanks
 /// whole: the merge test (`tests/sources/merge.rs`) orders a session's two
-/// streams by it, and the corpus rule ([`calls_after_child_end`](super::merge::calls_after_child_end))
-/// a run's every file.
+/// streams by it, and the corpus rule's
+/// [`calls_after_child_end`](super::merge::calls_after_child_end) a run's every
+/// file.
 fn is_write_stamp(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
     matches!(kind, FileKind::Session | FileKind::Records)
         && at.is_empty()
@@ -617,7 +609,7 @@ mod tests {
             .iter()
             .filter_map(|f| {
                 let (_, lines) = parsed_lines(f).ok()?.ok()?;
-                Some(events_of(source, &drive_for(source, f)?, &lines))
+                Some(events_of(source, &Drive::for_file(source, f)?, &lines))
             })
             .collect()
     }
@@ -702,7 +694,7 @@ mod tests {
             !kept.contains(PLANTED),
             "an unread text line stayed: {kept:?}"
         );
-        let drive = drive_for("codex", &rollout).expect("a transcript");
+        let drive = Drive::for_file("codex", &rollout).expect("a transcript");
         let base = events_of("codex", &drive, &stripped);
         let kept: Vec<&str> = kept.split('\n').collect();
         assert!(
@@ -1113,13 +1105,13 @@ mod tests {
                 failures.push(format!("{label}: no record to judge its reads against"));
                 continue;
             };
-            let jsonl = capture.files();
-            if jsonl.is_empty() {
+            let held = capture.files();
+            if held.is_empty() {
                 failures.push(format!("{label}: a provenance with no bytes under it"));
                 continue;
             }
             let d = tempfile::tempdir().expect("tempdir");
-            let files: Vec<PathBuf> = jsonl
+            let files: Vec<PathBuf> = held
                 .iter()
                 .map(|from| {
                     let to = d.path().join(from.strip_prefix(scenario).expect("under"));
@@ -1134,7 +1126,10 @@ mod tests {
                      misses"
                 ));
             }
-            for f in files.iter().filter(|f| drive_for(source, f).is_none()) {
+            for f in files
+                .iter()
+                .filter(|f| Drive::for_file(source, f).is_none())
+            {
                 failures.push(format!(
                     "{label}: {} cannot be routed as {source}, so the walk would skip it",
                     f.display()
@@ -1148,7 +1143,7 @@ mod tests {
                     "{label}: the strip changed its events from {before:?} to {after:?}"
                 ));
             }
-            let rewritten = files.iter().zip(&jsonl).any(|(stripped, committed)| {
+            let rewritten = files.iter().zip(&held).any(|(stripped, committed)| {
                 std::fs::read(stripped).ok() != std::fs::read(committed).ok()
             });
             if rewritten {

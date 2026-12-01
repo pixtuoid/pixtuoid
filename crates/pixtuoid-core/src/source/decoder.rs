@@ -152,18 +152,6 @@ impl Sidecar {
         (self.has_one)(&transcript).then_some(transcript)
     }
 
-    /// The events `bytes`, the file's opening [`Self::MAX_BYTES`], hold for the
-    /// transcript `transcript`; `None` until they hold one whole JSON value.
-    pub(crate) fn events(
-        self,
-        bytes: &[u8],
-        transcript: &str,
-        source: &str,
-    ) -> Option<Vec<AgentEvent>> {
-        let value = serde_json::from_slice(bytes).ok()?;
-        Some((self.decode)(transcript, source, &value))
-    }
-
     /// The sidecar file `claim`'s transcript at `path` still has to read: none
     /// once read, and none for a transcript without one, which leaves `claim`
     /// read.
@@ -180,9 +168,9 @@ impl Sidecar {
         file
     }
 
-    /// What `read`, its [`Self::unread`] file's bytes, sends: its events once
-    /// they hold one whole value, which leaves `claim` read, and nothing until
-    /// then.
+    /// What `read`, its [`Self::unread`] file's opening [`Self::MAX_BYTES`], sends
+    /// for the transcript `transcript`: its events once they hold one whole JSON
+    /// value, which leaves `claim` read, and nothing until then.
     pub(crate) fn take(
         self,
         claim: &mut super::first_sight::Registration,
@@ -190,10 +178,10 @@ impl Sidecar {
         transcript: &str,
         source: &str,
     ) -> Vec<AgentEvent> {
-        match read.and_then(|bytes| self.events(&bytes, transcript, source)) {
-            Some(events) => {
+        match read.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) {
+            Some(value) => {
                 claim.sidecar_read = true;
-                events
+                (self.decode)(transcript, source, &value)
             }
             None => Vec::new(),
         }

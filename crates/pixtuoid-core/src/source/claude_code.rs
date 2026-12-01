@@ -105,8 +105,8 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// `agent_id` beside the ROOT's `session_id`
 /// (<https://code.claude.com/docs/en/hooks>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
-/// (`Ok(None)`), but its `PostToolUse`, whose dispatch's child may run on past
-/// it.
+/// (`Ok(None)`), all but its `PostToolUse`, whose dispatch's child may run on
+/// past it.
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_start};
     match hook.event {
@@ -1186,8 +1186,8 @@ mod tests {
 
     /// A session started before the install that unregistered `SubagentStop`
     /// keeps sending it until it restarts (`install::claude::HOST`'s
-    /// `Refresh::NextStart`): it decodes to nothing and says so, once per
-    /// subagent stop.
+    /// `Refresh::NextStart`): it errs as unsupported and breadcrumbs
+    /// `unknown_event`, once per subagent stop.
     #[test]
     fn an_unregistered_subagent_stop_is_drift() {
         let stop = json!({"hook_event_name": "SubagentStop", "session_id": "s",

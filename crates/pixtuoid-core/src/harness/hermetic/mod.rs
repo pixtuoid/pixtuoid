@@ -268,9 +268,9 @@ pub enum Shape {
     /// A turn that hands a file read to a child session: the parent delegates,
     /// the child registers as its child and reads, and both end.
     Subagent,
-    /// A turn that launches a run of one agent a script, not a dispatch call,
-    /// starts (Claude Code's Workflow): the agent registers as the session's
-    /// child and reads, and both end.
+    /// A turn that launches a run whose one agent a script starts, not a dispatch
+    /// call (Claude Code's Workflow): the agent registers as the session's child
+    /// and reads, and both end.
     Fleet,
     /// A turn the model answers with an error a CLI does not retry (a 400): the
     /// session registers, and its turn ends failed.

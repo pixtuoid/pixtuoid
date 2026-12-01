@@ -319,10 +319,9 @@ pub struct Drive {
 pub enum FileKind {
     /// Hook payloads, one per line, each with the shim's stamps.
     Hooks,
-    /// A session's transcript, which a first sight reads.
+    /// A file the classifier calls `PathKind::Session`.
     Session,
-    /// Records its CLI writes of other sessions' work, which no first sight
-    /// reads.
+    /// A file the classifier calls `PathKind::Records`.
     Records,
     /// A transcript's sidecar: one value, written with no line end.
     Sidecar,
@@ -414,6 +413,17 @@ impl Drive {
     /// [`Drive::transcript`] over the transcript at `path`.
     pub fn transcript_at(source: &str, path: &Path) -> Option<Self> {
         Self::transcript(source, &path.to_string_lossy())
+    }
+
+    /// The drive for a capture's `file` of `source`'s: its hook payloads, a
+    /// transcript's sidecar, or a transcript; `None` for a file no decoder of
+    /// `source`'s reads.
+    pub(crate) fn for_file(source: &str, file: &Path) -> Option<Self> {
+        if reads::is_hook_payloads(file) {
+            Some(Self::hooks())
+        } else {
+            Self::sidecar_at(source, file).or_else(|| Self::transcript_at(source, file))
+        }
     }
 
     /// Drive a transcript's lines through `source`'s own `LineDecoder` on

@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::{Drive, FileKind, Fold};
 use pixtuoid_core::source::AgentEvent;
+use pixtuoid_core::source::claude_code::SOURCE_NAME as SRC;
 
 /// The watcher's first sight of a transcript, before any line of it decodes.
 const FIRST_SIGHT: [&str; 0] = [];
@@ -80,7 +81,7 @@ fn cc_subagent_links_renames_and_cascades_on_parent_exit() {
 /// The recording's hook payloads, which every re-record re-keys, so each id
 /// is read off them.
 fn recorded_hooks() -> PathBuf {
-    super::captures::scenario_dir("claude-code", "subagent-hermetic")
+    super::captures::scenario_dir(SRC, "subagent-hermetic")
         .join(pixtuoid_core::harness::HOOK_PAYLOADS)
 }
 
@@ -132,8 +133,6 @@ fn recorded(scenario: &str) -> Recorded {
         records,
     }
 }
-
-const SRC: &str = "claude-code";
 
 /// Whether a file is a subagent's transcript: a session's whose path names a
 /// parent.
@@ -230,7 +229,7 @@ fn a_foreground_child_leaves_with_the_call_that_ran_it() {
         panic!("one child: {:?}", r.children);
     };
     assert!(
-        pixtuoid_core::harness::sidecar_of("claude-code", child).is_some_and(|m| m.is_file()),
+        pixtuoid_core::harness::sidecar_of(SRC, child).is_some_and(|m| m.is_file()),
         "its metadata file is recorded beside it"
     );
     let live = children_exiting(&[child]);
@@ -405,7 +404,6 @@ fn a_recorded_background_childs_tools_land_on_the_child() {
 /// usage: in this recording, the thinking and the tool call of one reply.
 #[test]
 fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
-    const SRC: &str = "claude-code";
     let dir = super::captures::scenario_dir(SRC, "tool-run-hermetic");
     let transcript = pixtuoid_core::harness::transcript_in(SRC, &dir)
         .unwrap_or_else(|found| panic!("one recorded transcript, found {found:?}"));
