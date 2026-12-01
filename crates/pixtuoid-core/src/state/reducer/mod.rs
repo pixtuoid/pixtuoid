@@ -248,6 +248,9 @@ enum Refusal {
     Straggler,
     /// A re-registration of a child that already ended (#244).
     ChildEnded,
+    /// A re-registration of a child its own turn end walked out, under a
+    /// parent that walks out too.
+    ParentLeaving,
     /// A transcript sight of a top-level life a hook ended.
     HookOwnsRevival,
 }
@@ -268,6 +271,12 @@ impl Refusal {
                 ?session_id,
                 ?proposed_parent,
                 "skipped child SessionStart — the child already ended (#244)"
+            ),
+            Self::ParentLeaving => tracing::debug!(
+                ?agent_id,
+                ?session_id,
+                ?proposed_parent,
+                "skipped child SessionStart — its own turn ended and its parent walks out"
             ),
             Self::HookOwnsRevival => tracing::debug!(
                 ?agent_id,
@@ -1248,6 +1257,11 @@ impl Reducer {
             starts_fresh && from != Transport::Hook && corr.hook_owns_revival(id, now);
         let parent_lives =
             |p: &AgentId| scene.agents.get(p).is_some_and(|s| s.exiting_at.is_none());
+        // Whether a child its own turn end walked out comes back under `p`: a
+        // parent walking out cascaded it, and its removal would leave behind
+        // a slot registered now; one with no slot yet is a root a startup scan
+        // lists after it.
+        let takes_back = |p: &AgentId| scene.agents.get(p).is_none_or(|s| s.exiting_at.is_none());
         if let Some(slot) = scene.agents.get(&id) {
             // An exiting root revives on a fresh start, an exiting child only
             // on a hook start or its own next turn while its linked parent
@@ -1268,13 +1282,10 @@ impl Reducer {
                     }
                     // Its CLI's record that it works again, read after the turn
                     // end that walked it out on the transcript that wrote both,
-                    // in order. A parent walking out cascaded it; one with no
-                    // slot yet is a root a startup scan lists after it.
+                    // in order.
                     AttemptKind::NextTurn => {
                         corr.last_end_was_own_turn(id)
-                            && slot.parent_id.as_ref().is_some_and(|p| {
-                                scene.agents.get(p).is_none_or(|s| s.exiting_at.is_none())
-                            })
+                            && slot.parent_id.as_ref().is_some_and(takes_back)
                     }
                     AttemptKind::Identity => false,
                 };
@@ -1282,6 +1293,11 @@ impl Reducer {
         }
         let refusal = match attempt.kind {
             AttemptKind::Start if starts_fresh => revival_owned.then_some(Refusal::HookOwnsRevival),
+            _ if corr.last_end_was_own_turn(id)
+                && attempt.parent.as_ref().is_some_and(|p| !takes_back(p)) =>
+            {
+                Some(Refusal::ParentLeaving)
+            }
             // #242: hook deliveries ride per-connection tasks, so an end can be
             // DECODED ahead of its life's trailing events. A hook start after
             // the walkout is the child's next turn, judged below: the slot's
