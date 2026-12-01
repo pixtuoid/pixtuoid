@@ -31,13 +31,14 @@ pub const STRAGGLER_TTL: Duration = Duration::from_secs(5);
 /// The slack a window sized past the watcher's polls adds to them.
 const HALF_A_POLL: Duration = Duration::from_secs(DEFAULT_POLL_INTERVAL.as_secs() / 2);
 
-/// How long a child's end keeps refusing a transcript re-registration of that
-/// child (#244), where [`Correlation::recent_child_end`] says. Sized past the
-/// watcher's poll backstop, the worst case for a late transcript first-sight,
-/// the dead child's echo; a hook past the straggler window, or a start on the
-/// transcript that wrote the child's own turn end ([`ChildEnd::OwnTurn`]), is a
-/// new life, which [`authorizes`](crate::state::reducer::Reducer::authorizes)
-/// readmits under a live parent.
+/// How long a child's end refuses a re-registration of that child (#244), where
+/// [`Correlation::recent_child_end`] says: any under no live parent, and a
+/// transcript's first sight under a live one. Sized past the watcher's poll
+/// backstop, the worst case for a late transcript first-sight, the dead child's
+/// echo; a hook past the straggler window, or a start on the transcript that
+/// wrote the child's own turn end ([`ChildEnd::OwnTurn`]), is a new life, which
+/// [`authorizes`](crate::state::reducer::Reducer::authorizes) readmits under a
+/// live parent.
 #[doc(hidden)]
 pub const CHILD_END_GATE_TTL: Duration = DEFAULT_POLL_INTERVAL.saturating_add(HALF_A_POLL);
 

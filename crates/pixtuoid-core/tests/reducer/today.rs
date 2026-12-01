@@ -218,7 +218,7 @@ fn a_replay_never_reaches_the_day() {
             &[Live, Tick, Start, Tokens(100), Day(0, 0)],
         ),
         (
-            "a session's end closes its next life",
+            "a reaped session's next life starts closed",
             &[Start, Live, End, Reap, Start, Tokens(100), Day(0, 0)],
         ),
         (

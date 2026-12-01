@@ -932,10 +932,8 @@ impl Reducer {
         };
         let resolved = self.close_turn(scene, agent_id, ended, from);
         self.end_item(scene, agent_id, resolved, applies, now);
-        let ended_turn = turn.as_ref().or(implied.as_ref());
-        let named_turn_ended = applies
-            && (self.corr.turns.named(&agent_id)).is_none_or(|named| Some(named) == ended_turn);
-        if named_turn_ended
+        let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
+        if no_turn_named_ahead
             && let Some(slot) = scene.agents.get_mut(&agent_id)
             && ends_with_own_turn(slot)
         {
@@ -1325,9 +1323,10 @@ impl Reducer {
                 None => None,
                 // The CLI starting the child again (a CC resume, a codex
                 // child's next turn), under a parent that still lives: one
-                // walking out would leave behind a slot registered now, and one
-                // with no slot is gone, since its rollout registers in the scan
-                // that registered this child, its process holding both open.
+                // walking out would leave behind a slot registered now. A codex
+                // child's parent with no slot is gone, since its rollout
+                // registers in the scan that registered this child, its process
+                // holding both open.
                 Some(_) if after_end && attempt.parent.as_ref().is_some_and(parent_lives) => None,
                 Some(_) => Some(Refusal::ChildEnded),
             },
