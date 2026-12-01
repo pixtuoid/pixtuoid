@@ -40,7 +40,7 @@ pub(crate) enum SceneSink {
 }
 
 /// Headless's end of the transition log: the lines to write, and the queue
-/// its own health lines join.
+/// its own death lines join.
 pub(crate) struct HeadlessLog {
     pub(crate) lines: mpsc::Receiver<String>,
     pub(crate) queue: LogQueue,
@@ -90,7 +90,7 @@ impl SceneSink {
 /// The live pipeline's caller-facing handles; the scene reaches the caller
 /// through the [`SceneSink`] it handed in.
 pub(crate) struct Pipeline {
-    pub(crate) health_rx: watch::Receiver<Vec<SourceDeath>>,
+    pub(crate) deaths_rx: watch::Receiver<Vec<SourceDeath>>,
     /// Where the run's one painter publishes ([`publish_floor_caps`]) the
     /// capacities [`reducer_task`] seats against.
     pub(crate) floor_caps: watch::Sender<[usize; MAX_FLOORS]>,
@@ -107,9 +107,9 @@ pub(crate) fn publish_floor_caps(
 }
 
 /// Wire and spawn the whole live pipeline: presence channel + exit watch →
-/// [`build_source_set`] → event/health channels → boot-seeded floor-caps
+/// [`build_source_set`] → event/deaths channels → boot-seeded floor-caps
 /// watch → [`reducer_task`] publishing to `scene` →
-/// `SourceManager::spawn_with_health`.
+/// `SourceManager::spawn`.
 pub(crate) fn spawn_pipeline(
     socket_path: PathBuf,
     connected: ConnectedSources,
@@ -137,18 +137,17 @@ pub(crate) fn spawn_pipeline(
         DayCount::local(),
     ));
 
-    // Source-health side channel: a fatal source exit must reach the painter's
-    // footer. Deliberately NOT an AgentEvent — the one event channel carries agent
-    // activity, not source lifecycle.
-    let (health_tx, health_rx) = watch::channel(Vec::new());
+    // Source-death side channel, deliberately NOT an AgentEvent: the one event
+    // channel carries agent activity, not source lifecycle.
+    let (deaths_tx, deaths_rx) = watch::channel(Vec::new());
     let mut manager = SourceManager::new();
     for src in sources {
         manager = manager.with_source(src);
     }
-    manager.spawn_with_health(tx, health_tx);
+    manager.spawn(tx, deaths_tx);
 
     Pipeline {
-        health_rx,
+        deaths_rx,
         floor_caps,
     }
 }

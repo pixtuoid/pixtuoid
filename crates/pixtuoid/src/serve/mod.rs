@@ -154,7 +154,7 @@ async fn serve(
     let capacities = [FALLBACK_DESKS; MAX_FLOORS];
     let (sink, scene) = SceneSink::latest(capacities);
     let connected = ConnectedSources::new(connected);
-    let Pipeline { mut health_rx, .. } = spawn_pipeline(
+    let Pipeline { mut deaths_rx, .. } = spawn_pipeline(
         socket.unwrap_or_else(ClaudeCodeSource::default_socket_path),
         connected.clone(),
         capacities,
@@ -165,13 +165,15 @@ async fn serve(
     let mut out = crate::cli_stdout();
     writeln!(out, "{}", greeting(local_host(), port))?;
 
-    let deaths = health_rx.clone();
     let live = connected.clone();
-    let rows = Arc::new(move || {
-        // Out of the watch first: reading files under its read lock holds the writer.
-        let deaths = deaths.borrow().clone();
-        crate::sources::device_rows(&connected.snapshot(), &deaths, &drift)
-    });
+    let rows = {
+        let deaths_rx = deaths_rx.clone();
+        Arc::new(move || {
+            // Out of the watch first: reading files under its read lock holds the writer.
+            let deaths = deaths_rx.borrow().clone();
+            crate::sources::device_rows(&connected.snapshot(), &deaths, &drift)
+        })
+    };
     let change = Arc::new(move |who: &str, source: &str, on: bool| {
         crate::sources::device_change(&config_path, &live, who, source, on)
     });
@@ -212,8 +214,8 @@ async fn serve(
                     tokio::time::sleep(ACCEPT_BACKOFF).await;
                 }
             },
-            Ok(()) = health_rx.changed() => {
-                let deaths = health_rx.borrow_and_update().clone();
+            Ok(()) = deaths_rx.changed() => {
+                let deaths = deaths_rx.borrow_and_update().clone();
                 for death in unseen_deaths(&deaths, &mut deaths_seen) {
                     // A full log disk is no reason to end every device's stream.
                     let _ = writeln!(out, "{}", format_source_death(death));

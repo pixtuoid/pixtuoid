@@ -108,9 +108,9 @@ pub(crate) fn live_for(
     now: SystemTime,
     source_id: &str,
     scene: &SceneState,
-    health: &[SourceDeath],
+    deaths: &[SourceDeath],
 ) -> LiveInfo {
-    let dead = crate::sources::died(source_id, health);
+    let dead = crate::sources::died(source_id, deaths);
     // Registry-driven, so a second daemon source inherits this the day its row
     // lands — no name match here.
     let is_daemon =
@@ -156,14 +156,14 @@ pub(crate) fn live_view(
     now: SystemTime,
     rows: &[ConnectionRow],
     scene: &SceneState,
-    health: &[SourceDeath],
+    deaths: &[SourceDeath],
     job: Option<&super::PanelJob>,
 ) -> Vec<(ConnectionRow, LiveInfo)> {
     rows.iter()
         .map(|r| {
             let live = LiveInfo {
                 in_flight: job.and_then(|j| j.op_for(r.source_id)),
-                ..live_for(now, r.source_id, scene, health)
+                ..live_for(now, r.source_id, scene, deaths)
             };
             (r.clone(), live)
         })
