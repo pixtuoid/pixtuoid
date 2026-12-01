@@ -15,9 +15,9 @@ use serde_json::Value;
 
 const SRC: &str = "codex";
 const SUBAGENT: &str = "subagent-hermetic";
-const STOP_HOOK: &str = "subagent-stop-hook-hermetic";
+pub(super) const STOP_HOOK: &str = "subagent-stop-hook-hermetic";
 
-fn capture(scenario: &str) -> PathBuf {
+pub(super) fn capture(scenario: &str) -> PathBuf {
     pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC).join(scenario)
 }
 
@@ -31,7 +31,7 @@ fn hook_lines() -> Vec<String> {
 
 /// The scenario's child rollout, the one whose head names a parent, and its
 /// lines.
-fn child_rollout(scenario: &str) -> (PathBuf, Vec<String>) {
+pub(super) fn child_rollout(scenario: &str) -> (PathBuf, Vec<String>) {
     pixtuoid_core::harness::transcripts_in(SRC, &capture(scenario))
         .into_iter()
         .map(|t| (super::captures::fixture_lines(&t), t))

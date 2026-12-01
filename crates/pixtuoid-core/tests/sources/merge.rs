@@ -423,16 +423,10 @@ fn a_code_mode_cell_s_gated_call_stands_until_its_resolution() {
 /// out, so every order of its blocked stop's run leaves it exiting or gone.
 #[test]
 fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
-    let dir = pixtuoid_core::harness::fixtures_dir(&sources_root(), "codex")
-        .join("subagent-stop-hook-hermetic");
-    let rollout = (pixtuoid_core::harness::transcripts_in("codex", &dir).into_iter())
-        .find(|t| {
-            let head: Value =
-                serde_json::from_str(&fixture_lines(t)[0]).expect("a recorded line is JSON");
-            text(&head, "/payload/parent_thread_id").is_some()
-        })
-        .expect("the child's rollout");
-    let mut run = Run::of_transcript("codex", &dir.join(HOOK_PAYLOADS), rollout);
+    use super::codex::{STOP_HOOK, capture, child_rollout};
+    let (rollout, _) = child_rollout(STOP_HOOK);
+    let hooks = capture(STOP_HOOK).join(HOOK_PAYLOADS);
+    let mut run = Run::of_transcript("codex", &hooks, rollout);
     let event = |v: &Value| text(v, "/hook_event_name").map(str::to_owned);
     let child = (run.hook_values.iter())
         .find(|v| event(v).as_deref() == Some("SubagentStart"))
