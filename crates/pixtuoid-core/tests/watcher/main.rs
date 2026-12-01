@@ -68,12 +68,7 @@ async fn write_lines(path: &std::path::Path, lines: &[serde_json::Value]) {
 
 fn backdate(path: &std::path::Path, secs: u64) {
     let mtime = SystemTime::now() - Duration::from_secs(secs);
-    std::fs::File::options()
-        .write(true)
-        .open(path)
-        .unwrap()
-        .set_times(std::fs::FileTimes::new().set_modified(mtime))
-        .unwrap();
+    std::fs::set_times(path, std::fs::FileTimes::new().set_modified(mtime)).unwrap();
 }
 
 fn cc_session_start_line(uuid: &str, cwd: &str) -> serde_json::Value {
