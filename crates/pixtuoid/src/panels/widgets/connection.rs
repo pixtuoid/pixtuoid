@@ -9,10 +9,9 @@ use super::{
 };
 
 use crate::panels::connection::{
-    ConnState, ConnectionFrame, ConnectionRow, LiveFacet, LiveInfo, no_action_hint,
+    ConnState, ConnectionFrame, ConnectionRow, Health, LiveFacet, LiveInfo, no_action_hint,
 };
 use crate::panels::keys;
-use crate::sources::Health;
 use pixtuoid_scene::theme::Theme;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -120,7 +119,8 @@ pub(crate) fn paint_connection_panel(
         scroll(&if let Some(op) = live.in_flight {
             format!("{} \u{2026}", op.progress_word())
         } else if let Some(h) = &row.health {
-            // A CLI this machine lacks gets the reconnect key's hint instead.
+            // A reconnect repairs neither drift nor a CLI this machine lacks, so
+            // only a present CLI's broken install names its key.
             match (h, row.state) {
                 (Health::Broken(_), ConnState::Connected) => format!(
                     "{} \u{2014} press {} to reconnect",

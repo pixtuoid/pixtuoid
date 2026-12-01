@@ -468,10 +468,11 @@ fn plan(want: bool, connected: bool, broken: impl FnOnce() -> bool) -> Action {
     }
 }
 
-/// PURE [`plan`] of every source from the CURRENT connected-set to the DESIRED
-/// one — the declarative "connected set = exactly these" semantics `sources set`
-/// needs. Ids outside the source registry are ignored here; the I/O wrapper
-/// validates them up front so an unknown id is a loud error, not a silent drop.
+/// [`plan`] of every source from the CURRENT connected-set to the DESIRED one,
+/// its only I/O `broken`'s — the declarative "connected set = exactly these"
+/// semantics `sources set` needs. Ids outside the source registry are ignored
+/// here; the I/O wrapper validates them up front so an unknown id is a loud
+/// error, not a silent drop.
 pub(crate) fn plan_reconcile(
     current: &HashSet<String>,
     desired: &HashSet<String>,
@@ -619,8 +620,9 @@ pub(crate) fn toggle_intent(state: ConnState) -> ToggleIntent {
 }
 
 /// A paired device's change of `source` to `on`, [`plan`]ned as `sources set` plans
-/// one, made and audited for the device `who`: what it did, or `None` for a source
-/// this build doesn't know.
+/// one, save that it connects no CLI this machine lacks, as the Sources panel
+/// doesn't, made and audited for the device `who`: what it did, or `None` for a
+/// source this build doesn't know.
 #[cfg(feature = "serve")]
 pub(crate) fn device_change(
     cfg: &Path,
@@ -661,16 +663,11 @@ fn change_from(
     on: bool,
     present: impl FnOnce() -> bool,
 ) -> Made {
-    let is_connected = connected.is_connected(sid);
-    // As in the Sources panel, a CLI this machine lacks is never connected.
+    // No key or device connects a CLI this machine lacks.
     if on && !present() {
-        return if is_connected {
-            unchanged(sid, on)
-        } else {
-            Made::no_cli(sid)
-        };
+        return Made::no_cli(sid);
     }
-    let done = match plan(on, is_connected, || install_broken(sid)) {
+    let done = match plan(on, connected.is_connected(sid), || install_broken(sid)) {
         Action::Connect => connect_source(cfg, connected, sid),
         Action::Disconnect => disconnect_source(cfg, connected, sid),
         Action::NoOp => return unchanged(sid, on),
@@ -713,7 +710,8 @@ pub struct ConnectionRow {
     pub config_path: Option<PathBuf>,
     /// `None` ⇒ connect/disconnect is a flag-only flip (no hooks to write).
     pub target: Option<&'static Target>,
-    /// Cached health summary: a CONNECTED row's worst issue; `None` for any other.
+    /// Cached health: a connected source's worst issue, its CLI present or not;
+    /// `None` for a disconnected one.
     pub health: Option<Health>,
 }
 
@@ -1425,6 +1423,32 @@ mod tests {
         assert!(!nocli_intent_on.cli_present, "an absent CLI is not present");
     }
 
+    /// The `--json` `health` a consumer shows is each health's line.
+    #[test]
+    fn status_from_row_publishes_each_health_as_its_line() {
+        for (health, line) in [
+            (
+                Health::Broken("install broken: shim binary missing: /x".into()),
+                "\u{26a0} install broken: shim binary missing: /x",
+            ),
+            (
+                Health::Drift(3),
+                "\u{26a0} 3 decode drift \u{2014} run `pixtuoid doctor`",
+            ),
+        ] {
+            let row = ConnectionRow {
+                source_id: "codex",
+                label_prefix: "cx",
+                display_name: "Codex CLI",
+                state: ConnState::Connected,
+                config_path: None,
+                target: None,
+                health: Some(health),
+            };
+            assert_eq!(status_from_row(&row).health.as_deref(), Some(line));
+        }
+    }
+
     #[cfg(feature = "serve")]
     fn plain_row(state: ConnState) -> ConnectionRow {
         ConnectionRow {
@@ -1639,8 +1663,8 @@ mod tests {
         );
     }
 
-    /// The panel's rules and words: an absent CLI never connected can't connect,
-    /// and one still connected can disconnect.
+    /// The panel's rules and words: no absent CLI connects, and one still
+    /// connected can disconnect.
     #[cfg(feature = "serve")]
     #[test]
     fn a_device_cant_connect_a_missing_cli_but_can_disconnect_one() {
@@ -1669,6 +1693,10 @@ mod tests {
 
         assert_eq!(change(&PRESENT, true).outcome(), Outcome::Connected);
         assert!(is_connected(&cfg, "copilot"));
+
+        let refused = change(&ABSENT, true);
+        assert_eq!(refused.line("Copilot CLI"), line, "connected, as the panel");
+        assert!(connected.is_connected("copilot"));
 
         assert_eq!(change(&ABSENT, false).outcome(), Outcome::Disconnected);
         assert!(!is_connected(&cfg, "copilot"));

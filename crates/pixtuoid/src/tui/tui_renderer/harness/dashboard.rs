@@ -1,8 +1,7 @@
 use super::*;
 
-use crate::panels::connection::{ConnState, ConnectionFrame};
+use crate::panels::connection::{ConnState, ConnectionFrame, Health};
 use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
-use crate::sources::Health;
 
 #[test]
 fn dashboard_popup_renders_labels_states_and_live_tool() {
@@ -416,7 +415,10 @@ fn connection_panel_empty_rows_renders_panel_with_blank_detail() {
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("Sources"), "title missing:\n{text}");
-    assert!(text.contains("j/k move"), "footer missing:\n{text}");
+    assert!(
+        text.contains("j/k move \u{b7} t toggle \u{b7} r reconnect \u{b7} s/esc close"),
+        "footer missing:\n{text}"
+    );
     assert!(
         !text.contains("installed at"),
         "empty rows → blank detail, no install hint:\n{text}"

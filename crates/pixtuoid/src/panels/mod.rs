@@ -745,8 +745,7 @@ fn result_line(
 }
 
 /// A change's line about one source, and the row it is about, which the
-/// panel selects: on a failed row [`keys::SOURCE_TOGGLE`], or after a reconnect
-/// [`keys::SOURCE_RECONNECT`], retries the change.
+/// panel selects so a failed change can be retried there.
 #[derive(Debug, Clone)]
 struct ChangeNotice {
     source_id: &'static str,
@@ -795,8 +794,8 @@ fn onboarding_notices(outcomes: &[crate::sources::SourceChange]) -> Vec<ChangeNo
 
 /// Show a finished change's notices on the Sources panel, its rows now
 /// `rows`: on the open panel as its result line, else, for a notice that is
-/// not quiet, by opening it on the first failed row, where [`ChangeNotice`]'s
-/// key retries it, or on the first noted one.
+/// not quiet, by opening it on the first failed row, where it can be retried,
+/// or on the first noted one.
 fn surface_notices(
     ui: &mut ui_state::UiState,
     rows: Vec<connection::ConnectionRow>,
@@ -1172,7 +1171,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
             }
         }
         KeyAction::ConnectionReconnect => match selected_source(&cx.ui.connection) {
-            // As the toggle's hint: a CLI this machine lacks is never connected.
+            // No key or device connects a CLI this machine lacks.
             Some((connection::ConnState::NoCli { .. }, _, _, hint)) => {
                 cx.ui.connection.last_result = Some(hint);
             }

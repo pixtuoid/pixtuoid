@@ -419,8 +419,9 @@ impl UiState {
     /// Park the selection on `source_id`'s row, leaving it where it is when the
     /// panel has no such row. `open_connection` deliberately CARRIES the previous
     /// index, so a caller that opens the panel about ONE source has to say which;
-    /// otherwise the [`keys::SOURCE_TOGGLE`](super::keys::SOURCE_TOGGLE) it
-    /// offers acts on an unrelated row. Unlike `connection_move` this keeps
+    /// otherwise the [`keys::SOURCE_TOGGLE`](super::keys::SOURCE_TOGGLE) and
+    /// [`keys::SOURCE_RECONNECT`](super::keys::SOURCE_RECONNECT) it offers act on
+    /// an unrelated row. Unlike `connection_move` this keeps
     /// `last_result` — the reason the panel opened.
     pub(crate) fn select_connection_source(&mut self, source_id: &str) {
         if let Some(idx) = self

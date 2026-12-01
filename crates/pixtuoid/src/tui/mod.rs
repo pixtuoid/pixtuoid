@@ -374,7 +374,7 @@ pub(crate) struct TuiSession {
         tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
     /// The hook socket (Unix) / named pipe (Windows) the daemon bound.
     pub socket_path: std::path::PathBuf,
-    /// The Sources panel's mutation seam: a toggle calls `connected.set(src, on)`, which
+    /// The Sources panel's mutation seam: a change calls `connected.set(src, on)`, which
     /// the reducer task's reconciler observes (gate + graceful evict).
     pub connected: crate::runtime::ConnectedSources,
     /// Where the warn-floor log lives, for the Sources panel's drift history.
@@ -1568,7 +1568,7 @@ mod apply_key_action_tests {
         assert_eq!(h.ui.running_job, None);
     }
 
-    /// A CLI this machine lacks is never connected, again or not.
+    /// No key or device connects a CLI this machine lacks.
     #[test]
     fn a_reconnect_of_a_missing_cli_is_its_hint() {
         let mut h = Harness::new();
