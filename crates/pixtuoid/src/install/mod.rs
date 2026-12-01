@@ -33,8 +33,8 @@ use target::{BinaryStrategy, Primary, Target};
 /// own config is cleaned by command ([`target::HostRegistration::shim_hooks`]).
 pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 
-/// A primary [`installed_primary`] found installed, the only file [`verify_target`]
-/// reads: verify would report an uninstalled config as "broken".
+/// A primary [`installed_primary`] found installed, the one [`verify_target`]
+/// verifies: verify would report an uninstalled config as "broken".
 #[derive(Debug)]
 pub(crate) struct InstalledPrimary(PathBuf);
 
