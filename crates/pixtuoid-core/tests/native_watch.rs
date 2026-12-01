@@ -266,6 +266,43 @@ async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path)
     handle.abort();
 }
 
+/// A subtree inotify can't watch is rescanned at once: a recursive watch
+/// reports it as an error and keeps the rest (notify's
+/// `docs/UPGRADING_V8_TO_V9.md:306-309` at `notify-9.0.0`), here a directory
+/// without read access, which `inotify_add_watch(2)` refuses
+/// (<https://man7.org/linux/man-pages/man2/inotify_add_watch.2.html>).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use pixtuoid_core::source::jsonl::ProbeSnapshot;
+    let dir = TempDir::new().unwrap();
+    let sealed = dir.path().join("sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let uuid = "ff000000-0000-7000-8000-0000000000f8";
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let watcher = codex_watcher(dir.path().to_path_buf()).with_liveness_probe(std::sync::Arc::new(
+        move || {
+            let mut live = ProbeSnapshot::default();
+            live.bind_pid(uuid.to_string(), std::process::id() as i32);
+            Some(live)
+        },
+    ));
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+
+    // Each pass vouches the probe's id once, the boot's first.
+    let mut passes = 0;
+    collect_until(&mut rx, "a pass past the boot's", |e| {
+        passes += usize::from(matches!(e, AgentEvent::ProofOfLife { .. }));
+        passes == 2
+    })
+    .await;
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    handle.abort();
+}
+
 /// codex and omp hold their transcript open for the whole session, and macOS's
 /// FSEvents reports a file's writes only at its close (xnu
 /// `bsd/vfs/vfs_vnops.c:887-893` at `f6217f89`). Each source's own poll is
