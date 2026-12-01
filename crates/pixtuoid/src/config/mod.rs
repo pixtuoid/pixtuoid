@@ -204,7 +204,8 @@ pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
 
 /// The directory `pixtuoid/` config lives under: a set `XDG_CONFIG_HOME`, else
 /// `$HOME/.config`. A relative or empty `XDG_CONFIG_HOME` falls through
-/// (`nonempty_abs_env` owns the rule) rather than resolving against the CWD.
+/// ([`nonempty_abs_env`](crate::install::io::nonempty_abs_env) owns the rule) rather
+/// than resolving against the CWD.
 pub(crate) fn config_base() -> Option<PathBuf> {
     crate::install::io::nonempty_abs_env("XDG_CONFIG_HOME")
         .or_else(|| pixtuoid_core::platform::user_home_opt().map(|h| h.join(".config")))

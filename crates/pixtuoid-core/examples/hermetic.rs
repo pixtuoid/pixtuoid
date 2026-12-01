@@ -103,9 +103,7 @@ mod run {
     /// (a subcommand, flag, field or the `latest` tag), a package name, which
     /// npm keeps URL-safe
     /// (<https://docs.npmjs.com/cli/v11/configuring-npm/package-json#name>), or a parsed
-    /// [`Version`], none holding a character `cmd.exe` escapes (a batch file
-    /// decodes its arguments non-standardly:
-    /// <https://doc.rust-lang.org/std/process/struct.Command.html#method.arg>).
+    /// [`Version`], none holding a character `cmd.exe` escapes.
     const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
 
     /// Whether `name` is on `list`, as `windows` compares variable names: there

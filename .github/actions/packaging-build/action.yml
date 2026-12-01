@@ -13,9 +13,12 @@ runs:
         # The Ubuntu image keeps Homebrew off PATH ("Homebrew note",
         # https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md#homebrew-note).
         if [[ $RUNNER_OS == Linux ]]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
-        # The images set HOMEBREW_NO_AUTO_UPDATE (https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/scripts/build/install-homebrew.sh#L18),
+        # The images set HOMEBREW_NO_AUTO_UPDATE
+        # (https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/scripts/build/install-homebrew.sh#L18,
+        # https://github.com/actions/runner-images/blob/macos-26-arm64/20261123.0526/images/macos/assets/bashrc#L29),
         # and homebrew-core's test-bot runs Homebrew/brew's HEAD
-        # (https://github.com/Homebrew/actions/blob/b4c226ae32acab42c7c2c0745ad224a1e9958022/setup-homebrew/main.sh#L49),
+        # (https://github.com/Homebrew/actions/blob/61b401267256bb9c047d6d1481b176d5772a0ba7/setup-homebrew/main.sh#L116-L122,
+        # https://github.com/Homebrew/actions/blob/61b401267256bb9c047d6d1481b176d5772a0ba7/setup-homebrew/main.sh#L222),
         # which only a developer's update reaches
         # (https://github.com/Homebrew/brew/blob/53c5856230/Library/Homebrew/cmd/update.sh#L595-L602).
         HOMEBREW_DEVELOPER=1 brew update
