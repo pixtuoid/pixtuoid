@@ -746,15 +746,13 @@ mod recorder {
         let scenario = hermetic::profile(&manifest.source)
             .and_then(|p| p.scenario(&manifest.scenario))
             .ok_or_else(|| std::io::Error::other(format!("{named}: no profiled scenario")))?;
-        let payloads: Vec<String> = match std::fs::read_to_string(run.join(HOOK_PAYLOADS)) {
-            Ok(text) => text
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-                .map(str::to_owned)
-                .collect(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        let hooks = run.join(HOOK_PAYLOADS);
+        let text = match std::fs::read_to_string(&hooks) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e),
         };
+        let payloads = wire_units(&manifest.source, &hooks, &text);
         if let Some(why) = foreign_hooks(&manifest.source, &payloads) {
             return Err(std::io::Error::other(format!("{named}: {why}")));
         }

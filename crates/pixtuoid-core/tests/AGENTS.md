@@ -62,9 +62,8 @@ feature): every `tests/sources/` shell over captured bytes,
 `pixtuoid/tests/wire_to_pixels.rs`, `fuzz/fuzz_targets/`, and the on-demand
 `corpus_check`. A shell:
 
-- supplies a recording's lines (`harness::WireLine::read_recorded`), reordered
-  or cut, never decoded events, over time through a `harness::Fold`, and
-  asserts;
+- supplies wire bytes (`harness::WireLine`, `WireBody`), reordered or cut,
+  never decoded events, over time through a `harness::Fold`, and asserts;
 - does not re-roll decode→reduce;
 - never re-derives the first-sight seed's `AgentId`, which comes from the
   source's `DESCRIPTOR`: a driver keyed off anything else registers nothing.

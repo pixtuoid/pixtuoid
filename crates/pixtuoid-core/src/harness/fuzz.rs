@@ -25,13 +25,6 @@ pub fn hook(bytes: &[u8]) {
     hooked(bytes);
 }
 
-/// What [`hook`] decodes, for the test holding it to the listener's framing
-/// (`source::hook`), which only that module's `handle_conn` reaches.
-#[cfg(test)]
-pub(crate) fn hook_events(bytes: &[u8]) -> Vec<crate::AgentEvent> {
-    hooked(bytes).events
-}
-
 /// [`hook`]'s drive.
 fn hooked(bytes: &[u8]) -> Driven {
     let lines = (bytes.split(|b| *b == b'\n')).map_while(|line| std::str::from_utf8(line).ok());
@@ -306,6 +299,21 @@ mod tests {
         );
         let past_a_bad_line = [b"\xff\n".as_slice(), payload].concat();
         assert_eq!(hooked(&past_a_bad_line).registered(), 0);
+    }
+
+    /// What keeps the hook fuzz target on the framing production runs.
+    #[cfg(feature = "native")]
+    #[tokio::test]
+    async fn the_hook_fuzz_target_frames_a_connection_as_handle_conn_does() {
+        let payload: &[u8] =
+            br#"{"_pixtuoid_source":"claude-code","session_id":"s","cwd":"/repo","hook_event_name":"SessionStart"}"#;
+        let unterminated = payload.to_vec();
+        let past_a_bad_line = [b"\xff\n".as_slice(), payload].concat();
+        let past_blank_lines = [b"\n  \n".as_slice(), payload, b"\n"].concat();
+        for bytes in [unterminated, past_a_bad_line, past_blank_lines] {
+            let listened = crate::source::hook::conn_events(&bytes).await;
+            assert_eq!(listened, hooked(&bytes).events, "{bytes:?}");
+        }
     }
 
     #[cfg(feature = "native")]

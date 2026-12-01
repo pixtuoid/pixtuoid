@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
 pub(crate) use pixtuoid_core::harness::sources_root;
-use pixtuoid_core::harness::{HOOK_PAYLOADS, WireLine};
+use pixtuoid_core::harness::{HOOK_PAYLOADS, WireBody, WireLine};
 use pixtuoid_core::source::decoder::{FORWARDED_AT_STAMP, SOURCE_STAMP};
 use pixtuoid_core::source::registry;
 
@@ -500,7 +500,12 @@ fn every_capture_is_recorded_at_its_sources_pin() {
 fn no_child_calls_after_its_own_end() {
     let mut worked_on = Vec::new();
     for c in every_capture() {
-        let files = c.claimed();
+        let files: Vec<_> = (c.claimed().into_iter())
+            .map(|f| {
+                let body = WireBody::read_recorded(&f).unwrap_or_else(|e| panic!("{e}"));
+                (f, body)
+            })
+            .collect();
         let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
             .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
         worked_on.extend(

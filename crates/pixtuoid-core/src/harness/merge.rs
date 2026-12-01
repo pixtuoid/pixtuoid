@@ -17,7 +17,8 @@ use serde_json::Value;
 
 use super::reads::{Spelling, WRITE_STAMPS};
 use super::{
-    BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, FileKind, Fold, WireLine,
+    BreadcrumbSink, CASCADE_TICK, Decode, Delivered, Drive, Driven, FileKind, Fold, WireBody,
+    WireLine,
 };
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
@@ -127,7 +128,9 @@ impl Drive {
         let mut decoded = Driven::empty();
         // Each line arrives alone, so it is a read of its own.
         let (own, mut fold) = (self.own_agent(), Fold::default());
-        let read = |line: &str, events| fold.deliver(self, own, &[Some(line)], events);
+        let read = |line: &WireLine, events| {
+            fold.deliver(self, own, &[Some(line.as_str())], events, line.vouch)
+        };
         let sink = BreadcrumbSink::default();
         let (hooks, transcript) = tracing::subscriber::with_default(sink.clone(), || {
             let hooks = written(
@@ -187,7 +190,7 @@ fn stamp_of(v: &Value, spelling: Spelling) -> Option<(Duration, Duration)> {
 fn written<S: Borrow<WireLine>>(
     decode: &Decode,
     lines: &[S],
-    mut read: impl FnMut(&str, Vec<AgentEvent>) -> Vec<Delivered>,
+    mut read: impl FnMut(&WireLine, Vec<AgentEvent>) -> Vec<Delivered>,
     d: &mut Driven,
     stamp: impl Fn(&Value) -> Option<(Duration, Duration)>,
     other_earliest: Option<SystemTime>,
@@ -197,14 +200,14 @@ fn written<S: Borrow<WireLine>>(
     let mut at = SystemTime::UNIX_EPOCH;
     let lines = lines
         .iter()
-        .map(|l| l.borrow().as_str())
-        .filter(|l| !l.trim().is_empty());
+        .map(Borrow::borrow)
+        .filter(|l| !l.as_str().trim().is_empty());
     for (index, line) in lines.enumerate() {
         let mut own = None;
         let parsed = |v: &Value| {
             own = stamp(v).map(|(since, within)| (SystemTime::UNIX_EPOCH + since, within));
         };
-        let decoded = decode.line(Some(line), d, parsed);
+        let decoded = decode.line(Some(line.as_str()), d, parsed);
         stamps.push(own);
         if let Some((stamped, _)) = own {
             at = stamped;
@@ -386,8 +389,8 @@ impl Iterator for Merges {
 }
 
 /// Each call of a recorded run's child after its own end, by the file and unit
-/// ([`wire_units`](super::wire_units)) that names it: the run's files
-/// (`capture_files_under`) decoded, their units in the order their stamps say
+/// ([`wire_units`](super::wire_units)) that names it: the run's `files`
+/// (`capture_files_under`), each with its bytes, decoded, their units in the order their stamps say
 /// they were written, a hook's at its forwarded-at stamp and a transcript's at
 /// its write stamp (`reads::WRITE_STAMPS`), one with none at its file's nearest
 /// stamp before it, or at its first where none comes before; two files' units
@@ -401,10 +404,10 @@ impl Iterator for Merges {
 ///
 /// # Errors
 ///
-/// If a file cannot be read.
+/// If a file is not UTF-8.
 pub fn calls_after_child_end(
     source: &str,
-    files: &[std::path::PathBuf],
+    files: &[(std::path::PathBuf, WireBody)],
 ) -> std::io::Result<Vec<String>> {
     use std::collections::HashMap;
     let stamp_key = WRITE_STAMPS.iter().find(|(s, ..)| *s == source);
@@ -412,15 +415,16 @@ pub fn calls_after_child_end(
     let mut links = HashMap::new();
     let mut d = Driven::empty();
     tracing::subscriber::with_default(BreadcrumbSink::default(), || -> std::io::Result<()> {
-        for (file_ix, file) in files.iter().enumerate() {
+        for (file_ix, (file, body)) in files.iter().enumerate() {
             let Some(drive) = Drive::for_file(source, file) else {
                 continue;
             };
             let hooks = drive.kind() == FileKind::Hooks;
-            let text = std::fs::read_to_string(file)?;
+            let text = std::str::from_utf8(body.as_bytes())
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
             let (mut first, mut last) = (None, None);
             for (unit_ix, unit) in
-                (super::captures::wire_units(source, file, &text).into_iter()).enumerate()
+                (super::captures::wire_units(source, file, text).into_iter()).enumerate()
             {
                 let mut own = None;
                 let decoded = drive.decode.line(Some(unit), &mut d, |v: &Value| {
@@ -470,6 +474,7 @@ pub fn calls_after_child_end(
         };
         let called = |call: Option<&str>| {
             let name = files[file_ix]
+                .0
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy();
@@ -968,7 +973,7 @@ mod tests {
     }
 
     /// The corpus rule's findings over a claude-code run of `files`, each
-    /// `(path, units)` under a fresh directory, one unit per line.
+    /// `(path, units)`, one unit per line.
     fn cc_calls_after_child_end(files: &[(&str, Vec<Value>)]) -> Vec<String> {
         let texts: Vec<(&str, String)> = (files.iter())
             .map(|(name, units)| (*name, units.iter().map(|u| format!("{u}\n")).collect()))
@@ -977,18 +982,12 @@ mod tests {
     }
 
     /// The corpus rule's findings over a claude-code run of `files`, each
-    /// `(path, text)` under a fresh directory.
+    /// `(path, text)`.
     fn cc_calls_over(files: &[(&str, String)]) -> Vec<String> {
-        let d = tempfile::tempdir().expect("tempdir");
-        let paths: Vec<std::path::PathBuf> = (files.iter())
-            .map(|(name, text)| {
-                let path = d.path().join(name);
-                std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
-                std::fs::write(&path, text).expect("write");
-                path
-            })
+        let files: Vec<_> = (files.iter())
+            .map(|(name, text)| (name.into(), WireBody::unchecked(text.clone().into_bytes())))
             .collect();
-        calls_after_child_end("claude-code", &paths).expect("readable")
+        calls_after_child_end("claude-code", &files).expect("UTF-8")
     }
 
     /// The child `a1`'s notice on its root's transcript, written at `ms`.
