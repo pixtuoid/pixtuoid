@@ -35,7 +35,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             id_from_path: ag_id_from_path,
             classifier: classify_path,
             head_filter: None,
-            sidecar: None,
+            meta_file: None,
             // AG step lines carry no cwd field at all
             // (`antigravity/fixtures/tool-run-hermetic`); the cwd rides the hooks'
             // `workspacePaths`.

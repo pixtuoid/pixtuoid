@@ -9,7 +9,7 @@ use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
 use crate::AgentId;
-use crate::source::decoder::{HeadFilter, HeadVerdict, Sidecar};
+use crate::source::decoder::{HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
     HEAD_BYTES, HeadFields, Life, Registration, Sight, each_life, extract_head_fields,
     first_sight_start, holds_life, last_life, transcript_session,
@@ -376,8 +376,8 @@ pub(super) async fn walk_jsonl(
         cursor_now
     };
     if cursor_now == file_len {
-        // Its CLI may write the sidecar after the transcript's last line.
-        read_sidecar(path, decoders, ctx).await;
+        // Its CLI may write the meta file after the transcript's last line.
+        read_meta_file(path, decoders, ctx).await;
         return;
     }
     if file_len - cursor_now > MAX_PENDING_BYTES {
@@ -454,7 +454,7 @@ pub(super) async fn walk_jsonl(
         if matches!(seen.lock().await.get(path), Some(Sight::Claimed(_))) {
             rescan_skipped_tail(path, decoders, ctx).await;
         }
-        read_sidecar(path, decoders, ctx).await;
+        read_meta_file(path, decoders, ctx).await;
         return;
     }
 
@@ -593,23 +593,23 @@ pub(super) async fn walk_jsonl(
             return;
         }
     }
-    read_sidecar(path, decoders, ctx).await;
+    read_meta_file(path, decoders, ctx).await;
 }
 
-/// Send what `path`'s sidecar holds, once: on a walk its registration stands
+/// Send what `path`'s meta file holds, once: on a walk its registration stands
 /// on, the first time the file holds one whole value.
-async fn read_sidecar(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
+async fn read_meta_file(path: &Path, decoders: SourceDecoders, ctx: &WatchCtx<'_>) {
     let file = match ctx.seen.lock().await.get_mut(path) {
-        Some(Sight::Claimed(claim)) => Sidecar::unread(decoders.sidecar, claim, path),
+        Some(Sight::Claimed(claim)) => MetaFile::unread(decoders.meta_file, claim, path),
         _ => None,
     };
-    let Some((sidecar, file)) = file else {
+    let Some((meta_file, file)) = file else {
         return;
     };
-    let read = read_prefix(&file, Sidecar::MAX_BYTES).await;
+    let read = read_prefix(&file, MetaFile::MAX_BYTES).await;
     let transcript = crate::id::normalize_path_key(&path.to_string_lossy());
     let events = match ctx.seen.lock().await.get_mut(path) {
-        Some(Sight::Claimed(claim)) => sidecar.take(claim, read, &transcript, ctx.source),
+        Some(Sight::Claimed(claim)) => meta_file.take(claim, read, &transcript, ctx.source),
         _ => return,
     };
     for ev in events {
@@ -674,7 +674,7 @@ async fn emit_registration(
             let registration = Registration {
                 start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
                 label: Some(label),
-                sidecar_read: false,
+                meta_read: false,
             };
             seen.lock()
                 .await

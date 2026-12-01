@@ -35,7 +35,7 @@ use crate::source::decoder::LineDecoder;
 use crate::source::first_sight::{HeadLabel, Sight};
 
 use crate::source::decoder::PathClassifier;
-use crate::source::decoder::{HeadFilter, Sidecar};
+use crate::source::decoder::{HeadFilter, MetaFile};
 pub use crate::source::decoder::{IdDeriver, TailActivity};
 
 /// Derives an agent's display label from its transcript `(path, source, cwd)`.
@@ -76,7 +76,7 @@ struct SourceDecoders {
     id_derive: folded::FoldedDeriver,
     classifier: PathClassifier,
     head_filter: Option<HeadFilter>,
-    sidecar: Option<Sidecar>,
+    meta_file: Option<MetaFile>,
     cwd_derive: CwdDeriver,
     head_label: Option<HeadLabel>,
 }
@@ -203,7 +203,7 @@ impl JsonlWatcher {
                 id_derive: folded::FoldedDeriver::new(row.id_from_path),
                 classifier: row.classifier,
                 head_filter: row.head_filter,
-                sidecar: row.sidecar,
+                meta_file: row.meta_file,
                 cwd_derive: native.cwd_derive.unwrap_or(no_cwd_from_path),
                 head_label: native.head_label,
             },

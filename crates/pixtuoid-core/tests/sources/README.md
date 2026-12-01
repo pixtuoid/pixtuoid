@@ -106,7 +106,7 @@ came, with no stamp check, strip or scan.
   otherwise `just hermetic --record` replaces its bytes and record whole.
   `just capture-fixture` never overwrites committed bytes: it
   writes `<name>.new` beside them, to diff rather than trust. Only `*.jsonl`,
-  each transcript's sidecar (`harness::capture_files_under`) and
+  each transcript's meta file (`harness::capture_files_under`) and
   `provenance.json` are read, so a `.new` you don't `mv` over the old changes
   nothing.
 - **It records only on Unix.** The corpus pins Unix realpaths and cwds, so on
@@ -157,7 +157,7 @@ tests/sources/<module>/fixtures/<scenario>/
     <transcript>.jsonl     # JSONL transcript lines, fed to the source's LineDecoder
                            # (JSONL-bearing sources only — a hook-only row,
                            # transcript: None, ships NO transcript)
-    <transcript><suffix>   # its sidecar, one JSON value its CLI writes beside it
+    <transcript><suffix>   # its meta file, one JSON value its CLI writes beside it
                            # (Claude Code's agent-<id>.meta.json)
     <records>.jsonl        # a file of records the classifier names, fed to the same
                            # LineDecoder (Claude Code's Workflow journal.jsonl)

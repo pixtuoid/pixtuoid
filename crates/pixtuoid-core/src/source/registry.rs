@@ -14,7 +14,7 @@ use crate::source::jsonl::{ActivityRecency, CwdDeriver, LabelDeriver};
 use serde_json::{Map, Value};
 
 use crate::source::decoder::{
-    CwdExtractor, HeadFilter, IdDeriver, LineDecoder, ParentExtractor, PathClassifier, Sidecar,
+    CwdExtractor, HeadFilter, IdDeriver, LineDecoder, MetaFile, ParentExtractor, PathClassifier,
     default_id_from_path, extract_top_level_cwd,
 };
 use crate::source::{
@@ -296,7 +296,7 @@ pub(crate) struct Transcript {
         not(any(feature = "native", feature = "harness")),
         expect(dead_code, reason = "only a tree walk reads it")
     )]
-    pub(crate) sidecar: Option<Sidecar>,
+    pub(crate) meta_file: Option<MetaFile>,
     /// First-sight cwd extractor for the walker's transcript head scan. The
     /// walker dispatches by the SCANNED source, so one source's shape is never
     /// tried against another's transcript.
@@ -684,8 +684,8 @@ pub(crate) fn classifier_for(source: &str) -> PathClassifier {
 /// The file this source writes beside its transcripts, which a driver reads as
 /// the watcher does (`None` for one that writes none).
 #[cfg(feature = "harness")]
-pub(crate) fn sidecar_for(source: &str) -> Option<Sidecar> {
-    transcript_for(source)?.sidecar
+pub(crate) fn meta_file_for(source: &str) -> Option<MetaFile> {
+    transcript_for(source)?.meta_file
 }
 
 /// The content half of the same choice, for the same reason.

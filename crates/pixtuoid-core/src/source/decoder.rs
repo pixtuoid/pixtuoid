@@ -121,30 +121,30 @@ pub(crate) type ParentExtractor = fn(&Value) -> Option<String>;
     not(any(feature = "native", feature = "harness")),
     expect(dead_code, reason = "only a tree walk reads it")
 )]
-pub(crate) struct Sidecar {
+pub(crate) struct MetaFile {
     /// What its file name adds to its transcript's file stem.
     pub(crate) suffix: &'static str,
     /// Whether the transcript at a path has one.
     pub(crate) has_one: fn(&Path) -> bool,
     /// Its events, for the transcript at the normalized path the line decoder
     /// reads.
-    pub(crate) decode: fn(transcript: &str, source: &str, sidecar: &Value) -> Vec<AgentEvent>,
+    pub(crate) decode: fn(transcript: &str, source: &str, meta_file: &Value) -> Vec<AgentEvent>,
 }
 
 #[cfg(any(feature = "native", feature = "harness"))]
-impl Sidecar {
+impl MetaFile {
     /// How much of one is read: Claude Code's own cap on reading its
     /// `agent-<id>.meta.json` (`cz(g,65536)` in the 2.1.332 bundle).
     pub(crate) const MAX_BYTES: usize = 64 * 1024;
 
-    /// Where the transcript at `transcript` keeps its sidecar, if it has one.
+    /// Where the transcript at `transcript` keeps its meta file, if it has one.
     pub(crate) fn path_for(self, transcript: &Path) -> Option<PathBuf> {
         let stem = transcript.file_stem()?.to_str()?;
         (self.has_one)(transcript)
             .then(|| transcript.with_file_name(format!("{stem}{}", self.suffix)))
     }
 
-    /// The transcript whose sidecar `file` is, if it is one.
+    /// The transcript whose meta file `file` is, if it is one.
     #[cfg(feature = "harness")]
     pub(crate) fn transcript_of(self, file: &Path) -> Option<PathBuf> {
         let stem = file.file_name()?.to_str()?.strip_suffix(self.suffix)?;
@@ -152,19 +152,19 @@ impl Sidecar {
         (self.has_one)(&transcript).then_some(transcript)
     }
 
-    /// The sidecar file `claim`'s transcript at `path` still has to read: none
+    /// The meta file `claim`'s transcript at `path` still has to read: none
     /// once read, and none for a transcript without one, which leaves `claim`
     /// read.
     pub(crate) fn unread(
-        sidecar: Option<Self>,
+        meta_file: Option<Self>,
         claim: &mut super::first_sight::Registration,
         path: &Path,
     ) -> Option<(Self, PathBuf)> {
-        if claim.sidecar_read {
+        if claim.meta_read {
             return None;
         }
-        let file = sidecar.and_then(|s| Some((s, s.path_for(path)?)));
-        claim.sidecar_read = file.is_none();
+        let file = meta_file.and_then(|s| Some((s, s.path_for(path)?)));
+        claim.meta_read = file.is_none();
         file
     }
 
@@ -180,7 +180,7 @@ impl Sidecar {
     ) -> Vec<AgentEvent> {
         match read.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) {
             Some(value) => {
-                claim.sidecar_read = true;
+                claim.meta_read = true;
                 (self.decode)(transcript, source, &value)
             }
             None => Vec::new(),

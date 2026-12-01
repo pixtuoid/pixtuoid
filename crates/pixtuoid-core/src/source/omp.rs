@@ -57,7 +57,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             id_from_path: omp_id_from_path,
             classifier: classify_path,
             head_filter: Some(omp_head),
-            sidecar: None,
+            meta_file: None,
             cwd_extractor: extract_top_level_cwd,
             parent_extractor: None,
             #[cfg(feature = "native")]

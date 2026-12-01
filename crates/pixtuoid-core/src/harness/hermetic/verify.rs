@@ -753,7 +753,7 @@ fn judge(
         absorb(HOOK_PAYLOADS, Drive::hooks().lines(&payloads), findings);
     }
     let files = crate::harness::capture_files_under(p.source, dir);
-    // A seeded transcript's drive reads its sidecar itself.
+    // A seeded transcript's drive reads its meta file itself.
     for t in &files {
         let Some(drive) = Drive::for_file(p.source, t)
             .filter(|d| matches!(d.kind(), FileKind::Session | FileKind::Records))
@@ -1198,7 +1198,11 @@ fn delegated(
         }
     }
     // The reducer's `Reducer::end_dispatched`: the end of the call that ran a
-    // child, unless its parent said the child runs on past it.
+    // child, unless its parent said the child runs on past it. Order-free,
+    // where the reducer and `merge::calls_after_child_end` read that word only
+    // ahead of the end: `events` are the hook payloads and then each
+    // transcript, so a word a transcript states after a hook's end may have come
+    // first.
     let ran_on = |child: AgentId, parent: AgentId| {
         events.iter().any(|e| {
             matches!(e, AgentEvent::ParentLink { agent_id, parent_id, background: true }
@@ -2560,6 +2564,63 @@ mod tests {
         );
     }
 
+    /// A background word anywhere in the run spares the child its dispatch's
+    /// end, though `events` hold it after that end: verify reads no time order.
+    #[test]
+    fn a_background_word_anywhere_spares_a_dispatched_child_its_calls_end() {
+        let (parent, child) = (
+            AgentId::from_parts("claude-code", "s"),
+            AgentId::from_parts("claude-code", "agent-a1"),
+        );
+        let run = |late: Option<AgentEvent>| {
+            let mut events = vec![
+                AgentEvent::SessionStart {
+                    agent_id: parent,
+                    source: "claude-code".into(),
+                    session_id: "s".into(),
+                    cwd: PathBuf::from("/proj"),
+                    parent_id: None,
+                },
+                AgentEvent::SessionStart {
+                    agent_id: child,
+                    source: "claude-code".into(),
+                    session_id: "agent-a1".into(),
+                    cwd: PathBuf::from("/proj"),
+                    parent_id: Some(parent),
+                },
+                AgentEvent::Dispatched {
+                    agent_id: child,
+                    parent_id: parent,
+                    tool_use_id: "toolu_a".into(),
+                },
+                AgentEvent::ToolUseEnd {
+                    agent_id: parent,
+                    tool_use_id: Some("toolu_a".into()),
+                },
+            ];
+            events.extend(late);
+            let mut findings = Vec::new();
+            delegated(
+                &events,
+                &[],
+                ChildEndInference::None,
+                ChildStart::Scripted,
+                &mut findings,
+            );
+            findings
+        };
+        assert_eq!(run(None), vec![]);
+        let late = AgentEvent::ParentLink {
+            agent_id: child,
+            parent_id: parent,
+            background: true,
+        };
+        assert_eq!(
+            run(Some(late)),
+            [(Label::Fail, "the child session never ended".to_owned())]
+        );
+    }
+
     #[test]
     fn only_a_durable_or_own_turn_ended_child_ends_with_its_own_turn() {
         use crate::source::ToolDetail;
@@ -3755,12 +3816,12 @@ mod tests {
         assert_eq!(unjudged, Some(Unjudged::NoBaseline));
     }
 
-    /// A sidecar value its decoder drops that the recording never did is New
-    /// too: the run's sidecars are judged as the recording's baseline holds them.
+    /// A meta file value its decoder drops that the recording never did is New
+    /// too: the run's meta files are judged as the recording's baseline holds them.
     /// A value it reads or breadcrumbs, an unknown `requestShape` among them, is
     /// kept by the strip and so never dropped; a type it never reads is.
     #[test]
-    fn a_sidecar_value_a_run_drops_that_its_recording_never_did_is_new() {
+    fn a_meta_file_value_a_run_drops_that_its_recording_never_did_is_new() {
         let p = profile("claude-code").expect("profile");
         let d = recorded("claude-code", "subagent", "");
         let files = crate::harness::capture_files_under("claude-code", d.path());

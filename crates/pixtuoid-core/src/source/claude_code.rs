@@ -6,8 +6,8 @@ use serde_json::Value;
 #[cfg(any(feature = "native", test))]
 use crate::source::decoder::TailActivity;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, Sidecar, ellipsize, extract_top_level_cwd, make_tool_detail,
-    non_empty, required,
+    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, ellipsize, extract_top_level_cwd,
+    make_tool_detail, non_empty, required,
 };
 
 use crate::AgentId;
@@ -41,7 +41,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             id_from_path: cc_id_from_path,
             classifier: classify_path,
             head_filter: None,
-            sidecar: Some(SUBAGENT_META),
+            meta_file: Some(SUBAGENT_META),
             cwd_extractor: extract_top_level_cwd,
             parent_extractor: None,
             #[cfg(feature = "native")]
@@ -49,8 +49,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         }),
         hook: Some(HookDecoding::Shared {
             tool_id_key: ToolIdKey::ToolUse,
-            // They swap the event's SUBJECT (child AgentId ≠ session AgentId), which
-            // the shared arms can't express.
+            // They swap the event's SUBJECT (child AgentId ≠ session AgentId), and
+            // mark a dispatch whose result runs on as background ahead of its end
+            // (`runs_on`), which the shared arms can't express.
             extend: decode_cc_hook_custom,
             cross_fired: Some(cross_fired),
         }),
@@ -67,7 +68,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (code.claude.com/docs/en/hooks#subagentstop), so
             // its end is CC's record of its run: its delivered notice, its
             // journal's result, or the end of the call that ran it in the
-            // foreground (`AgentEvent::Dispatched`).
+            // foreground (`AgentEvent::Dispatched`). Not `TaskDrain`: a drain ends
+            // a parent's children only once its last call returns, past a grace, so
+            // a child of a parallel batch (code.claude.com/docs/en/sub-agents) would
+            // wait for its slowest sibling, and a subagent's own child, whose path
+            // names only the root (`decode_meta`), for the root's.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
@@ -468,16 +473,11 @@ fn tagged<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
 
 /// A Workflow journal's record of an agent that finished: its `result`, or a
 /// `failed` (the 2.1.332 bundle's journal writer, which writes neither for an
-/// agent of a run aborted mid-flight). `launched` and `started` end nothing.
+/// agent of a run aborted mid-flight). Every other record ends nothing.
 fn journal_end(source: &str, obj: &serde_json::Map<String, Value>) -> Option<AgentEvent> {
     let ty = obj.get("type").and_then(Value::as_str)?;
-    match ty {
-        "result" | "failed" => {}
-        "launched" | "started" => return None,
-        _ => {
-            crate::source::drift::unknown_event(source, ty);
-            return None;
-        }
+    if !matches!(ty, "result" | "failed") {
+        return None;
     }
     // Empty for an agent that never started (`Je??""` in the writer).
     let agent = required(source, ty, "agentId", |k| obj.get(k)?.as_str())?;
@@ -519,7 +519,7 @@ fn looks_random(suffix: &str) -> bool {
 /// The metadata file CC writes beside each subagent's transcript,
 /// `agent-<id>.meta.json` (`C$n` and `WFe` in the 2.1.332 bundle), as the
 /// run starts and again as it ends.
-const SUBAGENT_META: Sidecar = Sidecar {
+const SUBAGENT_META: MetaFile = MetaFile {
     suffix: META_SUFFIX,
     has_one: crate::source::decoder::is_subagent_path,
     decode: decode_meta,
@@ -545,11 +545,12 @@ fn decode_meta(transcript: &str, source: &str, meta: &Value) -> Vec<AgentEvent> 
     let shape = |k: &str| non_empty(meta, k);
     match required(source, META_SUFFIX, "requestShape", shape) {
         Some("foreground") => {}
-        Some("background") | None => return Vec::new(),
-        Some(other) => {
+        // An unknown shape costs a pairing only where it names a call.
+        Some(other) if other != "background" && non_empty(meta, "toolUseId").is_some() => {
             crate::source::drift::unknown_event(source, &format!("requestShape:{other}"));
             return Vec::new();
         }
+        _ => return Vec::new(),
     }
     if meta.get("inWorkflowRun").and_then(Value::as_bool) == Some(true) {
         return Vec::new();
@@ -1359,13 +1360,13 @@ mod tests {
             assert_eq!(line(json!({"type": "result", "agent": "a1"})), []);
         });
         assert!(
-            crate::source::drift::breadcrumbed(
+            !crate::source::drift::breadcrumbed(
                 &logs,
                 SOURCE_NAME,
                 crate::source::drift::DriftKind::UnknownEvent,
                 &[("name", "cancelled")]
             ),
-            "{logs}"
+            "a record type no reader knows costs no event: {logs}"
         );
         assert!(
             crate::source::drift::breadcrumbed(
@@ -1514,18 +1515,20 @@ mod tests {
                 "{fields:?}\n{logs}"
             );
         }
-        let logs = crate::test_capture::capture_logs(|| {
-            assert_eq!(decoded(json!({"requestShape": "detached"})), []);
-        });
-        assert!(
+        let unknown = |meta: Value| {
+            let logs = crate::test_capture::capture_logs(|| assert_eq!(decoded(meta), []));
+            let name = [("name", "requestShape:detached")];
             crate::source::drift::breadcrumbed(
                 &logs,
                 SOURCE_NAME,
                 crate::source::drift::DriftKind::UnknownEvent,
-                &[("name", "requestShape:detached")]
-            ),
-            "{logs}"
-        );
+                &name,
+            )
+        };
+        assert!(unknown(
+            json!({"requestShape": "detached", "toolUseId": "toolu_a"})
+        ));
+        assert!(!unknown(json!({"requestShape": "detached"})));
     }
 
     #[test]

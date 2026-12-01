@@ -32,7 +32,7 @@ use serde_json::Value;
 
 use crate::source::daemon::{PresenceMsg, apply_presence};
 use crate::source::decoder::{
-    DecodeError, LineDecoder, PathKind, Sidecar, decode_hook_payload, display_safe,
+    DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
     HEAD_BYTES, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
@@ -61,9 +61,9 @@ pub use captures::{
     DRIVER_COPY, DRIVER_DIR_ENV, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, OUTSIDE_CONFORMANCE,
     PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base,
     capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
-    captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under,
-    required_version_probe, sidecar_of, slashed_under, transcript_in, transcripts_in,
-    transcripts_under, unclaimed, version_answer, wait_until, watched_under,
+    captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under, meta_file_of,
+    required_version_probe, slashed_under, transcript_in, transcripts_in, transcripts_under,
+    unclaimed, version_answer, wait_until, watched_under,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
@@ -325,8 +325,8 @@ pub enum FileKind {
     Session,
     /// A file the classifier calls `PathKind::Records`.
     Records,
-    /// A transcript's sidecar: one value, written with no line end.
-    Sidecar,
+    /// A transcript's meta file: one value, written with no line end.
+    MetaFile,
 }
 
 /// Private so the decoder↔transport pairing stays a constructor's job, never a
@@ -345,8 +345,8 @@ enum Decode {
     /// `_pixtuoid_source` stamp, so a source passed in here would be inert at
     /// best and a lie at worst.
     Hooks,
-    /// A transcript's sidecar file, decoded for that transcript.
-    Sidecar {
+    /// A transcript's meta file, decoded for that transcript.
+    MetaFile {
         decode: fn(&str, &str, &Value) -> Vec<AgentEvent>,
         source: String,
         transcript: String,
@@ -386,7 +386,7 @@ impl Decode {
                 logical,
                 ..
             } => Some(decode(logical, source, v)),
-            Self::Sidecar {
+            Self::MetaFile {
                 decode,
                 source,
                 transcript,
@@ -418,13 +418,13 @@ impl Drive {
     }
 
     /// The drive for a capture's `file` of `source`'s: its hook payloads, a
-    /// transcript's sidecar, or a transcript; `None` only for a source with no
+    /// transcript's meta file, or a transcript; `None` only for a source with no
     /// line decoder.
     pub(crate) fn for_file(source: &str, file: &Path) -> Option<Self> {
         if reads::is_hook_payloads(file) {
             Some(Self::hooks())
         } else {
-            Self::sidecar_at(source, file).or_else(|| Self::transcript_at(source, file))
+            Self::meta_file_at(source, file).or_else(|| Self::transcript_at(source, file))
         }
     }
 
@@ -455,16 +455,16 @@ impl Drive {
         })
     }
 
-    /// Drive a transcript's sidecar file at `path` through its source's
-    /// sidecar decoder, on `Transport::Jsonl`, as the watcher reads it for its
-    /// transcript; `None` for a file that is no sidecar of `source`'s.
-    pub(crate) fn sidecar_at(source: &str, path: &Path) -> Option<Self> {
-        let sidecar = registry::sidecar_for(source)?;
-        let transcript = sidecar.transcript_of(path)?;
+    /// Drive a transcript's meta file at `path` through its source's
+    /// meta file decoder, on `Transport::Jsonl`, as the watcher reads it for its
+    /// transcript; `None` for a file that is no meta file of `source`'s.
+    pub(crate) fn meta_file_at(source: &str, path: &Path) -> Option<Self> {
+        let meta_file = registry::meta_file_for(source)?;
+        let transcript = meta_file.transcript_of(path)?;
         Some(Self {
             transport: Transport::Jsonl,
-            decode: Decode::Sidecar {
-                decode: sidecar.decode,
+            decode: Decode::MetaFile {
+                decode: meta_file.decode,
                 source: source.to_string(),
                 transcript: crate::id::normalize_path_key(&transcript.to_string_lossy()),
             },
@@ -478,7 +478,7 @@ impl Drive {
             Decode::Hooks => FileKind::Hooks,
             Decode::Transcript { records: false, .. } => FileKind::Session,
             Decode::Transcript { records: true, .. } => FileKind::Records,
-            Decode::Sidecar { .. } => FileKind::Sidecar,
+            Decode::MetaFile { .. } => FileKind::MetaFile,
         }
     }
 
@@ -712,11 +712,11 @@ impl Fold {
             Some(Sighted { head, .. }) => drive.seed(&read, head),
             None => drive.seed(&read, &read),
         };
-        let sidecar_read = matches!(
+        let meta_read = matches!(
             sighted,
             Some(Sighted {
                 sight: Sight::Claimed(Registration {
-                    sidecar_read: true,
+                    meta_read: true,
                     ..
                 }),
                 ..
@@ -727,7 +727,7 @@ impl Fold {
             (_, Some(start)) => Sight::Claimed(Registration {
                 start: start.clone(),
                 label: None,
-                sidecar_read,
+                meta_read,
             }),
             (_, None) => return seed,
         };
@@ -794,14 +794,14 @@ impl Fold {
             );
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
-        fed.extend(self.sidecar(drive, own).into_iter().map(Delivered::Wire));
+        fed.extend(self.meta_file(drive, own).into_iter().map(Delivered::Wire));
         fed
     }
 
-    /// What the transcript's sidecar holds, read once, as the watcher's
-    /// `read_sidecar`: after a read its claim stands on, the first time the
+    /// What the transcript's meta file holds, read once, as the watcher's
+    /// `read_meta_file`: after a read its claim stands on, the first time the
     /// file holds one whole value.
-    fn sidecar(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
+    fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
         let (
             Some((source, path)),
             Some(Sighted {
@@ -815,12 +815,13 @@ impl Fold {
         else {
             return Vec::new();
         };
-        let Some((sidecar, file)) = Sidecar::unread(registry::sidecar_for(source), claim, path)
+        let Some((meta_file, file)) =
+            MetaFile::unread(registry::meta_file_for(source), claim, path)
         else {
             return Vec::new();
         };
-        let read = crate::source::read_bounded_bytes(&file, Sidecar::MAX_BYTES as u64).ok();
-        sidecar.take(claim, read, &path.to_string_lossy(), source)
+        let read = crate::source::read_bounded_bytes(&file, MetaFile::MAX_BYTES as u64).ok();
+        meta_file.take(claim, read, &path.to_string_lossy(), source)
     }
 
     /// Fold [`Self::deliver`]'s delivery for one read.

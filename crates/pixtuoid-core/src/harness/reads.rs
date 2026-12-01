@@ -81,7 +81,7 @@ pub fn strip_unread(source: &str, files: &[PathBuf]) -> std::io::Result<Strip> {
             } else {
                 out.push_str(&serde_json::to_string(&lines[i])?);
             }
-            if drive.kind() != FileKind::Sidecar {
+            if drive.kind() != FileKind::MetaFile {
                 out.push('\n');
             }
         }
@@ -510,7 +510,7 @@ fn probe(
 ) -> usize {
     let kind = drive.kind();
     // A line of a transcript or of records goes whole; a hook payload, or a
-    // sidecar's one value, keeps its frame.
+    // meta file's one value, keeps its frame.
     if at.is_empty() && matches!(kind, FileKind::Session | FileKind::Records) {
         let line = std::mem::replace(&mut lines[i], Value::Null);
         if events_of(source, drive, lines) == *base {

@@ -41,9 +41,8 @@ mod recorder {
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
         DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
         ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
-        capture_root, capture_workspace, capture_workspace_tail, files_under, outlived,
-        required_version_probe, sidecar_of, slashed_under, sources_root, version_answer,
-        wait_until,
+        capture_root, capture_workspace, capture_workspace_tail, files_under, meta_file_of,
+        outlived, required_version_probe, slashed_under, sources_root, version_answer, wait_until,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -990,12 +989,12 @@ mod recorder {
             .unwrap_or_else(|| dest.join(name))
     }
 
-    /// `fresh` placed under `dest`, and its sidecar beside it where its CLI
+    /// `fresh` placed under `dest`, and its meta file beside it where its CLI
     /// wrote one: the files placed.
     fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
         let placed = placement(source, fresh, dest);
         let mut pairs = vec![(fresh.to_path_buf(), placed.clone())];
-        if let (Some(from), Some(to)) = (sidecar_of(source, fresh), sidecar_of(source, &placed))
+        if let (Some(from), Some(to)) = (meta_file_of(source, fresh), meta_file_of(source, &placed))
             && from.is_file()
         {
             pairs.push((from, to));

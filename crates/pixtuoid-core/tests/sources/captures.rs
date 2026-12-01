@@ -185,7 +185,7 @@ fn the_walk_sees_every_provenance_on_disk() {
         "wire bytes no capture claims — a `.jsonl` dropped straight into \
          `<module>/fixtures/`, or a whole unregistered `<name>/fixtures/` dir, \
          declares no provenance and so nothing decodes or scans it; or one inside a \
-         capture its source's watcher refuses, or a sidecar no transcript has \
+         capture its source's watcher refuses, or a meta file no transcript has \
          (`harness::unclaimed`):\n  {}",
         orphans.join("\n  ")
     );

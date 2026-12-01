@@ -509,7 +509,7 @@ pub fn jsonl_files_under(dir: &Path) -> Vec<PathBuf> {
 
 /// Every file of a `source` capture under `dir`, sorted: what its watcher reads
 /// there ([`watched_under`]), its [`HOOK_PAYLOADS`] and each read transcript's
-/// sidecar, but a run dir's [`DRIVER_COPY`]. The recorder copies, strips, scans
+/// meta file, but a run dir's [`DRIVER_COPY`]. The recorder copies, strips, scans
 /// and replaces these; the corpus gates claim them, and a wire file beside them
 /// they don't is an orphan ([`unclaimed`]).
 pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
@@ -517,12 +517,12 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = (watched_under(source, dir).into_iter())
         .filter(|p| !p.starts_with(&driver))
         .collect();
-    let sidecars: Vec<PathBuf> = (files.iter())
-        .filter_map(|t| sidecar_of(source, t))
-        // Through a link, as the watcher's own open(2) of a sidecar follows one.
+    let meta_files: Vec<PathBuf> = (files.iter())
+        .filter_map(|t| meta_file_of(source, t))
+        // Through a link, as the watcher's own open(2) of a meta file follows one.
         .filter(|s| s.is_file())
         .collect();
-    files.extend(sidecars);
+    files.extend(meta_files);
     files.extend(Some(dir.join(HOOK_PAYLOADS)).filter(|hooks| hooks.is_file()));
     files.sort();
     files.dedup();
@@ -530,14 +530,14 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Each file under a corpus `root` named as wire bytes, a `.jsonl` or a
-/// registered source's sidecar, that no capture claims ([`capture_files_under`]),
+/// registered source's meta file, that no capture claims ([`capture_files_under`]),
 /// sorted: nothing decodes or scans it.
 pub fn unclaimed(root: &Path) -> Vec<PathBuf> {
     let claimed: std::collections::BTreeSet<PathBuf> = (captures(root).iter())
         .flat_map(|c| capture_files_under(&c.source, &c.dir))
         .collect();
     let suffixes: Vec<&str> = (registry::registered_source_names())
-        .filter_map(|source| Some(registry::sidecar_for(source)?.suffix))
+        .filter_map(|source| Some(registry::meta_file_for(source)?.suffix))
         .collect();
     let is_wire = |file: &Path| {
         file.extension().is_some_and(|x| x == "jsonl")
@@ -555,10 +555,10 @@ pub fn detect_parent_id(transcript: &Path, source: &str) -> Option<crate::AgentI
     crate::source::decoder::detect_parent_id(transcript, source)
 }
 
-/// Where `source` writes the sidecar of its transcript at `transcript`, if it
+/// Where `source` writes the meta file of its transcript at `transcript`, if it
 /// writes one for it.
-pub fn sidecar_of(source: &str, transcript: &Path) -> Option<PathBuf> {
-    registry::sidecar_for(source)?.path_for(transcript)
+pub fn meta_file_of(source: &str, transcript: &Path) -> Option<PathBuf> {
+    registry::meta_file_for(source)?.path_for(transcript)
 }
 
 /// A kind of token a CLI or the recorder mints afresh each run.
@@ -1423,10 +1423,10 @@ mod tests {
         assert_eq!(got, [d.path().join("Reader.jsonl")]);
     }
 
-    /// A corpus's unclaimed wire files are each `.jsonl` and each sidecar-named
-    /// file no capture claims: one dropped beside the captures, one a capture's
-    /// source refuses, a sidecar no transcript has. The recorder's `.new`
-    /// copies and a file of another name are no wire bytes.
+    /// A corpus's unclaimed wire files are each `.jsonl`, and each file named as
+    /// a meta file, that no capture claims: one dropped beside the captures, one
+    /// a capture's source refuses, a meta file no transcript has. The recorder's
+    /// `.new` copies and a file of another name are no wire bytes.
     #[test]
     fn a_corpus_lists_the_wire_files_no_capture_claims() {
         let write = |path: &Path| {
@@ -1465,10 +1465,10 @@ mod tests {
     }
 
     /// A capture's files are what its source's watcher reads, its hook payloads
-    /// and each read transcript's sidecar: a file the classifier refuses, a
-    /// sidecar no transcript has and a run's driver copy are none of them.
+    /// and each read transcript's meta file: a file the classifier refuses, a
+    /// meta file no transcript has and a run's driver copy are none of them.
     #[test]
-    fn a_captures_files_are_what_its_watcher_reads_its_hooks_and_their_sidecars() {
+    fn a_captures_files_are_what_its_watcher_reads_its_hooks_and_their_meta_files() {
         let write = |path: &Path| {
             std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
             std::fs::write(path, "{}\n").expect("write");

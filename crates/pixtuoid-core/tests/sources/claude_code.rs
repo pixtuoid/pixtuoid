@@ -229,7 +229,7 @@ fn a_foreground_child_leaves_with_the_call_that_ran_it() {
         panic!("one child: {:?}", r.children);
     };
     assert!(
-        pixtuoid_core::harness::sidecar_of(SRC, child).is_some_and(|m| m.is_file()),
+        pixtuoid_core::harness::meta_file_of(SRC, child).is_some_and(|m| m.is_file()),
         "its metadata file is recorded beside it"
     );
     let live = children_exiting(&[child]);

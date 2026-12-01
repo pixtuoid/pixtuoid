@@ -1631,7 +1631,7 @@ fn t_decoders() -> SourceDecoders {
         id_derive: super::folded::FoldedDeriver::new(default_id_from_path),
         classifier: every_path_a_session,
         head_filter: None,
-        sidecar: None,
+        meta_file: None,
         cwd_derive: no_cwd_from_path,
         head_label: None,
     }
@@ -2611,11 +2611,11 @@ async fn a_records_file_registers_nothing_and_sends_what_it_records() {
     assert_eq!(seen.lock().await.get(&path), None, "no claim");
 }
 
-/// A sidecar its CLI writes after the transcript's first lines is read on a
+/// A meta file its CLI writes after the transcript's first lines is read on a
 /// later read of that transcript, once, and a re-registration resends none.
 #[tokio::test]
-async fn a_sidecar_is_read_once_its_registration_stands() {
-    fn sidecar(_t: &str, s: &str, v: &serde_json::Value) -> Vec<AgentEvent> {
+async fn a_meta_file_is_read_once_its_registration_stands() {
+    fn meta_file(_t: &str, s: &str, v: &serde_json::Value) -> Vec<AgentEvent> {
         vec![AgentEvent::ParentLink {
             agent_id: AgentId::from_parts(s, v["child"].as_str().unwrap_or("")),
             parent_id: AgentId::from_parts(s, "p"),
@@ -2626,10 +2626,10 @@ async fn a_sidecar_is_read_once_its_registration_stands() {
     let path = dir.path().join("agent-a1.jsonl");
     let decoders = SourceDecoders {
         decode_line: t_decode_lifecycle,
-        sidecar: Some(crate::source::decoder::Sidecar {
+        meta_file: Some(crate::source::decoder::MetaFile {
             suffix: ".meta.json",
             has_one: |_| true,
-            decode: sidecar,
+            decode: meta_file,
         }),
         ..t_decoders()
     };
@@ -2663,11 +2663,11 @@ async fn a_sidecar_is_read_once_its_registration_stands() {
     assert_eq!(links(&third), 0, "read once: {third:?}");
 }
 
-/// A sidecar its CLI writes after the transcript's last line is read on a
+/// A meta file its CLI writes after the transcript's last line is read on a
 /// later walk all the same, though the transcript holds nothing new.
 #[tokio::test]
-async fn a_sidecar_written_after_the_transcripts_last_line_is_read() {
-    fn sidecar(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
+async fn a_meta_file_written_after_the_transcripts_last_line_is_read() {
+    fn meta_file(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
         vec![AgentEvent::ParentLink {
             agent_id: AgentId::from_parts(s, "agent-a1"),
             parent_id: AgentId::from_parts(s, "p"),
@@ -2678,10 +2678,10 @@ async fn a_sidecar_written_after_the_transcripts_last_line_is_read() {
     let path = dir.path().join("agent-a1.jsonl");
     let decoders = SourceDecoders {
         decode_line: t_decode_lifecycle,
-        sidecar: Some(crate::source::decoder::Sidecar {
+        meta_file: Some(crate::source::decoder::MetaFile {
             suffix: ".meta.json",
             has_one: |_| true,
-            decode: sidecar,
+            decode: meta_file,
         }),
         ..t_decoders()
     };
@@ -2788,11 +2788,11 @@ async fn a_fresh_journal_is_read_though_its_tail_holds_no_turn() {
     );
 }
 
-/// An oversized transcript that registers reads its sidecar too: a finished
+/// An oversized transcript that registers reads its meta file too: a finished
 /// child never appended again would otherwise never be paired with its call.
 #[tokio::test]
-async fn an_oversized_transcript_reads_its_sidecar() {
-    fn sidecar(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
+async fn an_oversized_transcript_reads_its_meta_file() {
+    fn meta_file(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
         vec![AgentEvent::ParentLink {
             agent_id: AgentId::from_parts(s, "agent-a1"),
             parent_id: AgentId::from_parts(s, "p"),
@@ -2806,10 +2806,10 @@ async fn an_oversized_transcript_reads_its_sidecar() {
         .await
         .unwrap();
     let decoders = SourceDecoders {
-        sidecar: Some(crate::source::decoder::Sidecar {
+        meta_file: Some(crate::source::decoder::MetaFile {
             suffix: ".meta.json",
             has_one: |_| true,
-            decode: sidecar,
+            decode: meta_file,
         }),
         ..t_decoders()
     };
@@ -3613,7 +3613,7 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
     let claimed = Sight::Claimed(Registration {
         start: first_sight_start(&path, "test", default_id_from_path, "/repo".into(), None),
         label: Some("cc·repo".into()),
-        sidecar_read: false,
+        meta_read: false,
     });
     let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), claimed)])));
 

@@ -76,7 +76,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // transcript) that must never be tailed.
             classifier: classify_path,
             head_filter: None,
-            sidecar: None,
+            meta_file: None,
             // Always-None: grok lines carry no cwd (`grok/fixtures/subagent-hermetic`)
             // — the URL-encoded group dir does, applied via the watcher's cwd deriver.
             cwd_extractor: extract_grok_cwd,

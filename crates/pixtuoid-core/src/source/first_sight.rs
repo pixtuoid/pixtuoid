@@ -60,10 +60,10 @@ pub(crate) struct Registration {
     /// `Rename` a read decoded for it since. `None` in the harness, which builds
     /// no `NativeTranscript` label deriver.
     pub(crate) label: Option<String>,
-    /// Whether its source's [`Sidecar`](crate::source::decoder::Sidecar) was
+    /// Whether its source's [`MetaFile`](crate::source::decoder::MetaFile) was
     /// read for it, which happens once: a re-registration resends no word of
     /// a life it may have outlived.
-    pub(crate) sidecar_read: bool,
+    pub(crate) meta_read: bool,
 }
 
 /// What a decoded event says of its transcript's session.

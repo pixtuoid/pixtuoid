@@ -48,7 +48,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             id_from_path: codex_id_from_path,
             classifier: every_path_a_session,
             head_filter: None,
-            sidecar: None,
+            meta_file: None,
             cwd_extractor: extract_codex_cwd,
             parent_extractor: Some(extract_codex_parent),
             #[cfg(feature = "native")]

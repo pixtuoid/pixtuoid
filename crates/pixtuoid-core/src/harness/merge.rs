@@ -384,14 +384,15 @@ impl Iterator for Merges {
 /// that names it: the run's files (`capture_files_under`) decoded, their
 /// lines in the order their stamps say they were written, a hook's at its
 /// forwarded-at stamp and a transcript line's at its write stamp
-/// (`reads::WRITE_STAMPS`), one with none at its file's last stamp before it;
-/// two files' lines that share a stamp, or of which one has none, are no
-/// evidence of their order. A child's end is its
-/// `SessionEnd { as_child: true }`, or the end of the call its
+/// (`reads::WRITE_STAMPS`), one with none at its file's nearest stamp before it,
+/// or at its first where none comes before; two files' lines that share a
+/// stamp, or of which one has none, are no evidence of their order. A child's
+/// end is its `SessionEnd { as_child: true }`, or the end of the call its
 /// [`AgentEvent::Dispatched`] names, unless a background `ParentLink` came
-/// first; a start (`SessionStart`, `TurnStart`) opens its next life. The
-/// definition [`AgentEvent::SessionEnd`]'s `as_child` states, which a stop a
-/// hook can veto, read as an end, breaks: its continuation calls on.
+/// first; a start (`SessionStart`, `TurnStart`) opens its next life. A decoder
+/// that reads a stop a hook can veto as a child's end breaks the definition
+/// [`AgentEvent::SessionEnd`]'s `as_child` states, and this lists the calls the
+/// vetoed child goes on to make.
 ///
 /// # Errors
 ///
@@ -412,7 +413,7 @@ pub fn calls_after_child_end(
             };
             let hooks = drive.kind() == FileKind::Hooks;
             let text = std::fs::read_to_string(file)?;
-            let units: Vec<&str> = if drive.kind() == FileKind::Sidecar {
+            let units: Vec<&str> = if drive.kind() == FileKind::MetaFile {
                 vec![text.trim()]
             } else {
                 text.lines().filter(|l| !l.trim().is_empty()).collect()
@@ -1035,7 +1036,7 @@ mod tests {
         );
     }
 
-    /// A sidecar is one value, read whole whatever its line breaks, as the
+    /// A meta file is one value, read whole whatever its line breaks, as the
     /// watcher reads it.
     #[test]
     fn a_meta_split_over_lines_still_pairs_its_child() {
@@ -1056,6 +1057,23 @@ mod tests {
             (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
         ]);
         assert!(found.is_empty(), "{found:?}");
+    }
+
+    /// A background word after the end of the call that ran the child spares
+    /// nothing, as the reducer's `end_dispatched` reads it as it lands.
+    #[test]
+    fn a_background_word_after_the_calls_end_spares_no_child() {
+        let moved = json!({"tool_name": "Agent", "tool_use_id": "d2",
+            "tool_response": {"status": "async_launched", "agentId": "a1"}});
+        let late = cc_hook("PostToolUse", 1500, false, moved);
+        let found = cc_calls_after_child_end(&[
+            cc_foreground_meta(),
+            (
+                HOOK_PAYLOADS,
+                vec![cc_dispatch_end(1000, json!({})), late, cc_child_call(2000)],
+            ),
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
     }
 
     #[test]

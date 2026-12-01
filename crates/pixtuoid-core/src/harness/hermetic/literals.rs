@@ -921,8 +921,6 @@ mod tests {
         item("claude_code.rs", "WORKFLOW_JOURNAL", PATH_AXIS),
         item("claude_code.rs", "SUBAGENT_STEM", PATH_AXIS),
         item("claude_code.rs", "META_SUFFIX", PATH_AXIS),
-        literal("claude_code.rs", "launched", IGNORE_ARM),
-        literal("claude_code.rs", "started", IGNORE_ARM),
         literal("claude_code.rs", "completed", NOTICE_HEADER),
         literal("claude_code.rs", "task-id", NOTICE_HEADER),
         literal("claude_code.rs", "</", NOTICE_HEADER),
