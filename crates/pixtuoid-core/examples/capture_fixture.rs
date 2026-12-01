@@ -2796,16 +2796,33 @@ mod recorder {
                 );
                 let fresh = src.path().join("p").join(TRANSCRIPT);
                 std::fs::create_dir_all(fresh.parent().expect("a parent")).expect("mkdir");
-                std::fs::write(&fresh, "{}\n").expect("write");
+                std::fs::write(&fresh, "fresh transcript").expect("write");
                 if with_meta {
                     let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
-                    std::fs::write(&meta, "{}").expect("write");
+                    std::fs::write(&meta, "fresh meta").expect("write");
                 }
-                if let Some(at) = committed.map(|c| dest.path().join(c)) {
+                let held = committed.map(|c| dest.path().join(c));
+                if let Some(at) = &held {
                     std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
-                    std::fs::write(&at, "{}").expect("write");
+                    std::fs::write(at, "committed").expect("write");
                 }
                 let placed = place_harvested("claude-code", &fresh, dest.path()).expect("placed");
+                let read = |p: &PathBuf| std::fs::read_to_string(p).ok();
+                if let Some(at) = &held {
+                    assert_eq!(
+                        read(at).as_deref(),
+                        Some("committed"),
+                        "{committed:?} committed"
+                    );
+                }
+                let copied: Vec<Option<String>> = placed.iter().map(read).collect();
+                let sources = ["fresh transcript"]
+                    .into_iter()
+                    .chain(with_meta.then_some("fresh meta"));
+                assert!(
+                    copied.iter().map(Option::as_deref).eq(sources.map(Some)),
+                    "{committed:?} committed: {copied:?}"
+                );
                 let own = placement("claude-code", &fresh, dest.path());
                 let meta = meta_file_of("claude-code", &own).expect("its meta file");
                 let own: Vec<PathBuf> =
