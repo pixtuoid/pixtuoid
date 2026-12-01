@@ -518,7 +518,8 @@ fn strip_shim_toml_value(v: &mut toml_edit::Value) -> Stripped {
 }
 
 /// `content` held for edits in place. saphyr's strict parse gates it, as
-/// yaml-edit's parser recovers from syntax errors (its README, "Error recovery").
+/// yaml-edit's parser recovers from syntax errors
+/// (<https://github.com/jelmer/yaml-edit/blob/v0.3.6/README.md?plain=1#L9>, "Error recovery").
 pub(crate) fn yaml_file(content: &str, file: &str) -> anyhow::Result<yaml_edit::YamlFile> {
     single_yaml_doc(content, file)?;
     <yaml_edit::YamlFile as std::str::FromStr>::from_str(content)

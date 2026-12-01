@@ -79,7 +79,7 @@ pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
         // (`which-8.0.6/src/finder.rs:277`).
         "PATHEXT",
         // "In order to run a side-by-side assembly the specified env must
-        // include a valid %SystemRoot%" (docs.python.org, subprocess).
+        // include a valid %SystemRoot%" (https://docs.python.org/3/library/subprocess.html#popen-constructor).
         "SystemRoot",
         // A CLI's shell: Node falls back to `cmd.exe` without it
         // (nodejs.org/api/child_process.html, "Default Windows shell").

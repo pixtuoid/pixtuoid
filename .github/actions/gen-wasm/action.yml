@@ -20,7 +20,8 @@ runs:
     # by its own date, and Cargo.lock moves on its own lane: a fallback keeps a
     # lock bump from reddening this step. cargo-install, not the default
     # cargo-binstall, which gets the job token and runs prebuilt third-party
-    # binaries in a job whose artifact is deployed (install-action README, Security).
+    # binaries in a job whose artifact is deployed
+    # (https://github.com/taiki-e/install-action/blob/v2.90.5/README.md#security).
     - if: steps.versions.outputs.bindgen_restored != 'true'
       uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
       with:

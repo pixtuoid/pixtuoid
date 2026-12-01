@@ -101,7 +101,8 @@ mod run {
     /// npm, which Windows installs as a batch file, spawned as one despite what
     /// [`Launch`] says of them: each argument here is a word this file writes
     /// (a subcommand, flag, field or the `latest` tag), a package name, which
-    /// npm keeps URL-safe (docs.npmjs.com, package.json `name`), or a parsed
+    /// npm keeps URL-safe
+    /// (<https://docs.npmjs.com/cli/v11/configuring-npm/package-json#name>), or a parsed
     /// [`Version`], none holding a character `cmd.exe` escapes.
     const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
 
@@ -2022,9 +2023,9 @@ mod run {
         let model = Reaped(
             model
                 // Codex's subagent tools are namespaced Responses tools
-                // (`codex-rs/core/src/tools/handlers/multi_agents/spawn.rs:31`
-                // at rust-v0.163.0), which only this mode lets a script call
-                // (`CopilotKit/aimock` `CHANGELOG.md`, 1.45.0).
+                // (https://github.com/openai/codex/blob/rust-v0.163.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L31),
+                // which only this mode lets a script call
+                // (https://github.com/CopilotKit/aimock/blob/v1.45.0/CHANGELOG.md?plain=1#L20, 1.45.0).
                 .args(["--responses-tools", "extended"])
                 .args(["-p", &port.to_string(), "-f"])
                 .arg(&script)

@@ -203,7 +203,8 @@ pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
 }
 
 /// The directory `pixtuoid/` config lives under: a set `XDG_CONFIG_HOME`, else
-/// `$HOME/.config`. Empty or relative `XDG_CONFIG_HOME` is invalid (XDG spec),
+/// `$HOME/.config`. The XDG spec ignores a relative `XDG_CONFIG_HOME` and defaults an
+/// empty one (<https://specifications.freedesktop.org/basedir-spec/latest/#variables>),
 /// so `nonempty_abs_env` falls through rather than resolving against the CWD.
 pub(crate) fn config_base() -> Option<PathBuf> {
     crate::install::io::nonempty_abs_env("XDG_CONFIG_HOME")
