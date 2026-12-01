@@ -384,8 +384,9 @@ impl Iterator for Merges {
 /// that names it: the run's files (`capture_files_under`) decoded, their
 /// lines in the order their stamps say they were written, a hook's at its
 /// forwarded-at stamp and a transcript line's at its write stamp
-/// (`reads::WRITE_STAMPS`), one with none at its file's last stamp before it, and
-/// a file with none after every stamped line. A child's end is its
+/// (`reads::WRITE_STAMPS`), one with none at its file's last stamp before it;
+/// two files' lines that share a stamp, or of which one has none, are no
+/// evidence of their order. A child's end is its
 /// `SessionEnd { as_child: true }`, or the end of the call its
 /// [`AgentEvent::Dispatched`] names, unless a background `ParentLink` came
 /// first; a start (`SessionStart`, `TurnStart`) opens its next life. The
@@ -399,7 +400,7 @@ pub fn calls_after_child_end(
     source: &str,
     files: &[std::path::PathBuf],
 ) -> std::io::Result<Vec<String>> {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashMap;
     let stamp_key = WRITE_STAMPS.iter().find(|(s, ..)| *s == source);
     let mut lines: Vec<(Option<Duration>, usize, usize, AgentEvent)> = Vec::new();
     let mut links = HashMap::new();
@@ -411,8 +412,13 @@ pub fn calls_after_child_end(
             };
             let hooks = drive.kind() == FileKind::Hooks;
             let text = std::fs::read_to_string(file)?;
+            let units: Vec<&str> = if drive.kind() == FileKind::Sidecar {
+                vec![text.trim()]
+            } else {
+                text.lines().filter(|l| !l.trim().is_empty()).collect()
+            };
             let mut last = None;
-            for (at, line) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+            for (at, line) in units.into_iter().enumerate() {
                 let mut own = None;
                 let events = drive.decode.line(Some(line), &mut d, |v: &Value| {
                     own = if hooks {
@@ -455,9 +461,16 @@ pub fn calls_after_child_end(
         }
     }
     lines.sort_by_key(|(at, nth, line, _)| (at.is_none(), *at, *nth, *line));
-    let (mut ended, mut background) = (HashSet::new(), HashMap::new());
+    // Each child's end, by its stamp and its file.
+    let mut ended: HashMap<crate::AgentId, (Option<Duration>, usize)> = HashMap::new();
+    let mut background = HashMap::new();
     let mut found = Vec::new();
-    for (_, nth, at, event) in lines {
+    for (stamp, nth, at, event) in lines {
+        let after_end = |child: &crate::AgentId| {
+            ended.get(child).is_some_and(|&(end, file)| {
+                file == nth || end.zip(stamp).is_some_and(|(end, call)| end < call)
+            })
+        };
         let called = |call: Option<&str>| {
             let file = files[nth].file_name().unwrap_or_default().to_string_lossy();
             format!(
@@ -470,7 +483,7 @@ pub fn calls_after_child_end(
                 agent_id,
                 as_child: true,
             } => {
-                ended.insert(agent_id);
+                ended.insert(agent_id, (stamp, nth));
             }
             AgentEvent::ParentLink {
                 agent_id,
@@ -486,7 +499,7 @@ pub fn calls_after_child_end(
                 if let Some(&child) = links.get(&(agent_id, call))
                     && background.get(&child) != Some(&agent_id)
                 {
-                    ended.insert(child);
+                    ended.insert(child, (stamp, nth));
                 }
             }
             AgentEvent::SessionStart { agent_id, .. } | AgentEvent::TurnStart { agent_id, .. } => {
@@ -496,12 +509,12 @@ pub fn calls_after_child_end(
                 agent_id,
                 tool_use_id,
                 ..
-            } if ended.contains(&agent_id) => found.push(called(tool_use_id.as_deref())),
+            } if after_end(&agent_id) => found.push(called(tool_use_id.as_deref())),
             AgentEvent::ToolUsePending {
                 agent_id,
                 tool_use_id,
                 ..
-            } if ended.contains(&agent_id) => found.push(called(Some(&tool_use_id))),
+            } if after_end(&agent_id) => found.push(called(Some(&tool_use_id))),
             _ => {}
         }
     }
@@ -949,17 +962,33 @@ mod tests {
     /// The corpus rule's findings over a claude-code run of `files`, each
     /// `(path, lines)` under a fresh directory.
     fn cc_calls_after_child_end(files: &[(&str, Vec<Value>)]) -> Vec<String> {
+        let texts: Vec<(&str, String)> = (files.iter())
+            .map(|(name, lines)| (*name, lines.iter().map(|l| format!("{l}\n")).collect()))
+            .collect();
+        cc_calls_over(&texts)
+    }
+
+    /// The corpus rule's findings over a claude-code run of `files`, each
+    /// `(path, text)` under a fresh directory.
+    fn cc_calls_over(files: &[(&str, String)]) -> Vec<String> {
         let d = tempfile::tempdir().expect("tempdir");
         let paths: Vec<std::path::PathBuf> = (files.iter())
-            .map(|(name, lines)| {
+            .map(|(name, text)| {
                 let path = d.path().join(name);
                 std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
-                let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
                 std::fs::write(&path, text).expect("write");
                 path
             })
             .collect();
         calls_after_child_end("claude-code", &paths).expect("readable")
+    }
+
+    /// The child `a1`'s notice on its root's transcript, written at `ms`.
+    fn cc_notice(ms: u64) -> Value {
+        json!({"type": "user", "timestamp": iso(ms),
+            "origin": {"kind": "task-notification", "producer": "session-task"},
+            "message": {"role": "user", "content":
+                "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"}})
     }
 
     const CC_META: &str = "s1/subagents/agent-a1.meta.json";
@@ -977,12 +1006,8 @@ mod tests {
 
     #[test]
     fn a_child_call_after_its_notice_is_found() {
-        let notice = json!({"type": "user", "timestamp": iso(1000),
-            "origin": {"kind": "task-notification", "producer": "session-task"},
-            "message": {"role": "user", "content":
-                "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"}});
         let found = cc_calls_after_child_end(&[
-            ("s1.jsonl", vec![notice]),
+            ("s1.jsonl", vec![cc_notice(1000)]),
             (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
         ]);
         assert_eq!(
@@ -1008,6 +1033,29 @@ mod tests {
                 "{HOOK_PAYLOADS}:2: the child's call Some(\"t1\") after its own end"
             )]
         );
+    }
+
+    /// A sidecar is one value, read whole whatever its line breaks, as the
+    /// watcher reads it.
+    #[test]
+    fn a_meta_split_over_lines_still_pairs_its_child() {
+        let (name, meta) = cc_foreground_meta();
+        let pretty = serde_json::to_string_pretty(&meta[0]).expect("json");
+        let hooks = [cc_dispatch_end(1000, json!({})), cc_child_call(2000)];
+        let hooks: String = hooks.iter().map(|l| format!("{l}\n")).collect();
+        let found = cc_calls_over(&[(name, pretty), (HOOK_PAYLOADS, hooks)]);
+        assert_eq!(found.len(), 1, "{found:?}");
+    }
+
+    /// Two files' lines order only by distinct stamps: a child's call that
+    /// shares its end's stamp from another file is no evidence either way.
+    #[test]
+    fn a_child_call_stamped_with_its_end_in_another_file_is_no_finding() {
+        let found = cc_calls_after_child_end(&[
+            ("s1.jsonl", vec![cc_notice(2000)]),
+            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
+        ]);
+        assert!(found.is_empty(), "{found:?}");
     }
 
     #[test]
