@@ -519,6 +519,7 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
         .collect();
     let sidecars: Vec<PathBuf> = (files.iter())
         .filter_map(|t| sidecar_of(source, t))
+        // Through a link, as the watcher's own open(2) of a sidecar follows one.
         .filter(|s| s.is_file())
         .collect();
     files.extend(sidecars);

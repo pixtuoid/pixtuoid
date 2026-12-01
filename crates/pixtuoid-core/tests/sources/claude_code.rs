@@ -250,6 +250,37 @@ fn an_interrupted_foreground_child_leaves_with_the_call_that_ran_it() {
     assert!(left == [Some(true)], "{left:?}");
 }
 
+/// Each recording whose seed's hook blocks its child's first stop holds the
+/// child calling on past it, a call after a reply that calls nothing: what
+/// `captures::no_child_calls_after_its_own_end` fails a decoder that ends the
+/// child at that stop on. A re-record whose block missed would hold no such
+/// call, and the scenario would test nothing.
+#[test]
+fn each_blocked_stop_is_recorded_as_a_call_after_the_childs_reply() {
+    for scenario in [
+        "subagent-stop-hook-hermetic",
+        "subagent-stop-hook-fg-hermetic",
+        "workflow-hermetic",
+    ] {
+        let r = recorded(scenario);
+        let [child] = &r.children[..] else {
+            panic!("{scenario}: one child: {:?}", r.children);
+        };
+        let calls: Vec<bool> = (super::captures::fixture_lines(child).iter())
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|v| v["type"] == "assistant")
+            .map(|v| {
+                (v["message"]["content"].as_array().into_iter().flatten())
+                    .any(|block| block["type"] == "tool_use")
+            })
+            .collect();
+        assert!(
+            calls.windows(2).any(|w| !w[0] && w[1]),
+            "{scenario}: no call after a reply: {calls:?}"
+        );
+    }
+}
+
 /// A Workflow run's agent, past the stop the seed's hook blocked, leaves on
 /// its run's journal record of its result.
 #[test]

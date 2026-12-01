@@ -270,8 +270,9 @@ fn fresh_spend(message: &serde_json::Map<String, Value>) -> u64 {
 /// is user-controllable, so one QUOTING the slash-command wrapper would
 /// false-positive, and CC writes no `session_start`/`session_end` subtype nor
 /// top-level `hook_event_name` to its transcript (none in a census of CC
-/// 2.1.295–2.1.318). A child's end rides what CC stamps around the text: the
-/// envelope of a run's delivered notice, a Workflow journal's records.
+/// 2.1.295–2.1.318). A child's end rides what CC stamps: a delivered notice's
+/// origin and the header CC builds ahead of its text, or a Workflow journal's
+/// records.
 pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<AgentEvent> {
     let path = Path::new(transcript_path);
     let agent_id = AgentId::from_parts(source, &cc_id_from_path(path));
@@ -1285,7 +1286,7 @@ mod tests {
     #[test]
     fn a_delivered_notice_ends_its_run_on_a_stopped_status() {
         let own: Value = serde_json::from_str(OWN_TASK).expect("an origin");
-        for status in STOPPED {
+        for status in ["completed", "failed", "killed", "stopped"] {
             for line in notice_lines(&notice_text(&["a1"], Some(status)), Some(own.clone())) {
                 assert_eq!(ended_by(line), [child("a1")], "{status}");
             }

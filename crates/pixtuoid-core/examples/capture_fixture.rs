@@ -39,10 +39,11 @@ mod recorder {
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
-        DRIVER_DIR_ENV, Drive, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE, ProcessExit,
-        SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under, capture_root,
-        capture_workspace, capture_workspace_tail, files_under, outlived, required_version_probe,
-        sidecar_of, slashed_under, sources_root, version_answer, wait_until,
+        DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
+        ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
+        capture_root, capture_workspace, capture_workspace_tail, files_under, outlived,
+        required_version_probe, sidecar_of, slashed_under, sources_root, version_answer,
+        wait_until,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -544,7 +545,7 @@ mod recorder {
             Some(words) => {
                 tap.settle();
                 let born = root.as_deref().map_or_else(Vec::new, |r| {
-                    born_transcripts(&source, r, started, plan.sandboxed())
+                    born_watched(&source, r, started, plan.sandboxed())
                 });
                 match first_session(&source, &tap.payloads(), &born) {
                     Some(session) => {
@@ -591,8 +592,8 @@ mod recorder {
         // A source can be BOTH: CC's tool run is in the transcript while its
         // permission gate is a hook event, so the two are harvested together.
         if let Some(root) = root.as_deref() {
-            for fresh in born_transcripts(&source, root, started, plan.sandboxed()) {
-                wrote.extend(place_transcript(&source, &fresh, &dest)?);
+            for fresh in born_watched(&source, root, started, plan.sandboxed()) {
+                wrote.extend(place_harvested(&source, &fresh, &dest)?);
             }
         }
         if !payloads.is_empty() {
@@ -868,7 +869,7 @@ mod recorder {
             .collect()
     }
 
-    /// The transcripts born since `after`, oldest first: in a sandbox, the ones
+    /// The files born since `after`, oldest first: in a sandbox, the ones
     /// the run created, a delegating CLI's child's beside its parent's. BIRTH
     /// time, not mtime: a live agent session is appended to forever, which once
     /// harvested the developer's own.
@@ -884,7 +885,7 @@ mod recorder {
         born.into_iter().map(|(_, p)| p).collect()
     }
 
-    /// What the harvest keeps of the transcripts `born` during the run, oldest
+    /// What the harvest keeps of the files `born` during the run, oldest
     /// first: every one in a sandbox, and only the newest in the operator's own
     /// root, where another session may be born during the run.
     fn harvested(mut born: Vec<PathBuf>, sandboxed: bool) -> Vec<PathBuf> {
@@ -894,9 +895,9 @@ mod recorder {
         born
     }
 
-    /// What the harvest keeps of `source`'s transcripts under `root` born since
-    /// `started`.
-    fn born_transcripts(
+    /// What the harvest keeps of the files `source`'s watcher reads under `root`
+    /// (`watched_under`: its transcripts and records) born since `started`.
+    fn born_watched(
         source: &str,
         root: &Path,
         started: SystemTime,
@@ -931,9 +932,9 @@ mod recorder {
     }
 
     /// The root session the first turn's own wire names: the first its hook
-    /// payloads decode to, else the one its source derives from its first
-    /// transcript's path, as the watcher keys it.
-    fn first_session(source: &str, payloads: &[String], transcripts: &[PathBuf]) -> Option<String> {
+    /// payloads decode to, else the one its source derives from the path of the
+    /// first session transcript it harvested, as the watcher keys it.
+    fn first_session(source: &str, payloads: &[String], harvest: &[PathBuf]) -> Option<String> {
         Drive::hooks()
             .lines(payloads)
             .events
@@ -947,9 +948,10 @@ mod recorder {
                 _ => None,
             })
             .or_else(|| {
-                transcripts
-                    .first()
-                    .map(|t| registry::id_deriver_for(source)(t))
+                let session = |f: &&PathBuf| {
+                    Drive::transcript_at(source, f).is_some_and(|d| d.kind() == FileKind::Session)
+                };
+                (harvest.iter().find(session)).map(|t| registry::id_deriver_for(source)(t))
             })
     }
 
@@ -990,7 +992,7 @@ mod recorder {
 
     /// `fresh` placed under `dest`, and its sidecar beside it where its CLI
     /// wrote one: the files placed.
-    fn place_transcript(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
+    fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
         let placed = placement(source, fresh, dest);
         let mut pairs = vec![(fresh.to_path_buf(), placed.clone())];
         if let (Some(from), Some(to)) = (sidecar_of(source, fresh), sidecar_of(source, &placed))
@@ -2498,6 +2500,15 @@ mod recorder {
                 Some(dir)
             );
             assert_eq!(first_session("copilot", &[], &[]), None);
+            // A Workflow's journal is harvested too, and keys no session.
+            let harvest = [
+                PathBuf::from("/p/abc/subagents/workflows/wf_1/journal.jsonl"),
+                PathBuf::from("/p/abc.jsonl"),
+            ];
+            assert_eq!(
+                first_session("claude-code", &[], &harvest).as_deref(),
+                Some("abc")
+            );
         }
 
         #[test]
@@ -2722,7 +2733,7 @@ mod recorder {
         }
 
         #[test]
-        fn only_a_sandbox_harvests_every_transcript_born_during_the_run() {
+        fn only_a_sandbox_harvests_every_file_born_during_the_run() {
             let born = vec![PathBuf::from("parent.jsonl"), PathBuf::from("child.jsonl")];
             assert_eq!(harvested(born.clone(), true), born);
             assert_eq!(harvested(born, false), [PathBuf::from("child.jsonl")]);
