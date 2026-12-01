@@ -20,8 +20,9 @@ pub(crate) const EVENTS: &[&str] = &[
     // event since Codex needed it — unregistered, the bytes never came.
     "PermissionRequest",
     // A subagent's registration ahead of its transcript, and a resumed one's
-    // return. Its `SubagentStop` is a gate a hook can veto, which ends nothing:
-    // CC records each run's end in a transcript the watcher reads.
+    // return. Its `SubagentStop` is a gate a hook can veto
+    // (code.claude.com/docs/en/hooks#subagentstop), which ends nothing: a run
+    // ends on CC's own record of it (`claude_code::DESCRIPTOR`).
     "SubagentStart",
     // A session with no transcript names its model nowhere else after a switch.
     "PostModelSwitch",
@@ -480,7 +481,8 @@ mod tests {
                 "session_id": "sess",
                 "transcript_path": "/p/sess.jsonl",
                 "cwd": "/repo",
-                // Required by the SubagentStart arm; inert for every other event.
+                // Required by the SubagentStart arm; every other event then takes
+                // the subagent arm (`decoder::subagent_fired`).
                 "agent_id": "a0000000000000001",
             });
             assert!(

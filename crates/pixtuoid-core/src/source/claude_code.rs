@@ -529,8 +529,9 @@ const META_SUFFIX: &str = ".meta.json";
 
 /// The call a foreground run's metadata names: CC writes its `toolUseId` and,
 /// for a subagent's own dispatch, its `parentAgentId` (`C$n` in the 2.1.332
-/// bundle); the call returns once the run does, whatever the outcome. A
-/// background run, or a Workflow's agent, which names no call, ends on its
+/// bundle); the call returns once the run does, done or cancelled (the
+/// `subagent-stop-hook-fg` and `subagent-interrupt` recordings). A background
+/// run, whose call returns as it launches, and a Workflow's agent end on their
 /// own record.
 fn decode_meta(transcript: &str, source: &str, meta: &Value) -> Vec<AgentEvent> {
     let Some(meta) = meta.as_object() else {

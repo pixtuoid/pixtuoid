@@ -897,7 +897,9 @@ pub(crate) fn subagent_start(
 /// announcement. `Workflow` (CC's fleet dispatcher) is DELIBERATELY not a second
 /// entry: its children fire no per-agent tool_use, so one months-long Task in
 /// flight would sweep-EXEMPT every FINISHED fleet subagent until the workflow ends —
-/// worse desk starvation than the gap. Fleet lifecycle rides the Subagent hooks.
+/// worse desk starvation than the gap. A fleet agent registers on its `SubagentStart`
+/// and ends on its run's journal record
+/// ([`classify_path`](crate::source::claude_code::classify_path)).
 const DISPATCH_TOOL: &str = "Agent";
 
 /// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
