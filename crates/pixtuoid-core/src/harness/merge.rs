@@ -459,13 +459,14 @@ pub fn calls_after_child_end(
         }
     }
     lines.sort_by_key(|(at, nth, line, _)| (at.is_none(), *at, *nth, *line));
-    // Each child's end, by its stamp and its file.
-    let mut ended: HashMap<crate::AgentId, (Option<Duration>, usize)> = HashMap::new();
+    // Each end of each child since its last start, by its stamp and its file:
+    // a later one never stands in for an earlier.
+    let mut ended: HashMap<crate::AgentId, Vec<(Option<Duration>, usize)>> = HashMap::new();
     let mut background = HashMap::new();
     let mut found = Vec::new();
     for (stamp, nth, at, event) in lines {
         let after_end = |child: &crate::AgentId| {
-            ended.get(child).is_some_and(|&(end, file)| {
+            (ended.get(child).into_iter().flatten()).any(|&(end, file)| {
                 file == nth || end.zip(stamp).is_some_and(|(end, call)| end < call)
             })
         };
@@ -481,7 +482,7 @@ pub fn calls_after_child_end(
                 agent_id,
                 as_child: true,
             } => {
-                ended.insert(agent_id, (stamp, nth));
+                ended.entry(agent_id).or_default().push((stamp, nth));
             }
             AgentEvent::ParentLink {
                 agent_id,
@@ -497,7 +498,7 @@ pub fn calls_after_child_end(
                 if let Some(&child) = links.get(&(agent_id, call))
                     && background.get(&child) != Some(&agent_id)
                 {
-                    ended.insert(child, (stamp, nth));
+                    ended.entry(child).or_default().push((stamp, nth));
                 }
             }
             AgentEvent::SessionStart { agent_id, .. } | AgentEvent::TurnStart { agent_id, .. } => {
@@ -1014,6 +1015,17 @@ mod tests {
                 "{HOOK_PAYLOADS}:1: the child's call Some(\"t1\") after its own end"
             )]
         );
+    }
+
+    /// Every end a child has is kept: a later end in one file leaves the call
+    /// another file stamps strictly after the earlier end found.
+    #[test]
+    fn a_child_call_after_the_earlier_of_two_ends_is_found() {
+        let found = cc_calls_after_child_end(&[
+            ("s1.jsonl", vec![cc_notice(1000), cc_notice(2000)]),
+            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
+        ]);
+        assert_eq!(found.len(), 1, "{found:?}");
     }
 
     #[test]
