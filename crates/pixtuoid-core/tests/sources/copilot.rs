@@ -12,13 +12,8 @@ use pixtuoid_core::state::{ActivityState, ToolUse};
 
 const SRC: &str = "copilot";
 
-/// The capture of `scenario` that `SRC` recorded.
-fn scenario_dir(scenario: &str) -> PathBuf {
-    pixtuoid_core::harness::fixtures_dir(&super::captures::sources_root(), SRC).join(scenario)
-}
-
 fn transcript(scenario: &str) -> PathBuf {
-    pixtuoid_core::harness::transcript_in(SRC, &scenario_dir(scenario))
+    pixtuoid_core::harness::transcript_in(SRC, &super::captures::scenario_dir(SRC, scenario))
         .unwrap_or_else(|found| panic!("one {SRC} transcript, found {found:?}"))
 }
 

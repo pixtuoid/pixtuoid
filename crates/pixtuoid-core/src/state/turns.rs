@@ -1,11 +1,12 @@
-//! The agents' turns: the one turn each has open and the turns its slot has
-//! closed, and the rules a [`AgentEvent::TurnStart`] or [`AgentEvent::TurnEnd`]
-//! follows. A thread runs one turn at a time, so a start of another turn proves
+//! The agents' turns: the one turn each has open, the turns its slot has closed
+//! and the turn its hooks last named, and the rules a [`AgentEvent::TurnStart`],
+//! [`AgentEvent::TurnEnd`] or [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a start of another turn proves
 //! the open one ended, and so does another turn's end where one ordered stream
 //! carries both brackets ([`Brackets::OneStream`]).
 //!
 //! [`AgentEvent::TurnStart`]: crate::AgentEvent::TurnStart
 //! [`AgentEvent::TurnEnd`]: crate::AgentEvent::TurnEnd
+//! [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
 
 use std::collections::{HashMap, HashSet};
 
@@ -46,7 +47,7 @@ pub(crate) enum End {
     Stale,
 }
 
-/// Every agent's open turn and closed turns.
+/// Every agent's open turn, closed turns and hook-named turn.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
@@ -54,6 +55,11 @@ pub(crate) struct TurnLedger {
     /// The newest position each agent's ordered stream has named, start or
     /// end: what is older belongs to a turn already over.
     newest: HashMap<AgentId, TurnKey>,
+    /// The turn each agent's hooks last named ([`AgentEvent::TurnNamed`]),
+    /// which may run ahead of its transcript's brackets.
+    ///
+    /// [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
+    named: HashMap<AgentId, TurnKey>,
 }
 
 impl TurnLedger {
@@ -64,17 +70,20 @@ impl TurnLedger {
             open,
             closed,
             newest,
+            named,
         } = self;
-        open.len() + closed.values().map(HashSet::len).sum::<usize>() + newest.len()
+        open.len() + closed.values().map(HashSet::len).sum::<usize>() + newest.len() + named.len()
+    }
+
+    /// Whether a start of `id`'s turn `key` opens it, not [`Start::Stale`].
+    pub(crate) fn opens(&self, id: AgentId, key: &TurnKey) -> bool {
+        !self.is_closed(id, key) && !self.is_older_than_newest(id, key)
     }
 
     /// `id`'s turn `key` started.
     pub(crate) fn start(&mut self, id: AgentId, key: TurnKey) -> Start {
-        if self.is_closed(id, &key) {
-            return Start::Stale;
-        }
         // An in-order stream never goes back to an older position.
-        if self.is_older_than_newest(id, &key) {
+        if !self.opens(id, &key) {
             self.close(id, key);
             return Start::Stale;
         }
@@ -136,14 +145,29 @@ impl TurnLedger {
         self.open.get(id)
     }
 
+    /// `id`'s hooks named its turn `key`, kept only if a start of it
+    /// [`opens`](Self::opens) it: a hook delivered past its turn's end names
+    /// nothing.
+    pub(crate) fn name(&mut self, id: AgentId, key: TurnKey) {
+        if self.opens(id, &key) {
+            self.named.insert(id, key);
+        }
+    }
+
+    /// The turn `id`'s hooks last named in this life, if any did.
+    pub(crate) fn named(&self, id: &AgentId) -> Option<&TurnKey> {
+        self.named.get(id)
+    }
+
     /// The slot went, or revived: the life's turns are over, so its open turn
-    /// closes. Closed turns and the newest position stay until
-    /// [`Self::retain`] drops the slot, so a revived slot refuses the dead
-    /// life's late brackets.
+    /// closes and its named one goes. Closed turns and the newest position
+    /// stay until [`Self::retain`] drops the slot, so a revived slot refuses
+    /// the dead life's late brackets.
     pub(crate) fn end_life(&mut self, id: AgentId) {
         if let Some(open) = self.open.remove(&id) {
             self.close(id, open);
         }
+        self.named.remove(&id);
     }
 
     /// Keep the turns of the agents `keep` names.
@@ -151,6 +175,7 @@ impl TurnLedger {
         self.open.retain(|id, _| keep(id));
         self.closed.retain(|id, _| keep(id));
         self.newest.retain(|id, _| keep(id));
+        self.named.retain(|id, _| keep(id));
     }
 
     fn close(&mut self, id: AgentId, key: TurnKey) {
@@ -448,6 +473,36 @@ mod tests {
             turns.start(id(), TurnKey::Seq(4)),
             Start::Opened { superseded: None }
         );
+    }
+
+    #[test]
+    fn a_named_turn_supersedes_nothing() {
+        let mut turns = TurnLedger::default();
+        turns.start(id(), key("a"));
+        turns.name(id(), key("b"));
+        assert_eq!(turns.named(&id()), Some(&key("b")));
+        assert_eq!(turns.open(&id()), Some(&key("a")), "the open turn closed");
+        assert_eq!(
+            turns.end(id(), Some(&key("a")), Brackets::OneStream),
+            End::Applied { implied: None },
+            "the open turn's own end no longer applies"
+        );
+        turns.name(id(), key("a"));
+        assert_eq!(
+            turns.named(&id()),
+            Some(&key("b")),
+            "a closed turn's late name replaced the named turn"
+        );
+        assert_eq!(
+            turns.start(id(), key("b")),
+            Start::Opened { superseded: None },
+            "the named turn closed"
+        );
+        turns.end_life(id());
+        assert_eq!(turns.named(&id()), None, "the named turn outlived its life");
+        turns.name(id(), key("c"));
+        turns.retain(|_| false);
+        assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");
     }
 
     #[derive(Clone, Debug)]

@@ -71,10 +71,18 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             delegations_are_hook_silent: false,
             // `spawn_agent` returns at launch
             // (`codex-rs/core/src/tools/handlers/multi_agents/spawn.rs:217-220`),
-            // and a child fires SubagentStop as its turn ends
-            // (`codex-rs/core/src/hook_runtime.rs:383-421`), at rust-v0.172.0,
-            // which `decode_codex_hook_custom` reads as its end.
-            child_end_inference: ChildEndInference::None,
+            // a blocking hook continues a child's turn past its SubagentStop
+            // (`codex-rs/core/src/session/turn.rs:852-894`), and its rollout's
+            // turn end follows the hooks (`codex-rs/core/src/tasks/mod.rs:1059-1097`).
+            // Codex's own status reads a completed turn as the child done and
+            // its next start as it running again, but keeps an interrupted
+            // child unfinished (`codex-rs/core/src/agent/status.rs:6-31`); a
+            // `TurnEnd` carries no reason, so that child leaves until its next
+            // start brings it back. An ephemeral child writes no rollout
+            // (`codex-rs/exec/src/cli.rs:63-65`, its config its parent's,
+            // `codex-rs/core/src/agent/child_config.rs:144-146`), so it ends with
+            // its root or the short idle reap; all at rust-v0.172.0.
+            child_end_inference: ChildEndInference::OwnTurnEnd,
             child_hooks_unnamed: false,
             brackets_turns: true,
         },
@@ -118,9 +126,10 @@ const PARENT_THREAD_ID: &str = "parent_thread_id";
 const TURN_ID: &str = "turn_id";
 
 /// Codex's source-specific hook arms: [`decode_call_hook`]'s, around a call
-/// and `Stop`, and `SubagentStart`/`SubagentStop`, which change the event's
-/// SUBJECT to a child's AgentId; every other session event falls through to
-/// the shared arms, a child's under its own id.
+/// and a stop, `SubagentStart`, which changes the event's SUBJECT to a child's
+/// AgentId, and a child's `UserPromptSubmit`, which names its turn; every
+/// other session event falls through to the shared arms, a child's under its
+/// own id.
 pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{subagent_fired, subagent_id, subagent_start};
     let call_hook = |kind| decode_call_hook(hook, kind).map(Some);
@@ -131,19 +140,25 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // rollout and joins the parent's scope tree (cascade / liveness /
         // readiness).
         "SubagentStart" => subagent_start(hook, str::to_owned).map(Some),
-        // End the CHILD promptly, else its rollout lingers until the stale-sweep
-        // (`state::reducer::stale_threshold`). A blocking hook continues the
-        // child's turn instead (`codex-rs/core/src/session/turn.rs:854-894` at
-        // rust-v0.172.0), so that child walks out until a hook past
-        // `STRAGGLER_TTL` brings it back: its rollout's turn end can't stand
-        // in, as an ephemeral thread, a child's included, writes none
-        // (`codex-rs/exec/src/cli.rs:63`,
-        // `codex-rs/core/src/agent/child_config.rs:144-146`), and the watcher
-        // may read it `DEFAULT_POLL_INTERVAL` late, after a later turn's hooks.
-        "SubagentStop" => Ok(Some(vec![AgentEvent::SessionEnd {
-            agent_id: AgentId::from_parts(SOURCE_NAME, subagent_id(hook)?),
-            as_child: true,
-        }])),
+        // A child's prompt names the turn it opens
+        // (`codex-rs/core/src/hook_runtime.rs:709-718` at rust-v0.172.0), and
+        // can arrive before the watcher reads the earlier turn's end, which then
+        // can't end the child mid-turn.
+        "UserPromptSubmit" => {
+            let Some(mut evs) = subagent_fired(hook, str::to_owned)? else {
+                return Ok(None);
+            };
+            let agent_id = AgentId::from_parts(SOURCE_NAME, subagent_id(hook)?);
+            let named = turn_of(hook.obj, hook.event);
+            evs.extend(named.map(|turn| AgentEvent::TurnNamed { agent_id, turn }));
+            Ok(Some(evs))
+        }
+        // A child's `Stop`, which names its child
+        // (`codex-rs/hooks/src/schema.rs:607-623` at rust-v0.172.0); its turn's
+        // end in its own rollout ends it (`ChildEndInference::OwnTurnEnd`).
+        "SubagentStop" => subagent_id(hook)
+            .and_then(|_| decode_call_hook(hook, CallHook::Stop))
+            .map(Some),
         "PreToolUse" => call_hook(CallHook::PreToolUse),
         "PostToolUse" => call_hook(CallHook::PostToolUse),
         "PermissionRequest" => call_hook(CallHook::PermissionRequest),
@@ -165,7 +180,7 @@ enum CallHook {
     Stop,
 }
 
-/// The hooks around a call and `Stop`, on the subagent that fired one, else
+/// The hooks around a call and a stop, on the subagent that fired one, else
 /// the root session. `PreToolUse`
 /// fires only for a tool with a pre-use payload, and `PostToolUse` only on a
 /// success whose tool has a post-use payload (`codex-rs/core/src/tools/registry.rs:1178`,
@@ -223,9 +238,11 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
                 },
             ),
         ],
-        // Stop runs only with no follow-up pending, yet a blocking Stop hook
-        // continues the turn (`core/src/session/turn.rs:852-894` at
-        // rust-v0.172.0): it answers the turn's requests, and ends nothing.
+        // A stop, a root's `Stop` or a child's `SubagentStop`
+        // (`codex-rs/core/src/hook_runtime.rs:383-421`), runs only with no
+        // follow-up pending, yet a blocking hook continues the turn
+        // (`codex-rs/core/src/session/turn.rs:852-894` at rust-v0.172.0): it
+        // answers the turn's requests, and ends nothing.
         CallHook::Stop => turn
             .map(|turn| AgentEvent::UserActionResolved {
                 agent_id,
@@ -236,9 +253,11 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
     })
 }
 
-/// The turn a hook or rollout payload names; codex stamps every one
-/// (`codex-rs/hooks/src/schema.rs` at rust-v0.164.0), so a missing one is
-/// drift.
+/// The turn a hook or rollout payload names; codex stamps every one, a hook's
+/// by its schema (`codex-rs/hooks/src/schema.rs:1111-1181`) and a rollout
+/// bracket's from the same `sub_id` (`codex-rs/core/src/session/mod.rs:2730-2738`,
+/// `codex-rs/core/src/tasks/mod.rs:1059-1097`), at rust-v0.172.0, so a missing
+/// one is drift.
 fn turn_of(obj: &Map<String, Value>, event: &str) -> Option<TurnKey> {
     required(SOURCE_NAME, event, TURN_ID, |k| non_empty(obj, k)).map(|t| TurnKey::Id(t.into()))
 }
@@ -629,7 +648,7 @@ mod tests {
 
     #[test]
     fn subagent_hooks_with_empty_ids_are_err_not_fallthrough() {
-        // A child's end keys on the child alone, so only a start reads the root.
+        // A child's stop keys on the child alone, so only a start reads the root.
         let event = "SubagentStart";
         let no_session = json!({"hook_event_name": event, "agent_id": "child"});
         let mut err = None;
@@ -774,6 +793,7 @@ mod tests {
             AgentEvent::ModelHint {
                 agent_id: hinted, ..
             },
+            ..,
         ] = &evs[..]
         else {
             panic!("a SessionStart and its model: {evs:?}");
@@ -793,6 +813,67 @@ mod tests {
                     AgentEvent::ModelHint { .. }
                 ]
             ),
+            "{evs:?}"
+        );
+    }
+
+    /// Only a child's turn end is its end, so only its prompt names a turn.
+    #[test]
+    fn a_childs_prompt_names_its_turn() {
+        const TURN: &str = "01a14e36-7827-7f92-a603-b700dc3aa71c";
+        let evs = hook("UserPromptSubmit", true, json!({"prompt": "CHILD-TASK"}));
+        let named: Vec<_> = evs
+            .iter()
+            .filter_map(|e| match e {
+                AgentEvent::TurnNamed { agent_id, turn } => Some((*agent_id, turn.clone())),
+                _ => None,
+            })
+            .collect();
+        let child = AgentId::from_parts(SOURCE_NAME, CHILD);
+        assert_eq!(named, [(child, TurnKey::Id(TURN.into()))], "{evs:?}");
+        let root = hook("UserPromptSubmit", false, json!({"prompt": "go"}));
+        assert!(
+            !root
+                .iter()
+                .any(|e| matches!(e, AgentEvent::TurnNamed { .. })),
+            "{root:?}"
+        );
+        let logs = crate::test_capture::capture_logs(|| {
+            let unnamed = hook("UserPromptSubmit", true, json!({"turn_id": ""}));
+            assert!(
+                matches!(
+                    &unnamed[..],
+                    [
+                        AgentEvent::SessionStart { .. },
+                        AgentEvent::ModelHint { .. }
+                    ]
+                ),
+                "a prompt naming no turn still starts its child: {unnamed:?}"
+            );
+        });
+        let fields = [("event", "UserPromptSubmit"), ("field", TURN_ID)];
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::MissingField,
+                &fields
+            ),
+            "{fields:?}\n{logs}"
+        );
+    }
+
+    /// A blocking hook continues a child's turn past its `SubagentStop`, so
+    /// the stop only answers that turn's requests.
+    #[test]
+    fn a_childs_subagent_stop_answers_its_turn_and_ends_nothing() {
+        const TURN: &str = "01a14e36-7827-7f92-a603-b700dc3aa71c";
+        let evs = hook("SubagentStop", true, json!({"stop_hook_active": false}));
+        let child = AgentId::from_parts(SOURCE_NAME, CHILD);
+        assert!(
+            matches!(&evs[..], [AgentEvent::UserActionResolved {
+                agent_id, by: Resolution::Turn(TurnKey::Id(t)) }]
+                if *agent_id == child && &**t == TURN),
             "{evs:?}"
         );
     }

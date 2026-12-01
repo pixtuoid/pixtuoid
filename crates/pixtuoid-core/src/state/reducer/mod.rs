@@ -65,6 +65,12 @@ fn child_end_inference(slot: &AgentSlot) -> ChildEndInference {
     caps_of(slot).map_or(ChildEndInference::TaskDrain, |c| c.child_end_inference)
 }
 
+/// Whether `slot` is a child its own turn end ends
+/// ([`ChildEndInference::OwnTurnEnd`]).
+fn ends_with_own_turn(slot: &AgentSlot) -> bool {
+    slot.parent_id.is_some() && child_end_inference(slot) == ChildEndInference::OwnTurnEnd
+}
+
 fn shows_untracked_task(slot: &AgentSlot) -> bool {
     matches!(
         slot.state,
@@ -218,6 +224,10 @@ enum AttemptKind {
     Start,
     /// A hook `Identity` (#221), which names no parent.
     Identity,
+    /// A transcript `TurnStart` that opens a turn of a walking-out child its
+    /// own turn end ends ([`ChildEndInference::OwnTurnEnd`]); asked only of
+    /// that child's slot, since a turn's start registers none.
+    NextTurn,
 }
 
 /// What [`Reducer::authorizes`] lets an attempt do.
@@ -238,6 +248,9 @@ enum Refusal {
     Straggler,
     /// A re-registration of a child that already ended (#244).
     ChildEnded,
+    /// A re-registration of a child its own turn end walked out, under no
+    /// live parent.
+    NoLiveParent,
     /// A transcript sight of a top-level life a hook ended.
     HookOwnsRevival,
 }
@@ -258,6 +271,12 @@ impl Refusal {
                 ?session_id,
                 ?proposed_parent,
                 "skipped child SessionStart — the child already ended (#244)"
+            ),
+            Self::NoLiveParent => tracing::debug!(
+                ?agent_id,
+                ?session_id,
+                ?proposed_parent,
+                "skipped child SessionStart — its own turn ended and its parent left or walks out"
             ),
             Self::HookOwnsRevival => tracing::debug!(
                 ?agent_id,
@@ -447,6 +466,11 @@ impl Reducer {
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
                 self.apply_turn_end(scene, agent_id, turn, from, now);
+            }
+            AgentEvent::TurnNamed { agent_id, turn } => {
+                if scene.agents.contains_key(&agent_id) {
+                    self.corr.turns.name(agent_id, turn);
+                }
             }
             AgentEvent::UserActionRequest { .. } if !observed.is_none_or(|o| o.rose) => {}
             AgentEvent::UserActionRequest {
@@ -803,9 +827,37 @@ impl Reducer {
         from: Transport,
         now: SystemTime,
     ) {
-        let Some(brackets) = scene.agents.get(&agent_id).map(brackets_turns) else {
+        let Some(slot) = scene.agents.get(&agent_id) else {
             return;
         };
+        let brackets = brackets_turns(slot);
+        // On a walking-out child its own turn end ends, a turn opens only in
+        // the next life its start brings back here: the hook's start may come
+        // later, or, in a replay at first sight, never, and its revive would
+        // close a turn opened on the walking-out slot and lose that turn's end.
+        if slot.exiting_at.is_some() && ends_with_own_turn(slot) {
+            let attempt = Attempt {
+                kind: AttemptKind::NextTurn,
+                parent: slot.parent_id,
+            };
+            let revives = self.corr.turns.opens(agent_id, &turn)
+                && self.authorizes(scene, agent_id, attempt, from, now)
+                    == (Verdict::Enrich { revive: true });
+            if !revives {
+                return;
+            }
+            let caught_up = self.corr.caught_up.contains(&agent_id);
+            let named = self.corr.turns.named(&agent_id).cloned();
+            self.revive_in_place(scene, agent_id, now);
+            // The read the watcher declared caught up goes on past the revive,
+            // and so does a turn its hooks named that the read has yet to reach.
+            if caught_up {
+                self.corr.caught_up.insert(agent_id);
+            }
+            if let Some(named) = named {
+                self.corr.turns.name(agent_id, named);
+            }
+        }
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
             return;
         };
@@ -824,7 +876,8 @@ impl Reducer {
     }
 
     /// The `TurnEnd` arm: the agent's work ends, unless the ledger finds the
-    /// end [`End::Stale`].
+    /// end [`End::Stale`]; it ends a child as [`ChildEndInference::OwnTurnEnd`]
+    /// says.
     fn apply_turn_end(
         &mut self,
         scene: &mut SceneState,
@@ -855,6 +908,17 @@ impl Reducer {
         };
         let resolved = self.close_turn(scene, agent_id, ended, from);
         self.end_item(scene, agent_id, resolved, applies, now);
+        let ended_turn = turn.as_ref().or(implied.as_ref());
+        let named_turn_ended = applies
+            && (self.corr.turns.named(&agent_id)).is_none_or(|named| Some(named) == ended_turn);
+        if named_turn_ended
+            && let Some(slot) = scene.agents.get_mut(&agent_id)
+            && ends_with_own_turn(slot)
+        {
+            self.corr.note_own_turn_end(agent_id, now);
+            // The child alone: a running grandchild ends on its own turn end.
+            fsm::mark_exiting(slot, now);
+        }
     }
 
     /// A turn's `ended`, on `from`: it ends the calls of the turns it closes,
@@ -1182,9 +1246,10 @@ impl Reducer {
         let parent_lives =
             |p: &AgentId| scene.agents.get(p).is_some_and(|s| s.exiting_at.is_none());
         if let Some(slot) = scene.agents.get(&id) {
-            // An exiting root revives on a fresh start, an exiting child only
-            // on a hook start while its linked parent lives: a late duplicate
-            // can't un-exit a cascaded subagent.
+            // An exiting root revives on a fresh start, an exiting child on a
+            // hook start under a live parent or on its own next turn under one
+            // that lives or has no slot yet: a late duplicate can't un-exit a
+            // cascaded subagent.
             let revive = slot.exiting_at.is_some()
                 && match attempt.kind {
                     AttemptKind::Start if starts_fresh => {
@@ -1199,18 +1264,41 @@ impl Reducer {
                                 .exiting_at
                                 .is_some_and(|exit| !corr.child_ended_since(id, exit))
                     }
+                    // Its CLI's record that it works again, read after the turn
+                    // end that walked it out on the transcript that wrote both,
+                    // in order. Under a parent walking out, cascaded or not, it
+                    // stays out, as that parent's sweep would leave it behind;
+                    // one with no slot yet is a root a startup scan lists after it.
+                    AttemptKind::NextTurn => {
+                        corr.last_end_was_own_turn(id)
+                            && slot.parent_id.as_ref().is_some_and(|p| {
+                                scene.agents.get(p).is_none_or(|s| s.exiting_at.is_none())
+                            })
+                    }
                     AttemptKind::Identity => false,
                 };
             return Verdict::Enrich { revive };
         }
         let refusal = match attempt.kind {
             AttemptKind::Start if starts_fresh => revival_owned.then_some(Refusal::HookOwnsRevival),
+            // A child its own turn end walked out comes back under a live
+            // parent alone: one walking out would leave behind a slot
+            // registered now, and one with no slot is gone, since its rollout
+            // registers in the scan that registered this child, its process
+            // holding both open.
+            _ if corr.last_end_was_own_turn(id)
+                && !attempt.parent.as_ref().is_some_and(parent_lives) =>
+            {
+                Some(Refusal::NoLiveParent)
+            }
             // #242: hook deliveries ride per-connection tasks, so an end can be
             // DECODED ahead of its life's trailing events. A hook start after
             // the walkout is the child's next turn, judged below: the slot's
-            // own revive covered the window before it.
+            // own revive covered the window before it. So is a transcript's
+            // start after an end read from that same transcript, which
+            // delivers its lines in order.
             _ if corr.ended_within_straggler_window(id, now)
-                && !(from == Transport::Hook
+                && !((from == Transport::Hook || corr.last_end_was_own_turn(id))
                     && attempt.kind == AttemptKind::Start
                     && corr.child_ended_before(id, now, EXIT_GRACE_WINDOW)) =>
             {
@@ -1306,18 +1394,26 @@ impl Reducer {
             }
         }
         slot.last_event_at = now;
-        // Seating skips one walking out, so a desk may have freed mid-exit.
-        let seat = revive && slot.desk.is_none();
         if revive {
-            // Route through fsm so an in-flight Running span folds into
-            // `running_ms` — a direct `state = Idle` here silently dropped it.
-            fsm::resurrect_in_place(slot, now);
-            // Retire the dead life's correlation as `sweep_exited` would have;
-            // `recent_proof_of_life` deliberately SURVIVES a resurrect.
-            self.remove_agent_correlation(&agent_id);
-            if let Some(p) = slot.parent_id {
-                self.corr.link_applied_parent(agent_id, p, LinkedLife::Live);
-            }
+            self.revive_in_place(scene, agent_id, now);
+        }
+    }
+
+    /// Bring `agent_id`'s exiting slot back where it stands, as a new life.
+    fn revive_in_place(&mut self, scene: &mut SceneState, agent_id: AgentId, now: SystemTime) {
+        let Some(slot) = scene.agents.get_mut(&agent_id) else {
+            return;
+        };
+        // Seating skips one walking out, so a desk may have freed mid-exit.
+        let seat = slot.desk.is_none();
+        // Route through fsm so an in-flight Running span folds into
+        // `running_ms` — a direct `state = Idle` here silently dropped it.
+        fsm::resurrect_in_place(slot, now);
+        // Retire the dead life's correlation as `sweep_exited` would have;
+        // `recent_proof_of_life` deliberately SURVIVES a resurrect.
+        self.remove_agent_correlation(&agent_id);
+        if let Some(p) = slot.parent_id {
+            self.corr.link_applied_parent(agent_id, p, LinkedLife::Live);
         }
         if seat {
             scene.seat_unseated(|_| true, |_| Some(now));

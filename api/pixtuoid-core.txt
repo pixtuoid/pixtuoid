@@ -1053,6 +1053,9 @@ pub pixtuoid_core::source::AgentEvent::ToolUseStart::tool_use_id: core::option::
 pub pixtuoid_core::source::AgentEvent::TurnEnd
 pub pixtuoid_core::source::AgentEvent::TurnEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::TurnEnd::turn: core::option::Option<pixtuoid_core::state::TurnKey>
+pub pixtuoid_core::source::AgentEvent::TurnNamed
+pub pixtuoid_core::source::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::source::AgentEvent::TurnStart
 pub pixtuoid_core::source::AgentEvent::TurnStart::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::TurnStart::turn: pixtuoid_core::state::TurnKey
@@ -1847,6 +1850,9 @@ pub pixtuoid_core::AgentEvent::ToolUseStart::tool_use_id: core::option::Option<a
 pub pixtuoid_core::AgentEvent::TurnEnd
 pub pixtuoid_core::AgentEvent::TurnEnd::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::TurnEnd::turn: core::option::Option<pixtuoid_core::state::TurnKey>
+pub pixtuoid_core::AgentEvent::TurnNamed
+pub pixtuoid_core::AgentEvent::TurnNamed::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::TurnNamed::turn: pixtuoid_core::state::TurnKey
 pub pixtuoid_core::AgentEvent::TurnStart
 pub pixtuoid_core::AgentEvent::TurnStart::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::TurnStart::turn: pixtuoid_core::state::TurnKey

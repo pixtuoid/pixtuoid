@@ -1128,8 +1128,10 @@ fn delegated(
             _ => None,
         })
         .collect();
-    let durable = match inference {
-        ChildEndInference::Durable => true,
+    let own_turn_ends = match inference {
+        // No run deletes a durable child, so its turn's end is the end a run
+        // sees, as it is for a child its own turn end ends.
+        ChildEndInference::Durable | ChildEndInference::OwnTurnEnd => true,
         ChildEndInference::None | ChildEndInference::TaskDrain | ChildEndInference::AnyTaskEnd => {
             false
         }
@@ -1176,8 +1178,7 @@ fn delegated(
                 } if inference.dispatch_end_ends_child(true) => {
                     *agent_id == parent && tasks.contains(&(parent, t.as_str()))
                 }
-                // No run deletes a durable child, so its turn's end is the end a run sees.
-                AgentEvent::TurnEnd { agent_id, .. } if durable => *agent_id == child,
+                AgentEvent::TurnEnd { agent_id, .. } if own_turn_ends => *agent_id == child,
                 _ => false,
             })
     };
@@ -2419,7 +2420,11 @@ mod tests {
         for inference in [ChildEndInference::TaskDrain, ChildEndInference::AnyTaskEnd] {
             assert_eq!(subagent_findings(&run, inference), vec![], "{inference:?}");
         }
-        for inference in [ChildEndInference::None, ChildEndInference::Durable] {
+        for inference in [
+            ChildEndInference::None,
+            ChildEndInference::Durable,
+            ChildEndInference::OwnTurnEnd,
+        ] {
             assert!(child_unended(&run, inference), "{inference:?}");
         }
     }
@@ -2494,7 +2499,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_durable_child_ends_with_its_own_turn() {
+    fn only_a_durable_or_own_turn_ended_child_ends_with_its_own_turn() {
         use crate::source::ToolDetail;
         let (parent, child) = (
             AgentId::from_parts("opencode", "ses_parent"),
@@ -2527,7 +2532,9 @@ mod tests {
             ),
             turn_end(child),
         ];
-        assert_eq!(subagent_findings(&run, ChildEndInference::Durable), vec![]);
+        for inference in [ChildEndInference::Durable, ChildEndInference::OwnTurnEnd] {
+            assert_eq!(subagent_findings(&run, inference), vec![], "{inference:?}");
+        }
         for (reaches, missing) in [
             (
                 [(parent, Reach::Running), (parent, Reach::Delegating)],
@@ -2550,10 +2557,12 @@ mod tests {
             .cloned()
             .chain([turn_end(parent)])
             .collect();
-        assert!(
-            child_unended(&parent_turn, ChildEndInference::Durable),
-            "only the child's own turn ends it"
-        );
+        for inference in [ChildEndInference::Durable, ChildEndInference::OwnTurnEnd] {
+            assert!(
+                child_unended(&parent_turn, inference),
+                "{inference:?}: only the child's own turn ends it"
+            );
+        }
         for inference in [
             ChildEndInference::None,
             ChildEndInference::TaskDrain,

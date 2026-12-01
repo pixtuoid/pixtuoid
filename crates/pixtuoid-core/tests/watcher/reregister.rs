@@ -19,7 +19,7 @@ use crate::{
 async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn() {
     use pixtuoid_core::source::decoder::decode_hook_payload;
     use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, EXIT_GRACE_WINDOW, STRAGGLER_TTL};
-    use pixtuoid_core::{Reducer, SceneState};
+    use pixtuoid_core::{ActivityState, Reducer, SceneState};
 
     fast_watch();
     let dir = TempDir::new().unwrap();
@@ -77,7 +77,7 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
         "type": "event_msg",
         "payload": { "type": "task_started", "turn_id": "t1" }
     });
-    write_lines(&rollout, &[meta, work.clone()]).await;
+    write_lines(&rollout, &[meta, work]).await;
     let claim = collect_until(
         &mut rx,
         "the watcher must claim the child's flat rollout",
@@ -88,58 +88,60 @@ async fn in_flight_multi_turn_codex_child_revives_and_relinks_on_its_next_turn()
         r.apply(&mut scene, ev, SystemTime::now(), transport);
     }
 
-    apply_hook(
-        &mut r,
-        &mut scene,
-        serde_json::json!({
-            "hook_event_name": "SubagentStop",
-            "session_id": "parent-sess",
-            "agent_id": child_uuid,
-            "_pixtuoid_source": "codex",
-        }),
-    );
+    let end = serde_json::json!({
+        "type": "event_msg",
+        "payload": { "type": "task_complete", "turn_id": "t1" }
+    });
+    append(&rollout, &format!("{end}\n"));
+    let ended = SystemTime::now();
+    let read = collect_until(
+        &mut rx,
+        "the watcher must read the child's turn end",
+        |e| matches!(e, AgentEvent::TurnEnd { agent_id, .. } if *agent_id == child),
+    )
+    .await;
+    for (transport, ev) in read {
+        r.apply(&mut scene, ev, ended, transport);
+    }
     r.tick(
         &mut scene,
-        SystemTime::now() + EXIT_GRACE_WINDOW + Duration::from_secs(1),
+        ended + EXIT_GRACE_WINDOW + Duration::from_millis(1),
     );
     assert!(
         !scene.agents.contains_key(&child),
-        "the child's first life is GC'd after the SubagentStop"
+        "the child's first life is GC'd after its turn end"
     );
 
-    // Turn N+1 is appended only after the straggler's read, so each is a read
-    // of its own.
-    append(&rollout, &format!("{work}\n"));
-    let straggler = collect_until(
-        &mut rx,
-        "the straggler re-sends the held claim's start",
-        |e| start_id(e) == Some(child),
-    )
-    .await;
-    for (transport, ev) in straggler {
-        // Past the #242 straggler window, so only the #244 gate refuses it.
-        let late = SystemTime::now() + STRAGGLER_TTL + Duration::from_secs(1);
-        r.apply(&mut scene, ev, late, transport);
-    }
-    assert!(
-        !scene.agents.contains_key(&child),
-        "a straggler inside the end gate is the stop's echo (#244)"
-    );
-    append(&rollout, &format!("{work}\n"));
+    let next = serde_json::json!({
+        "type": "event_msg",
+        "payload": { "type": "task_started", "turn_id": "t2" }
+    });
+    append(&rollout, &format!("{next}\n"));
     let revival = collect_until(
         &mut rx,
-        "turn N+1 must re-send the held claim's start",
-        |e| start_id(e) == Some(child),
+        "turn N+1 must re-send the held claim's start, then its turn's",
+        |e| matches!(e, AgentEvent::TurnStart { agent_id, .. } if *agent_id == child),
     )
     .await;
+    assert!(
+        revival.iter().any(|(_, e)| start_id(e) == Some(child)),
+        "turn N+1 re-sent no start of the held claim"
+    );
+    // Inside the straggler window and the #244 gate, which a start the rollout
+    // wrote after the end it reads passes.
+    let turn = ended + EXIT_GRACE_WINDOW + Duration::from_millis(1);
+    assert!(turn < ended + STRAGGLER_TTL && turn < ended + CHILD_END_GATE_TTL);
     for (transport, ev) in revival {
-        // Inside the end gate a transcript start of the child is its echo (#244).
-        let turn = SystemTime::now() + CHILD_END_GATE_TTL;
         r.apply(&mut scene, ev, turn, transport);
     }
+    let slot = scene
+        .agents
+        .get(&child)
+        .expect("turn N+1 must re-register the child");
     assert!(
-        scene.agents.contains_key(&child),
-        "turn N+1 must re-register the child"
+        slot.exiting_at.is_none() && slot.state == ActivityState::Running { item: None },
+        "turn N+1 left the child out of work: {:?}",
+        slot.state
     );
     assert_eq!(
         scene.agents.get(&child).map(|s| s.parent_id),

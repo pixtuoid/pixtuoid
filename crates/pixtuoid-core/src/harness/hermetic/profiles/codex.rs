@@ -355,9 +355,11 @@ trust_level = "trusted"
             },
         },
         // The seed's own Stop hook blocks the turn's first stop, which goes on
-        // (`core/src/session/turn.rs:722-759`, `hooks/src/events/stop.rs` at
-        // `rust-v0.164.0`); codex reads a trusted project's `.codex/hooks.json`
-        // (`config/src/loader/mod.rs:1838-1965`, `hooks/src/engine/discovery.rs:378-418`).
+        // (`codex-rs/hooks/src/events/stop.rs:330-339`,
+        // `codex-rs/core/src/session/turn.rs:852-894`); codex reads a trusted
+        // project's `.codex/hooks.json` (`codex-rs/config/src/loader/mod.rs:1909-1922`,
+        // `codex-rs/hooks/src/engine/discovery.rs:177-182`, `:391-432`); all at
+        // rust-v0.172.0.
         Scenario {
             name: "stop-hook",
             shape: Shape::ToolRun,
@@ -372,6 +374,27 @@ trust_level = "trusted"
             ],
             turn: Turn {
                 seed: Some("stop-hook"),
+                ..Turn::PROFILE
+            },
+        },
+        // The seed's SubagentStop hook blocks the child's first stop, whose turn
+        // goes on, as the `stop-hook` scenario's does.
+        Scenario {
+            name: "subagent-stop-hook",
+            shape: Shape::Subagent,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "SubagentStart",
+                "SubagentStop",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn {
+                seed: Some("subagent-stop-hook"),
                 ..Turn::PROFILE
             },
         },

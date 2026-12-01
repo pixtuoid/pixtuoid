@@ -175,6 +175,15 @@ pub(crate) enum ChildEndInference {
     /// Nothing, and the child is a session that outlives its turns: only its
     /// deletion ends it.
     Durable,
+    /// Nothing, and the child's own turn end is its end: its CLI writes that
+    /// record once every hook has decided, while its stop is a gate a hook can
+    /// veto. The end of the turn its hooks last named
+    /// ([`AgentEvent::TurnNamed`](crate::AgentEvent::TurnNamed)) ends it, or,
+    /// with no hook naming one, any applied end. Its next turn is its next
+    /// life: a hook's start brings it back, and so does its transcript's start
+    /// of that turn after that end
+    /// ([`Reducer::authorizes`](crate::state::reducer::Reducer::authorizes)).
+    OwnTurnEnd,
 }
 
 impl ChildEndInference {
@@ -184,7 +193,7 @@ impl ChildEndInference {
         match self {
             Self::TaskDrain => tracked,
             Self::AnyTaskEnd => true,
-            Self::None | Self::Durable => false,
+            Self::None | Self::Durable | Self::OwnTurnEnd => false,
         }
     }
 }
