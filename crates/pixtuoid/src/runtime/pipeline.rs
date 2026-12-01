@@ -109,7 +109,7 @@ pub(crate) fn publish_floor_caps(
 /// Wire and spawn the whole live pipeline: presence channel + exit watch →
 /// [`build_source_set`] → event/deaths channels → boot-seeded floor-caps
 /// watch → [`reducer_task`] publishing to `scene` →
-/// `SourceManager::spawn_with_health`.
+/// `SourceManager::spawn`.
 pub(crate) fn spawn_pipeline(
     socket_path: PathBuf,
     connected: ConnectedSources,
@@ -145,7 +145,7 @@ pub(crate) fn spawn_pipeline(
     for src in sources {
         manager = manager.with_source(src);
     }
-    manager.spawn_with_health(tx, deaths_tx);
+    manager.spawn(tx, deaths_tx);
 
     Pipeline {
         deaths_rx,

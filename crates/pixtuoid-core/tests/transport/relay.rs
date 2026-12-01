@@ -172,7 +172,7 @@ async fn a_router_that_cannot_subscribe_reports_a_death() {
     let (deaths_tx, deaths_rx) = tokio::sync::watch::channel(Vec::<SourceDeath>::new());
     let handles = SourceManager::new()
         .with_source(Box::new(HookRouter::new(at.path().to_path_buf())))
-        .spawn_with_health(tx, deaths_tx);
+        .spawn(tx, deaths_tx);
     for h in handles {
         tokio::time::timeout(PATIENCE, h)
             .await

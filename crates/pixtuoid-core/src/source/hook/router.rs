@@ -3,7 +3,7 @@
 //! subscribes to the instance that does and takes the socket over when that
 //! instance exits.
 //!
-//! It implements [`Source`] DELIBERATELY, to inherit `spawn_with_health`'s
+//! It implements [`Source`] DELIBERATELY, to inherit `spawn`'s
 //! `SourceDeath` path for free instead of rebuilding it. It is still
 //! INFRASTRUCTURE, not a CLI: it has NO registry/descriptor/badge row, and the
 //! add-a-CLI checklist does not apply.
@@ -20,7 +20,7 @@ use super::{
 };
 
 /// Infrastructure name — NOT a registered source (no descriptor/badge). Names
-/// the footer attribution `spawn_with_health` publishes when the plane dies.
+/// the footer attribution `spawn` publishes when the plane dies.
 pub(crate) const SOURCE_NAME: &str = "hook-router";
 
 /// How many subscriptions in a row may fail before the plane is reported dead.

@@ -958,8 +958,7 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::manager::So
 pub struct pixtuoid_core::source::manager::SourceManager
 impl pixtuoid_core::source::manager::SourceManager
 pub fn pixtuoid_core::source::manager::SourceManager::new() -> Self
-pub fn pixtuoid_core::source::manager::SourceManager::spawn(self, pixtuoid_core::TaggedSender) -> alloc::vec::Vec<tokio::runtime::task::join::JoinHandle<()>>
-pub fn pixtuoid_core::source::manager::SourceManager::spawn_with_health(self, pixtuoid_core::TaggedSender, tokio::sync::watch::Sender<alloc::vec::Vec<pixtuoid_core::source::manager::SourceDeath>>) -> alloc::vec::Vec<tokio::runtime::task::join::JoinHandle<()>>
+pub fn pixtuoid_core::source::manager::SourceManager::spawn(self, pixtuoid_core::TaggedSender, tokio::sync::watch::Sender<alloc::vec::Vec<pixtuoid_core::source::manager::SourceDeath>>) -> alloc::vec::Vec<tokio::runtime::task::join::JoinHandle<()>>
 pub fn pixtuoid_core::source::manager::SourceManager::with_source(self, alloc::boxed::Box<dyn pixtuoid_core::source::DynSource>) -> Self
 impl core::default::Default for pixtuoid_core::source::manager::SourceManager
 pub fn pixtuoid_core::source::manager::SourceManager::default() -> Self

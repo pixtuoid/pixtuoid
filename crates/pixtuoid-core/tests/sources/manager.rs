@@ -55,7 +55,7 @@ async fn manager_isolates_a_failing_source_from_siblings() {
     let mgr = SourceManager::new()
         .with_source(Box::new(FailingSource))
         .with_source(Box::new(good));
-    mgr.spawn(tx);
+    mgr.spawn(tx, tokio::sync::watch::channel(Vec::new()).0);
 
     let mut got_good = false;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -110,7 +110,7 @@ async fn manager_runs_multiple_sources_concurrently() {
     let mgr = SourceManager::new()
         .with_source(Box::new(src_a))
         .with_source(Box::new(src_b));
-    mgr.spawn(tx);
+    mgr.spawn(tx, tokio::sync::watch::channel(Vec::new()).0);
 
     let mut got_a = false;
     let mut got_b = false;
