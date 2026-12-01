@@ -1525,6 +1525,7 @@ fn canonical(p: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
+    use crate::source::decoder::FORWARDED_AT_STAMP;
 
     const RECORDED_WORKSPACE: &str = "/private/tmp/pixtuoid-capture/proj";
 
@@ -2826,6 +2827,61 @@ mod tests {
     }
 
     #[test]
+    fn a_recorded_claude_code_run_passes_each_delegating_scenario() {
+        for name in [
+            "subagent-stop-hook",
+            "subagent-stop-hook-fg",
+            "subagent-interrupt",
+            "subagent-busy-parent",
+            "workflow",
+        ] {
+            let d = recorded("claude-code", name, CC_DELEGATE_SCENE);
+            let v = verify(d.path()).expect("verify");
+            assert_eq!(v.label(), Label::Pass, "{name}: {:?}", v.findings());
+        }
+    }
+
+    /// A foreground child ends with the call that ran it, which only its meta
+    /// pairs it with; a child's call after that end is work past it.
+    #[test]
+    fn a_foreground_child_its_meta_never_paired_or_that_works_past_its_call_fails() {
+        for name in ["subagent-stop-hook-fg", "subagent-interrupt"] {
+            let d = recorded("claude-code", name, CC_DELEGATE_SCENE);
+            for f in crate::harness::capture_files_under("claude-code", d.path()) {
+                if f.to_string_lossy().ends_with(".meta.json") {
+                    std::fs::remove_file(&f).expect("remove the meta");
+                }
+            }
+            let v = verify(d.path()).expect("verify");
+            assert!(
+                has(&v, Label::Fail, "the child session never ended"),
+                "{name}: {:?}",
+                v.findings()
+            );
+        }
+        let d = recorded("claude-code", "subagent-stop-hook-fg", CC_DELEGATE_SCENE);
+        let post = |v: &Value| v["hook_event_name"] == "PostToolUse";
+        // The dispatch's post, moved to just past the child's first call.
+        reorder_hooks(d.path(), |lines| {
+            let child_post = (lines.iter())
+                .find(|v| post(v) && v.get("agent_id").is_some())
+                .and_then(|v| v[FORWARDED_AT_STAMP].as_u64())
+                .expect("the child's first call ends");
+            for v in lines.iter_mut() {
+                if post(v) && v.get("agent_id").is_none() {
+                    v[FORWARDED_AT_STAMP] = (child_post + 1).into();
+                }
+            }
+        });
+        let v = verify(d.path()).expect("verify");
+        assert!(
+            has(&v, Label::Fail, "a child worked past its end"),
+            "{:?}",
+            v.findings()
+        );
+    }
+
+    #[test]
     fn a_session_id_that_splits_the_run_into_two_agents_fails() {
         let d = recorded("codex", "tool-run", CX_SCENE);
         let mut first = true;
@@ -3784,7 +3840,7 @@ mod tests {
 
     #[test]
     fn a_stamped_payload_drops_its_top_level_shim_stamps_only() {
-        use crate::source::decoder::{FORWARDED_AT_STAMP, PID_STAMP};
+        use crate::source::decoder::PID_STAMP;
         let v =
             serde_json::json!({FORWARDED_AT_STAMP: 5, PID_STAMP: 7, "_x": 3, "a": {PID_STAMP: 1}});
         assert_eq!(leaves(&v, true), ["/_x", "/a/_pid"]);

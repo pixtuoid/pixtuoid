@@ -401,7 +401,7 @@ pub fn calls_after_child_end(
 ) -> std::io::Result<Vec<String>> {
     use std::collections::{HashMap, HashSet};
     let stamp_key = WRITE_STAMPS.iter().find(|(s, ..)| *s == source);
-    let mut lines: Vec<(Option<Duration>, usize, usize, Vec<AgentEvent>)> = Vec::new();
+    let mut lines: Vec<(Option<Duration>, usize, usize, AgentEvent)> = Vec::new();
     let mut links = HashMap::new();
     let mut d = Driven::empty();
     tracing::subscriber::with_default(BreadcrumbSink::default(), || -> std::io::Result<()> {
@@ -441,7 +441,7 @@ pub fn calls_after_child_end(
                     {
                         links.insert((parent_id, tool_use_id), agent_id);
                     } else {
-                        lines.push((last, nth, at, vec![event]));
+                        lines.push((last, nth, at, event));
                     }
                 }
             }
@@ -463,13 +463,10 @@ pub fn calls_after_child_end(
     lines.sort_by_key(|(at, nth, line, _)| (at.is_none(), *at, *nth, *line));
     let (mut ended, mut background) = (HashSet::new(), HashMap::new());
     let mut found = Vec::new();
-    for (_, nth, at, events) in lines {
+    for (_, nth, at, event) in lines {
         let called = |call: Option<&str>| {
             let file = files[nth].file_name().unwrap_or_default().to_string_lossy();
             format!("{file}:{}: a call {call:?} after its child's end", at + 1)
-        };
-        let Some(event) = events.into_iter().next() else {
-            continue;
         };
         match event {
             AgentEvent::SessionEnd {
@@ -511,6 +508,8 @@ pub fn calls_after_child_end(
             _ => {}
         }
     }
+    // A hook that announces a call before it starts states both of one call.
+    found.dedup();
     Ok(found)
 }
 
@@ -519,6 +518,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::harness::HOOK_PAYLOADS;
 
     const SESSION: &str = "019e7762-9ded-7e33-8e5c-3b1c8f6f0a01";
 
@@ -923,5 +923,110 @@ mod tests {
                 .merges(&none, &none)
                 .is_none()
         );
+    }
+
+    /// A claude-code hook line at `ms` in the root `s1`, the child `a1`'s with
+    /// `child`, its other fields from `with`.
+    fn cc_hook(event: &str, ms: u64, child: bool, with: Value) -> Value {
+        let mut v = json!({
+            "_pixtuoid_source": "claude-code",
+            "hook_event_name": event,
+            "session_id": "s1",
+            "cwd": "/p",
+            FORWARDED_AT_STAMP: ms,
+        });
+        if child {
+            v["agent_id"] = "a1".into();
+        }
+        for (k, x) in with.as_object().into_iter().flatten() {
+            v[k] = x.clone();
+        }
+        v
+    }
+
+    fn cc_child_call(ms: u64) -> Value {
+        let call = json!({"tool_name": "Read", "tool_input": {}, "tool_use_id": "t1"});
+        cc_hook("PreToolUse", ms, true, call)
+    }
+
+    /// The corpus rule's findings over a claude-code run of `files`, each
+    /// `(path, lines)` under a fresh directory.
+    fn cc_calls_after_child_end(files: &[(&str, Vec<Value>)]) -> Vec<String> {
+        let d = tempfile::tempdir().expect("tempdir");
+        let paths: Vec<std::path::PathBuf> = (files.iter())
+            .map(|(name, lines)| {
+                let path = d.path().join(name);
+                std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+                let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+                std::fs::write(&path, text).expect("write");
+                path
+            })
+            .collect();
+        calls_after_child_end("claude-code", &paths).expect("readable")
+    }
+
+    const CC_META: &str = "s1/subagents/agent-a1.meta.json";
+
+    /// The child's meta, which pairs it with its dispatch `d1`.
+    fn cc_foreground_meta() -> (&'static str, Vec<Value>) {
+        let meta = json!({"requestShape": "foreground", "toolUseId": "d1"});
+        (CC_META, vec![meta])
+    }
+
+    fn cc_dispatch_end(ms: u64, response: Value) -> Value {
+        let post = json!({"tool_name": "Agent", "tool_use_id": "d1", "tool_response": response});
+        cc_hook("PostToolUse", ms, false, post)
+    }
+
+    #[test]
+    fn a_child_call_after_its_notice_is_found() {
+        let notice = json!({"type": "user", "timestamp": iso(1000),
+            "origin": {"kind": "task-notification", "producer": "session-task"},
+            "message": {"role": "user", "content":
+                "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"}});
+        let found = cc_calls_after_child_end(&[
+            ("s1.jsonl", vec![notice]),
+            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
+        ]);
+        assert_eq!(
+            found,
+            [format!(
+                "{HOOK_PAYLOADS}:1: a call Some(\"t1\") after its child's end"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_child_call_after_the_end_of_the_call_that_ran_it_is_found() {
+        let found = cc_calls_after_child_end(&[
+            cc_foreground_meta(),
+            (
+                HOOK_PAYLOADS,
+                vec![cc_dispatch_end(1000, json!({})), cc_child_call(2000)],
+            ),
+        ]);
+        assert_eq!(
+            found,
+            [format!(
+                "{HOOK_PAYLOADS}:2: a call Some(\"t1\") after its child's end"
+            )]
+        );
+    }
+
+    #[test]
+    fn a_child_its_call_left_running_or_that_started_again_calls_on() {
+        let moved = json!({"status": "async_launched", "agentId": "a1"});
+        let restarted = cc_hook("SubagentStart", 1500, true, json!({}));
+        for hooks in [
+            vec![cc_dispatch_end(1000, moved), cc_child_call(2000)],
+            vec![
+                cc_dispatch_end(1000, json!({})),
+                restarted,
+                cc_child_call(2000),
+            ],
+        ] {
+            let found = cc_calls_after_child_end(&[cc_foreground_meta(), (HOOK_PAYLOADS, hooks)]);
+            assert!(found.is_empty(), "{found:?}");
+        }
     }
 }

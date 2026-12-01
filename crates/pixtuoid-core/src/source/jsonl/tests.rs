@@ -2663,6 +2663,94 @@ async fn a_sidecar_is_read_once_its_registration_stands() {
     assert_eq!(links(&third), 0, "read once: {third:?}");
 }
 
+/// A Workflow journal over the pending cap claims no slot of its own, and the
+/// rescan of its tail sends the agent ends it holds.
+#[tokio::test]
+async fn an_oversized_records_file_registers_nothing_and_keeps_its_child_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.jsonl");
+    let mut body = String::new();
+    while body.len() <= MAX_PENDING + 4096 {
+        body.push_str("{\"type\":\"started\",\"agentId\":\"a0\"}\n");
+    }
+    body.push_str("{\"type\":\"result\",\"agentId\":\"a1\"}\n");
+    tokio::fs::write(&path, body).await.unwrap();
+    let decoders = SourceDecoders {
+        decode_line: decode_cc_line,
+        classify: crate::source::claude_code::classify_path,
+        ..t_decoders()
+    };
+    let (cursors, seen) = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+    let child = AgentId::from_parts("test", "agent-a1");
+    assert!(
+        matches!(&events[..], [(Transport::Jsonl, AgentEvent::SessionEnd { agent_id, as_child: true })]
+            if *agent_id == child),
+        "{events:?}"
+    );
+    assert_eq!(seen.lock().await.get(&path), None, "no claim");
+}
+
+/// An old file of records is as old as the sessions it records, so it is
+/// seeded at its end and sends nothing.
+#[tokio::test]
+async fn an_old_records_file_is_seeded_at_its_end() {
+    fn records(_p: &Path) -> PathKind {
+        PathKind::Records
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("journal.jsonl");
+    let body = "{\"subtype\":\"session_end\"}\n";
+    tokio::fs::write(&path, body).await.unwrap();
+    backdate_one_hour(&path);
+    let decoders = SourceDecoders {
+        classify: records,
+        ..t_decoders()
+    };
+    let (cursors, seen) = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(60), decoders, &cursors, &seen).await;
+    assert!(events.is_empty(), "{events:?}");
+    let cursor = cursors.lock().await.get(&path).copied();
+    assert_eq!(cursor, Some(body.len() as u64));
+}
+
+/// An oversized transcript that registers reads its sidecar too: a finished
+/// child never appended again would otherwise never be paired with its call.
+#[tokio::test]
+async fn an_oversized_transcript_reads_its_sidecar() {
+    fn sidecar(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
+        vec![AgentEvent::ParentLink {
+            agent_id: AgentId::from_parts(s, "agent-a1"),
+            parent_id: AgentId::from_parts(s, "p"),
+            background: false,
+        }]
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("agent-a1.jsonl");
+    tokio::fs::write(&path, oversized_body(&[])).await.unwrap();
+    tokio::fs::write(dir.path().join("agent-a1.meta.json"), "{}")
+        .await
+        .unwrap();
+    let decoders = SourceDecoders {
+        sidecar: Some(crate::source::decoder::Sidecar {
+            suffix: ".meta.json",
+            has_one: |_| true,
+            decode: sidecar,
+        }),
+        ..t_decoders()
+    };
+    let (cursors, seen) = Default::default();
+    let events = walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+    assert!(
+        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
+        "{events:?}"
+    );
+    assert!(
+        (events.iter()).any(|(_, e)| matches!(e, AgentEvent::ParentLink { .. })),
+        "{events:?}"
+    );
+}
+
 /// Nothing restores a model or a level the skip buried until the session's
 /// next assistant line, so the window's last of each is re-emitted, even when
 /// the last line names only one.
