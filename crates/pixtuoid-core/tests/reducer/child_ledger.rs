@@ -1879,6 +1879,15 @@ fn a_turn_start_that_revives_no_codex_child_opens_nothing() {
         turn_start_event(cx.child, CodexTurns::T2),
         at(1),
     );
+    assert!(
+        !cx.live(&scene)
+            && !matches!(
+                cx.state(&scene),
+                pixtuoid_core::ActivityState::Running { .. }
+            ),
+        "a start brought back a child no own turn end walked out: {:?}",
+        cx.state(&scene)
+    );
     cx.prompt(&mut r, &mut scene, CodexTurns::T2, at(2));
     assert!(cx.live(&scene), "its prompt's start left it walking out");
     read(
