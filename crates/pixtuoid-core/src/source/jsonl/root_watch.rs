@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use notify::event::{EventKind, ModifyKind};
-use notify::{Config, EventHandler, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{
+    Config, EventHandler, EventKindMask, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
+};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
@@ -45,14 +47,13 @@ impl Nudge {
         }
     }
 
-    /// An open, a content or a metadata write can't change which directories
-    /// exist, and an anchor such as `$HOME` sees a stream of them — inotify
-    /// reports the reconcile's own opens, so nudging on those would loop.
+    /// A content or a metadata write can't change which directories exist,
+    /// and an anchor such as `$HOME` sees a stream of them. No access event
+    /// arrives ([`watch_config`]).
     fn on_kind(&self, kind: &EventKind) {
         let structural = !matches!(
             kind,
-            EventKind::Access(_)
-                | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_))
+            EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_))
                 // Windows' FILE_ACTION_MODIFIED: a write, never a new entry.
                 | EventKind::Modify(ModifyKind::Any)
         );
@@ -288,17 +289,26 @@ impl<H: EventHandler> EventHandler for Routed<H> {
     }
 }
 
+/// What every watcher here is built with.
+pub(super) fn watch_config() -> Config {
+    Config::default()
+        // The handlers read what they hear about, and inotify would report
+        // each of those opens (notify's `docs/UPGRADING_V8_TO_V9.md:388-390`
+        // at `notify-9.0.0`).
+        .with_event_kinds(EventKindMask::CORE)
+}
+
 fn tree_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher + Send>> {
     Ok(match super::TEST_POLL_OVERRIDE.get().copied() {
         // `with_compare_contents` detects changes by hashing file contents, not
         // just mtime/size, so truncate-rewrites are caught reliably.
         Some(interval) => Box::new(PollWatcher::new(
             handler,
-            Config::default()
+            watch_config()
                 .with_poll_interval(interval)
                 .with_compare_contents(true),
         )?),
-        None => Box::new(RecommendedWatcher::new(handler, Config::default())?),
+        None => Box::new(RecommendedWatcher::new(handler, watch_config())?),
     })
 }
 
@@ -308,9 +318,9 @@ fn tree_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher +
 /// root's tree watch needs (notify 9.0.0 `lib.rs:647-661`).
 fn dir_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher + Send>> {
     #[cfg(target_os = "macos")]
-    let watcher = kqueue::KqueueDirWatcher::new(handler, Config::default())?;
+    let watcher = kqueue::KqueueDirWatcher::new(handler, watch_config())?;
     #[cfg(not(target_os = "macos"))]
-    let watcher = RecommendedWatcher::new(handler, Config::default())?;
+    let watcher = RecommendedWatcher::new(handler, watch_config())?;
     Ok(Box::new(watcher))
 }
 
@@ -361,10 +371,7 @@ impl RootWatch {
                     root_events: root_events.clone(),
                     nudge: nudge.clone(),
                 };
-                Ok(Box::new(RecommendedWatcher::new(
-                    routed,
-                    Config::default(),
-                )?))
+                Ok(Box::new(RecommendedWatcher::new(routed, watch_config())?))
             }))
         };
         Self::with_backend(root, mode, backend, nudge)

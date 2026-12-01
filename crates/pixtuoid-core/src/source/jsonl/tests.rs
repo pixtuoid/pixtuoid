@@ -4540,18 +4540,32 @@ async fn root_watch_fails_on_a_root_it_cannot_read() {
     assert!(result.is_err(), "an EACCES stat is a watch failure (#157)");
 }
 
+/// No watch hears an access event, so [`Nudge`] needn't filter one: the
+/// handlers read what they hear about, and inotify would report each open.
+#[test]
+fn watches_hear_no_access_event() {
+    use notify::event::{AccessKind, AccessMode};
+    let kinds = root_watch::watch_config().event_kinds();
+    for access in [
+        AccessKind::Open(AccessMode::Any),
+        AccessKind::Close(AccessMode::Write),
+    ] {
+        assert!(
+            !kinds.matches(&notify::EventKind::Access(access)),
+            "{access:?}"
+        );
+    }
+}
+
 #[test]
 fn nudge_wakes_only_on_a_change_to_which_directories_exist() {
-    use notify::event::{
-        AccessKind, CreateKind, DataChange, MetadataKind, ModifyKind, RemoveKind, RenameMode,
-    };
+    use notify::event::{CreateKind, DataChange, MetadataKind, ModifyKind, RemoveKind, RenameMode};
     let (nudge, mut nudges) = Nudge::channel();
     let woke = |kind: notify::EventKind, nudges: &mut tokio::sync::mpsc::Receiver<()>| {
         nudge.on_event(&Ok(notify::Event::new(kind)));
         nudges.try_recv().is_ok()
     };
     for quiet in [
-        notify::EventKind::Access(AccessKind::Any),
         notify::EventKind::Modify(ModifyKind::Data(DataChange::Any)),
         notify::EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
         notify::EventKind::Modify(ModifyKind::Any),
@@ -4572,7 +4586,7 @@ fn nudge_wakes_only_on_a_change_to_which_directories_exist() {
     }
     nudge.on_event(&Err(notify::Error::generic("lost events")));
     assert!(nudges.try_recv().is_ok(), "an error may hide a lost event");
-    let rescan = notify::Event::new(notify::EventKind::Access(AccessKind::Any))
+    let rescan = notify::Event::new(notify::EventKind::Modify(ModifyKind::Data(DataChange::Any)))
         .set_flag(notify::event::Flag::Rescan);
     nudge.on_event(&Ok(rescan));
     assert!(
