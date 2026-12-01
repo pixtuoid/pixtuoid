@@ -195,11 +195,33 @@ async fn a_root_under_a_symlink_keys_each_transcript_once() {
     std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
     let root = dir.path().join("link").join("sessions");
     tokio::fs::create_dir(&root).await.unwrap();
+    decodes_under_one_cursor(&root, &root).await;
+}
+
+/// A directory linked inside the root keys each transcript once: the scan
+/// follows no link, and an inotify watch that follows one reports a write
+/// under each path reaching it (notify's `docs/UPGRADING_V8_TO_V9.md:365-366`
+/// at `notify-9.0.0`). FSEvents reports only the real path.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_directory_linked_inside_the_root_keys_each_transcript_once() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("sessions");
+    let real = root.join("real");
+    tokio::fs::create_dir_all(&real).await.unwrap();
+    std::os::unix::fs::symlink(&real, root.join("alias")).unwrap();
+    decodes_under_one_cursor(&root, &real).await;
+}
+
+/// Watches `root`, writes a transcript into `dir` before the watch and appends
+/// to it after, and asserts it decoded under one cursor.
+#[cfg(unix)]
+async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path) {
     let uuid = "ff000000-0000-7000-8000-0000000000f6";
-    write_session(&root, uuid).await;
+    write_session(dir, uuid).await;
 
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let watcher = codex_watcher(root.clone());
+    let watcher = codex_watcher(root.to_path_buf());
     let handle = tokio::spawn(async move { watcher.run(tx).await });
 
     let id = AgentId::from_parts("codex", uuid);
@@ -209,7 +231,7 @@ async fn a_root_under_a_symlink_keys_each_transcript_once() {
     // canary, written after it, so the append below can't land unwatched.
     let mut events =
         collect_until(&mut rx, "the boot scan's transcript", |e| is_start(e, &id)).await;
-    write_session(&root, canary).await;
+    write_session(dir, canary).await;
     events
         .extend(collect_until(&mut rx, "the watch going live", |e| is_start(e, &canary_id)).await);
 
@@ -221,7 +243,7 @@ async fn a_root_under_a_symlink_keys_each_transcript_once() {
     std::io::Write::write_all(
         &mut std::fs::OpenOptions::new()
             .append(true)
-            .open(root.join(format!("{uuid}.jsonl")))
+            .open(dir.join(format!("{uuid}.jsonl")))
             .unwrap(),
         format!("{work}\n").as_bytes(),
     )

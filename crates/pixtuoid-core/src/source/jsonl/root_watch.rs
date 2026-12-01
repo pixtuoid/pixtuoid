@@ -296,6 +296,10 @@ pub(super) fn watch_config() -> Config {
         // each of those opens (notify's `docs/UPGRADING_V8_TO_V9.md:388-390`
         // at `notify-9.0.0`).
         .with_event_kinds(EventKindMask::CORE)
+        // A tree watch follows no link, as the scan follows none
+        // (`walk::walk_jsonl`): a directory linked inside the root would key
+        // its transcripts a second time.
+        .with_follow_symlinks(false)
 }
 
 fn tree_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher + Send>> {
