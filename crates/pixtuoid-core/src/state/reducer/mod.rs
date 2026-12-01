@@ -349,8 +349,7 @@ impl Reducer {
         {
             scene.today = None;
         }
-        // What no slot holds: a backlog marker for an id that never
-        // registered, a gone slot's turns, closed and newest, which
+        // What no slot holds: a backlog marker, a gone slot's turns, which
         // `remove_agent_correlation` keeps through a revive, and a background
         // or dispatched child whose slot and parent's are both gone: their one
         // release.
@@ -881,17 +880,7 @@ impl Reducer {
             if !revives {
                 return;
             }
-            let caught_up = self.corr.caught_up.contains(&agent_id);
-            let named = self.corr.turns.named(&agent_id).cloned();
             self.revive_in_place(scene, agent_id, now);
-            // The read the watcher declared caught up goes on past the revive,
-            // and so does a turn its hooks named that the read has yet to reach.
-            if caught_up {
-                self.corr.caught_up.insert(agent_id);
-            }
-            if let Some(named) = named {
-                self.corr.turns.name(agent_id, named);
-            }
         }
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
             return;
@@ -1763,7 +1752,6 @@ impl Reducer {
         self.corr.action_requests.end_life(id);
         self.corr.turns.end_life(*id);
         self.corr.calls.end_life(id);
-        self.corr.caught_up.remove(id);
         self.pending_b1_cascades.remove(id);
     }
 

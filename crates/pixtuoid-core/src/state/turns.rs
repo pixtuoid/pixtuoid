@@ -154,20 +154,21 @@ impl TurnLedger {
         }
     }
 
-    /// The turn `id`'s hooks last named in this life, if any did.
+    /// The turn `id`'s hooks last named, while a start of it still
+    /// [`opens`](Self::opens) it.
     pub(crate) fn named(&self, id: &AgentId) -> Option<&TurnKey> {
-        self.named.get(id)
+        self.named.get(id).filter(|key| self.opens(*id, key))
     }
 
     /// The slot went, or revived: the life's turns are over, so its open turn
-    /// closes and its named one goes. Closed turns and the newest position
-    /// stay until [`Self::retain`] drops the slot, so a revived slot refuses
-    /// the dead life's late brackets.
+    /// closes. Closed turns, the newest position and a named turn still to
+    /// open stay until [`Self::retain`] drops the slot, so a revived slot
+    /// refuses the dead life's late brackets and keeps a turn its hooks named
+    /// ahead of its transcript.
     pub(crate) fn end_life(&mut self, id: AgentId) {
         if let Some(open) = self.open.remove(&id) {
             self.close(id, open);
         }
-        self.named.remove(&id);
     }
 
     /// Keep the turns of the agents `keep` names.
@@ -499,7 +500,7 @@ mod tests {
             "the named turn closed"
         );
         turns.end_life(id());
-        assert_eq!(turns.named(&id()), None, "the named turn outlived its life");
+        assert_eq!(turns.named(&id()), None, "a closed turn stayed named");
         turns.name(id(), key("c"));
         turns.retain(|_| false);
         assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");

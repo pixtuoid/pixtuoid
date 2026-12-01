@@ -226,12 +226,8 @@ fn a_replay_never_reaches_the_day() {
             &[Start, Live, End, Reap, Start, Live, Tokens(5), Day(5, 0)],
         ),
         (
-            "a resurrected slot starts closed",
-            &[Start, Live, End, Start, Tokens(100), Day(0, 0)],
-        ),
-        (
-            "and can go live again",
-            &[Start, Live, End, Start, Live, Tokens(5), Day(5, 0)],
+            "a slot resurrected in the middle of a read keeps that read's declaration",
+            &[Start, Live, End, Start, Tokens(100), Day(100, 0)],
         ),
     ]);
 }

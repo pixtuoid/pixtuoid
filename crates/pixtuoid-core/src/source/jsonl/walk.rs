@@ -575,7 +575,7 @@ pub(super) async fn walk_jsonl(
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after
         // its last; a live read declares `false` before each life, past any first
-        // sight, since a revive forgets that the agent caught up.
+        // sight, since the reducer drops a declaration no slot holds.
         for ev in backlog(replays)
             .filter(|_| !replays || nth == 0)
             .chain(life)
