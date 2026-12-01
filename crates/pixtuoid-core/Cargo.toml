@@ -126,7 +126,6 @@ schemars = { workspace = true }
 portable-pty = { workspace = true }
 vt100 = { workspace = true }
 process-wrap = { workspace = true }
-filetime = "0.2"
 insta = { workspace = true, features = ["yaml"] }
 tracing-subscriber = { workspace = true }
 

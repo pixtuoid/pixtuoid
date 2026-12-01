@@ -1,6 +1,5 @@
 use std::time::{Duration, SystemTime};
 
-use filetime::{FileTime, set_file_mtime};
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
@@ -13,9 +12,10 @@ use pixtuoid_core::source::antigravity::AntigravitySource;
 use pixtuoid_core::source::jsonl::JsonlWatcher;
 
 use crate::{
-    TRAIL, Watched, a_first_sight_ends, ag_step_line, cc_watcher, codex_meta_line, codex_watcher,
-    codex_work_line, collect_for, collect_until, copilot_tool_line, fast_watch, first_of, recorded,
-    spawn_copilot, split_before_last, stage, start_id, starts_call, vouch_snapshot, write_lines,
+    TRAIL, Watched, a_first_sight_ends, ag_step_line, backdate, cc_watcher, codex_meta_line,
+    codex_watcher, codex_work_line, collect_for, collect_until, copilot_tool_line, fast_watch,
+    first_of, recorded, spawn_copilot, split_before_last, stage, start_id, starts_call,
+    vouch_snapshot, write_lines,
 };
 
 #[tokio::test]
@@ -34,8 +34,7 @@ async fn codex_watcher_registers_stale_rollout_when_probe_says_live() {
     tokio::fs::write(&rollout, format!("{meta}\n"))
         .await
         .unwrap();
-    let backdated = FileTime::from_system_time(SystemTime::now() - Duration::from_secs(3600));
-    set_file_mtime(&rollout, backdated).unwrap();
+    backdate(&rollout, 3600);
 
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
     let watcher = JsonlWatcher::new(root.clone(), "codex".to_string())

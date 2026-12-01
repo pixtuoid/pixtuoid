@@ -1,7 +1,6 @@
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
-use filetime::{FileTime, set_file_mtime};
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, watch};
@@ -184,8 +183,7 @@ async fn watcher_emits_proof_of_life_for_probe_live_ids() {
     let stale = project_dir.join(format!("{uuid}.jsonl"));
     let line = codex_meta_line(uuid, "/repo");
     tokio::fs::write(&stale, format!("{line}\n")).await.unwrap();
-    let backdated = FileTime::from_system_time(SystemTime::now() - Duration::from_secs(3600));
-    set_file_mtime(&stale, backdated).unwrap();
+    backdate(&stale, 3600);
 
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
     let watcher = codex_watcher(projects_root.clone())
@@ -224,8 +222,7 @@ async fn poll_arm_refreshes_probe_snapshot_and_reemits_proof_of_life() {
     let stale = project_dir.join(format!("{uuid}.jsonl"));
     let line = codex_meta_line(uuid, "/repo");
     tokio::fs::write(&stale, format!("{line}\n")).await.unwrap();
-    let backdated = FileTime::from_system_time(SystemTime::now() - Duration::from_secs(3600));
-    set_file_mtime(&stale, backdated).unwrap();
+    backdate(&stale, 3600);
 
     let probe = Probe::new(vouch_snapshot(&[]));
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
