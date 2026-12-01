@@ -66,7 +66,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             delegations_are_hook_silent: false,
             // A subagent turn fires SubagentStart, and SubagentStop once it has
             // finished responding; an Agent call that backgrounds its subagent
-            // returns `async_launched` at launch (code.claude.com/docs/en/hooks.md#agent).
+            // returns `async_launched` at launch (code.claude.com/docs/en/hooks#pretooluse-input).
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
@@ -518,7 +518,7 @@ mod tests {
     }
 
     /// A subagent's tool hook names it in `agent_id`
-    /// (code.claude.com/docs/en/hooks.md#common-input-fields;
+    /// (code.claude.com/docs/en/hooks#common-input-fields;
     /// `claude_code/fixtures/subagent-hermetic`): every event it decodes to lands on
     /// the subagent, Identity's session too, whatever `session_id` says.
     #[test]

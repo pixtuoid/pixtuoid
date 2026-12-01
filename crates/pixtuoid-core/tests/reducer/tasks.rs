@@ -2157,7 +2157,7 @@ fn ending_one_of_two_parallel_tasks_does_not_restart_the_parents_delegating_cloc
 }
 
 /// A claude-code background launch: the Agent call returns at launch
-/// (code.claude.com/docs/en/hooks.md#agent: `async_launched`), its PostToolUse beside the
+/// (code.claude.com/docs/en/hooks#pretooluse-input: `async_launched`), its PostToolUse beside the
 /// child's SubagentStart in either order, so its drain says nothing about the child:
 /// still standing past the b1 grace, gone only on its own SubagentStop (#1701).
 #[test]

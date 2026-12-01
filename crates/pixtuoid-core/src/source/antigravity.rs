@@ -49,7 +49,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             cross_fired: Some(cross_fired_by_another_app),
         }),
         caps: SourceCaps {
-            // agy has no session-end hook (antigravity.google/docs/hooks.md#supported-events
+            // agy has no session-end hook (antigravity.google/docs/hooks#supported-events
             // lists none) and the recordings' transcripts no end line
             // (`antigravity/fixtures/tool-run-hermetic`), so an exit rides the shim-stamped pid,
             // which a session no hook stamped lacks.
@@ -181,7 +181,7 @@ fn decode_ag_tool_call(
     args: Option<&Value>,
     tool_use_id: Option<String>,
 ) -> AgentEvent {
-    // The tools that wait on the human (antigravity.google/docs/hooks.md#supported-tools).
+    // The tools that wait on the human (antigravity.google/docs/hooks#supported-tools).
     if name == "ask_permission" || name == "ask_question" {
         return AgentEvent::user_action_request(
             agent_id,
@@ -217,7 +217,7 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
 /// installed plugins too (antigravity.google/docs/hooks.md, "Managing hooks in the
 /// Antigravity App"; antigravity.google/docs/plugins.md, "Standalone IDE plugin
 /// installation"), each naming transcripts under an app data dir of its own
-/// (antigravity.google/docs/hooks.md#common-input-fields, `transcriptPath`). No recording
+/// (antigravity.google/docs/hooks#common-input-fields, `transcriptPath`). No recording
 /// shows whether they name the event.
 fn cross_fired_by_another_app(obj: &HookObject) -> bool {
     non_empty(obj, "transcriptPath").is_some_and(|p| {
@@ -283,7 +283,7 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             },
         ],
         // Turn end, as the execution loop terminates
-        // (antigravity.google/docs/hooks.md#supported-events, `Stop`): the
+        // (antigravity.google/docs/hooks#supported-events, `Stop`): the
         // session lives on to the next prompt.
         "Stop" => vec![AgentEvent::turn_end(agent_id)],
         _ => return Ok(None),
