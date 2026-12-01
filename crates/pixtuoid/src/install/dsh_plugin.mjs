@@ -58,7 +58,7 @@ export function apply(ctx) {
   // `parentSession` alone is upstream's seed-lineage field — an ordinary
   // user branch (`ctx.sessions.fork()`) stamps it too; only `origin:
   // "subagent"` marks real delegation (`SessionHeader`; deepseek-harness
-  // `docs/subsystems/subagent.md:375-381` at `dsh-v0.2.1-rc.2`), so a branched
+  // `docs/subsystems/subagent.md:405` at `dsh-v0.2.2-rc.5`), so a branched
   // conversation must not render as a child.
   const base = (/** @type {SessionHeader} */ header) => ({
     sessionId: String(header.id),
