@@ -57,7 +57,6 @@ pub mod tap;
 
 #[cfg(feature = "native")]
 pub use captures::outlived;
-pub(crate) use captures::source_home;
 pub use captures::{
     BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, Canonical, Capture, CaptureRecord,
     DRIVER_COPY, DRIVER_DIR_ENV, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, OUTSIDE_CONFORMANCE,
@@ -65,8 +64,9 @@ pub use captures::{
     capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
     captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under, meta_file_of,
     new_copy_of, replaced, required_version_probe, slashed_under, transcript_in, transcripts_in,
-    transcripts_under, unclaimed, version_answer, wait_until, watched_under, wire_units,
+    unclaimed, version_answer, wait_until, watched_under, wire_units,
 };
+pub(crate) use captures::{source_home, transcripts_under};
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
 pub fn sources_root() -> PathBuf {
@@ -373,9 +373,8 @@ impl AsRef<str> for WireLine {
     }
 }
 
-/// A file of real wire bytes, the only bytes [`Drive::body`] and
-/// [`Fold::feed_body`] take, which [`Fold::feed_body`] cuts as the watcher
-/// cuts a read.
+/// A file of real wire bytes, the only bytes [`Fold::feed_body`] takes, which
+/// it cuts as the watcher cuts a read.
 #[derive(Clone, Debug)]
 pub struct WireBody {
     bytes: Vec<u8>,
@@ -739,7 +738,7 @@ impl Drive {
     }
 
     /// [`Self::lines`] over wire bytes ([`Fold::feed_body`]).
-    pub fn body(&self, body: &WireBody) -> Driven {
+    pub(crate) fn body(&self, body: &WireBody) -> Driven {
         let mut fold = Fold::default();
         fold.feed_body(self, body, default_now());
         fold.finish()

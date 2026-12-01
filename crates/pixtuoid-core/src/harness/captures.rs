@@ -67,7 +67,7 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
 
 /// Every session transcript of `source`'s under `root`: what [`watched_under`]
 /// takes but its records.
-pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+pub(crate) fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
     let classifier = registry::classifier_for(source);
     (watched_under(source, root).into_iter())
         .filter(|p| classifier(p) == crate::source::decoder::PathKind::Session)
