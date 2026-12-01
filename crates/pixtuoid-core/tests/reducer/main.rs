@@ -38,6 +38,24 @@ fn start_as(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, source: 
     );
 }
 
+/// A claude-code background child's end: its run's notice on its root's
+/// transcript, as CC writes one for an idle root
+/// (`claude_code/fixtures/subagent-hermetic`).
+fn cc_notice(r: &mut Reducer, scene: &mut SceneState, sid: &str, agent: &str, at: SystemTime) {
+    let text = format!(
+        "<task-notification>\n<task-id>{agent}</task-id>\n<status>completed</status>\n\
+         </task-notification>"
+    );
+    let line = serde_json::json!({"type": "user", "timestamp": "2026-11-30T18:04:29.468Z",
+        "origin": {"kind": "task-notification", "producer": "session-task"},
+        "message": {"role": "user", "content": text}});
+    let transcript = format!("/p/{sid}.jsonl");
+    let decode = pixtuoid_core::source::claude_code::decode_cc_line;
+    for ev in decode(&transcript, "claude-code", line) {
+        r.apply(scene, ev, at, Transport::Jsonl);
+    }
+}
+
 const HOOK_AND_TRANSCRIPT: &str = "omp";
 
 /// The b1 tests' source: claude-code's caps, but a Task's drain arms b1.

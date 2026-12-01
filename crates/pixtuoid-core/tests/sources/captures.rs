@@ -50,11 +50,10 @@ impl Capture {
         p.is_file().then_some(p)
     }
 
-    /// The files it claims as wire bytes: its transcripts and hook payloads.
+    /// The files it claims as wire bytes
+    /// ([`capture_files_under`](pixtuoid_core::harness::capture_files_under)).
     pub(crate) fn claimed(&self) -> Vec<PathBuf> {
-        let mut fs = self.transcripts();
-        fs.extend(self.hook_payloads());
-        fs
+        pixtuoid_core::harness::capture_files_under(&self.source, &self.dir)
     }
 
     /// Its directory under `tests/sources`, as the recorder and the issues
@@ -173,33 +172,21 @@ fn the_walk_sees_every_provenance_on_disk() {
          a file outside every layout shape is one no rule applies to"
     );
     // Provenance counting cannot see an orphan that declares NOTHING, so account
-    // for the WIRE files too: each must be a transcript its capture's source admits,
-    // or its hook payloads.
-    let mut wire_on_disk: BTreeSet<PathBuf> = BTreeSet::new();
-    fn wire(dir: &Path, out: &mut BTreeSet<PathBuf>) {
-        for e in read_dir_or_panic(dir) {
-            let p = e.path();
-            if p.is_dir() {
-                wire(&p, out);
-            } else if p.extension().and_then(|s| s.to_str()) == Some("jsonl") {
-                out.insert(p);
-            }
-        }
-    }
-    wire(&sources_root(), &mut wire_on_disk);
+    // for the WIRE files too.
     let rel = |p: &Path| {
         pixtuoid_core::harness::slashed_under(&sources_root(), p)
             .expect("every wire file is under tests/sources")
     };
-    let claimed: BTreeSet<PathBuf> = every_capture().iter().flat_map(Capture::claimed).collect();
-    let orphans: Vec<String> = wire_on_disk.difference(&claimed).map(|p| rel(p)).collect();
+    let orphans: Vec<String> = (pixtuoid_core::harness::unclaimed(&sources_root()).iter())
+        .map(|p| rel(p))
+        .collect();
     assert!(
         orphans.is_empty(),
         "wire bytes no capture claims — a `.jsonl` dropped straight into \
          `<module>/fixtures/`, or a whole unregistered `<name>/fixtures/` dir, \
-         declares no provenance and so nothing decodes or scans it; or a file inside \
-         a capture that its source's admit rule (`harness::transcripts_in`) refuses, \
-         which no decoder reads:\n  {}",
+         declares no provenance and so nothing decodes or scans it; or one inside a \
+         capture its source's watcher refuses, or a meta file no transcript has \
+         (`harness::unclaimed`):\n  {}",
         orphans.join("\n  ")
     );
     // The PREMISE, not a hand-picked count floor: three sibling floors for this
@@ -332,17 +319,14 @@ fn no_identity_key_holds_a_value() {
         for wire in c.claimed() {
             let body = std::fs::read_to_string(&wire).expect("read");
             let mut found = BTreeSet::new();
-            for (i, line) in body
-                .lines()
-                .enumerate()
-                .filter(|(_, l)| !l.trim().is_empty())
-            {
-                // A line that will not parse is the input `strip_unread` declines a
+            let units = pixtuoid_core::harness::wire_units(&c.source, &wire, &body);
+            for (i, unit) in units.into_iter().enumerate() {
+                // A unit that will not parse is the input `strip_unread` declines a
                 // whole file for, so skipping it here would leave those bytes both
-                // unstripped and unchecked. Loud instead: fix the line.
-                let v: serde_json::Value = serde_json::from_str(line).unwrap_or_else(|e| {
+                // unstripped and unchecked. Loud instead: fix the unit.
+                let v: serde_json::Value = serde_json::from_str(unit).unwrap_or_else(|e| {
                     panic!(
-                        "{}:{}: not JSON ({e}), so the strip skipped this whole file",
+                        "{} unit {}: not JSON ({e}), so the strip skipped this whole file",
                         wire.display(),
                         i + 1
                     )
@@ -511,6 +495,30 @@ fn every_capture_is_recorded_at_its_sources_pin() {
     assert!(
         bare.is_empty(),
         "no capture at the pin, so nothing we hold shows its wire: {bare:?}"
+    );
+}
+
+/// A child's end is a record its CLI writes once every hook has decided
+/// (`AgentEvent::SessionEnd`'s `as_child`): in no recorded run does a child
+/// call a tool past one. A stop a hook can veto, read as an end, fails here on
+/// the recording whose seed blocks it, as the continuation calls on.
+#[test]
+fn no_child_calls_after_its_own_end() {
+    let mut worked_on = Vec::new();
+    for c in every_capture() {
+        let files = c.claimed();
+        let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
+            .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
+        worked_on.extend(
+            calls
+                .into_iter()
+                .map(|call| format!("{}: {call}", c.label())),
+        );
+    }
+    assert!(
+        worked_on.is_empty(),
+        "a child worked past its end:\n  {}",
+        worked_on.join("\n  ")
     );
 }
 

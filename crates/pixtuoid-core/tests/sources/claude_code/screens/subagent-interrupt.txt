@@ -1,0 +1,41 @@
+
+           Claude Code v2.1.332
+           Opus 5.5 · API Usage Billing
+ ▐▛███▛█   /private/tmp/pixtuoid-capture/proj
+
+
+❯ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                    
+
+⏺ Agent(HERMETIC-STREAM read the note)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+✢ Wibbling… (running PreToolUse hook · 0s)
+                                                                                                    ◐ medium · /effort
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯  
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  ⏸ manual mode on · esc to interrupt · ← for agents
+

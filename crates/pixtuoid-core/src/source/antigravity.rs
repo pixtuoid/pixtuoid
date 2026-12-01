@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
+    PathKind, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject, Hyphen,
@@ -33,8 +33,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         transcript: Some(Transcript {
             line_decoder: decode_ag_line,
             id_from_path: ag_id_from_path,
-            path_filter: admits_transcript,
+            classifier: classify_path,
             head_filter: None,
+            meta_file: None,
             // AG step lines carry no cwd field at all
             // (`antigravity/fixtures/tool-run-hermetic`); the cwd rides the hooks'
             // `workspacePaths`.
@@ -86,8 +87,12 @@ pub fn gemini_dir() -> Option<std::path::PathBuf> {
 /// and `chunks/<kind>/<n>.jsonl` pieces. Walking each would decode every step
 /// once per copy, so only `transcript.jsonl` is watched; the decoder ignores
 /// content length, so the others lose nothing.
-pub(crate) fn admits_transcript(path: &Path) -> bool {
-    path.file_name().and_then(|s| s.to_str()) == Some(TRANSCRIPT)
+pub(crate) fn classify_path(path: &Path) -> PathKind {
+    if path.file_name().and_then(|s| s.to_str()) == Some(TRANSCRIPT) {
+        PathKind::Session
+    } else {
+        PathKind::Ignored
+    }
 }
 
 const TRANSCRIPT: &str = "transcript.jsonl";
@@ -626,12 +631,17 @@ mod tests {
     }
 
     #[test]
-    fn admits_the_canonical_transcript_alone() {
+    fn takes_the_canonical_transcript_alone() {
         let dir = Path::new(LOGS);
-        assert!(admits_transcript(&dir.join("transcript.jsonl")));
-        assert!(!admits_transcript(&dir.join("transcript_full.jsonl")));
-        assert!(!admits_transcript(
-            &dir.join("chunks").join("transcript").join("00000000.jsonl")
-        ));
+        assert_eq!(
+            classify_path(&dir.join("transcript.jsonl")),
+            PathKind::Session
+        );
+        for copy in [
+            dir.join("transcript_full.jsonl"),
+            dir.join("chunks").join("transcript").join("00000000.jsonl"),
+        ] {
+            assert_eq!(classify_path(&copy), PathKind::Ignored, "{copy:?}");
+        }
     }
 }

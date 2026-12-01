@@ -631,6 +631,8 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         | AgentEvent::Identity { .. }
         // Links only an unlinked slot, so a second producer's is a no-op.
         | AgentEvent::ParentLink { .. }
+        // Keyed by its call.
+        | AgentEvent::Dispatched { .. }
         // The watcher's own: no decoder emits them.
         | AgentEvent::LabelHint { .. }
         | AgentEvent::ProofOfLife { .. }

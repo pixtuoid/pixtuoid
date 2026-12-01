@@ -869,6 +869,16 @@ mod tests {
     /// Why agy's input steps need none: their line decodes to nothing, so
     /// nothing of it stays, and renamed, one only ends a call no step began.
     const AG_INPUT_STEP: &str = "an agy input step: its line decodes to nothing either way";
+    /// Why a tag or value inside a notice's header line needs no fixture of
+    /// its own: the recorded line holds it framed, which no leaf matches, and
+    /// the drive whose child the notice ends proves it.
+    const NOTICE_HEADER: &str = "a notice header's tag or value, framed in its recorded line";
+    /// Why a notice status no recording holds needs no fixture: framed in its
+    /// header line, no leaf could pay it if one did.
+    const NOTICE_UNREACHED: &str = "a notice status no script reaches, framed in its line";
+    /// Why the header lines a notice may hold before its status need none.
+    const NOTICE_SKIPPED: &str =
+        "a notice header line the parse skips, which the strip drops from every recording";
     /// Why a literal the tail scan reads needs no fixture.
     const TAIL_READ: &str = "read off the tail, outside the decode the strip probes, \
          so no fixture keeps it";
@@ -908,8 +918,16 @@ mod tests {
             "parse_registry_entry",
             "CC's session registry file, which no capture records",
         ),
-        item("claude_code.rs", "admits_transcript", PATH_AXIS),
-        item("claude_code.rs", "subagent_session", PATH_AXIS),
+        item("claude_code.rs", "WORKFLOW_JOURNAL", PATH_AXIS),
+        item("claude_code.rs", "SUBAGENT_STEM", PATH_AXIS),
+        item("claude_code.rs", "META_SUFFIX", PATH_AXIS),
+        literal("claude_code.rs", "completed", NOTICE_HEADER),
+        literal("claude_code.rs", "task-id", NOTICE_HEADER),
+        literal("claude_code.rs", "</", NOTICE_HEADER),
+        literal("claude_code.rs", "<task-notification>", NOTICE_HEADER),
+        literal("claude_code.rs", "killed", NOTICE_UNREACHED),
+        literal("claude_code.rs", "stopped", NOTICE_UNREACHED),
+        item("claude_code.rs", "NOTICE_OPTIONAL", NOTICE_SKIPPED),
         item("claude_code.rs", "ACTIVITY_TYPES", TAIL_READ),
         literal(
             "claude_code.rs",
@@ -927,7 +945,7 @@ mod tests {
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
         item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex/native.rs", "is_rollout_filename", PATH_AXIS),
-        item("grok.rs", "is_updates_jsonl", PATH_AXIS),
+        item("grok.rs", "classify_path", PATH_AXIS),
         item("grok/native.rs", "grok_probe_root_resolved", PATH_AXIS),
         item("grok.rs", "KEYS", LABEL_DETAIL),
         literal("grok.rs", "task_complete", IGNORE_ARM),
@@ -935,7 +953,7 @@ mod tests {
         item("hermes.rs", "resolve_hermes_home", PATH_AXIS),
         item("hermes.rs", "expand_home", PATH_AXIS),
         item("hermes.rs", "python_home", PATH_AXIS),
-        item("omp.rs", "admits_transcript", PATH_AXIS),
+        item("omp.rs", "classify_path", PATH_AXIS),
         item("omp.rs", "AGENT_SUBDIR", PATH_AXIS),
         item("omp.rs", "EXTENSIONS_SUBDIR", PATH_AXIS),
         item("omp.rs", "PROFILES_SUBDIR", PATH_AXIS),

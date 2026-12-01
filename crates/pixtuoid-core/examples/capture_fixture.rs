@@ -39,10 +39,11 @@ mod recorder {
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
-        DRIVER_DIR_ENV, Drive, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE, ProcessExit,
-        SecondTurn, ServerStop, canonical_capture, capture_base, capture_root, capture_workspace,
-        capture_workspace_tail, files_under, jsonl_files_under, outlived, required_version_probe,
-        slashed_under, sources_root, version_answer, wait_until,
+        DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
+        ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
+        capture_root, capture_workspace, capture_workspace_tail, files_under, meta_file_of,
+        new_copy_of, outlived, replaced, required_version_probe, slashed_under, sources_root,
+        version_answer, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -544,7 +545,7 @@ mod recorder {
             Some(words) => {
                 tap.settle();
                 let born = root.as_deref().map_or_else(Vec::new, |r| {
-                    born_transcripts(&source, r, started, plan.sandboxed())
+                    born_watched(&source, r, started, plan.sandboxed())
                 });
                 match first_session(&source, &tap.payloads(), &born) {
                     Some(session) => {
@@ -591,8 +592,8 @@ mod recorder {
         // A source can be BOTH: CC's tool run is in the transcript while its
         // permission gate is a hook event, so the two are harvested together.
         if let Some(root) = root.as_deref() {
-            for fresh in born_transcripts(&source, root, started, plan.sandboxed()) {
-                wrote.push(place_transcript(&source, &fresh, &dest)?);
+            for fresh in born_watched(&source, root, started, plan.sandboxed()) {
+                wrote.extend(place_harvested(&source, &fresh, &dest)?);
             }
         }
         if !payloads.is_empty() {
@@ -618,7 +619,11 @@ mod recorder {
                 format!("{}\n", serde_json::to_string_pretty(&capture)?),
             )?;
             for p in &wrote {
-                println!("wrote raw {} ({} lines)", p.display(), count_lines(p));
+                println!(
+                    "wrote raw {} ({} units)",
+                    p.display(),
+                    count_units(&source, p)
+                );
             }
             scratch.worked = capture_worked(plan, &capture, &wrote);
             return incomplete.map_or(Ok(()), Err);
@@ -632,9 +637,7 @@ mod recorder {
         }
 
         let (deidentified, not_json, sentinel_reads) = deidentify(&source, &wrote, |file| {
-            // A `.new` beside committed bytes is read under the name it replaces.
-            let file = file.with_extension("").with_extension("jsonl");
-            slashed_under(&dest, &file)
+            slashed_under(&dest, &replaced(file))
         })?;
         report_not_json(&not_json);
         let record_path = write_provenance(
@@ -653,7 +656,7 @@ mod recorder {
             },
         )?;
         for p in &wrote {
-            println!("wrote {} ({} lines)", p.display(), count_lines(p));
+            println!("wrote {} ({} units)", p.display(), count_units(&source, p));
         }
         let Deidentified::Stripped { blanked } = &deidentified;
         println!("blanked {blanked} subtrees no decoder reads");
@@ -756,7 +759,7 @@ mod recorder {
         // Stripped apart from the fixture, which it replaces only if it differs.
         let staged = tempfile::tempdir()?;
         let mut fresh = Vec::new();
-        for raw in jsonl_files_under(run) {
+        for raw in capture_files_under(&manifest.source, run) {
             let to = staged
                 .path()
                 .join(raw.strip_prefix(run).map_err(std::io::Error::other)?);
@@ -811,14 +814,19 @@ mod recorder {
                     sentinel_reads: old.sentinel_reads.clone(),
                     ..fresh_record.clone()
                 })
-            && let Some(bytes) = canonical_capture(&dest, &old.sentinel_reads)?
-            && canonical_capture(staged.path(), &fresh_record.sentinel_reads)?.as_ref()
+            && let Some(bytes) = canonical_capture(&manifest.source, &dest, &old.sentinel_reads)?
+            && canonical_capture(
+                &manifest.source,
+                staged.path(),
+                &fresh_record.sentinel_reads,
+            )?
+            .as_ref()
                 == Some(&bytes)
         {
             println!("kept {named}: the run moved only its ids and clocks");
             return Ok(());
         }
-        for old in jsonl_files_under(&dest)
+        for old in capture_files_under(&manifest.source, &dest)
             .into_iter()
             .chain([dest.join(PROVENANCE)])
         {
@@ -865,7 +873,7 @@ mod recorder {
             .collect()
     }
 
-    /// The transcripts born since `after`, oldest first: in a sandbox, the ones
+    /// The files born since `after`, oldest first: in a sandbox, the ones
     /// the run created, a delegating CLI's child's beside its parent's. BIRTH
     /// time, not mtime: a live agent session is appended to forever, which once
     /// harvested the developer's own.
@@ -881,7 +889,7 @@ mod recorder {
         born.into_iter().map(|(_, p)| p).collect()
     }
 
-    /// What the harvest keeps of the transcripts `born` during the run, oldest
+    /// What the harvest keeps of the files `born` during the run, oldest
     /// first: every one in a sandbox, and only the newest in the operator's own
     /// root, where another session may be born during the run.
     fn harvested(mut born: Vec<PathBuf>, sandboxed: bool) -> Vec<PathBuf> {
@@ -891,9 +899,9 @@ mod recorder {
         born
     }
 
-    /// What the harvest keeps of `source`'s transcripts under `root` born since
-    /// `started`.
-    fn born_transcripts(
+    /// What the harvest keeps of the files `source`'s watcher reads under `root`
+    /// (`watched_under`: its transcripts and records) born since `started`.
+    fn born_watched(
         source: &str,
         root: &Path,
         started: SystemTime,
@@ -901,7 +909,7 @@ mod recorder {
     ) -> Vec<PathBuf> {
         harvested(
             born_after(
-                &pixtuoid_core::harness::transcripts_under(source, root),
+                &pixtuoid_core::harness::watched_under(source, root),
                 started,
             ),
             sandboxed,
@@ -928,9 +936,9 @@ mod recorder {
     }
 
     /// The root session the first turn's own wire names: the first its hook
-    /// payloads decode to, else the one its source derives from its first
-    /// transcript's path, as the watcher keys it.
-    fn first_session(source: &str, payloads: &[String], transcripts: &[PathBuf]) -> Option<String> {
+    /// payloads decode to, else the one its source derives from the path of the
+    /// first session transcript it harvested, as the watcher keys it.
+    fn first_session(source: &str, payloads: &[String], harvest: &[PathBuf]) -> Option<String> {
         Drive::hooks()
             .lines(payloads)
             .events
@@ -944,19 +952,27 @@ mod recorder {
                 _ => None,
             })
             .or_else(|| {
-                transcripts
-                    .first()
-                    .map(|t| registry::id_deriver_for(source)(t))
+                let session = |f: &&PathBuf| {
+                    Drive::transcript_at(source, f).is_some_and(|d| d.kind() == FileKind::Session)
+                };
+                (harvest.iter().find(session)).map(|t| registry::id_deriver_for(source)(t))
             })
     }
 
     /// Where `fresh` lands under `dest`: under as few of its own parent dirs as
-    /// keep the session `source` keys it on (grok's is the parent dir's name),
-    /// so flattening never renames the session after the scenario. Asked of the
-    /// source's own id deriver, never a table of which sources those are; one
-    /// keyed on the whole path, which any placement changes, lands flat.
+    /// keep the session `source` keys it on (grok's is the parent dir's name)
+    /// and the parent its path names (a Claude Code subagent's nests under its
+    /// root's), so flattening never renames the session after the scenario or
+    /// orphans it. Asked of the source's own id deriver and the first sight's
+    /// parent reader, never a table of which sources those are; one keyed on
+    /// the whole path, which any placement changes, lands flat.
     fn placement(source: &str, fresh: &Path, dest: &Path) -> PathBuf {
-        let derive = registry::id_deriver_for(source);
+        let derive = |path: &Path| {
+            (
+                registry::id_deriver_for(source)(path),
+                pixtuoid_core::harness::detect_parent_id(path, source),
+            )
+        };
         let name = fresh.file_name().expect("a walked file has a name");
         let dirs: Vec<&std::ffi::OsStr> = fresh
             .parent()
@@ -978,25 +994,36 @@ mod recorder {
             .unwrap_or_else(|| dest.join(name))
     }
 
-    fn place_transcript(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<PathBuf> {
-        let out = no_clobber(placement(source, fresh, dest));
-        if let Some(dir) = out.parent() {
-            std::fs::create_dir_all(dir)?;
+    /// `fresh` placed under `dest`, and its meta file beside it where its CLI
+    /// wrote one: the files placed. [`no_clobber`]'s rule holds for the pair as
+    /// one, a meta file the run never wrote included, so what lands goes beside
+    /// the committed pair when either half is committed, and nothing pairs with
+    /// the other run's.
+    fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
+        let placed = placement(source, fresh, dest);
+        let meta = meta_file_of(source, &placed);
+        let committed = placed.exists() || meta.as_ref().is_some_and(|m| m.exists());
+        let mut pairs = vec![(fresh.to_path_buf(), placed)];
+        if let (Some(from), Some(to)) = (meta_file_of(source, fresh), meta)
+            && from.is_file()
+        {
+            pairs.push((from, to));
         }
-        std::fs::copy(fresh, &out)?;
-        Ok(out)
+        let place = |(from, to): (PathBuf, PathBuf)| {
+            let out = if committed { new_copy_of(&to) } else { to };
+            if let Some(dir) = out.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+            std::fs::copy(&from, &out)?;
+            Ok(out)
+        };
+        pairs.into_iter().map(place).collect()
     }
 
     /// A re-record of an existing scenario is drift EVIDENCE, so it lands beside the
     /// original to be diffed rather than overwriting a committed, redacted capture.
     fn no_clobber(p: PathBuf) -> PathBuf {
-        if p.exists() {
-            let mut s = p.into_os_string();
-            s.push(".new");
-            PathBuf::from(s)
-        } else {
-            p
-        }
+        if p.exists() { new_copy_of(&p) } else { p }
     }
 
     // ── plumbing ─────────────────────────────────────────────────────────────────
@@ -1495,9 +1522,9 @@ mod recorder {
         ))
     }
 
-    fn count_lines(p: &Path) -> usize {
+    fn count_units(source: &str, p: &Path) -> usize {
         std::fs::read_to_string(p)
-            .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+            .map(|s| wire_units(source, p, &s).len())
             .unwrap_or(0)
     }
 
@@ -1506,14 +1533,14 @@ mod recorder {
         reads::strip_corpus(root, |capture, strip| {
             report_not_json(&strip.not_json);
             println!(
-                "{}: blanked {}, {} lines went (each non-empty one also counted as blanked)",
+                "{}: blanked {}, {} units went (each non-empty one also counted as blanked)",
                 capture
                     .dir
                     .strip_prefix(root)
                     .unwrap_or(&capture.dir)
                     .display(),
                 strip.blanked,
-                strip.lines_gone()
+                strip.units_gone()
             );
         })
     }
@@ -1526,7 +1553,7 @@ mod recorder {
 
     fn not_json_notice(file: &Path, error: &str) -> String {
         format!(
-            "not stripping {}: a line is not JSON: {error}",
+            "not stripping {}: a unit is not JSON: {error}",
             file.display()
         )
     }
@@ -1544,6 +1571,7 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
+        use pixtuoid_core::harness::jsonl_files_under;
         use pixtuoid_core::harness::plan::{Argv, Word};
         use std::collections::BTreeMap;
 
@@ -2455,6 +2483,15 @@ mod recorder {
                 Some(dir)
             );
             assert_eq!(first_session("copilot", &[], &[]), None);
+            // A Workflow's journal is harvested too, and keys no session.
+            let harvest = [
+                PathBuf::from("/p/abc/subagents/workflows/wf_1/journal.jsonl"),
+                PathBuf::from("/p/abc.jsonl"),
+            ];
+            assert_eq!(
+                first_session("claude-code", &[], &harvest).as_deref(),
+                Some("abc")
+            );
         }
 
         #[test]
@@ -2508,7 +2545,7 @@ mod recorder {
             );
             assert_eq!(
                 notice,
-                "not stripping /x/hook-payloads.jsonl: a line is not JSON: expected value at line 2"
+                "not stripping /x/hook-payloads.jsonl: a unit is not JSON: expected value at line 2"
             );
         }
 
@@ -2679,7 +2716,7 @@ mod recorder {
         }
 
         #[test]
-        fn only_a_sandbox_harvests_every_transcript_born_during_the_run() {
+        fn only_a_sandbox_harvests_every_file_born_during_the_run() {
             let born = vec![PathBuf::from("parent.jsonl"), PathBuf::from("child.jsonl")];
             assert_eq!(harvested(born.clone(), true), born);
             assert_eq!(harvested(born, false), [PathBuf::from("child.jsonl")]);
@@ -2695,7 +2732,7 @@ mod recorder {
         }
 
         #[test]
-        fn a_harvested_transcript_keeps_the_dirs_its_session_is_keyed_on() {
+        fn a_harvested_transcript_keeps_the_dirs_its_session_and_parent_are_keyed_on() {
             let dest = Path::new("/fixture");
             // grok keys its session on the parent dir's name.
             let grok = Path::new("/sb/.grok/sessions/%2Fw/0198-abc/updates.jsonl");
@@ -2711,6 +2748,12 @@ mod recorder {
             );
             let cc = Path::new("/sb/.claude/projects/-w/5f2c.jsonl");
             assert_eq!(placement("claude-code", cc, dest), dest.join("5f2c.jsonl"));
+            // Its subagent's parent is the dir its `subagents` nests in.
+            let child = Path::new("/sb/.claude/projects/-w/5f2c/subagents/agent-a1.jsonl");
+            assert_eq!(
+                placement("claude-code", child, dest),
+                dest.join("5f2c/subagents/agent-a1.jsonl")
+            );
             // agy keys its session on the conversation dir `ag_id_from_path` names.
             let ag =
                 Path::new("/sb/.gemini/antigravity-cli/brain/9/.system_generated/logs/t.jsonl");
@@ -2730,6 +2773,65 @@ mod recorder {
             assert_eq!(no_clobber(p.clone()), p, "a fresh path is used as-is");
             std::fs::write(&p, "{}").expect("write");
             assert!(no_clobber(p).to_string_lossy().ends_with(".new"));
+        }
+
+        #[test]
+        fn a_transcript_and_its_meta_file_are_placed_as_one_pair() {
+            const TRANSCRIPT: &str = "s1/subagents/agent-a1.jsonl";
+            const META: &str = "s1/subagents/agent-a1.meta.json";
+            for (with_meta, committed) in [
+                (true, None),
+                (true, Some(TRANSCRIPT)),
+                (true, Some(META)),
+                (false, None),
+                (false, Some(META)),
+            ] {
+                let (src, dest) = (
+                    tempfile::tempdir().expect("src"),
+                    tempfile::tempdir().expect("dest"),
+                );
+                let fresh = src.path().join("p").join(TRANSCRIPT);
+                std::fs::create_dir_all(fresh.parent().expect("a parent")).expect("mkdir");
+                std::fs::write(&fresh, "fresh transcript").expect("write");
+                if with_meta {
+                    let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
+                    std::fs::write(&meta, "fresh meta").expect("write");
+                }
+                let held = committed.map(|c| dest.path().join(c));
+                if let Some(at) = &held {
+                    std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
+                    std::fs::write(at, "committed").expect("write");
+                }
+                let placed = place_harvested("claude-code", &fresh, dest.path()).expect("placed");
+                let read = |p: &PathBuf| std::fs::read_to_string(p).ok();
+                if let Some(at) = &held {
+                    assert_eq!(
+                        read(at).as_deref(),
+                        Some("committed"),
+                        "{committed:?} committed"
+                    );
+                }
+                let copied: Vec<Option<String>> = placed.iter().map(read).collect();
+                let sources = ["fresh transcript"]
+                    .into_iter()
+                    .chain(with_meta.then_some("fresh meta"));
+                assert!(
+                    copied.iter().map(Option::as_deref).eq(sources.map(Some)),
+                    "{committed:?} committed: {copied:?}"
+                );
+                let own = placement("claude-code", &fresh, dest.path());
+                let meta = meta_file_of("claude-code", &own).expect("its meta file");
+                let own: Vec<PathBuf> =
+                    [own].into_iter().chain(with_meta.then_some(meta)).collect();
+                let landed: Vec<PathBuf> = match committed {
+                    Some(_) => own.iter().map(|p| new_copy_of(p)).collect(),
+                    None => own,
+                };
+                assert_eq!(
+                    placed, landed,
+                    "{committed:?} committed, a meta file {with_meta}"
+                );
+            }
         }
 
         #[test]

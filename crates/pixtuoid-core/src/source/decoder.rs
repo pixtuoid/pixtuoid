@@ -111,6 +111,83 @@ pub(crate) type CwdExtractor = fn(&Value) -> Option<PathBuf>;
 /// (`detect_parent_id` reads a nested one), on or before its cwd's line.
 pub(crate) type ParentExtractor = fn(&Value) -> Option<String>;
 
+/// A file a CLI writes beside a transcript about that transcript's session,
+/// one JSON value it rewrites whole rather than appends to: read once its
+/// session registers, by the watcher and `harness::Drive` alike, the first
+/// time it holds a whole value, since the CLI may write it after the
+/// transcript's first lines.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(
+    not(any(feature = "native", feature = "harness")),
+    expect(dead_code, reason = "only a tree walk reads it")
+)]
+pub(crate) struct MetaFile {
+    /// What its file name adds to its transcript's file stem.
+    pub(crate) suffix: &'static str,
+    /// Whether the transcript at a path has one.
+    pub(crate) has_one: fn(&Path) -> bool,
+    /// Its events, for the transcript at the normalized path the line decoder
+    /// reads.
+    pub(crate) decode: fn(transcript: &str, source: &str, meta_file: &Value) -> Vec<AgentEvent>,
+}
+
+#[cfg(any(feature = "native", feature = "harness"))]
+impl MetaFile {
+    /// How much of one is read: Claude Code's own cap on reading its
+    /// `agent-<id>.meta.json` (`cz(g,65536)` in the 2.1.332 bundle).
+    pub(crate) const MAX_BYTES: usize = 64 * 1024;
+
+    /// Where the transcript at `transcript` keeps its meta file, if it has one.
+    pub(crate) fn path_for(self, transcript: &Path) -> Option<PathBuf> {
+        let stem = transcript.file_stem()?.to_str()?;
+        (self.has_one)(transcript)
+            .then(|| transcript.with_file_name(format!("{stem}{}", self.suffix)))
+    }
+
+    /// The transcript whose meta file `file` is, if it is one.
+    #[cfg(feature = "harness")]
+    pub(crate) fn transcript_of(self, file: &Path) -> Option<PathBuf> {
+        let stem = file.file_name()?.to_str()?.strip_suffix(self.suffix)?;
+        let transcript = file.with_file_name(format!("{stem}.jsonl"));
+        (self.has_one)(&transcript).then_some(transcript)
+    }
+
+    /// The meta file `claim`'s transcript at `path` still has to read: none
+    /// once read, and none for a transcript without one, which leaves `claim`
+    /// read.
+    pub(crate) fn unread(
+        meta_file: Option<Self>,
+        claim: &mut super::first_sight::Registration,
+        path: &Path,
+    ) -> Option<(Self, PathBuf)> {
+        if claim.meta_read {
+            return None;
+        }
+        let file = meta_file.and_then(|s| Some((s, s.path_for(path)?)));
+        claim.meta_read = file.is_none();
+        file
+    }
+
+    /// What `read`, its [`Self::unread`] file's opening [`Self::MAX_BYTES`], sends
+    /// for the transcript `transcript`: its events once they hold one whole JSON
+    /// value, which leaves `claim` read, and nothing until then.
+    pub(crate) fn take(
+        self,
+        claim: &mut super::first_sight::Registration,
+        read: Option<Vec<u8>>,
+        transcript: &str,
+        source: &str,
+    ) -> Vec<AgentEvent> {
+        match read.and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()) {
+            Some(value) => {
+                claim.meta_read = true;
+                (self.decode)(transcript, source, &value)
+            }
+            None => Vec::new(),
+        }
+    }
+}
+
 /// Derives the opaque session-id string a transcript PATH keys its agent on —
 /// what the JSONL watcher's first-sight `SessionStart` carries, and therefore
 /// what a hook event must agree with or one session renders as two sprites.
@@ -120,17 +197,29 @@ pub(crate) fn default_id_from_path(p: &Path) -> String {
     normalize_path_key(&p.to_string_lossy())
 }
 
-/// Decides by PATH which `.jsonl` FILES can be a source's transcripts — checked
-/// after the extension gate, so it filters files, never directories. A source dir
-/// often holds SIBLINGS that must never be walked: grok's rewrite-on-resume
-/// `chat_history.jsonl`, Antigravity's duplicate `transcript_full.jsonl`, CC's
-/// foreign-schema workflow `journal.jsonl`. The default (`accept_all_paths`)
-/// admits every transcript; a source whose own loader decides by content adds a
-/// `HeadFilter`.
-pub type PathFilter = fn(&Path) -> bool;
+/// What a `.jsonl` FILE under a source's root is, by its PATH: checked after
+/// the extension gate, so it classifies files, never directories. The watcher,
+/// `harness::Drive` and the recorder each read one through its row's
+/// [`PathClassifier`], so all three take the same files the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PathKind {
+    /// A session's transcript, whose first sight registers its session; a
+    /// source whose own loader decides by content adds a `HeadFilter`.
+    Session,
+    /// Records its CLI writes of other sessions' work (CC's Workflow journal):
+    /// tailed and decoded, with no registration of its own.
+    Records,
+    /// Never walked: a sibling rewritten whole (grok's `chat_history.jsonl`), a
+    /// second copy of a transcript (Antigravity's `transcript_full.jsonl`), or
+    /// a file the CLI itself leaves out of its sessions (omp's advisor).
+    Ignored,
+}
 
-pub(crate) fn accept_all_paths(_p: &Path) -> bool {
-    true
+/// A source's [`PathKind`] for each path.
+pub(crate) type PathClassifier = fn(&Path) -> PathKind;
+
+pub(crate) fn every_path_a_session(_p: &Path) -> PathKind {
+    PathKind::Session
 }
 
 /// What a `.jsonl` file's opening bytes say of whether it is a transcript, for a
@@ -174,12 +263,38 @@ pub(crate) fn extract_top_level_cwd(v: &Value) -> Option<PathBuf> {
 /// `<parent>/subagents/<child>.jsonl`.
 pub(crate) const SUBAGENTS_DIR: &str = "subagents";
 
-/// Whether a transcript path is a CC subagent transcript. Matched as a whole
-/// path COMPONENT (never a substring) so a project dir merely *containing* the
-/// word (e.g. `subagents-paper`) is not mistaken for one, and so Windows
-/// backslash-separated paths match too.
+/// How many components a subagent's transcript lies below its
+/// [`SUBAGENTS_DIR`]: its own name, or a Workflow run's `workflows/<run>/` and
+/// its name ([`classify_path`](crate::source::claude_code::classify_path)).
+const BELOW_SUBAGENTS: [usize; 2] = [1, 3];
+
+/// Where `path`'s own `subagents` dir sits among its components: the nearest
+/// one over the file, at a depth [`BELOW_SUBAGENTS`] allows. Matched as a whole
+/// COMPONENT (never a substring), so a project dir merely *containing* the word
+/// (`subagents-paper`) is none, and so Windows backslash paths match too; an
+/// ancestor of the config dir that happens to be named so is none either.
+fn subagents_dir(path: &Path) -> Option<(usize, Vec<&std::ffi::OsStr>)> {
+    let parts: Vec<&std::ffi::OsStr> = path.components().map(|c| c.as_os_str()).collect();
+    let at = parts.iter().rposition(|c| *c == SUBAGENTS_DIR)?;
+    BELOW_SUBAGENTS
+        .contains(&(parts.len() - 1 - at))
+        .then_some((at, parts))
+}
+
+/// Whether a transcript path is a CC subagent transcript ([`subagents_dir`]).
 pub(crate) fn is_subagent_path(path: &Path) -> bool {
-    path.components().any(|c| c.as_os_str() == SUBAGENTS_DIR)
+    subagents_dir(path).is_some()
+}
+
+/// Detect a CC subagent by its `subagents` dir ([`subagents_dir`]) and link it
+/// to its parent via the directory component immediately before it
+/// (`<parent-uuid>`). That UUID equals the parent's own id, so the link resolves
+/// even when the subagent transcript lands under a DIFFERENT project dir than
+/// the parent (a git-worktree cwd-split). CC-layout-specific.
+pub(crate) fn detect_parent_id(path: &Path, source: &str) -> Option<AgentId> {
+    let (at, parts) = subagents_dir(path)?;
+    let uuid = parts.get(at.checked_sub(1)?)?.to_str()?;
+    Some(AgentId::from_parts(source, uuid))
 }
 
 /// `"{prefix}·{basename}"` from a working directory, or `None` when `cwd` has no
@@ -780,7 +895,9 @@ pub(crate) fn subagent_start(
 /// announcement. `Workflow` (CC's fleet dispatcher) is DELIBERATELY not a second
 /// entry: its children fire no per-agent tool_use, so one months-long Task in
 /// flight would sweep-EXEMPT every FINISHED fleet subagent until the workflow ends —
-/// worse desk starvation than the gap. Fleet lifecycle rides the Subagent hooks.
+/// worse desk starvation than the gap. A fleet agent registers on its `SubagentStart`
+/// and ends on its run's journal record
+/// ([`classify_path`](crate::source::claude_code::classify_path)).
 const DISPATCH_TOOL: &str = "Agent";
 
 /// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
@@ -896,6 +1013,88 @@ pub(crate) fn ellipsize(s: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn detect_parent_id_derives_grandparent_transcript_key() {
+        let parent: PathBuf = ["projects", "x", "abc123"].iter().collect();
+        let p = parent.join("subagents").join("agent-1.jsonl");
+        let expected = AgentId::from_parts("claude-code", "abc123");
+        assert_eq!(detect_parent_id(&p, "claude-code"), Some(expected));
+        assert!(is_subagent_path(&p));
+    }
+
+    #[test]
+    fn detect_parent_id_none_for_regular_and_lookalike_paths() {
+        assert_eq!(
+            detect_parent_id(
+                Path::new("/Users/me/.claude/projects/x/ses.jsonl"),
+                "claude-code"
+            ),
+            None
+        );
+        let lookalike = Path::new("/Users/me/.claude/projects/subagents-paper/ses.jsonl");
+        assert_eq!(detect_parent_id(lookalike, "claude-code"), None);
+        assert!(!is_subagent_path(lookalike));
+        assert_eq!(
+            detect_parent_id(Path::new("subagents/agent-1.jsonl"), "claude-code"),
+            None
+        );
+    }
+
+    /// Only the layout's own `subagents` dir names a parent: one an ancestor of
+    /// the config dir is named makes neither a child nor a parent.
+    #[test]
+    fn detect_parent_id_ignores_an_ancestor_named_subagents() {
+        let home = Path::new("/home/subagents/.claude/projects/p");
+        let child = home.join("abc123/subagents/agent-a1.jsonl");
+        let expected = AgentId::from_parts("claude-code", "abc123");
+        assert_eq!(detect_parent_id(&child, "claude-code"), Some(expected));
+        let root = home.join("abc123.jsonl");
+        assert_eq!(detect_parent_id(&root, "claude-code"), None);
+        assert!(!is_subagent_path(&root));
+    }
+
+    #[test]
+    fn detect_parent_id_keys_on_parent_uuid_component() {
+        let sub =
+            Path::new("/Users/me/.claude/projects/-Users-me-proj/abc123/subagents/agent-1.jsonl");
+        let expected = AgentId::from_parts("claude-code", "abc123");
+        assert_eq!(detect_parent_id(sub, "claude-code"), Some(expected));
+    }
+
+    #[test]
+    fn detect_parent_id_survives_cwd_split() {
+        let under_a =
+            Path::new("/Users/me/.claude/projects/-PROJECT-A/abc123/subagents/agent-1.jsonl");
+        let under_b =
+            Path::new("/Users/me/.claude/projects/-PROJECT-B/abc123/subagents/agent-1.jsonl");
+        let expected = AgentId::from_parts("claude-code", "abc123");
+        assert_eq!(detect_parent_id(under_a, "claude-code"), Some(expected));
+        assert_eq!(detect_parent_id(under_b, "claude-code"), Some(expected));
+        assert_eq!(
+            detect_parent_id(under_a, "claude-code"),
+            detect_parent_id(under_b, "claude-code"),
+            "same <parent-uuid> under different project dirs resolves to the same parent"
+        );
+    }
+
+    #[test]
+    fn detect_parent_id_handles_workflow_nesting() {
+        let sub = Path::new(
+            "/Users/me/.claude/projects/p/abc123/subagents/workflows/wf_0d/agent-y.jsonl",
+        );
+        let expected = AgentId::from_parts("claude-code", "abc123");
+        assert_eq!(detect_parent_id(sub, "claude-code"), Some(expected));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn detect_parent_id_handles_backslash_paths() {
+        let p = Path::new(r"C:\Users\Me\.claude\projects\x\abc123\subagents\agent-1.jsonl");
+        let expected = AgentId::from_parts("claude-code", "abc123");
+        assert_eq!(detect_parent_id(p, "claude-code"), Some(expected));
+        assert!(is_subagent_path(p));
+    }
 
     /// Every wire string a `DecodeError` carries is [`display_safe`]d, so a
     /// raw-stderr log of one can't carry a terminal escape.

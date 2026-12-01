@@ -18,13 +18,13 @@ use super::{
     LIFECYCLE_RECORD, MANIFEST, Manifest, Profile, SCENE_LOG, STEPS, Scenario, Shape, StepRecord,
     Surface, TURN_BUDGET, literals, profile, tui,
 };
-use crate::harness::captures::{json_lines, jsonl_files_under};
+use crate::harness::captures::{json_units, jsonl_files_under};
 use crate::harness::provenance::Dropped;
 use crate::harness::reads::{
     blank_of, child_pointer, embedded_json, is_hook_payloads, is_shim_stamp, string_leaves,
 };
 use crate::harness::{
-    CaptureRecord, Drive, Driven, HOOK_PAYLOADS, ProcessExit, Reach, captures, read_json,
+    CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, captures, read_json,
 };
 use crate::source::registry::ChildEndInference;
 use crate::{AgentEvent, AgentId};
@@ -222,7 +222,7 @@ pub fn verify_lifecycle(dir: &Path) -> std::io::Result<Verdict> {
         .into_iter()
         .filter(|f| is_hook_payloads(f))
     {
-        delivered += json_lines(&file)?.len();
+        delivered += json_units(&manifest.source, &file)?.len();
     }
     if delivered > 0 {
         findings.push((
@@ -236,7 +236,7 @@ pub fn verify_lifecycle(dir: &Path) -> std::io::Result<Verdict> {
 /// Judge `p`'s runs together, `dirs` being all of them, for what no one
 /// scenario owns: a `not_yet` hook any run fired is Stale; the field census
 /// over `p`'s committed captures, where a kind or a field upstream renamed or
-/// dropped fails though the decoder still parses the line; and the literal
+/// dropped fails though the decoder still parses the unit; and the literal
 /// census (`literal_census`) over the fixtures of the scenarios that ran,
 /// where a value upstream renamed fails though every path still arrives.
 ///
@@ -254,19 +254,19 @@ pub fn verify_source(p: &Profile, dirs: &[PathBuf]) -> std::io::Result<Verdict> 
     for dir in dirs {
         let manifest: Manifest = read_json(&dir.join(MANIFEST))?;
         ran.extend(p.scenarios.iter().filter(|s| s.name == manifest.scenario));
-        for file in jsonl_files_under(dir) {
-            let mut lines = json_lines(&file)?;
-            for line in &lines {
+        for file in crate::harness::capture_files_under(p.source, dir) {
+            let mut units = json_units(p.source, &file)?;
+            for unit in &units {
                 if is_hook_payloads(&file)
-                    && let Some(event) = (p.event_name)(line)
+                    && let Some(event) = (p.event_name)(unit)
                 {
                     fired.insert(event.into_owned());
                 }
-                carried.add(p, &file, line, true);
+                carried.add(p, &file, unit, true);
             }
-            if crate::harness::reads::strip_lines(p.source, &file, &mut lines) {
-                for line in &lines {
-                    kept.add(p, &file, line, false);
+            if crate::harness::reads::strip_units(p.source, &file, &mut units) {
+                for unit in &units {
+                    kept.add(p, &file, unit, false);
                 }
             }
         }
@@ -358,13 +358,14 @@ fn literal_census(
 }
 
 /// The field census proper: each kind a committed capture has must be produced
-/// by some run, unless it is a hook `owed_hooks` names or a transcript kind
-/// whose every read field, `/type` included, `owed_fields` names; each read field of
-/// a produced kind carried, unless `owed_fields` names it; an owed field
-/// carried is Stale. A committed transcript line the strip left untyped has no
-/// kind to match: some run's transcript line must carry all of its read fields
-/// together, as a reader that keys on those fields alone takes any line that
-/// has them (a head scan's `cwd_extractor`).
+/// by some run, unless it is a hook `owed_hooks` names or a transcript or meta
+/// file kind whose every read field, a transcript's `/type` included,
+/// `owed_fields` names; each read field of a produced kind carried, unless
+/// `owed_fields` names it; an owed field carried is Stale. A committed
+/// transcript line the strip left untyped has no kind to match: some run's
+/// transcript line must carry all of its read fields together, as a reader
+/// that keys on those fields alone takes any line that has them (a head scan's
+/// `cwd_extractor`).
 fn census(
     reads: &Fields,
     carried: &Fields,
@@ -412,14 +413,14 @@ fn census(
             }
         }
     }
-    for line in &reads.lines {
-        if !carried.lines.iter().any(|l| line.is_subset(l)) {
-            let paths: Vec<&str> = line.iter().map(String::as_str).collect();
+    for unit in &reads.units {
+        if !carried.units.iter().any(|u| unit.is_subset(u)) {
+            let paths: Vec<&str> = unit.iter().map(String::as_str).collect();
             findings.push((
                 Label::Fail,
                 format!(
                     "a committed transcript line with no type reads {}, \
-                     and no run of {source} carried them in one line",
+                     and no run of {source} carried them in one unit",
                     paths.join(" ")
                 ),
             ));
@@ -431,40 +432,40 @@ fn census(
 /// What a set of captures holds, for the field and literal censuses.
 #[derive(Debug, Default)]
 pub(crate) struct Fields {
-    /// Every leaf of each kind of line.
+    /// Every leaf of each kind of unit.
     by_kind: BTreeMap<String, BTreeSet<String>>,
-    /// The leaves of each transcript line taken whole: every one of a run's,
-    /// or a committed capture's untyped ones.
-    lines: BTreeSet<BTreeSet<String>>,
-    /// Every string leaf of each kind of line, as `(pointer, value)`; a string
+    /// The leaves of each transcript line taken whole: every one of a run's, or
+    /// a committed capture's untyped ones.
+    units: BTreeSet<BTreeSet<String>>,
+    /// Every string leaf of each kind of unit, as `(pointer, value)`; a string
     /// that holds JSON (codex's `arguments`) is read on, under its pointer.
     values: BTreeMap<String, BTreeSet<(String, String)>>,
-    /// Every key any line spells, blank or not, and each `.`-joined chain of
+    /// Every key any unit spells, blank or not, and each `.`-joined chain of
     /// nested ones (`location.directory`): a key the strip blanked still
     /// arrived.
     keys: BTreeSet<String>,
 }
 
 impl Fields {
-    /// Add `line` of `file`; one with no value, as the strip leaves a line no
+    /// Add `unit` of `file`; one with no value, as the strip leaves a unit no
     /// decoder reads, adds only its keys. A committed (`run == false`) transcript
-    /// line the strip left untyped goes to `lines` alone, since its blank
-    /// `type` is no kind a run's line could have.
-    fn add(&mut self, p: &Profile, file: &Path, line: &Value, run: bool) {
-        key_chains(line, &mut Vec::new(), &mut self.keys);
+    /// line the strip left untyped goes to `units` alone, since its blank `type`
+    /// is no kind a run's unit could have.
+    fn add(&mut self, p: &Profile, file: &Path, unit: &Value, run: bool) {
+        key_chains(unit, &mut Vec::new(), &mut self.keys);
         let stamped = is_hook_payloads(file);
-        let leaves: BTreeSet<String> = leaves(line, stamped).into_iter().collect();
+        let leaves: BTreeSet<String> = leaves(unit, stamped).into_iter().collect();
         if leaves.is_empty() {
             return;
         }
-        let kind = kind_of(p, file, line);
-        let untyped = !stamped && kind == TX;
-        if run && !stamped || untyped {
-            self.lines.insert(leaves.clone());
+        let kind = kind_of(p, file, unit);
+        let untyped = kind == TX;
+        if kind.starts_with(TX) && (run || untyped) {
+            self.units.insert(leaves.clone());
         }
         if run || !untyped {
             let values = self.values.entry(kind.clone()).or_default();
-            string_leaves(line, "", values);
+            string_leaves(unit, "", values);
             self.by_kind.entry(kind).or_default().extend(leaves);
         }
     }
@@ -476,7 +477,7 @@ impl Fields {
         out
     }
 
-    /// Whether a line of `kind` carried `path`.
+    /// Whether a unit of `kind` carried `path`.
     #[cfg(test)]
     pub(crate) fn has(&self, kind: &str, path: &str) -> bool {
         self.by_kind.get(kind).is_some_and(|p| p.contains(path))
@@ -487,6 +488,8 @@ impl Fields {
 /// is blank.
 const TX: &str = "tx:";
 const HOOK: &str = "hook:";
+/// A meta file's whole kind: its one value has no `type` to split it by.
+const META: &str = "meta:";
 
 /// The fields a decoder reads in `p`'s committed captures: a committed
 /// recording is `reads::strip_unread`'s fixed point, so its non-blank leaves
@@ -499,22 +502,24 @@ pub(crate) fn committed_reads(p: &Profile) -> std::io::Result<Fields> {
         if capture.source != p.source {
             continue;
         }
-        for file in capture.jsonl_files() {
-            for line in json_lines(&file)? {
-                reads.add(p, &file, &line, false);
+        for file in capture.files() {
+            for unit in json_units(p.source, &file)? {
+                reads.add(p, &file, &unit, false);
             }
         }
     }
     Ok(reads)
 }
 
-/// A line's kind: the hook event of a payload, the `type` of a transcript
-/// line.
-fn kind_of(p: &Profile, file: &Path, line: &Value) -> String {
+/// A unit's kind: the hook event of a payload, [`META`] for a meta file, the
+/// `type` of any other unit.
+fn kind_of(p: &Profile, file: &Path, unit: &Value) -> String {
     if is_hook_payloads(file) {
-        format!("{HOOK}{}", (p.event_name)(line).as_deref().unwrap_or("?"))
+        format!("{HOOK}{}", (p.event_name)(unit).as_deref().unwrap_or("?"))
+    } else if Drive::for_file(p.source, file).is_some_and(|d| d.kind() == FileKind::MetaFile) {
+        META.to_owned()
     } else {
-        format!("{TX}{}", line["type"].as_str().unwrap_or("?"))
+        format!("{TX}{}", unit["type"].as_str().unwrap_or("?"))
     }
 }
 
@@ -583,9 +588,10 @@ pub(crate) fn scenario_reads<'a>(
 ) -> std::io::Result<Fields> {
     let mut reads = Fields::default();
     for s in scenarios {
-        for file in jsonl_files_under(&crate::harness::sources_root().join(s.fixture(p.source))) {
-            for line in json_lines(&file)? {
-                reads.add(p, &file, &line, false);
+        let fixture = crate::harness::sources_root().join(s.fixture(p.source));
+        for file in crate::harness::capture_files_under(p.source, &fixture) {
+            for unit in json_units(p.source, &file)? {
+                reads.add(p, &file, &unit, false);
             }
         }
     }
@@ -751,19 +757,23 @@ fn judge(
     if !payloads.is_empty() {
         absorb(HOOK_PAYLOADS, Drive::hooks().lines(&payloads), findings);
     }
-    for t in jsonl_files_under(dir)
-        .into_iter()
-        .filter(|f| !is_hook_payloads(f))
-    {
-        let Some(drive) = Drive::transcript_at(p.source, &t) else {
+    let files = crate::harness::capture_files_under(p.source, dir);
+    // A seeded transcript's drive reads its meta file itself.
+    for t in &files {
+        let Some(drive) = Drive::for_file(p.source, t)
+            .filter(|d| matches!(d.kind(), FileKind::Session | FileKind::Records))
+        else {
             continue;
         };
-        let bytes = std::fs::read(&t)?;
+        let bytes = std::fs::read(t)?;
         absorb(
             &t.display().to_string(),
             drive.seeded().body(&bytes),
             findings,
         );
+    }
+    for call in crate::harness::merge::calls_after_child_end(p.source, &files)? {
+        findings.push((Label::Fail, format!("a child worked past its end: {call}")));
     }
 
     // A daemon renders presence, not a desk sprite, so its turn is judged there.
@@ -783,7 +793,11 @@ fn judge(
         | Shape::ModelError
         | Shape::Cancel
         | Shape::ModelSwitch => 1,
-        Shape::Subagent | Shape::ChildError | Shape::Succession => 2,
+        Shape::Subagent
+        | Shape::Fleet
+        | Shape::ChildError
+        | Shape::ChildCancel
+        | Shape::Succession => 2,
     };
     started_in(
         &events,
@@ -806,10 +820,18 @@ fn judge(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
+            ChildStart::Called,
+            findings,
+        ),
+        Shape::Fleet => subagent(
+            &events,
+            &reaches,
+            p.descriptor().caps().child_end_inference,
+            ChildStart::Scripted,
             findings,
         ),
         Shape::ModelError | Shape::Cancel => turn_ended(&events, findings),
-        Shape::ChildError => child_error(
+        Shape::ChildError | Shape::ChildCancel => child_ended_early(
             &events,
             &reaches,
             p.descriptor().caps().child_end_inference,
@@ -850,7 +872,10 @@ fn new_types(
     };
     for (at, value) in b.new_in(
         p.source,
-        &dropped::pairs(p.source, &jsonl_files_under(dir))?,
+        &dropped::pairs(
+            p.source,
+            &crate::harness::capture_files_under(p.source, dir),
+        )?,
     )? {
         findings.push((
             Label::New,
@@ -1095,13 +1120,24 @@ fn turn_ended(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
     }
 }
 
+/// How a delegating run's parent starts its child.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChildStart {
+    /// By a dispatch call, which shows the parent Delegating.
+    Called,
+    /// By a script its own call launches ([`Shape::Fleet`]), which dispatches
+    /// nothing.
+    Scripted,
+}
+
 /// Each (child, parent) of a delegating run, once what every delegation shows
 /// is judged: the child registered under its parent and ended, and the parent
-/// went Delegating.
+/// went Delegating where a call dispatched the child.
 fn delegated(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
+    child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
     let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
@@ -1166,12 +1202,36 @@ fn delegated(
             _ => {}
         }
     }
+    // The reducer's `Reducer::end_dispatched`: the end of the call that ran a
+    // child, unless its parent said the child runs on past it. Order-free,
+    // where the reducer and `merge::calls_after_child_end` read that word only
+    // ahead of the end: `events` are the hook payloads and then each
+    // transcript, so a word a transcript states after a hook's end may have come
+    // first.
+    let ran_on = |child: AgentId, parent: AgentId| {
+        events.iter().any(|e| {
+            matches!(e, AgentEvent::ParentLink { agent_id, parent_id, background: true }
+                if *agent_id == child && *parent_id == parent)
+        })
+    };
+    let dispatched = |child: AgentId, parent: AgentId, call: &str| {
+        !ran_on(child, parent)
+            && events.iter().any(|e| {
+                matches!(e, AgentEvent::Dispatched { agent_id, parent_id, tool_use_id }
+                    if *agent_id == child && *parent_id == parent && tool_use_id == call)
+            })
+    };
     let ended = |child: AgentId, parent: AgentId| {
         (inference.dispatch_end_ends_child(false) && untracked_ends.contains(&parent))
             || events.iter().any(|e| match e {
                 AgentEvent::SessionEnd { agent_id, .. } => *agent_id == child,
+                AgentEvent::ToolUseEnd {
+                    agent_id,
+                    tool_use_id: Some(t),
+                } if dispatched(child, *agent_id, t) => true,
                 // The reducer's b1 cascade walks a drained Task's subtree out; no
-                // hermetic profile emits the background `ParentLink` whose child it spares.
+                // source it arms for emits the background `ParentLink` whose child it
+                // spares.
                 AgentEvent::ToolUseEnd {
                     agent_id,
                     tool_use_id: Some(t),
@@ -1187,9 +1247,10 @@ fn delegated(
     } else if !children.iter().all(|&(child, parent)| ended(child, parent)) {
         findings.push((Label::Fail, "the child session never ended".into()));
     }
-    if !children
-        .iter()
-        .all(|&(_, parent)| reaches.contains(&(parent, Reach::Delegating)))
+    if child_start == ChildStart::Called
+        && !children
+            .iter()
+            .all(|&(_, parent)| reaches.contains(&(parent, Reach::Delegating)))
     {
         findings.push((Label::Fail, "the parent never went Delegating".into()));
     }
@@ -1200,9 +1261,10 @@ fn subagent(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
+    child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let children = delegated(events, reaches, inference, findings);
+    let children = delegated(events, reaches, inference, child_start, findings);
     // A call shown on both is the child's work on the parent's sprite (#1701).
     let calls = |id: AgentId| -> BTreeSet<&str> {
         events
@@ -1247,9 +1309,11 @@ fn subagent(
     }
 }
 
-/// The child's failure is the script's to show: the parent's reply matches
-/// only its error (`a_child_error_script_errs_the_childs_request_and_answers_only_its_error`).
-fn child_error(
+/// A child that ends early, by its model's error or the user's cancel: it
+/// ends, and so does its parent's turn or session. A child's failure is the
+/// script's to show: the parent's reply matches only its error
+/// (`a_child_error_script_errs_the_childs_request_and_answers_only_its_error`).
+fn child_ended_early(
     events: &[AgentEvent],
     reaches: &[(AgentId, Reach)],
     inference: ChildEndInference,
@@ -1265,7 +1329,7 @@ fn child_error(
             _ => false,
         })
     };
-    if !delegated(events, reaches, inference, findings)
+    if !delegated(events, reaches, inference, ChildStart::Called, findings)
         .iter()
         .all(|&(_, parent)| ended(parent))
     {
@@ -1380,9 +1444,11 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         Shape::ModelError => Some("degraded"),
         Shape::Permission
         | Shape::Subagent
+        | Shape::Fleet
         | Shape::ChildError
         | Shape::Succession
         | Shape::Cancel
+        | Shape::ChildCancel
         | Shape::ModelSwitch => None,
     }
 }
@@ -1472,6 +1538,7 @@ fn canonical(p: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
+    use crate::source::decoder::FORWARDED_AT_STAMP;
 
     const RECORDED_WORKSPACE: &str = "/private/tmp/pixtuoid-capture/proj";
 
@@ -1504,7 +1571,7 @@ mod tests {
 
     fn run_of(src: &Path, source: &str, scenario: &str, scene: &str) -> tempfile::TempDir {
         let d = tempfile::tempdir().expect("tempdir");
-        for f in jsonl_files_under(src) {
+        for f in crate::harness::capture_files_under(source, src) {
             let to = d.path().join(f.strip_prefix(src).expect("under"));
             std::fs::create_dir_all(to.parent().expect("parent")).expect("mkdir");
             std::fs::copy(&f, &to).expect("copy");
@@ -2211,9 +2278,7 @@ mod tests {
         let unkeyed = |mut v: Value| {
             if v["hook_event_name"] == "SessionStart" {
                 root = v["session_id"].clone();
-            } else if v["hook_event_name"] != "SubagentStart"
-                && v["hook_event_name"] != "SubagentStop"
-            {
+            } else if v["hook_event_name"] != "SubagentStart" {
                 let o = v.as_object_mut().expect("a payload");
                 if o.remove("agent_id").is_some() {
                     o.insert("session_id".into(), root.clone());
@@ -2311,7 +2376,13 @@ mod tests {
             .flatten()
             .collect();
         let mut findings = Vec::new();
-        subagent(events, &reaches, inference, &mut findings);
+        subagent(
+            events,
+            &reaches,
+            inference,
+            ChildStart::Called,
+            &mut findings,
+        );
         findings
     }
 
@@ -2466,7 +2537,7 @@ mod tests {
         ];
         let judged = |events: &[AgentEvent], reaches: &[(AgentId, Reach)], inference| {
             let mut findings = Vec::new();
-            child_error(events, reaches, inference, &mut findings);
+            child_ended_early(events, reaches, inference, &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
         let (delegating, drain) = ([(parent, Reach::Delegating)], ChildEndInference::TaskDrain);
@@ -2495,6 +2566,63 @@ mod tests {
         assert_eq!(
             judged(&run, &[], drain),
             ["the parent never went Delegating"]
+        );
+    }
+
+    /// A background word anywhere in the run spares the child its dispatch's
+    /// end, though `events` hold it after that end: verify reads no time order.
+    #[test]
+    fn a_background_word_anywhere_spares_a_dispatched_child_its_calls_end() {
+        let (parent, child) = (
+            AgentId::from_parts("claude-code", "s"),
+            AgentId::from_parts("claude-code", "agent-a1"),
+        );
+        let run = |late: Option<AgentEvent>| {
+            let mut events = vec![
+                AgentEvent::SessionStart {
+                    agent_id: parent,
+                    source: "claude-code".into(),
+                    session_id: "s".into(),
+                    cwd: PathBuf::from("/proj"),
+                    parent_id: None,
+                },
+                AgentEvent::SessionStart {
+                    agent_id: child,
+                    source: "claude-code".into(),
+                    session_id: "agent-a1".into(),
+                    cwd: PathBuf::from("/proj"),
+                    parent_id: Some(parent),
+                },
+                AgentEvent::Dispatched {
+                    agent_id: child,
+                    parent_id: parent,
+                    tool_use_id: "toolu_a".into(),
+                },
+                AgentEvent::ToolUseEnd {
+                    agent_id: parent,
+                    tool_use_id: Some("toolu_a".into()),
+                },
+            ];
+            events.extend(late);
+            let mut findings = Vec::new();
+            delegated(
+                &events,
+                &[],
+                ChildEndInference::None,
+                ChildStart::Scripted,
+                &mut findings,
+            );
+            findings
+        };
+        assert_eq!(run(None), vec![]);
+        let late = AgentEvent::ParentLink {
+            agent_id: child,
+            parent_id: parent,
+            background: true,
+        };
+        assert_eq!(
+            run(Some(late)),
+            [(Label::Fail, "the child session never ended".to_owned())]
         );
     }
 
@@ -2546,7 +2674,13 @@ mod tests {
             ),
         ] {
             let mut findings = Vec::new();
-            subagent(&run, &reaches, ChildEndInference::Durable, &mut findings);
+            subagent(
+                &run,
+                &reaches,
+                ChildEndInference::Durable,
+                ChildStart::Called,
+                &mut findings,
+            );
             assert!(
                 findings.iter().any(|f| f.1 == missing),
                 "a class one slot reached is not another's: {findings:?}"
@@ -2591,20 +2725,18 @@ mod tests {
 
     #[test]
     fn a_child_that_names_no_parent_or_never_ends_fails() {
-        // The lines that end each child: dsh's and claude-code's own end,
-        // reasonix's dispatch return and its turn's end (either ends the
-        // parent's id-less Task, under AnyTaskEnd).
+        // The lines that end each child: dsh's own end, reasonix's dispatch
+        // return and its turn's end (either ends the parent's id-less Task,
+        // under AnyTaskEnd), and claude-code's notice on its root's transcript.
         let dsh: fn(&Value) -> bool =
             |v| v["type"] == "session_end" && v.get("parentSession").is_some();
         let reasonix: fn(&Value) -> bool = |v| {
             v["event"] == "Stop" || (v["event"] == "PostToolUse" && v["toolName"] == "spawn_agents")
         };
-        let claude: fn(&Value) -> bool = |v| v["hook_event_name"] == "SubagentStop";
         let never = "child session never ended";
         for (source, scene, end) in [
             ("dsh", DS_DELEGATE_SCENE, dsh),
             ("reasonix", RX_DELEGATE_SCENE, reasonix),
-            ("claude-code", CC_DELEGATE_SCENE, claude),
         ] {
             let d = recorded(source, "subagent", scene);
             let v = verify(d.path()).expect("verify");
@@ -2613,6 +2745,12 @@ mod tests {
             let v = verify(d.path()).expect("verify");
             assert!(has(&v, Label::Fail, never), "{source}: {:?}", v.findings());
         }
+        let d = recorded("claude-code", "subagent", CC_DELEGATE_SCENE);
+        let v = verify(d.path()).expect("verify");
+        assert!(!has(&v, Label::Fail, never), "{:?}", v.findings());
+        edit_transcripts(d.path(), |line| !line.contains("task-notification"));
+        let v = verify(d.path()).expect("verify");
+        assert!(has(&v, Label::Fail, never), "{:?}", v.findings());
         let d = recorded("dsh", "subagent", DS_DELEGATE_SCENE);
         edit_hooks(d.path(), |mut v| {
             if let Some(o) = v.as_object_mut() {
@@ -2762,6 +2900,61 @@ mod tests {
         let d = recorded("claude-code", "tool-run", CC_SCENE);
         let v = verify(d.path()).expect("verify");
         assert_eq!(v.label(), Label::Pass, "{:?}", v.findings());
+    }
+
+    #[test]
+    fn a_recorded_claude_code_run_passes_each_delegating_scenario() {
+        for name in [
+            "subagent-stop-hook",
+            "subagent-stop-hook-fg",
+            "subagent-interrupt",
+            "subagent-busy-parent",
+            "workflow",
+        ] {
+            let d = recorded("claude-code", name, CC_DELEGATE_SCENE);
+            let v = verify(d.path()).expect("verify");
+            assert_eq!(v.label(), Label::Pass, "{name}: {:?}", v.findings());
+        }
+    }
+
+    /// A foreground child ends with the call that ran it, which only its meta
+    /// pairs it with; a child's call after that end is work past it.
+    #[test]
+    fn a_foreground_child_its_meta_never_paired_or_that_works_past_its_call_fails() {
+        for name in ["subagent-stop-hook-fg", "subagent-interrupt"] {
+            let d = recorded("claude-code", name, CC_DELEGATE_SCENE);
+            for f in crate::harness::capture_files_under("claude-code", d.path()) {
+                if f.to_string_lossy().ends_with(".meta.json") {
+                    std::fs::remove_file(&f).expect("remove the meta");
+                }
+            }
+            let v = verify(d.path()).expect("verify");
+            assert!(
+                has(&v, Label::Fail, "the child session never ended"),
+                "{name}: {:?}",
+                v.findings()
+            );
+        }
+        let d = recorded("claude-code", "subagent-stop-hook-fg", CC_DELEGATE_SCENE);
+        let post = |v: &Value| v["hook_event_name"] == "PostToolUse";
+        // The dispatch's post, moved to just past the child's first call.
+        reorder_hooks(d.path(), |lines| {
+            let child_post = (lines.iter())
+                .find(|v| post(v) && v.get("agent_id").is_some())
+                .and_then(|v| v[FORWARDED_AT_STAMP].as_u64())
+                .expect("the child's first call ends");
+            for v in lines.iter_mut() {
+                if post(v) && v.get("agent_id").is_none() {
+                    v[FORWARDED_AT_STAMP] = (child_post + 1).into();
+                }
+            }
+        });
+        let v = verify(d.path()).expect("verify");
+        assert!(
+            has(&v, Label::Fail, "a child worked past its end"),
+            "{:?}",
+            v.findings()
+        );
     }
 
     #[test]
@@ -3583,7 +3776,7 @@ mod tests {
     fn a_type_a_run_drops_that_its_recording_never_did_is_new_and_passes() {
         let p = profile("copilot").expect("profile");
         let d = recorded("copilot", "tool-run", "");
-        let files = jsonl_files_under(d.path());
+        let files = crate::harness::capture_files_under("copilot", d.path());
         let baseline = Dropped::of_files("copilot", &files).expect("baseline");
         let check = |baseline: Option<&Dropped>| {
             let mut findings = Vec::new();
@@ -3626,6 +3819,50 @@ mod tests {
         let (v, unjudged) = check(None);
         assert!(v.findings().is_empty());
         assert_eq!(unjudged, Some(Unjudged::NoBaseline));
+    }
+
+    /// The census files a meta file's fields under their own kind, never a
+    /// transcript line's.
+    #[test]
+    fn a_meta_files_fields_are_their_own_kind() {
+        let p = profile("claude-code").expect("profile");
+        let reads = committed_reads(p).expect("the committed reads");
+        assert!(reads.has(META, "/toolUseId"), "{:?}", reads.by_kind.keys());
+        assert!(!reads.has(&format!("{TX}?"), "/toolUseId"));
+    }
+
+    /// A meta file value its decoder drops that the recording never did is New
+    /// too: the run's meta files are judged as the recording's baseline holds them.
+    /// A value it reads or breadcrumbs, an unknown `requestShape` among them, is
+    /// kept by the strip and so never dropped; a type it never reads is.
+    #[test]
+    fn a_meta_file_value_a_run_drops_that_its_recording_never_did_is_new() {
+        let p = profile("claude-code").expect("profile");
+        let d = recorded("claude-code", "subagent", "");
+        let files = crate::harness::capture_files_under("claude-code", d.path());
+        let baseline = Dropped::of_files("claude-code", &files).expect("baseline");
+        let new = || {
+            let mut findings = Vec::new();
+            new_types(p, d.path(), Some(&baseline), &mut findings).expect("judge");
+            Verdict::new(findings)
+        };
+        assert!(new().findings().is_empty(), "{:?}", new().findings());
+        let metas: Vec<&PathBuf> = (files.iter())
+            .filter(|f| f.to_string_lossy().ends_with(".meta.json"))
+            .collect();
+        assert!(!metas.is_empty(), "the recording holds its child's meta");
+        for meta in metas {
+            let mut v: Value =
+                serde_json::from_str(&std::fs::read_to_string(meta).expect("read")).expect("json");
+            v["type"] = "agent-meta".into();
+            std::fs::write(meta, v.to_string()).expect("write");
+        }
+        let v = new();
+        assert!(
+            has(&v, Label::New, "/type: `agent-meta`"),
+            "{:?}",
+            v.findings()
+        );
     }
 
     /// `verify` carries why its run could not judge new types, as its
@@ -3723,14 +3960,14 @@ mod tests {
 
     #[test]
     fn a_stamped_payload_drops_its_top_level_shim_stamps_only() {
-        use crate::source::decoder::{FORWARDED_AT_STAMP, PID_STAMP};
+        use crate::source::decoder::PID_STAMP;
         let v =
             serde_json::json!({FORWARDED_AT_STAMP: 5, PID_STAMP: 7, "_x": 3, "a": {PID_STAMP: 1}});
         assert_eq!(leaves(&v, true), ["/_x", "/a/_pid"]);
         assert_eq!(leaves(&v, false).len(), 4);
     }
 
-    fn fields(kinds: &[(&str, &[&str])], lines: &[&[&str]]) -> Fields {
+    fn fields(kinds: &[(&str, &[&str])], units: &[&[&str]]) -> Fields {
         let set = |paths: &[&str]| {
             paths
                 .iter()
@@ -3742,7 +3979,7 @@ mod tests {
                 .iter()
                 .map(|(k, p)| ((*k).to_owned(), set(p)))
                 .collect(),
-            lines: lines.iter().map(|l| set(l)).collect(),
+            units: units.iter().map(|u| set(u)).collect(),
             values: BTreeMap::new(),
             keys: BTreeSet::new(),
         }
@@ -3839,7 +4076,7 @@ mod tests {
             &serde_json::json!({"type": ""}),
             false,
         );
-        assert!(f.by_kind.is_empty() && f.lines.is_empty(), "{f:?}");
+        assert!(f.by_kind.is_empty() && f.units.is_empty(), "{f:?}");
     }
 
     #[test]
@@ -3894,6 +4131,28 @@ mod tests {
         );
         let whole = fields(&[], &[&["/payload/cwd", "/payload/id", "/payload/more"]]);
         assert!(census(&reads, &whole, &[], &[], "s").is_empty());
+    }
+
+    /// The reader an untyped line feeds reads transcript lines, so a run's meta
+    /// file carrying its fields carries them to no reader of it.
+    #[test]
+    fn a_run_meta_file_carries_no_untyped_transcript_lines_reads() {
+        let p = profile("claude-code").expect("profile");
+        let untyped = serde_json::json!({"type": "", "cwd": "/w", "sessionId": "s"});
+        let (mut reads, mut carried) = (Fields::default(), Fields::default());
+        reads.add(p, Path::new("p/s1.jsonl"), &untyped, false);
+        let meta = Path::new("p/s1/subagents/agent-a1.meta.json");
+        carried.add(
+            p,
+            meta,
+            &serde_json::json!({"cwd": "/w", "sessionId": "s"}),
+            true,
+        );
+        let found = census(&reads, &carried, &[], &[], "s");
+        assert!(
+            found.len() == 1 && found[0].1.contains("with no type"),
+            "{found:?}"
+        );
     }
 
     #[test]

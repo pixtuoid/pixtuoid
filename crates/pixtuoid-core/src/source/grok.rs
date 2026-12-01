@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
+    MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, Hyphen, SessionField,
@@ -74,8 +74,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             id_from_path: grok_id_from_path,
             // Session dirs carry siblings rewritten whole (the module doc's
             // transcript) that must never be tailed.
-            path_filter: is_updates_jsonl,
+            classifier: classify_path,
             head_filter: None,
+            meta_file: None,
             // Always-None: grok lines carry no cwd (`grok/fixtures/subagent-hermetic`)
             // — the URL-encoded group dir does, applied via the watcher's cwd deriver.
             cwd_extractor: extract_grok_cwd,
@@ -497,8 +498,12 @@ const SPAWN_TOOL: &str = "spawn_subagent";
 /// whole files as fresh events and mint a second path-keyed sprite), and
 /// `feedback.jsonl`/`btw_history.jsonl`/`prompt_history.jsonl` are not session
 /// streams at all.
-pub(crate) fn is_updates_jsonl(p: &Path) -> bool {
-    p.file_name().and_then(|n| n.to_str()) == Some("updates.jsonl")
+pub(crate) fn classify_path(p: &Path) -> PathKind {
+    if p.file_name().and_then(|n| n.to_str()) == Some("updates.jsonl") {
+        PathKind::Session
+    } else {
+        PathKind::Ignored
+    }
 }
 
 /// Session id from a transcript path: the PARENT-DIR name, the filename stem
@@ -1302,9 +1307,9 @@ mod tests {
     }
 
     #[test]
-    fn path_filter_admits_only_updates_jsonl() {
+    fn the_classifier_takes_only_updates_jsonl() {
         let dir = Path::new("/h/.grok/sessions/%2Fr/0197-sess");
-        assert!(is_updates_jsonl(&dir.join("updates.jsonl")));
+        assert_eq!(classify_path(&dir.join("updates.jsonl")), PathKind::Session);
         for sibling in [
             "chat_history.jsonl",
             "rewind_points.jsonl",
@@ -1312,9 +1317,10 @@ mod tests {
             "btw_history.jsonl",
             "prompt_history.jsonl",
         ] {
-            assert!(
-                !is_updates_jsonl(&dir.join(sibling)),
-                "{sibling} must be filtered (rewrite-on-resume / not a session stream)"
+            assert_eq!(
+                classify_path(&dir.join(sibling)),
+                PathKind::Ignored,
+                "{sibling} must be ignored (rewrite-on-resume / not a session stream)"
             );
         }
     }

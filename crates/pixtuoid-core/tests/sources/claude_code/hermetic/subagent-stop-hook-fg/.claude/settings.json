@@ -1,0 +1,6 @@
+{
+  "env": { "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1" },
+  "hooks": {
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.claude/stop-once.js\"" }] }]
+  }
+}

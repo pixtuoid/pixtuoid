@@ -6,8 +6,8 @@ use serde_json::Value;
 #[cfg(any(feature = "native", test))]
 use crate::source::decoder::TailActivity;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, extract_top_level_cwd, make_tool_detail, non_empty,
-    required,
+    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, ellipsize, extract_top_level_cwd,
+    make_tool_detail, non_empty, required,
 };
 
 use crate::AgentId;
@@ -39,10 +39,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             line_decoder: decode_cc_line,
             // The filename stem IS the session UUID the hook keys on.
             id_from_path: cc_id_from_path,
-            // The workflow orchestrator's foreign-schema `journal.jsonl` lives
-            // in the SAME projects tree.
-            path_filter: admits_transcript,
+            classifier: classify_path,
             head_filter: None,
+            meta_file: Some(SUBAGENT_META),
             cwd_extractor: extract_top_level_cwd,
             parent_extractor: None,
             #[cfg(feature = "native")]
@@ -50,8 +49,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         }),
         hook: Some(HookDecoding::Shared {
             tool_id_key: ToolIdKey::ToolUse,
-            // They swap the event's SUBJECT (child AgentId ≠ session AgentId), which
-            // the shared arms can't express; Stop is a fleet subagent's ONLY end (#241).
+            // They swap the event's SUBJECT (child AgentId ≠ session AgentId), and
+            // mark a dispatch whose result runs on as background ahead of its end
+            // (`runs_on`), which the shared arms can't express.
             extend: decode_cc_hook_custom,
             cross_fired: Some(cross_fired),
         }),
@@ -64,9 +64,15 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`decode_cc_line`): only a tool call's line re-registers a swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
-            // A subagent turn fires SubagentStart, and SubagentStop once it has finished
-            // responding (code.claude.com/docs/en/hooks#subagentstop); an Agent call that
-            // backgrounds its subagent returns `async_launched` at launch (`#pretooluse-input`).
+            // A hook can veto a subagent's stop and keep it working
+            // (code.claude.com/docs/en/hooks#subagentstop), so
+            // its end is CC's record of its run: its delivered notice, its
+            // journal's result, or the end of the call that ran it in the
+            // foreground (`AgentEvent::Dispatched`). Not `TaskDrain`: a drain ends
+            // a parent's children only once its last call returns, past a grace, so
+            // a child of a parallel batch (code.claude.com/docs/en/sub-agents) would
+            // wait for its slowest sibling, and a subagent's own child, whose path
+            // names only the root (`decode_meta`), for the root's.
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
@@ -100,58 +106,66 @@ pub fn cc_id_from_path(path: &Path) -> String {
 
 /// CC's source-specific hook arms, which change the event's SUBJECT to a
 /// subagent's AgentId where the shared session-keyed arms cannot:
-/// `SubagentStart`/`SubagentStop`, and any other event a subagent fires, which
-/// names it in `agent_id` beside the ROOT's `session_id`
+/// `SubagentStart`, and any other event a subagent fires, which names it in
+/// `agent_id` beside the ROOT's `session_id`
 /// (<https://code.claude.com/docs/en/hooks>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
-/// (`Ok(None)`).
+/// (`Ok(None)`), all but its `PostToolUse`, whose dispatch's child may run on
+/// past it.
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
-    use crate::source::decoder::{subagent_fired, subagent_id, subagent_start};
+    use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_start};
     match hook.event {
         "SubagentStart" => subagent_start(hook, subagent_session).map(Some),
-        // It fires "when a subagent finishes" (the same page's events table),
-        // so a child ends without waiting for the stale sweep. A hook that
-        // blocks or returns `additionalContext` "keeps the subagent running"
-        // instead (the page's SubagentStop section), so that child walks out
-        // until a hook past `STRAGGLER_TTL` brings it back: no record the page
-        // documents ends every subagent.
-        "SubagentStop" => {
-            let prefixed = subagent_session(subagent_id(hook)?);
-            // `SubagentStop` also carries `agent_transcript_path`
-            // (`claude_code/fixtures/subagent-hermetic`), whose stem is the
-            // authoritative key — exact parity with the watcher's own deriver.
-            let path_key = non_empty(hook.obj, "agent_transcript_path")
-                .map(|p| cc_id_from_path(Path::new(&crate::id::normalize_path_key(p))))
-                .filter(|s| !s.is_empty());
-            if let Some(ref k) = path_key
-                && *k != prefixed
-            {
-                // Upstream scheme change: hook-FIRST Start registrations go phantom.
-                crate::source::drift::shape_drift(
-                    SOURCE_NAME,
-                    crate::source::drift::ShapeDrift::SubagentStem {
-                        stem: k,
-                        agent_id: &prefixed,
-                    },
-                );
-            }
-            Ok(Some(vec![AgentEvent::SessionEnd {
-                agent_id: AgentId::from_parts(SOURCE_NAME, &path_key.unwrap_or(prefixed)),
-                as_child: true,
-            }]))
+        // Its call's end, the one this post states too, must not end a child
+        // its dispatch's result says runs on, whichever transport lands first.
+        "PostToolUse" => {
+            let evs = match subagent_fired(hook, subagent_session)? {
+                Some(evs) => Some(evs),
+                None => {
+                    shared_hook_arms(hook, crate::source::registry::descriptor_for(hook.source))?
+                }
+            };
+            let response = hook.obj.get("tool_response").and_then(Value::as_object);
+            Ok(evs.map(|evs| {
+                let caller = evs.first().map(AgentEvent::agent_id);
+                let ran_on = caller
+                    .zip(response.and_then(|r| runs_on(hook.source, r)))
+                    .map(|(parent_id, agent_id)| AgentEvent::ParentLink {
+                        agent_id,
+                        parent_id,
+                        background: true,
+                    });
+                ran_on.into_iter().chain(evs).collect()
+            }))
         }
         _ => subagent_fired(hook, subagent_session),
     }
+}
+
+/// The Agent tool's status for a run that goes on past its call: a background
+/// launch's, and a foreground run's the user moved to the background with
+/// Ctrl+B (code.claude.com/docs/en/sub-agents); both return it (the 2.1.332
+/// bundle's Agent tool).
+const RUNS_ON: &str = "async_launched";
+
+/// The child a dispatch's result, as the CLI writes it on the call's post or
+/// its transcript row, says runs on past the call.
+fn runs_on(source: &str, result: &serde_json::Map<String, Value>) -> Option<AgentId> {
+    if result.get("status").and_then(Value::as_str) != Some(RUNS_ON) {
+        return None;
+    }
+    let child = non_empty(result, "agentId")?;
+    Some(AgentId::from_parts(source, &subagent_session(child)))
 }
 
 /// A subagent's session id from the wire's `agent_id`: BARE hex, while the
 /// watcher's id space is `agent-<id>`; the CC docs' example shows one already
 /// prefixed.
 fn subagent_session(wire_agent_id: &str) -> String {
-    if wire_agent_id.starts_with("agent-") {
+    if wire_agent_id.starts_with(SUBAGENT_STEM) {
         wire_agent_id.to_string()
     } else {
-        format!("agent-{wire_agent_id}")
+        format!("{SUBAGENT_STEM}{wire_agent_id}")
     }
 }
 
@@ -257,19 +271,31 @@ fn fresh_spend(message: &serde_json::Map<String, Value>) -> u64 {
 /// Decode one CC JSONL transcript line into 0..N AgentEvents, keyed on the
 /// filename STEM — the hook decoder's `session_id` and the watcher's
 /// deriver key the same way, so every CC keying site coalesces onto one sprite.
-/// There is deliberately NO user-content arm: content is user-controllable and a
-/// message QUOTING the slash-command wrapper would false-positive, so lifecycle
-/// is the SessionEnd hook + the idle sweep. Nor is there a structural arm: CC
-/// writes no `session_start`/`session_end` subtype nor top-level
-/// `hook_event_name` to its transcript (none in a census of CC 2.1.295–2.1.318).
+/// A session's own lifecycle is the SessionEnd hook + the idle sweep: a message
+/// is user-controllable, so one QUOTING the slash-command wrapper would
+/// false-positive, and CC writes no `session_start`/`session_end` subtype nor
+/// top-level `hook_event_name` to its transcript (none in a census of CC
+/// 2.1.295–2.1.318). A child's end rides what CC stamps: a delivered notice's
+/// origin and the header CC builds ahead of its text, or a Workflow journal's
+/// records.
 pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<AgentEvent> {
-    let agent_id = AgentId::from_parts(source, &cc_id_from_path(Path::new(transcript_path)));
+    let path = Path::new(transcript_path);
+    let agent_id = AgentId::from_parts(source, &cc_id_from_path(path));
     let Some(obj) = v.as_object() else {
         return vec![];
     };
+    if classify_path(path) == PathKind::Records {
+        return journal_end(source, obj).into_iter().collect();
+    }
 
     let mut out = Vec::new();
     let ty = obj.get("type").and_then(|s| s.as_str()).unwrap_or("");
+    if let Some(child) = delivered_notice(ty, obj).and_then(stopped_run) {
+        out.push(AgentEvent::SessionEnd {
+            agent_id: AgentId::from_parts(source, &subagent_session(child)),
+            as_child: true,
+        });
+    }
 
     // Both directions of the one rename that can freeze a sprite.
     let read = |k: &str| obj.get(k).and_then(|m| m.as_object());
@@ -342,6 +368,14 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
             }
         }
         (USER, Some(Value::Array(blocks))) => {
+            let result = obj.get("toolUseResult").and_then(Value::as_object);
+            out.extend(result.and_then(|r| runs_on(source, r)).map(|child| {
+                AgentEvent::ParentLink {
+                    agent_id: child,
+                    parent_id: agent_id,
+                    background: true,
+                }
+            }));
             for block in blocks {
                 let Some(bobj) = block.as_object() else {
                     continue;
@@ -363,6 +397,94 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
         _ => {}
     }
     out
+}
+
+/// The text of a background run's notice its parent took, in either form CC
+/// writes one: a `user` row an idle parent takes, or the `queued_command`
+/// attachment a busy one takes mid-turn. Only an origin CC stamps for its own
+/// session's task (`M$` in the 2.1.332 bundle: kind `task-notification`,
+/// producer `session-task`) is one: a queued prompt, a peer's message and a
+/// scheduled trigger share the kind but not the producer.
+fn delivered_notice<'a>(ty: &str, obj: &'a serde_json::Map<String, Value>) -> Option<&'a str> {
+    let (origin, text) = match ty {
+        USER => (obj.get("origin"), obj.get(MESSAGE)?.get("content")),
+        ATTACHMENT => {
+            let queued = obj.get(ATTACHMENT)?;
+            if queued.get("type")?.as_str()? != "queued_command"
+                || queued.get("commandMode")?.as_str()? != NOTICE
+            {
+                return None;
+            }
+            (queued.get("origin"), queued.get("prompt"))
+        }
+        _ => return None,
+    };
+    let origin = origin?;
+    let from_own_task = origin.get("kind").and_then(Value::as_str) == Some(NOTICE)
+        && origin.get("producer").and_then(Value::as_str) == Some("session-task");
+    from_own_task.then(|| text?.as_str()).flatten()
+}
+
+/// The kind of origin, and the command mode, CC delivers a task's notice
+/// under.
+const NOTICE: &str = "task-notification";
+
+/// The statuses a run's notice says it stopped with, each one CC writes
+/// (the 2.1.332 bundle's `ta` calls); a notice with another, or with none, as
+/// the one a resumed run sends, ends nothing.
+const STOPPED: [&str; 4] = ["completed", "failed", "killed", "stopped"];
+
+/// The run a notice's text says stopped: the task id of the header CC builds
+/// ahead of every field a model writes, read as CC reads it back (`Kue` in the
+/// 2.1.332 bundle): its id, then any of the call, type and output file, then
+/// its status. A notice of several ids, the restart notice, matches no header:
+/// its runs ended with the process before it.
+fn stopped_run(text: &str) -> Option<&str> {
+    let mut lines = text.split('\n');
+    if lines.next()? != "<task-notification>" {
+        return None;
+    }
+    let id = tagged(lines.next()?, "task-id").filter(|id| id.starts_with(AGENT_TASK))?;
+    let mut line = lines.next()?;
+    for optional in NOTICE_OPTIONAL {
+        if tagged(line, optional).is_some() {
+            line = lines.next()?;
+        }
+    }
+    STOPPED.contains(&tagged(line, "status")?).then_some(id)
+}
+
+/// The header lines [`stopped_run`] skips between a notice's id and its status.
+const NOTICE_OPTIONAL: [&str; 3] = ["tool-use-id", "task-type", "output-file"];
+
+/// What CC starts a subagent's task id, its agent id, with (`local_agent` in
+/// the 2.1.332 bundle's task-id prefixes): a Bash task's, a Workflow run's
+/// and every other kind's name no agent.
+const AGENT_TASK: char = 'a';
+
+/// The value of a header line `<tag>value</tag>`, which holds no tag of its own.
+fn tagged<'a>(line: &'a str, tag: &str) -> Option<&'a str> {
+    let value = (line.strip_prefix('<')?.strip_prefix(tag)?.strip_prefix('>'))?
+        .strip_suffix('>')?
+        .strip_suffix(tag)?
+        .strip_suffix("</")?;
+    (!value.contains('<')).then_some(value)
+}
+
+/// A Workflow journal's record of an agent that finished: its `result`, or a
+/// `failed` (the 2.1.332 bundle's journal writer, which writes neither for an
+/// agent of a run aborted mid-flight). Every other record ends nothing.
+fn journal_end(source: &str, obj: &serde_json::Map<String, Value>) -> Option<AgentEvent> {
+    let ty = obj.get("type").and_then(Value::as_str)?;
+    if !matches!(ty, "result" | "failed") {
+        return None;
+    }
+    // Empty for an agent that never started (`Je??""` in the writer).
+    let agent = required(source, ty, "agentId", |k| obj.get(k)?.as_str())?;
+    (!agent.is_empty()).then(|| AgentEvent::SessionEnd {
+        agent_id: AgentId::from_parts(source, &subagent_session(agent)),
+        as_child: true,
+    })
 }
 
 /// The CC transcript types whose lines are AGENT TURN activity — membership by
@@ -394,14 +516,76 @@ fn looks_random(suffix: &str) -> bool {
         && (suffix.bytes()).all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// The workflow/skills orchestrator writes a `journal.jsonl` sidecar under
-/// `<uuid>/subagents/workflows/wf_*/` — a FOREIGN schema (top-level
-/// `type:"started"`/`"result"`) in the SAME tree the CC watcher walks. A
-/// DENYLIST: real subagent transcripts nested under `workflows/wf_*/` stay
-/// admitted — misfiltering one costs a sprite, a foreign sidecar breadcrumbs.
-pub(crate) fn admits_transcript(path: &Path) -> bool {
-    path.file_name().and_then(|s| s.to_str()) != Some("journal.jsonl")
+/// The meta file CC writes beside each subagent's transcript,
+/// `agent-<id>.meta.json` (`C$n` and `WFe` in the 2.1.332 bundle), as the
+/// run starts and again as it ends.
+const SUBAGENT_META: MetaFile = MetaFile {
+    suffix: META_SUFFIX,
+    has_one: crate::source::decoder::is_subagent_path,
+    decode: decode_meta,
+};
+
+/// What a subagent's transcript stem starts with ([`subagent_session`]).
+const SUBAGENT_STEM: &str = "agent-";
+
+/// What a subagent's meta file name adds to its transcript's stem.
+const META_SUFFIX: &str = ".meta.json";
+
+/// The call a foreground run's meta file names: CC writes its `toolUseId` and,
+/// for a subagent's own dispatch, its `parentAgentId` (`C$n` in the 2.1.332
+/// bundle); the call returns once the run does, done or cancelled (the
+/// `subagent-stop-hook-fg` and `subagent-interrupt` recordings). A background
+/// run, whose call returns as it launches, and a Workflow's agent end on their
+/// own record.
+fn decode_meta(transcript: &str, source: &str, meta: &Value) -> Vec<AgentEvent> {
+    let Some(meta) = meta.as_object() else {
+        return Vec::new();
+    };
+    let path = Path::new(transcript);
+    let shape = |k: &str| non_empty(meta, k);
+    match required(source, META_SUFFIX, "requestShape", shape) {
+        Some("foreground") => {}
+        // An unknown shape costs a pairing only where it names a call.
+        Some(other) if other != "background" && non_empty(meta, "toolUseId").is_some() => {
+            crate::source::drift::unknown_event(source, &format!("requestShape:{other}"));
+            return Vec::new();
+        }
+        _ => return Vec::new(),
+    }
+    if meta.get("inWorkflowRun").and_then(Value::as_bool) == Some(true) {
+        return Vec::new();
+    }
+    let Some(call) = required(source, META_SUFFIX, "toolUseId", |k| non_empty(meta, k)) else {
+        return Vec::new();
+    };
+    let parent = match non_empty(meta, "parentAgentId") {
+        Some(parent) => AgentId::from_parts(source, &subagent_session(parent)),
+        None => match crate::source::decoder::detect_parent_id(path, source) {
+            Some(root) => root,
+            None => return Vec::new(),
+        },
+    };
+    vec![AgentEvent::Dispatched {
+        agent_id: AgentId::from_parts(source, &cc_id_from_path(path)),
+        parent_id: parent,
+        tool_use_id: call.to_owned(),
+    }]
 }
+
+/// A Workflow run's journal, beside its agents' transcripts under
+/// `<uuid>/subagents/workflows/wf_*/` (the 2.1.332 bundle's `Pee`, and
+/// "Per-agent results: ${dir}/journal.jsonl"), records each agent's end in its
+/// own schema; every other file in the tree is a session's transcript.
+pub(crate) fn classify_path(path: &Path) -> PathKind {
+    if path.file_name().and_then(|s| s.to_str()) == Some(WORKFLOW_JOURNAL) {
+        PathKind::Records
+    } else {
+        PathKind::Session
+    }
+}
+
+/// The file name of a Workflow run's journal.
+const WORKFLOW_JOURNAL: &str = "journal.jsonl";
 
 /// Whether one tail line is a turn: `None` when it classifies as NOTHING — a
 /// non-object, or an object with no `type` — which is not evidence the recent
@@ -961,7 +1145,6 @@ mod tests {
 
     #[test]
     fn subagent_hooks_with_empty_ids_are_err_not_fallthrough() {
-        // A child's end keys on the child alone, so only a start reads the root.
         let event = "SubagentStart";
         let no_session = json!({"hook_event_name": event, "agent_id": "abc"});
         let mut err = None;
@@ -989,53 +1172,47 @@ mod tests {
             ),
             "{fields:?} in\n{logs}"
         );
-        for event in ["SubagentStart", "SubagentStop"] {
-            let empty_child = json!({"hook_event_name": event, "session_id": "s", "agent_id": ""});
-            let decoded = test_decode(SOURCE_NAME, &empty_child);
-            assert!(
-                matches!(
-                    decoded,
-                    Err(crate::source::decoder::DecodeError::Missing {
-                        field: crate::source::decoder::SUBAGENT_ID,
-                        ..
-                    })
-                ),
-                "{event} with empty agent_id must err naming it, got {decoded:?}"
-            );
-        }
+        let empty_child = json!({"hook_event_name": event, "session_id": "s", "agent_id": ""});
+        let decoded = test_decode(SOURCE_NAME, &empty_child);
+        assert!(
+            matches!(
+                decoded,
+                Err(crate::source::decoder::DecodeError::Missing {
+                    field: crate::source::decoder::SUBAGENT_ID,
+                    ..
+                })
+            ),
+            "{event} with empty agent_id must err naming it, got {decoded:?}"
+        );
     }
 
+    /// A session started before the install that unregistered `SubagentStop`
+    /// keeps sending it until it restarts (`install::claude::HOST`'s
+    /// `Refresh::NextStart`): it errs as unsupported and breadcrumbs
+    /// `unknown_event`, once per subagent stop.
     #[test]
-    fn subagent_stop_warns_only_when_stem_and_wire_id_disagree() {
-        let capture = |payload: serde_json::Value| {
-            crate::test_capture::capture_logs(|| {
-                test_decode(SOURCE_NAME, &payload).expect("decodes");
-            })
-        };
-        let matched = capture(json!({
-            "hook_event_name": "SubagentStop",
-            "session_id": "s",
-            "agent_id": "abc123",
-            "agent_transcript_path": "/p/parent/subagents/agent-abc123.jsonl"
-        }));
+    fn an_unregistered_subagent_stop_is_drift() {
+        let stop = json!({"hook_event_name": "SubagentStop", "session_id": "s",
+                          "agent_id": "a1", "stop_hook_active": false});
+        let mut decoded = None;
+        let logs = crate::test_capture::capture_logs(|| {
+            decoded = Some(test_decode(SOURCE_NAME, &stop));
+        });
         assert!(
-            !matched.contains(crate::source::drift::TARGET),
-            "an agreeing stem must stay silent, got:\n{matched}"
+            matches!(
+                decoded,
+                Some(Err(crate::source::decoder::DecodeError::Unsupported { .. }))
+            ),
+            "{decoded:?}"
         );
-        let drifted = capture(json!({
-            "hook_event_name": "SubagentStop",
-            "session_id": "s",
-            "agent_id": "abc123",
-            "agent_transcript_path": "/p/parent/subagents/agent-zzz999.jsonl"
-        }));
         assert!(
             crate::source::drift::breadcrumbed(
-                &drifted,
+                &logs,
                 SOURCE_NAME,
-                crate::source::drift::DriftKind::ShapeDrift,
-                &[("stem", "\"agent-zzz999\"")]
+                crate::source::drift::DriftKind::UnknownEvent,
+                &[("name", "SubagentStop")]
             ),
-            "a disagreeing stem must fire the drift alarm, got:\n{drifted}"
+            "{logs}"
         );
     }
 
@@ -1048,53 +1225,310 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn subagent_stop_keys_on_stem_when_it_disagrees_with_prefixed_wire_id() {
-        let evs = test_decode(
-            SOURCE_NAME,
-            &json!({
-                "hook_event_name": "SubagentStop",
-                "session_id": "s",
-                "agent_id": "abc",
-                "agent_transcript_path": "/p/q/01-deadbeef/subagents/agent-zzz.jsonl"
-            }),
-        )
-        .unwrap();
-        assert_eq!(evs.len(), 1, "SubagentStop emits exactly one event");
-        match &evs[0] {
-            AgentEvent::SessionEnd { agent_id, as_child } => {
-                assert!(*as_child, "a SubagentStop end is stamped as_child");
-                assert_eq!(
-                    *agent_id,
-                    AgentId::from_parts(SOURCE_NAME, "agent-zzz"),
-                    "the transcript STEM agent-zzz must win over the prefixed wire id agent-abc"
-                );
-                assert_ne!(
-                    *agent_id,
-                    AgentId::from_parts(SOURCE_NAME, "agent-abc"),
-                    "the prefixed wire id must NOT be the key when the stem differs"
-                );
-            }
-            other => panic!("expected SessionEnd, got {other:?}"),
+    fn child(id: &str) -> AgentId {
+        AgentId::from_parts(SOURCE_NAME, &format!("agent-{id}"))
+    }
+
+    fn child_ends(events: &[AgentEvent]) -> Vec<AgentId> {
+        (events.iter())
+            .filter_map(|e| match e {
+                AgentEvent::SessionEnd {
+                    agent_id,
+                    as_child: true,
+                } => Some(*agent_id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A notice's text as CC builds it (`ta` in the 2.1.332 bundle): its
+    /// header, then fields a model writes, a task id quoted among them.
+    fn notice_text(ids: &[&str], status: Option<&str>) -> String {
+        let mut text = String::from("<task-notification>");
+        for id in ids {
+            text.push_str(&format!("\n<task-id>{id}</task-id>"));
         }
+        text.push_str("\n<tool-use-id>toolu_1Ife7QDYZclFl2EO</tool-use-id>");
+        text.push_str("\n<task-type>local_agent</task-type>");
+        text.push_str("\n<output-file>/tmp/t/tasks/a1.output</output-file>");
+        if let Some(status) = status {
+            text.push_str(&format!("\n<status>{status}</status>"));
+        }
+        text.push_str(
+            "\n<summary>Agent \"r\" finished</summary>\n<result>it quoted\n\
+             <task-id>a9</task-id>\n<status>completed</status></result>\n</task-notification>",
+        );
+        text
+    }
+
+    const OWN_TASK: &str = r#"{"kind": "task-notification", "producer": "session-task"}"#;
+
+    /// The notice an idle parent takes as a `user` row, and the one a busy
+    /// parent takes as a `queued_command` attachment
+    /// (`claude_code/fixtures/subagent-busy-parent-hermetic`).
+    fn notice_lines(text: &str, origin: Option<Value>) -> [Value; 2] {
+        let mut user = json!({"type": "user", "timestamp": "2026-11-30T18:04:29.468Z",
+                              "message": {"role": "user", "content": text}});
+        let mut queued = json!({"type": "queued_command", "commandMode": "task-notification",
+                                "prompt": text});
+        if let Some(origin) = origin {
+            user["origin"] = origin.clone();
+            queued["origin"] = origin;
+        }
+        let attachment = json!({"type": "attachment", "timestamp": "2026-11-30T18:04:29.468Z",
+                                "attachment": queued});
+        [user, attachment]
+    }
+
+    fn ended_by(line: Value) -> Vec<AgentId> {
+        child_ends(&decode_cc_line("/p/s.jsonl", SOURCE_NAME, line))
     }
 
     #[test]
-    fn subagent_stop_with_stemless_path_falls_back_to_prefixed_id() {
-        let evs = test_decode(
-            SOURCE_NAME,
-            &json!({
-                "hook_event_name": "SubagentStop",
-                "session_id": "s",
-                "agent_id": "abc",
-                "agent_transcript_path": "/"
-            }),
-        )
-        .unwrap();
+    fn a_delivered_notice_ends_its_run_on_a_stopped_status() {
+        let own: Value = serde_json::from_str(OWN_TASK).expect("an origin");
+        for status in ["completed", "failed", "killed", "stopped"] {
+            for line in notice_lines(&notice_text(&["a1"], Some(status)), Some(own.clone())) {
+                assert_eq!(ended_by(line), [child("a1")], "{status}");
+            }
+        }
+        for (text, why) in [
+            (notice_text(&["a1"], None), "a resumed run's notice"),
+            (notice_text(&["a1"], Some("running")), "an unknown status"),
+            (
+                notice_text(&["a1", "a2"], Some("failed")),
+                "a restart's notice",
+            ),
+            (
+                notice_text(&["wljz2zg4j"], Some("completed")),
+                "a Workflow run's notice",
+            ),
+            (
+                format!("re: {}", notice_text(&["a1"], Some("completed"))),
+                "a quote",
+            ),
+        ] {
+            for line in notice_lines(&text, Some(own.clone())) {
+                assert_eq!(ended_by(line), [], "{why}");
+            }
+        }
+    }
+
+    /// Every other origin a `task-notification` delivery carries (the 2.1.332
+    /// bundle's origin schema), and a human's queued prompt.
+    #[test]
+    fn a_notice_cc_did_not_stamp_ends_nothing() {
+        let text = notice_text(&["a1"], Some("completed"));
+        for origin in [
+            None,
+            Some(json!({"kind": "human"})),
+            Some(json!({"kind": "task-notification"})),
+            Some(json!({"kind": "task-notification", "subkind": "peer-send-message"})),
+            Some(json!({"kind": "task-notification", "subkind": "scheduled-trigger"})),
+            Some(json!({"kind": "peer", "producer": "session-task"})),
+        ] {
+            for line in notice_lines(&text, origin.clone()) {
+                assert_eq!(ended_by(line), [], "{origin:?}");
+            }
+        }
+        let mut prompt = notice_lines(&text, serde_json::from_str(OWN_TASK).ok())[1].clone();
+        prompt["attachment"]["commandMode"] = json!("prompt");
+        assert_eq!(ended_by(prompt), [], "a queued prompt");
+    }
+
+    #[test]
+    fn a_workflow_journal_ends_each_agent_it_records() {
+        let journal = "/h/.claude/projects/-p/s/subagents/workflows/wf_1/journal.jsonl";
+        let line = |v: Value| child_ends(&decode_cc_line(journal, SOURCE_NAME, v));
         assert_eq!(
-            evs[0].agent_id(),
-            crate::AgentId::from_parts(SOURCE_NAME, "agent-abc")
+            line(json!({"type": "result", "key": "v2:k", "agentId": "a1", "result": "r"})),
+            [child("a1")]
         );
+        assert_eq!(
+            line(json!({"type": "failed", "key": "v2:k", "agentId": "a2"})),
+            [child("a2")]
+        );
+        for quiet in [
+            json!({"type": "launched"}),
+            json!({"type": "started", "key": "v2:k", "agentId": "a1", "label": "a"}),
+            json!({"type": "failed", "key": "v2:k", "agentId": ""}),
+        ] {
+            assert_eq!(line(quiet.clone()), [], "{quiet}");
+        }
+        let logs = crate::test_capture::capture_logs(|| {
+            assert_eq!(line(json!({"type": "cancelled", "agentId": "a1"})), []);
+            assert_eq!(line(json!({"type": "result", "agent": "a1"})), []);
+        });
+        assert!(
+            !crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::UnknownEvent,
+                &[("name", "cancelled")]
+            ),
+            "a record type no reader knows costs no event: {logs}"
+        );
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::MissingField,
+                &[("event", "result"), ("field", "agentId")]
+            ),
+            "{logs}"
+        );
+        assert_eq!(
+            child_ends(&decode_cc_line(
+                "/h/.claude/projects/-p/s.jsonl",
+                SOURCE_NAME,
+                json!({"type": "result", "agentId": "a1"})
+            )),
+            [],
+            "a transcript's line is no journal's"
+        );
+    }
+
+    fn background_links(events: &[AgentEvent]) -> Vec<(AgentId, AgentId)> {
+        (events.iter())
+            .filter_map(|e| match e {
+                AgentEvent::ParentLink {
+                    agent_id,
+                    parent_id,
+                    background: true,
+                } => Some((*agent_id, *parent_id)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A dispatch whose result says its child runs on, at launch or once the
+    /// user backgrounds it, says so ahead of its call's end on either
+    /// transport, so that end never ends the child.
+    #[test]
+    fn a_dispatch_result_that_runs_on_names_its_child_background() {
+        let root = AgentId::from_parts(SOURCE_NAME, "s");
+        let row = |status: &str| {
+            let line = json!({"type": "user", "timestamp": "2026-11-30T18:04:29.468Z",
+                "toolUseResult": {"status": status, "agentId": "a1"},
+                "message": {"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "toolu_a", "content": "ok"}]}});
+            decode_cc_line("/p/s.jsonl", SOURCE_NAME, line)
+        };
+        let launched = row(RUNS_ON);
+        assert_eq!(background_links(&launched), [(child("a1"), root)]);
+        assert!(
+            matches!(
+                &launched[..],
+                [AgentEvent::ParentLink { .. }, AgentEvent::ToolUseEnd { .. }]
+            ),
+            "the link lands before the call's end: {launched:?}"
+        );
+        assert_eq!(background_links(&row("completed")), []);
+
+        let post = |status: &str, by: Option<&str>| {
+            let mut v = json!({"hook_event_name": "PostToolUse", "session_id": "s", "cwd": "/r",
+                "tool_name": "Agent", "tool_use_id": "toolu_a",
+                "tool_input": {"description": "d", "prompt": "p"},
+                "tool_response": {"status": status, "agentId": "a1"}});
+            if let Some(agent) = by {
+                v["agent_id"] = json!(agent);
+            }
+            test_decode(SOURCE_NAME, &v).expect("decodes")
+        };
+        let launched = post(RUNS_ON, None);
+        assert_eq!(background_links(&launched), [(child("a1"), root)]);
+        let ended = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseEnd { .. });
+        assert!(
+            launched.iter().position(ended) > Some(0),
+            "the link lands before the call's end: {launched:?}"
+        );
+        assert_eq!(
+            background_links(&post(RUNS_ON, Some("a0"))),
+            [(child("a1"), child("a0"))],
+            "a subagent's own dispatch"
+        );
+        assert_eq!(background_links(&post("completed", None)), []);
+    }
+
+    /// A subagent's meta file (`C$n` in the 2.1.332 bundle) names the call that
+    /// runs it in the foreground, in its own parent's transcript.
+    #[test]
+    fn a_foreground_runs_meta_file_names_its_dispatch() {
+        let transcript = "/h/.claude/projects/-p/s/subagents/agent-a1.jsonl";
+        let meta = PathBuf::from("/h/.claude/projects/-p/s/subagents/agent-a1.meta.json");
+        assert_eq!(
+            SUBAGENT_META.path_for(Path::new(transcript)),
+            Some(meta.clone())
+        );
+        assert_eq!(
+            SUBAGENT_META.transcript_of(&meta),
+            Some(PathBuf::from(transcript))
+        );
+        let root = Path::new("/h/.claude/projects/-p/s.jsonl");
+        assert_eq!(SUBAGENT_META.path_for(root), None);
+        assert_eq!(
+            SUBAGENT_META.transcript_of(&root.with_file_name("s.meta.json")),
+            None
+        );
+        let decoded = |meta: Value| decode_meta(transcript, SOURCE_NAME, &meta);
+        let dispatched = |parent: AgentId| {
+            vec![AgentEvent::Dispatched {
+                agent_id: child("a1"),
+                parent_id: parent,
+                tool_use_id: "toolu_a".into(),
+            }]
+        };
+        let root = AgentId::from_parts(SOURCE_NAME, "s");
+        assert_eq!(
+            decoded(
+                json!({"agentType": "web-fetch", "requestShape": "foreground",
+                           "toolUseId": "toolu_a"})
+            ),
+            dispatched(root)
+        );
+        assert_eq!(
+            decoded(json!({"requestShape": "foreground", "toolUseId": "toolu_a",
+                           "parentAgentId": "a0"})),
+            dispatched(child("a0"))
+        );
+        for quiet in [
+            json!({"requestShape": "background", "toolUseId": "toolu_a"}),
+            json!({"requestShape": "foreground", "inWorkflowRun": true}),
+        ] {
+            assert_eq!(decoded(quiet.clone()), [], "{quiet}");
+        }
+        for (meta, field) in [
+            (json!({"agentType": "x"}), "requestShape"),
+            (json!({"requestShape": "foreground"}), "toolUseId"),
+        ] {
+            let logs = crate::test_capture::capture_logs(|| {
+                assert_eq!(decoded(meta.clone()), []);
+            });
+            let fields = [("event", META_SUFFIX), ("field", field)];
+            assert!(
+                crate::source::drift::breadcrumbed(
+                    &logs,
+                    SOURCE_NAME,
+                    crate::source::drift::DriftKind::MissingField,
+                    &fields
+                ),
+                "{fields:?}\n{logs}"
+            );
+        }
+        let unknown = |meta: Value| {
+            let logs = crate::test_capture::capture_logs(|| assert_eq!(decoded(meta), []));
+            let name = [("name", "requestShape:detached")];
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::UnknownEvent,
+                &name,
+            )
+        };
+        assert!(unknown(
+            json!({"requestShape": "detached", "toolUseId": "toolu_a"})
+        ));
+        assert!(!unknown(json!({"requestShape": "detached"})));
     }
 
     #[test]
@@ -1414,18 +1848,5 @@ mod cc_id_tests {
             matches!(&events[0], AgentEvent::Rename { label, .. } if label == "explorer"),
             "a short label must pass through unchanged, got {events:?}"
         );
-    }
-
-    #[test]
-    fn admits_every_transcript_except_the_orchestrator_journal() {
-        let wf = Path::new("/h/.claude/projects/proj/uuid/subagents/workflows/wf_abc");
-        assert!(!admits_transcript(&wf.join("journal.jsonl")));
-        assert!(admits_transcript(&wf.join("agent-xyz.jsonl")));
-        assert!(admits_transcript(Path::new(
-            "/h/.claude/projects/proj/uuid.jsonl"
-        )));
-        assert!(admits_transcript(Path::new(
-            "/h/.claude/projects/proj/uuid/subagents/agent-xyz.jsonl"
-        )));
     }
 }

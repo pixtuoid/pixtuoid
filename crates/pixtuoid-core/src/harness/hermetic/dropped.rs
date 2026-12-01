@@ -1,8 +1,8 @@
-//! The baseline a New finding is judged against: at each discriminator of a
-//! source's transcript, the values its decoders dropped. A hermetic recording
-//! writes it into its scenario's provenance ([`Dropped`]); a run that drops a
-//! value there its recording did not is New, a type the CLI added that no
-//! decoder reads.
+//! The baseline a New finding is judged against: at each discriminator of the
+//! files a source's decoders read, hook payloads aside, the values they dropped.
+//! A hermetic recording writes it into its scenario's provenance ([`Dropped`]);
+//! a run that drops a value there its recording did not is New, a type the CLI
+//! added that no decoder reads.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -11,11 +11,11 @@ use serde_json::Value;
 
 use super::{Profile, Scenario, literals};
 use crate::harness::PROVENANCE;
-use crate::harness::captures::json_lines;
+use crate::harness::captures::json_units;
 use crate::harness::provenance::{Dropped, Provenance};
-use crate::harness::reads::{is_hook_payloads, string_leaves, strip_lines};
+use crate::harness::reads::{is_hook_payloads, string_leaves, strip_units};
 
-/// One transcript's lines, raw and as the strip keeps them.
+/// One file's units, raw and as the strip keeps them.
 pub(crate) type Pair = (Vec<Value>, Vec<Value>);
 
 impl Dropped {
@@ -78,8 +78,9 @@ impl Dropped {
     }
 }
 
-/// Each transcript of `files` the strip applies to, as a [`Pair`]: a hook
-/// payload's unread name already breadcrumbs (`drift::unknown_event`).
+/// Each file of `files` the strip applies to, its hook payloads aside, as a
+/// [`Pair`]: a hook payload's unread name already breadcrumbs
+/// (`drift::unknown_event`).
 ///
 /// # Errors
 ///
@@ -87,9 +88,9 @@ impl Dropped {
 pub(crate) fn pairs(source: &str, files: &[PathBuf]) -> std::io::Result<Vec<Pair>> {
     let mut out = Vec::new();
     for file in files.iter().filter(|f| !is_hook_payloads(f)) {
-        let raw = json_lines(file)?;
+        let raw = json_units(source, file)?;
         let mut kept = raw.clone();
-        if strip_lines(source, file, &mut kept) {
+        if strip_units(source, file, &mut kept) {
             out.push((raw, kept));
         }
     }
@@ -121,8 +122,8 @@ fn baseline_at(fixture: &Path) -> std::io::Result<Option<Dropped>> {
     Ok(Provenance::read_if_any(&path)?.and_then(|p| p.dropped().cloned()))
 }
 
-/// Each `(pointer, value)` a raw line holds at one of `at`'s pointers that its
-/// kept line does not: what the strip blanked there.
+/// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that its
+/// kept unit does not: what the strip blanked there.
 fn blanked(at: &BTreeMap<String, BTreeSet<String>>, pairs: &[Pair]) -> BTreeSet<(String, String)> {
     let mut out = BTreeSet::new();
     for (raw, kept) in pairs {

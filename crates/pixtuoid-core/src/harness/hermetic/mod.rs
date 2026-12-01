@@ -268,6 +268,10 @@ pub enum Shape {
     /// A turn that hands a file read to a child session: the parent delegates,
     /// the child registers as its child and reads, and both end.
     Subagent,
+    /// A turn that launches a run whose one agent a script starts, not a dispatch
+    /// call (Claude Code's Workflow): the agent registers as the session's child
+    /// and reads, and both end.
+    Fleet,
     /// A turn the model answers with an error a CLI does not retry (a 400): the
     /// session registers, and its turn ends failed.
     ModelError,
@@ -280,6 +284,10 @@ pub enum Shape {
     /// A turn the user cancels while its reply streams: the session
     /// registers, and its turn ends.
     Cancel,
+    /// A turn the user cancels while its child's reply streams: the parent
+    /// delegates, the child registers as its child and ends, and the parent's
+    /// turn, or its session, ends.
+    ChildCancel,
     /// A command that switches the session's model: the session registers,
     /// names a model, then a different one, and ends.
     ModelSwitch,
@@ -297,9 +305,11 @@ impl Shape {
                 Self::ToolRun
                 | Self::Permission
                 | Self::Subagent
+                | Self::Fleet
                 | Self::ChildError
                 | Self::Succession
                 | Self::Cancel
+                | Self::ChildCancel
                 | Self::ModelSwitch => false,
             },
             ProcessExit::Signalled | ProcessExit::OutOfTime => false,
@@ -313,9 +323,11 @@ impl Shape {
             Self::ToolRun
             | Self::Permission
             | Self::Subagent
+            | Self::Fleet
             | Self::ModelError
             | Self::ChildError
-            | Self::Cancel => true,
+            | Self::Cancel
+            | Self::ChildCancel => true,
             Self::Succession | Self::ModelSwitch => false,
         }
     }
@@ -324,7 +336,9 @@ impl Shape {
     pub(crate) const fn shown(self) -> &'static str {
         match self {
             // An item, not a bare open turn: the live pipeline delivered its start.
-            Self::ToolRun | Self::Subagent | Self::ChildError => "running(",
+            Self::ToolRun | Self::Subagent | Self::Fleet | Self::ChildError | Self::ChildCancel => {
+                "running("
+            }
             Self::Permission => "requires_action",
             Self::ModelError | Self::Succession | Self::Cancel | Self::ModelSwitch => "idle",
         }
@@ -336,9 +350,10 @@ impl Shape {
             Self::Permission => tui::Answer::Gate {
                 shown: self.shown(),
             },
-            Self::Cancel => tui::Answer::Cancel,
+            Self::Cancel | Self::ChildCancel => tui::Answer::Cancel,
             Self::ToolRun
             | Self::Subagent
+            | Self::Fleet
             | Self::ModelError
             | Self::ChildError
             | Self::Succession
@@ -1205,7 +1220,7 @@ mod tests {
     fn a_cancel_runs_on_a_tui_whose_row_names_its_cancel_keys() {
         // A headless run has no way to cancel its turn.
         for p in PROFILES {
-            for s in p.scenarios.iter().filter(|s| s.shape == Shape::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
                 let Surface::Tui { row } = s.surface else {
                     panic!("{}/{} runs headless", p.source, s.name);
                 };
@@ -1225,7 +1240,7 @@ mod tests {
         let reply = stream_reply();
         assert!(reply.starts_with(&format!("{STREAM_CUE}\n")));
         for p in PROFILES {
-            for s in p.scenarios.iter().filter(|s| s.shape == Shape::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1943,12 +1958,13 @@ mod tests {
             .max_by_key(|e| e.with.is_some())
     }
 
-    /// Every JSON line of the committed capture in `dir`.
-    fn captured_lines(dir: &Path) -> Vec<Value> {
+    /// Every JSON unit of `source`'s committed capture in `dir`.
+    fn captured_units(source: &str, dir: &Path) -> Vec<Value> {
         crate::harness::jsonl_files_under(dir)
             .iter()
             .flat_map(|file| {
-                crate::harness::captures::json_lines(file).expect("a committed capture reads")
+                crate::harness::captures::json_units(source, file)
+                    .expect("a committed capture reads")
             })
             .collect()
     }
@@ -1982,7 +1998,7 @@ mod tests {
                     "{source}/{}: its recording of {exit} opens no turn",
                     exit.scenario,
                 );
-                let taken: BTreeSet<&TurnExit> = captured_lines(&dir)
+                let taken: BTreeSet<&TurnExit> = captured_units(source, &dir)
                     .iter()
                     .filter_map(|line| exit_of(exits, line))
                     .collect();

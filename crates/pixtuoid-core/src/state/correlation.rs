@@ -285,13 +285,18 @@ pub(super) struct Correlation {
     /// parent its registration links under. Kept by id, since that word can
     /// land before the child's first hook.
     pub(super) background: HashMap<AgentId, AgentId>,
+    /// Each open call an [`AgentEvent::Dispatched`](crate::AgentEvent::Dispatched)
+    /// named, by its agent and id, with the child it runs: that call's end
+    /// ends the child. Kept by id, since the call's start, and its end, can
+    /// land before the child's registration and the word itself.
+    pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
 }
 
 #[cfg(test)]
 impl Correlation {
     /// Each map's name and size, read off an exhaustive destructure: a map
     /// added to the struct fails to compile here until it is measured.
-    pub(super) fn sizes(&self) -> [(&'static str, usize); 11] {
+    pub(super) fn sizes(&self) -> [(&'static str, usize); 12] {
         let Self {
             lifecycles,
             recent_proof_of_life,
@@ -304,6 +309,7 @@ impl Correlation {
             caught_up,
             model_set_by_info,
             background,
+            dispatched,
         } = self;
         [
             ("lifecycles", lifecycles.len()),
@@ -317,6 +323,7 @@ impl Correlation {
             ("caught_up", caught_up.len()),
             ("model_set_by_info", model_set_by_info.len()),
             ("background", background.len()),
+            ("dispatched", dispatched.len()),
         ]
     }
 }

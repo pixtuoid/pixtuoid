@@ -524,33 +524,7 @@ async fn watcher_links_subagent_across_project_dirs() {
 }
 
 #[tokio::test]
-async fn the_registry_row_filters_the_untruncated_copy_and_the_builder_overrides_it() {
-    fn admit_every_jsonl(_p: &std::path::Path) -> bool {
-        true
-    }
-
-    async fn first_sight_starts(root: std::path::PathBuf, admit_all: bool, want: usize) -> usize {
-        let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
-        let mut watcher =
-            JsonlWatcher::new(root, "antigravity".to_string()).expect("a transcript source");
-        if admit_all {
-            watcher = watcher.with_path_filter(admit_every_jsonl);
-        }
-        let handle = tokio::spawn(async move { watcher.run(tx).await });
-
-        let is_start = |e: &AgentEvent| matches!(e, AgentEvent::SessionStart { .. });
-        let mut starts = 0;
-        collect_until(&mut rx, "the first sights", |e| {
-            starts += usize::from(is_start(e));
-            starts == want
-        })
-        .await;
-        // Both files exist before the first scan, so a start past `want` trails it.
-        let trail = collect_for(&mut rx, TRAIL, "past the first sights").await;
-        handle.abort();
-        starts + trail.iter().filter(|(_, e)| is_start(e)).count()
-    }
-
+async fn the_registry_row_ignores_the_untruncated_copy() {
     fast_watch();
     let dir = TempDir::new().unwrap();
     let session_dir = dir.path().join("sess");
@@ -559,16 +533,20 @@ async fn the_registry_row_filters_the_untruncated_copy_and_the_builder_overrides
         write_lines(&session_dir.join(name), &[ag_step_line()]).await;
     }
 
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
+    let watcher = JsonlWatcher::new(dir.path().to_path_buf(), "antigravity".to_string())
+        .expect("a transcript source");
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+    let is_start = |e: &AgentEvent| matches!(e, AgentEvent::SessionStart { .. });
+    collect_until(&mut rx, "the first sight", is_start).await;
+    // Both files exist before the first scan, so a second start trails the first.
+    let trail = collect_for(&mut rx, TRAIL, "past the first sight").await;
+    handle.abort();
     assert_eq!(
-        first_sight_starts(dir.path().to_path_buf(), false, 1).await,
-        1,
-        "the antigravity row's path_filter must exclude transcript_full.jsonl — only the \
+        trail.iter().filter(|(_, e)| is_start(e)).count(),
+        0,
+        "the antigravity row's classifier must ignore transcript_full.jsonl — only the \
          canonical transcript first-sights"
-    );
-    assert_eq!(
-        first_sight_starts(dir.path().to_path_buf(), true, 2).await,
-        2,
-        "an explicit with_path_filter must OVERRIDE the row (both files first-sight)"
     );
 }
 

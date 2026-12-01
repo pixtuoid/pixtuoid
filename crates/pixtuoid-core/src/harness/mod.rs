@@ -31,7 +31,9 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value;
 
 use crate::source::daemon::{PresenceMsg, apply_presence};
-use crate::source::decoder::{DecodeError, LineDecoder, decode_hook_payload, display_safe};
+use crate::source::decoder::{
+    DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
+};
 use crate::source::first_sight::{
     HEAD_BYTES, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
     holds_life, last_life, transcript_session,
@@ -57,10 +59,11 @@ pub(crate) use captures::source_home;
 pub use captures::{
     BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, Canonical, Capture, CaptureRecord,
     DRIVER_COPY, DRIVER_DIR_ENV, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, OUTSIDE_CONFORMANCE,
-    PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_root,
-    capture_sandbox, capture_workspace, capture_workspace_tail, captures, files_under,
-    fixtures_dir, jsonl_files_under, required_version_probe, slashed_under, transcript_in,
-    transcripts_in, transcripts_under, version_answer, wait_until,
+    PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base,
+    capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
+    captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under, meta_file_of,
+    new_copy_of, replaced, required_version_probe, slashed_under, transcript_in, transcripts_in,
+    transcripts_under, unclaimed, version_answer, wait_until, watched_under, wire_units,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.
@@ -310,6 +313,22 @@ pub struct Drive {
     seeded: bool,
 }
 
+/// What a [`Drive`]'s file is, which decides what reads of it the strip
+/// probes and how its lines frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    /// Hook payloads, one per line, each with the shim's stamps.
+    Hooks,
+    /// A transcript its classifier doesn't call `PathKind::Records`: a drive
+    /// doesn't consult `PathKind::Ignored`, so it is handed a capture's files
+    /// ([`capture_files_under`]).
+    Session,
+    /// A file the classifier calls `PathKind::Records`.
+    Records,
+    /// A transcript's meta file: one value, written with no line end.
+    MetaFile,
+}
+
 /// Private so the decoder↔transport pairing stays a constructor's job, never a
 /// caller's.
 #[derive(Debug)]
@@ -318,11 +337,20 @@ enum Decode {
         decode: LineDecoder,
         source: String,
         logical: String,
+        /// Its file is records ([`PathKind::Records`]), which name no agent
+        /// of their own, so no read of it registers or judges one.
+        records: bool,
     },
     /// Carries NO source: `decode_hook_payload` routes on the payload's own
     /// `_pixtuoid_source` stamp, so a source passed in here would be inert at
     /// best and a lie at worst.
     Hooks,
+    /// A transcript's meta file, decoded for that transcript.
+    MetaFile {
+        decode: fn(&str, &str, &Value) -> Vec<AgentEvent>,
+        source: String,
+        transcript: String,
+    },
 }
 
 impl Decode {
@@ -356,7 +384,13 @@ impl Decode {
                 decode,
                 source,
                 logical,
+                ..
             } => Some(decode(logical, source, v)),
+            Self::MetaFile {
+                decode,
+                source,
+                transcript,
+            } => Some(decode(transcript, source, &v)),
             Self::Hooks => {
                 if let Some((source, presence)) = v.as_object().and_then(registry::presence_of) {
                     match presence {
@@ -383,6 +417,18 @@ impl Drive {
         Self::transcript(source, &path.to_string_lossy())
     }
 
+    /// The drive for a capture's `file` of `source`'s, by the name it is read
+    /// under ([`replaced`]): its hook payloads, a transcript's meta file, or a
+    /// transcript; `None` only for a source with no line decoder.
+    pub(crate) fn for_file(source: &str, file: &Path) -> Option<Self> {
+        let file = &replaced(file);
+        if reads::is_hook_payloads(file) {
+            Some(Self::hooks())
+        } else {
+            Self::meta_file_at(source, file).or_else(|| Self::transcript_at(source, file))
+        }
+    }
+
     /// Drive a transcript's lines through `source`'s own `LineDecoder` on
     /// `Transport::Jsonl`, keyed on `logical` normalized as the watcher
     /// normalizes a transcript path: the ONE key the decoder and the seed both
@@ -404,9 +450,37 @@ impl Drive {
                 decode,
                 source: source.to_string(),
                 logical: key.to_string(),
+                records: registry::classifier_for(source)(Path::new(key)) == PathKind::Records,
             },
             seeded: false,
         })
+    }
+
+    /// Drive a transcript's meta file at `path` through its source's
+    /// meta file decoder, on `Transport::Jsonl`, as the watcher reads it for its
+    /// transcript; `None` for a file that is no meta file of `source`'s.
+    pub(crate) fn meta_file_at(source: &str, path: &Path) -> Option<Self> {
+        let meta_file = registry::meta_file_for(source)?;
+        let transcript = meta_file.transcript_of(path)?;
+        Some(Self {
+            transport: Transport::Jsonl,
+            decode: Decode::MetaFile {
+                decode: meta_file.decode,
+                source: source.to_string(),
+                transcript: crate::id::normalize_path_key(&transcript.to_string_lossy()),
+            },
+            seeded: false,
+        })
+    }
+
+    /// What its file is.
+    pub fn kind(&self) -> FileKind {
+        match self.decode {
+            Decode::Hooks => FileKind::Hooks,
+            Decode::Transcript { records: false, .. } => FileKind::Session,
+            Decode::Transcript { records: true, .. } => FileKind::Records,
+            Decode::MetaFile { .. } => FileKind::MetaFile,
+        }
     }
 
     /// Drive hook payloads through the shared `decode_hook_payload` on
@@ -458,10 +532,14 @@ impl Drive {
         fold.finish()
     }
 
-    /// The source and key a transcript drive's own agent keys on.
+    /// The source and key a transcript drive's own agent keys on; `None` for
+    /// hooks or records.
     fn keyed_on(&self) -> Option<(&str, &Path)> {
         let Decode::Transcript {
-            source, logical, ..
+            source,
+            logical,
+            records: false,
+            ..
         } = &self.decode
         else {
             return None;
@@ -635,11 +713,22 @@ impl Fold {
             Some(Sighted { head, .. }) => drive.seed(&read, head),
             None => drive.seed(&read, &read),
         };
+        let meta_read = matches!(
+            sighted,
+            Some(Sighted {
+                sight: Sight::Claimed(Registration {
+                    meta_read: true,
+                    ..
+                }),
+                ..
+            })
+        );
         let sight = match (verdict, &seed) {
             (Some(Life::Ended), _) => Sight::Ended,
             (_, Some(start)) => Sight::Claimed(Registration {
                 start: start.clone(),
                 label: None,
+                meta_read,
             }),
             (_, None) => return seed,
         };
@@ -706,7 +795,34 @@ impl Fold {
             );
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
+        fed.extend(self.meta_file(drive, own).into_iter().map(Delivered::Wire));
         fed
+    }
+
+    /// What the transcript's meta file holds, read once, as the watcher's
+    /// `read_meta_file`: after a read its claim stands on, the first time the
+    /// file holds one whole value.
+    fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
+        let (
+            Some((source, path)),
+            Some(Sighted {
+                sight: Sight::Claimed(claim),
+                ..
+            }),
+        ) = (
+            drive.keyed_on(),
+            own.and_then(|id| self.sights.get_mut(&id)),
+        )
+        else {
+            return Vec::new();
+        };
+        let Some((meta_file, file)) =
+            MetaFile::unread(registry::meta_file_for(source), claim, path)
+        else {
+            return Vec::new();
+        };
+        let read = crate::source::read_bounded_bytes(&file, MetaFile::MAX_BYTES as u64).ok();
+        meta_file.take(claim, read, &path.to_string_lossy(), source)
     }
 
     /// Fold [`Self::deliver`]'s delivery for one read.

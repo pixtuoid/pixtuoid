@@ -420,6 +420,11 @@ that fails without it.
    it, else from the hook; `merge.rs` fails a fixture that decodes one from
    both. A hook's model beside the transcript's decodes as
    `AgentEvent::ModelHint`.
+   A CLI whose child's stop a hook can veto records a scenario whose seed
+   blocks that stop and whose script answers the continuation with a tool
+   call: `captures::no_child_calls_after_its_own_end` then fails a decoder
+   that reads what the recording holds of that stop as the child's end
+   (`AgentEvent::SessionEnd`'s `as_child`).
 7. **Wire it into `runtime/driver.rs::build_source_set`**, the one
    construction site. The registry drives the guard test, not the spawning,
    and `just test` fails without it.

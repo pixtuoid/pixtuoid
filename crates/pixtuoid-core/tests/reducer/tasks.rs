@@ -9,9 +9,9 @@ use pixtuoid_core::state::{ActivityState, SceneState, ToolUse};
 use serde_json::json;
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, delegating_pair, delegating_pair_on,
-    start, start_as, tool_use_end, tool_use_start, turn_end, user_action_request,
-    user_action_request_for,
+    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, cc_notice, delegating_pair,
+    delegating_pair_on, start, start_as, tool_use_end, tool_use_start, turn_end,
+    user_action_request, user_action_request_for,
 };
 
 #[track_caller]
@@ -2159,7 +2159,7 @@ fn ending_one_of_two_parallel_tasks_does_not_restart_the_parents_delegating_cloc
 /// A claude-code background launch: the Agent call returns at launch
 /// (code.claude.com/docs/en/hooks#pretooluse-input: `async_launched`), its PostToolUse beside the
 /// child's SubagentStart in either order, so its drain says nothing about the child:
-/// still standing past the b1 grace, gone only on its own SubagentStop (#1701).
+/// still standing past the b1 grace, gone only on its run's notice (#1701).
 #[test]
 fn a_claude_code_background_child_outlives_its_launch() {
     use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
@@ -2178,8 +2178,6 @@ fn a_claude_code_background_child_outlives_its_launch() {
         "agent_type": "general-purpose"});
     let returned = json!({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "toolu_1",
         "tool_response": {"status": "async_launched", "agentId": "a234ddfa51533488f"}});
-    let stopped = json!({"hook_event_name": "SubagentStop", "agent_id": "a234ddfa51533488f",
-        "agent_transcript_path": format!("/p/{SID}/subagents/agent-a234ddfa51533488f.jsonl")});
     let child = AgentId::from_parts("claude-code", "agent-a234ddfa51533488f");
     for start_first in [true, false] {
         let mut scene = SceneState::uniform(4);
@@ -2218,10 +2216,10 @@ fn a_claude_code_background_child_outlives_its_launch() {
                 .is_some_and(|s| s.exiting_at.is_none()),
             "start_first={start_first}: the launch's drain walked the running child out"
         );
-        hook(&mut r, &mut scene, stopped.clone(), past);
+        cc_notice(&mut r, &mut scene, SID, "a234ddfa51533488f", past);
         assert!(
             scene.agents[&child].exiting_at.is_some(),
-            "start_first={start_first}: its own SubagentStop ends it"
+            "start_first={start_first}: its run's notice ends it"
         );
     }
 }

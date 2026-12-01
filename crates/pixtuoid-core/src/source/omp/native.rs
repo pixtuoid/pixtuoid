@@ -229,7 +229,8 @@ pub(crate) fn live_omp_session_ids(sessions_root: &Path) -> Option<ProbeSnapshot
 /// vouches, so an advisor's transcript never does. The id-space fold is applied
 /// by `from_open_fds`, not here.
 fn omp_recognize(path: &Path) -> bool {
-    crate::source::admit::is_transcript(path, &super::admits_transcript)
+    crate::source::admit::kind_of(path, super::classify_path)
+        == crate::source::decoder::PathKind::Session
 }
 
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
