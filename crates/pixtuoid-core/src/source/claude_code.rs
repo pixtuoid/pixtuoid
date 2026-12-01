@@ -64,9 +64,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`decode_cc_line`): only a tool call's line re-registers a swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
-            // A subagent turn fires SubagentStart, and SubagentStop once it has
-            // finished responding; an Agent call that backgrounds its subagent
-            // returns `async_launched` at launch (code.claude.com/docs/en/hooks#pretooluse-input).
+            // A subagent turn fires SubagentStart, and SubagentStop once it has finished
+            // responding (code.claude.com/docs/en/hooks#subagentstop); an Agent call that
+            // backgrounds its subagent returns `async_launched` at launch (`#pretooluse-input`).
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
