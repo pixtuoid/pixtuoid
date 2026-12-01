@@ -21,7 +21,7 @@ use super::health::FailureLatch;
 mod kqueue;
 
 /// Wakes a [`RootWatch`]'s owner. One slot: a full channel already holds a
-/// pending wake, and a reconcile reads the present filesystem, so a dropped
+/// pending wake, and what it wakes reads the present filesystem, so a dropped
 /// nudge loses nothing.
 #[derive(Clone, Debug)]
 pub(crate) struct Nudge(mpsc::Sender<()>);
@@ -36,12 +36,12 @@ impl Nudge {
         let _ = self.0.try_send(());
     }
 
-    /// Nudges on an event that can change which directories exist, or an error
-    /// (events may have been lost).
+    /// Nudges on an event that can change which directories exist, or on a
+    /// notice that events were lost: an error, or a rescan of any kind.
     pub(crate) fn on_event(&self, res: &notify::Result<notify::Event>) {
         match res {
-            Ok(event) => self.on_kind(&event.kind),
-            Err(_) => self.send(),
+            Ok(event) if !event.need_rescan() => self.on_kind(&event.kind),
+            _ => self.send(),
         }
     }
 
@@ -267,18 +267,18 @@ pub(super) struct Routed<H> {
 impl<H: EventHandler> EventHandler for Routed<H> {
     fn handle_event(&mut self, res: notify::Result<notify::Event>) {
         let mut event = match res {
-            Ok(event) => event,
-            Err(e) => {
+            Ok(event) if !event.need_rescan() => event,
+            // Lost events: either watch's, whatever paths the notice names.
+            lost => {
                 self.nudge.send();
-                self.root_events.handle_event(Err(e));
+                self.root_events.handle_event(lost);
                 return;
             }
         };
         let (inside, outside): (Vec<_>, Vec<_>) = std::mem::take(&mut event.paths)
             .into_iter()
             .partition(|p| *p != self.root && p.starts_with(&self.root));
-        // A pathless event is a rescan: events were lost.
-        if !outside.is_empty() || inside.is_empty() {
+        if !outside.is_empty() {
             self.nudge.on_kind(&event.kind);
         }
         if !inside.is_empty() {

@@ -4419,11 +4419,66 @@ fn routed_events_reach_the_root_only_from_inside_it() {
         ),
         (vec![vec![PathBuf::from(inside)]], true)
     );
-    assert_eq!(
-        send(notify::EventKind::Other, &[]),
-        (vec![], true),
-        "a rescan nudges"
+}
+
+/// A lost-events notice reaches both watches whatever paths it names: an
+/// inotify overflow names none, and one path doesn't clear the other watch
+/// (notify's `docs/UPGRADING_V8_TO_V9.md:358-361` at `notify-9.0.0`).
+#[test]
+fn routed_lost_events_reach_the_root_and_nudge() {
+    use notify::EventHandler;
+    use notify::event::Flag;
+    let lost = Arc::new(std::sync::Mutex::new(0));
+    let (nudge, mut nudges) = Nudge::channel();
+    let mut routed = root_watch::Routed {
+        root: PathBuf::from("/home/u/.claude/projects"),
+        root_events: {
+            let lost = lost.clone();
+            move |res: notify::Result<notify::Event>| match res {
+                Ok(event) if !event.need_rescan() => {}
+                _ => *lost.lock().unwrap() += 1,
+            }
+        },
+        nudge,
+    };
+    let rescan = notify::Event::new(notify::EventKind::Other).set_flag(Flag::Rescan);
+    for notice in [
+        Ok(rescan.clone()),
+        Ok(rescan.add_path(PathBuf::from("/home/u/.claude"))),
+        Err(notify::Error::generic("lost events")),
+    ] {
+        routed.handle_event(notice);
+        assert!(nudges.try_recv().is_ok(), "the anchor's side re-reads");
+    }
+    assert_eq!(*lost.lock().unwrap(), 3, "the root's side rescans");
+}
+
+#[test]
+fn root_events_rescan_wherever_events_may_have_been_lost() {
+    use notify::EventHandler;
+    use notify::event::{DataChange, Flag, ModifyKind};
+    let (paths, mut walks) = tokio::sync::mpsc::channel(1);
+    let (rescan, mut rescans) = Nudge::channel();
+    let mut events = RootEvents {
+        paths,
+        rescan,
+        health: FailureLatch::default(),
+        backpressure: FailureLatch::default(),
+    };
+    let written = PathBuf::from("/r/p/s.jsonl");
+    let write = notify::EventKind::Modify(ModifyKind::Data(DataChange::Any));
+    events.handle_event(Ok(notify::Event::new(write).add_path(written.clone())));
+    assert_eq!(walks.try_recv(), Ok(written));
+    assert!(
+        rescans.try_recv().is_err(),
+        "a delivered write loses nothing"
     );
+    // FSEvents names the directory whose events it dropped.
+    let rescan = notify::Event::new(notify::EventKind::Other).set_flag(Flag::Rescan);
+    events.handle_event(Ok(rescan.add_path(PathBuf::from("/r/p"))));
+    assert!(rescans.try_recv().is_ok(), "a rescan rescans");
+    events.handle_event(Err(notify::Error::generic("a subtree went unwatched")));
+    assert!(rescans.try_recv().is_ok(), "an error may hide lost events");
 }
 
 #[tokio::test]
@@ -4510,6 +4565,13 @@ fn nudge_wakes_only_on_a_change_to_which_directories_exist() {
     }
     nudge.on_event(&Err(notify::Error::generic("lost events")));
     assert!(nudges.try_recv().is_ok(), "an error may hide a lost event");
+    let rescan = notify::Event::new(notify::EventKind::Access(AccessKind::Any))
+        .set_flag(notify::event::Flag::Rescan);
+    nudge.on_event(&Ok(rescan));
+    assert!(
+        nudges.try_recv().is_ok(),
+        "a rescan nudges whatever its kind"
+    );
 }
 
 #[cfg(target_os = "macos")]
