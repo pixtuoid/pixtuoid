@@ -857,10 +857,7 @@ impl Reducer {
                 cwd: &cwd,
             };
             let caught_up = self.corr.caught_up.contains(&agent_id);
-            let turns = &self.corr.turns;
-            let named = (turns.named(&agent_id))
-                .filter(|named| turns.opens(agent_id, named))
-                .cloned();
+            let named = self.corr.turns.named(&agent_id).cloned();
             self.enrich_existing_start(scene, agent_id, ctx, None, true, now);
             // The read the watcher declared caught up goes on past the revive,
             // and so does a turn its hooks named that the read has yet to reach.

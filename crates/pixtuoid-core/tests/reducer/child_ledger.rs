@@ -1686,6 +1686,48 @@ fn a_codex_childs_next_turn_starting_on_its_rollout_first_loses_no_end() {
     );
 }
 
+/// Each prompt hook rides its own connection task (#242), so one can land after
+/// its turn ended and the next turn's prompt: a closed turn names nothing, and
+/// the next turn's end still ends the child.
+#[test]
+fn a_late_prompt_of_a_closed_turn_names_no_turn() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let cx = CodexTurns::new(&mut r, &mut scene);
+    let at = |ms| cx.t0 + Duration::from_millis(ms);
+    read(
+        &mut r,
+        &mut scene,
+        turn_start_event(cx.child, CodexTurns::T1),
+        at(1_000),
+    );
+    read(
+        &mut r,
+        &mut scene,
+        keyed_turn_end_event(cx.child, CodexTurns::T1),
+        at(2_000),
+    );
+    read(
+        &mut r,
+        &mut scene,
+        turn_start_event(cx.child, CodexTurns::T2),
+        at(2_017),
+    );
+    cx.prompt(&mut r, &mut scene, CodexTurns::T2, at(2_034));
+    cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(2_035));
+    assert!(cx.live(&scene), "its late prompt walked it out");
+    read(
+        &mut r,
+        &mut scene,
+        keyed_turn_end_event(cx.child, CodexTurns::T2),
+        at(3_000),
+    );
+    assert!(
+        !cx.live(&scene),
+        "a closed turn's late prompt kept the child past its next turn's end"
+    );
+}
+
 /// A hook and a transcript read are independent producers: a prompt naming a
 /// newer turn can land while a replay is between its older turns. The replay's
 /// next start revives the child keeping that mark, so the older turn's end
