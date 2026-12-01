@@ -43,7 +43,7 @@ mod recorder {
         ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
         capture_root, capture_workspace, capture_workspace_tail, files_under, meta_file_of,
         new_copy_of, outlived, replaced, required_version_probe, slashed_under, sources_root,
-        version_answer, wait_until,
+        version_answer, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -619,7 +619,11 @@ mod recorder {
                 format!("{}\n", serde_json::to_string_pretty(&capture)?),
             )?;
             for p in &wrote {
-                println!("wrote raw {} ({} lines)", p.display(), count_lines(p));
+                println!(
+                    "wrote raw {} ({} units)",
+                    p.display(),
+                    count_units(&source, p)
+                );
             }
             scratch.worked = capture_worked(plan, &capture, &wrote);
             return incomplete.map_or(Ok(()), Err);
@@ -652,7 +656,7 @@ mod recorder {
             },
         )?;
         for p in &wrote {
-            println!("wrote {} ({} lines)", p.display(), count_lines(p));
+            println!("wrote {} ({} units)", p.display(), count_units(&source, p));
         }
         let Deidentified::Stripped { blanked } = &deidentified;
         println!("blanked {blanked} subtrees no decoder reads");
@@ -991,8 +995,9 @@ mod recorder {
     }
 
     /// `fresh` placed under `dest`, and its meta file beside it where its CLI
-    /// wrote one: the files placed, both beside the committed pair when either is
-    /// committed ([`no_clobber`]), so neither pairs with the other run's.
+    /// wrote one: the files placed. [`no_clobber`]'s rule holds for the pair as
+    /// one, so both land beside the committed pair when either is committed, and
+    /// neither pairs with the other run's.
     fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
         let placed = placement(source, fresh, dest);
         let mut pairs = vec![(fresh.to_path_buf(), placed.clone())];
@@ -1515,9 +1520,9 @@ mod recorder {
         ))
     }
 
-    fn count_lines(p: &Path) -> usize {
+    fn count_units(source: &str, p: &Path) -> usize {
         std::fs::read_to_string(p)
-            .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+            .map(|s| wire_units(source, p, &s).len())
             .unwrap_or(0)
     }
 
@@ -1546,7 +1551,7 @@ mod recorder {
 
     fn not_json_notice(file: &Path, error: &str) -> String {
         format!(
-            "not stripping {}: a line is not JSON: {error}",
+            "not stripping {}: a unit is not JSON: {error}",
             file.display()
         )
     }
@@ -2538,7 +2543,7 @@ mod recorder {
             );
             assert_eq!(
                 notice,
-                "not stripping /x/hook-payloads.jsonl: a line is not JSON: expected value at line 2"
+                "not stripping /x/hook-payloads.jsonl: a unit is not JSON: expected value at line 2"
             );
         }
 
@@ -2770,9 +2775,9 @@ mod recorder {
 
         /// A transcript and its meta file land as one pair: both beside the
         /// committed ones when either is committed, so neither pairs with the
-        /// other run's.
+        /// other run's, and both under their own names when neither is.
         #[test]
-        fn a_transcript_and_its_meta_file_land_beside_the_committed_pair_together() {
+        fn a_transcript_and_its_meta_file_are_placed_as_one_pair() {
             let src = tempfile::tempdir().expect("src");
             let fresh = src.path().join("p/s1/subagents/agent-a1.jsonl");
             let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
@@ -2780,19 +2785,26 @@ mod recorder {
             std::fs::write(&fresh, "{}\n").expect("write");
             std::fs::write(&meta, "{}").expect("write");
             for committed in [
-                "s1/subagents/agent-a1.jsonl",
-                "s1/subagents/agent-a1.meta.json",
+                None,
+                Some("s1/subagents/agent-a1.jsonl"),
+                Some("s1/subagents/agent-a1.meta.json"),
             ] {
                 let dest = tempfile::tempdir().expect("dest");
-                let at = dest.path().join(committed);
-                std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
-                std::fs::write(&at, "{}").expect("write");
+                if let Some(at) = committed.map(|c| dest.path().join(c)) {
+                    std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
+                    std::fs::write(&at, "{}").expect("write");
+                }
                 let placed = place_harvested("claude-code", &fresh, dest.path()).expect("placed");
-                assert_eq!(placed.len(), 2, "{placed:?}");
-                assert!(
-                    placed.iter().all(|p| *p == new_copy_of(&replaced(p))),
-                    "{committed} committed: {placed:?}"
-                );
+                let own = placement("claude-code", &fresh, dest.path());
+                let own = [
+                    own.clone(),
+                    meta_file_of("claude-code", &own).expect("its meta file"),
+                ];
+                let landed: Vec<PathBuf> = match committed {
+                    Some(_) => own.iter().map(|p| new_copy_of(p)).collect(),
+                    None => own.to_vec(),
+                };
+                assert_eq!(placed, landed, "{committed:?} committed");
             }
         }
 

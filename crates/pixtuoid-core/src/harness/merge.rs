@@ -6,7 +6,9 @@
 //! watcher reads a file in order. A line's write stamp dates its write, or
 //! for a line with none, the stamped lines around it do; one ahead of the
 //! transcript's first stamp was written no sooner than the earliest stamp
-//! either stream records.
+//! either stream records. By the same stamps, [`calls_after_child_end`], a
+//! corpus rule, orders a recorded run's every file to list a child's calls
+//! after its own end.
 
 use std::time::{Duration, SystemTime};
 
@@ -407,14 +409,14 @@ pub fn calls_after_child_end(
     let mut links = HashMap::new();
     let mut d = Driven::empty();
     tracing::subscriber::with_default(BreadcrumbSink::default(), || -> std::io::Result<()> {
-        for (nth, file) in files.iter().enumerate() {
+        for (file_ix, file) in files.iter().enumerate() {
             let Some(drive) = Drive::for_file(source, file) else {
                 continue;
             };
             let hooks = drive.kind() == FileKind::Hooks;
             let text = std::fs::read_to_string(file)?;
             let (mut first, mut last) = (None, None);
-            for (n, unit) in
+            for (unit_ix, unit) in
                 (super::captures::wire_units(source, file, &text).into_iter()).enumerate()
             {
                 let mut own = None;
@@ -440,33 +442,37 @@ pub fn calls_after_child_end(
                     {
                         links.insert((parent_id, tool_use_id), agent_id);
                     } else {
-                        events.push((last, nth, n, event));
+                        events.push((last, file_ix, unit_ix, event));
                     }
                 }
             }
-            for event in (events.iter_mut()).filter(|e| e.1 == nth && e.0.is_none()) {
+            for event in (events.iter_mut()).filter(|e| e.1 == file_ix && e.0.is_none()) {
                 event.0 = first;
             }
         }
         Ok(())
     })?;
-    events.sort_by_key(|(stamp, nth, n, _)| (stamp.is_none(), *stamp, *nth, *n));
+    events
+        .sort_by_key(|(stamp, file_ix, unit_ix, _)| (stamp.is_none(), *stamp, *file_ix, *unit_ix));
     // Each end of each child since its last start, by its stamp and its file:
     // a later one never stands in for an earlier.
     let mut ended: HashMap<crate::AgentId, Vec<(Option<Duration>, usize)>> = HashMap::new();
     let mut background = HashMap::new();
     let mut found = Vec::new();
-    for (stamp, nth, n, event) in events {
+    for (stamp, file_ix, unit_ix, event) in events {
         let after_end = |child: &crate::AgentId| {
-            (ended.get(child).into_iter().flatten()).any(|&(end, file)| {
-                file == nth || end.zip(stamp).is_some_and(|(end, call)| end < call)
+            (ended.get(child).into_iter().flatten()).any(|&(end, end_file_ix)| {
+                end_file_ix == file_ix || end.zip(stamp).is_some_and(|(end, call)| end < call)
             })
         };
         let called = |call: Option<&str>| {
-            let file = files[nth].file_name().unwrap_or_default().to_string_lossy();
+            let name = files[file_ix]
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy();
             format!(
-                "{file} unit {}: the child's call {call:?} after its own end",
-                n + 1
+                "{name} unit {}: the child's call {call:?} after its own end",
+                unit_ix + 1
             )
         };
         match event {
@@ -474,7 +480,7 @@ pub fn calls_after_child_end(
                 agent_id,
                 as_child: true,
             } => {
-                ended.entry(agent_id).or_default().push((stamp, nth));
+                ended.entry(agent_id).or_default().push((stamp, file_ix));
             }
             AgentEvent::ParentLink {
                 agent_id,
@@ -490,7 +496,7 @@ pub fn calls_after_child_end(
                 if let Some(&child) = links.get(&(agent_id, call))
                     && background.get(&child) != Some(&agent_id)
                 {
-                    ended.entry(child).or_default().push((stamp, nth));
+                    ended.entry(child).or_default().push((stamp, file_ix));
                 }
             }
             AgentEvent::SessionStart { agent_id, .. } | AgentEvent::TurnStart { agent_id, .. } => {
@@ -951,10 +957,10 @@ mod tests {
     }
 
     /// The corpus rule's findings over a claude-code run of `files`, each
-    /// `(path, lines)` under a fresh directory.
+    /// `(path, units)` under a fresh directory, one unit per line.
     fn cc_calls_after_child_end(files: &[(&str, Vec<Value>)]) -> Vec<String> {
         let texts: Vec<(&str, String)> = (files.iter())
-            .map(|(name, lines)| (*name, lines.iter().map(|l| format!("{l}\n")).collect()))
+            .map(|(name, units)| (*name, units.iter().map(|u| format!("{u}\n")).collect()))
             .collect();
         cc_calls_over(&texts)
     }
@@ -1049,10 +1055,10 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
     }
 
-    /// An unstamped line ahead of a file's first stamp sits at that stamp,
-    /// whether or not its line holds events: a notice ahead of a stamped
-    /// eventless line at 1000 ends the child before a call another file stamps
-    /// 2000, though the file's first event line after it is stamped 3000.
+    /// An unstamped unit ahead of a file's first stamp sits at that stamp,
+    /// whether or not the unit carrying it holds events: a notice ahead of a
+    /// stamped eventless line at 1000 ends the child before a call another file
+    /// stamps 2000, though the file's first event line after it is stamped 3000.
     #[test]
     fn an_unstamped_leading_end_sits_at_its_files_first_stamp() {
         let mut unstamped = cc_notice(0);
@@ -1072,7 +1078,7 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
     }
 
-    /// One file's lines keep their order: a child's call that shares its end's
+    /// One file's units keep their order: a child's call that shares its end's
     /// stamp later in the same file is found.
     #[test]
     fn a_child_call_stamped_with_its_end_later_in_the_same_file_is_found() {
@@ -1086,7 +1092,7 @@ mod tests {
         assert_eq!(found.len(), 1, "{found:?}");
     }
 
-    /// Two files' lines order only by distinct stamps: a child's call that
+    /// Two files' units order only by distinct stamps: a child's call that
     /// shares its end's stamp from another file is no evidence either way.
     #[test]
     fn a_child_call_stamped_with_its_end_in_another_file_is_no_finding() {

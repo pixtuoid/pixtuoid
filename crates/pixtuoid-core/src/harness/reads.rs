@@ -1,6 +1,6 @@
 //! What a decoder READS of a capture, derived by probe and never listed: a
 //! subtree is unread when neutralizing it leaves everything the registry derives
-//! from the line unchanged. The recorder strips captures with it, so a field a
+//! from its file unchanged. The recorder strips captures with it, so a field a
 //! decoder stopped reading cannot linger in committed bytes.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -323,23 +323,23 @@ type Decoded = (
 /// any: a unit that derives nothing reads the same there or gone.
 fn events_of(source: &str, drive: &Drive, units: &[Value]) -> Decoded {
     let transcript = drive.kind() == FileKind::Session;
-    let units: Vec<&Value> = units.iter().filter(|l| !is_gone(l)).collect();
-    let d = drive.lines(units.iter().map(|l| l.to_string()));
+    let units: Vec<&Value> = units.iter().filter(|u| !is_gone(u)).collect();
+    let d = drive.lines(units.iter().map(|u| u.to_string()));
     let parent = registry::parent_extractor_for(source);
     let mut first_sight: Vec<String> = units
         .iter()
         .filter(|_| transcript)
-        .filter_map(|&l| {
+        .filter_map(|&u| {
             let (cwd, up) = (
-                registry::cwd_extractor_for(source)(l),
-                parent.and_then(|f| f(l)),
+                registry::cwd_extractor_for(source)(u),
+                parent.and_then(|f| f(u)),
             );
             (cwd.is_some() || up.is_some()).then(|| format!("{cwd:?} {up:?}"))
         })
         .collect();
     // Whether the watcher admits the file at all is a first-sight read too.
     if let Some(filter) = registry::head_filter_for(source).filter(|_| transcript) {
-        let head: String = units.iter().map(|l| format!("{l}\n")).collect();
+        let head: String = units.iter().map(|u| format!("{u}\n")).collect();
         first_sight.push(format!("{:?}", filter(head.as_bytes())));
     }
     // A first sight can read the first line alone, before the next lands, and
@@ -354,7 +354,7 @@ fn events_of(source: &str, drive: &Drive, units: &[Value]) -> Decoded {
     }
     let presence = units
         .iter()
-        .filter_map(|line| registry::presence_of(line.as_object()?)?.1.ok())
+        .filter_map(|u| registry::presence_of(u.as_object()?)?.1.ok())
         .collect();
     let failures = |f: &[LineFailure]| f.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>();
     (
@@ -448,10 +448,10 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     ("omp", "timestamp", Spelling::Rfc3339),
 ];
 
-/// Whether `key` under `at` is a line-framed file's write stamp, which the strip
-/// keeps whether or not a decoder reads it, but on a line that goes or blanks
-/// whole: the merge test (`tests/sources/merge.rs`) orders a session's two
-/// streams by it, and the corpus rule's
+/// Whether `key` under `at` is a transcript's or records file's write stamp,
+/// which the strip keeps whether or not a decoder reads it, but on a line that
+/// goes or blanks whole: the merge test (`tests/sources/merge.rs`) orders a
+/// session's two streams by it, and the corpus rule
 /// [`calls_after_child_end`](super::merge::calls_after_child_end) a run's every
 /// file.
 fn is_write_stamp(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
@@ -463,7 +463,7 @@ fn is_write_stamp(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
 }
 
 /// Whether `key` under `at` is one the strip keeps whatever the decoders read:
-/// a hook payload's shim stamp, or a line-framed file's write stamp.
+/// a hook payload's shim stamp, or a transcript's or records file's write stamp.
 fn kept_key(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
     (kind == FileKind::Hooks && is_shim_stamp(at, key)) || is_write_stamp(source, kind, at, key)
 }
@@ -656,8 +656,8 @@ mod tests {
         files
             .iter()
             .filter_map(|f| {
-                let (_, lines) = parsed_units(source, f).ok()?.ok()?;
-                Some(events_of(source, &Drive::for_file(source, f)?, &lines))
+                let (_, units) = parsed_units(source, f).ok()?.ok()?;
+                Some(events_of(source, &Drive::for_file(source, f)?, &units))
             })
             .collect()
     }
