@@ -214,7 +214,7 @@ fn converge_owned_with(
     targets: &[&'static Target],
     connected: &HashSet<String>,
     heal: impl Fn(&'static Target) -> Result<bool>,
-    converge: impl Fn(&'static Target) -> Result<install::Converged>,
+    converge: impl Fn(&'static Target) -> Result<Option<install::Converged>>,
 ) -> Vec<&'static Target> {
     let mut refreshed = Vec::new();
     for t in targets.iter().copied() {
@@ -229,7 +229,8 @@ fn converge_owned_with(
             continue;
         }
         let done = match converge(t) {
-            Ok(done) => done,
+            Ok(Some(done)) => done,
+            Ok(None) => continue,
             Err(e) => {
                 tracing::warn!(cli = t.name, error = ?e, "could not refresh the plugin to this build");
                 continue;
@@ -1016,10 +1017,10 @@ mod tests {
         use std::sync::atomic::Ordering::SeqCst;
         let connected = set(&["claude-code"]);
         let rewrote = || {
-            Ok(install::Converged {
+            Ok(Some(install::Converged {
                 rewritten: vec![(PathBuf::from("/x/hooks.json"), String::new())],
                 failed: Vec::new(),
-            })
+            }))
         };
         for (enabled, stale, errs, announced) in [
             (false, true, false, false),
@@ -1096,14 +1097,14 @@ mod tests {
                 &connected,
                 |_| Ok(false),
                 |_| {
-                    Ok(install::Converged {
+                    Ok(Some(install::Converged {
                         rewritten: if rewrote {
                             vec![(plugin.clone(), "old".to_owned())]
                         } else {
                             Vec::new()
                         },
                         failed: Vec::new(),
-                    })
+                    }))
                 },
             );
             let case =
@@ -1122,16 +1123,16 @@ mod tests {
         let plugin = dir.path().join("__init__.py");
         std::fs::write(&plugin, "old").unwrap();
         // Converges the plugin to this build's "new".
-        let converge = |_: &'static Target| -> Result<install::Converged> {
+        let converge = |_: &'static Target| -> Result<Option<install::Converged>> {
             let prior = std::fs::read_to_string(&plugin)?;
             if prior == "new" {
-                return Ok(install::Converged::default());
+                return Ok(Some(install::Converged::default()));
             }
             std::fs::write(&plugin, "new")?;
-            Ok(install::Converged {
+            Ok(Some(install::Converged {
                 rewritten: vec![(plugin.clone(), prior)],
                 failed: Vec::new(),
-            })
+            }))
         };
         let connected = set(&["hermes"]);
         let launch = || converge_owned_with(&[&RELOADING], &connected, |_| Ok(false), converge);
@@ -1161,18 +1162,18 @@ mod tests {
                 seen.borrow_mut().push(t.name);
                 match t.name {
                     "claude" => Err(anyhow::anyhow!("no home")),
-                    "opencode" | "dsh" => Ok(install::Converged {
+                    "opencode" | "dsh" => Ok(Some(install::Converged {
                         rewritten: vec![(PathBuf::from("/x/pixtuoid.ts"), String::new())],
                         failed: Vec::new(),
-                    }),
-                    "omp" => Ok(install::Converged {
+                    })),
+                    "omp" => Ok(Some(install::Converged {
                         rewritten: Vec::new(),
                         failed: vec![(
                             PathBuf::from("/x/pixtuoid.ts"),
                             anyhow::anyhow!("could not lock"),
                         )],
-                    }),
-                    _ => Ok(install::Converged::default()),
+                    })),
+                    _ => Ok(Some(install::Converged::default())),
                 }
             },
         );
@@ -1183,6 +1184,43 @@ mod tests {
         assert_eq!(seen.into_inner(), ["claude", "opencode", "omp", "dsh"]);
     }
 
+    /// A primary that gives back no shim leaves only a reconnect to know what to
+    /// bake, so a launch copies none of it over the copy the CLI runs.
+    #[test]
+    fn a_launch_refreshes_no_copy_of_a_primary_that_gives_back_no_shim() {
+        let t = &crate::install::target::CODEX;
+        crate::install::tests::with_fake_hosts(|fake| {
+            let config = tempfile::TempDir::new().unwrap();
+            let hook = std::env::current_exe().unwrap();
+            temp_env::with_vars(
+                [
+                    ("XDG_CONFIG_HOME", Some(config.path())),
+                    (install::io::HOOK_OVERRIDE_ENV, Some(hook.as_path())),
+                ],
+                || {
+                    install::install_target(t, None).unwrap();
+                    let hooks = (t.default_config_path)().unwrap();
+                    let whole = std::fs::read_to_string(&hooks).unwrap();
+                    let half = whole.lines().count() / 2;
+                    let torn: String = whole
+                        .lines()
+                        .take(half)
+                        .map(|l| l.to_owned() + "\n")
+                        .collect();
+                    std::fs::write(&hooks, torn).unwrap();
+                    let refreshed = converge_owned(&set(&[t.core_source]));
+                    assert!(
+                        refreshed.is_empty(),
+                        "{:?}",
+                        refreshed.iter().map(|t| t.name).collect::<Vec<_>>()
+                    );
+                },
+            );
+            let calls = std::fs::read_to_string(fake.join("calls.log")).unwrap();
+            assert_eq!(calls.matches("codex plugin add").count(), 1, "{calls}");
+        });
+    }
+
     /// A host whose next start loads the rewritten plugin is told to restart.
     #[test]
     fn a_launch_announces_a_host_that_loads_its_plugin_at_next_start() {
@@ -1191,10 +1229,10 @@ mod tests {
             &set(&["claude-code"]),
             |_| Ok(false),
             |_| {
-                Ok(install::Converged {
+                Ok(Some(install::Converged {
                     rewritten: vec![(PathBuf::from("/x/hooks.json"), String::new())],
                     failed: Vec::new(),
-                })
+                }))
             },
         );
         let [claude] = refreshed.as_slice() else {

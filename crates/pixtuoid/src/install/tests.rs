@@ -3071,7 +3071,11 @@ fn converge_rewrites_only_stale_owned_files_with_the_installed_shim() {
 
                 let stamp = write_stamp(&entry);
                 assert!(
-                    converge(t, Some(cfg.clone())).unwrap().rewritten.is_empty(),
+                    converge(t, Some(cfg.clone()))
+                        .unwrap()
+                        .unwrap()
+                        .rewritten
+                        .is_empty(),
                     "{}",
                     t.name
                 );
@@ -3090,7 +3094,7 @@ fn converge_rewrites_only_stale_owned_files_with_the_installed_shim() {
                 });
                 let other = abs_fixture("/opt/two/pixtuoid-hook", r"C:\two\pixtuoid-hook.exe");
                 let rewritten = temp_env::with_var(io::HOOK_OVERRIDE_ENV, Some(&other), || {
-                    converge(t, Some(cfg.clone())).unwrap().rewritten
+                    converge(t, Some(cfg.clone())).unwrap().unwrap().rewritten
                 });
                 assert_eq!(
                     rewritten,
@@ -3144,7 +3148,7 @@ fn converge_never_re_enables_an_openclaw_plugin_the_user_disabled() {
         .unwrap();
 
         assert_eq!(
-            rewritten_paths(&converge(&OPENCLAW, Some(cfg.clone())).unwrap()),
+            rewritten_paths(&converge(&OPENCLAW, Some(cfg.clone())).unwrap().unwrap()),
             [entry]
         );
         assert_eq!(io::read_config(&cfg).unwrap(), disabled);
@@ -3176,7 +3180,7 @@ fn converge_skips_a_locked_file_and_still_reports_the_rest() {
         let stale = io::read_config(&locked).unwrap();
 
         let _held = io::lock_config(&locked).unwrap();
-        let done = converge(&OPENCLAW, Some(cfg.clone())).unwrap();
+        let done = converge(&OPENCLAW, Some(cfg.clone())).unwrap().unwrap();
         assert_eq!(rewritten_paths(&done), [entry]);
         assert_eq!(
             done.failed.iter().map(|(p, _)| p).collect::<Vec<_>>(),
@@ -3260,7 +3264,7 @@ fn converge_leaves_a_disconnected_owned_primary_alone() {
             uninstall_target(t, Some(cfg.clone())).unwrap();
             let stub = io::read_config(&cfg).unwrap();
             assert!(
-                converge(t, Some(cfg.clone())).unwrap().rewritten.is_empty(),
+                converge(t, Some(cfg.clone())).unwrap().is_none(),
                 "{}",
                 t.name
             );
@@ -3290,19 +3294,14 @@ fn converge_heals_a_missing_sibling_but_not_a_missing_entry() {
 
         std::fs::remove_file(sibling).unwrap();
         assert_eq!(
-            rewritten_paths(&converge(&OPENCLAW, Some(cfg.clone())).unwrap()),
+            rewritten_paths(&converge(&OPENCLAW, Some(cfg.clone())).unwrap().unwrap()),
             std::slice::from_ref(sibling)
         );
         assert!(sibling.exists());
 
         std::fs::remove_file(entry).unwrap();
         std::fs::write(sibling, "{}").unwrap();
-        assert!(
-            converge(&OPENCLAW, Some(cfg.clone()))
-                .unwrap()
-                .rewritten
-                .is_empty()
-        );
+        assert!(converge(&OPENCLAW, Some(cfg.clone())).unwrap().is_none());
         assert!(!entry.exists());
     });
 }
@@ -3321,7 +3320,7 @@ fn converge_stamps_a_pre_stamp_claude_hooks_file() {
     .unwrap();
 
     assert_eq!(
-        rewritten_paths(&converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap()),
+        rewritten_paths(&converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap().unwrap()),
         std::slice::from_ref(&cfg)
     );
     let stamped = (CLAUDE.hook_command)(std::path::Path::new(io::HOOK_BIN), false).unwrap();
@@ -3351,7 +3350,7 @@ fn converge_stamps_a_pre_source_windows_claude_hooks_file() {
     .unwrap();
 
     assert_eq!(
-        rewritten_paths(&converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap()),
+        rewritten_paths(&converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap().unwrap()),
         std::slice::from_ref(&cfg)
     );
     let doc: serde_json::Value = serde_json::from_str(&io::read_config(&cfg).unwrap()).unwrap();

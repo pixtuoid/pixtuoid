@@ -327,10 +327,11 @@ pub(crate) struct Converged {
 
 /// Rewrite each of `t`'s owned files that differs from this binary's render. Nothing
 /// else: a config merge or a host registration is a consent only `connect` asks for,
-/// so [`converge_files`] is never handed either.
-pub(crate) fn converge(t: &Target, config: Option<PathBuf>) -> Result<Converged> {
+/// so [`converge_files`] is never handed either. `None` on [`OwnedState::Unknown`],
+/// whose files no copy the CLI runs may be refreshed from either.
+pub(crate) fn converge(t: &Target, config: Option<PathBuf>) -> Result<Option<Converged>> {
     let Some(files) = t.primary.owned_files() else {
-        return Ok(Converged::default());
+        return Ok(Some(Converged::default()));
     };
     let primary = write_path(t, config)?;
     converge_files(files, t.hook_command, &primary)
@@ -340,10 +341,12 @@ fn converge_files(
     files: target::OwnedFiles,
     hook_command: target::HookCommand,
     primary: &std::path::Path,
-) -> Result<Converged> {
+) -> Result<Option<Converged>> {
     let mut done = Converged::default();
-    let OwnedState::Differs(stale) = owned_state(files, hook_command, primary)? else {
-        return Ok(done);
+    let stale = match owned_state(files, hook_command, primary)? {
+        OwnedState::Differs(stale) => stale,
+        OwnedState::Current => return Ok(Some(done)),
+        OwnedState::Unknown => return Ok(None),
     };
     for (p, _) in stale {
         // Re-derived under the lock: a concurrent connect may have re-pointed the shim.
@@ -359,7 +362,7 @@ fn converge_files(
             Err(e) => done.failed.push((p, e)),
         }
     }
-    Ok(done)
+    Ok(Some(done))
 }
 
 /// Put each file a convergence rewrote back to the content it replaced, which a
