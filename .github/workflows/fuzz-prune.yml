@@ -1,10 +1,10 @@
 name: fuzz prune
 
 # "If batch fuzzing is running, you must also run corpus pruning"
-# (https://github.com/google/clusterfuzzlite/blob/884713a6c30a92e5e8544c39945cd7cb630abcd1/docs/running-clusterfuzzlite/github_actions.md?plain=1#L190). Its own
+# (https://github.com/google/clusterfuzzlite/blob/884713a6c30a92e5e8544c39945cd7cb630abcd1/docs/running-clusterfuzzlite/github_actions.md#batch-fuzzing). Its own
 # run, not a job of fuzz.yml's: each uploads one artifact per target under the same
-# name, and "Artifact names must be unique" within a run
-# (https://github.com/actions/upload-artifact/blob/v7.0.2/README.md?plain=1#L271).
+# name (https://github.com/google/oss-fuzz/blob/ad04878a77986daa718570b0f7c277d98be76b8d/infra/cifuzz/filestore/github_actions/__init__.py#L110), and "Artifact names must be unique" within a run
+# (https://github.com/actions/upload-artifact/blob/v7.0.2/README.md#not-uploading-to-the-same-artifact).
 on:
   schedule:
     - cron: "17 11 * * *" # daily 11:17 UTC, past fuzz.yml's run

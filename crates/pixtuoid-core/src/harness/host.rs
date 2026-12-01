@@ -85,7 +85,7 @@ pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
         // (nodejs.org/api/child_process.html, "Default Windows shell").
         "ComSpec",
         // TMPDIR's twins: GetTempPath reads TMP, then TEMP, then
-        // USERPROFILE, a sandbox home (learn.microsoft.com, GetTempPath2W).
+        // USERPROFILE, a sandbox home (https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppath2w).
         "TMP",
         "TEMP",
     ],

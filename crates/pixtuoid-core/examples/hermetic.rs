@@ -103,7 +103,9 @@ mod run {
     /// (a subcommand, flag, field or the `latest` tag), a package name, which
     /// npm keeps URL-safe
     /// (<https://docs.npmjs.com/cli/v11/configuring-npm/package-json#name>), or a parsed
-    /// [`Version`], none holding a character `cmd.exe` escapes.
+    /// [`Version`], none holding a character `cmd.exe` escapes (a batch file
+    /// decodes its arguments non-standardly:
+    /// <https://doc.rust-lang.org/std/process/struct.Command.html#method.arg>).
     const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
 
     /// Whether `name` is on `list`, as `windows` compares variable names: there
@@ -2023,9 +2025,9 @@ mod run {
         let model = Reaped(
             model
                 // Codex's subagent tools are namespaced Responses tools
-                // (https://github.com/openai/codex/blob/rust-v0.163.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L31),
+                // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/src/tools/handlers/multi_agents/spawn.rs#L34),
                 // which only this mode lets a script call
-                // (https://github.com/CopilotKit/aimock/blob/v1.45.0/CHANGELOG.md?plain=1#L20, 1.45.0).
+                // (https://github.com/CopilotKit/aimock/blob/v1.48.0/CHANGELOG.md?plain=1#L71).
                 .args(["--responses-tools", "extended"])
                 .args(["-p", &port.to_string(), "-f"])
                 .arg(&script)

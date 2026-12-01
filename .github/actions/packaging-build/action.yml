@@ -11,10 +11,12 @@ runs:
       run: |
         set -euo pipefail
         # The Ubuntu image keeps Homebrew off PATH ("Homebrew note",
-        # https://github.com/actions/runner-images/blob/b5fe94923bb682f9054a06b78ec6cc91340aaf8d/images/ubuntu/Ubuntu2404-Readme.md?plain=1#L50).
+        # https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/Ubuntu2604-Readme.md#homebrew-note).
         if [[ $RUNNER_OS == Linux ]]; then eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"; fi
-        # The images set HOMEBREW_NO_AUTO_UPDATE, and homebrew-core's test-bot
-        # runs Homebrew/brew's HEAD, which only a developer's update reaches
+        # The images set HOMEBREW_NO_AUTO_UPDATE (https://github.com/actions/runner-images/blob/ubuntu26/20261122.9/images/ubuntu/scripts/build/install-homebrew.sh#L18),
+        # and homebrew-core's test-bot runs Homebrew/brew's HEAD
+        # (https://github.com/Homebrew/actions/blob/b4c226ae32acab42c7c2c0745ad224a1e9958022/setup-homebrew/main.sh#L49),
+        # which only a developer's update reaches
         # (https://github.com/Homebrew/brew/blob/53c5856230/Library/Homebrew/cmd/update.sh#L595-L602).
         HOMEBREW_DEVELOPER=1 brew update
         version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"

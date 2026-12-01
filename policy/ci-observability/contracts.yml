@@ -35,10 +35,17 @@
     - .github/actions/gen-demos/action.yml
     - .github/actions/gen-wasm/action.yml
   why: >-
-    The site jobs run both, and a second rust-cache in one job saves an empty
-    target: the first's cleanup removes cargo before the second's runs
-    `cargo metadata` (Swatinem/rust-cache v2.9.3 README: https://github.com/Swatinem/rust-cache/blob/v2.9.3/README.md?plain=1#L176 and #L210-L211). Every
-    cache miss then rebuilds release from scratch, and nothing goes red.
+    The site jobs run both, and a second rust-cache in one job empties the
+    first's target. Post steps run last-first
+    (https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L71),
+    so the second's cleanup removes `~/.cargo/bin`
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/README.md#known-issues)
+    before the first saves: its `cargo metadata`
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/README.md#cache-details)
+    then fails, so the cleanup keeps none of target
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/workspace.ts#L34-L37,
+    https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/cleanup.ts#L65-L67).
+    Every cache miss then rebuilds release from scratch, and nothing goes red.
   assert: |
     all(.runs.steps[]; (.uses // "") | test("setup-cargo-just|rust-cache") | not)
   break:
