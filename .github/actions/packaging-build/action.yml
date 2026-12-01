@@ -23,8 +23,8 @@ runs:
         # (https://github.com/Homebrew/brew/blob/53c5856230/Library/Homebrew/cmd/update.sh#L595-L602).
         HOMEBREW_DEVELOPER=1 brew update
         version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
-        # A tag's tarball is its `git archive` (docs.github.com/en/repositories/
-        # working-with-files/using-files/downloading-source-code-archives), and
+        # A tag's tarball is its `git archive`
+        # (https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives#overview-of-source-code-archives), and
         # its name gives `test do` the version it asserts
         # (https://docs.brew.sh/Formula-Cookbook#version-detection-failures).
         tarball="$RUNNER_TEMP/pixtuoid-$version.tar.gz"

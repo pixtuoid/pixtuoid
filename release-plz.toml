@@ -82,5 +82,5 @@ git_tag_enable = true
 git_release_enable = true
 git_release_draft = true
 # Titled as its tag: the default prefixes the package in a multi-package
-# workspace (release-plz.dev/docs/config, `git_release_name`).
+# workspace (https://release-plz.dev/docs/config#the-git_release_name-field-package-section).
 git_release_name = "v{{ version }}"

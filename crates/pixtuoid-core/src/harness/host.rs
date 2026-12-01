@@ -82,7 +82,7 @@ pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
         // include a valid %SystemRoot%" (https://docs.python.org/3/library/subprocess.html#popen-constructor).
         "SystemRoot",
         // A CLI's shell: Node falls back to `cmd.exe` without it
-        // (nodejs.org/api/child_process.html, "Default Windows shell").
+        // (https://nodejs.org/api/child_process.html#child_process_default_windows_shell).
         "ComSpec",
         // TMPDIR's twins: GetTempPath reads TMP, then TEMP, then
         // USERPROFILE, a sandbox home (https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppath2w#remarks).
