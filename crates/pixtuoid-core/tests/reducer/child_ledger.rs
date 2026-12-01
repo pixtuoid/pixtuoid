@@ -1762,9 +1762,9 @@ fn a_late_prompt_of_a_closed_turn_names_no_turn() {
     );
 }
 
-/// Swapped prompts can also leave the mark on the turn still open (#242): its
+/// Swapped prompts can also leave the name on the turn still open (#242): its
 /// end walks the child out, and the next turn's start, written after it, brings
-/// it back without that mark, in the next read or in the same one, which leaves
+/// it back without that name, in the next read or in the same one, which leaves
 /// no walkout to see, so the next turn's end still ends it.
 #[test]
 fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
@@ -1799,7 +1799,7 @@ fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
             if split && s == 6 {
                 assert!(
                     !cx.live(&scene),
-                    "T1's end left it working: the late T1 prompt never took the mark"
+                    "T1's end left it working: the late T1 prompt never took the name"
                 );
             }
         }
@@ -1817,17 +1817,17 @@ fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
         );
         assert!(
             !cx.live(&scene),
-            "split {split}: a stale mark kept the child past T2's end"
+            "split {split}: a stale name kept the child past T2's end"
         );
     }
 }
 
 /// A hook and a transcript read are independent producers: a prompt naming a
 /// newer turn can land while a replay is between its older turns. The replay's
-/// next start revives the child keeping that mark, so the older turn's end
+/// next start revives the child keeping that named turn, so the older turn's end
 /// can't walk it out mid-turn.
 #[test]
-fn a_codex_childs_next_turn_revive_keeps_a_mark_ahead_of_its_rollout() {
+fn a_codex_childs_next_turn_revive_keeps_a_named_turn_ahead_of_its_rollout() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let cx = CodexTurns::ids();
