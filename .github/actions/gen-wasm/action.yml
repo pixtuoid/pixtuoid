@@ -33,7 +33,7 @@ runs:
       with:
         path: ${{ steps.versions.outputs.tarball }}
         key: binaryen-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.binaryen }}
-    # Not via taiki-e/install-action: binaryen is not in its TOOLS.md (checked).
+    # Not via taiki-e/install-action: binaryen is not in github.com/taiki-e/install-action/blob/main/TOOLS.md.
     - name: Install wasm-opt
       shell: bash
       env:
