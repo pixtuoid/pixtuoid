@@ -62,7 +62,7 @@ name = "pixtuoid"
 # The list is every other PUBLISHED workspace member: `changelog_include` adds a
 # listed package's commits to this changelog
 # (https://release-plz.dev/docs/config#the-changelog_include-field), and an
-# unpublished crate's change nothing the released package carries. A commit touching no packaged file —
+# unpublished crate's commits change nothing the released package carries. A commit touching no packaged file —
 # site/, ci, and npm/ or release.yml packaging too — stays out
 # (https://release-plz.dev/docs/faq#release-plz-opens-a-pr-too-often):
 # add a user-facing one by hand on the release PR, as the last act before merging.
