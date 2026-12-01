@@ -129,7 +129,7 @@ impl Drive {
         // Each line arrives alone, so it is a read of its own.
         let (own, mut fold) = (self.own_agent(), Fold::default());
         let read = |line: &WireLine, events| {
-            fold.deliver(self, own, &[Some(line.as_str())], events, line.vouch)
+            fold.deliver(self, own, &[Some(line.as_str())], events, Some(&line.vouch))
         };
         let sink = BreadcrumbSink::default();
         let (hooks, transcript) = tracing::subscriber::with_default(sink.clone(), || {

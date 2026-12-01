@@ -27,6 +27,7 @@ use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -388,22 +389,11 @@ impl WireBody {
     ///
     /// If `file` cannot be read or lies in no recorded capture.
     pub fn read_recorded(file: &Path) -> std::io::Result<Self> {
-        let (_, bytes) = recorded_bytes(&sources_root(), file)?;
+        let (capture, bytes) = recorded_bytes(&sources_root(), file)?;
         Ok(Self {
             bytes,
-            vouch: Vouch::Capture,
+            vouch: Vouch::Capture(capture.dir.into()),
         })
-    }
-
-    /// The bytes of `file`, a transcript in this host's local corpus, which
-    /// no provenance vouches for: `corpus_check`'s census reads the real wire
-    /// wherever a CLI wrote it.
-    ///
-    /// # Errors
-    ///
-    /// If `file` cannot be read.
-    pub fn read_local_corpus(file: &Path) -> std::io::Result<Self> {
-        std::fs::read(file).map(Self::unchecked)
     }
 
     /// Bytes the harness itself vouches for, as [`WireLine::unchecked`].
@@ -420,17 +410,76 @@ impl WireBody {
     }
 }
 
+/// This host's local corpus of a source: the transcripts its watcher reads
+/// under the root the host resolves for it. No provenance vouches for them, so
+/// only [`Self::of`] names one, and no path a caller picks reaches it.
+#[cfg(feature = "native")]
+#[derive(Debug)]
+pub struct LocalCorpus {
+    root: PathBuf,
+    files: Vec<PathBuf>,
+}
+
+#[cfg(feature = "native")]
+impl LocalCorpus {
+    /// `source`'s, its transcripts sorted; `None` when the host resolves no
+    /// root for it.
+    pub fn of(source: &str) -> Option<Self> {
+        let root = crate::source::resolved_source_root(source)?;
+        let mut files = transcripts_under(source, &root);
+        files.sort();
+        Some(Self { root, files })
+    }
+
+    /// The root its transcripts lie under.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Its transcripts.
+    pub fn files(&self) -> &[PathBuf] {
+        &self.files
+    }
+
+    /// Each transcript with its bytes, read as the iteration reaches it.
+    pub fn read(&self) -> impl Iterator<Item = (&Path, std::io::Result<WireBody>)> {
+        (self.files.iter()).map(|f| (f.as_path(), std::fs::read(f).map(WireBody::unchecked)))
+    }
+}
+
 /// What vouches for wire bytes, and so for the meta file a [`Fold`] reads
-/// beside their transcript: strictest first, the order a feed's lines are
-/// judged in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// beside their transcript.
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Vouch {
-    /// A committed capture's provenance, which covers only that capture's
-    /// files.
-    Capture,
+    /// The committed capture at this canonical dir, whose provenance covers
+    /// only its own files.
+    Capture(Arc<Path>),
     /// The bytes' origin alone: a run, the tap, a fuzz input, a probe, a rule
     /// test, or a host's local corpus.
     Unchecked,
+}
+
+impl Vouch {
+    /// What vouches for one feed: the capture its recorded lines share, which
+    /// a second capture's line fails; [`Self::Unchecked`] when the harness
+    /// vouches for every line; `None` for an empty feed.
+    fn of_feed<'a>(lines: impl IntoIterator<Item = &'a Self>) -> Option<Self> {
+        lines
+            .into_iter()
+            .fold(None, |feed, line| match (feed, line) {
+                (Some(Self::Capture(dir)), Self::Capture(other)) => {
+                    assert!(
+                        dir == *other,
+                        "a feed of two captures' lines: {} and {}",
+                        dir.display(),
+                        other.display()
+                    );
+                    Some(Self::Capture(dir))
+                }
+                (Some(capture @ Self::Capture(_)), Self::Unchecked) => Some(capture),
+                (None | Some(Self::Unchecked), line) => Some(line.clone()),
+            })
+    }
 }
 
 /// `file`'s units, a recorded capture's, framed by its source.
@@ -438,10 +487,11 @@ fn recorded_lines(root: &Path, file: &Path) -> std::io::Result<Vec<WireLine>> {
     let (capture, bytes) = recorded_bytes(root, file)?;
     let text = String::from_utf8(bytes)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let dir = Arc::<Path>::from(capture.dir.as_path());
     Ok((wire_units(&capture.source, file, &text).into_iter())
         .map(|unit| WireLine {
             line: unit.to_owned(),
-            vouch: Vouch::Capture,
+            vouch: Vouch::Capture(Arc::clone(&dir)),
         })
         .collect())
 }
@@ -805,10 +855,9 @@ impl Fold {
         I::Item: Borrow<WireLine>,
     {
         let lines: Vec<I::Item> = lines.into_iter().collect();
-        // An empty feed carries no vouch of its own, so it gets the strictest.
-        let vouch = (lines.iter().map(|l| l.borrow().vouch).min()).unwrap_or(Vouch::Capture);
+        let vouch = Vouch::of_feed(lines.iter().map(|l| &l.borrow().vouch));
         let text = lines.iter().map(|l| Some(l.borrow().as_str()));
-        self.run(drive, text, at, vouch);
+        self.run(drive, text, at, vouch.as_ref());
     }
 
     /// [`Self::feed`] over wire bytes, cut into lines as the watcher cuts them: a
@@ -816,7 +865,7 @@ impl Fold {
     pub fn feed_body(&mut self, drive: &Drive, body: &WireBody, at: SystemTime) {
         use crate::source::admit::{lines, whole};
         let lines = lines(whole(body.as_bytes())).map(Result::ok);
-        self.run(drive, lines, at, body.vouch);
+        self.run(drive, lines, at, Some(&body.vouch));
     }
 
     /// Advance to `at` with no line: past a grace window, its sweep fires.
@@ -910,7 +959,7 @@ impl Fold {
     }
 
     /// `None` is a line whose bytes are not UTF-8, so not JSON either.
-    fn run<I, S>(&mut self, drive: &Drive, lines: I, at: SystemTime, vouch: Vouch)
+    fn run<I, S>(&mut self, drive: &Drive, lines: I, at: SystemTime, vouch: Option<&Vouch>)
     where
         I: IntoIterator<Item = Option<S>>,
         S: AsRef<str>,
@@ -949,7 +998,7 @@ impl Fold {
         own: Option<AgentId>,
         lines: &[Option<S>],
         decoded: Vec<AgentEvent>,
-        vouch: Vouch,
+        vouch: Option<&Vouch>,
     ) -> Vec<Delivered> {
         let lives = match own {
             Some(own) => each_life(decoded, own),
@@ -971,7 +1020,12 @@ impl Fold {
     /// What the transcript's meta file holds, read once, as the watcher's
     /// `read_meta_file`: after a read its claim stands on, the first time the
     /// file holds one whole value. `vouch` is that read's.
-    fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>, vouch: Vouch) -> Vec<AgentEvent> {
+    fn meta_file(
+        &mut self,
+        drive: &Drive,
+        own: Option<AgentId>,
+        vouch: Option<&Vouch>,
+    ) -> Vec<AgentEvent> {
         let (
             Some((source, path)),
             Some(Sighted {
@@ -991,19 +1045,27 @@ impl Fold {
             return Vec::new();
         };
         let read = match vouch {
+            Some(Vouch::Unchecked) => {
+                crate::source::read_bounded_bytes(&file, MetaFile::MAX_BYTES as u64).ok()
+            }
             // A capture vouches only for its own files, so a meta file beside
-            // its lines anywhere else is composed: the test fails on it.
-            Vouch::Capture => match recorded_bytes(&sources_root(), &file) {
-                Ok((_, mut bytes)) => {
+            // its lines in another capture, or in none, is not theirs; an empty
+            // feed's must at least be recorded.
+            lines => match recorded_bytes(&sources_root(), &file) {
+                Ok((capture, mut bytes)) => {
+                    if let Some(Vouch::Capture(dir)) = lines {
+                        assert!(
+                            capture.dir == **dir,
+                            "another capture's meta file than its lines': {}",
+                            file.display()
+                        );
+                    }
                     bytes.truncate(MetaFile::MAX_BYTES);
                     Some(bytes)
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => panic!("a meta file beside recorded lines: {e}"),
             },
-            Vouch::Unchecked => {
-                crate::source::read_bounded_bytes(&file, MetaFile::MAX_BYTES as u64).ok()
-            }
         };
         meta_file.take(claim, read, &path.to_string_lossy(), source)
     }
@@ -1016,7 +1078,7 @@ impl Fold {
         lines: &[Option<S>],
         decoded: Vec<AgentEvent>,
         at: SystemTime,
-        vouch: Vouch,
+        vouch: Option<&Vouch>,
     ) {
         for event in self.deliver(drive, own, lines, decoded, vouch) {
             self.apply(drive.transport, event, at);
@@ -1507,6 +1569,60 @@ mod tests {
         std::fs::write(meta, r#"{"agentType":"general-purpose"}"#).expect("write");
         let drive = Drive::transcript_at(SOURCE, &copy).expect("a transcript");
         drive.seeded().lines(&lines);
+    }
+
+    /// A child's transcript of `scenario`, a claude-code recording, which keeps a
+    /// meta file beside it.
+    fn recorded_child(scenario: &str) -> PathBuf {
+        const SOURCE: &str = "claude-code";
+        let capture = fixtures_dir(&sources_root(), SOURCE).join(scenario);
+        (transcripts_in(SOURCE, &capture).into_iter())
+            .find(|t| detect_parent_id(t, SOURCE).is_some())
+            .expect("its child")
+    }
+
+    /// One recording's lines keyed on another's transcript would read that
+    /// other's meta file as theirs: the drive fails instead.
+    #[test]
+    #[should_panic(expected = "another capture's meta file")]
+    fn a_meta_file_of_another_capture_than_its_lines_fails() {
+        let lines =
+            WireLine::read_recorded(&recorded_child("subagent-hermetic")).expect("recorded");
+        let other = recorded_child("subagent-stop-hook-fg-hermetic");
+        let drive = Drive::transcript_at("claude-code", &other).expect("a transcript");
+        drive.seeded().lines(&lines);
+    }
+
+    /// One feed's lines of two recordings vouch for no one capture's meta file.
+    #[test]
+    #[should_panic(expected = "two captures")]
+    fn a_feed_of_two_captures_lines_fails() {
+        let child = recorded_child("subagent-stop-hook-fg-hermetic");
+        let mut lines = WireLine::read_recorded(&child).expect("recorded");
+        let other = recorded_child("subagent-hermetic");
+        lines.extend(WireLine::read_recorded(&other).expect("recorded"));
+        let drive = Drive::transcript_at("claude-code", &child).expect("a transcript");
+        drive.seeded().lines(&lines);
+    }
+
+    /// A local corpus is what its source's watcher reads under the root the
+    /// host resolves for it, each transcript with its bytes.
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_local_corpus_is_the_transcripts_under_its_sources_resolved_root() {
+        const SOURCE: &str = "claude-code";
+        let var = (registry::descriptor_for(SOURCE).and_then(|d| d.home_env)).expect("an override");
+        let home = tempfile::tempdir().expect("tempdir");
+        let resolved = || temp_env::with_var(var, Some(home.path()), || LocalCorpus::of(SOURCE));
+        let root = resolved().expect("a root").root;
+        let transcript = root.join("-repo/0b9f3c1e-1111-4222-8333-944455556666.jsonl");
+        std::fs::create_dir_all(transcript.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(&transcript, "{}\n").expect("write");
+        let corpus = resolved().expect("a root");
+        let read: Vec<_> = (corpus.read())
+            .map(|(f, body)| (f.to_path_buf(), body.expect("read").as_bytes().to_vec()))
+            .collect();
+        assert_eq!(read, [(transcript, b"{}\n".to_vec())]);
     }
 
     /// A committed capture's file reads as recorded, and a file written

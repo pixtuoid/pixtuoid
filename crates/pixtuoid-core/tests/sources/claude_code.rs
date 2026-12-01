@@ -439,13 +439,12 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
     let dir = super::captures::scenario_dir(SRC, "tool-run-hermetic");
     let transcript = pixtuoid_core::harness::transcript_in(SRC, &dir)
         .unwrap_or_else(|found| panic!("one recorded transcript, found {found:?}"));
-    let body = WireBody::read_recorded(&transcript).expect("a committed recording");
-    let text = std::str::from_utf8(body.as_bytes()).expect("a recording is UTF-8");
+    let lines = super::captures::fixture_lines(&transcript);
 
     let mut per_line = 0;
     let mut per_message = std::collections::BTreeMap::new();
-    for line in text.lines() {
-        let v: serde_json::Value = serde_json::from_str(line).expect("recorded JSON");
+    for line in &lines {
+        let v: serde_json::Value = serde_json::from_str(line.as_str()).expect("recorded JSON");
         if v["type"] != "assistant" {
             continue;
         }
@@ -471,7 +470,7 @@ fn the_meter_is_the_sum_per_message_of_a_recorded_run() {
     let driven = Drive::transcript_at(SRC, &transcript)
         .expect("a transcript source")
         .seeded()
-        .body(&body);
+        .lines(&lines);
     driven.assert_clean("claude-code tool run");
     let meter: u64 = driven.scene.agents.values().map(|a| a.tokens_used).sum();
     assert_eq!(meter, per_message);
