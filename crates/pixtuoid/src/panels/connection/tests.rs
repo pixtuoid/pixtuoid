@@ -140,8 +140,8 @@ fn live_for_counts_groups_and_ages() {
         }
     );
 
-    let health = [SourceDeath::new("codex", "boom")];
-    let cx = live_for(now, "codex", &scene, &health);
+    let deaths = [SourceDeath::new("codex", "boom")];
+    let cx = live_for(now, "codex", &scene, &deaths);
     assert_eq!(
         cx.facet,
         LiveFacet::Agents {

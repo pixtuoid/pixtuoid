@@ -15,7 +15,7 @@ use pixtuoid_core::state::SceneState;
 
 // Re-exported so this module, the painter and the harness keep their
 // `connection::…` paths; the model itself lives in `crate::sources`.
-pub(crate) use crate::sources::{ConnState, ConnectionRow, build_rows, placeholder_rows};
+pub(crate) use crate::sources::{ConnState, ConnectionRow, Health, build_rows, placeholder_rows};
 
 /// WHAT is live for one row — a TYPED split, because the two source classes have
 /// nothing to count in common. An `Agent` source's liveness is its `AgentSlot`s; a
@@ -108,9 +108,9 @@ pub(crate) fn live_for(
     now: SystemTime,
     source_id: &str,
     scene: &SceneState,
-    health: &[SourceDeath],
+    deaths: &[SourceDeath],
 ) -> LiveInfo {
-    let dead = crate::sources::died(source_id, health);
+    let dead = crate::sources::died(source_id, deaths);
     // Registry-driven, so a second daemon source inherits this the day its row
     // lands — no name match here.
     let is_daemon =
@@ -156,14 +156,14 @@ pub(crate) fn live_view(
     now: SystemTime,
     rows: &[ConnectionRow],
     scene: &SceneState,
-    health: &[SourceDeath],
+    deaths: &[SourceDeath],
     job: Option<&super::PanelJob>,
 ) -> Vec<(ConnectionRow, LiveInfo)> {
     rows.iter()
         .map(|r| {
             let live = LiveInfo {
                 in_flight: job.and_then(|j| j.op_for(r.source_id)),
-                ..live_for(now, r.source_id, scene, health)
+                ..live_for(now, r.source_id, scene, deaths)
             };
             (r.clone(), live)
         })
@@ -207,10 +207,9 @@ impl SourceOp {
 /// THE Sources-panel failure line, `{display_name}: {what failed} — {reason}`.
 ///
 /// Every site that words a failed bind/unbind rides this — the panel's own
-/// [`keys::SOURCE_TOGGLE`](crate::panels::keys::SOURCE_TOGGLE)
-/// toggle and the onboarding apply's surfacing, which routes its failures onto
-/// this very panel — so a retry on the row reads the sentence the failure first
-/// gave.
+/// [`PanelJob::Change`](crate::panels::PanelJob::Change), whichever key started
+/// it, and the onboarding apply's surfacing, which routes its failures onto this
+/// very panel — so a retry on the row reads the sentence the failure first gave.
 pub(crate) fn format_failure(op: SourceOp, display_name: &str, reason: &str) -> String {
     let what = match op {
         SourceOp::Connect => "connect failed",

@@ -1,11 +1,12 @@
-//! The agents' turns: the one turn each has open and the turns its slot has
-//! closed, and the rules a [`AgentEvent::TurnStart`] or [`AgentEvent::TurnEnd`]
-//! follows. A thread runs one turn at a time, so a start of another turn proves
+//! The agents' turns: the one turn each has open, the turns its slot has closed
+//! and the turn its hooks last named, and the rules a [`AgentEvent::TurnStart`],
+//! [`AgentEvent::TurnEnd`] or [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a start of another turn proves
 //! the open one ended, and so does another turn's end where one ordered stream
 //! carries both brackets ([`Brackets::OneStream`]).
 //!
 //! [`AgentEvent::TurnStart`]: crate::AgentEvent::TurnStart
 //! [`AgentEvent::TurnEnd`]: crate::AgentEvent::TurnEnd
+//! [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
 
 use std::collections::{HashMap, HashSet};
 
@@ -490,7 +491,7 @@ mod tests {
         assert_eq!(
             turns.named(&id()),
             Some(&key("b")),
-            "a closed turn's late name replaced the mark"
+            "a closed turn's late name replaced the named turn"
         );
         assert_eq!(
             turns.start(id(), key("b")),
@@ -498,10 +499,10 @@ mod tests {
             "the named turn closed"
         );
         turns.end_life(id());
-        assert_eq!(turns.named(&id()), None, "the mark outlived its life");
+        assert_eq!(turns.named(&id()), None, "the named turn outlived its life");
         turns.name(id(), key("c"));
         turns.retain(|_| false);
-        assert_eq!(turns.named(&id()), None, "the mark outlived its slot");
+        assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");
     }
 
     #[derive(Clone, Debug)]

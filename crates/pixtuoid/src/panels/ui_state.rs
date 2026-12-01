@@ -419,8 +419,9 @@ impl UiState {
     /// Park the selection on `source_id`'s row, leaving it where it is when the
     /// panel has no such row. `open_connection` deliberately CARRIES the previous
     /// index, so a caller that opens the panel about ONE source has to say which;
-    /// otherwise the [`keys::SOURCE_TOGGLE`](super::keys::SOURCE_TOGGLE) it
-    /// offers acts on an unrelated row. Unlike `connection_move` this keeps
+    /// otherwise the [`keys::SOURCE_TOGGLE`](super::keys::SOURCE_TOGGLE) and
+    /// [`keys::SOURCE_RECONNECT`](super::keys::SOURCE_RECONNECT) it offers act on
+    /// an unrelated row. Unlike `connection_move` this keeps
     /// `last_result` — the reason the panel opened.
     pub(crate) fn select_connection_source(&mut self, source_id: &str) {
         if let Some(idx) = self
@@ -474,14 +475,14 @@ impl UiState {
         });
     }
 
-    /// Compute this frame's renderer mirrors from the live scene + health
+    /// Compute this frame's renderer mirrors from the live scene + source deaths
     /// snapshot. Mutates the pieces that are themselves per-frame state: the
     /// dashboard reanchor/scroll clamp and the onboarding close-fade expiry.
     pub(crate) fn build_frames(
         &mut self,
         now: SystemTime,
         scene: &SceneState,
-        health: &[SourceDeath],
+        deaths: &[SourceDeath],
     ) -> RenderFrames {
         let unsaved: Vec<&str> = self
             .unsaved
@@ -489,7 +490,7 @@ impl UiState {
             .filter(|&(_, &failed)| failed)
             .map(|(setting, _)| setting.name())
             .collect();
-        let warning = footer_warning(health, &unsaved, &self.drift.prefixes());
+        let warning = footer_warning(deaths, &unsaved, &self.drift.prefixes());
 
         // Re-anchor the selection by AgentId — an agent may have exited.
         let dashboard_frame = if self.dashboard.open {
@@ -525,7 +526,7 @@ impl UiState {
                     now,
                     &self.connection.rows,
                     scene,
-                    health,
+                    deaths,
                     self.running_job.as_ref(),
                 ),
                 selected: self.connection.selected,

@@ -35,10 +35,19 @@
     - .github/actions/gen-demos/action.yml
     - .github/actions/gen-wasm/action.yml
   why: >-
-    The site jobs run both, and a second rust-cache in one job saves an empty
-    target: the first's cleanup removes cargo before the second's runs
-    `cargo metadata` (Swatinem/rust-cache README, "Known issues"). Every
-    cache miss then rebuilds release from scratch, and nothing goes red.
+    The site jobs run both, and a second rust-cache in one job empties the
+    first's target whenever the second saves (setup-cargo-just saves on main
+    only, past a cache miss). Post steps run last-first
+    (https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/StepsRunner.cs#L71),
+    so the second's cleanup removes the `~/.cargo/bin` files present before it
+    ran, cargo among them
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/README.md#known-issues)
+    before the first saves: its `cargo metadata`
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/README.md#cache-details)
+    then fails, so the cleanup keeps none of target
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/workspace.ts#L34-L37,
+    https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/cleanup.ts#L65-L79).
+    Every cache miss then rebuilds release from scratch, and nothing goes red.
   assert: |
     all(.runs.steps[]; (.uses // "") | test("setup-cargo-just|rust-cache") | not)
   break:
@@ -267,8 +276,7 @@
   expected: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
   why: >-
     As only-main-saves-the-rust-cache's. The save repeats the restore's key and
-    paths, the paths being part of the cache version (actions/cache README,
-    "Cache Version"): any difference saves an entry no restore hits.
+    paths, the paths being part of the cache version (https://github.com/actions/cache/blob/v6.1.0/README.md#cache-version): any difference saves an entry no restore hits.
   assert: |
     [.runs.steps[] | select((.uses // "") | startswith("actions/cache/"))] as $c
     | [$c[] | select(.uses | startswith("actions/cache/save@"))] as $save

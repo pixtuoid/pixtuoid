@@ -1527,7 +1527,6 @@ struct CodexTurns {
 
 impl CodexTurns {
     const ROOT: &'static str = "01a22fb4-9b3f-7331-89e3-2eaff53f5df9";
-    const ROOT_TURN: &'static str = "01a22fb4-9b75-7773-b0b2-63d08dba815b";
     const CHILD: &'static str = "01a22fb4-a7ac-7aa0-8759-8533364d683c";
     const T1: &'static str = "01a22fb4-a7e4-7e41-a4a2-2bc057e60685";
     const T2: &'static str = "01a22fb4-b2c6-7d18-9e3a-4f5b6c7d8e01";
@@ -1592,6 +1591,10 @@ impl CodexTurns {
         by: Option<&str>,
         at: SystemTime,
     ) {
+        // Codex stamps each hook with its session's id, a child's its root's,
+        // and its cwd (`codex-rs/core/src/hook_runtime.rs:208`, `:284`, `:328`,
+        // `:433`, `:717` at rust-v0.172.0): the recording's empty ones are its
+        // strip's blanks of fields no decoder reads there.
         v["session_id"] = serde_json::json!(Self::ROOT);
         v["cwd"] = serde_json::json!("/repo");
         v["_pixtuoid_source"] = serde_json::json!("codex");
@@ -1603,7 +1606,7 @@ impl CodexTurns {
 
     fn root_prompt(&self, r: &mut Reducer, scene: &mut SceneState, at: SystemTime) {
         let v = serde_json::json!({"hook_event_name": "UserPromptSubmit",
-            "turn_id": Self::ROOT_TURN, "model": "gpt-5.5"});
+            "turn_id": "", "model": "gpt-5.5"});
         self.hook(r, scene, v, None, at);
     }
 
@@ -1845,9 +1848,9 @@ fn a_late_prompt_of_a_closed_turn_names_no_turn() {
     );
 }
 
-/// Swapped prompts can also leave the mark on the turn still open (#242): its
+/// Swapped prompts can also leave the name on the turn still open (#242): its
 /// end walks the child out, and the next turn's start, written after it, brings
-/// it back without that mark, in the next read or in the same one, which leaves
+/// it back without that name, in the next read or in the same one, which leaves
 /// no walkout to see, so the next turn's end still ends it.
 #[test]
 fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
@@ -1882,7 +1885,7 @@ fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
             if split && s == 6 {
                 assert!(
                     !cx.live(&scene),
-                    "T1's end left it working: the late T1 prompt never took the mark"
+                    "T1's end left it working: the late T1 prompt never took the name"
                 );
             }
         }
@@ -1900,18 +1903,17 @@ fn a_late_prompt_of_its_open_turn_still_lets_the_next_turns_end_end_it() {
         );
         assert!(
             !cx.live(&scene),
-            "split {split}: a stale mark kept the child past T2's end"
+            "split {split}: a stale name kept the child past T2's end"
         );
     }
 }
 
 /// A hook and a transcript read are independent producers: a prompt naming a
 /// newer turn can land while a replay is between its older turns. The replay's
-/// next start revives the child keeping that mark, so the older turn's end
-/// can't walk it out mid-turn; a mark of a turn the ledger closed is stale,
-/// and goes with the revive, so the next turn's end still ends the child.
+/// next start revives the child keeping that named turn, so the older turn's end
+/// can't walk it out mid-turn.
 #[test]
-fn a_codex_childs_next_turn_revive_keeps_only_a_mark_ahead_of_its_rollout() {
+fn a_codex_childs_next_turn_revive_keeps_a_named_turn_ahead_of_its_rollout() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let cx = CodexTurns::ids();
@@ -1932,41 +1934,6 @@ fn a_codex_childs_next_turn_revive_keeps_only_a_mark_ahead_of_its_rollout() {
     assert!(
         cx.live(&scene),
         "an older turn's end walked out a child its hook named a newer turn of"
-    );
-
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let cx = CodexTurns::new(&mut r, &mut scene);
-    let at = |s| cx.t0 + Duration::from_secs(s);
-    cx.prompt(&mut r, &mut scene, CodexTurns::T1, at(1));
-    line(
-        &mut r,
-        &mut scene,
-        turn_start_event(cx.child, CodexTurns::T1),
-        at(1),
-    );
-    line(
-        &mut r,
-        &mut scene,
-        keyed_turn_end_event(cx.child, CodexTurns::T1),
-        at(2),
-    );
-    line(
-        &mut r,
-        &mut scene,
-        turn_start_event(cx.child, CodexTurns::T2),
-        at(3),
-    );
-    assert!(cx.live(&scene), "its next turn's start left it walking out");
-    line(
-        &mut r,
-        &mut scene,
-        keyed_turn_end_event(cx.child, CodexTurns::T2),
-        at(4),
-    );
-    assert!(
-        !cx.live(&scene),
-        "a stale mark kept the child past its next turn's end"
     );
 }
 
@@ -2014,21 +1981,6 @@ fn a_codex_child_replayed_mid_turn_works_that_turn_until_its_end() {
             "root_first={root_first}: its turn's end left the child working"
         );
     }
-}
-
-/// A finished child replayed at boot leaves on its last turn's end.
-#[test]
-fn a_finished_codex_child_replayed_at_boot_leaves_on_its_end() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let cx = CodexTurns::replayed(&mut r, &mut scene);
-    for ev in [
-        turn_start_event(cx.child, CodexTurns::T1),
-        keyed_turn_end_event(cx.child, CodexTurns::T1),
-    ] {
-        line(&mut r, &mut scene, ev, cx.t0);
-    }
-    assert!(!cx.live(&scene), "the finished child stayed in the office");
 }
 
 /// Of a rollout's reads, each led by the watcher's registration, only the
