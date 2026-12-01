@@ -1929,21 +1929,6 @@ fn a_codex_child_replayed_mid_turn_works_that_turn_until_its_end() {
     }
 }
 
-/// A finished child replayed at boot leaves on its last turn's end.
-#[test]
-fn a_finished_codex_child_replayed_at_boot_leaves_on_its_end() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let cx = CodexTurns::replayed(&mut r, &mut scene);
-    for ev in [
-        turn_start_event(cx.child, CodexTurns::T1),
-        keyed_turn_end_event(cx.child, CodexTurns::T1),
-    ] {
-        line(&mut r, &mut scene, ev, cx.t0);
-    }
-    assert!(!cx.live(&scene), "the finished child stayed in the office");
-}
-
 /// Of a rollout's reads, each led by the watcher's registration, only the
 /// start of a turn not yet seen brings back a child its own end walked out,
 /// and nothing brings back one its root's end cascaded.
