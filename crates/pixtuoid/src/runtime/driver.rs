@@ -127,7 +127,7 @@ async fn run_async(cfg: RunConfig, tui: Option<Boot>) -> Result<Option<QuitSigna
                 config_path,
                 desk_cap,
                 pets,
-                source_deaths: deaths_rx,
+                deaths_rx,
                 socket_path,
                 connected,
                 log,
@@ -777,7 +777,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), reduce(batch(CAPACITY).await, sink))
             .await
             .expect("the reducer never blocks on its reader");
-        let (_health_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = deaths();
         let err =
             headless_loop_with_signal(log, deaths_rx, Box::pin(std::future::pending()), Stalled)
                 .await
@@ -801,7 +801,7 @@ mod tests {
         }
         let out = crate::test_capture::Buf::default();
         let (quit_tx, quit_rx) = tokio::sync::oneshot::channel::<()>();
-        let (_health_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = deaths();
         let run = tokio::spawn(headless_loop_with_signal(
             log,
             deaths_rx,
@@ -826,7 +826,7 @@ mod tests {
     #[tokio::test]
     async fn headless_loop_shuts_down_on_a_delivered_signal() {
         let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
-        let (_health_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = deaths();
         let fired = headless_loop_with_signal(
             log,
             deaths_rx,
@@ -842,7 +842,7 @@ mod tests {
     async fn headless_loop_ends_when_the_reader_leaves() {
         let (_sink, log) = SceneSink::transitions(TRANSITION_LOG_CAPACITY);
         assert!(log.queue.push("agents=[] daemons=[]".into()));
-        let (_health_tx, deaths_rx) = deaths();
+        let (_deaths_tx, deaths_rx) = deaths();
         let res = tokio::time::timeout(
             Duration::from_secs(5),
             headless_loop_with_signal(

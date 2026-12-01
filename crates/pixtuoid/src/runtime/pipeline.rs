@@ -40,7 +40,7 @@ pub(crate) enum SceneSink {
 }
 
 /// Headless's end of the transition log: the lines to write, and the queue
-/// its own health lines join.
+/// its own death lines join.
 pub(crate) struct HeadlessLog {
     pub(crate) lines: mpsc::Receiver<String>,
     pub(crate) queue: LogQueue,

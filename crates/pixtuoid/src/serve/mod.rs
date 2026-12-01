@@ -165,13 +165,15 @@ async fn serve(
     let mut out = crate::cli_stdout();
     writeln!(out, "{}", greeting(local_host(), port))?;
 
-    let deaths = deaths_rx.clone();
     let live = connected.clone();
-    let rows = Arc::new(move || {
-        // Out of the watch first: reading files under its read lock holds the writer.
-        let deaths = deaths.borrow().clone();
-        crate::sources::device_rows(&connected.snapshot(), &deaths, &drift)
-    });
+    let rows = {
+        let deaths_rx = deaths_rx.clone();
+        Arc::new(move || {
+            // Out of the watch first: reading files under its read lock holds the writer.
+            let deaths = deaths_rx.borrow().clone();
+            crate::sources::device_rows(&connected.snapshot(), &deaths, &drift)
+        })
+    };
     let change = Arc::new(move |who: &str, source: &str, on: bool| {
         crate::sources::device_change(&config_path, &live, who, source, on)
     });
