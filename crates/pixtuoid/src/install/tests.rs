@@ -302,18 +302,11 @@ fn has_hooks_changed_vs_unchanged_arms() {
 }
 
 #[test]
-fn verify_target_and_has_hooks_handle_unresolvable_config_path() {
+fn has_hooks_is_false_without_a_resolvable_config_path() {
     assert!(
         !has_hooks(&FAKE_NO_HOME, None),
         "no resolvable config path → no hooks"
     );
-    let v = verify_target(&FAKE_NO_HOME, None);
-    assert!(!v.is_sound());
-    assert_eq!(
-        v.issues,
-        vec!["no config path resolves (no home dir)".to_string()]
-    );
-    assert!(v.notes.is_empty(), "the early return emits no notes");
 }
 
 #[test]
@@ -674,7 +667,7 @@ fn verify_target_is_sound_after_a_real_install_for_every_target() {
                     let tmp = tempfile::TempDir::new().unwrap();
                     let cfg = plugin_hooks_path(tmp.path());
                     install_target_from(t, Some(cfg.clone()), Some(exe.clone())).unwrap();
-                    let v = verify_target(t, Some(cfg));
+                    let v = verify_target(t, &cfg);
                     assert!(
                         v.is_sound(),
                         "{}: a fresh install must verify sound, got issues {:?}",
@@ -699,7 +692,7 @@ fn verify_target_flags_a_missing_shim_binary() {
     let cfg = tmp.path().join("settings.json");
     let ghost = tmp.path().join("ghost-pixtuoid-hook");
     install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(ghost)).unwrap();
-    let v = verify_target(&CLAUDE_FILE, Some(cfg));
+    let v = verify_target(&CLAUDE_FILE, &cfg);
     assert!(!v.is_sound());
     assert!(
         v.issues.iter().any(|i| i.contains("shim binary missing")),
@@ -714,7 +707,7 @@ fn verify_target_flags_an_unreadable_config() {
     let tmp = tempfile::TempDir::new().unwrap();
     let dir = tmp.path().join("cfgdir");
     std::fs::create_dir_all(&dir).unwrap();
-    let v = verify_target(&CLAUDE_FILE, Some(dir));
+    let v = verify_target(&CLAUDE_FILE, &dir);
     assert!(!v.is_sound());
     assert!(
         v.issues.iter().any(|i| i.contains("config unreadable")),
@@ -736,7 +729,7 @@ fn verify_target_flags_a_non_executable_shim() {
     std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o644)).unwrap();
 
     install_target_from(&target::CODEWHALE, Some(cfg.clone()), Some(shim)).unwrap();
-    let v = verify_target(&target::CODEWHALE, Some(cfg));
+    let v = verify_target(&target::CODEWHALE, &cfg);
     assert!(!v.is_sound());
     assert!(
         v.issues
@@ -771,7 +764,7 @@ fn verify_target_hard_flags_a_missing_beside_file_for_every_beside_target() {
                 let tmp = tempfile::TempDir::new().unwrap();
                 let cfg = tmp.path().join("config");
                 install_target_from(t, Some(cfg.clone()), Some(exe.clone())).unwrap();
-                let fresh = verify_target(t, Some(cfg.clone()));
+                let fresh = verify_target(t, &cfg);
                 assert!(
                     fresh.is_sound() && fresh.notes.is_empty(),
                     "{}: a fresh install must verify clean — got {fresh:?}",
@@ -780,7 +773,7 @@ fn verify_target_hard_flags_a_missing_beside_file_for_every_beside_target() {
                 for (p, _) in make(exe.to_str().unwrap()).unwrap() {
                     let _ = std::fs::remove_file(&p).or_else(|_| std::fs::remove_dir_all(&p));
                 }
-                let v = verify_target(t, Some(cfg));
+                let v = verify_target(t, &cfg);
                 // Form-agnostic on purpose: the INVARIANT is a hard issue naming the
                 // artifacts, not a fixed sentence.
                 assert!(
@@ -810,7 +803,7 @@ fn verify_target_notes_an_unread_shim_only_when_no_command_names_one() {
     let exe = std::env::current_exe().unwrap();
     install_target_from(&target::CURSOR, Some(cfg.clone()), Some(exe)).unwrap();
     let noted = |cfg: &std::path::Path| {
-        verify_target(&target::CURSOR, Some(cfg.to_path_buf()))
+        verify_target(&target::CURSOR, cfg)
             .notes
             .iter()
             .any(|n| n.contains("could not read the shim path"))
@@ -856,7 +849,7 @@ fn verify_target_flags_any_byte_drift_in_every_owned_file() {
                     .unwrap();
                     let body = std::fs::read_to_string(&p).unwrap();
                     std::fs::write(&p, drift_edit(&p, &body)).unwrap();
-                    let v = verify_target(t, Some(cfg.clone()));
+                    let v = verify_target(t, &cfg);
                     assert!(
                         v.issues.iter().any(|i| i
                             .contains("differs from the plugin this pixtuoid ships")
@@ -985,12 +978,12 @@ fn verify_target_hard_flags_a_moved_baked_shim_for_every_beside_target() {
                 let cfg = tmp.path().join("config");
                 install_target_from(t, Some(cfg.clone()), Some(shim.clone())).unwrap();
                 assert!(
-                    verify_target(t, Some(cfg.clone())).is_sound(),
+                    verify_target(t, &cfg).is_sound(),
                     "{}: a fresh install with a real shim must verify sound",
                     t.name
                 );
                 std::fs::remove_file(&shim).unwrap();
-                let v = verify_target(t, Some(cfg));
+                let v = verify_target(t, &cfg);
                 assert!(
                     !v.is_sound() && v.issues.iter().any(|i| i.contains("shim binary missing")),
                     "{}: a moved baked shim must be a HARD verify issue — got {:?} / notes {:?}",
@@ -1096,7 +1089,7 @@ fn verify_target_flags_a_missing_event() {
         serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
     v["hooks"].as_object_mut().unwrap().remove("SessionEnd");
     std::fs::write(&cfg, serde_json::to_string_pretty(&v).unwrap()).unwrap();
-    let res = verify_target(&CLAUDE_FILE, Some(cfg));
+    let res = verify_target(&CLAUDE_FILE, &cfg);
     assert!(!res.is_sound());
     assert!(
         res.issues
@@ -1108,7 +1101,7 @@ fn verify_target_flags_a_missing_event() {
 }
 
 // After a DISCONNECT the doctor/health logic must NOT spuriously flag "broken".
-// The protection is the `has_hooks` gate every caller applies.
+// The protection is the `installed_primary` gate `diagnose` applies.
 #[test]
 fn a_disconnected_source_is_gated_out_of_the_broken_check() {
     let exe = std::env::current_exe().unwrap();
@@ -1122,7 +1115,7 @@ fn a_disconnected_source_is_gated_out_of_the_broken_check() {
         "uninstalled config must report no managed hooks (the has_hooks gate)"
     );
     assert!(
-        !verify_target(&CLAUDE_FILE, Some(cfg)).is_sound(),
+        !verify_target(&CLAUDE_FILE, &cfg).is_sound(),
         "ungated verify of an uninstalled config is broken — the gate is what protects it"
     );
 }
@@ -1139,7 +1132,7 @@ fn verify_target_flags_codewhale_disabled() {
         .unwrap()
         .replace("enabled = true", "enabled = false");
     std::fs::write(&cfg, content).unwrap();
-    let v = verify_target(&target::CODEWHALE, Some(cfg));
+    let v = verify_target(&target::CODEWHALE, &cfg);
     assert!(!v.is_sound());
     assert!(
         v.issues.iter().any(|i| i.contains("enabled = false")),
@@ -1592,7 +1585,7 @@ fn claude_install_registers_the_plugin() {
             r#"{"theme":"dark","enabledPlugins":{"pixtuoid@pixtuoid":true}}"#,
         )
         .unwrap();
-        let v = verify_target(&CLAUDE, Some(hooks.clone()));
+        let v = verify_target(&CLAUDE, &hooks);
         assert!(v.is_sound(), "{:?}", v.issues);
 
         // A re-install with nothing to change still re-registers, which heals a
@@ -1621,7 +1614,7 @@ fn claude_verify_flags_an_unregistered_plugin() {
         .unwrap();
         // No `enabledPlugins` entry, as if the user disabled it.
         std::fs::write(cc_settings(), "{}").unwrap();
-        let v = verify_target(&CLAUDE, Some(hooks));
+        let v = verify_target(&CLAUDE, &hooks);
         assert!(
             v.issues
                 .iter()
@@ -1847,7 +1840,7 @@ fn codex_connect_registers_the_plugin_and_strips_the_hooks_an_older_pixtuoid_mer
             "the user's hook stays byte for byte and ours goes: {config}"
         );
         assert!(has_hooks(&CODEX, Some(hooks.clone())));
-        let v = verify_target(&CODEX, Some(hooks.clone()));
+        let v = verify_target(&CODEX, &hooks);
         assert!(v.is_sound(), "{:?}", v.issues);
 
         // Nothing it writes carries the release, so no upgrade alone changes what
@@ -1883,7 +1876,7 @@ fn codex_verify_flags_a_disabled_plugin() {
             config.replace("enabled = true", "enabled = false"),
         )
         .unwrap();
-        let v = verify_target(&CODEX, Some(hooks));
+        let v = verify_target(&CODEX, &hooks);
         assert!(
             v.issues
                 .iter()
@@ -1913,7 +1906,7 @@ fn codex_doctor_names_a_stale_copy_until_it_is_re_copied() {
             codex_config().with_file_name("plugins/cache/pixtuoid/pixtuoid/local/hooks/hooks.json");
         std::fs::write(&cached, "{}\n").unwrap();
         assert!((copy.stale)(&hooks).unwrap());
-        let v = verify_target(&CODEX, Some(hooks.clone()));
+        let v = verify_target(&CODEX, &hooks);
         assert!(
             v.issues.iter().any(|i| i.contains("runs an older copy")),
             "{:?}",
@@ -1922,7 +1915,7 @@ fn codex_doctor_names_a_stale_copy_until_it_is_re_copied() {
 
         (copy.recopy)().unwrap();
         assert!(!(copy.stale)(&hooks).unwrap());
-        assert!(verify_target(&CODEX, Some(hooks)).is_sound());
+        assert!(verify_target(&CODEX, &hooks).is_sound());
     });
 }
 
@@ -1943,7 +1936,7 @@ fn codex_doctor_names_no_stale_copy_of_a_torn_primary() {
             .map(|l| l.to_owned() + "\n")
             .collect();
         std::fs::write(&hooks, torn).unwrap();
-        let v = verify_target(&CODEX, Some(hooks));
+        let v = verify_target(&CODEX, &hooks);
         assert!(
             v.issues.len() == 1 && v.issues[0].contains("parses as JSON"),
             "{:?}",
@@ -2178,7 +2171,7 @@ fn a_half_done_hermes_reload_is_finished_by_the_next() {
         half_done();
         assert!(!(host.is_registered)().unwrap(), "the plugin is off");
         assert!((r.pending)().unwrap());
-        let v = verify_target(&HERMES, None);
+        let v = verify_target(&HERMES, &(HERMES.default_config_path)().unwrap());
         assert!(
             v.issues
                 .iter()
@@ -2342,7 +2335,7 @@ fn reasonix_connect_links_the_plugin() {
             "calls: {calls}"
         );
         assert!(has_hooks(&REASONIX, Some(manifest.clone())));
-        let v = verify_target(&REASONIX, Some(manifest.clone()));
+        let v = verify_target(&REASONIX, &manifest);
         assert!(v.is_sound(), "{:?}", v.issues);
 
         let r2 = install_target_from(&REASONIX, Some(manifest), hook).unwrap();
@@ -2367,7 +2360,7 @@ fn reasonix_verify_flags_a_disabled_plugin() {
             state.replace("\"enabled\":true", "\"enabled\":false"),
         )
         .unwrap();
-        let v = verify_target(&REASONIX, Some(manifest));
+        let v = verify_target(&REASONIX, &manifest);
         assert!(
             v.issues
                 .iter()
@@ -2459,7 +2452,7 @@ fn antigravity_connect_writes_and_enables_its_plugin() {
         let primary = (ANTIGRAVITY.default_config_path)().unwrap();
         assert!(primary.with_file_name("plugin.json").exists());
         assert!(has_hooks(&ANTIGRAVITY, None));
-        let v = verify_target(&ANTIGRAVITY, None);
+        let v = verify_target(&ANTIGRAVITY, &(ANTIGRAVITY.default_config_path)().unwrap());
         assert!(v.is_sound(), "{:?}", v.issues);
     });
 }
@@ -2795,7 +2788,7 @@ fn hermes_connect_enables_the_plugin() {
             std::fs::read_to_string(hermes_plugin().with_file_name("plugin.yaml")).unwrap();
         assert!(manifest.starts_with("name: pixtuoid\n"), "{manifest}");
         assert!(has_hooks(&HERMES, None));
-        let v = verify_target(&HERMES, None);
+        let v = verify_target(&HERMES, &(HERMES.default_config_path)().unwrap());
         assert!(v.is_sound(), "{:?}", v.issues);
     });
 }
@@ -3370,7 +3363,7 @@ fn verify_target_hard_flags_a_beside_entry_with_no_readable_shim() {
             .unwrap();
             let entry = render(io::HOOK_BIN).unwrap().remove(0).0;
             std::fs::write(&entry, "").unwrap();
-            let v = verify_target(t, Some(cfg));
+            let v = verify_target(t, &cfg);
             assert!(
                 v.issues
                     .iter()
@@ -3406,7 +3399,7 @@ fn verify_target_reports_a_deleted_sibling_as_missing_not_as_drift() {
             .remove(1)
             .0;
         std::fs::remove_file(&sibling).unwrap();
-        let v = verify_target(&OPENCLAW, Some(cfg));
+        let v = verify_target(&OPENCLAW, &cfg);
         let name = sibling.file_name().unwrap().to_string_lossy();
         assert!(
             v.issues

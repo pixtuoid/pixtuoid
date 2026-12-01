@@ -33,27 +33,29 @@ use target::{BinaryStrategy, Primary, Target};
 /// own config is cleaned by command ([`target::HostRegistration::shim_hooks`]).
 pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 
-/// Whether `t`'s config currently bears pixtuoid hooks — whether its source is
-/// connected (`sources::connected`), and the gate for `verify_target`, which would
-/// report an uninstalled config as "broken". Errs toward INCLUDED wherever it
-/// cannot tell: an UNREADABLE config counts as installed, because
-/// we cannot look and so must not claim otherwise, and a merged config that reads but
-/// cannot be PARSED falls back to the marker probe (`config_mentions_us`).
-pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
-    // The gate (this) and the verify it guards MUST read the SAME config, or
-    // `diagnose` through an injected root could never observe an install.
-    let path = match primary_path(t, config) {
-        Ok(p) => p,
-        Err(_) => return false,
-    };
-    match io::read_config(&path) {
+/// The primary `t`'s pixtuoid hooks are installed in, `None` when they aren't: the
+/// file [`verify_target`] reads, which would report an uninstalled config as "broken".
+/// Errs toward INCLUDED wherever it cannot tell: an UNREADABLE config counts as
+/// installed, because we cannot look and so must not claim otherwise, and a merged
+/// config that reads but cannot be PARSED falls back to the marker probe
+/// (`config_mentions_us`).
+pub(crate) fn installed_primary(t: &'static Target, config: Option<PathBuf>) -> Option<PathBuf> {
+    let path = primary_path(t, config).ok()?;
+    let installed = match io::read_config(&path) {
         Ok(c) => t
             .primary
             .uninstall(&c)
             .map(|o| o.changed)
             .unwrap_or_else(|_| config_mentions_us(&c)),
         Err(_) => true,
-    }
+    };
+    installed.then_some(path)
+}
+
+/// Whether `t`'s config currently bears pixtuoid hooks ([`installed_primary`]):
+/// whether its source is connected (`sources::connected`).
+pub(crate) fn has_hooks(t: &'static Target, config: Option<PathBuf>) -> bool {
+    installed_primary(t, config).is_some()
 }
 
 const PLUGIN_MENTION: &str = "pixtuoid";
@@ -67,30 +69,20 @@ fn config_mentions_us(content: &str) -> bool {
     content.to_ascii_lowercase().contains(PLUGIN_MENTION)
 }
 
-/// Verify a target's installed config is structurally SOUND (the silent-dead check) —
-/// read-only, false-positive-free. Call only when hooks are claimed installed
-/// (`has_hooks(t, config)`, same `config`). Returns the primary's per-source verify
-/// verdict PLUS the shim-on-disk checks this (the only I/O) layer adds. `config`
-/// overrides the default path; `None` = the target's default.
+/// Verify that `path`, the primary [`installed_primary`] found installed, is
+/// structurally SOUND (the silent-dead check) — read-only, false-positive-free.
+/// Returns the primary's per-source verify verdict PLUS the shim-on-disk checks this
+/// (the only I/O) layer adds.
 pub(crate) fn verify_target(
     t: &'static Target,
-    config: Option<PathBuf>,
+    path: &std::path::Path,
 ) -> verify::SchemaVerifyResult {
     use verify::ShimRef;
-    let path = match primary_path(t, config) {
-        Ok(p) => p,
-        Err(_) => {
-            return verify::SchemaVerifyResult {
-                issues: vec!["no config path resolves (no home dir)".into()],
-                ..Default::default()
-            };
-        }
-    };
-    let content = match io::read_config(&path) {
+    let content = match io::read_config(path) {
         Ok(c) => c,
         Err(_) => {
             return verify::SchemaVerifyResult {
-                issues: vec![format!("config unreadable: {}", crate::display_path(&path))],
+                issues: vec![format!("config unreadable: {}", crate::display_path(path))],
                 ..Default::default()
             };
         }
@@ -127,13 +119,13 @@ pub(crate) fn verify_target(
         notes.push("could not read the shim path from the managed hook command".into());
     }
     let owned = (t.primary.owned_files())
-        .and_then(|files| verify_owned_drift(t, files, &path, &mut issues, &mut notes));
+        .and_then(|files| verify_owned_drift(t, files, path, &mut issues, &mut notes));
     if let Some(host) = t.host() {
         match (host.is_registered)() {
             // A launch re-copies nothing from files that give back no shim (`converge`).
             Ok(true) => match (host.copy())
                 .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
-                .map(|c| (c.stale)(&path))
+                .map(|c| (c.stale)(path))
             {
                 Some(Ok(true)) => issues.push(format!(
                     "{name} runs an older copy of the plugin (a launch re-copies it; the log \
