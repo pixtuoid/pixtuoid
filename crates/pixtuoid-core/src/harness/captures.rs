@@ -521,8 +521,8 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// [`decoder::detect_parent_id`](crate::source::decoder::detect_parent_id), for
-/// the recorder and the tests outside the crate.
+/// The first sight's parent reader, `decoder::detect_parent_id`, for the
+/// recorder and the tests outside the crate.
 pub fn detect_parent_id(transcript: &Path, source: &str) -> Option<crate::AgentId> {
     crate::source::decoder::detect_parent_id(transcript, source)
 }
