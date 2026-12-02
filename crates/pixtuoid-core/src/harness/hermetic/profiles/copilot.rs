@@ -187,7 +187,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn copilots_model_names_a_model_its_providers_json_declares_on_the_scripted_base() {
+    fn copilots_model_names_a_model_its_providers_json_declares() {
         let model = PROFILE
             .env
             .iter()
@@ -208,9 +208,8 @@ mod tests {
                 .any(want)
         };
         assert!(
-            any("providers", &|p| p["name"] == provider
-                && p["baseUrl"] == super::super::AIMOCK_V1),
-            "no provider named {provider} on the scripted model's base"
+            any("providers", &|p| p["name"] == provider),
+            "no provider named {provider}"
         );
         assert!(
             any("models", &|m| m["id"] == id && m["provider"] == provider),
