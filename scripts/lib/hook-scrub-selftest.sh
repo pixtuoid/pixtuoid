@@ -10,7 +10,8 @@ set -uo pipefail
 # GIT_DIR — #893, inside the file that pins #893. `.githooks/pre-push` scrubs at
 # its entry now, but this suite also runs directly, and `submodule foreach`
 # exports GIT_DIR with no hook involved
-# (https://github.com/git/git/blob/v2.56.1/builtin/submodule--helper.c#L353).
+# (https://github.com/git/git/blob/v2.56.1/builtin/submodule--helper.c#L353,
+# through submodule.c#L497 to run-command.c#L2006-L2010 at the same tag).
 # It has to happen HERE, before anything builds a repo.
 # shellcheck disable=SC2046  # the unset githooks(5) prescribes (https://git-scm.com/docs/githooks/2.54.0#_description) — the list must word-split
 unset $(git rev-parse --local-env-vars)
