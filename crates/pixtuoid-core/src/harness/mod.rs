@@ -502,14 +502,13 @@ fn recorded_capture(root: &Path, file: &Path) -> std::io::Result<(Capture, PathB
     };
     provenance::Provenance::read(&capture.provenance_path())
         .map_err(|e| naming(file, e.kind(), &e))?;
-    let owned = |f: &PathBuf| f.canonicalize().is_ok_and(|f| f == canonical);
-    let Some(listed) = capture.files().into_iter().find(owned) else {
+    if !capture.files().contains(&canonical) {
         return Err(refused(format!(
             "none of {}'s files",
             capture.dir.display()
         )));
-    };
-    Ok((capture, listed))
+    }
+    Ok((capture, canonical))
 }
 
 /// The capture that owns the meta file at `file` and the path it lists it at
