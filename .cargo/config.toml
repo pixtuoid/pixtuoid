@@ -3,12 +3,12 @@
 # lld pin below;
 # https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L31-L33).
 # That `rm` is Ruby's FileUtils one
-# (https://github.com/Homebrew/brew/blob/53c5856230b72e866ee4da77cfb9d39880291a99/Library/Homebrew/formula.rb#L89),
+# (https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/formula.rb#L92),
 # which raises on a missing path unless given `force:`
 # (https://docs.ruby-lang.org/en/4.0/FileUtils.html#method-i-rm,
-# https://github.com/ruby/ruby/blob/v4.0.9/lib/fileutils.rb#L1470-L1474, the
+# https://github.com/ruby/ruby/blob/v4.0.10/lib/fileutils.rb#L1470-L1474, the
 # portable Ruby brew runs:
-# https://github.com/Homebrew/brew/blob/53c5856230b72e866ee4da77cfb9d39880291a99/Library/Homebrew/vendor/portable-ruby-version#L1),
+# https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/vendor/portable-ruby-version#L1),
 # so
 # removing this file fails their build on its FIRST line.
 #
