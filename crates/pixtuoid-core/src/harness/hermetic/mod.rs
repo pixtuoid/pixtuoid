@@ -259,7 +259,7 @@ pub fn installer_build<'a>(script: &'a str, build_at: &str) -> Result<&'a str, S
 /// `result_unseen` and its source's `ChildEndInference` owe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// A turn that runs one tool: the session registers in the workspace, a
+    /// A turn that calls one tool: the session registers in the workspace, a
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
     /// A turn whose tool call waits on an approval: the slot waits on it, then
