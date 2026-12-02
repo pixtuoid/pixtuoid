@@ -17,7 +17,7 @@ toplevel=$(git rev-parse --show-toplevel)
 # A LINKED worktree's hook exports GIT_DIR to its children, and it outranks
 # `git -C <dir>`: anything preflight runs that builds a throwaway repo then
 # silently writes into THIS one (#893) — the unset githooks(5) prescribes
-# (https://git-scm.com/docs/githooks), applied here rather than per-script so
+# (https://git-scm.com/docs/githooks/2.54.0#_description), applied here rather than per-script so
 # nothing downstream has to remember it.
 # `unset $(...)` would discard the substitution's status, which `set -e` needs.
 scrub=$(git rev-parse --local-env-vars)

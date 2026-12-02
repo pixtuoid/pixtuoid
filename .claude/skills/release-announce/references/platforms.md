@@ -33,11 +33,11 @@ post; rules change.
 - Link in the body, with enough context about what's behind it (opinion, from X's head of product, Apr 2026, https://x.com/nikitabier/status/2043428612108644848, read via roboin.io).
 - Replies count most: the 2023 open-sourced ranker weights a reply 13.5, a reply the author engages 75, a like 0.5 (https://github.com/twitter/the-algorithm-ml/blob/b85210863f7a94efded0ef5c5ccf4ff42767876c/projects/home/recap/README.md?plain=1#L29-L36; may have changed).
 - Alt text on images and GIFs, ≤1000 chars (https://help.x.com/en/using-x/add-image-descriptions, opinion, search index); none for video, so describe a video in the text (opinion).
-- Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter#key-takeaways).
+- Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter-x/#key-takeaways).
 
 ### Threads
 - 500 chars, ≤5 links, 1 topic tag; the first URL becomes the preview card (https://developers.facebook.com/documentation/threads/posts).
-- Images JPEG/PNG ≤8 MB, 320–1440 px wide; video MOV/MP4 ≤300 s at 23–60 fps, so a converted demo is re-timed into that range, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/documentation/threads/overview).
+- Images JPEG/PNG ≤8 MB, ≥320 px wide (narrower is scaled up), over 4096×4096 scaled down; video MOV/MP4 ≤300 s at 23–60 fps, so a converted demo is re-timed into that range, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/documentation/threads/overview#limitations-and-specifications).
 - GIFs only through GIPHY on text-only posts: convert a demo GIF to MP4 (opinion, observed).
 - Meta bans posting "at very high frequencies" and engagement bait (https://transparency.meta.com/policies/community-standards/spam/).
 - "Replies account for almost half of the views"; media posts that also carry text do "significantly better"; posting on weekends "may help" (https://creators.instagram.com/threads). Tagged topics "generally receive more views" (https://about.fb.com/news/2025/03/new-threads-features-more-personalized-experience-you-control/).
@@ -49,14 +49,14 @@ post; rules change.
 - A post has ONE embed (images, video, external, record…): a video post's link is a facet in the text, with no card (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/feed/post.json#L24-L40).
 - Hashtags as tag facets reach tag feeds (#rustlang) (opinion).
 - Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/embed/video.json#L16-L47); it autoplays (https://bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (opinion, observed).
-- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky#key-takeaways).
+- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky/#key-takeaways).
 - No repetitive posting; label commercial content (https://bsky.social/about/support/community-guidelines#be-authentic).
 
 ### Mastodon (fosstodon.org)
 - "DO NOT post commercial promotions, or advertise" (posts of only links or excessive hashtags); "DO NOT use automated tools to post without also monitoring and/or interacting" (https://fosstodon.org/api/v1/instance/rules). "DO toot your own horn" (https://hub.fosstodon.org/coc/#conduct).
 - 500 chars, URL counts 23, 4 attachments, image ≤16 MB, video ≤99 MB. English instance (https://fosstodon.org/api/v2/instance).
 - Alt text on every picture and video (https://hub.fosstodon.org/coc/#conduct), which web prompts for when it's missing (opinion). Web does not autoplay GIFs (`auto_play: false`, https://github.com/mastodon/mastodon/blob/v4.7.6/app/models/user_settings.rb#L39), so web viewers see frame 1 first.
-- A GIF becomes a silent looping MP4, and must be under 1 MP (1280×720), so a larger demo goes as an MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting#media). Set a focal point, or non-16:9 previews crop badly (https://docs.joinmastodon.org/user/posting#edit).
+- A GIF becomes a silent looping MP4, and must be under 1 MP (1280×720), so a larger demo goes as an MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting/#media). Set a focal point, or non-16:9 previews crop badly (https://docs.joinmastodon.org/user/posting/#edit).
 - No algorithm: reach is boosts and hashtags, so use 2–3 in CamelCase (#RustLang) (opinion). Tags after a blank line render as a footer (opinion, from fedi.tips).
 
 ### 即刻
@@ -102,5 +102,5 @@ post; rules change.
 - rothgar/awesome-tuis: repo ≥6 months old (https://github.com/rothgar/awesome-tuis/blob/3135b32c65c702fd74e4528bbdd03ccb67ac6d44/.github/pull_request_template.md?plain=1#L5), counted from the later of the first commit and the repo's creation date (https://github.com/rothgar/awesome-tuis/blob/3135b32c65c702fd74e4528bbdd03ccb67ac6d44/.github/src/readme_pr_repo_first_commit.py#L156-L167); alphabetical order is CI-checked (https://github.com/rothgar/awesome-tuis/blob/3135b32c65c702fd74e4528bbdd03ccb67ac6d44/.github/src/readme_pr_alphabetical.py#L2-L8).
 
 ### Product Hunt
-- Tagline ≤60 chars; square 240×240 thumbnail whose first frame stands alone; gallery 1270×760, ≥2 images; video on YouTube (https://www.producthunt.com/launch/preparing-for-launch); pick a launch date, which goes live at midnight Pacific (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page#h_d8847ff35e).
+- Tagline ≤60 chars (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page#h_f639525312); square 240×240 thumbnail whose first frame stands alone (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page#h_1d5c3138dd); gallery 1270×760, ≥1 image, videos by link (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page#h_188cde1764); pick a launch date, which goes live at midnight Pacific (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page#h_d8847ff35e).
 - No vote asking, bots or mass messaging (https://help.producthunt.com/en/articles/3615694-community-guidelines#h_2628263718); ≥2 months between launches, with a significant update: a new mobile app or a redesign with new functionality, not a new UI alone (https://help.producthunt.com/en/articles/484934-can-i-relaunch-my-product).

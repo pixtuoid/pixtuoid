@@ -93,7 +93,7 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
   them with `npm install-scripts ls`.
 - `npm audit` documents no per-advisory ignore, and `--audit-level` is "the
   minimum level of vulnerability for `npm audit` to exit with a non-zero exit
-  code" ([npm-audit](https://docs.npmjs.com/cli/v12/commands/npm-audit#audit-level)). So
+  code" ([npm-audit](https://docs.npmjs.com/cli/v12/commands/npm-audit/#audit-level)). So
   if an unfixable advisory recurs here, restore the per-advisory allow-list
   script (`raycast/scripts/audit-adjudicated.mjs`, deleted in #856) rather
   than loosen `--audit-level`: hiding one advisory that way stops its whole

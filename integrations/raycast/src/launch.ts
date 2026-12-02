@@ -62,7 +62,8 @@ export function launchUntilReady(
       letGo();
       resolve();
     });
-    // An `error` event with no listener is thrown (https://nodejs.org/api/events.html#error-events);
+    // An `error` event with no listener is thrown
+    // (https://nodejs.org/docs/v26.14.0/api/events.html#error-events);
     // after a settle, a reject is a no-op
     // (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/Promise#description).
     child.once("error", (e) => {

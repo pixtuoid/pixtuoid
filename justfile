@@ -622,7 +622,7 @@ doc-check: (_targets DOC_TARGETS)
     for target in "" {{ DOC_TARGETS }}; do
         [ "$target" = "$host" ] && continue # the "" pass already rendered it
         # The `pixtuoid` bin shares its lib's name, so the workspace pass skips it
-        # (https://doc.rust-lang.org/cargo/commands/cargo-doc.html#target-selection;
+        # (https://doc.rust-lang.org/1.100.0/cargo/commands/cargo-doc.html#target-selection;
         # cargo still warns the two share one output path:
         # https://github.com/rust-lang/cargo/issues/6313).
         # Cross passes leave `serve` out, as the cross-lints do.

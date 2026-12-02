@@ -43,7 +43,8 @@ for (const f of features) {
   }
 }
 
-// Neutralize only what breaks a GFM table row. `|` uses the HTML entity —
+// Neutralize only what breaks a GFM table row
+// (https://github.github.com/gfm/#tables-extension-). `|` uses the HTML entity —
 // backslash-escaping would itself need backslash escaping first
 // (https://codeql.github.com/codeql-query-help/javascript/js-incomplete-sanitization/).
 // Cell text is intentionally markdown-bearing.

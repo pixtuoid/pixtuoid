@@ -25,9 +25,10 @@ export default defineConfig({
     // health endpoint is a `configureServer` middleware
     // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/vite-plugin-dev-status/index.ts#L6-L8),
     // a hook Vite runs on its dev server alone
-    // (https://vite.dev/guide/api-plugin.html#configureserver); `astro preview` 404s it.
+    // (https://v8.vite.dev/guide/api-plugin.html#configureserver); `astro preview` 404s it.
     // Under an agent astro daemonizes `preview`, which Playwright reads as an early
-    // exit; `--ignore-lock` keeps it a foreground child
+    // exit (https://github.com/microsoft/playwright/blob/v1.65.1/packages/playwright/src/plugins/webServerPlugin.ts#L142);
+    // `--ignore-lock` keeps it a foreground child
     // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/cli/preview/index.ts#L56-L62).
     command: 'node node_modules/astro/bin/astro.mjs preview --port 4321 --ignore-lock',
     url: 'http://localhost:4321/',

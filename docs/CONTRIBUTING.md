@@ -150,7 +150,7 @@ features on macOS *and* Linux: the one configuration our release never builds.
 It goes out with the iOS App, in this order:
 
 1. Once the bump is on `main`, build the App against that rev through
-   [`[patch.crates-io]`](https://doc.rust-lang.org/cargo/reference/overriding-dependencies.html#working-with-an-unpublished-minor-version)
+   [`[patch.crates-io]`](https://doc.rust-lang.org/1.100.0/cargo/reference/overriding-dependencies.html#working-with-an-unpublished-minor-version)
    and submit it with ["Manually release this version"](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option),
    rebuilding it if `VERSION` moves again before the tag.
 2. Once it is Pending Developer Release, cut the release.
@@ -220,10 +220,11 @@ itself:
   another.
 - **Check `df -h /` before parallel builds.** A target runs to several GB.
 - **Another Cargo repo's copy stays outside this tree.** Nested in it, a copy
-  whose manifest declares no `[workspace]` resolves to this tree's root, which
-  rejects it, so every cargo command in it fails
-  ([Cargo](https://doc.rust-lang.org/cargo/reference/workspaces.html#the-members-and-exclude-fields)). The
-  session whose subagent made the copy deletes it once that subagent ends.
+  whose manifest declares no `[workspace]` resolves to this tree's root
+  ([workspaces](https://doc.rust-lang.org/1.100.0/cargo/reference/workspaces.html#the-members-and-exclude-fields)),
+  which rejects it, so every cargo command in it fails
+  ([`workspace.rs`](https://github.com/rust-lang/cargo/blob/3acc79c0c841844675bc53a605922dbfc441e750/src/workspace/workspace.rs#L1164-L1174)).
+  The session whose subagent made the copy deletes it once that subagent ends.
 - **A deliverable a session reads after its subagent ends goes to the main
   checkout's gitignored `target/<subagent>/`, written from the shell.** Claude
   Code can remove a subagent's worktree once its `git status` is clean and it
@@ -278,9 +279,9 @@ Two special cases:
 - It tests up to `batch_size` PRs together on a draft PR
   (`mergify/merge-queue/…`) running the full tier, then merges the PRs
   themselves.
-- An up-to-date PR alone at the front merges on its own CI instead
-  ([direct merge](https://docs.mergify.com/merge-queue/direct-merge/#when-it-applies)), so it
-  skips the full tier (`ci.yml`'s `tier` job).
+- Even an up-to-date PR alone at the front gets that draft: this queue runs
+  two-step CI (`ci.yml`'s `tier` job), which rules out
+  [direct merge](https://docs.mergify.com/merge-queue/direct-merge/#in-both-cases).
 - It never updates a PR's own branch
   ([batches](https://docs.mergify.com/merge-queue/batches/#how-batches-behave):
   "Mergify merges the original pull requests"), so the bots' statuses on the

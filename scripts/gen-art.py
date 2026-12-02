@@ -100,7 +100,7 @@ def doc(draw) -> str:
 class Draws:
     """A seeded stream of draws built on `random()` alone: the one sequence
     the `random` docs keep across Python versions
-    (https://docs.python.org/3/library/random.html#notes-on-reproducibility),
+    (https://docs.python.org/3.14/library/random.html#notes-on-reproducibility),
     where `randrange` and `choice` may change, and the committed art must
     not."""
 
