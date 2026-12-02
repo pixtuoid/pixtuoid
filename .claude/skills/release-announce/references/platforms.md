@@ -83,12 +83,12 @@ it decides a post; rules change.
 - Only something people can run; title starts "Show HN"; "New features and upgrades ("Foo 1.3.1 is out") generally aren't substantive enough"; no signup wall; never ask for votes (https://news.ycombinator.com/showhn.html).
 - No uppercase or exclamation points in titles; don't delete and repost (guidelines). Repost only after a significant change, about once or twice a year (moderator tips, https://news.ycombinator.com/item?id=22336638).
 - Drop marketing language; give the backstory and what makes it different (same tips).
-- Title tagline neutral and factual, "Don't use superlatives"; "Reply when comments start appearing", agree with something first, no booster comments (https://news.ycombinator.com/yli.html). HN shows no media: the README's top carries the GIF.
+- Title tagline neutral and factual, "Don't use superlatives"; "Reply when comments start appearing", agree with something first, no booster comments (https://news.ycombinator.com/yli.html). HN shows no media (opinion, observed): the README's top carries the GIF.
 - Timing: Sun/Mon 00:00–02:00 UTC had the best rate of 50+ point Show HNs, competition peaks ~15:00 UTC, half-life ~24 h (one author's 188k-post analysis, danfking.github.io/blog/2026/04/23/show-hn-by-the-numbers; no primary data).
 
 ### Bilibili, YouTube Shorts
 - B站: unlabelled AI content gets 补标, 打回 or 下架 (https://www.bilibili.com/opus/1202507670848798745, search index).
-- B站: a 4:3 cover (1200×900) for the mobile feed and 16:9 elsewhere, so keep its text central (bilibili.com/opus/517638323328040669, search index); landscape and watched with sound. Sub-categories went 2025-03-07: tech goes under 科技数码 or 人工智能; no unrelated trending tags (search index).
+- B站: a 4:3 cover (1200×900) for the mobile feed and 16:9 elsewhere, so keep its text central (bilibili.com/opus/517638323328040669, search index); landscape and watched with sound (opinion). Sub-categories went 2025-03-07: tech goes under 科技数码 or 人工智能; no unrelated trending tags (opinion, from search results).
 - Shorts: vertical, ≤3 min, ≤1080p (https://support.google.com/youtube/answer/10059070); description URLs are not clickable (https://support.google.com/youtube/answer/13748639); no templated or repetitive uploads (https://support.google.com/youtube/answer/2801973).
 - Shorts: only square or vertical becomes a Short (3:2 stays long-form); a Short over a minute with any copyright claim is blocked globally, so use only our own audio (https://support.google.com/youtube/answer/15424877). It can link a related long-form video, which is where the link goes.
 

@@ -228,7 +228,7 @@ itself:
   subagent's Edit or Write into the main checkout, though not a `cp`
   ([worktrees](https://code.claude.com/docs/en/worktrees.md)).
 - **A subagent that builds in a worktree of its own runs `cargo clean` there
-  last.** Its target otherwise stays until the worktree goes; in a shared
+  last.** Its target otherwise stays until the worktree goes; in the main
   checkout, `cargo clean` would take every `target/<agent>/` with it.
 - **Remove a PR's worktree and local branch once it merges.**
 - **Add to an open PR first.** A change to a surface an open PR already

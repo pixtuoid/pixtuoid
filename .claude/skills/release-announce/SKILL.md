@@ -68,7 +68,7 @@ platform already used, is skipped, with the reason given.
 ## 4. Write per platform
 
 Each platform gets its own text: no two posts share wording, which X treats as
-spam and every community reads as a copy-paste.
+spam and every community reads as a copy-paste (opinion).
 
 What each one gets depends on who may write it (the table in the reference):
 - **Human-only platforms** (HN, V2EX, This Week in Rust, awesome-claude-code):
@@ -139,7 +139,7 @@ with its target, character count, media file and any rule it depends on.
 
 Give a schedule with the drafts: each platform at its time in the reference,
 staggered so each post's first hours stay free for replies, which is where
-X, Threads and HN rank a post.
+X, Threads and HN rank a post (opinion).
 
 Posting:
 - by the maintainer, or by you only after their explicit OK for that one post;
