@@ -71,7 +71,7 @@ const PLUGIN_MENTION: &str = "pixtuoid";
 /// never-connected OpenClaw user with a comment in their legal-JSON5 config was reported
 /// hooks-INSTALLED and then verified BROKEN. Lowercased for `kimi`, whose marker is the
 /// UPPERCASE `PIXTUOID_SOURCE=kimi`; upstream lowercases an OpenClaw plugin id
-/// before it compares one too (`openclaw::policy_id` cites it).
+/// before it compares one too ([`openclaw::policy_id`] cites it).
 fn config_mentions_us(content: &str) -> bool {
     content.to_ascii_lowercase().contains(PLUGIN_MENTION)
 }

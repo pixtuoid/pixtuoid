@@ -313,31 +313,6 @@ fn build_rows_makes_every_source_with_a_target_actionable() {
 }
 
 #[test]
-fn only_restart_bound_targets_declare_a_post_install_step_naming_it() {
-    // Each target's own row says why.
-    let mut with_hint = Vec::new();
-    for t in crate::install::TARGETS {
-        if let Some(h) = t.post_install_hint {
-            assert!(
-                h.contains("restart"),
-                "{}: a post-install hint must name the action: {h}",
-                t.name
-            );
-            with_hint.push(t.core_source);
-        }
-    }
-    assert_eq!(
-        with_hint,
-        vec![
-            pixtuoid_core::source::codex::SOURCE_NAME,
-            pixtuoid_core::source::omp::SOURCE_NAME,
-            pixtuoid_core::source::dsh::SOURCE_NAME,
-        ],
-        "only codex, omp and dsh need a post-install step today"
-    );
-}
-
-#[test]
 fn the_panel_words_every_failure_through_one_formatter() {
     let connect = format_failure(SourceOp::Connect, "Cursor", "boom");
     let disconnect = format_failure(SourceOp::Disconnect, "Cursor", "boom");

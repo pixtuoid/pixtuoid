@@ -25,8 +25,7 @@
 // `api.config.gateway.port` NOR `OPENCLAW_GATEWAY_PORT` — so it is adopted from
 // any hook that carries one. The registration-time resolution below is only the
 // fallback until then: a reload that first loads or replaces this plugin replays
-// `gateway_start` for it too, running start hooks for every plugin it changed, a
-// newly loaded one included
+// `gateway_start` for it too
 // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
 // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L210-L219,
 // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L370-L383).

@@ -191,7 +191,7 @@ const INCLUDE_KEY: &str = "$include";
 /// (<https://tc39.es/ecma262/2025/multipage/text-processing.html#sec-string.prototype.tolowercase>)
 /// [`str::to_lowercase`] shares. `None` for a blank id, which upstream drops
 /// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L48-L55>).
-fn policy_id(id: &str) -> Option<String> {
+pub(super) fn policy_id(id: &str) -> Option<String> {
     // JS trims Unicode's White_Space less U+0085, plus U+FEFF
     // (<https://tc39.es/ecma262/2025/multipage/text-processing.html#sec-trimstring>,
     // <https://tc39.es/ecma262/2025/multipage/ecmascript-language-lexical-grammar.html#sec-white-space>,
@@ -385,7 +385,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
                 // A POST-condition, not a count: `["pixtuoid", "Pixtuoid"]` is all ours.
                 let kept: Vec<Value> = allow
                     .iter()
-                    .filter(|v| !lists_us(std::slice::from_ref(*v)))
+                    .filter(|v| !v.as_str().is_some_and(is_plugin_id))
                     .cloned()
                     .collect();
                 if !kept.is_empty() {
@@ -414,8 +414,8 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
 /// in the SEPARATE plugin `index.js`, NOT this config, so the shim ref is
 /// `Unknown` and `verify_target` reads it from that file instead. The HARD checks
-/// are the two config-level facts only WE write: the enabled `entries.pixtuoid`
-/// entry + its `load.paths` dir registration.
+/// are the two config-level facts only WE write: ONE enabled entry, under any key
+/// [`is_plugin_id`] accepts, + its `load.paths` dir registration.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, reconnect};
     let Ok(root) = serde_json::from_str::<Value>(content) else {
