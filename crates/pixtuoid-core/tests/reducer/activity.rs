@@ -6,7 +6,7 @@ use pixtuoid_core::state::reducer::Reducer;
 use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, start, start_as, tool_use_end, tool_use_start,
+    HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, start_as_at, start_at, tool_use_end, tool_use_start,
     turn_end, user_action_request,
 };
 
@@ -15,8 +15,8 @@ fn a_tool_end_settles_the_slot_at_once() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/a.jsonl");
-    start(&mut r, &mut scene, id);
-    let t0 = SystemTime::now();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -41,8 +41,8 @@ fn an_end_of_a_call_not_shown_keeps_the_shown_one() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/par.jsonl");
-    start(&mut r, &mut scene, id);
-    let t0 = SystemTime::now();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -93,8 +93,8 @@ fn a_start_answers_only_a_request_holding_no_other_call() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/note.jsonl");
-    start(&mut r, &mut scene, id);
-    let t0 = SystemTime::now();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
     tool_use_start(
         &mut r,
@@ -162,12 +162,13 @@ fn a_user_action_request_without_a_reason_leaves_the_state_bare() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/a.jsonl");
-    start(&mut r, &mut scene, id);
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
 
     r.apply(
         &mut scene,
         AgentEvent::user_action_request(id, None, RequestKeys::default()),
-        SystemTime::now(),
+        t0,
         Transport::Hook,
     );
 
@@ -182,16 +183,10 @@ fn user_action_request_sets_state_with_reason() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/a.jsonl");
-    start(&mut r, &mut scene, id);
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
 
-    user_action_request(
-        &mut r,
-        &mut scene,
-        id,
-        "Bash: rm -rf?",
-        SystemTime::now(),
-        Transport::Hook,
-    );
+    user_action_request(&mut r, &mut scene, id, "Bash: rm -rf?", t0, Transport::Hook);
 
     match &scene.agents.get(&id).unwrap().state {
         ActivityState::RequiresAction { reason } => {
@@ -207,7 +202,7 @@ fn tool_call_count_increments_on_tool_use_start() {
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/stats.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
 
     assert_eq!(scene.agents.get(&id).unwrap().tool_call_count, 0);
 
@@ -250,7 +245,7 @@ fn running_ms_preserved_when_task_arrives_during_running_tool() {
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/task-active.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
 
     tool_use_start(
         &mut r,
@@ -284,7 +279,7 @@ fn running_ms_preserved_when_requires_action_interrupts_running() {
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/waiting.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
 
     tool_use_start(
         &mut r,
@@ -317,7 +312,7 @@ fn a_member_end_while_requires_action_resolves_to_idle() {
     let id = AgentId::from_transcript_path("/p/wait.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -356,7 +351,7 @@ fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
     let id = AgentId::from_transcript_path("/p/gate.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
     r.apply(
         &mut scene,
         AgentEvent::ToolUsePending {
@@ -412,7 +407,7 @@ fn parallel_tool_end_while_requires_action_keeps_requires_action() {
     let id = AgentId::from_transcript_path("/p/wait.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -457,7 +452,7 @@ fn turn_end_stop_hook_resolves_stale_requires_action() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_as(&mut r, &mut scene, id, "reasonix");
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
     user_action_request(
         &mut r,
         &mut scene,
@@ -488,7 +483,7 @@ fn a_hook_tool_end_naming_no_call_resolves_a_wait_naming_none() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_as(&mut r, &mut scene, id, "reasonix");
+    start_as_at(&mut r, &mut scene, id, "reasonix", t0);
     user_action_request(&mut r, &mut scene, id, "approval", t0, Transport::Hook);
     let end = t0 + Duration::from_millis(800);
     tool_use_end(&mut r, &mut scene, id, None, end, Transport::Hook);
@@ -505,7 +500,7 @@ fn a_turn_end_settles_a_call_whose_own_end_never_came() {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts("kimi", "session_abc");
-        start_as(&mut r, &mut scene, id, "kimi");
+        start_as_at(&mut r, &mut scene, id, "kimi", t0);
         tool_use_start(
             &mut r,
             &mut scene,
@@ -544,8 +539,8 @@ fn a_calls_copy_after_its_turns_end_stays_ended() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/late-copy.jsonl");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     let at = |s| t0 + Duration::from_secs(s);
     let call = |r: &mut Reducer, scene: &mut SceneState, call, s, tp| {
         tool_use_start(r, scene, id, Some(call), Some("Bash: ls"), at(s), tp);
@@ -567,7 +562,7 @@ fn jsonl_none_id_end_while_requires_action_keeps_requires_action() {
     let id = AgentId::from_parts("claude-code", "sess-1");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_as(&mut r, &mut scene, id, "claude-code");
+    start_as_at(&mut r, &mut scene, id, "claude-code", t0);
     user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
     tool_use_end(
         &mut r,
@@ -860,7 +855,7 @@ fn an_answered_agy_question_clears_requires_action_on_either_transport() {
     ] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
-        start_as(&mut r, &mut scene, id, SOURCE_NAME);
+        start_as_at(&mut r, &mut scene, id, SOURCE_NAME, t0);
         feed(&mut r, &mut scene, &asks, t0);
         assert!(
             matches!(
@@ -880,7 +875,7 @@ fn an_answered_agy_question_clears_requires_action_on_either_transport() {
         for after in [Duration::from_millis(50), Duration::from_secs(10 * 60)] {
             let mut scene = SceneState::uniform(4);
             let mut r = Reducer::new();
-            start_as(&mut r, &mut scene, id, SOURCE_NAME);
+            start_as_at(&mut r, &mut scene, id, SOURCE_NAME, t0);
             feed(&mut r, &mut scene, &[hook("PostToolUse")], t0);
             feed(&mut r, &mut scene, std::slice::from_ref(&late), t0 + after);
             assert!(
@@ -920,8 +915,8 @@ fn parallel_approvals_resolve_on_the_last_member() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/e.jsonl");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
 
     for (call, detail) in [("x1", "bash: a"), ("x2", "bash: b")] {
         tool_use_start(
@@ -976,7 +971,7 @@ fn a_delegating_parents_own_approval_round_ends_alike_in_either_order() {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "f");
-        start_as(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS);
+        start_as_at(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS, t0);
         // A Task in flight arms `suppress_subagent_leak` for this id.
         tool_use_start(
             &mut r,
@@ -1033,8 +1028,8 @@ fn a_denial_resolving_one_member_keeps_the_queued_siblings() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/g.jsonl");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
 
     for (call, detail) in [("x1", "bash: a"), ("x2", "bash: b")] {
         tool_use_start(
@@ -1087,8 +1082,8 @@ fn an_auto_approved_parallel_tool_does_not_strip_a_pending_member() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/i.jsonl");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
 
     tool_use_start(
         &mut r,
@@ -1138,8 +1133,8 @@ fn an_approval_resume_shows_its_calls_own_start() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/j.jsonl");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
 
     for (call, detail) in [("x1", "bash: rm -rf /tmp/x"), ("y", "read: notes")] {
         tool_use_start(
@@ -1181,8 +1176,8 @@ fn an_interrupted_nested_request_ends_with_its_parents_result() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/n.jsonl");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -1214,8 +1209,8 @@ fn a_transcript_twin_counts_once_at_any_lag() {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_transcript_path("/p/k.jsonl");
-        start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
         for (at, tp) in [(t0, Transport::Hook), (t0 + lag, Transport::Jsonl)] {
             tool_use_start(
                 &mut r,
@@ -1280,17 +1275,17 @@ fn requires_action(scene: &SceneState, id: AgentId) -> bool {
 
 const CODEX_SESSION: &str = "019e7762-9ded-7e33-be41-946ecf105bf4";
 
-fn codex(r: &mut Reducer, scene: &mut SceneState) -> AgentId {
+fn codex(r: &mut Reducer, scene: &mut SceneState, at: SystemTime) -> AgentId {
     let id = AgentId::from_parts("codex", CODEX_SESSION);
-    start_as(r, scene, id, "codex");
+    start_as_at(r, scene, id, "codex", at);
     id
 }
 
 #[test]
 fn a_keyed_turn_end_settles_its_turn_once() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -1341,8 +1336,8 @@ fn a_keyed_turn_end_settles_its_turn_once() {
 #[test]
 fn a_bracketed_turn_runs_between_its_items_and_settles_at_its_end() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     let no_item = ActivityState::Running { item: None };
     apply(
         &mut r,
@@ -1377,17 +1372,17 @@ fn a_bracketed_turn_runs_between_its_items_and_settles_at_its_end() {
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
-fn grok(r: &mut Reducer, scene: &mut SceneState) -> AgentId {
+fn grok(r: &mut Reducer, scene: &mut SceneState, at: SystemTime) -> AgentId {
     let id = AgentId::from_parts("grok", "019e7762-9ded-7e33-be41-946ecf105bf4");
-    start_as(r, scene, id, "grok");
+    start_as_at(r, scene, id, "grok", at);
     id
 }
 
 #[test]
 fn a_turn_start_scopes_but_does_not_show_on_a_source_that_does_not_bracket() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = grok(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = grok(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -1416,8 +1411,8 @@ fn a_turn_start_scopes_but_does_not_show_on_a_source_that_does_not_bracket() {
 #[test]
 fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = grok(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = grok(&mut r, &mut scene, t0);
     for k in ["k1", "k2"] {
         apply(
             &mut r,
@@ -1462,8 +1457,8 @@ fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
 #[test]
 fn a_turn_start_leaves_a_standing_request_to_its_answer() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -1495,7 +1490,7 @@ fn on_one_ordered_stream_another_turns_start_or_end_ends_the_open_one() {
         (keyed_turn_end_event, ActivityState::Idle),
     ] {
         let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-        let id = codex(&mut r, &mut scene);
+        let id = codex(&mut r, &mut scene, t0);
         apply(
             &mut r,
             &mut scene,
@@ -1522,8 +1517,8 @@ fn on_one_ordered_stream_another_turns_start_or_end_ends_the_open_one() {
 #[test]
 fn on_split_brackets_another_turns_end_leaves_the_open_one() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = grok(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = grok(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -1564,8 +1559,8 @@ fn on_split_brackets_another_turns_end_leaves_the_open_one() {
 #[test]
 fn a_dead_lifes_late_turn_end_leaves_the_revived_slots_call() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = grok(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = grok(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -1641,7 +1636,7 @@ fn the_end_of_a_turn_whose_start_went_unseen_ends_what_the_turn_left() {
     };
     let opencode = |r: &mut Reducer, scene: &mut SceneState| {
         let id = AgentId::from_parts("opencode", "ses_p");
-        start_as(r, scene, id, "opencode");
+        start_as_at(r, scene, id, "opencode", t0);
         id
     };
 
@@ -1700,7 +1695,7 @@ fn a_turnless_request_ends_with_the_turn_it_was_raised_in() {
     let id = AgentId::from_parts("opencode", "ses_p");
     for close in [keyed_turn_end_event(id, "t1"), turn_start_event(id, "t2")] {
         let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-        start_as(&mut r, &mut scene, id, "opencode");
+        start_as_at(&mut r, &mut scene, id, "opencode", t0);
         apply(
             &mut r,
             &mut scene,
@@ -1723,8 +1718,8 @@ fn a_turnless_request_ends_with_the_turn_it_was_raised_in() {
 #[test]
 fn a_codex_request_binds_its_tools_pending_call_and_resolves_on_its_output() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -1811,7 +1806,7 @@ fn a_codex_request_resolves_on_its_calls_run_its_turns_stop_or_its_turns_end() {
     ];
     for (what, answer, tp, answered) in answers {
         let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-        let id = codex(&mut r, &mut scene);
+        let id = codex(&mut r, &mut scene, t0);
         apply(
             &mut r,
             &mut scene,
@@ -1841,8 +1836,8 @@ fn a_codex_request_resolves_on_its_calls_run_its_turns_stop_or_its_turns_end() {
 #[test]
 fn a_pre_use_delivered_after_its_request_joins_it() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -1891,7 +1886,7 @@ fn a_keyless_hook_wait_takes_a_calls_first_hook_start_in_either_order() {
             let mut scene = SceneState::uniform(4);
             let mut r = Reducer::new();
             let id = AgentId::from_parts(source, "keyless");
-            start_as(&mut r, &mut scene, id, source);
+            start_as_at(&mut r, &mut scene, id, source, t0);
             let hook_start = |r: &mut Reducer, scene: &mut SceneState, call: &str, detail| {
                 if pre_use {
                     let pending = AgentEvent::ToolUsePending {
@@ -1956,8 +1951,8 @@ fn the_other_transports_copy_of_a_started_call_answers_no_wait() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/other-transport.jsonl");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     // Two calls in flight, so the prompt binds neither by deduction.
     for call in ["c1", "c2"] {
         tool_use_start(
@@ -2007,8 +2002,8 @@ fn an_unnamed_start_answers_a_keyless_wait_only_on_its_transport() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/unnamed-start.jsonl");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
     tool_use_start(
         &mut r,
@@ -2062,8 +2057,8 @@ fn a_cc_prompt_holds_its_tools_pending_call() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     let read = json!({"tool_name": "Read", "tool_use_id": "r1"});
     let bash = json!({"tool_use_id": "t1"});
     feed(&mut r, &mut scene, cc_hook("PreToolUse", bash.clone()), t0);
@@ -2093,8 +2088,8 @@ fn a_cc_pre_use_delivered_after_its_prompt_joins_it() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     let bash = json!({"tool_use_id": "t1"});
     feed(
         &mut r,
@@ -2131,8 +2126,8 @@ fn a_pre_use_decoded_after_its_calls_end_holds_no_later_prompt() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "sess-cc");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     let (old, new) = (json!({"tool_use_id": "t1"}), json!({"tool_use_id": "t2"}));
     feed(&mut r, &mut scene, cc_hook("PostToolUse", old.clone()), t0);
     let late = t0 + Duration::from_secs(10 * 60);
@@ -2160,7 +2155,7 @@ fn an_end_naming_no_call_ends_only_a_call_named_by_none() {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
-        start_as(&mut r, &mut scene, id, "reasonix");
+        start_as_at(&mut r, &mut scene, id, "reasonix", t0);
         tool_use_start(
             &mut r,
             &mut scene,
@@ -2185,8 +2180,8 @@ fn an_end_naming_no_call_ends_only_a_call_named_by_none() {
 #[test]
 fn a_lagging_end_of_a_refused_turn_keeps_the_next_turns_prompt() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,
@@ -2278,7 +2273,7 @@ fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "sess-k");
-        start_as(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS);
+        start_as_at(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS, t0);
         feed(
             &mut r,
             &mut scene,
@@ -2325,7 +2320,7 @@ fn a_parents_call_ending_while_its_task_runs_is_not_shown_after_the_drain() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "sess-k");
-    start_as(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS);
+    start_as_at(&mut r, &mut scene, id, UNNAMED_CHILD_HOOKS, t0);
     feed(&mut r, &mut scene, kimi_hook("PreToolUse", "Bash", "P"), t0);
     feed(
         &mut r,
@@ -2354,8 +2349,8 @@ fn a_parents_call_ending_while_its_task_runs_is_not_shown_after_the_drain() {
 #[test]
 fn a_call_first_seen_turnless_takes_its_pre_uses_turn() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -2393,8 +2388,8 @@ fn a_call_first_seen_turnless_takes_its_pre_uses_turn() {
 #[test]
 fn a_codex_post_tool_use_ends_the_call_its_rollout_started() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-    let id = codex(&mut r, &mut scene);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let id = codex(&mut r, &mut scene, t0);
     apply(
         &mut r,
         &mut scene,

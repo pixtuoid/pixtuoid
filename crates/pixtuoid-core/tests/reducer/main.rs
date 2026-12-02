@@ -19,16 +19,6 @@ use pixtuoid_core::state::reducer::Reducer;
 /// parent's key, naming no child.
 const UNNAMED_CHILD_HOOKS: &str = "kimi";
 
-fn start(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId) {
-    start_at(reducer, scene, id, SystemTime::now());
-}
-
-fn start_as(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, source: &str) {
-    start_as_at(reducer, scene, id, source, SystemTime::now());
-}
-
-/// [`start`] at `at`, for a test whose other events run at fixed instants:
-/// the wall clock would make its verdict turn on the date.
 fn start_at(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, at: SystemTime) {
     start_as_at(reducer, scene, id, "claude-code", at);
 }

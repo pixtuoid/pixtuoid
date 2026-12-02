@@ -6,7 +6,7 @@ use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
-use crate::{start, tool_use_start};
+use crate::{start_at, tool_use_start};
 
 #[test]
 fn session_start_with_cwd_derives_label_from_basename() {
@@ -22,7 +22,7 @@ fn session_start_with_cwd_derives_label_from_basename() {
             cwd: PathBuf::from("/Users/me/Desktop/pixtuoid"),
             parent_id: None,
         },
-        SystemTime::now(),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
         Transport::Hook,
     );
     assert_eq!(&*scene.agents.get(&id).unwrap().label, "cc·pixtuoid");
@@ -42,7 +42,7 @@ fn session_start_without_cwd_falls_back_to_cc_label() {
             cwd: PathBuf::from(""),
             parent_id: None,
         },
-        SystemTime::now(),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
         Transport::Hook,
     );
     assert_eq!(&*scene.agents.get(&id).unwrap().label, "cc#1");
@@ -53,7 +53,7 @@ fn session_start_label_caps_a_pathologically_long_cwd_basename() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let long_cwd = PathBuf::from(format!("/tmp/{}", "x".repeat(300)));
-    let t0 = SystemTime::now();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
     let direct = AgentId::from_transcript_path("/p/direct.jsonl");
     r.apply(
@@ -110,6 +110,7 @@ fn ghost_label_counter_is_contiguous_after_named_sessions() {
     let mut r = Reducer::new();
     let named = AgentId::from_transcript_path("/p/named.jsonl");
     let ghost = AgentId::from_transcript_path("/p/ghost.jsonl");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
@@ -119,7 +120,7 @@ fn ghost_label_counter_is_contiguous_after_named_sessions() {
             cwd: PathBuf::from("/Users/me/Desktop/pixtuoid"),
             parent_id: None,
         },
-        SystemTime::now(),
+        t0,
         Transport::Hook,
     );
     r.apply(
@@ -131,7 +132,7 @@ fn ghost_label_counter_is_contiguous_after_named_sessions() {
             cwd: PathBuf::from(""),
             parent_id: None,
         },
-        SystemTime::now(),
+        t0,
         Transport::Hook,
     );
     assert_eq!(&*scene.agents.get(&named).unwrap().label, "cc·pixtuoid");
@@ -152,7 +153,7 @@ fn session_start_codex_source_gets_cx_label() {
             cwd: PathBuf::from("/Users/me/work/myrepo"),
             parent_id: None,
         },
-        SystemTime::now(),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
         Transport::Hook,
     );
     assert_eq!(&*scene.agents.get(&id).unwrap().label, "cx·myrepo");
@@ -163,14 +164,15 @@ fn rename_updates_slot_label() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/a.jsonl");
-    start(&mut r, &mut scene, id);
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     r.apply(
         &mut scene,
         AgentEvent::Rename {
             agent_id: id,
             label: "feature-dev:code-explorer".into(),
         },
-        SystemTime::now(),
+        t0,
         Transport::Jsonl,
     );
     assert_eq!(
@@ -184,6 +186,7 @@ fn rename_updates_slot_label() {
 #[test]
 fn a_label_hint_names_only_a_slot_nothing_has_named() {
     let id = AgentId::from_transcript_path("/p/a.jsonl");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let start = || AgentEvent::SessionStart {
         agent_id: id,
         source: "claude-code".into(),
@@ -221,7 +224,7 @@ fn a_label_hint_names_only_a_slot_nothing_has_named() {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         for event in events {
-            r.apply(&mut scene, event, SystemTime::now(), Transport::Jsonl);
+            r.apply(&mut scene, event, t0, Transport::Jsonl);
         }
         let got = scene.agents.get(&id).map(|s| s.label.text());
         assert_eq!(got.as_deref(), label, "{row}");
@@ -239,7 +242,7 @@ fn rename_for_unknown_agent_is_noop() {
             agent_id: id,
             label: "x".into(),
         },
-        SystemTime::now(),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
         Transport::Jsonl,
     );
     assert!(!scene.agents.contains_key(&id));

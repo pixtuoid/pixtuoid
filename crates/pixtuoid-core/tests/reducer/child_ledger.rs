@@ -7,8 +7,8 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, Reducer, STRAGGLER_TTL};
 
 use crate::{
-    HOOK_AND_TRANSCRIPT, cc_notice, identity, keyed_turn_end_event, sess_end, start, start_as,
-    tool_use_end, tool_use_start, turn_end, turn_start_event,
+    HOOK_AND_TRANSCRIPT, cc_notice, identity, keyed_turn_end_event, sess_end, start_as_at,
+    start_at, tool_use_end, tool_use_start, turn_end, turn_start_event,
 };
 
 #[test]
@@ -64,7 +64,7 @@ fn jsonl_child_session_start_within_the_straggler_window_is_gated_too() {
     let child = AgentId::from_parts(HOOK_AND_TRANSCRIPT, "agent-late-file");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start_as(&mut r, &mut scene, parent, HOOK_AND_TRANSCRIPT);
+    start_as_at(&mut r, &mut scene, parent, HOOK_AND_TRANSCRIPT, t0);
     sess_end(&mut r, &mut scene, child, true, t0, Transport::Hook);
     r.apply(
         &mut scene,
@@ -92,7 +92,7 @@ fn non_child_session_end_alone_gates_a_parented_start() {
     let child = AgentId::from_parts("claude-code", "agent-nonchild-end");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start(&mut r, &mut scene, parent);
+    start_at(&mut r, &mut scene, parent, t0);
     sess_end(&mut r, &mut scene, child, false, t0, Transport::Hook);
     r.apply(
         &mut scene,
@@ -121,7 +121,7 @@ fn child_session_start_past_the_straggler_window_registers() {
     let child = AgentId::from_parts("claude-code", "agent-recycled");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start(&mut r, &mut scene, parent);
+    start_at(&mut r, &mut scene, parent, t0);
     sess_end(&mut r, &mut scene, child, true, t0, Transport::Hook);
     r.apply(
         &mut scene,
@@ -986,7 +986,7 @@ fn reasonix_resurrect_is_unaffected_by_another_ids_lifecycle() {
     let codex_child = AgentId::from_parts("codex", "04000000-0000-7000-8000-0000000000cf");
     let rx = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start(&mut r, &mut scene, codex_parent);
+    start_at(&mut r, &mut scene, codex_parent, t0);
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
