@@ -1,11 +1,13 @@
 # Platform rules for release announcements
 
 Researched 2026-11-03, from each platform's own pages where a line cites one;
-a line that cites a third party names it. A line marked
+a line that cites a third party names it. A clause marked
 "(opinion, search index)" came from the search tool's reading of the cited
-page, not a direct fetch, and a line marked "opinion" alone has no source that
-settles it. A source settles only what it says: a clause that reasons past it
-("so …") is opinion. Re-check a rule when it decides a post; rules change.
+page, not a direct fetch, and a clause marked "opinion" alone has no source
+that settles it. A mark covers the clause it closes; an unmarked clause stands
+on the source cited beside it. A source settles only what it says: a clause
+that reasons past it ("so …") is opinion. Re-check a rule when it decides a
+post; rules change.
 
 ## Who may write the text
 
