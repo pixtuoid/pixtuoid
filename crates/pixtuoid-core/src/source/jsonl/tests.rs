@@ -2721,7 +2721,12 @@ async fn a_meta_file_is_read_to_the_cap_claude_codes_agent_listing_reads_one_to(
         ..t_decoders()
     };
     let cap = crate::source::decoder::MetaFile::MAX_BYTES;
-    for (len, read) in [(1 << 20, true), (cap + 1, false)] {
+    assert_eq!(
+        cap,
+        1 << 20,
+        "Claude Code's agent listing (`JRe`) caps one at 1 MiB"
+    );
+    for (len, read) in [(cap, true), (cap + 1, false)] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("agent-a1.jsonl");
         tokio::fs::write(&path, "{\"type\":\"tool_use\"}\n")

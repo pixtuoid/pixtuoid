@@ -29,7 +29,7 @@ use anyhow::Result;
 /// - `~`: every 8.3 alias holds one;
 /// - `+` `[` `]`: they end an internal command's name (the first source above,
 ///   phase 7.1), and a drive- or UNC-rooted path never starts with one;
-/// - `'` `{` `}` `` ` ``: no metacharacter to the parser, per both sources above.
+/// - `'` `{` `}` `` ` ``: no metacharacter to the parser, per the first two sources.
 ///
 /// Also left out of the parser model's specials: `@`, special only as a command's
 /// first character, which no hook path starts with; and `<0xFF>`, a byte whose
@@ -130,6 +130,18 @@ mod tests {
     }
 
     #[test]
+    fn a_bare_command_reads_back_as_the_shim_whatever_non_ascii_space_its_path_holds() {
+        use crate::install::verify::{ShimRef, shell_shim_ref};
+        for space in ['\u{3000}', '\u{A0}'] {
+            let path = &format!(r"C:\Users\Jo{space}'JD'\pixtuoid-hook.exe");
+            let c =
+                resolve_windows_command(path, "codex", |_| panic!("{path:?} is cmd-safe")).unwrap();
+            assert!(super::super::invokes_shim(&c), "{c:?}");
+            assert_eq!(shell_shim_ref(&c), ShimRef::Absolute(path.into()), "{c:?}");
+        }
+    }
+
+    #[test]
     fn windows_command_uses_8dot3_short_form_when_path_has_a_space() {
         let c =
             resolve_windows_command(r"C:\Program Files\x\pixtuoid-hook.exe", "reasonix", |_| {
@@ -193,7 +205,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_command_substitutes_or_rejects_every_cmd_metachar() {
+    fn windows_command_substitutes_or_rejects_every_cmd_unsafe_char() {
         // Spelled out, not read from `CMD_UNSAFE`, so a char dropped there fails
         // here.
         for c in [

@@ -185,23 +185,23 @@ pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
     // The Unix form's shim is the shell word its first quote opens, split as
     // `/bin/sh` splits it, so what follows that word is an argument, whatever it
     // spells. A Windows bare path's apostrophe (`C:\O'Brien\…`) opens no word,
-    // since `hook_cmd::shell_hook_command` writes that path free of spaces.
+    // since `hook_cmd::shell_hook_command` writes that path free of ASCII whitespace.
     if let Some(start) = command.find('\'')
         && command[..start]
             .chars()
             .next_back()
-            .is_none_or(char::is_whitespace)
+            .is_none_or(|c| c.is_ascii_whitespace())
         && let Ok(words) = shell_words::split(&command[start..])
         && let Some(shim) = words.first()
     {
         return named_shim(shim);
     }
     if let Some((path, _)) = command.split_once(crate::install::hook_cmd::SOURCE_FLAG) {
-        return named_shim(path.trim());
+        return named_shim(path.trim_ascii());
     }
     // Unquoted fallback (hand-edited configs): the last whitespace token —
-    // `split_whitespace` never yields an empty one, so no emptiness guard.
-    match command.split_whitespace().next_back() {
+    // `split_ascii_whitespace` never yields an empty one, so no emptiness guard.
+    match command.split_ascii_whitespace().next_back() {
         Some(tok) => named_shim(tok),
         None => ShimRef::Unknown,
     }
@@ -280,6 +280,26 @@ mod tests {
             shell_shim_ref("/opt/hook'"),
             ShimRef::Absolute(PathBuf::from("/opt/hook'"))
         );
+    }
+
+    #[test]
+    fn shell_shim_ref_separates_words_only_at_ascii_whitespace() {
+        for (command, shim) in [
+            (
+                "PIXTUOID_SOURCE=codex /opt/Jo\u{3000}Do/pixtuoid-hook",
+                "/opt/Jo\u{3000}Do/pixtuoid-hook",
+            ),
+            (
+                "C:\\tools\\hook\u{3000} --source codex",
+                "C:\\tools\\hook\u{3000}",
+            ),
+        ] {
+            assert_eq!(
+                shell_shim_ref(command),
+                ShimRef::Absolute(shim.into()),
+                "{command:?}"
+            );
+        }
     }
 
     #[test]

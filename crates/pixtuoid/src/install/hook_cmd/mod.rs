@@ -74,12 +74,12 @@ pub(crate) fn invokes_shim(command: &str) -> bool {
 }
 
 /// The Windows bare form `<path> --source <name>` ([`shell_hook_command`]): its path is
-/// screened free of spaces and never quoted, so its first word is the program, an
-/// apostrophe in it included. In place of a cmd-unsafe path it holds the path's 8.3
-/// alias, which `--source` and a registered name, the shim's own argument contract,
-/// tell from any other program's.
+/// screened free of ASCII whitespace and never quoted, so its first word is the program,
+/// an apostrophe or a non-ASCII space in it included. In place of a cmd-unsafe path it
+/// holds the path's 8.3 alias, which `--source` and a registered name, the shim's own
+/// argument contract, tell from any other program's.
 fn bare_form_runs_shim(command: &str) -> bool {
-    let mut words = command.split_whitespace();
+    let mut words = command.split_ascii_whitespace();
     let Some(program) = words.next() else {
         return false;
     };
