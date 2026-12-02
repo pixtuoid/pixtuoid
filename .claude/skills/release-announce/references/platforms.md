@@ -1,9 +1,9 @@
 # Platform rules for release announcements
 
 Researched 2026-11-03, from each platform's own pages where a line cites one;
-a line that cites a third party names it. A line marked "(search index)" came
-from the search tool's reading of the page, not a direct fetch, and a line
-marked "opinion" has no source that settles it. Re-check a rule when it decides
+a line that cites a third party names it. A line marked "(opinion, search index)"
+came from the search tool's reading of the cited page, not a direct fetch, and
+a line marked "opinion" alone has no source that settles it. Re-check a rule when it decides
 a post; rules change.
 
 ## Who may write the text
@@ -23,12 +23,12 @@ a post; rules change.
 ### X
 - 280 weighted chars; a URL counts 23, CJK and emoji count 2 each (https://docs.x.com/fundamentals/counting-characters).
 - Media: 4 images (5 MB each), or 1 GIF (≤15 MB, ≤1280×1080, ≤350 frames), or 1 video (H.264/AAC, 1280×720 or 720×1280) (https://docs.x.com/x-api/media/quickstart/best-practices).
-- No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, search index).
+- No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, opinion, search index).
 - Post by hand: API posting requires the account's "Automated" label and a bot bio (https://docs.x.com/developer-guidelines).
-- Hashtags: "no more than 2" per post is X's own best practice (https://help.x.com/en/using-x/how-to-use-hashtags, search index).
+- Hashtags: "no more than 2" per post is X's own best practice (https://help.x.com/en/using-x/how-to-use-hashtags, opinion, search index).
 - Link in the body, with enough context about what's behind it (X's head of product, Apr 2026, x.com/nikitabier/status/2043428612108644848, via roboin.io).
 - Replies count most: the 2023 open-sourced ranker weights a reply 13.5, a reply the author engages 75, a like 0.5 (github.com/twitter/the-algorithm-ml, projects/home/recap/README.md; may have changed).
-- Alt text on images and GIFs, ≤1000 chars (https://help.x.com/en/using-x/add-image-descriptions, search index); none for video, so describe a video in the text (opinion).
+- Alt text on images and GIFs, ≤1000 chars (https://help.x.com/en/using-x/add-image-descriptions, opinion, search index); none for video, so describe a video in the text (opinion).
 - Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter).
 
 ### Threads
@@ -38,10 +38,10 @@ a post; rules change.
 - Meta bans posting "at very high frequencies" and engagement bait (https://transparency.meta.com/policies/community-standards/spam/).
 - "Replies account for almost half of the views"; media posts that also carry text do "significantly better"; posting on weekends "may help" (https://creators.instagram.com/threads). Tagged topics "generally receive more views" (about.fb.com/news/2025/03/new-threads-features-more-personalized-experience-you-control).
 - The link card works only on text posts: a video post carries the link as plain text (developers.facebook.com/docs/threads/posts). `alt_text` on images and video (…/threads/posts/accessibility). Feed video plays muted (opinion, observed).
-- Communities (Tech Threads among them) also surface in For You (about.fb.com/news/2025/10/introducing-threads-communities, search index).
+- Communities (Tech Threads among them) also surface in For You (about.fb.com/news/2025/10/introducing-threads-communities, opinion, search index).
 
 ### Bluesky
-- 300 graphemes; 4 images ≤2 MB each; 1 MP4 ≤300 MB; ≤8 tags (atproto lexicons, `app/bsky/feed/post`, `embed/images`, `embed/video`).
+- 300 graphemes; 4 images ≤2 MB each; 1 MP4 ≤300 MB (atproto lexicons, `app/bsky/feed/post`, `embed/images`, `embed/video`).
 - A post has ONE embed (images, video, external, record…): a video post's link is a facet in the text, with no card (`app/bsky/feed/post.json`).
 - Hashtags as tag facets reach tag feeds (#rustlang) (opinion).
 - Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (`embed/video.json`); it autoplays (bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (opinion, observed).
@@ -52,7 +52,7 @@ a post; rules change.
 - "DO NOT post commercial promotions, or advertise" (posts of only links or excessive hashtags); "DO NOT use automated tools to post without also monitoring and/or interacting" (https://fosstodon.org/api/v1/instance/rules). "DO toot your own horn" (https://hub.fosstodon.org/coc/).
 - 500 chars, URL counts 23, 4 attachments, image ≤16 MB, video ≤99 MB. English instance (fosstodon.org/api/v2/instance).
 - Alt text on every picture and video (CoC), which web prompts for when it's missing (opinion). Web does not autoplay GIFs (`auto_play: false`, mastodon `app/models/user_settings.rb`), so frame 1 is what most see.
-- A GIF becomes a silent looping MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting). Set a focal point, or non-16:9 previews crop badly.
+- A GIF becomes a silent looping MP4, and must be under 1 MP (1280×720), so a larger demo goes as an MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting). Set a focal point, or non-16:9 previews crop badly.
 - No algorithm: reach is boosts and hashtags, so use 2–3 in CamelCase (#RustLang) (opinion). Tags after a blank line render as a footer (fedi.tips).
 
 ### 即刻
@@ -82,8 +82,8 @@ a post; rules change.
 - Timing: Sun/Mon 00:00–02:00 UTC had the best rate of 50+ point Show HNs, competition peaks ~15:00 UTC, half-life ~24 h (one author's 188k-post analysis, danfking.github.io/blog/2026/04/23/show-hn-by-the-numbers; no primary data).
 
 ### Bilibili, YouTube Shorts
-- B站: unlabelled AI content gets 补标, 打回 or 下架 (https://www.bilibili.com/opus/1202507670848798745, search index).
-- B站: a 4:3 cover (1200×900) for the mobile feed and 16:9 elsewhere, so keep its text central (bilibili.com/opus/517638323328040669, search index); landscape and watched with sound, the link in 简介 or a pinned comment (opinion). Sub-categories went 2025-03-07: tech goes under 科技数码 or 人工智能; no unrelated trending tags (opinion, from search results).
+- B站: unlabelled AI content gets 补标, 打回 or 下架 (https://www.bilibili.com/opus/1202507670848798745, opinion, search index).
+- B站: a 4:3 cover (1200×900) for the mobile feed and 16:9 elsewhere, so keep its text central (bilibili.com/opus/517638323328040669, opinion, search index); landscape and watched with sound, the link in 简介 or a pinned comment (opinion). Sub-categories went 2025-03-07: tech goes under 科技数码 or 人工智能; no unrelated trending tags (opinion, from search results).
 - Shorts: vertical, ≤3 min, ≤1080p (https://support.google.com/youtube/answer/10059070); description URLs are not clickable, but its Related Video link is, so the link goes on that related long-form video (https://support.google.com/youtube/answer/13748639); no templated or repetitive uploads (https://support.google.com/youtube/answer/2801973).
 - Shorts: only square or vertical becomes a Short (3:2 stays long-form); a Short over a minute with any copyright claim is blocked globally, so use only our own audio (https://support.google.com/youtube/answer/15424877).
 
@@ -91,7 +91,7 @@ a post; rules change.
 - Project/Tooling items come only from r/rust, posted under r/rust's rules (https://github.com/rust-lang/this-week-in-rust/issues/8575), and "Must be more informative than just a changelog" (README).
 
 ### Terminal Trove
-- Form or email at https://terminaltrove.com/submit/ (search index): ~100-char tagline, 2–3 standout features, what makes it different, who it's for, install per package manager, a PNG/GIF/MP4 preview, whether you're the author.
+- Form or email at https://terminaltrove.com/submit/ (opinion, search index): ~100-char tagline, 2–3 standout features, what makes it different, who it's for, install per package manager, a PNG/GIF/MP4 preview, whether you're the author.
 
 ### awesome lists
 - awesome-claude-code: ≥100 stars, or ≥14 days old with ongoing commits; web issue form only (no PR, no `gh`); 1–3 sentences, 10–500 chars, "not a sales pitch", no emoji; its checklist asks that the resource be specific to Claude Code (CONTRIBUTING.md; `.github/ISSUE_TEMPLATE/recommend-resource.yml`).
