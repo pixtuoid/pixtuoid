@@ -66,9 +66,9 @@ that platform's relaunch rule in the reference; give the reason either way.
 
 ## 4. Write per platform
 
-Each platform gets its own text, and no two posts share wording: several
-platforms' spam rules in the reference forbid duplicates, and a community reads
-one as a copy-paste (opinion).
+Each platform gets its own text: a community reads a shared one as a
+copy-paste (opinion), and several platforms' spam rules in the reference forbid
+repeating a post within that platform.
 
 What each one gets depends on who may write it (the table in the reference):
 - **Human-only platforms** (the table's "Human only" rows): a fact sheet and an
