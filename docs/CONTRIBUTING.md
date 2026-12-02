@@ -216,6 +216,17 @@ itself:
   across branches swaps uplifted examples and builds one branch's types into
   another.
 - **Check `df -h /` before parallel builds.** A target runs to several GB.
+- **A subagent keeps its repo copy and build dir under its worktree's
+  gitignored `target/`**, never the scratchpad, where its `rm` is denied.
+  Another Cargo repo's copy goes in the scratchpad instead: nested in this
+  workspace, its cargo hooks fail.
+- **A deliverable the lead reads afterwards goes to the main checkout's
+  gitignored `target/<agent>/`**, or to the scratchpad when that write is
+  denied, and the lead moves it at once: a worktree that ends with no tracked
+  change is deleted, `target/` included.
+- **A builder's last step is `cargo clean` on its own worktree.** A fold
+  rebuilds anyway, and idle build dirs ran the disk short three times in one
+  day.
 - **Remove a PR's worktree and local branch once it merges.**
 - **Add to an open PR first.** A change to a surface an open PR already
   touches goes into that PR.
