@@ -181,11 +181,14 @@ const OWNER_CLI_ADVICE: &str = "register it with OpenClaw's own CLI instead: \
 /// block may not be the one in this document.
 const INCLUDE_KEY: &str = "$include";
 
-/// Does this JSON value name OUR plugin id? TRIM-only and CASE-SENSITIVE. Upstream
-/// trims and lowercases each `allow`, `deny` and `entries` id before it compares
-/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L173-L177>,
-/// <https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/plugin-policy-id.ts#L11-L13>,
-/// <https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/string-coerce.ts#L6-L13>).
+/// Does this JSON value name OUR plugin id? TRIM-only and CASE-SENSITIVE, because
+/// that is what upstream does: `normalizePluginIdWithLookup` lowercases only to
+/// build an ALIAS LOOKUP KEY and returns the `trimmed` original when no alias
+/// matches (`pixtuoid` is not a built-in alias), and the allow/deny callers then
+/// compare exactly. Do NOT "restore" a case-insensitive form: an allowlist
+/// containing `"Pixtuoid"` would make install skip the join (plugin disabled,
+/// `doctor` green), and a `deny: ["Pixtuoid"]` would make `doctor` claim a break
+/// over a plugin OpenClaw had actually loaded.
 fn is_plugin_id(v: &Value) -> bool {
     v.as_str().is_some_and(|s| s.trim() == PLUGIN_ID)
 }
@@ -385,9 +388,8 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L92-L94),
     // and an ABSENT key means enabled
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L175)
-    // (`plugins enable` writes only the entry, never this,
-    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/toggle-config.ts#L37-L57),
-    // so only an EXPLICIT `false` is reportable — and as the user's own switch it is a NOTE.
+    // (`plugins enable` writes only the entry, never this), so only an EXPLICIT
+    // `false` is reportable — and as the user's own switch it is a NOTE.
     if root["plugins"]["enabled"] == json!(false) {
         notes.push(
             "openclaw.json `plugins.enabled = false` — OpenClaw loads NO plugin at all (your \
@@ -395,12 +397,9 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .into(),
         );
     }
-    // Upstream marks `plugins.load` — the key we write — `kind: "hot"`
-    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L242)
-    // and reads every `gateway.reload.mode` but `off` as `hybrid`
-    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-settings.ts#L8),
-    // so only `off` leaves a RUNNING gateway serving without the plugin. A NOTE: the
-    // install is sound, just not applied.
+    // Upstream marks `plugins.load` — the key we write — `kind: "restart"`, so `off`
+    // and `hot` leave a RUNNING gateway serving without the plugin while
+    // `restart`/`hybrid` pick it up. A NOTE: the install is sound, just not applied.
     if let Some(mode) = root["gateway"]["reload"]["mode"].as_str()
         && (mode == "off" || mode == "hot")
     {
@@ -859,8 +858,7 @@ mod tests {
                 verify_schema(&cased.content).issues.is_empty(),
                 "…and the joined list is then sound"
             );
-            // Whitespace IS trimmed upstream (`is_plugin_id` cites it), so a padded entry
-            // is already us.
+            // Whitespace IS trimmed upstream, so a padded entry is already us.
             let padded = merge_install(r#"{"plugins":{"allow":[" pixtuoid "]}}"#, "").unwrap();
             assert_eq!(
                 serde_json::from_str::<Value>(&padded.content).unwrap()["plugins"]["allow"],
@@ -1221,8 +1219,8 @@ mod tests {
     #[test]
     fn uninstall_never_empties_the_allowlist_even_when_every_entry_is_ours() {
         in_state_dir(|| {
-            // Upstream trims (`is_plugin_id` cites it), so a padded copy is the SAME id —
-            // the first two inputs are lists whose every entry is ours.
+            // Upstream trims, so a padded copy is the SAME id — the first two inputs are
+            // lists whose every entry is ours.
             for input in [
                 r#"{"plugins":{"allow":["pixtuoid"," pixtuoid "]}}"#,
                 r#"{"plugins":{"allow":["pixtuoid","pixtuoid"]}}"#,

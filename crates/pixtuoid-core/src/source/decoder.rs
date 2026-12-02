@@ -133,9 +133,8 @@ pub(crate) struct MetaFile {
 
 #[cfg(any(feature = "native", feature = "harness"))]
 impl MetaFile {
-    /// How much of one is read: the cap Claude Code's adopt check puts on an
-    /// `agent-<id>.meta.json` ("meta too large", `se` in
-    /// `@anthropic-ai/claude-code-darwin-arm64@2.1.332`).
+    /// How much of one is read: Claude Code's own cap on reading its
+    /// `agent-<id>.meta.json` (`cz(g,65536)` in the 2.1.332 bundle).
     pub(crate) const MAX_BYTES: usize = 64 * 1024;
 
     /// Where the transcript at `transcript` keeps its meta file, if it has one.

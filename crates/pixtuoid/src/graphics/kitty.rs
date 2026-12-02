@@ -325,7 +325,8 @@ const ID_LIMIT: u32 = 1 << 24;
 /// The ids one process holds: a grid of more tiles shows only these.
 const SPAN: u32 = 1 << 16;
 
-/// Base64 bytes per escape ("Remote client").
+/// Base64 bytes per escape
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client>).
 const CHUNK: usize = 4096;
 
 /// A placeholder cell, in cells from the image's top-left.
@@ -388,7 +389,9 @@ pub(crate) fn transmit(id: u32, image: &TileImage, tmux: bool, medium: Medium) -
     }
 }
 
-/// `image` zlib-compressed ("Compression") in the escapes.
+/// `image` zlib-compressed
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#compression>) in the
+/// escapes.
 fn direct(id: u32, image: &TileImage, tmux: bool) -> Vec<u8> {
     let zlib = tracing::trace_span!("tile.zlib")
         .in_scope(|| compress_to_vec_zlib(&image.rgb, CompressionLevel::BestSpeed as u8));

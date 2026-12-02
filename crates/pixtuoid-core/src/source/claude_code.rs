@@ -1,3 +1,4 @@
+//! Claude Code source: the decode of its JSONL transcripts and hook payloads.
 //! Bundle cites are `@anthropic-ai/claude-code-darwin-arm64@2.1.332`'s: a minified
 //! name is that build's alone.
 

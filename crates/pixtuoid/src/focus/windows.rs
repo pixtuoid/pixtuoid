@@ -110,11 +110,9 @@ pub(crate) fn activate_os(pid: i32) -> bool {
     raise(hwnd)
 }
 
-/// One attempt, judged by OBSERVATION: the foreground window afterwards separates a
-/// raise from a flash, though the documented return value already does, zero for a
-/// window not brought to the foreground
-/// (<https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow#return-value>).
-/// A wrong `false` costs one extra attempt.
+/// One attempt, judged by OBSERVATION: MSDN says nothing about the flash-only
+/// outcome and the call sets no error, so only the foreground window afterwards
+/// separates a raise from a flash. A wrong `false` costs one extra attempt.
 fn raise(hwnd: HWND) -> bool {
     // SAFETY: hwnd is a live window handle from the enumeration above;
     // GetForegroundWindow takes no arguments.

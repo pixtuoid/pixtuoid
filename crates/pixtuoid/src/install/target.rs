@@ -547,10 +547,8 @@ pub(crate) const OPENCLAW: Target = Target {
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
-    // `plugins.load` is `kind: "hot"` upstream
-    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L242),
-    // so a RUNNING gateway reloads its plugins on the write unless `gateway.reload.mode`
-    // is `off` (`openclaw::verify_schema` cites it).
+    // `plugins.load` is `kind: "restart"` upstream, so a RUNNING gateway does not
+    // hot-load the plugin — the lobster appears on its next restart.
     post_install_hint: Some("restart the gateway to load it (openclaw gateway restart)"),
     pickup: Pickup::NextStart,
     #[cfg(test)]

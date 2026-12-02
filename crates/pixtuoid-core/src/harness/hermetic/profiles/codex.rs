@@ -100,9 +100,8 @@ pub(crate) const PROFILE: Profile = Profile {
     // System config, requirements and managed config; `CODEX_HOME` never
     // reaches them (`codex-rs/config/src/loader/mod.rs:83`, `:116-120`,
     // `layer_io.rs:223-228`). On Windows they live in the known
-    // ProgramData (`mod.rs:86`, `:849-858`, `:883-934`) unless HKLM's policy key
-    // moves requirements (`mod.rs:861-874`), and skills come from the known
-    // profile, which no variable moves (`ext/skills/src/host_roots.rs:71-72`,
+    // ProgramData (`mod.rs:86`, `:849-858`, `:883-934`), and skills come from the
+    // known profile, which no variable moves (`ext/skills/src/host_roots.rs:71-72`,
     // `:160-166`); all at rust-v0.172.0.
     system_config: PerOs {
         unix: &[HostConfig::Path("/etc/codex")],

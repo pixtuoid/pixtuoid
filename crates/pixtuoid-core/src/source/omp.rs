@@ -524,8 +524,7 @@ fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpE
     out
 }
 
-/// Fill a NAME slot the shell left unset or blank (upstream's
-/// [falsy test](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L387)).
+/// Fill a NAME slot the shell left unset or blank (upstream's falsy test).
 fn fill_name(slot: &mut Option<String>, value: String) {
     if slot.as_deref().is_none_or(|s| s.trim().is_empty()) {
         *slot = Some(value);
@@ -540,9 +539,8 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
     }
 }
 
-/// Upstream [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L262-L287).
-/// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
-/// upstream lets it OVERRIDE an explicit `PI_` key.
+/// Upstream `parseEnvFile`. The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole
+/// file is read because upstream lets it OVERRIDE an explicit `PI_` key.
 fn parse_omp_env_file(text: String) -> BTreeMap<String, String> {
     let mut out: BTreeMap<String, String> = text
         .lines()
@@ -556,14 +554,9 @@ fn parse_omp_env_file(text: String) -> BTreeMap<String, String> {
     out
 }
 
-/// The grammar of upstream's
-/// [`parseEnvLine`](https://github.com/can1357/oh-my-pi/blob/6b620e56888cbc0da83ba57699c943a6b40ea4b5/packages/utils/src/env.ts#L186-L211),
-/// which upstream has since replaced with the runtime's dotenv parser
-/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L262-L273>):
-/// an optional `export` prefix, `#` comments (full-line and inline after whitespace),
-/// and single/double/backtick quoting inside which a `#` stays literal. A NUL-bearing
-/// value is dropped
-/// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
+/// Upstream `parseEnvLine`: an optional `export` prefix, `#` comments (full-line
+/// and inline after whitespace), and single/double/backtick quoting inside which a
+/// `#` stays literal. A NUL-bearing value is dropped (`isSafeEnvValue`).
 fn parse_omp_env_line(line: &str) -> Option<(&str, String)> {
     let trimmed = line.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -584,7 +577,7 @@ fn parse_omp_env_line(line: &str) -> Option<(&str, String)> {
         Some(quote @ ('"' | '\'' | '`')) => {
             let body = &raw[quote.len_utf8()..];
             // The first quote NOT escaped by a preceding `\` closes the value; an
-            // unterminated one runs to end of line, as `parseEnvLine`'s did.
+            // unterminated one runs to end of line, as upstream's does.
             let close = body
                 .match_indices(quote)
                 .find(|&(at, _)| body.as_bytes()[..at].last() != Some(&b'\\'))
@@ -2860,8 +2853,8 @@ mod tests {
         );
     }
 
-    /// `parseEnvLine`'s grammar, which [`parse_omp_env_line`] cites and a naive
-    /// `split('=')` gets wrong in both directions.
+    /// Upstream `parseEnvLine`, whose semantics a naive `split('=')` gets wrong
+    /// in both directions: each case is a value omp itself would read.
     #[test]
     fn dotenv_line_parsing_matches_upstream_bun_semantics() {
         let got = |line: &str| parse_omp_env_line(line).map(|(k, v)| (k.to_owned(), v));
@@ -2883,7 +2876,7 @@ mod tests {
         assert_eq!(got(r#"A="hello # keep""#), kv("A", "hello # keep"));
         assert_eq!(got("A='hello # keep'"), kv("A", "hello # keep"));
         assert_eq!(got("A=`hello # keep`"), kv("A", "hello # keep"));
-        // An ESCAPED quote does not close the value, and `parseEnvLine` kept the slash.
+        // An ESCAPED quote does not close the value, and upstream keeps the slash.
         assert_eq!(got(r#"A="esc\"aped""#), kv("A", r#"esc\"aped"#));
         // An EMPTY quoted value closes at index 0 — nothing precedes it to inspect.
         for empty in [r#"A="""#, "A=''", "A=``"] {
@@ -2893,7 +2886,7 @@ mod tests {
         // Multi-byte either side of the escape pins the quote-scan index arithmetic.
         assert_eq!(got(r#"A="café\"ﬁn" # x"#), kv("A", r#"café\"ﬁn"#));
         assert_eq!(got("A=café # x"), kv("A", "café"));
-        // CRLF: `parseEnvLine` trimmed the `\r`, our `.lines()` strips it — same value.
+        // CRLF: upstream trims the `\r`, our `.lines()` strips it — same value.
         assert_eq!(got("A=1\r"), kv("A", "1"));
         // `isSafeEnvValue`: a NUL would corrupt the C string of a real spawn.
         assert_eq!(got("A=a\0b"), None);
