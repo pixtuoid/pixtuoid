@@ -6,8 +6,10 @@
 # (https://github.com/Homebrew/brew/blob/53c5856230b72e866ee4da77cfb9d39880291a99/Library/Homebrew/formula.rb#L89),
 # which raises on a missing path unless given `force:`
 # (https://docs.ruby-lang.org/en/4.0/FileUtils.html#method-i-rm,
-# https://github.com/ruby/ruby/blob/v4.0.9/lib/fileutils.rb#L1470-L1474; brew
-# runs its portable Ruby 4.0.9), so
+# https://github.com/ruby/ruby/blob/v4.0.9/lib/fileutils.rb#L1470-L1474, the
+# portable Ruby brew runs:
+# https://github.com/Homebrew/brew/blob/53c5856230b72e866ee4da77cfb9d39880291a99/Library/Homebrew/vendor/portable-ruby-version#L1),
+# so
 # removing this file fails their build on its FIRST line.
 #
 # Link with lld on x86_64 Linux — every ubuntu-latest CI job links natively for

@@ -23,11 +23,11 @@ pub(crate) fn parse_json_or_empty(content: &str) -> anyhow::Result<Value> {
 pub(crate) const HOOK_PLACEHOLDER: &str = "\"{{HOOK_PATH_JSON}}\"";
 
 /// Bake `hook_path` (JSON-escaped) into a plugin `template` at
-/// [`HOOK_PLACEHOLDER`]. `serde_json` escapes only `"`, `\` and control
-/// characters (<https://github.com/serde-rs/json/blob/v1.0.154/src/ser.rs#L2135-L2165>),
-/// each also an escape in a JS string literal since ES2019's
-/// [JSON superset](https://github.com/tc39/proposal-json-superset) and in a
-/// Python one ([escapes](https://docs.python.org/3.14/reference/lexical_analysis.html#escape-sequences)).
+/// [`HOOK_PLACEHOLDER`]. A JSON string is a JS string literal since ES2019's
+/// [JSON superset](https://github.com/tc39/proposal-json-superset), and
+/// `serde_json`'s is a Python one too: its only escapes, for `"`, `\` and
+/// U+0000–U+001F (<https://github.com/serde-rs/json/blob/v1.0.154/src/ser.rs#L2135-L2165>),
+/// are all Python [escapes](https://docs.python.org/3.14/reference/lexical_analysis.html#escape-sequences).
 pub(crate) fn bake_hook_path(
     template: &str,
     hook_path: &str,
