@@ -128,7 +128,7 @@ pub fn remote(bytes: &[u8]) -> RemoteOffice {
 /// `fuzz_mutator!`'s body: mutates one node or the order of `data`'s JSON lines,
 /// every other line, a transcript's source among them, staying put. A byte
 /// mutation of JSON text is nearly always a parse error
-/// (<https://github.com/google/fuzzing/blob/master/docs/structure-aware-fuzzing.md>).
+/// (<https://github.com/google/fuzzing/blob/734e55f3cfed1adbb51bf6cb5c65b4c1197b7089/docs/structure-aware-fuzzing.md?plain=1#L15-L18>).
 ///
 /// `None` leaves this mutation to `fuzzer_mutate`: on even seeds, for what only
 /// bytes reach, a line's syntax; with no JSON line; and when the mutant outgrows

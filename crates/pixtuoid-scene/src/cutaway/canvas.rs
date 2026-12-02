@@ -90,9 +90,10 @@ impl Repaint {
 const MAX_PASSES: usize = 8;
 
 /// `rects` merged into at most `max` disjoint boxes that cover them all, each
-/// merge the pair whose box adds the least area: Mozilla's
-/// `nsRegion::SimplifyOutward`, "at most aMaxRects by adding area to it ...
-/// a superset of the original region" (gecko-dev `gfx/src/nsRegion.h`).
+/// merge the pair whose box adds the least area. The contract is Mozilla's
+/// `nsRegion::SimplifyOutward`'s, "at most aMaxRects by adding area to it ...
+/// a superset of the original region"
+/// (<https://github.com/mozilla-firefox/firefox/blob/FIREFOX_159_0_1_RELEASE/gfx/src/nsRegion.h#L1853-L1859>).
 /// Overlapping boxes merge first whatever the cap, so no pixel is painted, or
 /// lit, twice. The pairs wait in a heap whose stale ones are skipped as they
 /// surface: O(n² log n) in the rects, not a scan of every pair a merge.

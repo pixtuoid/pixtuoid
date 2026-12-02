@@ -71,9 +71,11 @@ pub(crate) fn columns(n: u16) -> ArtPx {
 }
 
 /// The cells `cluster` takes on a terminal: ratatui-core 0.1.2 writes none
-/// for one holding a control (`Buffer::set_stringn`) and else its
-/// `unicode-width` plus one per halfwidth (semi-)voiced sound mark
-/// (`CellWidth for str`, `buffer/cell_width.rs:42-43`).
+/// for one holding a control (`Buffer::set_stringn`,
+/// <https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/buffer.rs#L351>)
+/// and else its `unicode-width` plus one per halfwidth (semi-)voiced sound mark
+/// (`CellWidth for str`,
+/// <https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/cell_width.rs#L42-L43>).
 fn cluster_cells(cluster: &str) -> u16 {
     if cluster.contains(char::is_control) {
         return 0;
@@ -86,7 +88,8 @@ fn cluster_cells(cluster: &str) -> u16 {
 }
 
 /// U+FF9E and U+FF9F, which `unicode-width` gives no width but a terminal
-/// draws in a cell of their own (ratatui-core's `count_halfwidth_sound_marks`).
+/// draws in a cell of their own (ratatui-core's `count_halfwidth_sound_marks`,
+/// <https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/cell_width.rs#L48-L75>).
 const HALFWIDTH_SOUND_MARKS: [char; 2] = ['\u{ff9e}', '\u{ff9f}'];
 
 /// Each grapheme cluster of `text` that takes a cell, and the cells it takes.

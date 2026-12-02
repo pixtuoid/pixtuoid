@@ -574,8 +574,8 @@ mod tests {
         }
     }
 
-    /// A halfwidth sound mark takes a cell of its own (ratatui-core's
-    /// `count_halfwidth_sound_marks`), so `ｶﾞ` draws the `ｶ` in its first
+    /// A halfwidth sound mark takes a cell of its own
+    /// (`display::text::HALFWIDTH_SOUND_MARKS`), so `ｶﾞ` draws the `ｶ` in its first
     /// cell and the mark in its second, as each draws alone.
     #[test]
     fn a_halfwidth_sound_mark_draws_in_its_own_cell() {

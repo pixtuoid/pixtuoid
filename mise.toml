@@ -12,7 +12,9 @@ uv = "latest"
 ruff = "latest"
 # Pre-push's `lint` runs tsc and pyright on it, and CI's setup-node reads it as its
 # `node-version-file`. A major, not `latest`: setup-node's `latest` is
-# nodejs.org's newest entry, prereleases included.
+# nodejs.org's newest entry
+# (https://github.com/actions/setup-node/blob/v7.1.0/src/distributions/official_builds/official_builds.ts#L175-L181),
+# prereleases included (https://nodejs.org/dist/index.json).
 node = "26"
 cargo-binstall = "latest"
 cargo-deny = "latest"

@@ -662,7 +662,8 @@ mod tests {
             events: Vec::new(),
         };
         /// Not 1 ns: Windows' `SystemTime` counts 100 ns intervals and drops a
-        /// smaller step (std's `sys/pal/windows/time.rs`, `checked_dur2intervals`).
+        /// smaller step
+        /// (<https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sys/pal/windows/time.rs#L9-L15>).
         const TICK: Duration = Duration::from_micros(1);
         for (within, last_in) in [
             (Duration::ZERO, Duration::ZERO),

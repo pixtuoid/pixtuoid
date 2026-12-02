@@ -108,9 +108,10 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<ProbeSnapshot> {
             continue;
         }
         // Two live entries share a sessionId when one session is resumed in a
-        // second terminal without forking: each CC registers its own pid under
-        // it (code.claude.com/docs/en/sessions: "messages from both
-        // interleave"), and both bind, so neither pid's death alone ends it.
+        // second terminal without forking, both writing to one transcript
+        // (https://code.claude.com/docs/en/sessions#branch-a-session): each CC
+        // registers its own pid under it, and both bind, so neither pid's death
+        // alone ends it.
         live.bind_pid(reg.session_id, reg.pid);
     }
     pins.retain(pid_start);
@@ -192,10 +193,13 @@ fn consumed<'v, T>(
 }
 
 /// Tolerance for the `startedAt` ↔ kernel-start-time identity check. CC stamps
-/// `startedAt` once its runtime has loaded, a little after the start the
-/// kernel reports (macOS's `pbi_start_tvsec`, Linux's `starttime` dated by the
-/// boot), so this is generous margin while far below any plausible
-/// pid-recycling interval.
+/// `startedAt` once its runtime has loaded (`startedAt:Date.now()` in `$Y`,
+/// `@anthropic-ai/claude-code-darwin-arm64@2.1.332`), a little after the start the
+/// kernel reports (macOS's `pbi_start_tvsec`,
+/// <https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/proc_info.h#L80>;
+/// Linux's `starttime` dated by the boot,
+/// <https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html>), so this is
+/// generous margin while far below any plausible pid-recycling interval.
 #[cfg(unix)]
 pub(crate) const PID_START_TOLERANCE_SECS: u64 = 10;
 

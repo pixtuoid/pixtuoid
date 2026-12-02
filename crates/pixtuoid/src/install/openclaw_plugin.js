@@ -50,8 +50,9 @@ const HOOK_PATH = "{{HOOK_PATH_JSON}}";
 // below is the run's outcome, so nothing downstream can read the ambiguous one.
 const ALLOW = /** @type {const} */ (["runId", "sessionId"]);
 
-// OpenClaw's own `DEFAULT_GATEWAY_PORT` (`src/config/paths.ts`), un-importable
-// from here (see the module note).
+// OpenClaw's own `DEFAULT_GATEWAY_PORT`
+// (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/paths.ts#L283),
+// un-importable from here (see the module note).
 const DEFAULT_GATEWAY_PORT = 18789;
 const MAX_TCP_PORT = 65535;
 
@@ -67,7 +68,9 @@ function validPort(n) {
   return Number.isInteger(n) && /** @type {number} */ (n) > 0 && /** @type {number} */ (n) <= MAX_TCP_PORT;
 }
 
-// Mirrors upstream's `parseGatewayPortEnvValue` form-for-form: bare digits,
+// Mirrors upstream's `parseGatewayPortEnvValue`
+// (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/paths.ts#L328-L354)
+// form-for-form: bare digits,
 // bracketed IPv6 `[host]:port`, or a single-colon `host:port`. A plain
 // `Number.parseInt` is NOT a valid shortcut — it stops at the first non-digit, so
 // `OPENCLAW_GATEWAY_PORT=127.0.0.1:18902` parsed to `127`, silently keying the
@@ -112,8 +115,9 @@ function notePort(ev, ctx) {
 }
 
 // The runs whose LATEST model call failed — on the embedded runner the only place a
-// provider failure shows (openclaw src/agents/embedded-agent-runner/run/
-// attempt.model-diagnostic-lifecycle.ts).
+// provider failure shows
+// (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/agents/embedded-agent-runner/run/attempt.model-diagnostic-lifecycle.ts#L375-L380;
+// that it shows nowhere else is opinion).
 /** @type {Set<string>} */
 const failedRuns = new Set();
 
@@ -163,7 +167,9 @@ function forward(type, ev, ctx) {
     // for its abrupt-down watch. The plugin runs IN the gateway process.
     payload._pid = process.pid;
     // The run's verdict. `success: false` alone cannot call a gateway degraded:
-    // upstream builds it as `!aborted && !promptError`, so a user CANCELLING a turn
+    // upstream builds it as `!aborted && !promptError`
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/agents/embedded-agent-runner/run/attempt-finalize.ts#L341),
+    // so a user CANCELLING a turn
     // reads `false` too, and only a prompt error carries `error` (on the event; the
     // context never does) — its mere PRESENCE, as a bare boolean because the string
     // can embed prompt content. A provider failure is no prompt error, so its

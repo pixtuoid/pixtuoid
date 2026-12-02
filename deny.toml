@@ -7,8 +7,9 @@ all-features = true
 
 [advisories]
 # Otherwise a stale `ignore` entry only warns, so a shipped upstream fix would rot
-# behind a green run. Needs cargo-deny 0.20.2 or newer; an older one rejects the
-# whole file over this key.
+# behind a green run. Needs cargo-deny 0.19.0 or newer
+# (https://github.com/EmbarkStudios/cargo-deny/blob/0.19.0/CHANGELOG.md?plain=1#L24);
+# an older one rejects the whole file over this key.
 unused-ignored-advisory = "deny"
 ignore = []
 

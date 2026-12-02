@@ -21,7 +21,7 @@ pub(crate) const EVENTS: &[&str] = &[
     "PermissionRequest",
     // A subagent's registration ahead of its transcript, and a resumed one's
     // return. Its `SubagentStop` is a gate a hook can veto
-    // (code.claude.com/docs/en/hooks#subagentstop), which ends nothing: a run
+    // (https://code.claude.com/docs/en/hooks#subagentstop), which ends nothing: a run
     // ends on CC's own record of it (`claude_code::DESCRIPTOR`).
     "SubagentStart",
     // A session with no transcript names its model nowhere else after a switch.
@@ -34,9 +34,9 @@ const ENABLED_PLUGINS: &str = "enabledPlugins";
 /// The `claude plugin` subcommand that installs one.
 const INSTALL: &str = "install";
 
-/// Claude Code loads the hooks through its plugin system
-/// (code.claude.com/docs/en/plugins): a local marketplace whose one plugin loads
-/// in place, so a rewrite of the file reaches the next session.
+/// Claude Code loads the hooks through its plugin system: a local marketplace whose
+/// one plugin loads in place, so a rewrite of the file reaches the next session
+/// (<https://code.claude.com/docs/en/plugins/loading#in-place-and-copied-plugins>).
 pub(crate) const HOST: HostRegistration = HostRegistration {
     cli: CLI,
     register,
@@ -165,7 +165,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 }
 
 /// Read where Claude Code records a user-scope install as enabled
-/// (code.claude.com/docs/en/plugins/install#choose-an-install-scope) — the settings
+/// (<https://code.claude.com/docs/en/plugins/install#choose-an-install-scope>) — the settings
 /// file, not `claude plugin list`, which costs a CLI start per check.
 fn is_registered() -> Result<bool> {
     Ok(plugin_entry()? == Some(true))
@@ -199,9 +199,11 @@ fn marketplace_listed(json_out: &str) -> Result<bool> {
 /// the binary is off-PATH — and is single-quoted, since CC runs shell-form
 /// commands through a shell.
 ///
-/// Windows: exec form requires the absolute PE path (shell form goes through Git
-/// Bash, or PowerShell without it, per the hooks reference). The orchestrator hard-errors if
-/// resolution failed, so `resolved` is guaranteed absolute here.
+/// Windows: exec form with the absolute PE path. Exec form's `command` must resolve
+/// to a real executable, and shell form goes through Git Bash, or PowerShell without
+/// it (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>). The
+/// orchestrator hard-errors if resolution failed, so `resolved` is guaranteed absolute
+/// here.
 pub(crate) fn hook_command(resolved: &Path, explicit: bool) -> Result<String> {
     #[cfg(not(windows))]
     {
@@ -227,7 +229,7 @@ pub(crate) fn hook_command(resolved: &Path, explicit: bool) -> Result<String> {
 /// The inner hook object of a hooks.json entry; `matcher` lives on the OUTER entry,
 /// not here. `exec_form` adds `args`, with which "`command` is resolved as an
 /// executable and spawned directly with `args` as the argument vector, with no shell
-/// involved" (code.claude.com/docs/en/hooks.md, Command hook fields), so the source
+/// involved" (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so the source
 /// rides the shim's `--source` flag where no env prefix can.
 pub(crate) fn hook_entry(cmd: &str, exec_form: bool) -> Value {
     if exec_form {

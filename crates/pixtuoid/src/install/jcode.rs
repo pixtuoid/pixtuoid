@@ -41,7 +41,9 @@ pub(crate) fn detect_installed() -> bool {
 }
 
 // Jcode's jcode-terminal-launch::parse_hook_command is POSIX-like on every OS,
-// but executes directly: an env prefix would become the executable name.
+// but executes directly: an env prefix would become the executable name
+// (https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L3-L9,
+// https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L74-L75).
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     ensure!(
         resolved.is_absolute(),

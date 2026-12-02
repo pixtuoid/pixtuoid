@@ -53,8 +53,9 @@ pub(crate) struct TileShape {
 pub(crate) enum Medium {
     /// In the escapes, compressed: any terminal, on any host.
     Direct,
-    /// Through a shared-memory object on this host (kitty's `t=s`), which the
-    /// terminal answered it reads.
+    /// Through a shared-memory object on this host (kitty's `t=s`,
+    /// <https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium>),
+    /// which the terminal answered it reads.
     #[cfg(unix)]
     SharedMemory,
 }
@@ -72,9 +73,11 @@ pub(crate) struct Route {
 
 impl Route {
     /// Whether a terminal answering `protocol`, through tmux or not, may read
-    /// shared memory at all: kitty's alone, and never through tmux, which may
-    /// later attach a client on another host ("Remote clients ... must send
-    /// the pixel data directly").
+    /// shared memory at all: kitty's alone, and never through tmux, whose
+    /// session may later be reattached from a terminal on another host, over ssh(1)
+    /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#DESCRIPTION>), which makes this
+    /// process one of kitty's remote clients that "must send the pixel data
+    /// directly" (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client>).
     #[cfg(unix)]
     pub(crate) fn may_share(protocol: Option<ImageProtocol>, tmux: bool) -> bool {
         protocol == Some(ImageProtocol::Kitty) && !tmux
@@ -159,11 +162,11 @@ impl ImageProtocol {
     /// The most tiles, each its own image, one whole frame may hold, where the
     /// terminal's cost grows with the images on screen; `None` where it
     /// doesn't. Each image added scans those held — Ghostty's placements
-    /// (ghostty-org/ghostty `src/terminal/kitty/graphics_storage.zig`,
-    /// `addImage` → `removePlacementsByImageId`, `removeOrphans`), kitty's
-    /// images (kovidgoyal/kitty `kitty/graphics.c`, `handle_add_command` →
-    /// `remove_images`, `img_by_client_id`) — so a frame costs the tiles sent
-    /// times the tiles on screen.
+    /// (<https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/kitty/graphics_storage.zig#L445-L453>),
+    /// kitty's images
+    /// (<https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L965>,
+    /// <https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L217-L218>)
+    /// — so a frame costs the tiles sent times the tiles on screen.
     pub(crate) fn image_budget(self) -> Option<u32> {
         match self {
             Self::Kitty => Some(KITTY_IMAGE_BUDGET),
@@ -362,7 +365,7 @@ pub(crate) enum ClassicReason {
     /// The terminal answered, and it has no graphics protocol.
     NoProtocol,
     /// Inside tmux with `allow-passthrough` off: no image, and no query for
-    /// one, reaches the terminal (tmux(1), `allow-passthrough`).
+    /// one, reaches the terminal (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>).
     TmuxPassthroughOff,
     /// The terminal has no image protocol the cutaway animates with
     /// ([`Detected::unanimated`]).
@@ -373,9 +376,9 @@ pub(crate) enum ClassicReason {
     /// Inside tmux, with a protocol other than kitty.
     ///
     /// A SIXEL or iTerm2 image sent through tmux's passthrough bypasses tmux
-    /// (tmux(1), `allow-passthrough`): tmux never holds it, so a pane or window
+    /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>): tmux never holds it, so a pane or window
     /// switch redraws the pane without it. kitty's Unicode placeholders are ordinary cells tmux stores
-    /// and redraws.
+    /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
     TmuxNeedsKitty(ImageProtocol),
     /// The terminal has a protocol, but its cell has no [`cutaway_fit`].
     CellTooSmall {
@@ -454,7 +457,7 @@ struct TermEnv {
     tmux_client: bool,
     ssh: bool,
     /// `$STY`, which GNU screen sets in each window it starts
-    /// (gnu-mirror-unofficial/screen@58aa0f9 `src/screen.c:1432`).
+    /// (<https://github.com/gnu-mirror-unofficial/screen/blob/58aa0f9f1c6c88e1551ec78763742d136f8873ed/src/screen.c#L1432>).
     screen_window: bool,
 }
 
@@ -464,7 +467,8 @@ impl TermEnv {
             term: pixtuoid_core::platform::text_env("TERM"),
             term_program: pixtuoid_core::platform::text_env("TERM_PROGRAM"),
             tmux_client: env_set("TMUX"),
-            // ssh(1) ENVIRONMENT: what a session's sshd sets, SSH_TTY only with a tty.
+            // What ssh sets in a session, SSH_TTY only with a tty
+            // (https://man.openbsd.org/OpenBSD-8.0/ssh.1#ENVIRONMENT).
             ssh: env_set("SSH_CONNECTION") || env_set("SSH_TTY"),
             screen_window: env_set("STY"),
         }
@@ -946,9 +950,10 @@ pub(crate) static IN_GRID: std::sync::atomic::AtomicBool =
 
 /// The unwind's part for pixels in the grid: nothing unless this process
 /// `drew` some; then an ST that ends an image a failed write cut short, and
-/// ED 2. 1049 clears the alternate screen on the way IN (ctlseqs, "Use
-/// Alternate Screen Buffer ... clearing it first"), so nothing promises its
-/// pixels go on the way out.
+/// ED 2. 1049 clears the alternate screen on the way IN ("switch to the Alternate
+/// Screen Buffer, clearing it first",
+/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>),
+/// so nothing promises its pixels go on the way out.
 pub(crate) fn grid_unwind(drew: bool) -> Vec<u8> {
     if drew {
         [ST, b"\x1b[2J"].concat()

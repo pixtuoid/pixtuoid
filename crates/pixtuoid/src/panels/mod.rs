@@ -597,7 +597,9 @@ pub(crate) fn join_off_loop_threads() {
 /// were made: a write can block on a stalled disk, which the painter's loop
 /// must not wait out, and two saves of one setting must be written in that order:
 /// one thread draining one channel keeps it, std's mpsc delivering "in the same
-/// order as it was sent" (`library/std/src/sync/mpsc.rs:488-489`), where a thread
+/// order as it was sent"
+/// (<https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sync/mpsc.rs#L488-L489>),
+/// where a thread
 /// per save would not (opinion). A setting's outcome comes back as a
 /// [`Landed::Saved`].
 #[derive(Clone)]
@@ -2478,9 +2480,9 @@ pub(crate) mod noted {
 
     /// Make `path` a FIFO whose opens for reading wait, as a stalled disk's
     /// reads do, until a writer opens it
-    /// (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html>,
+    /// (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03>,
     /// "When opening a FIFO"), and whose writer's close then ends their reads
-    /// empty (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/read.html>,
+    /// empty (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/read.html#tag_17_476_03>,
     /// "an empty pipe or FIFO").
     #[cfg(unix)]
     pub(crate) fn stall(path: &std::path::Path) -> Stall {

@@ -377,7 +377,7 @@ mod recorder {
     /// An operator's capture, run in a sandbox as a hermetic one is
     /// ([`SandboxEnv`]): it holds only pixtuoid's own hook for the source, so
     /// no hook the operator installed reaches the tap; Cursor also runs Claude
-    /// Code's user hooks (cursor.com/docs/reference/third-party-hooks). The CLI
+    /// Code's user hooks (`source/cursor.rs`'s module doc). The CLI
     /// authenticates from the operator's keychain, which alone of their home it
     /// reaches.
     fn isolated(plan: &CapturePlan, operator: Operator) -> std::io::Result<()> {
@@ -1074,7 +1074,8 @@ mod recorder {
 
     /// One git step, reading none of the operator's config: their hooks,
     /// templates or signing would otherwise decide whether the workspace is made
-    /// (git(1): `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` set to `/dev/null`).
+    /// (`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` set to `/dev/null`,
+    /// <https://git-scm.com/docs/git/2.56.0#Documentation/git.txt-GITCONFIGGLOBAL>).
     fn git_in(ws: &Path, args: &[&str]) -> std::io::Result<()> {
         let status = std::process::Command::new("git")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -2664,9 +2665,10 @@ mod recorder {
         /// A file `stem` names in `dir`, written once one is born past
         /// `after`, and its birth time. On Linux a file written just after an
         /// instant can be born before it: ext4 copies a new inode's mtime into
-        /// its birth (`fs/ext4/ialloc.c`'s `i_crtime`), and the kernel stamps
-        /// inodes from "coarse time values"
-        /// (<https://docs.kernel.org/filesystems/multigrain-ts.html>).
+        /// its birth
+        /// (<https://github.com/torvalds/linux/blob/v7.3/fs/ext4/ialloc.c#L1263-L1264>),
+        /// and the kernel stamps inodes from "coarse time values"
+        /// (<https://www.kernel.org/doc/html/v7.3/filesystems/multigrain-ts.html>).
         /// Each try takes a fresh name: Windows hands a name created again
         /// "shortly afterward" its deleted file's creation time
         /// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew>).
@@ -3776,8 +3778,7 @@ mod recorder {
         /// since Windows' list is long: ASCII letters and digits hold none of its
         /// reserved characters, control characters, or a trailing dot or space; and
         /// the reserved device names are checked by name, with or without a digit
-        /// (learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file, "Naming
-        /// conventions", fetched this session).
+        /// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>).
         #[test]
         fn the_redaction_marker_is_a_file_name_on_every_os() {
             assert!(!REDACTED.is_empty());

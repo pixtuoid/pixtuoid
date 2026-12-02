@@ -5,7 +5,9 @@
 //! Task-detection, and a source's OWN `_`-prefixed extension namespace (grok's
 //! `_x.ai/session/update` is NOT ACP and stays bespoke in grok.rs).
 //!
-//! Scope is ACP **v1**'s `session/update` notification. **v2**'s tag set is
+//! Scope is ACP **v1**'s `session/update` notification
+//! (<https://agentclientprotocol.com/protocol/v1/schema#sessionupdate>). **v2**'s tag
+//! set (<https://agentclientprotocol.com/protocol/v2/schema#sessionupdate>) is
 //! materially different and is a future ADDITIVE arm, not built until a source
 //! emits it.
 
@@ -27,8 +29,9 @@ pub(crate) const SESSION_UPDATE_METHOD: &str = "session/update";
 /// Decode one ACP `session/update` notification's `update` object into activity
 /// events; the caller injects `agent_id` and its own `tool_detail` (invariant #3).
 ///
-/// A FRESH `tool_call` OMITS `status` (Pending is the serde skip-default), so
-/// absence still starts. Only a TERMINAL `tool_call_update` status
+/// A FRESH `tool_call` OMITS `status`, which defaults to `pending`
+/// (<https://agentclientprotocol.com/protocol/v1/tool-calls#creating>), so absence
+/// still starts. Only a TERMINAL `tool_call_update` status
 /// (`completed`/`failed`) ends — `in_progress` and status-less content deltas
 /// are not completions.
 pub(crate) fn decode_session_update(

@@ -103,7 +103,8 @@ impl Mixer {
     /// Advance every gain toward its target; returns each loop's
     /// `(stem, gain)` and the music's gain for the sink. lofi masters the
     /// music "at the listener's volume, with no further trim"
-    /// (`Performance::render`), so its goal is the volume curve alone.
+    /// ([`Performance::render`](pixtuoid_lofi::Performance::render)), so its goal
+    /// is the volume curve alone.
     pub(crate) fn step(&mut self, dt_s: f32) -> ([(LoopStem, f32); LoopStem::ALL.len()], f32) {
         let foley = self.volume_curve() * BUS_TRIM;
         let mut out = [(LoopStem::Rain, 0.0f32); LoopStem::ALL.len()];

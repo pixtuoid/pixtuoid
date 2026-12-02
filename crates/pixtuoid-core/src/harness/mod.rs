@@ -106,7 +106,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> std::io::Result
 }
 
 /// `e`, of `kind`, naming `path`, which std's fs errors leave out
-/// (<https://github.com/andrewhickman/fs-err#error-messages>).
+/// (<https://github.com/andrewhickman/fs-err/blob/754bfb24166f91aca6fa60007e10dc0d91734489/README.md#error-messages>).
 fn naming(path: &Path, kind: std::io::ErrorKind, e: &dyn std::fmt::Display) -> std::io::Error {
     std::io::Error::new(kind, format!("{}: {e}", path.display()))
 }
@@ -515,7 +515,9 @@ fn recorded_capture(root: &Path, file: &Path) -> std::io::Result<(Capture, PathB
 
 /// The capture that owns the meta file at `file` and the path it lists it at
 /// ([`recorded_capture`]), or `None` where no file is there, as the watcher's
-/// open(2) finds none: no other refusal reads as absent.
+/// open finds none (`ENOENT`,
+/// <https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_05>):
+/// no other refusal reads as absent.
 fn recorded_meta_file(root: &Path, file: &Path) -> std::io::Result<Option<(Capture, PathBuf)>> {
     if matches!(file.try_exists(), Ok(false)) {
         return Ok(None);

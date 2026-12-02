@@ -66,7 +66,7 @@ impl Endpoint {
 
 /// `WaitNamedPipeW` "returns immediately" when no instance exists, and is
 /// nonzero when "at least one instance of the pipe [is] available", connecting
-/// none (learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-waitnamedpipew).
+/// none (<https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-waitnamedpipew#remarks>).
 #[cfg(windows)]
 fn pipe_accepting(name: &Path) -> bool {
     /// Long enough to find a free instance, short enough to poll with.

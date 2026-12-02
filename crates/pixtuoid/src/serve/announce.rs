@@ -1,6 +1,7 @@
-//! The office announced on the local network as a DNS-SD service (RFC 6763),
-//! through the OS's own mDNS responder: one per host, as RFC 6762 §15.4 has it,
-//! so `serve` binds no multicast socket. What it announces is
+//! The office announced on the local network as a DNS-SD service
+//! (<https://www.rfc-editor.org/rfc/rfc6763>), through the OS's own mDNS responder:
+//! one per host, as <https://www.rfc-editor.org/rfc/rfc6762#section-15.4> has it, so
+//! `serve` binds no multicast socket. What it announces is
 //! [`SERVICE_TYPE`](pixtuoid_core::remote::SERVICE_TYPE)'s to describe.
 
 #[cfg(target_os = "macos")]
@@ -19,7 +20,8 @@ use std::time::Duration;
 
 use tokio::task::JoinHandle;
 
-/// RFC 6763 §4.1.1: "DNS labels are currently limited to 63 octets".
+/// "DNS labels are currently limited to 63 octets"
+/// (<https://www.rfc-editor.org/rfc/rfc6763#section-4.1.1>).
 const MAX_INSTANCE_BYTES: usize = 63;
 
 /// How long a responder that refused or dropped the service waits to be asked

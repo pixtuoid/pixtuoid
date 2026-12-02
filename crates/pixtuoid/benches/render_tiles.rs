@@ -1,8 +1,11 @@
 //! A whole frame through the real TUI painter at the owner's 16x: the scene
 //! repainted and every tile cut, compressed and encoded. CodSpeed's trend is
 //! its instructions on every thread, not the wall time the encode's split
-//! across cores saves: Valgrind runs one thread at a time and callgrind counts
-//! them all (CodSpeedHQ/runner `src/executor/valgrind/measure.rs`).
+//! across cores saves: Valgrind runs one thread at a time
+//! (<https://valgrind.org/docs/manual/manual-core.html#manual-core.pthreads>) and
+//! callgrind counts them all
+//! (<https://github.com/CodSpeedHQ/runner/blob/v5.6.3/src/executor/valgrind/measure.rs#L38-L55>,
+//! the runner `codspeed.yml`'s action pins).
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};

@@ -151,8 +151,9 @@ jobs:
       - run: just npm-check
 
   # Generated-file freshness is formatter-class, so every PR push runs it
-  # (docs.mergify.com/merge-queue/two-step: the preliminary step runs
-  # "linters, formatters, unit tests, basic compile checks").
+  # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
+  # preliminary step runs "linters, formatters, unit tests, basic compile
+  # checks").
   generated:
     name: generated drift
     runs-on: ubuntu-latest

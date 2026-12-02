@@ -14,8 +14,9 @@ use crate::install::verify::{SchemaParse, ShimRef, assemble};
 /// `pixtuoid@pixtuoid`.
 pub(crate) const NAME: &str = "pixtuoid";
 
-/// A hooks file's place in its plugin dir: Claude Code's default, and Codex's
-/// (`DEFAULT_HOOKS_CONFIG_FILE` in `codex-rs/core-plugins/src/loader.rs` @ rust-v0.162.1).
+/// A hooks file's place in its plugin dir: Claude Code's default
+/// (<https://code.claude.com/docs/en/plugins/components#hooks>), and Codex's
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core-plugins/src/loader.rs#L75>).
 pub(crate) const HOOKS_FILE: &[&str] = &["hooks", "hooks.json"];
 
 /// Where a plugin file keeps its per-event hooks, and where an event's first entry
@@ -27,7 +28,8 @@ pub(crate) struct HooksAt {
 }
 
 /// Claude Code's plugin shape, `{"hooks": {<event>: [{"hooks": [{"command": …}]}]}}`,
-/// which Codex's plugins read too (`codex-rs/config/src/hook_config.rs` @ rust-v0.162.1).
+/// which Codex's plugins read too
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/hook_config.rs#L12-L19>).
 pub(crate) const CLAUDE_SHAPE: HooksAt = HooksAt {
     hooks: "/hooks",
     command: "/hooks/0/command",

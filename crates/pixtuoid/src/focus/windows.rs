@@ -163,7 +163,11 @@ impl Drop for AttachedInput {
 
 /// `AttachThreadInput` fails outright without a message queue, and a console
 /// thread may never have minted one. MSDN disagrees with itself on which calls
-/// mint it, so prime it rather than trust the `EnumWindows` above.
+/// mint it ("no GUI function calls",
+/// <https://learn.microsoft.com/en-us/windows/win32/winmsg/about-messages-and-message-queues#queued-messages>;
+/// "USER or GDI functions",
+/// <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-attachthreadinput#remarks>),
+/// so prime it rather than trust the `EnumWindows` above.
 fn ensure_message_queue() {
     // SAFETY: all-zero bytes are a valid MSG and PeekMessage writes only that
     // buffer; PM_NOREMOVE leaves any posted message queued.

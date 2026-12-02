@@ -1,17 +1,24 @@
 //! Reasonix hook install target: a plugin `reasonix plugin install --link` loads in
 //! place from pixtuoid's config dir, through its native `reasonix-plugin.json`
-//! (`docs/PLUGIN_PACKAGES.md` @ v2.39.0). A global plugin's hooks need no
-//! `/hooks trust`, which project-scope hooks do.
+//! (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L86-L87>,
+//! <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L319>).
+//! A global plugin's hooks need no `reasonix trust`, which project-scope hooks do
+//! (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L248-L258>,
+//! <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/hook_notice.go#L51>).
 //!
 //! - `match` is OMITTED: empty = every tool. Any other value is an ANCHORED
-//!   regex, and a malformed one never fires.
+//!   regex, and a malformed one never runs, blocking the gating PreToolUse
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1076-L1077>,
+//!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/unevaluable.go#L62-L88>).
 //! - `timeout` is in MILLISECONDS, and on the gating PreToolUse a TIMEOUT BLOCKS
-//!   the user's tool call.
+//!   the user's tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L146-L147>, `#L958-L971`).
 //! - EXEC form (`args` present): a command with neither `args` nor `shellCommand`
 //!   that is not an absolute path resolves inside the plugin root
-//!   (`internal/ext/hook/windows_posix_script.go` @ v2.39.0), so a shell-form
-//!   `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
-//! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields.
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L403-L411>,
+//!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_posix_script.go#L26-L30>),
+//!   so a shell-form `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
+//! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L446-L447>).
 
 use std::path::{Path, PathBuf};
 
@@ -94,7 +101,7 @@ fn settings_path() -> Result<PathBuf> {
 }
 
 /// Where Reasonix records its installed plugins and whether each is enabled
-/// (`internal/ext/pluginpkg/pluginpkg.go` @ v2.39.0).
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/pluginpkg/pluginpkg.go#L253-L266>).
 fn packages_path() -> Result<PathBuf> {
     Ok(home()?.join(PACKAGES))
 }
@@ -187,11 +194,11 @@ fn expand_vars(s: &str, var: impl Fn(&str) -> Option<String>) -> String {
 
 /// Pure core for [`reasonix_home`] — everything is injected so BOTH platform arms
 /// unit-test on any host. `config_dir` is what Go's `os.UserConfigDir` reads:
-/// `%AppData%`, or a `$XDG_CONFIG_HOME` it refuses unless absolute (golang/go
-/// `src/os/file.go:557-594` @ be57ebb0f3). `None` when upstream's is `""`, and
-/// the presence probe then misses and the registration probe errs, rather than
-/// read a CWD-relative file Reasonix never writes; the install's refusal covers
-/// writes only.
+/// `%AppData%`, or a `$XDG_CONFIG_HOME` it refuses unless absolute
+/// (<https://github.com/golang/go/blob/be57ebb0f3c3ec056ccf39107a5d1380a51ff1c2/src/os/file.go#L557-L594>).
+/// `None` when upstream's is `""`, and the presence probe then misses and the
+/// registration probe errs, rather than read a CWD-relative file Reasonix never
+/// writes; the install's refusal covers writes only.
 fn resolve_reasonix_home(
     reasonix_home_env: Option<PathBuf>,
     windows: bool,
@@ -272,7 +279,8 @@ pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
 }
 
 /// `--yes` is the CLI's consent to write, not a trust step; `--replace` makes a
-/// repeat connect re-link (`docs/PLUGIN_PACKAGES.md` @ v2.39.0).
+/// repeat connect re-link
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L81-L83>).
 fn register(config: &Path) -> Result<()> {
     let (plugin, _) = host_plugin::layout(config, &[MANIFEST])?;
     CLI.run(&[
@@ -287,8 +295,9 @@ fn register(config: &Path) -> Result<()> {
 }
 
 /// Reads Reasonix's state first, so a disconnect with nothing registered starts no
-/// CLI. Removing a linked plugin leaves its dir (`docs/PLUGIN_PACKAGES.md`
-/// @ v2.39.0), so this deletes it.
+/// CLI. Removing a linked plugin leaves its dir
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L205-L207>),
+/// so this deletes it.
 fn unregister(config: &Path) -> Result<Unregistered> {
     let (_, root) = host_plugin::layout(config, &[MANIFEST])?;
     let installed = plugin_entry()?.is_some();

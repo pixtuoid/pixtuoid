@@ -1,7 +1,20 @@
 //! OpenClaw — the first DAEMON source (`SourceKind::Daemon`), producing NO agent
-//! activity: its backend coding sessions are already visualized by `cc·`. Each
-//! observed gateway earns a presence mascot instead, and OpenClaw officially supports
-//! several isolated gateways per host, so two live gateways render as two mascots.
+//! activity: each observed gateway earns a presence mascot instead, Running
+//! through a turn whose agent runtime
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/concepts/agent-runtimes.md?plain=1#L31-L40>)
+//! emits `before_agent_run`, which not every one does
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L174-L181>).
+//! A managed turn on the `claude-cli` backend is a Claude Code session that
+//! loads no user or project settings and none of Claude's hooks
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/gateway/cli-backends.md?plain=1#L25>,
+//! `#L241-L243`, `#L249-L251`), so `cc·` shows it only by its transcript under
+//! `~/.claude/projects/` (`#L534`). A turn on another runtime shows only on the
+//! mascot, unless it writes where a sibling source reads, as the Codex harness
+//! does under `appServer.homeScope: "user"`
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/codex-harness-reference/auth.md?plain=1#L76-L84>).
+//! OpenClaw supports several isolated gateways per host
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/gateway/multiple-gateways.md?plain=1#L10>),
+//! so two live gateways render as two mascots.
 //!
 //! This module owns ONLY the WIRE decode, including which gateway a payload came
 //! from (its resolved `gatewayPort` → `DaemonInstanceId`); the daemon-agnostic
@@ -10,10 +23,12 @@
 //! INSTANCE-tagged SIBLING channel merged by `daemon::apply_presence` — never
 //! `Reducer::apply`, which is `AgentId`-pure (invariant #2).
 //!
-//! Capture-grounded: tools are invisible under the `claude-cli` backend (no
-//! `before_tool_call`), `before_agent_run`/`agent_end` require
-//! `allowConversationAccess`, and `session_end` fires on a clean stop but not on
-//! a kill. Running is therefore a self-healing decay keyed PER TURN, never a latch —
+//! `before_agent_run`/`agent_end` require `allowConversationAccess`
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L130>),
+//! and `session_end` fires on a clean stop (`openclaw/fixtures/tool-run-hermetic`)
+//! but not on a SIGKILL, which "cannot be caught"
+//! (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html#tag_14_45_03>).
+//! Running is therefore a self-healing decay keyed PER TURN, never a latch —
 //! the daemon-wide `last_seen` is refreshed by every proof-of-life update, so keying the decay on it
 //! latched Running on a gateway that kept serving other traffic.
 
@@ -102,10 +117,16 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
         .get(crate::source::decoder::PID_STAMP)
         .and_then(|p| p.as_i64())
         .and_then(crate::source::decoder::checked_pid);
-    // Presence is ANNOUNCE-only: upstream fires `gateway_start` once per gateway
-    // PROCESS start, so a gateway already running when pixtuoid boots stays
-    // invisible until it restarts. That is upstream's contract, not a hole to
-    // "fix" with a poll.
+    // Presence is ANNOUNCE-only: upstream fires `gateway_start` as a gateway
+    // starts
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks/lifecycle.md?plain=1#L36-L48),
+    // and again only as a reload replaces or recovers this plugin, running just
+    // the changed plugins' hooks
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L615,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L214-L219),
+    // so a gateway already running when pixtuoid boots stays invisible until then.
+    // That is upstream's contract, not a hole to "fix" with a poll.
     let updates = match event {
         "gateway_start" => vec![DaemonPresenceUpdate::GatewayUp { pid }],
         "gateway_stop" => vec![DaemonPresenceUpdate::GatewayDown],

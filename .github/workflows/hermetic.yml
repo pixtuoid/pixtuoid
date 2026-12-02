@@ -53,7 +53,7 @@ jobs:
       matrix:
         os: [macos, windows]
         # `hermetic::SHARDS`; more legs would hold more of the macOS runners
-        # (https://docs.github.com/en/actions/reference/limits).
+        # (https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners).
         shard: [1, 2]
         include:
           # The recorded workspace's realpath (`/private/tmp`) and kqueue
@@ -134,8 +134,9 @@ jobs:
           path: target/hermetic/runs/verdicts.json
           retention-days: 1
           overwrite: true
-      # The issues the nightly files link it (upload-artifact v7 `action.yml`'s
-      # `artifact-url`, empty when the upload failed or never ran).
+      # The issues the nightly files link it (the `artifact-url` output,
+      # https://github.com/actions/upload-artifact/blob/v7.0.2/action.yml#L61-L63,
+      # empty when the upload failed or never ran).
       - name: Report the uploaded runs
         id: runs-url
         if: always()

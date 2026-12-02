@@ -12,8 +12,9 @@ use portable_pty::{CommandBuilder, ExitStatus, NativePtySystem, PtySize, PtySyst
 mod common;
 
 /// Each startup query the terminal answers, with the reply of a truecolor
-/// terminal that keeps synchronized output (xterm's ctlseqs: DECRQSS, DECRQM,
-/// DA1). The SGR reply's text ends in `m`, the office's mute key.
+/// terminal that keeps synchronized output (DECRQSS, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions>;
+/// DECRQM and DA1, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
+/// The SGR reply's text ends in `m`, the office's mute key.
 const ANSWERS: [(&[u8], &[u8]); 3] = [
     (b"\x1bP$qm\x1b\\", b"\x1bP1$r0;48;2;1;2;3m\x1b\\"),
     (b"\x1b[?2026$p", b"\x1b[?2026;2$y"),

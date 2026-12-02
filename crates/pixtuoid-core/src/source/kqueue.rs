@@ -61,9 +61,9 @@ impl WakeableKqueue {
         Ok(Self { kq })
     }
 
-    /// Trigger the wake slot, ending a blocked `kevent` wait. kevent(2) is
-    /// thread-safe on one kq, so the waking side may call this while the
-    /// waiting thread is blocked.
+    /// Trigger the wake slot, ending a blocked `kevent` wait from another
+    /// thread, as mio's `Waker` wakes its kqueue
+    /// (<https://github.com/tokio-rs/mio/blob/v1.2.4/src/sys/unix/selector/kqueue.rs#L253-L265>).
     pub(crate) fn wake(&self) -> rustix::io::Result<()> {
         let trigger = Event::new(wake_filter(true), EventFlags::empty(), ptr::null_mut());
         let eventlist: &mut [Event] = &mut [];
@@ -175,9 +175,9 @@ impl Vnodes {
             return false;
         };
         if let Some((_, file)) = files.by_token.remove(&token) {
-            // A revoked vnode's one-shot knote is already gone (xnu
-            // `bsd/vfs/vfs_vnops.c:2171-2172` at `f6217f89`), so this may
-            // fail harmlessly.
+            // A revoked vnode's one-shot knote is already gone
+            // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L2171-L2172),
+            // so this may fail harmlessly.
             let _ = change_knote(
                 &self.0.kq,
                 file.as_raw_fd(),

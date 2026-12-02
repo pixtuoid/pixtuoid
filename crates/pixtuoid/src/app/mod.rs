@@ -1,7 +1,7 @@
 //! The program behind `main`: parse the command line, set up the terminal,
 //! logging and crash hook, and dispatch the subcommand. The binary is only
 //! `main.rs`'s call into [`run`] and its error report
-//! (<https://doc.rust-lang.org/book/ch12-03-improving-error-handling-and-modularity.html>).
+//! (<https://doc.rust-lang.org/1.100.0/book/ch12-03-improving-error-handling-and-modularity.html#separation-of-concerns-for-binary-projects>).
 
 mod crash;
 pub(crate) mod logging;

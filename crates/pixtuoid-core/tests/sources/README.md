@@ -218,7 +218,7 @@ semantics, not recording logic:
 None of them could fail in a selftest small enough to run in CI, which is the
 argument, not the count. In Rust they are absent by construction: no arrays,
 no pipelines,
-[`Metadata::created()`](https://doc.rust-lang.org/std/fs/struct.Metadata.html#method.created)
+[`Metadata::created()`](https://doc.rust-lang.org/1.100.0/std/fs/struct.Metadata.html#method.created)
 for birth time, and a fresh 0700 sandbox (`HeldDir::capture_sandbox`) with
 `TempDir` scratch in place of fixed temp paths. And the decisions are ordinary
 `#[test]`s that `just test` already runs, not a bespoke `--selftest` wired into

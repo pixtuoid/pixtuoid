@@ -2,11 +2,13 @@
 //! The `cursor-agent` CLI reads both that file and a project
 //! `<repo>/.cursor/hooks.json`; we install user-global so it covers every project.
 //!
-//! Schema (`cursor.com/docs/hooks`) is a `version` + per-event arrays of FLAT
+//! Both files' schema (<https://docs.grok.com/build/agents-window/hooks#configuration-file>,
+//! where `https://cursor.com/docs/hooks` redirects) is a `version` + per-event arrays of FLAT
 //! `{command}` entries — NOT Claude's nested `{matcher, hooks:[...]}` groups, which
-//! reportedly do not fire in the Cursor CLI. `version` is required by Cursor (set to
-//! 1 on install if absent, a user's value preserved); `_pixtuoid` is the
-//! managed-entry sentinel, which Cursor's loader ignores as an unknown object field.
+//! reportedly do not fire in the Cursor CLI (opinion). `version` is required by Cursor
+//! (`#global-configuration-options`; set to 1 on install if absent, a user's value
+//! preserved); `_pixtuoid` is the managed-entry sentinel, which Cursor's loader ignores
+//! as an unknown object field (`cursor/fixtures/tool-run` was recorded under it).
 
 use std::path::{Path, PathBuf};
 
@@ -20,9 +22,10 @@ use crate::install::target::MergeOutcome;
 
 /// Events we register == events we decode (`source/cursor.rs`), enforced by
 /// `every_registered_cursor_event_decodes` below. `subagentStart`/`subagentStop` are documented
-/// (cursor.com/docs/agent/hooks) but unregistered: no committed capture shows the CLI firing them;
-/// an uncommitted `-p` run with both registered saw neither (#1950). A failed tool
-/// fires `postToolUseFailure` instead of `postToolUse` (`source/cursor.rs`).
+/// (<https://docs.grok.com/build/agents-window/hooks#subagentstart>) but unregistered: no
+/// committed capture shows the CLI firing them; an uncommitted `-p` run with both
+/// registered saw neither (#1950). A failed tool fires `postToolUseFailure` instead of
+/// `postToolUse` (`source/cursor.rs`).
 pub(crate) const CURSOR_EVENTS: &[&str] = &[
     "sessionStart",
     "preToolUse",
@@ -33,9 +36,11 @@ pub(crate) const CURSOR_EVENTS: &[&str] = &[
 ];
 
 /// cursor-agent reads user hooks from `os.homedir()/.cursor/hooks.json` only
-/// (`userConfigPath`, `dist-package/6139.index.js` at cursor-agent 2026.11.05);
+/// (`userConfigPath`, `dist-package/9622.index.js` in cursor-agent
+/// 2026.11.22-e9042b2's darwin-arm64 build);
 /// `CURSOR_CONFIG_DIR` and `XDG_CONFIG_HOME` move its CLI config, not its hooks.
-/// The home base is `USERPROFILE`-first (Node `os.homedir`), NOT the Electron
+/// The home base is `USERPROFILE`-first (Node `os.homedir`,
+/// [`user_home_opt`](pixtuoid_core::platform::user_home_opt)), NOT the Electron
 /// IDE's `%APPDATA%\Cursor`.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     io::home_relative(".cursor/hooks.json")
@@ -43,8 +48,9 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 
 /// cursor-agent's CLI config dir (`cli-config.json`), which a first run creates:
 /// `CURSOR_CONFIG_DIR`, else `$XDG_CONFIG_HOME/cursor`, else `~/.cursor`, on
-/// every platform, a blank value counting as unset (`a()` beside `d()`'s
-/// `cli-config.json`, `dist-package/index.js` at cursor-agent 2026.11.05).
+/// every platform, a blank value counting as unset (`o()` beside `m()`'s
+/// `cli-config.json`, `dist-package/index.js:414` in cursor-agent
+/// 2026.11.22-e9042b2's darwin-arm64 build).
 fn cli_config_dir() -> Option<PathBuf> {
     resolve_cli_config_dir(
         pixtuoid_core::platform::path_env("CURSOR_CONFIG_DIR"),

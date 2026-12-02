@@ -156,9 +156,11 @@
     without them the nightly's issue links no evidence of the new type. A run
     that timed out or
     was cancelled sets no `exit` and uploads only through `always()`, which
-    runs "even when canceled", a job timeout being a cancel
-    (docs.github.com/en/actions/reference/workflows-and-actions, `expressions`
-    and `workflow-syntax`'s `timeout-minutes`). A run skipped by a failed setup
+    runs "even when canceled"
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#always),
+    a job timeout being a cancel
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idtimeout-minutes).
+    A run skipped by a failed setup
     left no runs to upload.
   assert: |
     [.jobs.run.steps[] | select((.uses // "") | startswith("actions/upload-artifact"))
@@ -200,7 +202,7 @@
     download wider than the verdicts artifacts files that leg Lost in place
     of its findings. Both files spell the stem rather than read it from
     drift's outputs: on a night one leg was never acquired, triage logged
-    `DRIFT: {}` and `pattern: *` (github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
+    `DRIFT: {}` and `pattern: *` (https://github.com/pixtuoid/pixtuoid/actions/runs/41488302417).
   assert: |
     [(.jobs.run.steps[]? | select(.with.path == "target/hermetic/runs/verdicts.json")
       | .with.name == $expected + "${{ matrix.os }}-${{ matrix.shard }}"),
@@ -221,7 +223,8 @@
   expected: ${{ github.ref == 'refs/heads/main' }}
   why: >-
     Every ref restores main's rust-cache, and the cache quota evicts by last
-    access (docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching),
+    access
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits),
     so a step that saves on other refs pushes main's full-tier entries out and
     they rebuild cold, with nothing red.
   assert: |
@@ -296,11 +299,15 @@
   why: >-
     These workflows run agent CLIs nobody here vets, on runners holding the
     job's cache token, and a cache saved into main's scope reaches every ref's
-    restore, release builds included. Only `cache-mode` scopes the token, so
+    restore, release builds included
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+    Only `cache-mode` scopes the token
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#controlling-cache-access-with-cache-mode), so
     each workflow defaults to read, and the one job that may write runs no CLI.
     `run` restores what `build` saved only while both share one rust-cache key:
-    the same shared key, and none of the env rust-cache hashes (Swatinem/rust-cache
-    src/config.ts `envPrefixes`) at workflow or job level; a split key would
+    the same shared key, and none of the env rust-cache hashes
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L110-L124)
+    at workflow or job level; a split key would
     cold-build every run with nothing red.
   expected: hermetic
   assert: |
@@ -346,7 +353,8 @@
     - .github/workflows/hermetic.yml
     - .github/workflows/hermetic-nightly.yml
   why: >-
-    rust-cache keys a save by OS and arch (Swatinem/rust-cache src/config.ts),
+    rust-cache keys a save by OS and arch
+    (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L90-L93),
     so a `run` leg restores only what a `build` leg on its runner saved; a leg
     `build` lacks cold-builds every run with nothing red.
   expected: macos-latest windows-latest
@@ -361,7 +369,7 @@
   why: >-
     A called workflow's job that declares no `permissions:` runs with exactly
     what its caller passes down, since a called workflow can only downgrade it
-    (docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow),
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations#supported-keywords-for-jobs-that-call-a-reusable-workflow),
     so id-token on any other group call hands a repository-scoped OIDC token to
     every job in it; ci-tests.yml's are the jobs that declare their own scopes.
   assert: |
@@ -397,9 +405,11 @@
   why: >-
     `gate` is the only CI check branch protection requires; hermetic's jobs are
     all full-tier, and how a call whose every job skipped reports is
-    undocumented, so its `required` is the job that always runs. A job skipped because a job it needs failed reports
+    undocumented (the reusable-workflow reference names no skip:
+    https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
+    so its `required` is the job that always runs. A job skipped because a job it needs failed reports
     "Success" and does not block a merge
-    (docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
+    (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
     so each aggregator must run on `always()`, need every other job, and judge
     them all through require-jobs, which counts skipped and cancelled as red.
   assert: |
@@ -438,7 +448,7 @@
     A group's own aggregator reaches ci-gate only through the call's result, as
     its jobs do, so it adds nothing for a failed job; what it judged was a skip,
     which reads as success
-    (docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
+    (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
     So these groups have none, and a job may skip only as a light-tier
     full-only job or on its own path scope, never through `needs` on a job
     that failed.
@@ -532,7 +542,7 @@
   why: >-
     A tag's run restores main's caches ("Workflow runs can restore caches
     created in either the current branch or the default branch",
-    docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
+    https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache)
     into builds that are attested and published, and release-plz's jobs compile
     with RELEASE_PLZ_TOKEN in scope, `release` with the publish OIDC claim too.
     zizmor's cache-poisoning audit reads only a job's own steps, never a
@@ -571,7 +581,7 @@
     while a release PR is open, so only a wait on that commit's own ci-gate
     proves the published tree passed CI. A job whose need failed or timed out
     is skipped unless its `if:` calls a status function
-    (docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds),
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds),
     so the publish must need the wait and call none.
   assert: |
     .jobs as $jobs
@@ -623,7 +633,7 @@
   why: >-
     The release waits for ci-gate on its own merge commit, and a concurrency
     group's newer run replaces its pending one
-    (docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency),
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency),
     so a release commit whose run was replaced never gets one and the publish
     times out. A main push therefore owns its group, and a run already in
     progress is never cancelled.
@@ -643,7 +653,9 @@
   why: >-
     The wait holds a runner, from the concurrency CI itself uses, for as long
     as CI takes, and only a merged release PR has anything to publish
-    (release-plz's `should_release`), so it runs only when the detection says
+    (release-plz's `should_release`,
+    https://github.com/release-plz/release-plz/blob/release-plz-v0.4.3/crates/release_plz_core/src/command/release.rs#L749-L789),
+    so it runs only when the detection says
     so. The tag check is what turns a detection miss red, so it runs after
     every push, whatever the publish did.
   assert: |

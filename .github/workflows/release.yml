@@ -172,7 +172,8 @@ jobs:
             artifacts/*.zip
 
       # Lets a download be verified offline (`gh attestation verify --bundle`);
-      # `*.intoto.jsonl` is the name Scorecard's Signed-Releases looks for.
+      # `*.intoto.jsonl` is the name Scorecard's Signed-Releases looks for
+      # (https://github.com/ossf/scorecard/blob/v5.6.0/docs/checks.md#signed-releases).
       - name: Name the attestation bundle
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
@@ -181,13 +182,14 @@ jobs:
       # release-plz created this release as a DRAFT carrying the changelog, so
       # the version is never visible without its binaries. Passing no `body`
       # keeps what release-plz wrote ("retain its original info",
-      # https://github.com/softprops/action-gh-release/blob/efb35369e0ad2afab669f228072c1b0d510eae64/README.md),
+      # https://github.com/softprops/action-gh-release/blob/v3.0.4/README.md?plain=1#L241-L247),
       # and omitting `draft` is what publishes it once the assets are attached.
       # A tester tag builds artifacts only: this repo's releases are immutable,
-      # so a prerelease published before its upload could never take its assets.
+      # so a prerelease published before its upload could never take its assets
+      # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases).
       - name: Fill and publish the draft release
         if: ${{ !contains(github.ref_name, '-') }}
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.3 # zizmor: ignore[superfluous-actions] mature release action avoids hand-rolled gh release behavior
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # zizmor: ignore[superfluous-actions] mature release action avoids hand-rolled gh release behavior
         with:
           files: |
             artifacts/*.tar.gz

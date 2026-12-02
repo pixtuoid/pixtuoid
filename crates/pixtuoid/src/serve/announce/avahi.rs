@@ -7,19 +7,21 @@ use pixtuoid_core::remote::SERVICE_TYPE;
 use server::ServerProxy;
 use zbus::Connection;
 
-/// Avahi's bus name (avahi-common/dbus.h), which the proxies below spell again:
-/// a macro attribute takes only a literal.
+/// Avahi's bus name (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/dbus.h#L30>),
+/// which the proxies below spell again: a macro attribute takes only a literal.
 const AVAHI: &str = "org.freedesktop.Avahi";
 
-/// `AVAHI_DBUS_ERR_COLLISION` (avahi-common/dbus.h): `AddService` met a name
-/// already held, by this host or another.
+/// `AVAHI_DBUS_ERR_COLLISION` (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/dbus.h#L61>):
+/// `AddService` met a name already held, by this host or another.
 const COLLISION_ERROR: &str = "org.freedesktop.Avahi.CollisionError";
 
-/// `AVAHI_IF_UNSPEC` and `AVAHI_PROTO_UNSPEC` (avahi-common/address.h): every
-/// interface, both IP versions.
+/// `AVAHI_IF_UNSPEC` and `AVAHI_PROTO_UNSPEC`
+/// (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/address.h#L42-L47>):
+/// every interface, both IP versions.
 const UNSPEC: i32 = -1;
 
-/// `AvahiEntryGroupState` (avahi-common/defs.h), numbered from 0.
+/// `AvahiEntryGroupState` (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L229-L236>),
+/// numbered from 0.
 const ESTABLISHED: i32 = 2;
 const COLLISION: i32 = 3;
 const FAILURE: i32 = 4;
@@ -44,20 +46,27 @@ impl Service {
     fn on_server(&mut self, state: i32) -> server::Step {
         match (state, self.holds) {
             // The SRV names the host as it was at `AddService` (our "" host
-            // turns NULL in avahi-daemon/dbus-entry-group.c, and
-            // avahi-core/entry.c fills it in), so defs.h registers only while
-            // RUNNING.
+            // turns NULL,
+            // https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-daemon/dbus-entry-group.c#L198-L199,
+            // and the server fills it in,
+            // https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-core/entry.c#L609-L610),
+            // so register only while RUNNING
+            // (https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L125-L128).
             (server::RUNNING, false) => {
                 self.holds = true;
                 server::Step::Publish
             }
-            // defs.h: remove the services on COLLISION or REGISTERING.
+            // Remove the services on COLLISION or REGISTERING
+            // (https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L129-L133).
             (server::REGISTERING | server::COLLISION, true) => {
                 self.holds = false;
                 server::Step::Withdraw
             }
-            // avahi-daemon never signals INVALID or FAILURE (avahi-daemon/main.c's
-            // `server_callback`), and FAILURE quits it, which the owner watch ends.
+            // avahi-daemon never signals INVALID or FAILURE
+            // (https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-daemon/main.c#L357),
+            // and FAILURE quits it
+            // (https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-daemon/main.c#L404-L411),
+            // which the owner watch ends.
             _ => server::Step::Wait,
         }
     }
@@ -65,7 +74,8 @@ impl Service {
     fn on_group(&mut self, state: i32) -> Step {
         match state {
             ESTABLISHED => Step::Announced,
-            // defs.h: on COLLISION "the entries have been withdrawn".
+            // On COLLISION "the entries have been withdrawn"
+            // (https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L234).
             COLLISION => {
                 self.holds = false;
                 Step::Rename
@@ -81,7 +91,9 @@ impl Service {
 mod server {
     use zbus::OwnedObjectPath;
 
-    /// `AvahiServerState` (avahi-common/defs.h), numbered from 0.
+    /// `AvahiServerState`
+    /// (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L220-L227>),
+    /// numbered from 0.
     pub(super) const REGISTERING: i32 = 1;
     pub(super) const RUNNING: i32 = 2;
     pub(super) const COLLISION: i32 = 3;
@@ -138,8 +150,8 @@ trait EntryGroup {
 /// Announce `instance` on `port`, with the pin `spki`, whenever Avahi's host
 /// name is established, until Avahi lets the service go or leaves the bus,
 /// which frees a client's groups with it. A taken name is renamed as
-/// avahi-common/defs.h asks: "add your services back to the entry group (but
-/// with new names …) and commit again".
+/// <https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L139-L143> asks:
+/// "add your services back to the entry group (but with new names …) and commit again".
 pub(super) async fn announce(instance: &str, port: u16, spki: &str) -> Result<()> {
     let connection = Connection::system()
         .await
@@ -252,7 +264,7 @@ mod tests {
             .collect()
     }
 
-    /// Each `AvahiServerState` by its defs.h number, `INVALID` first, against
+    /// Each `AvahiServerState` by its number, `INVALID` first, against
     /// a group without the service and one that holds it.
     #[test]
     fn each_server_state_is_its_step() {
@@ -305,7 +317,7 @@ mod tests {
         assert_eq!(service.on_server(RUNNING), Publish);
     }
 
-    /// Each `AvahiEntryGroupState` by its defs.h number, `UNCOMMITED` first.
+    /// Each `AvahiEntryGroupState` by its number, `UNCOMMITED` first.
     #[test]
     fn each_group_state_is_its_step() {
         let steps = [

@@ -46,9 +46,10 @@ const MAX_CONNS: usize = 8;
 
 /// Who gets a connection: [`MAX_CONNS`] at once, and from each address one at a
 /// time until its hello is answered, so one host's silent connections can't hold
-/// every slot (sshd_config(5)'s `PerSourceMaxStartups`). Before TLS a peer is
-/// only its address, an IPv4 one while [`lan_peer`] admits no other: a v6 key
-/// must choose how many of an address's bits it covers (`PerSourceNetBlockSize`).
+/// every slot (<https://man.openbsd.org/OpenBSD-8.0/sshd_config#PerSourceMaxStartups>). Before
+/// TLS a peer is only its address, an IPv4 one while [`lan_peer`] admits no other: a
+/// v6 key must choose how many of an address's bits it covers
+/// (<https://man.openbsd.org/OpenBSD-8.0/sshd_config#PerSourceNetBlockSize>).
 struct Admission {
     slots: Arc<Semaphore>,
     unanswered: Arc<Mutex<HashSet<Ipv4Addr>>>,
@@ -257,7 +258,8 @@ fn on_a_local_network(ip: Ipv4Addr) -> bool {
 
 /// What this machine's owner named it, the name a device shows: the OS's own
 /// (macOS's ComputerName, Linux's pretty hostname, Windows' DNS host name), else
-/// the hostname, as machine-info(5) has an application fall back.
+/// the hostname, as <https://man7.org/linux/man-pages/man5/machine-info.5.html#OPTIONS>
+/// has an application fall back.
 fn machine_name() -> String {
     whoami::devicename()
         .or_else(|_| whoami::hostname())
@@ -367,7 +369,8 @@ fn print_link(store: &Store, out: &mut impl Write, host: Option<String>, port: u
 }
 
 /// Said when a link pairs by IPv4: a DHCP server only "attempts" to hand a
-/// client its address back (RFC 2131 §2.2), and a device can't follow it.
+/// client its address back (<https://www.rfc-editor.org/rfc/rfc2131#section-2.2>), and
+/// a device can't follow it.
 const ADDRESS_CAN_MOVE: &str = "This address can change with your network: pass --host \
                                 with a name for one that doesn't.";
 
@@ -393,7 +396,8 @@ fn qr(link: &str) -> Result<String> {
 }
 
 /// `pair`'s default host and `serve`'s greeting: this Mac's "local (Bonjour)
-/// host name" (scutil(8)).
+/// host name"
+/// (<https://github.com/apple-oss-distributions/configd/blob/configd-1405.120.5/scutil.tproj/scutil.8#L196>).
 #[cfg(target_os = "macos")]
 fn local_host() -> Result<String> {
     let out = std::process::Command::new("/usr/sbin/scutil")
@@ -410,7 +414,8 @@ fn local_host() -> Result<String> {
 /// `pair`'s default host and `serve`'s greeting: the default route's private or
 /// link-local IPv4, which a device reaches with no name service to answer for
 /// this machine. It is the source address of a datagram to TEST-NET-1, which no
-/// route but the default covers (RFC 5737 §4: "These blocks are not for local use").
+/// route but the default covers ("These blocks are not for local use",
+/// <https://www.rfc-editor.org/rfc/rfc5737#section-4>).
 #[cfg(not(target_os = "macos"))]
 fn local_host() -> Result<String> {
     const TEST_NET_1: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
@@ -425,7 +430,7 @@ fn local_host() -> Result<String> {
 
 /// The address this machine would send to `target` from. A UDP `connect` sends
 /// nothing; it sets "the address to which datagrams are sent by default"
-/// (connect(2)).
+/// (<https://man7.org/linux/man-pages/man2/connect.2.html#DESCRIPTION>).
 #[cfg(any(test, not(target_os = "macos")))]
 fn source_toward(target: Ipv4Addr) -> std::io::Result<IpAddr> {
     let probe = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;

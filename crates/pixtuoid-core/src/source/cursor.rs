@@ -1,5 +1,5 @@
 //! Cursor CLI source — HOOK-ONLY (no JSONL watcher). Bundle cites are
-//! cursor-agent 2026.11.22-e9042b2's `dist-package/` files.
+//! cursor-agent 2026.11.22-e9042b2's darwin-arm64 `dist-package/` files.
 //!
 //! Only one of Cursor's three seams is reachable by a passive observer:
 //! `--output-format stream-json` is a `--print` run's stdout (`8587.index.js`),
@@ -21,8 +21,9 @@
 //!   connected both CLIs gets each cursor event again through CC's shim, stamped
 //!   `claude-code`. Claude Code's row drops every one as cross-fired
 //!   (`cross_fired_through_claude_code`) on `cursor_version`, a field every
-//!   cursor hook carries (cursor.com/docs/hooks, the common schema). Lossless —
-//!   the `cursor`-stamped copy carries the whole arc.
+//!   cursor hook carries
+//!   (<https://docs.grok.com/build/agents-window/hooks#common-schema>).
+//!   Lossless — the `cursor`-stamped copy carries the whole arc.
 //! - **A child is its own session, linked late.** pixtuoid registers no
 //!   subagent hook (`CURSOR_EVENTS`) and a child fires no `sessionStart`
 //!   (`cursor/fixtures/delegation`), so it registers on its first tool event.
@@ -42,7 +43,8 @@
 //!     successful one's `tool_output` names the child (`dispatched_child`), so
 //!     it links a child that lost that race too, then ends it. A background
 //!     one's (`"isBackground":true`; a custom subagent's `is_background`,
-//!     cursor.com/docs/subagents) returns before that child's first hook
+//!     <https://docs.grok.com/build/agents-window/subagents#configuration-fields>)
+//!     returns before that child's first hook
 //!     (`cursor/fixtures/background-delegation`; `runSession` hands
 //!     `executeSubagent` to `registerBackgroundRun` unawaited), so it names the
 //!     child a background one: no drain ends it, a child that lost the race
@@ -112,8 +114,8 @@ pub(crate) fn cross_fired_through_claude_code(obj: &HookObject) -> bool {
 }
 
 /// Where Cursor's hook payload names its event and session: `hook_event_name`
-/// from cursor.com/docs/hooks's common schema, `session_id` as the module doc
-/// keys it.
+/// from <https://docs.grok.com/build/agents-window/hooks#common-schema>,
+/// `session_id` as the module doc keys it.
 const ENVELOPE: Envelope = Envelope {
     event_field: "hook_event_name",
     session_field: SessionField {
@@ -208,8 +210,8 @@ pub(crate) fn decode_cursor_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
             .collect(),
         // Claims, unlike the shared `Stop`: a child's loop ends on `subagentStop`, and
         // `stop` blocks its loop for a follow-up reply, so none lands past a `Task` post
-        // (cursor-agent 2026.11.22-e9042b2's `9622.index.js`: `case"stop"` replies
-        // `followupMessage`, and `shouldSkipHookDueToLoopLimit` pairs `stop` with `subagentStop`).
+        // (`9622.index.js`: `case"stop"` replies `followupMessage`, and
+        // `shouldSkipHookDueToLoopLimit` pairs `stop` with `subagentStop`).
         "stop" => vec![identity(), AgentEvent::turn_end(agent_id)],
         "sessionEnd" => vec![AgentEvent::SessionEnd {
             agent_id,
@@ -217,8 +219,9 @@ pub(crate) fn decode_cursor_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         }],
         _ => return Ok(None),
     };
-    // Re-read per event: each event carries the model (cursor.com/docs/hooks,
-    // the common schema), and `/model` switches it mid-session (`8587.index.js`),
+    // Re-read per event: each event carries the model
+    // (https://docs.grok.com/build/agents-window/hooks#common-schema),
+    // and `/model` switches it mid-session (`8587.index.js`),
     // so reading it once would show the wrong one for the rest of the turn.
     evs.extend(AgentEvent::model_info(
         agent_id,
