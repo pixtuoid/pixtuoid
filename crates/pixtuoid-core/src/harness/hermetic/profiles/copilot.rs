@@ -1,5 +1,6 @@
 //! copilot is closed source: its cites are docs.github.com,
-//! `github/copilot-cli` and the `@github/copilot-<platform>@1.0.98` binaries.
+//! `github/copilot-cli` and the `@github/copilot-<platform>` binaries, at the
+//! version each cite names.
 
 use super::AIMOCK_V1;
 use crate::harness::hermetic::{
@@ -8,8 +9,8 @@ use crate::harness::hermetic::{
 use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
 
-/// copilot's TUI, whose default Manual Approval mode asks before a shell call
-/// (`tests/sources/copilot/screens/`).
+/// copilot's TUI, which asks before a shell call
+/// (`crates/pixtuoid-core/tests/sources/copilot/screens/gate.txt`).
 const TUI: tui::Tui = tui::Tui {
     args: &[],
     composer: tui::Composer {

@@ -115,6 +115,10 @@ impl Drive {
     /// Every order `hooks` and this transcript's `lines` can reach the reducer
     /// in ([`Merges`]); `None` for a drive of hooks alone, of records, or of a
     /// source whose transcript carries no write stamp (`reads::WRITE_STAMPS`).
+    ///
+    /// # Panics
+    ///
+    /// As [`Fold::feed`].
     pub fn merges<S: Borrow<WireLine>>(&self, hooks: &[S], lines: &[S]) -> Option<Merges> {
         let Decode::Transcript {
             source,

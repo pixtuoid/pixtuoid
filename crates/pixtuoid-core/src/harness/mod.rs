@@ -483,26 +483,27 @@ fn recorded_bytes(root: &Path, file: &Path) -> std::io::Result<(Capture, Vec<u8>
     Ok((capture, bytes))
 }
 
-/// The capture under `root` that `file` lies in, one [`captures`] lists whose
-/// provenance parses: a file anywhere else is no recording. Canonical, so no
-/// `..` reaches out of one.
+/// The capture under `root` that owns `file` ([`Capture::files`]), one
+/// [`captures`] lists whose provenance parses: any other file is no
+/// recording. Canonical, so no link or `..` reaches out of one.
 fn recorded_capture(root: &Path, file: &Path) -> std::io::Result<Capture> {
     let resolve = |path: &Path| path.canonicalize().map_err(|e| naming(path, e.kind(), &e));
     let (root, canonical) = (resolve(root)?, resolve(file)?);
+    let refused = |why: String| naming(file, std::io::ErrorKind::InvalidInput, &why);
     let Some(capture) = captures(&root)
         .into_iter()
         .find(|c| canonical.starts_with(&c.dir))
     else {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            format!(
-                "{}: in no capture under {}",
-                canonical.display(),
-                root.display()
-            ),
-        ));
+        return Err(refused(format!("in no capture under {}", root.display())));
     };
     provenance::Provenance::read(&capture.provenance_path())?;
+    let owned = |f: &PathBuf| f.canonicalize().is_ok_and(|f| f == canonical);
+    if !capture.files().iter().any(owned) {
+        return Err(refused(format!(
+            "none of {}'s files",
+            capture.dir.display()
+        )));
+    }
     Ok(capture)
 }
 
@@ -716,6 +717,10 @@ impl Drive {
 
     /// Drive wire `lines` end to end, at one instant, as one live read.
     /// A caller that renders the scene feeds a [`Fold`] at its render's instant.
+    ///
+    /// # Panics
+    ///
+    /// As [`Fold::feed`].
     pub fn lines<I>(&self, lines: I) -> Driven
     where
         I: IntoIterator,
@@ -791,8 +796,8 @@ fn joined<S: AsRef<str>>(lines: impl Iterator<Item = S>) -> Vec<u8> {
         .into_bytes()
 }
 
-/// The harness's one reducer fold: batches of lines from any drives, each at
-/// its own instant, and ticks between them.
+/// The harness's one reducer fold: batches of lines from any drives of one
+/// capture, each at its own instant, and ticks between them.
 #[derive(Debug, Clone)]
 pub struct Fold {
     reducer: Reducer,
@@ -841,6 +846,13 @@ impl Default for Fold {
 impl Fold {
     /// Decode `lines` through `drive` (blank lines skipped, every other line
     /// parsed and decoded) as one live read, and fold its lives at `at`.
+    ///
+    /// # Panics
+    ///
+    /// If the read splices two recordings: a recorded line from a capture other
+    /// than the one the fold holds; a read, recorded or empty, of a seeded
+    /// transcript keyed outside every capture or in another; or a meta file
+    /// that resolves outside the capture the fold holds.
     pub fn feed<I>(&mut self, drive: &Drive, lines: I, at: SystemTime)
     where
         I: IntoIterator,
@@ -854,6 +866,10 @@ impl Fold {
 
     /// [`Self::feed`] over wire bytes, cut into lines as the watcher cuts them: a
     /// line that is not UTF-8 is unparseable, and costs only itself.
+    ///
+    /// # Panics
+    ///
+    /// As [`Self::feed`].
     pub fn feed_body(&mut self, drive: &Drive, body: &WireBody, at: SystemTime) {
         use crate::source::admit::{lines, whole};
         self.hold_read(drive, [&body.vouch]);
@@ -1531,23 +1547,34 @@ mod tests {
         assert!(!d.events.is_empty(), "the whole UTF-8 line decodes");
     }
 
-    /// What a capture is, the layout's own enumeration (`captures`) says: a
-    /// `provenance.json` beside a hand-built decoder input under `decode/`
-    /// makes it none.
+    /// A recorded file is one a capture owns (`Capture::files`), in a capture
+    /// the layout's own enumeration lists (`captures`) whose provenance
+    /// parses: none beside a hand-built decoder input under `decode/`, no
+    /// stray file, and none in a capture with no provenance.
     #[test]
-    fn a_capture_is_what_the_layouts_enumeration_lists() {
+    fn a_recorded_file_is_one_a_listed_capture_owns() {
         let root = tempfile::tempdir().expect("tempdir");
         let provenance = sources_root().join("dsh/fixtures/subagent-hermetic/provenance.json");
-        let file_under = |module: &str| {
-            let dir = fixtures_dir(root.path(), module).join("scenario");
+        let written = |module: &str, scenario: &str, recorded: bool, name: &str| {
+            let dir = fixtures_dir(root.path(), module).join(scenario);
             std::fs::create_dir_all(&dir).expect("mkdir");
-            std::fs::copy(&provenance, dir.join(PROVENANCE)).expect("copy");
-            let file = dir.join(HOOK_PAYLOADS);
+            if recorded {
+                std::fs::copy(&provenance, dir.join(PROVENANCE)).expect("copy");
+            }
+            let file = dir.join(name);
             std::fs::write(&file, "{}\n").expect("write");
             file
         };
-        assert!(recorded_bytes(root.path(), &file_under("dsh")).is_ok());
-        assert!(recorded_bytes(root.path(), &file_under("decode")).is_err());
+        let owned = written("dsh", "scenario", true, HOOK_PAYLOADS);
+        assert!(recorded_bytes(root.path(), &owned).is_ok());
+        let refused = [
+            written("decode", "scenario", true, HOOK_PAYLOADS),
+            written("dsh", "scenario", true, "extra.txt"),
+            written("dsh", "unrecorded", false, HOOK_PAYLOADS),
+        ];
+        for file in &refused {
+            assert!(recorded_bytes(root.path(), file).is_err(), "{file:?}");
+        }
     }
 
     /// A recorded file is framed as its pipeline frames it (`wire_units`): a
@@ -1777,21 +1804,35 @@ mod tests {
     }
 
     /// A recorded read that fails names its file, wherever it fails: missing,
-    /// a directory, or not UTF-8.
+    /// none of its capture's files, unreadable, or not UTF-8.
     #[test]
     fn a_failed_recorded_read_names_its_file() {
         let capture = sources_root().join("dsh/fixtures/subagent-hermetic");
         let root = tempfile::tempdir().expect("tempdir");
-        let temp = fixtures_dir(root.path(), "dsh").join("scenario");
-        std::fs::create_dir_all(&temp).expect("mkdir");
-        std::fs::copy(capture.join(PROVENANCE), temp.join(PROVENANCE)).expect("copy");
-        let not_utf8 = temp.join(HOOK_PAYLOADS);
-        std::fs::write(&not_utf8, b"\xff\n").expect("write");
-        let reads = [
+        let hooks_in = |scenario: &str, bytes: &[u8]| {
+            let dir = fixtures_dir(root.path(), "dsh").join(scenario);
+            std::fs::create_dir_all(&dir).expect("mkdir");
+            std::fs::copy(capture.join(PROVENANCE), dir.join(PROVENANCE)).expect("copy");
+            let hooks = dir.join(HOOK_PAYLOADS);
+            std::fs::write(&hooks, bytes).expect("write");
+            hooks
+        };
+        let mut reads = vec![
             (sources_root(), capture.join("missing.jsonl")),
-            (sources_root(), capture),
-            (root.path().to_path_buf(), not_utf8),
+            (sources_root(), capture.clone()),
+            (root.path().to_path_buf(), hooks_in("not-utf8", b"\xff\n")),
         ];
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let unreadable = hooks_in("unreadable", b"{}\n");
+            let none = std::fs::Permissions::from_mode(0o000);
+            std::fs::set_permissions(&unreadable, none).expect("chmod");
+            // A root reads it anyway, and then the row proves nothing.
+            if std::fs::read(&unreadable).is_err() {
+                reads.push((root.path().to_path_buf(), unreadable));
+            }
+        }
         for (under, file) in reads {
             let refused = recorded_lines(&under, &file)
                 .expect_err("refused")
