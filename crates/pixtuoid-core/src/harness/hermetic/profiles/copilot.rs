@@ -1,5 +1,6 @@
-//! copilot is closed source: its cites are its docs, `github/copilot-cli` and
-//! the `@github/copilot-<platform>` binaries, at the version each cite names.
+//! copilot is closed source: its cites are its docs.github.com pages and
+//! `github/copilot-cli` issues, live pages with no versioned form, and the
+//! `@github/copilot-<platform>` binaries, at the version each binary cite names.
 
 use super::AIMOCK_V1;
 use crate::harness::hermetic::{
