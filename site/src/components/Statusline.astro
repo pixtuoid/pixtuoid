@@ -134,14 +134,14 @@ const FEED_ROTATE_MS = 6000;
             {f.fl} <span class="sl__floorname">{floorName(f)}</span>
           </button>)}
           <div class="sl__keysrow">
-            <span class="sl__keyslabel">keys 1–{FLOORS.length}</span>
+            <label class="sl__keyslabel" for="sl-keys">keyboard shortcuts</label>
             <button
+              id="sl-keys"
               class="sl__keystoggle"
               type="button"
               data-keys-toggle
               role="switch"
               aria-checked="true"
-              aria-label="Keyboard shortcuts"
             >
               <span data-keys-state>on</span>
             </button>

@@ -726,7 +726,6 @@ test('the statusline names the digit keys the floors have, and the next digit ri
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await expect(page.locator('.sl__keys')).toHaveText(`keys 1–${FLOORS.length}`);
-  await expect(page.locator('.sl__keyslabel')).toHaveText(`keys 1–${FLOORS.length}`);
   await page.keyboard.press('1');
   await expect(page.locator('[data-lift-digit]')).toHaveText('1F');
   const before = await page.evaluate(() => window.scrollY);
@@ -1261,21 +1260,38 @@ test('a remembered ♩ choice waits for a gesture that grants activation, not an
   expect(errors()).toEqual([]);
 });
 
-test('the dracula sequence honours the keyboard-shortcut off-switch (WCAG 2.1.4)', async ({
+test('t, the dracula sequence and the channel digits honour the keyboard-shortcut off-switch (WCAG 2.1.4)', async ({
   page,
 }) => {
+  const coral = () =>
+    page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'));
+  const channel = page.locator('[data-stage="openclaw"]');
+  // Reduced motion: a tune is then one synchronous swap, so a digit that leaked shows at once.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await page.evaluate(() => localStorage.setItem('pix-keys', 'off'));
   await page.reload();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('t');
+  expect(await coral()).toBe('');
   await page.keyboard.type('dracula');
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dracula');
+  await page.locator('button.dial__ch').first().focus();
+  await page.keyboard.press('2');
+  await expect(channel).toBeHidden();
   await page.evaluate(() => localStorage.setItem('pix-keys', 'on'));
   await page.reload();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('t');
+  expect(await coral()).not.toBe('');
   await page.keyboard.type('dracula');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dracula');
+  await page.locator('button.dial__ch').first().focus();
+  await page.keyboard.press('2');
+  await expect(channel).toBeVisible();
 });
 
 test('crisp AA captions overlay the live office (name badges + neon board)', async ({ page }) => {
@@ -2133,7 +2149,7 @@ test('WCAG 2.1.4: the statusline keys toggle turns the digit shortcuts off, then
   await page.keyboard.press('2');
   await expect(page.locator('[data-lift-digit]')).toHaveText('2F', { timeout: 10_000 });
   await page.locator('[data-floor-toggle]').click();
-  const keysToggle = page.locator('[data-keys-toggle]');
+  const keysToggle = page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
   await keysToggle.click();
   await expect(keysToggle).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('3');

@@ -428,7 +428,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       m.addEventListener('focus', warm);
     });
 
-    // While focus is inside the studio, digits 1–N pick a demo instead of riding the
+    // While focus is anywhere in this section, digits 1–N pick a demo instead of riding the
     // building's floor elevator: the section's data-keys-scope="channels" makes
     // Base.astro's document-level floor handler yield these digits to us. The
     // digit → demo map is read from the rendered dial's own labels, so it can't
@@ -437,9 +437,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     if (scope) {
       const dialButtons = Array.prototype.slice.call(scope.querySelectorAll('button.dial__ch'));
       scope.addEventListener('keydown', function (e) {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (window.__pixKeys && window.__pixKeys.typing(e)) return;
-        if (!/^[1-9]$/.test(e.key)) return;
+        if (!/^[1-9]$/.test(e.key) || !window.__pixKeys.charShortcut(e)) return;
         const num = e.key.padStart(2, '0');
         const btn = dialButtons.find(function (b) {
           const n = b.querySelector('.dial__num');
