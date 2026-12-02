@@ -80,8 +80,8 @@ deploys.
   - The floor digits ride to their floors from anywhere on the page, except
     where something claims them: a typing surface, a modifier, the boot
     splash, or a focused `[data-keys-scope]` region. The appearance key
-    retints only while focus is on the page, a floor or the statusline, so
-    dictation into a control can't fire it (WCAG 2.1.4). The statusline's
+    retints only while focus is on the page, a floor or the statusline, so a
+    key pressed while any other control has focus is left to that control. The statusline's
     popover holds the saved off-switch for the keys.
   - The 404 page is the office at 3 a.m.
 - **Cross-component seams.**
@@ -115,7 +115,7 @@ the look. Both run `scripts/gen-media.py` over `scripts/media.json`, through
 the real TuiRenderer; a clip is encoded to `.mp4` and `.webm` with a poster.
 
 Pixel art lives in `public/`, which Astro leaves unprocessed
-([Images](https://docs.astro.build/en/guides/images/)), not in `src/assets/`,
+([Images](https://docs.astro.build/en/guides/images/#src-vs-public)), not in `src/assets/`,
 whose optimizer would resize and blur it.
 
 ## The showcase (Studio Wall)
@@ -142,7 +142,7 @@ workspace's `homepage` in `Cargo.toml`).
 
 - The domain is set in the repository's **Settings → Pages**. A deploy from
   Actions needs no `CNAME` file
-  ([GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)).
+  ([GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site#configuring-an-apex-domain)).
 - DNS: the apex's A and AAAA records point at GitHub Pages, and `www` is a
   CNAME to `pixtuoid.github.io`.
 - `robots.txt` and the sitemap derive from the config.

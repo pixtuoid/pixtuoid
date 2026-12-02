@@ -188,10 +188,13 @@ const nameRules = badges
     color: color-mix(in srgb, var(--badge) 50%, black);
   }
   /* The name types itself over the prompt (a clip is paint-only, so hover never
-     touches layout). It reveals only where :has() exists (MDN: Baseline widely
-     available since Dec 2023), because only :has() can also hide the default text
-     under it; elsewhere the prompt simply stays. Hover-only on purpose: chips carry
-     no tabindex, and the names stay available via aria-label and at the #tools matrix. */
+     touches layout: https://www.w3.org/TR/css-masking-1/#placement). It reveals only
+     where :has() exists (Baseline widely available,
+     across browsers since Dec 2023:
+     https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:has), because
+     only :has() can also hide the default text under it; elsewhere the prompt simply
+     stays. Hover-only on purpose: chips carry no tabindex, and the names stay available
+     via aria-label and at the #tools matrix. */
   .hero__badge-name {
     justify-self: start;
     white-space: nowrap;
@@ -392,7 +395,8 @@ const nameRules = badges
         if (mq.matches) stop();
         else start();
       });
-    // the office pause switch governs page motion (WCAG 2.2.2) — hold the dust too
+    // the office pause switch governs page motion (WCAG 2.2.2,
+    // https://www.w3.org/TR/WCAG22/#pause-stop-hide) — hold the dust too
     document.addEventListener('pix:paused', function (e) {
       userPaused = !!(e.detail && e.detail.paused);
       if (userPaused) stop();
