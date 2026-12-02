@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pixtuoid_core::harness::merge::{Merged, Merges, Step};
-use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS};
+use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS, WireLine};
 use pixtuoid_core::source::{AgentEvent, Resolution, registry};
 use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
@@ -20,8 +20,8 @@ struct Run {
     name: String,
     source: String,
     transcript: PathBuf,
-    hooks: Vec<String>,
-    lines: Vec<String>,
+    hooks: Vec<WireLine>,
+    lines: Vec<WireLine>,
     hook_values: Vec<Value>,
     line_values: Vec<Value>,
 }
@@ -38,9 +38,9 @@ impl Run {
     fn of_transcript(source: &str, hooks: &Path, transcript: PathBuf) -> Self {
         let hooks = fixture_lines(hooks);
         let lines = fixture_lines(&transcript);
-        let parsed = |raw: &[String]| -> Vec<Value> {
+        let parsed = |raw: &[WireLine]| -> Vec<Value> {
             raw.iter()
-                .map(|l| serde_json::from_str(l).expect("a recorded line is JSON"))
+                .map(|l| serde_json::from_str(l.as_str()).expect("a recorded line is JSON"))
                 .collect()
         };
         Self {

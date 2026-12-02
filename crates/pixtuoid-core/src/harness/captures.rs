@@ -67,15 +67,15 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
 
 /// Every session transcript of `source`'s under `root`: what [`watched_under`]
 /// takes but its records.
-pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+pub(crate) fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
     let classifier = registry::classifier_for(source);
     (watched_under(source, root).into_iter())
         .filter(|p| classifier(p) == crate::source::decoder::PathKind::Session)
         .collect()
 }
 
-/// Every transcript of `source`'s under a capture `dir`, sorted: what
-/// [`transcripts_under`] admits but for the recorder's own hook payloads.
+/// Every transcript of `source`'s under a capture `dir`, sorted: the sessions
+/// [`watched_under`] takes, but for the recorder's own hook payloads.
 pub fn transcripts_in(source: &str, dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = transcripts_under(source, dir)
         .into_iter()
@@ -300,11 +300,11 @@ pub struct ServerStop {
 /// The pids the hook `payloads` stamped that still run once `grace` ran out,
 /// waiting no longer than the last of them takes to exit.
 #[cfg(feature = "native")]
-pub fn outlived(payloads: &[String], grace: Duration) -> Vec<i32> {
+pub fn outlived(payloads: &[impl AsRef<str>], grace: Duration) -> Vec<i32> {
     use crate::source::decoder::{PID_STAMP, checked_pid};
     let pids: std::collections::BTreeSet<i32> = payloads
         .iter()
-        .filter_map(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+        .filter_map(|p| serde_json::from_str::<serde_json::Value>(p.as_ref()).ok())
         .filter_map(|v| v.get(PID_STAMP)?.as_i64().and_then(checked_pid))
         .collect();
     let running = || {

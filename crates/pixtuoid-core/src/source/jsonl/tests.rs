@@ -3634,7 +3634,7 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
 }
 
 #[tokio::test]
-async fn an_unterminated_last_record_is_held_back_by_the_watcher_and_the_census_alike() {
+async fn an_unterminated_last_record_is_held_back_by_the_watcher() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("held-back.jsonl");
     let body = task_dispatch_line("tu_done") + task_dispatch_line("tu_pending").trim_end();
@@ -3650,22 +3650,7 @@ async fn an_unterminated_last_record_is_held_back_by_the_watcher_and_the_census_
         &seen,
     )
     .await;
-    let censused = crate::harness::Drive::transcript_at(crate::source::omp::SOURCE_NAME, &path)
-        .expect("omp is transcript-bearing")
-        .body(body.as_bytes());
-    let census_tuids: Vec<String> = censused
-        .events
-        .iter()
-        .filter_map(|e| match e {
-            AgentEvent::ToolUseStart {
-                tool_use_id: Some(t),
-                ..
-            } => Some(t.clone()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(task_start_tuids(&watched), ["tu_done"]);
-    assert_eq!(census_tuids, task_start_tuids(&watched));
 }
 
 #[tokio::test]

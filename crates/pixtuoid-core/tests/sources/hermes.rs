@@ -3,7 +3,7 @@
 //! of its own, a second sprite the one-AgentId rule refuses.
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::harness::{Drive, HOOK_PAYLOADS, Reach};
+use pixtuoid_core::harness::{Drive, HOOK_PAYLOADS, Reach, WireLine};
 use pixtuoid_core::source::AgentEvent;
 use serde_json::Value;
 
@@ -12,7 +12,7 @@ use super::captures::{fixture_lines, sources_root};
 /// The recording's lines, the parent and child its `subagent_start` names, and
 /// the child's own session id.
 struct Recording {
-    lines: Vec<String>,
+    lines: Vec<WireLine>,
     parent: AgentId,
     child: AgentId,
     child_session: String,
@@ -36,22 +36,22 @@ fn recording() -> Recording {
     }
 }
 
-fn payloads(lines: &[String]) -> Vec<Value> {
+fn payloads(lines: &[WireLine]) -> Vec<Value> {
     lines
         .iter()
-        .map(|l| serde_json::from_str(l).expect("a captured payload is JSON"))
+        .map(|l| serde_json::from_str(l.as_str()).expect("a captured payload is JSON"))
         .collect()
 }
 
 /// The first line `is` holds for.
-fn at(lines: &[String], is: impl Fn(&Value) -> bool) -> usize {
+fn at(lines: &[WireLine], is: impl Fn(&Value) -> bool) -> usize {
     payloads(lines)
         .iter()
         .position(is)
         .expect("the run fires it")
 }
 
-fn stop_of(lines: &[String]) -> usize {
+fn stop_of(lines: &[WireLine]) -> usize {
     at(lines, |v| v["hook_event_name"] == "subagent_stop")
 }
 

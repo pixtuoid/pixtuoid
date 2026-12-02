@@ -1927,11 +1927,12 @@ mod tests {
     fn captured_events(source: &str, dir: &Path) -> Vec<crate::AgentEvent> {
         let mut events = Vec::new();
         for file in crate::harness::jsonl_files_under(dir) {
-            let bytes = std::fs::read(&file).expect("a committed capture reads");
+            let body =
+                crate::harness::WireBody::read_recorded(&file).expect("a committed capture reads");
             let driven = if crate::harness::reads::is_hook_payloads(&file) {
-                crate::harness::Drive::hooks().body(&bytes)
+                crate::harness::Drive::hooks().body(&body)
             } else if let Some(drive) = crate::harness::Drive::transcript_at(source, &file) {
-                drive.seeded().body(&bytes)
+                drive.seeded().body(&body)
             } else {
                 continue;
             };

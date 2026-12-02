@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use pixtuoid_core::harness::Drive;
-use pixtuoid_core::harness::HOOK_PAYLOADS;
+use pixtuoid_core::harness::{HOOK_PAYLOADS, WireLine};
 use pixtuoid_core::source::{AgentEvent, ToolDetail};
 
 fn subagent_dir(cli: &str) -> PathBuf {
@@ -15,7 +15,7 @@ fn subagent_dir(cli: &str) -> PathBuf {
         .join("subagent-hermetic")
 }
 
-fn lines(cli: &str, name: &str) -> Vec<String> {
+fn lines(cli: &str, name: &str) -> Vec<WireLine> {
     super::captures::fixture_lines(&subagent_dir(cli).join(name))
 }
 
@@ -61,7 +61,7 @@ fn dsh_events() -> Vec<AgentEvent> {
     d.events
 }
 
-fn opencode_lines() -> Vec<String> {
+fn opencode_lines() -> Vec<WireLine> {
     lines("opencode", HOOK_PAYLOADS)
 }
 
@@ -125,7 +125,7 @@ fn the_child_is_in_band_for_some_of_them_and_a_separate_file_for_others() {
 
 /// The call id sitting beside the tool named by `dispatch` in the SAME raw
 /// object.
-fn task_call_ids(raw: &[String], dispatch: &str) -> std::collections::BTreeSet<String> {
+fn task_call_ids(raw: &[WireLine], dispatch: &str) -> std::collections::BTreeSet<String> {
     fn walk(v: &serde_json::Value, dispatch: &str, out: &mut std::collections::BTreeSet<String>) {
         match v {
             serde_json::Value::Object(o) => {
@@ -147,7 +147,7 @@ fn task_call_ids(raw: &[String], dispatch: &str) -> std::collections::BTreeSet<S
     let mut out = std::collections::BTreeSet::new();
     for l in raw {
         walk(
-            &serde_json::from_str(l).expect("valid capture json"),
+            &serde_json::from_str(l.as_str()).expect("valid capture json"),
             dispatch,
             &mut out,
         );
@@ -218,7 +218,7 @@ fn dsh_s_dispatch_end_leaves_its_running_child_standing() {
     let lines = lines("dsh", HOOK_PAYLOADS);
     let raw: Vec<serde_json::Value> = lines
         .iter()
-        .map(|l| serde_json::from_str(l).expect("valid capture json"))
+        .map(|l| serde_json::from_str(l.as_str()).expect("valid capture json"))
         .collect();
     // The root's session is the one the capture opens with.
     let ends = raw

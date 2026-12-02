@@ -98,21 +98,18 @@ pub(crate) fn apply_gated_presence(
 
 #[cfg(test)]
 mod tests {
+    use pixtuoid_core::harness::WireLine;
+
     use super::*;
 
     /// `source`'s recorded `scenario` payloads, stamped `_pixtuoid_source` as
     /// the shim relays them (the only attribution the gate trusts).
-    fn recorded_lines(source: &str, scenario: &str) -> Vec<String> {
+    fn recorded_lines(source: &str, scenario: &str) -> Vec<WireLine> {
         use pixtuoid_core::harness::{HOOK_PAYLOADS, fixtures_dir, sources_root};
         let path = fixtures_dir(&sources_root(), source)
             .join(scenario)
             .join(HOOK_PAYLOADS);
-        std::fs::read_to_string(&path)
-            .expect("the recorded run")
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(str::to_owned)
-            .collect()
+        WireLine::read_recorded(&path).expect("the recorded run")
     }
 
     /// The recorded cursor tool run's payloads: each one's event name, and what
@@ -122,7 +119,7 @@ mod tests {
             .into_iter()
             .map(|l| {
                 let payload: serde_json::Value =
-                    serde_json::from_str(&l).expect("a recorded payload is JSON");
+                    serde_json::from_str(l.as_str()).expect("a recorded payload is JSON");
                 let event = payload["hook_event_name"].as_str().expect("a named event");
                 let events = pixtuoid_core::harness::Drive::hooks().lines([&l]).events;
                 (event.to_string(), events)
@@ -418,16 +415,17 @@ mod tests {
 
     /// The recorded openclaw clean stop's payloads, in order: `gateway_start`
     /// through the trailing `session_end`, each stamped with the gateway's pid.
-    fn openclaw_clean_stop() -> Vec<String> {
+    fn openclaw_clean_stop() -> Vec<WireLine> {
         recorded_lines("openclaw", "tool-run-hermetic")
     }
 
     /// The recorded payload of type `ty`, and the pid it carries.
-    fn recorded(lines: &[String], ty: &str) -> (String, i32) {
+    fn recorded(lines: &[WireLine], ty: &str) -> (WireLine, i32) {
         lines
             .iter()
             .find_map(|l| {
-                let v: serde_json::Value = serde_json::from_str(l).expect("a recorded payload");
+                let v: serde_json::Value =
+                    serde_json::from_str(l.as_str()).expect("a recorded payload");
                 (v["type"] == ty).then(|| {
                     let pid = v[pixtuoid_core::source::decoder::PID_STAMP]
                         .as_i64()
@@ -455,7 +453,7 @@ mod tests {
             }
         }
 
-        fn line(&mut self, line: &str, at: SystemTime) {
+        fn line(&mut self, line: &WireLine, at: SystemTime) {
             for msg in pixtuoid_core::harness::Drive::hooks()
                 .lines([line])
                 .presence

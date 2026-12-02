@@ -224,10 +224,6 @@ path = "examples/snapshot/main.rs"
 test = true
 
 [[example]]
-name = "corpus_check"
-test = true
-
-[[example]]
 name = "floating_snapshot"
 test = true
 

@@ -1,12 +1,32 @@
 //! copilot is closed source: its cites are docs.github.com,
-//! `github/copilot-cli` and the `@github/copilot-<platform>@1.0.98` binaries.
+//! `github/copilot-cli` and the `@github/copilot-<platform>` binaries, at the
+//! version each cite names.
 
 use super::AIMOCK_V1;
 use crate::harness::hermetic::{
-    HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn,
+    ConfigFile, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn, tui,
 };
 use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
+
+/// copilot's TUI, which asks before a shell call
+/// (`crates/pixtuoid-core/tests/sources/copilot/screens/gate.txt`).
+const TUI: tui::Tui = tui::Tui {
+    args: &[],
+    composer: tui::Composer {
+        marker: "❯",
+        border: tui::Border::Rules { glyph: '─' },
+    },
+    gates: &[tui::Gate {
+        shows: "Do you want to run this command?",
+        // "No, and tell Copilot what to do differently (Esc to stop)".
+        keys: &[tui::Key::Esc],
+        dwell: std::time::Duration::ZERO,
+    }],
+    cancel: &[],
+    quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
+    conpty: tui::ConPty::Unverified,
+};
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::copilot::SOURCE_NAME,
@@ -55,7 +75,13 @@ pub(crate) const PROFILE: Profile = Profile {
     // (`/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions`),
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
-    config: &[],
+    // The TUI asks to trust its folder at boot unless the Copilot home's
+    // `config.json` lists it (`trustedFolders`, `copilot help config` at 1.0.117).
+    config: &[ConfigFile {
+        home: "COPILOT_HOME",
+        path: "config.json",
+        template: "{\"trustedFolders\": [\"{workspace_slashed}\"]}\n",
+    }],
     scenarios: &[
         Scenario {
             name: "tool-run",
@@ -90,6 +116,13 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "permission",
             shape: Shape::Permission,
             surface: Surface::Headless,
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "esc-refusal",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI },
             expects: &[],
             turn: Turn::PROFILE,
         },
