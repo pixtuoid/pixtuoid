@@ -105,7 +105,7 @@ pub(crate) const PROFILE: Profile = Profile {
     // moves requirements (`mod.rs:861-874`), a managed config is never read
     // (`layer_io.rs:65-66`, `:106-107`), and skills come from the known profile,
     // which no variable moves (`ext/skills/src/host_roots.rs:71-72`, `:160-166`,
-    // through `dirs` 6.0.0 per `Cargo.lock:7100-7101`, whose `home_dir` asks
+    // through `dirs` 6.0.0 per `codex-rs/Cargo.lock:7100-7101`, whose `home_dir` asks
     // SHGetKnownFolderPath: https://docs.rs/dirs/6.0.0/dirs/fn.home_dir.html); all
     // at rust-v0.172.0.
     system_config: PerOs {
