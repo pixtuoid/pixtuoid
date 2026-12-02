@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { FLOORS, floorById } from '../../config/floors.mjs';
 import featuresData from '../../src/features.json' with { type: 'json' };
 import sourcesData from '../../src/sources.json' with { type: 'json' };
+import { SYNC_MOTION } from './motion';
 
 const TOP = FLOORS[0].fl;
 
@@ -87,6 +88,7 @@ test('the dial is APG tabs: one tab stop, arrows tune the next live channel', as
 test('CRT channel keys: a digit tunes the channel and does NOT ride the floor elevator', async ({
   page,
 }) => {
+  await page.emulateMedia(SYNC_MOTION);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   // focus must land inside the data-keys-scope region for it to claim the digit
@@ -98,7 +100,7 @@ test('CRT channel keys: a digit tunes the channel and does NOT ride the floor el
     'aria-selected',
     'true'
   );
-  await expect(page.locator('[data-lift-digit]')).not.toHaveText('2F');
+  await expect(page.locator('[data-floor="2F"]')).not.toBeInViewport();
 });
 
 test('the floors declare the anchor contract, top floor down', async ({ page }) => {

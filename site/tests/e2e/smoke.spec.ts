@@ -9,6 +9,7 @@ import { DISCORD } from '../../config/discord.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import { JOURNEY_STOPS } from '../../config/rehype-figures.mjs';
 import { workspacePackageField } from '../../config/workspace-package.mjs';
+import { SYNC_MOTION } from './motion';
 
 // WCAG 2.2's AA floors: text (SC 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum) and non-text
 // (SC 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
@@ -391,6 +392,10 @@ async function gotoLive(page: Page): Promise<void> {
   await expect(page.locator('.backdrop.is-live')).toBeAttached({ timeout: 15_000 });
 }
 
+function keysToggle(page: Page): Locator {
+  return page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
+}
+
 /** How it works at `query`, once its journey's hooks are ready, which it returns. */
 async function gotoJourney(page: Page, query = ''): Promise<Locator> {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
@@ -719,14 +724,12 @@ test('digit keys ride between floors (scrollspy round-trip)', async ({ page }) =
 test('the statusline names the digit keys the floors have, and the next digit rides nowhere', async ({
   browser,
 }) => {
-  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked would have moved the page.
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const context = await browser.newContext(SYNC_MOTION);
   const page = await context.newPage();
   const errors = watchErrors(page);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await expect(page.locator('.sl__keys')).toHaveText(`keys 1–${FLOORS.length}`);
-  await expect(page.locator('.sl__keyslabel')).toHaveText(`keys 1–${FLOORS.length}`);
   await page.keyboard.press('1');
   await expect(page.locator('[data-lift-digit]')).toHaveText('1F');
   const before = await page.evaluate(() => window.scrollY);
@@ -1261,21 +1264,81 @@ test('a remembered ♩ choice waits for a gesture that grants activation, not an
   expect(errors()).toEqual([]);
 });
 
-test('the dracula sequence honours the keyboard-shortcut off-switch (WCAG 2.1.4)', async ({
+test('t, the dracula sequence and the channel digits honour the keyboard-shortcuts switch (WCAG 2.1.4)', async ({
   page,
 }) => {
+  const coral = () =>
+    page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'));
+  const channel = page.locator('[data-stage="openclaw"]');
+  await page.emulateMedia(SYNC_MOTION);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await page.evaluate(() => localStorage.setItem('pix-keys', 'off'));
   await page.reload();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('t');
+  expect(await coral()).toBe('');
   await page.keyboard.type('dracula');
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dracula');
+  await page.locator('button.dial__ch').first().focus();
+  await page.keyboard.press('2');
+  await expect(channel).toBeHidden();
   await page.evaluate(() => localStorage.setItem('pix-keys', 'on'));
   await page.reload();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('t');
+  expect(await coral()).not.toBe('');
   await page.keyboard.type('dracula');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dracula');
+  await page.locator('button.dial__ch').first().focus();
+  await page.keyboard.press('2');
+  await expect(channel).toBeVisible();
+});
+
+test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no character key fires a shortcut from any focus a shortcut reads', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    localStorage.setItem('pix-keys', 'off');
+  });
+  await page.goto('./');
+  // Printable ASCII but Space, whose default action scrolls the page
+  // (https://webaim.org/techniques/keyboard/).
+  const keys = Array.from({ length: 0x7e - 0x20 }, (_, i) => String.fromCharCode(0x21 + i));
+  const state = () =>
+    page.evaluate(() => ({
+      theme: document.documentElement.dataset.theme,
+      style: document.documentElement.getAttribute('style'),
+      scrollY: window.scrollY,
+      hash: location.hash,
+      stages: Array.from(document.querySelectorAll<HTMLElement>('[data-stage]'), (s) => s.hidden),
+    }));
+  const floors = await page.locator('[data-floor]').evaluateAll((els) => els.map((el) => el.id));
+  const focuses: [string, () => Promise<void>][] = [
+    ['body', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())],
+    ...floors.map((id): [string, () => Promise<void>] => [
+      `#${id}`,
+      () =>
+        page.evaluate((id) => {
+          const sec = document.getElementById(id)!;
+          sec.setAttribute('tabindex', '-1');
+          sec.focus({ preventScroll: true });
+        }, id),
+    ]),
+    ['the statusline', () => page.locator('[data-floor-toggle]').focus()],
+  ];
+  for (const [name, focus] of focuses) {
+    await focus();
+    const before = await state();
+    await page.keyboard.type(keys.join(''));
+    expect.soft(await state(), `keys typed with focus on ${name}`).toEqual(before);
+  }
+  await context.close();
 });
 
 test('crisp AA captions overlay the live office (name badges + neon board)', async ({ page }) => {
@@ -2002,21 +2065,22 @@ test('key vocabulary: digits ride globally, typing surfaces stay guarded, t keep
   await page.locator('#office-pause').focus();
   await page.keyboard.press('1');
   await expect(page.locator('[data-lift-digit]')).toHaveText('1F', { timeout: 10_000 });
-  await page.evaluate(() => {
-    const inp = document.createElement('input');
-    inp.id = 'e2e-typing-probe';
-    document.body.appendChild(inp);
-    inp.focus();
-  });
-  await page.keyboard.press('3');
-  await expect(page.locator('[data-lift-digit]')).toHaveText('1F');
-  await page.evaluate(() => document.getElementById('e2e-typing-probe')!.remove());
   await page.locator('#office-pause').focus();
   await page.evaluate(() => document.documentElement.style.removeProperty('--coral'));
   await page.keyboard.press('t');
   expect(
     await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'))
   ).toBe('');
+  // Last, since reduced motion hides #office-pause, which the steps above focus.
+  await page.emulateMedia(SYNC_MOTION);
+  await page.evaluate(() => {
+    const inp = document.createElement('input');
+    document.body.appendChild(inp);
+    inp.focus();
+  });
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('3');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
 test('statusline install chip is a link that jumps to Install (href, scroll, keyboard)', async ({
@@ -2126,23 +2190,76 @@ test('statusline install chip: the ★ star segment renders the pinned count, ne
   await expect(stars).toHaveText(/^\s*★\s*\d+\s*$/);
 });
 
-test('WCAG 2.1.4: the statusline keys toggle turns the digit shortcuts off, then back on', async ({
+test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, then back on', async ({
   page,
 }) => {
-  await gotoLive(page);
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
   await page.keyboard.press('2');
   await expect(page.locator('[data-lift-digit]')).toHaveText('2F', { timeout: 10_000 });
   await page.locator('[data-floor-toggle]').click();
-  const keysToggle = page.locator('[data-keys-toggle]');
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'false');
+  await expect(keysToggle(page)).toHaveAccessibleDescription(`keys 1–${FLOORS.length}`);
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'false');
+  const before = await page.evaluate(() => window.scrollY);
   await page.keyboard.press('3');
-  await expect(page.locator('[data-lift-digit]')).toHaveText('2F');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
   expect(await page.evaluate(() => localStorage.getItem('pix-keys'))).toBe('off');
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('3');
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+});
+
+test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const blocked = () => {
+      throw new DOMException('persistence blocked', 'SecurityError');
+    };
+    Storage.prototype.getItem = blocked;
+    Storage.prototype.setItem = blocked;
+  });
+  await page.goto('./');
+  await page.locator('[data-floor-toggle]').click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'false');
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('3');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('3');
+  await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+  await context.close();
+});
+
+test('WCAG 2.1.4: the keyboard-shortcuts switch follows a toggle made in another tab', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  await context.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  const [mine, other] = [await context.newPage(), await context.newPage()];
+  await mine.goto('./');
+  await other.goto('./');
+  await mine.locator('[data-floor-toggle]').click();
+  await other.locator('[data-floor-toggle]').click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(other).click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'false');
+  const before = await mine.evaluate(() => window.scrollY);
+  await mine.keyboard.press('3');
+  expect(await mine.evaluate(() => window.scrollY)).toBe(before);
+  await keysToggle(other).click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'true');
+  await mine.keyboard.press('3');
+  await expect(mine.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+  await context.close();
 });
 
 test('the clock forces night after hours and clears on an explicit theme act', async ({ page }) => {

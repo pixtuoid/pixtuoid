@@ -7,9 +7,8 @@ declare const __PIXTUOID_TAGLINE__: string;
 // (offline builds must not fail) — consumers omit the count then.
 declare const __GH_STARS__: string | null;
 
-// The page's cross-component runtime contracts (README.md "Cross-component
-// seams"). All optional: each consumer guards, and reduced-motion / pre-boot
-// states leave some unset.
+// The cross-component runtime globals (README.md "Cross-component seams") that
+// TypeScript reads; optional, since reduced-motion and pre-boot states leave some unset.
 interface Window {
   /** THE site clock boundary (7/19) — defined in Base.astro's head boot. */
   __pixNight?: () => boolean;
@@ -25,23 +24,4 @@ interface Window {
   __pixEngineReady?: boolean;
   /** office-driver.js's officeHost memo. */
   __pixOfficeHost?: Promise<unknown> | null;
-  /** THE theme registry + fallback, seeded parse-first in Base.astro's head. */
-  __pixTheme?: {
-    KEY: string;
-    VALID: readonly string[];
-    BG: Record<string, string>;
-    ok: (_v: string) => boolean;
-    fallback: () => string;
-  };
-  /** Key-shortcut guards (Base.astro): the typing-surface check shared by every
-   * single-char shortcut, and the focus filter the appearance key alone rides — the
-   * digits are document-global, gated by enabled()/typing(). */
-  __pixKeys?: {
-    typing: (_e: Event) => boolean;
-    shortcutContext: () => boolean;
-    /** WCAG 2.1.4 off-switch (https://www.w3.org/TR/WCAG22/#character-key-shortcuts) for the
-     * bare digit shortcuts, persisted in localStorage('pix-keys'). */
-    enabled: () => boolean;
-    setEnabled: (_on: boolean) => void;
-  };
 }
