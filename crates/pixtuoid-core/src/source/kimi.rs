@@ -85,7 +85,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         // kimi-code 2.2.0 spawns every hook with `shell: true`, which Node runs as
         // `/bin/sh -c` on Unix and `%ComSpec%` on Windows
         // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:66-67`,
-        // https://nodejs.org/docs/v26.13.0/api/child_process.html#child_processspawncommand-args-options):
+        // https://nodejs.org/docs/v26.14.0/api/child_process.html#child_processspawncommand-args-options):
         // re-check both if either changes.
         focus: FocusChannel::ShimStamp(Corroboration::OnceViaShell),
     },

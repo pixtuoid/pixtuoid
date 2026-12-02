@@ -245,7 +245,7 @@ impl OmpEnv {
     }
 }
 
-/// Node's [`path.join`](https://nodejs.org/docs/v26.13.0/api/path.html#pathjoinpaths) for the ONE
+/// Node's [`path.join`](https://nodejs.org/docs/v26.14.0/api/path.html#pathjoinpaths) for the ONE
 /// place the difference bites: a ROOTED second segment, which Node appends while
 /// Rust's [`Path::join`] lets it REPLACE the base — and omp joins `PI_CONFIG_DIR`
 /// under a home it never escapes upstream

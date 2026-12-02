@@ -63,7 +63,7 @@ fn is_blank(v: &OsStr) -> bool {
 /// profile dir `GetUserProfileDirectoryW` reports, on Windows; `HOME`, else the
 /// passwd database, elsewhere (std 1.99.1 `sys/paths/windows.rs:174-179`,
 /// `sys/paths/unix.rs:430-484`), the reads libuv's `uv_os_homedir` makes too
-/// (node v26.13.0 `deps/uv/src/win/util.c:970-990`,
+/// (node v26.14.0 `deps/uv/src/win/util.c:970-990`,
 /// `deps/uv/src/unix/core.c:1265-1281`).
 pub fn user_home_opt() -> Option<PathBuf> {
     std::env::home_dir()

@@ -78,10 +78,10 @@ pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
         // (`which-8.0.6/src/finder.rs:277`).
         "PATHEXT",
         // "In order to run a side-by-side assembly the specified env must
-        // include a valid %SystemRoot%" (https://docs.python.org/3.15/library/subprocess.html#popen-constructor).
+        // include a valid %SystemRoot%" (https://docs.python.org/3.14/library/subprocess.html#popen-constructor).
         "SystemRoot",
         // A CLI's shell: Node falls back to `cmd.exe` without it
-        // (https://nodejs.org/docs/v26.13.0/api/child_process.html#default-windows-shell).
+        // (https://nodejs.org/docs/v26.14.0/api/child_process.html#default-windows-shell).
         "ComSpec",
         // TMPDIR's twins: GetTempPath reads TMP, then TEMP, then
         // USERPROFILE, a sandbox home (https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppath2w#remarks).
