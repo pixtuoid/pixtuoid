@@ -182,12 +182,16 @@ pub(crate) fn color_status_row(pf: ColorPreflight) -> Option<&'static str> {
 fn parse_decrqss_truecolor(reply: &[u8]) -> Option<bool> {
     let s = String::from_utf8_lossy(reply);
     // A valid request's reply is `DCS 1 $ r Pt ST`, an invalid one's `DCS 0 $ r
-    // ST` (xterm's ctlseqs, DECRQSS); `Pt` stops at the ST (`ESC \`; some
-    // terminals send BEL instead), so the DA1 reply after it is never read as SGR.
+    // ST` (DECRQSS,
+    // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions);
+    // `Pt` stops at the ST (`ESC \`; some terminals send BEL instead), so the
+    // DA1 reply after it is never read as SGR.
     let (_, rest) = s.split_once("1$r")?;
     let sgr = rest.find(['\x1b', '\x07']).map_or(rest, |st| &rest[..st]);
     // Tolerate `:` / `;` separators and an optional empty colorspace-id field
-    // (`48:2::1:2:3`) — both are spec-legal ways to echo our triple back.
+    // (`48:2::1:2:3`) — both are spec-legal ways to echo our triple back
+    // (`CSI Pm m`,
+    // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_).
     let normalized = sgr.replace(';', ":");
     Some(normalized.contains("48:2:1:2:3") || normalized.contains("48:2::1:2:3"))
 }

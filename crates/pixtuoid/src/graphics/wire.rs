@@ -44,13 +44,14 @@ pub(crate) const PIXEL: [u8; 3] = [0; 3];
 pub(crate) enum Question<'a> {
     /// kitty's query action: load [`PIXEL`] as image `id` without storing it,
     /// from the escape, or with `shm` from this host's shared-memory object of
-    /// that name (kitty's graphics protocol, "Querying support and available
-    /// transmission mediums").
+    /// that name
+    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
     Kitty { id: u32, shm: Option<&'a str> },
-    /// The primary device attributes, which list SIXEL as `4` (xterm's
-    /// ctlseqs, `CSI Ps c`).
+    /// The primary device attributes, which list SIXEL as `4` (`CSI Ps c`,
+    /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
     Attributes,
-    /// The cell's size in pixels (xterm's ctlseqs, `CSI 16 t`).
+    /// The cell's size in pixels (`CSI 16 t`,
+    /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
     CellSize,
 }
 

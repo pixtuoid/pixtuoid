@@ -99,8 +99,8 @@ pub(crate) const PROFILE: Profile = Profile {
     homes: &[],
     // System config, requirements and managed config; `CODEX_HOME` never
     // reaches them (`codex-rs/config/src/loader/mod.rs:83`, `:116-120`,
-    // `layer_io.rs:223-228`). On Windows they live in the known
-    // ProgramData (`mod.rs:86`, `:849-858`, `:883-934`), and skills come from the
+    // `layer_io.rs:223-228`). On Windows they default to the known
+    // ProgramData (`mod.rs:86`, `:849-880`, `:883-934`), and skills come from the
     // known profile, which no variable moves (`ext/skills/src/host_roots.rs:71-72`,
     // `:160-166`); all at rust-v0.172.0.
     system_config: PerOs {

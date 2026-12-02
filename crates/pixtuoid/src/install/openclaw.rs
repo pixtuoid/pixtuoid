@@ -387,8 +387,9 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     // Gates the WHOLE plugin system upstream
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L92-L94),
     // and an ABSENT key means enabled
-    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L175)
-    // (`plugins enable` writes only the entry, never this), so only an EXPLICIT
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L175,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/default-enablement.ts#L1;
+    // `plugins enable` writes only the entry, never this), so only an EXPLICIT
     // `false` is reportable — and as the user's own switch it is a NOTE.
     if root["plugins"]["enabled"] == json!(false) {
         notes.push(

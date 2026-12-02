@@ -2084,8 +2084,9 @@ mod tests {
     #[test]
     fn the_unreadable_log_warning_is_stripped_where_it_is_minted() {
         let dir = tempfile::tempdir().unwrap();
-        // Windows forbids codepoints 1-31 in a filename (Microsoft's "Naming Files, Paths,
-        // and Namespaces"), so the Cc half cannot exist in a path there; U+202E can.
+        // Windows forbids codepoints 1-31 in a filename
+        // (https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions),
+        // so the Cc half cannot exist in a path there; U+202E can.
         let hostile = if cfg!(windows) {
             dir.path().join("l\u{202e}og")
         } else {

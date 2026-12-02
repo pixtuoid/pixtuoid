@@ -156,7 +156,7 @@ fn open_private_append_vetted(
     }
     let file = opts.open(path)?;
     // `O_CREAT` leaves a file already there as its maker made it (POSIX `open`,
-    // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html):
+    // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03):
     // another user's, or a hard link to one they read, would hand them the log.
     // A character device is exempt: only a privileged caller makes one (mknod(2),
     // https://man7.org/linux/man-pages/man2/mknod.2.html; FreeBSD's "requires

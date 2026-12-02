@@ -2480,9 +2480,9 @@ pub(crate) mod noted {
 
     /// Make `path` a FIFO whose opens for reading wait, as a stalled disk's
     /// reads do, until a writer opens it
-    /// (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html>,
+    /// (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03>,
     /// "When opening a FIFO"), and whose writer's close then ends their reads
-    /// empty (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/read.html>,
+    /// empty (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/read.html#tag_17_476_03>,
     /// "an empty pipe or FIFO").
     #[cfg(unix)]
     pub(crate) fn stall(path: &std::path::Path) -> Stall {

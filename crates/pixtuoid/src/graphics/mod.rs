@@ -53,8 +53,9 @@ pub(crate) struct TileShape {
 pub(crate) enum Medium {
     /// In the escapes, compressed: any terminal, on any host.
     Direct,
-    /// Through a shared-memory object on this host (kitty's `t=s`), which the
-    /// terminal answered it reads.
+    /// Through a shared-memory object on this host (kitty's `t=s`,
+    /// <https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium>),
+    /// which the terminal answered it reads.
     #[cfg(unix)]
     SharedMemory,
 }
@@ -74,7 +75,8 @@ impl Route {
     /// Whether a terminal answering `protocol`, through tmux or not, may read
     /// shared memory at all: kitty's alone, and never through tmux, which may
     /// later attach a client on another host ("Remote clients ... must send
-    /// the pixel data directly").
+    /// the pixel data directly",
+    /// <https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client>).
     #[cfg(unix)]
     pub(crate) fn may_share(protocol: Option<ImageProtocol>, tmux: bool) -> bool {
         protocol == Some(ImageProtocol::Kitty) && !tmux

@@ -687,7 +687,8 @@ mod tests {
         assert_eq!(transmit(1, &tile, true, Medium::Direct), wrapped);
     }
 
-    /// The spec's own 2x2 example, for image 42.
+    /// The spec's own 2x2 example, for image 42
+    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
     #[test]
     fn placeholders_carry_the_id_and_each_cells_row_and_column() {
         let at = Tile {
