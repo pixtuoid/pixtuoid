@@ -391,6 +391,10 @@ async function gotoLive(page: Page): Promise<void> {
   await expect(page.locator('.backdrop.is-live')).toBeAttached({ timeout: 15_000 });
 }
 
+function keysToggle(page: Page): Locator {
+  return page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
+}
+
 /** How it works at `query`, once its journey's hooks are ready, which it returns. */
 async function gotoJourney(page: Page, query = ''): Promise<Locator> {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
@@ -2062,21 +2066,23 @@ test('key vocabulary: digits ride globally, typing surfaces stay guarded, t keep
   await page.locator('#office-pause').focus();
   await page.keyboard.press('1');
   await expect(page.locator('[data-lift-digit]')).toHaveText('1F', { timeout: 10_000 });
-  await page.evaluate(() => {
-    const inp = document.createElement('input');
-    inp.id = 'e2e-typing-probe';
-    document.body.appendChild(inp);
-    inp.focus();
-  });
-  await page.keyboard.press('3');
-  await expect(page.locator('[data-lift-digit]')).toHaveText('1F');
-  await page.evaluate(() => document.getElementById('e2e-typing-probe')!.remove());
   await page.locator('#office-pause').focus();
   await page.evaluate(() => document.documentElement.style.removeProperty('--coral'));
   await page.keyboard.press('t');
   expect(
     await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'))
   ).toBe('');
+  // Reduced motion, which also hides #office-pause: a ride is then one synchronous scroll, so a
+  // digit that leaked shows at once.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => {
+    const inp = document.createElement('input');
+    document.body.appendChild(inp);
+    inp.focus();
+  });
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('3');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
 test('statusline install chip is a link that jumps to Install (href, scroll, keyboard)', async ({
@@ -2190,18 +2196,20 @@ test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, t
   page,
 }) => {
   await gotoLive(page);
+  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked shows at once.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.keyboard.press('2');
   await expect(page.locator('[data-lift-digit]')).toHaveText('2F', { timeout: 10_000 });
   await page.locator('[data-floor-toggle]').click();
-  const keysToggle = page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
-  await expect(keysToggle).toHaveAccessibleDescription(`keys 1–${FLOORS.length}`);
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'false');
+  await expect(keysToggle(page)).toHaveAccessibleDescription(`keys 1–${FLOORS.length}`);
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'false');
+  const before = await page.evaluate(() => window.scrollY);
   await page.keyboard.press('3');
-  await expect(page.locator('[data-lift-digit]')).toHaveText('2F');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
   expect(await page.evaluate(() => localStorage.getItem('pix-keys'))).toBe('off');
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('3');
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
 });
@@ -2221,15 +2229,14 @@ test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still tu
   });
   await page.goto('./');
   await page.locator('[data-floor-toggle]').click();
-  const keysToggle = page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'false');
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'false');
   const before = await page.evaluate(() => window.scrollY);
   await page.keyboard.press('3');
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('3');
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
   await context.close();
@@ -2244,18 +2251,16 @@ test('WCAG 2.1.4: the keyboard-shortcuts switch follows a toggle made in another
   const [mine, other] = [await context.newPage(), await context.newPage()];
   await mine.goto('./');
   await other.goto('./');
-  const keysSwitch = (page: Page) =>
-    page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
   await mine.locator('[data-floor-toggle]').click();
   await other.locator('[data-floor-toggle]').click();
-  await expect(keysSwitch(mine)).toHaveAttribute('aria-checked', 'true');
-  await keysSwitch(other).click();
-  await expect(keysSwitch(mine)).toHaveAttribute('aria-checked', 'false');
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(other).click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'false');
   const before = await mine.evaluate(() => window.scrollY);
   await mine.keyboard.press('3');
   expect(await mine.evaluate(() => window.scrollY)).toBe(before);
-  await keysSwitch(other).click();
-  await expect(keysSwitch(mine)).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(other).click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'true');
   await mine.keyboard.press('3');
   await expect(mine.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
   await context.close();
