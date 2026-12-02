@@ -98,6 +98,6 @@ settles it. A source settles only what it says: a clause that reasons past it
 - awesome-claude-code: ≥100 stars, or ≥14 days old with ongoing commits; web issue form only (no PR, no `gh`); 1–3 sentences, 10–500 chars, "not a sales pitch", no emoji; its checklist asks that the resource be specific to Claude Code (CONTRIBUTING.md; `.github/ISSUE_TEMPLATE/recommend-resource.yml`).
 - rothgar/awesome-tuis: repo ≥6 months old (`.github/pull_request_template.md`), counted from the later of the first commit and the repo's creation date (`.github/src/readme_pr_repo_first_commit.py`); alphabetical order is CI-checked (`.github/src/readme_pr_alphabetical.py`).
 
-### Product Hunt (an app launch)
+### Product Hunt
 - Tagline ≤60 chars; square 240×240 thumbnail whose first frame stands alone; gallery 1270×760, ≥2 images; video on YouTube (https://www.producthunt.com/launch/preparing-for-launch); pick a launch date, which goes live at midnight Pacific (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page).
 - No vote asking, bots or mass messaging (https://help.producthunt.com/en/articles/3615694-community-guidelines); ≥2 months between launches, with a significant update: a new mobile app or a redesign with new functionality, not a new UI alone (https://help.producthunt.com/en/articles/484934-can-i-relaunch-my-product).
