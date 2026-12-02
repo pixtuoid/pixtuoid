@@ -1059,10 +1059,11 @@ impl Fold {
 
     /// What the transcript's meta file holds, read once, as the watcher's
     /// `read_meta_file`: after a read its claim stands on, the first time the
-    /// file holds one whole value. Only a seeded drive reads one; in a fold
-    /// that holds a capture ([`Self::hold_read`]), as any recorded file is
-    /// read ([`recorded_bytes`]), so one that resolves outside it, through a
-    /// link or `..`, fails, and in one that holds none, as the disk has it.
+    /// file holds one whole value. Only a seeded drive's key is held to a
+    /// capture ([`Self::hold_read`]), so only it reads a meta file: an
+    /// unseeded key's could be composed. Once the fold holds a capture, the
+    /// meta file must lie in it ([`recorded_bytes`], [`Self::hold`]), since a
+    /// link, in the key or in the meta file, can put it elsewhere.
     fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
         let (
             Some((source, path)),
@@ -1707,30 +1708,49 @@ mod tests {
         let _ = drive.seeded().merges(&hooks, &lines);
     }
 
-    /// A meta file is read as any recorded file is: one linked to a file
-    /// outside its transcript's capture fails, as a linked transcript does. The
-    /// transcript key here links into a capture so the fold holds it.
+    /// A seeded drive keyed on `dir`'s `p/subagents/agent-a1.jsonl`, a link to
+    /// a recorded child's transcript, fed that child's lines, with its meta file
+    /// a link to `meta`.
     #[cfg(unix)]
-    #[test]
-    #[should_panic(expected = "a meta file outside its transcript's capture")]
-    fn a_meta_file_linked_out_of_its_capture_fails() {
+    fn feed_linked_child(dir: &Path, meta: &Path) {
         let child = recorded_transcript("subagent-stop-hook-fg-hermetic", true);
         let lines = WireLine::read_recorded(&child).expect("recorded");
-        let d = tempfile::tempdir().expect("tempdir");
-        let key = d.path().join("p/subagents/agent-a1.jsonl");
+        let key = dir.join("p/subagents/agent-a1.jsonl");
         std::fs::create_dir_all(key.parent().expect("a parent")).expect("mkdir");
         std::os::unix::fs::symlink(&child, &key).expect("link the key");
-        let outside = d.path().join("outside.json");
-        let dispatch = r#"{"requestShape":"foreground","toolUseId":"toolu_outside"}"#;
-        std::fs::write(&outside, dispatch).expect("write");
-        let meta = meta_file_of(CC, &key).expect("a subagent's");
-        std::os::unix::fs::symlink(&outside, &meta).expect("link the meta file");
+        let linked = meta_file_of(CC, &key).expect("a subagent's");
+        std::os::unix::fs::symlink(meta, &linked).expect("link the meta file");
         let drive = Drive::transcript_at(CC, &key).expect("a transcript");
         drive.seeded().lines(&lines);
     }
 
+    /// A meta file is read as any recorded file is: one linked to a file
+    /// outside its transcript's capture fails, as a linked transcript does.
+    #[cfg(unix)]
+    #[test]
+    #[should_panic(expected = "a meta file outside its transcript's capture")]
+    fn a_meta_file_linked_out_of_its_capture_fails() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let outside = d.path().join("outside.json");
+        let dispatch = r#"{"requestShape":"foreground","toolUseId":"toolu_outside"}"#;
+        std::fs::write(&outside, dispatch).expect("write");
+        feed_linked_child(d.path(), &outside);
+    }
+
+    /// A meta file linked into another recording fails: the fold holds its
+    /// transcript's capture.
+    #[cfg(unix)]
+    #[test]
+    #[should_panic(expected = "another capture")]
+    fn a_meta_file_linked_into_another_capture_fails() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let other = recorded_transcript("subagent-hermetic", true);
+        feed_linked_child(d.path(), &meta_file_of(CC, &other).expect("its meta file"));
+    }
+
     /// An unseeded drive reads no meta file, though a seeded drive's claim
-    /// shares its id: its key, held to no capture, would read a composed one.
+    /// shares its id: its key is held to no capture, so its meta file may be
+    /// composed.
     #[test]
     fn an_unseeded_drive_reads_no_meta_file() {
         let child = recorded_transcript("subagent-hermetic", true);
@@ -1803,41 +1823,55 @@ mod tests {
         }
     }
 
+    /// A recorded dsh capture `scenario` under `root`, holding `bytes` as its
+    /// hook payloads, and that file.
+    fn hooks_in(root: &Path, scenario: &str, bytes: &[u8]) -> PathBuf {
+        let dir = fixtures_dir(root, "dsh").join(scenario);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let provenance = sources_root().join("dsh/fixtures/subagent-hermetic/provenance.json");
+        std::fs::copy(provenance, dir.join(PROVENANCE)).expect("copy");
+        let hooks = dir.join(HOOK_PAYLOADS);
+        std::fs::write(&hooks, bytes).expect("write");
+        hooks
+    }
+
+    /// Whether `file`'s refusal under `root` names it.
+    fn names_it(root: &Path, file: &Path) -> bool {
+        let refused = recorded_lines(root, file).expect_err("refused").to_string();
+        refused.contains(&*file.to_string_lossy())
+    }
+
     /// A recorded read that fails names its file, wherever it fails: missing,
-    /// none of its capture's files, unreadable, or not UTF-8.
+    /// none of its capture's files, or not UTF-8.
     #[test]
     fn a_failed_recorded_read_names_its_file() {
         let capture = sources_root().join("dsh/fixtures/subagent-hermetic");
         let root = tempfile::tempdir().expect("tempdir");
-        let hooks_in = |scenario: &str, bytes: &[u8]| {
-            let dir = fixtures_dir(root.path(), "dsh").join(scenario);
-            std::fs::create_dir_all(&dir).expect("mkdir");
-            std::fs::copy(capture.join(PROVENANCE), dir.join(PROVENANCE)).expect("copy");
-            let hooks = dir.join(HOOK_PAYLOADS);
-            std::fs::write(&hooks, bytes).expect("write");
-            hooks
-        };
-        let mut reads = vec![
+        let reads = [
             (sources_root(), capture.join("missing.jsonl")),
-            (sources_root(), capture.clone()),
-            (root.path().to_path_buf(), hooks_in("not-utf8", b"\xff\n")),
+            (sources_root(), capture),
+            (
+                root.path().to_path_buf(),
+                hooks_in(root.path(), "not-utf8", b"\xff\n"),
+            ),
         ];
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let unreadable = hooks_in("unreadable", b"{}\n");
-            let none = std::fs::Permissions::from_mode(0o000);
-            std::fs::set_permissions(&unreadable, none).expect("chmod");
-            // A root reads it anyway, and then the row proves nothing.
-            if std::fs::read(&unreadable).is_err() {
-                reads.push((root.path().to_path_buf(), unreadable));
-            }
-        }
         for (under, file) in reads {
-            let refused = recorded_lines(&under, &file)
-                .expect_err("refused")
-                .to_string();
-            assert!(refused.contains(&*file.to_string_lossy()), "{refused}");
+            assert!(names_it(&under, &file), "{file:?}");
+        }
+    }
+
+    /// An unreadable recorded file's refusal names it too, from its read.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_recorded_file_is_named() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().expect("tempdir");
+        let unreadable = hooks_in(root.path(), "unreadable", b"{}\n");
+        let none = std::fs::Permissions::from_mode(0o000);
+        std::fs::set_permissions(&unreadable, none).expect("chmod");
+        // A root reads it anyway, and then this proves nothing.
+        if std::fs::read(&unreadable).is_err() {
+            assert!(names_it(root.path(), &unreadable), "{unreadable:?}");
         }
     }
 
