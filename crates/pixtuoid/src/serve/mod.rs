@@ -46,10 +46,10 @@ const MAX_CONNS: usize = 8;
 
 /// Who gets a connection: [`MAX_CONNS`] at once, and from each address one at a
 /// time until its hello is answered, so one host's silent connections can't hold
-/// every slot (<https://man.openbsd.org/sshd_config#PerSourceMaxStartups>). Before
+/// every slot (<https://man.openbsd.org/OpenBSD-8.0/sshd_config#PerSourceMaxStartups>). Before
 /// TLS a peer is only its address, an IPv4 one while [`lan_peer`] admits no other: a
 /// v6 key must choose how many of an address's bits it covers
-/// (<https://man.openbsd.org/sshd_config#PerSourceNetBlockSize>).
+/// (<https://man.openbsd.org/OpenBSD-8.0/sshd_config#PerSourceNetBlockSize>).
 struct Admission {
     slots: Arc<Semaphore>,
     unanswered: Arc<Mutex<HashSet<Ipv4Addr>>>,

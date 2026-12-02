@@ -25,16 +25,22 @@ on:
 # (https://github.com/release-plz/git-config/blob/59144859caf016f8b817a2ac9b051578729173c4/action.yml#L26-L29).
 #
 # ACCEPTED RISK: both jobs COMPILE inside the step that holds this token —
-# `cargo-semver-checks` on the release PR, `cargo publish` on the tag — so every
-# dependency build script runs with a repository-scoped write credential in its
-# environment, and in `release` with the OIDC claim crates.io trades for a
-# publish token
+# `cargo-semver-checks` runs `cargo doc` on the release PR
+# (https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.51.0/src/data_generation/generate.rs#L543-L559),
+# and `cargo publish` verifies by building on the tag
+# (https://doc.rust-lang.org/1.100.0/cargo/commands/cargo-publish.html#option-cargo-publish---no-verify)
+# — so every dependency build script runs with a repository-scoped write
+# credential in its environment, and in `release` with the OIDC claim crates.io
+# trades for a publish token
 # (https://release-plz.dev/docs/github/quickstart#2-set-the-cargo_registry_token-secret).
-# `release-plz.toml` turned both on deliberately. A GitHub App installation token
-# (1 h,
+# Both are release-plz's defaults, kept deliberately
+# (https://release-plz.dev/docs/config#the-semver_check-field,
+# https://release-plz.dev/docs/config#the-publish_no_verify-field). A GitHub App
+# installation token (1 h,
 # https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app;
 # `actions/create-github-app-token`) would bound the PAT, not the claim. The
-# `release` environment's required reviewer bounds which `release` runs get them;
+# `release` environment's required reviewer bounds which `release` runs get them
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers);
 # `release-pr` holds the PAT behind its dispatch-from-main `if` alone, and nothing
 # bounds what runs inside either.
 permissions: {}
@@ -168,12 +174,13 @@ jobs:
           echo "a merged release PR at ${SHA::7}: $release"
 
   # A push trigger, not workflow_run, so the OIDC claim and GITHUB_SHA stay the
-  # merge push's own: workflow_run's are its own event's and the default
-  # branch's last commit
-  # (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run,
-  # https://docs.github.com/en/actions/reference/security/oidc#oidc-token-claims);
-  # release-plz's documented gate is a check before
-  # `release` in the publishing workflow
+  # merge push's own: under workflow_run, the OIDC claim's `event_name` names
+  # that event
+  # (https://docs.github.com/en/actions/reference/security/oidc#oidc-token-claims),
+  # and GITHUB_SHA is the default branch's last commit
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run);
+  # release-plz's documented gate is a check before `release` in the publishing
+  # workflow
   # (https://release-plz.dev/docs/github/advanced#add-additional-checks-before-releasing).
   ci-passed:
     needs: release-merge

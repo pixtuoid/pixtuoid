@@ -1,8 +1,12 @@
 name: codspeed
 
 # Instrumented benchmark trend on Rust-touching PRs + main pushes, in TWO
-# modes: `simulation` counts weighted instructions (not wall-clock; ruff runs
-# it too) and `memory` counts heap allocations. Ruff's step:
+# modes: `simulation` estimates CPU cycles from weighted instructions and cache
+# misses, not wall-clock
+# (https://codspeed.io/docs/instruments/cpu#estimating-cycles), and `memory`
+# measures heap allocations and peak memory
+# (https://codspeed.io/docs/instruments/memory#what-does-it-measure). Ruff runs
+# both:
 # https://github.com/astral-sh/ruff/blob/6dc81766a78f8d16a1020330417b46c3bfa26768/.github/workflows/ci.yaml#L1271-L1274
 # ADVISORY by construction like
 # bench.yml: nothing `needs:` it, it is not a required check, and
@@ -15,7 +19,8 @@ name: codspeed
 # (https://codspeed.io/docs/benchmarks/rust/criterion#running-the-benchmarks-in-your-ci);
 # moonrepo/setup-rust installs cargo-codspeed via binstall
 # (https://github.com/moonrepo/setup-rust/blob/v1.3.0/dist/index.js#L51251-L51254;
-# revisit if taiki-e/install-action adds it).
+# revisit if taiki-e/install-action adds it, which
+# https://github.com/taiki-e/install-action/blob/v2.90.5/TOOLS.md does not list).
 #
 # TWO action steps rather than one `mode: simulation,memory`: the runner uploads
 # only after EVERY mode's run part completes

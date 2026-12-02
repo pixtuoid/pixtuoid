@@ -315,7 +315,7 @@ fn reads_shared_memory() -> bool {
 }
 
 /// Our pane's `allow-passthrough`, inherited value included
-/// (<https://man.openbsd.org/tmux.1#show-options>, `-A`); `None` when tmux cannot
+/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#show-options>, `-A`); `None` when tmux cannot
 /// say. Asked only where
 /// [`EnvHints::our_tmux_pane`] holds.
 fn tmux_passthrough() -> Option<bool> {

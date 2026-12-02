@@ -1075,7 +1075,7 @@ mod recorder {
     /// One git step, reading none of the operator's config: their hooks,
     /// templates or signing would otherwise decide whether the workspace is made
     /// (`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` set to `/dev/null`,
-    /// <https://git-scm.com/docs/git#Documentation/git.txt-GITCONFIGGLOBAL>).
+    /// <https://git-scm.com/docs/git/2.56.0#Documentation/git.txt-GITCONFIGGLOBAL>).
     fn git_in(ws: &Path, args: &[&str]) -> std::io::Result<()> {
         let status = std::process::Command::new("git")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -2668,7 +2668,7 @@ mod recorder {
         /// its birth
         /// (<https://github.com/torvalds/linux/blob/v7.3/fs/ext4/ialloc.c#L1263-L1264>),
         /// and the kernel stamps inodes from "coarse time values"
-        /// (<https://docs.kernel.org/filesystems/multigrain-ts.html>).
+        /// (<https://www.kernel.org/doc/html/v7.3/filesystems/multigrain-ts.html>).
         /// Each try takes a fresh name: Windows hands a name created again
         /// "shortly afterward" its deleted file's creation time
         /// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew>).

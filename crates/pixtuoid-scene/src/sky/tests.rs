@@ -1080,7 +1080,7 @@ fn nightfall_begins_when_nightfall_on_says() {
 /// calendar-to-sky path (painter tests inject bursts with
 /// [`Sky::with_bursts`]): on a moving tier they fire and never flash past
 /// WCAG's three a second
-/// (<https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold>), the
+/// (<https://www.w3.org/TR/2024/REC-WCAG22-20241212/#three-flashes-or-below-threshold>), the
 /// midnight finale included, which holds more bursts at once than the
 /// all-night lanes do; Calm holds each phase a Calm tick; at rest, and on the
 /// night before, none fire.

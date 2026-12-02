@@ -9,8 +9,7 @@
 # removing this file fails their build on its FIRST line.
 #
 # Link with lld on x86_64 Linux — every ubuntu-latest CI job links natively for
-# this target and the runner image ships lld
-# (https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/scripts/build/install-clang.sh#L15).
-# Linux contributors need it too (`apt install lld`).
+# this target and the runner image ships lld. Linux contributors need it too
+# (`apt install lld`).
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-fuse-ld=lld"]

@@ -6,7 +6,7 @@
 use super::CellSize;
 
 /// How an escape reaches the terminal: as written, or inside tmux's
-/// passthrough (<https://man.openbsd.org/tmux.1#allow-passthrough>), which takes the
+/// passthrough (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>), which takes the
 /// escape's own ESCs doubled (<https://github.com/tmux/tmux/blob/3.8/input.c#L683-L699>).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Passthrough {

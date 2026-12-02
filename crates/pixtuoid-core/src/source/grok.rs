@@ -405,7 +405,7 @@ pub(crate) fn decode_grok_line(path: &str, source: &str, v: Value) -> Vec<AgentE
         }
         // xAI private extension namespace — ACP reserves the `_` prefix for
         // implementation-specific methods
-        // (https://agentclientprotocol.com/protocol/extensibility#extension-methods),
+        // (https://agentclientprotocol.com/protocol/v1/extensibility#extension-methods),
         // so none of this is ACP vocabulary.
         XAI_SESSION_UPDATE_METHOD => match tag {
             XAI_SUBAGENT_SPAWNED => {

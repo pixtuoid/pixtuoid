@@ -367,7 +367,7 @@ fn base_for(seed: u64) -> u32 {
 
 /// The escapes that (re)transmit `image` as image `id` through `medium` and
 /// make its virtual placement over the tile's cells, each wrapped for tmux's
-/// passthrough (<https://man.openbsd.org/tmux.1#allow-passthrough>) when `tmux`. Shared memory that
+/// passthrough (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>) when `tmux`. Shared memory that
 /// can't be had falls back to the escapes.
 ///
 /// `q=2` on every chunk: a reply would arrive as input mid-frame

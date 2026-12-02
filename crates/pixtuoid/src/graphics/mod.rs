@@ -362,7 +362,7 @@ pub(crate) enum ClassicReason {
     /// The terminal answered, and it has no graphics protocol.
     NoProtocol,
     /// Inside tmux with `allow-passthrough` off: no image, and no query for
-    /// one, reaches the terminal (<https://man.openbsd.org/tmux.1#allow-passthrough>).
+    /// one, reaches the terminal (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>).
     TmuxPassthroughOff,
     /// The terminal has no image protocol the cutaway animates with
     /// ([`Detected::unanimated`]).
@@ -373,7 +373,7 @@ pub(crate) enum ClassicReason {
     /// Inside tmux, with a protocol other than kitty.
     ///
     /// A SIXEL or iTerm2 image sent through tmux's passthrough bypasses tmux
-    /// (<https://man.openbsd.org/tmux.1#allow-passthrough>): tmux never holds it, so a pane or window
+    /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>): tmux never holds it, so a pane or window
     /// switch redraws the pane without it. kitty's Unicode placeholders are ordinary cells tmux stores
     /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
     TmuxNeedsKitty(ImageProtocol),
@@ -465,7 +465,7 @@ impl TermEnv {
             term_program: pixtuoid_core::platform::text_env("TERM_PROGRAM"),
             tmux_client: env_set("TMUX"),
             // What ssh sets in a session, SSH_TTY only with a tty
-            // (https://man.openbsd.org/ssh.1#ENVIRONMENT).
+            // (https://man.openbsd.org/OpenBSD-8.0/ssh.1#ENVIRONMENT).
             ssh: env_set("SSH_CONNECTION") || env_set("SSH_TTY"),
             screen_window: env_set("STY"),
         }

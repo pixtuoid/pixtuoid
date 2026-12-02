@@ -1,10 +1,12 @@
-//! DeepSeek Harness (`dsh`) source. Hook-only: dsh persists a session as
-//! concatenated zstd frames (`session.v3.jsonl.zstd` at this tag), whose format
-//! generations it migrates as "storage-internal details"
+//! DeepSeek Harness (`dsh`) source. Hook-only: at `dsh-v0.2.2-rc.5`, dsh
+//! persists a session as concatenated zstd frames by default
+//! (`session.v3.jsonl.zstd`), as plain lines only under `compression: 'none'`,
+//! and migrates its format generations as "storage-internal details"
 //! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/session/session-persistence-jsonl/README.md?plain=1#L12>,
-//! `#L63-L66`, `#L111`), which no line reader can tail, so the only plane is a
-//! pixtuoid-owned cordis plugin (`pixtuoid/src/install/dsh_plugin.mjs`; its
-//! mount and never-block stories live on the template and its tests) mounted
+//! `#L63-L66`, `#L111`): no line reader can tail the default, and the plain
+//! form is no contract, so the only plane is a pixtuoid-owned cordis plugin
+//! (`pixtuoid/src/install/dsh_plugin.mjs`; its mount and never-block stories
+//! live on the template and its tests) mounted
 //! through the home-level `$DSH_HOME/cordis.patch.yml`, forwarding emit-only
 //! events through the shim. A REMOTE subagent provider
 //! (`dsh-subagent-claude-code`/`-codex`/`-acp`) publishes no local child

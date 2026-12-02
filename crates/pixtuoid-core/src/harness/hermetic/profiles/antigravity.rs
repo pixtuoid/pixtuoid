@@ -37,7 +37,7 @@ pub(crate) const PROFILE: Profile = Profile {
     invocation: &["agy", "-p", Placeholder::Prompt.as_str()],
     second_turn: None,
     // The Gemini API route at a custom endpoint, and Go's proxy variables
-    // (https://pkg.go.dev/net/http#ProxyFromEnvironment) sending all but the mock
+    // (https://pkg.go.dev/net/http@go1.27.4#ProxyFromEnvironment) sending all but the mock
     // to a closed port: an unproxied run updated its own binary (opinion: observed,
     // never recorded).
     env: &[
