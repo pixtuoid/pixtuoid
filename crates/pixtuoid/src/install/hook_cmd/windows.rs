@@ -11,7 +11,12 @@ use anyhow::Result;
 ///   Ctrl-Z end the command, and CR is dropped (<https://stackoverflow.com/a/4095133>,
 ///   phases 0 and 2, which its command-line parser shares);
 /// - `"` `&` `|` `<` `>` `(` `)` `^` `%` transform the line
-///   (<https://learn.microsoft.com/en-us/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way>).
+///   (<https://learn.microsoft.com/en-us/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way>);
+/// - `!` expands a variable, an unpaired one dropped, under delayed expansion
+///   (the first source, phase 5). Microsoft documents only `/v:on` turning that on
+///   (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#parameters>),
+///   but the first source has a fresh `cmd /C` start with it "dependent on the
+///   registry setting" (phase 7, `FOR /F`).
 ///
 /// No Win32 name holds `"` `<` `>` `|` or a control character
 /// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
@@ -21,10 +26,6 @@ use anyhow::Result;
 ///
 /// Left out, though cmd's quoting rule names them
 /// (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#remarks>):
-/// - `!`: special only under delayed expansion, which Microsoft documents a
-///   `cmd /C` line getting only from `/v:on`
-///   (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#parameters>),
-///   a flag these hook runners don't pass;
 /// - `~`: every 8.3 alias holds one;
 /// - `+` `[` `]`: they end an internal command's name (the first source above,
 ///   phase 7.1), and a drive- or UNC-rooted path never starts with one;
@@ -36,7 +37,7 @@ use anyhow::Result;
 /// U+00FF) are legal in a name.
 const CMD_UNSAFE: &[char] = &[
     ' ', '\t', '\x0B', '\x0C', ';', ',', '=', '\n', '\x1A', '\r', '"', '&', '|', '<', '>', '(',
-    ')', '^', '%',
+    ')', '^', '%', '!',
 ];
 
 #[cfg_attr(
@@ -197,7 +198,7 @@ mod tests {
         // here.
         for c in [
             ' ', '\t', '\x0B', '\x0C', ';', ',', '=', '\n', '\x1A', '\r', '"', '&', '|', '<', '>',
-            '(', ')', '^', '%',
+            '(', ')', '^', '%', '!',
         ] {
             let path = &format!(r"C:\tools\a{c}b\pixtuoid-hook.exe");
             let short = resolve_windows_command(path, "codex", |_| {
