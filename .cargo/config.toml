@@ -1,19 +1,14 @@
-# DO NOT delete or rename this file without a coordinated homebrew-core PR:
-# their formula's `install` opens with `rm ".cargo/config.toml"` (to drop the
-# lld pin below;
-# https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L31-L33).
-# That `rm` is Ruby's FileUtils one
+# Delete or rename this file only once homebrew-core's formula has dropped the
+# `rm ".cargo/config.toml"` its `install` opens with (written to drop an x86_64
+# Linux lld pin this file no longer holds;
+# https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L31-L33):
+# that `rm` is Ruby's FileUtils one
 # (https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/formula.rb#L92),
 # which raises on a missing path unless given `force:`
 # (https://docs.ruby-lang.org/en/4.0/FileUtils.html#method-i-rm,
 # https://github.com/ruby/ruby/blob/v4.0.10/lib/fileutils.rb#L1470-L1474, the
 # portable Ruby brew runs:
 # https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/vendor/portable-ruby-version#L1),
-# so
-# removing this file fails their build on its FIRST line.
-#
-# Link with lld on x86_64 Linux — every ubuntu-latest CI job links natively for
-# this target and the runner image ships lld. Linux contributors need it too
-# (`apt install lld`).
-[target.x86_64-unknown-linux-gnu]
-rustflags = ["-C", "link-arg=-fuse-ld=lld"]
+# so removing it sooner fails their build on its FIRST line.
+# `.github/actions/packaging-build/pixtuoid.rb` has dropped that line, and
+# docs/CONTRIBUTING.md's "Cutting the release" step 4 sends the hunk there.

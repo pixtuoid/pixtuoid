@@ -3,6 +3,7 @@ use crate::harness::hermetic::{
     ConfigFile, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn,
     TurnExit, tui,
 };
+use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
 
 /// codex's TUI flags, its cites at `rust-v0.163.0`. On-request lets the model
@@ -100,16 +101,21 @@ pub(crate) const PROFILE: Profile = Profile {
     // System config and requirements, and on Unix the managed config; `CODEX_HOME`
     // never reaches them (`codex-rs/config/src/loader/mod.rs:83`, `:116-120`,
     // `layer_io.rs:223-228`). On Windows the first two default to the known
-    // ProgramData (`mod.rs:86`, `:849-880`, `:883-934`) and a managed config is
-    // never read (`layer_io.rs:65-66`, `:106-107`), and skills come from the
-    // known profile, which no variable moves (`ext/skills/src/host_roots.rs:71-72`,
-    // `:160-166`, through `dirs` 6.0.0 per `codex-rs/Cargo.lock:7100-7101`, whose `home_dir`
-    // asks SHGetKnownFolderPath: https://docs.rs/dirs/6.0.0/dirs/fn.home_dir.html);
-    // all at rust-v0.172.0.
+    // ProgramData (`mod.rs:86`, `:849-880`, `:883-934`) unless HKLM's policy key
+    // moves requirements (`mod.rs:861-874`), a managed config is never read
+    // (`layer_io.rs:65-66`, `:106-107`), and skills come from the known profile,
+    // which no variable moves (`ext/skills/src/host_roots.rs:71-72`, `:160-166`,
+    // through `dirs` 6.0.0 per `codex-rs/Cargo.lock:7100-7101`, whose `home_dir` asks
+    // SHGetKnownFolderPath: https://docs.rs/dirs/6.0.0/dirs/fn.home_dir.html); all
+    // at rust-v0.172.0.
     system_config: PerOs {
         unix: &[HostConfig::Path("/etc/codex")],
         windows: &[
             HostConfig::Path(r"{FOLDERID_ProgramData}\OpenAI\Codex"),
+            HostConfig::Registry {
+                hive: Hive::Hklm,
+                sub: r"SOFTWARE\Policies\OpenAI\Codex",
+            },
             HostConfig::Path(r"{FOLDERID_Profile}\.agents\skills"),
         ],
     },
