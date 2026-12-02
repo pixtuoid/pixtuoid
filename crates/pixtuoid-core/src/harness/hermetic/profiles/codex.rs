@@ -97,10 +97,11 @@ pub(crate) const PROFILE: Profile = Profile {
     second_turn: None,
     env: &[("HERMETIC_API_KEY", "{key}")],
     homes: &[],
-    // System config, requirements and managed config; `CODEX_HOME` never
-    // reaches them (`codex-rs/config/src/loader/mod.rs:83`, `:116-120`,
-    // `layer_io.rs:223-228`). On Windows they default to the known
-    // ProgramData (`mod.rs:86`, `:849-880`, `:883-934`), and skills come from the
+    // System config and requirements, and on Unix the managed config; `CODEX_HOME`
+    // never reaches them (`codex-rs/config/src/loader/mod.rs:83`, `:116-120`,
+    // `layer_io.rs:223-228`). On Windows the first two default to the known
+    // ProgramData (`mod.rs:86`, `:849-880`, `:883-934`) and a managed config is
+    // never read (`layer_io.rs:65-66`, `:106-107`), and skills come from the
     // known profile, which no variable moves (`ext/skills/src/host_roots.rs:71-72`,
     // `:160-166`); all at rust-v0.172.0.
     system_config: PerOs {

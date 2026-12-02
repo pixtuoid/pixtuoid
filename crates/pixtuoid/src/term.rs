@@ -184,8 +184,8 @@ fn parse_decrqss_truecolor(reply: &[u8]) -> Option<bool> {
     // A valid request's reply is `DCS 1 $ r Pt ST`, an invalid one's `DCS 0 $ r
     // ST` (DECRQSS,
     // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions);
-    // `Pt` stops at the ST (`ESC \`; some terminals send BEL instead), so the
-    // DA1 reply after it is never read as SGR.
+    // `Pt` stops at the ST (`ESC \`), or at a BEL, which some terminals send
+    // instead (opinion), so the DA1 reply after it is never read as SGR.
     let (_, rest) = s.split_once("1$r")?;
     let sgr = rest.find(['\x1b', '\x07']).map_or(rest, |st| &rest[..st]);
     // Tolerate `:` / `;` separators and an optional empty colorspace-id field
