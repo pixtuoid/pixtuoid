@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::install::io;
 use crate::install::merge::{emit_json, parse_json_or_empty, prune_empty, prune_empty_root};
-use crate::install::target::MergeOutcome;
+use crate::install::target::{MergeOutcome, PluginWrite};
 
 pub(crate) const PLUGIN_ID: &str = "pixtuoid";
 pub(crate) const PLUGIN_NAME: &str = "Pixtuoid";
@@ -90,10 +90,10 @@ fn resolve_openclaw_state_dir(
 }
 
 /// OpenClaw's OS home, its `resolveRawOsHomeDir`
-/// (`packages/normalization-core/src/home-dir.ts:28-35` @ v2026.11.2): `HOME`,
-/// then `USERPROFILE`, then Node's `os.homedir()`, each unset when it trims to
-/// nothing, `undefined` or `null` (`:4-15`). Not mirrored: its Termux rung
-/// (`:17-26`), which needs Android's `ANDROID_DATA`.
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/home-dir.ts#L28-L35>):
+/// `HOME`, then `USERPROFILE`, then Node's `os.homedir()`, each unset when it
+/// trims to nothing, `undefined` or `null` (its `normalizeHomeDirValue`). Not
+/// mirrored: its Termux rung, which needs Android's `ANDROID_DATA`.
 fn os_home() -> Option<PathBuf> {
     use pixtuoid_core::platform::{path_env_trimmed, user_home_opt};
     resolve_os_home(
@@ -181,16 +181,62 @@ const OWNER_CLI_ADVICE: &str = "register it with OpenClaw's own CLI instead: \
 /// block may not be the one in this document.
 const INCLUDE_KEY: &str = "$include";
 
-/// Does this JSON value name OUR plugin id? TRIM-only and CASE-SENSITIVE, because
-/// that is what upstream does: `normalizePluginIdWithLookup` lowercases only to
-/// build an ALIAS LOOKUP KEY and returns the `trimmed` original when no alias
-/// matches (`pixtuoid` is not a built-in alias), and the allow/deny callers then
-/// compare exactly. Do NOT "restore" a case-insensitive form: an allowlist
-/// containing `"Pixtuoid"` would make install skip the join (plugin disabled,
-/// `doctor` green), and a `deny: ["Pixtuoid"]` would make `doctor` claim a break
-/// over a plugin OpenClaw had actually loaded.
-fn is_plugin_id(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| s.trim() == PLUGIN_ID)
+/// The key upstream compares every `allow`, `deny` and `entries` id by
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L173-L183>,
+/// <https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/plugin-policy-id.ts#L11-L13>):
+/// JS `trim()`, then `toLowerCase()`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/string-coerce.ts#L6-L18>,
+/// <https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/string-coerce.ts#L60-L63>),
+/// whose locale-insensitive Unicode mapping
+/// (<https://tc39.es/ecma262/2025/multipage/text-processing.html#sec-string.prototype.tolowercase>)
+/// [`str::to_lowercase`] shares. `None` for a blank id, which upstream drops
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L48-L55>).
+pub(super) fn policy_id(id: &str) -> Option<String> {
+    // JS trims Unicode's White_Space less U+0085, plus U+FEFF
+    // (<https://tc39.es/ecma262/2025/multipage/text-processing.html#sec-trimstring>,
+    // <https://tc39.es/ecma262/2025/multipage/ecmascript-language-lexical-grammar.html#sec-white-space>,
+    // <https://www.unicode.org/Public/UCD/latest/ucd/PropList.txt>).
+    let id = id.trim_matches(|c: char| c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}'));
+    (!id.is_empty()).then(|| id.to_lowercase())
+}
+
+/// Does upstream read this id as OUR plugin?
+fn is_plugin_id(id: &str) -> bool {
+    policy_id(id).is_some_and(|id| id == PLUGIN_ID)
+}
+
+/// Does upstream enforce this allowlist? An empty one after [`policy_id`] is NO
+/// restriction (the gate `merge_install` cites).
+fn restricts(allow: &[Value]) -> bool {
+    allow
+        .iter()
+        .filter_map(Value::as_str)
+        .any(|id| policy_id(id).is_some())
+}
+
+/// Does upstream read this `allow` or `deny` list as naming us?
+fn lists_us(ids: &[Value]) -> bool {
+    ids.iter().filter_map(Value::as_str).any(is_plugin_id)
+}
+
+/// Does this allowlist keep us out: it [`restricts`], just not to us?
+fn excludes_us(allow: &[Value]) -> bool {
+    restricts(allow) && !lists_us(allow)
+}
+
+/// Upstream's `mergeDeep`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/infra/deep-merge.ts#L21-L55>):
+/// objects merge key by key, and anything else in `over` replaces what `base`
+/// holds. Its prototype-key guard has nothing to guard in a serde map.
+fn merge_deep(base: &mut Value, over: Value) {
+    match (base, over) {
+        (Value::Object(base), Value::Object(over)) => {
+            for (k, v) in over {
+                merge_deep(base.entry(k).or_insert(Value::Null), v);
+            }
+        }
+        (base, over) => *base = over,
+    }
 }
 
 /// Does `v` carry an [`INCLUDE_KEY`] ANYWHERE, not just at the document root? A
@@ -264,18 +310,31 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
 
         let entries = plugins.entry("entries").or_insert_with(|| json!({}));
         let entries = obj_mut(entries, "plugins.entries")?;
-        entries.insert(
-            PLUGIN_ID.to_string(),
+        // Every key naming us is our entry upstream, so fold them into one as its own
+        // `plugins enable` does, keeping each setting: the other spellings first (it
+        // sorts those by `localeCompare`, file order here), ours last
+        // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/toggle-config.ts#L18-L35),
+        // then the fields we write.
+        let mut entry = json!({});
+        let spellings = entries
+            .iter()
+            .filter(|(k, _)| *k != PLUGIN_ID && is_plugin_id(k));
+        for (_, v) in spellings.chain(entries.get_key_value(PLUGIN_ID)) {
+            merge_deep(&mut entry, v.clone());
+        }
+        merge_deep(
+            &mut entry,
             json!({ "enabled": true, "hooks": { "allowConversationAccess": true } }),
         );
+        entries.retain(|k, _| k == PLUGIN_ID || !is_plugin_id(k));
+        entries.insert(PLUGIN_ID.to_string(), entry);
 
         // Upstream disables a plugin on `allow.length > 0 && !explicitlyAllowed`
         // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L138-L140),
         // so a curated list omitting us never loads the plugin however enabled its
         // entry — while an EMPTY list is already NO restriction, with nothing to join.
         if let Some(allow) = plugins.get_mut("allow").and_then(Value::as_array_mut)
-            && !allow.is_empty()
-            && !allow.iter().any(is_plugin_id)
+            && excludes_us(allow)
         {
             allow.push(json!(PLUGIN_ID));
         }
@@ -310,19 +369,21 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
             removed |= paths.len() != was;
         }
         if let Some(entries) = plugins.get_mut("entries").and_then(Value::as_object_mut) {
-            removed |= entries.shift_remove(PLUGIN_ID).is_some();
+            let was = entries.len();
+            // Every spelling, as each is our entry upstream and may hold the grant.
+            entries.retain(|k, _| !is_plugin_id(k));
+            removed |= entries.len() != was;
         }
         if removed {
-            // NEVER by emptying the list: dropping the last member turns
-            // `["pixtuoid"]` into `[]`, which upstream reads as NO restriction (the gate
-            // `merge_install` cites) — an uninstall flipping a fail-closed key fail-OPEN.
-            // A single-member list is one we never wrote (install only joins a list that
-            // already had members), so leaving the dangling id is the fail-CLOSED residue.
+            // Ours go only when what is left still `restricts`: an uninstall never
+            // flips a fail-closed key fail-OPEN. Or to undo a released join, which put
+            // exactly `PLUGIN_ID` on any non-empty list (v0.23.0); else it stays as found.
             if let Some(allow) = plugins.get_mut("allow").and_then(Value::as_array_mut) {
-                // POST-condition, not a pre-count: `["pixtuoid", " pixtuoid "]` is two
-                // entries BOTH ours, so a `len() > 1` pre-check let the retain empty it.
-                let kept: Vec<Value> = allow.iter().filter(|v| !is_plugin_id(v)).cloned().collect();
-                if !kept.is_empty() {
+                let (ours, kept): (Vec<Value>, Vec<Value>) = allow
+                    .iter()
+                    .cloned()
+                    .partition(|v| v.as_str().is_some_and(is_plugin_id));
+                if restricts(&kept) || (!kept.is_empty() && ours.iter().all(|v| v == PLUGIN_ID)) {
                     *allow = kept;
                 }
             }
@@ -345,11 +406,49 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
+/// The step a connect that wrote `content` leaves a RUNNING gateway: its
+/// [`restart_step`], else, when it wrote a plugin file that no config change
+/// loads as new, the reload upstream names for "source or manifest edits", as
+/// the gateway "reuses its current plugin inventory until startup or an
+/// explicit owner update"
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303>).
+pub(crate) fn post_install_hint(
+    content: &str,
+    changed: bool,
+    plugin: PluginWrite,
+) -> Option<&'static str> {
+    // A config change hot-reloads `plugins` (`restart_step`'s cite), loading a
+    // plugin it hasn't loaded yet
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442)
+    // but never re-reading the files of one it already has (the doc's cite).
+    let unloaded = plugin.replaced || (plugin.written && !changed);
+    serde_json::from_str(content)
+        .ok()
+        .and_then(|root| restart_step(&root))
+        .or(unloaded.then_some(
+            "a RUNNING gateway loads this plugin only on `openclaw plugins reload pixtuoid`",
+        ))
+}
+
+/// What a RUNNING gateway still needs before it applies `root`, the config.
+fn restart_step(root: &Value) -> Option<&'static str> {
+    // Upstream marks every `plugins` key we write `kind: "hot"`
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L242,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L303)
+    // and reads every `gateway.reload.mode` but `off` as `hybrid`
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-settings.ts#L8),
+    // so only `off` leaves a RUNNING gateway without pixtuoid's config changes.
+    (root["gateway"]["reload"]["mode"] == "off").then_some(
+        "openclaw.json `gateway.reload.mode = \"off\"`: a RUNNING gateway applies pixtuoid's \
+         changes only when restarted (`openclaw gateway restart`)",
+    )
+}
+
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
 /// in the SEPARATE plugin `index.js`, NOT this config, so the shim ref is
 /// `Unknown` and `verify_target` reads it from that file instead. The HARD checks
-/// are the two config-level facts only WE write: the enabled `entries.pixtuoid`
-/// entry + its `load.paths` dir registration.
+/// are the two config-level facts only WE write: ONE enabled entry, under any key
+/// [`is_plugin_id`] accepts, + its `load.paths` dir registration.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, reconnect};
     let Ok(root) = serde_json::from_str::<Value>(content) else {
@@ -365,13 +464,30 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             shim: ShimRef::Unknown,
         };
     };
-    let entry = &root["plugins"]["entries"][PLUGIN_ID];
-    if entry.is_null() {
-        return SchemaParse::broken(format!(
-            "the pixtuoid plugin entry is missing from openclaw.json — {}",
-            reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
-        ));
-    }
+    let our_entries: Vec<&Value> = root["plugins"]["entries"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, v)| is_plugin_id(k).then_some(v))
+        .collect();
+    let entry = match our_entries[..] {
+        [entry] => entry,
+        [] => {
+            return SchemaParse::broken(format!(
+                "the pixtuoid plugin entry is missing from openclaw.json — {}",
+                reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
+            ));
+        }
+        // Upstream's loader folds them into one, a later key's fields winning
+        // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L142-L162);
+        // a reconnect folds them into the single entry this check reads.
+        _ => {
+            return SchemaParse::broken(format!(
+                "openclaw.json `plugins.entries` names pixtuoid more than once — {}",
+                reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
+            ));
+        }
+    };
     let mut issues = Vec::new();
     let mut notes = Vec::new();
     if entry["enabled"] != json!(true) {
@@ -389,8 +505,9 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     // and an ABSENT key means enabled
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L175,
     // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/default-enablement.ts#L1)
-    // (`plugins enable` writes only the entry, never this), so only an EXPLICIT
-    // `false` is reportable — and as the user's own switch it is a NOTE.
+    // (`plugins enable` passes `plugins.enabled` through untouched,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/toggle-config.ts#L37-L57),
+    // so only an EXPLICIT `false` is reportable — and as the user's own switch it is a NOTE.
     if root["plugins"]["enabled"] == json!(false) {
         notes.push(
             "openclaw.json `plugins.enabled = false` — OpenClaw loads NO plugin at all (your \
@@ -398,23 +515,15 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .into(),
         );
     }
-    // Upstream marks `plugins.load` — the key we write — `kind: "restart"`, so `off`
-    // and `hot` leave a RUNNING gateway serving without the plugin while
-    // `restart`/`hybrid` pick it up. A NOTE: the install is sound, just not applied.
-    if let Some(mode) = root["gateway"]["reload"]["mode"].as_str()
-        && (mode == "off" || mode == "hot")
-    {
-        notes.push(format!(
-            "openclaw.json `gateway.reload.mode = \"{mode}\"` never applies a restart-kind \
-                 change, and the plugin registration is one — a RUNNING gateway keeps serving \
-                 without pixtuoid until it is restarted (`openclaw gateway restart`)"
-        ));
+    // A NOTE: the install is sound, just not applied.
+    if let Some(step) = restart_step(&root) {
+        notes.push(step.into());
     }
     // Both FAIL-CLOSED for us and invisible to the checks above. An EMPTY allow list
     // is NO restriction upstream (the gate `merge_install` cites), so it stays silent.
     if root["plugins"]["allow"]
         .as_array()
-        .is_some_and(|allow| !allow.is_empty() && !allow.iter().any(is_plugin_id))
+        .is_some_and(|allow| excludes_us(allow))
     {
         issues.push(
             "openclaw.json `plugins.allow` does not list pixtuoid — the allowlist is \
@@ -424,7 +533,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     }
     if root["plugins"]["deny"]
         .as_array()
-        .is_some_and(|deny| deny.iter().any(is_plugin_id))
+        .is_some_and(|deny| lists_us(deny))
     {
         issues.push(
             "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it never \
@@ -852,14 +961,15 @@ mod tests {
             let v: Value = serde_json::from_str(&cased.content).unwrap();
             assert_eq!(
                 v["plugins"]["allow"],
-                json!(["Pixtuoid", "pixtuoid"]),
-                "a case-variant does not admit us — our exact id must be joined"
+                json!(["Pixtuoid"]),
+                "upstream lowercases ids, so a case-variant already admits us — no duplicate"
             );
             assert!(
                 verify_schema(&cased.content).issues.is_empty(),
-                "…and the joined list is then sound"
+                "…and the list is sound as it stands"
             );
-            // Whitespace IS trimmed upstream, so a padded entry is already us.
+            // Whitespace IS trimmed upstream (`policy_id` cites it), so a padded entry
+            // is already us.
             let padded = merge_install(r#"{"plugins":{"allow":[" pixtuoid "]}}"#, "").unwrap();
             assert_eq!(
                 serde_json::from_str::<Value>(&padded.content).unwrap()["plugins"]["allow"],
@@ -867,23 +977,121 @@ mod tests {
                 "a padded form of our id is already us — no duplicate"
             );
 
-            let empty = merge_install(r#"{"plugins":{"allow":[]}}"#, "").unwrap();
-            let v: Value = serde_json::from_str(&empty.content).unwrap();
+            // Upstream drops a blank id, so `[" "]` is as empty as `[]`.
+            for unrestricted in [json!([]), json!([" "])] {
+                let input = json!({ "plugins": { "allow": unrestricted } }).to_string();
+                let empty = merge_install(&input, "").unwrap();
+                let v: Value = serde_json::from_str(&empty.content).unwrap();
+                assert_eq!(
+                    v["plugins"]["allow"], unrestricted,
+                    "an empty allowlist must not be written into"
+                );
+                let verdict = verify_schema(&empty.content);
+                assert!(
+                    verdict.issues.is_empty(),
+                    "an empty allowlist permits every plugin — not a break: {:?}",
+                    verdict.issues
+                );
+                assert!(
+                    !verdict.notes.iter().any(|n| n.contains("`plugins.allow`")),
+                    "…and not worth a note either: {:?}",
+                    verdict.notes
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn a_policy_id_is_js_trim_then_lowercase() {
+        for ours in [
+            "pixtuoid",
+            "PIXTUOID",
+            " Pixtuoid\t",
+            "\u{FEFF}pixtuoid\u{3000}",
+        ] {
+            assert_eq!(policy_id(ours).as_deref(), Some(PLUGIN_ID), "{ours:?}");
+        }
+        assert_eq!(
+            policy_id("\u{85}pixtuoid").as_deref(),
+            Some("\u{85}pixtuoid"),
+            "NEL is Unicode White_Space but not ECMAScript white space"
+        );
+        for blank in ["", " \u{FEFF}\n"] {
+            assert_eq!(policy_id(blank), None, "{blank:?}");
+        }
+    }
+
+    #[test]
+    fn every_entries_key_upstream_reads_as_our_id_is_ours() {
+        in_state_dir(|| {
+            let installed = merge_install(
+                r#"{"plugins":{"entries":{"Pixtuoid":{"enabled":false},"anthropic":{"enabled":true}}}}"#,
+                "",
+            )
+            .unwrap();
+            let v: Value = serde_json::from_str(&installed.content).unwrap();
             assert_eq!(
-                v["plugins"]["allow"].as_array().map(Vec::len),
-                Some(0),
-                "an empty allowlist must not be written into"
+                v["plugins"]["entries"],
+                json!({
+                    "anthropic": { "enabled": true },
+                    PLUGIN_ID: { "enabled": true, "hooks": { "allowConversationAccess": true } },
+                }),
+                "install leaves ONE entry upstream reads as ours, so none overrides it"
             );
-            let verdict = verify_schema(&empty.content);
+
+            let mut cased = v.clone();
+            let entries = cased["plugins"]["entries"].as_object_mut().unwrap();
+            let ours = entries.shift_remove(PLUGIN_ID).unwrap();
+            entries.insert("PixTuoid".into(), ours);
+            let verdict = verify_schema(&cased.to_string());
             assert!(
                 verdict.issues.is_empty(),
-                "an empty allowlist permits every plugin — not a break: {:?}",
+                "a case-variant key IS our entry: {:?}",
                 verdict.issues
             );
+
+            let mut shadowed = v.clone();
+            shadowed["plugins"]["entries"]["PIXTUOID"] = json!({ "enabled": false });
+            let verdict = verify_schema(&shadowed.to_string());
             assert!(
-                !verdict.notes.iter().any(|n| n.contains("`plugins.allow`")),
-                "…and not worth a note either: {:?}",
-                verdict.notes
+                verdict
+                    .issues
+                    .iter()
+                    .any(|i| i.contains("more than once") && i.ends_with("reconnect OpenClaw")),
+                "a second spelling overrides ours field by field upstream: {:?}",
+                verdict.issues
+            );
+
+            let removed = merge_uninstall(&shadowed.to_string()).unwrap();
+            let v: Value = serde_json::from_str(&removed.content).unwrap();
+            assert_eq!(
+                v["plugins"]["entries"],
+                json!({ "anthropic": { "enabled": true } }),
+                "every spelling of our entry goes, and its grant with it"
+            );
+        });
+    }
+
+    #[test]
+    fn install_folds_every_spelling_into_ours_keeping_each_setting() {
+        in_state_dir(|| {
+            let input = json!({ "plugins": { "entries": {
+                "pixtuoid": { "enabled": false, "config": { "mode": "ours" } },
+                "Pixtuoid": {
+                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": false },
+                    "config": { "mode": "alias", "extra": 1 },
+                },
+            } } });
+            let out = merge_install(&input.to_string(), "").unwrap();
+            let v: Value = serde_json::from_str(&out.content).unwrap();
+            assert_eq!(
+                v["plugins"]["entries"],
+                json!({ PLUGIN_ID: {
+                    "enabled": true,
+                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": true },
+                    "config": { "mode": "ours", "extra": 1 },
+                } }),
+                "every spelling's settings survive, ours winning, then our own fields"
             );
         });
     }
@@ -907,10 +1115,13 @@ mod tests {
                 "a denylist naming us is a HARD break: {:?}",
                 verdict.issues
             );
-            let verdict = with(&|v| v["plugins"]["deny"] = json!(["Pixtuoid"]));
+            let verdict = with(&|v| v["plugins"]["deny"] = json!([" Pixtuoid"]));
             assert!(
-                verdict.issues.is_empty(),
-                "a case-variant in deny is NOT us — must not report a break: {:?}",
+                verdict
+                    .issues
+                    .iter()
+                    .any(|i| i.contains("`plugins.deny` lists pixtuoid")),
+                "upstream trims and lowercases ids, so a variant in deny blocks us: {:?}",
                 verdict.issues
             );
 
@@ -1016,23 +1227,21 @@ mod tests {
                 v["gateway"] = json!({ "reload": { "mode": mode } });
                 verify_schema(&v.to_string())
             };
-            for mode in ["off", "hot"] {
-                let verdict = with_mode(mode);
-                assert!(
-                    verdict.issues.is_empty(),
-                    "{mode}: the user's own reload switch is not OUR break: {:?}",
-                    verdict.issues
-                );
-                assert!(
-                    verdict
-                        .notes
-                        .iter()
-                        .any(|n| n.contains("gateway.reload.mode") && n.contains(mode)),
-                    "{mode}: must be surfaced as the reason nothing loaded yet: {:?}",
-                    verdict.notes
-                );
-            }
-            for mode in ["restart", "hybrid"] {
+            let verdict = with_mode("off");
+            assert!(
+                verdict.issues.is_empty(),
+                "the user's own reload switch is not OUR break: {:?}",
+                verdict.issues
+            );
+            assert!(
+                verdict
+                    .notes
+                    .iter()
+                    .any(|n| n.contains("gateway.reload.mode = \"off\"")),
+                "must be surfaced as the reason nothing loaded yet: {:?}",
+                verdict.notes
+            );
+            for mode in ["hot", "restart", "hybrid"] {
                 assert!(
                     !with_mode(mode)
                         .notes
@@ -1211,8 +1420,34 @@ mod tests {
                 .expect("valid json");
             assert_eq!(
                 v["plugins"]["allow"],
-                json!(["anthropic", "Pixtuoid"]),
-                "only OUR exact id is un-joined; the user's own entries survive, got {v}"
+                json!(["anthropic"]),
+                "a case-variant IS our id upstream, so it is un-joined with it, got {v}"
+            );
+        });
+    }
+
+    /// v0.23.0 joined exactly `PLUGIN_ID` onto any non-empty allowlist, so an
+    /// upgrader can hold `[" ", "pixtuoid"]`, which upstream reads as only us.
+    #[test]
+    fn uninstall_undoes_a_released_join_onto_a_list_that_restricted_nothing() {
+        in_state_dir(|| {
+            let connected: Value =
+                serde_json::from_str(&merge_install("{}", "").unwrap().content).unwrap();
+            let uninstalled = |allow: Value| {
+                let mut v = connected.clone();
+                v["plugins"]["allow"] = allow;
+                let out = merge_uninstall(&v.to_string()).unwrap();
+                serde_json::from_str::<Value>(&out.content).unwrap()["plugins"]["allow"].clone()
+            };
+            assert_eq!(
+                uninstalled(json!([" ", "pixtuoid"])),
+                json!([" "]),
+                "the list v0.23.0 joined comes back as it found it"
+            );
+            assert_eq!(
+                uninstalled(json!([" ", "Pixtuoid"])),
+                json!([" ", "Pixtuoid"]),
+                "no version joined this spelling, so it is the user's only restriction"
             );
         });
     }
@@ -1220,19 +1455,18 @@ mod tests {
     #[test]
     fn uninstall_never_empties_the_allowlist_even_when_every_entry_is_ours() {
         in_state_dir(|| {
-            // Upstream trims, so a padded copy is the SAME id — the first two inputs are
-            // lists whose every entry is ours.
             for input in [
-                r#"{"plugins":{"allow":["pixtuoid"," pixtuoid "]}}"#,
+                r#"{"plugins":{"allow":["pixtuoid"," PIXTUOID "]}}"#,
                 r#"{"plugins":{"allow":["pixtuoid","pixtuoid"]}}"#,
                 r#"{"plugins":{"allow":["pixtuoid"]}}"#,
             ] {
                 let installed = merge_install(input, "").unwrap();
                 let out = merge_uninstall(&installed.content).unwrap();
                 let v: Value = serde_json::from_str(&out.content).unwrap();
-                let allow = v["plugins"]["allow"].as_array();
                 assert!(
-                    allow.is_none_or(|a| !a.is_empty()),
+                    v["plugins"]["allow"]
+                        .as_array()
+                        .is_some_and(|a| restricts(a)),
                     "uninstall emptied a curated allowlist (fail-OPEN) for {input}: {v}"
                 );
             }

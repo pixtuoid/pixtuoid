@@ -626,6 +626,74 @@ fn install_on_a_malformed_config_errors_without_rewriting() {
     }
 }
 
+/// A running gateway applies a config write unless `gateway.reload.mode` is `off`,
+/// so only then does a connect that changes it name the restart, as the note
+/// doctor shows, even when it replaces the plugin too: a restart loads that.
+#[test]
+fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
+    let oc_home = tempfile::TempDir::new().unwrap();
+    temp_env::with_var("OPENCLAW_STATE_DIR", Some(oc_home.path()), || {
+        let exe = std::env::current_exe().unwrap();
+        let connect = |config: &str, hook: &std::path::Path| {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let cfg = tmp.path().join("openclaw.json");
+            std::fs::write(&cfg, config).unwrap();
+            let hint = install_target_from(&OPENCLAW, Some(cfg.clone()), Some(hook.to_path_buf()))
+                .unwrap()
+                .post_install_hint;
+            (hint, verify_installed(&OPENCLAW, &cfg).notes)
+        };
+        let off = r#"{"gateway":{"reload":{"mode":"off"}}}"#;
+        let (hint, notes) = connect(off, &exe);
+        let hint = hint.expect("`off` never applies the write to a running gateway");
+        assert!(hint.contains("openclaw gateway restart"), "{hint}");
+        assert!(notes.iter().any(|n| n == hint), "{hint} / {notes:?}");
+        assert_eq!(
+            connect("{}", &exe).0,
+            None,
+            "the default reloads the plugin itself"
+        );
+        assert_eq!(
+            connect(off, std::path::Path::new("/b/pixtuoid-hook")).0,
+            Some(hint),
+            "the plugin replaced under `off`"
+        );
+    });
+}
+
+/// A hot reload loads a first install's plugin, never an overwritten one, so a
+/// connect that replaces the plugin, as a moved hook binary does, names its
+/// reload whether or not the config changed too, as does one that recreates it
+/// under a config left as it was.
+#[test]
+fn an_openclaw_connect_that_replaces_the_plugin_names_its_reload() {
+    let oc_home = tempfile::TempDir::new().unwrap();
+    temp_env::with_var("OPENCLAW_STATE_DIR", Some(oc_home.path()), || {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cfg = tmp.path().join("openclaw.json");
+        std::fs::write(&cfg, "{}").unwrap();
+        let connect = |hook: &str| {
+            install_target_from(&OPENCLAW, Some(cfg.clone()), Some(PathBuf::from(hook)))
+                .unwrap()
+                .post_install_hint
+        };
+        let reload = format!("openclaw plugins reload {}", openclaw::PLUGIN_ID);
+        assert_eq!(connect("/a/pixtuoid-hook"), None, "a first install");
+        let config = std::fs::read_to_string(&cfg).unwrap();
+        let hint = connect("/b/pixtuoid-hook").expect("the plugin replaced");
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), config);
+        assert!(hint.contains(&reload), "{hint}");
+        std::fs::write(&cfg, "{}").unwrap();
+        let hint = connect("/c/pixtuoid-hook").expect("replaced beside a config write");
+        assert!(hint.contains(&reload), "{hint}");
+        assert_eq!(connect("/c/pixtuoid-hook"), None, "nothing changed");
+        let plugin_dir = oc_home.path().join("plugins").join(openclaw::PLUGIN_ID);
+        std::fs::remove_file(plugin_dir.join("index.js")).unwrap();
+        let hint = connect("/c/pixtuoid-hook").expect("recreated under an unchanged config");
+        assert!(hint.contains(&reload), "{hint}");
+    });
+}
+
 #[test]
 fn install_on_a_malformed_config_leaves_no_orphan_beside_files() {
     // A present-but-malformed config must bail BEFORE the files beside it are
