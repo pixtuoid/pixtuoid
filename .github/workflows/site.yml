@@ -40,8 +40,8 @@ jobs:
         run: npm run audit
 
   # A PR that changes the page, a doc it renders or its web crates runs `check`
-  # on the light tier too: the queue can merge it on that tier alone, which is
-  # how #1978 reached main past the landing page's Lighthouse budget.
+  # on the light tier too, so a page that fails it reds the PR before it
+  # queues rather than failing a batch.
   scope:
     name: site runtime in scope
     runs-on: ubuntu-latest

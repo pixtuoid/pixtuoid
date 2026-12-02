@@ -25,9 +25,7 @@ permissions:
 jobs:
   # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
   # pushes run the light tier and pass ci-gate on it; the full tier runs on
-  # main, and on the merge queue's draft PR for every queued PR, since a
-  # two-step queue never merges directly
-  # (https://docs.mergify.com/merge-queue/direct-merge/#in-both-cases).
+  # main and on every merge-queue draft (docs/CONTRIBUTING.md#how-mergify-merges).
   tier:
     runs-on: ubuntu-latest
     timeout-minutes: 2
