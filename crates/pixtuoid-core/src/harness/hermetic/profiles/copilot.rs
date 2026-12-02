@@ -41,13 +41,13 @@ pub(crate) const PROFILE: Profile = Profile {
         "-p",
         Placeholder::Prompt.as_str(),
     ]),
-    // GitHub's servers kept out
-    // (https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-llm-models#running-in-offline-mode),
-    // and the model `providers.json` declares, spelled as `--model` takes it
-    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson,
-    // https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#supported-models).
     env: &[
+        // GitHub's servers kept out
+        // (https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-llm-models#running-in-offline-mode).
         ("COPILOT_OFFLINE", "true"),
+        // The model `providers.json` declares, spelled as `--model` takes it
+        // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson,
+        // https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#supported-models).
         ("COPILOT_MODEL", "hermetic/gpt-4.1"),
     ],
     homes: &[],
@@ -84,8 +84,8 @@ pub(crate) const PROFILE: Profile = Profile {
             path: "config.json",
             template: "{\"trustedFolders\": [\"{workspace_slashed}\"]}\n",
         },
-        // The scripted model as a BYOK provider, in the file upstream
-        // documents over its legacy `COPILOT_PROVIDER_*` variables
+        // The scripted model as a BYOK provider, in the file upstream documents;
+        // it calls the `COPILOT_PROVIDER_*` variables legacy
         // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson).
         ConfigFile {
             home: "COPILOT_HOME",
