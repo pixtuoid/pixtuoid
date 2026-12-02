@@ -11,7 +11,7 @@ it decides a post; rules change.
 |---|---|---|
 | Hacker News | Human only: "Please don't put generated text in HN posts" | https://news.ycombinator.com/newsguidelines.html |
 | V2EX | Human only: "请不要把 AI 生成的内容发送到这里" | https://www.v2ex.com/about |
-| This Week in Rust | Human only: "Community links should be written by humans" | https://github.com/rust-lang/this-week-in-rust/blob/master/README.md |
+| This Week in Rust | Human only: "We expect community links to be articles that were created by humans. We don't accept articles written by LLMs." | https://github.com/rust-lang/this-week-in-rust/blob/main/README.md |
 | awesome-claude-code | Human only: recommendations "must be created by human beings" | https://github.com/hesreallyhim/awesome-claude-code/blob/main/CONTRIBUTING.md |
 | 小红书, 即刻, B站 | Generated content must be declared and carry the platform's AI label (《人工智能生成合成内容标识办法》 Art. 10, in force 2025-09-01) | https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm |
 | X, Threads, Bluesky, Mastodon | No rule found against drafted text; posting through an API needs X's "Automated" label | https://docs.x.com/developer-guidelines |
@@ -23,7 +23,7 @@ it decides a post; rules change.
 - 280 weighted chars; a URL counts 23, CJK and emoji count 2 each (https://docs.x.com/fundamentals/counting-characters).
 - Media: 4 images (5 MB each), or 1 GIF (≤15 MB, ≤1280×1080, ≤350 frames), or 1 video (H.264/AAC, 1280×720 or 720×1280) (https://docs.x.com/x-api/media/quickstart/best-practices).
 - No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, search index).
-- Post by hand: API posting requires the account's "Automated" label and a bot bio.
+- Post by hand: API posting requires the account's "Automated" label and a bot bio (https://docs.x.com/developer-guidelines).
 - Hashtags: "no more than 2" per post is X's own best practice (https://help.x.com/en/using-x/how-to-use-hashtags, search index).
 - Link in the body, with enough context about what's behind it (X's head of product, Apr 2026, x.com/nikitabier/status/2043428612108644848, via roboin.io).
 - Replies count most: the 2023 open-sourced ranker weights a reply 13.5, a reply the author engages 75, a like 0.5 (github.com/twitter/the-algorithm-ml, projects/home/recap/README.md; may have changed).
@@ -99,8 +99,8 @@ it decides a post; rules change.
 - Form or email at https://terminaltrove.com/submit/ (search index): ~100-char tagline, 2–3 standout features, what makes it different, who it's for, install per package manager, a PNG/GIF/MP4 preview, whether you're the author.
 
 ### awesome lists
-- awesome-claude-code: ≥100 stars, or ≥14 days old with ongoing commits; web issue form only (no PR, no `gh`); 1–3 sentences, 10–500 chars, "not a sales pitch", no emoji; its checklist asks that the resource be specific to Claude Code.
-- rothgar/awesome-tuis: repo ≥6 months old (CI checks the first commit); alphabetical order is CI-checked (`.github/pull_request_template.md`).
+- awesome-claude-code: ≥100 stars, or ≥14 days old with ongoing commits; web issue form only (no PR, no `gh`); 1–3 sentences, 10–500 chars, "not a sales pitch", no emoji; its checklist asks that the resource be specific to Claude Code (CONTRIBUTING.md; `.github/ISSUE_TEMPLATE/recommend-resource.yml`).
+- rothgar/awesome-tuis: repo ≥6 months old (`.github/pull_request_template.md`), counted from the later of the first commit and the repo's creation date (`.github/src/readme_pr_repo_first_commit.py`); alphabetical order is CI-checked (`.github/src/readme_pr_alphabetical.py`).
 
 ### Product Hunt (an app launch)
 - Tagline ≤60 chars; square 240×240 thumbnail whose first frame stands alone; gallery 1270×760, ≥2 images; video on YouTube; schedule for 12:01am PT (https://www.producthunt.com/launch/preparing-for-launch).

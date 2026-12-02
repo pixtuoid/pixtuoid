@@ -222,14 +222,14 @@ itself:
   ([Cargo](https://doc.rust-lang.org/cargo/reference/workspaces.html)). The
   session whose subagent made the copy deletes it once that subagent ends.
 - **A deliverable a session reads after its subagent ends goes to the main
-  checkout's gitignored `target/<agent>/`, written from the shell.** Claude
+  checkout's gitignored `target/<subagent>/`, written from the shell.** Claude
   Code can remove a subagent's worktree once its `git status` is clean and it
   has no new commits, gitignored files aside, and it refuses a worktree
   subagent's Edit or Write into the main checkout, though not a `cp`
   ([worktrees](https://code.claude.com/docs/en/worktrees.md)).
 - **A subagent that builds in a worktree of its own runs `cargo clean` there
   last.** Its target otherwise stays until the worktree goes; in the main
-  checkout, `cargo clean` would take every `target/<agent>/` with it.
+  checkout, `cargo clean` would take every `target/<subagent>/` with it.
 - **Remove a PR's worktree and local branch once it merges.**
 - **Add to an open PR first.** A change to a surface an open PR already
   touches goes into that PR.

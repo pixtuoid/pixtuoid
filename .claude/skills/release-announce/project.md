@@ -16,6 +16,8 @@ the feeling in the backstory.
 
 ## What it is, in its own words
 The tagline: `Cargo.toml`'s `description`, which the README and the site carry.
+Quote it only where a listing asks for the project's own line (Terminal
+Trove's tagline field); a post's body says what it is in plain words.
 
 ## Verified behaviour to describe
 `site/src/features.json`, from which the README's feature table is generated,
@@ -26,7 +28,6 @@ plus: an idle coworker wanders off its desk.
   short paragraph of what it is, then a list of what's new. Lists and spoken
   phrasing stay. Too stiff reads as a release note; too loose (all lowercase,
   fragments, "been building…") reads as trying.
-- No marketing words, no "!", no superlatives.
 - Chinese: natural spoken Chinese, not translated English; 小红书 may use its
   usual emoji section headers and `·` lists.
 - Nothing should read as obviously AI-written.
@@ -53,7 +54,7 @@ Re-check the alt text against it whenever it is re-rendered.
   and the bottom bar lists the tools in use: Bash, Grep, Read, Write.
 
 ## Install channels
-`site/src/install.json`. Wait for Homebrew's autobump before posting.
+`site/src/install.json`.
 
 ## Approved posts
 The maintainer's final text for each platform, newest first, as the model for

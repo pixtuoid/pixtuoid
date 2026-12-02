@@ -72,10 +72,9 @@ Each platform gets its own text: no two posts share wording, which X treats as
 spam and every community reads as a copy-paste (opinion).
 
 What each one gets depends on who may write it (the table in the reference):
-- **Human-only platforms** (HN, V2EX, This Week in Rust, awesome-claude-code):
-  a fact sheet and an outline, never a finished post. The maintainer writes it
+- **Human-only platforms** (the table's "Human only" rows): a fact sheet and an outline, never a finished post. The maintainer writes it
   in their own words.
-- **Chinese platforms** (小红书, 即刻, B站): a draft in natural Chinese. The
+- **Chinese platforms** (the table's labelling row): a draft in natural Chinese. The
   labelling regulation in the reference applies to whoever publishes: a post
   that goes up as generated text is declared and carries the platform's AI
   label. Name it once; the maintainer decides what is published.
@@ -87,8 +86,7 @@ What each one gets depends on who may write it (the table in the reference):
 - **Feed platforms**: a ready draft inside the platform's limits.
 
 Write it the way the maintainer would post it, in the register the project
-file sets: tidy and conversational, a short paragraph of what it is, then a
-plain list of what's new. Lists and spoken phrasing are fine; what gives
+file's Voice sets. What gives
 generated text away is sameness and gloss (opinion, from what reads as written
 by a person):
 - mirrored clauses, "not X, but Y", and a closing line that sums up the post;
