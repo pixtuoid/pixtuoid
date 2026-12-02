@@ -227,8 +227,9 @@ itself:
   has no new commits, gitignored files aside, and it refuses a worktree
   subagent's Edit or Write into the main checkout, though not a `cp`
   ([worktrees](https://code.claude.com/docs/en/worktrees.md)).
-- **A subagent that builds runs `cargo clean` on its worktree last.** Its
-  target otherwise stays until the worktree goes.
+- **A subagent that builds in a worktree of its own runs `cargo clean` there
+  last.** Its target otherwise stays until the worktree goes; in a shared
+  checkout, `cargo clean` would take every `target/<agent>/` with it.
 - **Remove a PR's worktree and local branch once it merges.**
 - **Add to an open PR first.** A change to a surface an open PR already
   touches goes into that PR.

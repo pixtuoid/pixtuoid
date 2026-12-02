@@ -31,7 +31,7 @@ it decides a post; rules change.
 - Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter).
 
 ### Hashtags elsewhere
-- Mastodon: hashtags are how a post is found (no algorithm); use 2–3 in CamelCase (#RustLang, opinion), never only links and tags (fosstodon's rule).
+- Mastodon: hashtags are how a post is found; use 2–3 in CamelCase (#RustLang, opinion), never only links and tags (fosstodon's rule).
 - Bluesky: make them tag facets so they reach tag feeds (#rustlang) (opinion).
 - Threads: one topic tag per post (API limit).
 - 小红书: topic tags are the norm. 即刻: no hashtags; post into a relevant 圈子. Reddit, HN, V2EX: none (opinion, from each community's norm).
@@ -65,14 +65,14 @@ it decides a post; rules change.
 ### Reddit
 - This Week in Rust takes Project/Tooling items only from r/rust, which must follow r/rust's rules (https://github.com/rust-lang/this-week-in-rust/issues/8575).
 - Subreddit rules differ and are stricter than Reddit's own; read them live. One subreddit per day, never the same text to several (opinion).
-- r/rust: OSI-licensed open source meets the self-promotion bar, and the post must be about Rust; lead with the Rust angle (wiki via a mirror, search index).
+- r/rust: OSI-licensed open source meets the self-promotion bar, and the post must be about Rust; lead with the Rust angle (opinion, from the r/rust wiki read through a mirror).
 - The title is the whole pitch; upload video natively where allowed, add your own top comment at once (link, what, why, stack), set flair (opinion).
 
 ### 小红书
-- Primary rules unreadable without a browser. Secondary reports say links, QR codes and contact handles that lead off the platform are punished (unverified): put the project name, not a URL, in the post.
+- Primary rules unreadable without a browser. Secondary reports say links, QR codes and contact handles that lead off the platform are punished (opinion, from unverified secondary reports): put the project name, not a URL, in the post.
 - Image-first; write in Chinese (opinion).
 - The feed is two columns of cover plus two title lines, so the cover carries the pitch: big Chinese text on 3:4 (1080×1440) (canva.cn/learn/xiaohongshu-note-cover). A note has one ratio, and other images are padded white; a video's cover defaults to frame 1, so re-pick it at upload (canva.cn/learn/redbook-note-cover-design).
-- Title ≤20 chars, 5–10 topic tags at the end (third-party tools, search index; check the composer).
+- Title ≤20 chars, 5–10 topic tags at the end (opinion, from third-party tools; check the composer).
 
 ### V2EX
 - 分享创造 is for an independent developer's own work; marketing belongs in 推广, and repeat misplacement "可能会对账号产生影响" (https://www.v2ex.com/help/node).
