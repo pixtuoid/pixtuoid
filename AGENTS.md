@@ -123,6 +123,8 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
 
 - Non-trivial work runs as [an arc](docs/CONTRIBUTING.md#the-arc-loop). Read
   each step there before taking it, never from recall.
+- Before running sessions or subagents side by side, read
+  [CONTRIBUTING's Parallel sessions](docs/CONTRIBUTING.md#parallel-sessions).
 - The CI review applies REVIEW.md. The org's local-review skill runs that
   review first, when [the org rules](#org-rules)' Local review says. An agent without the
   plugin reads the skill's
@@ -150,7 +152,7 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
     its runs. Closing leaves them queued, and a plain cancel still runs the
     `always()` gate jobs.
 
-Repo skills (committed): `beautify-decoration`, `add-source`.
+Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`.
 
 ## Conventions
 
