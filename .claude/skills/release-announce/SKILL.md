@@ -62,8 +62,9 @@ Three tiers, by what the release carries (opinion, from each platform's rules):
 | Community | a release worth a discussion, rotating so no community hears from us every time | Reddit (one subreddit per post, r/rust for Rust-relevant work, which also feeds This Week in Rust), 小红书, V2EX, Bilibili, YouTube Shorts |
 | Once | the first full post, or a major overhaul | Show HN, Product Hunt, Terminal Trove, awesome lists |
 
-Check `history.md`: a community that heard from us recently, or a once-only
-platform already used, is skipped, with the reason given.
+Check `history.md`: a community that heard from us recently is skipped, and so
+is a once-only platform already used unless this is a major overhaul that meets
+that platform's relaunch rule in the reference; give the reason either way.
 
 ## 4. Write per platform
 
@@ -75,8 +76,9 @@ What each one gets depends on who may write it (the table in the reference):
   a fact sheet and an outline, never a finished post. The maintainer writes it
   in their own words.
 - **Chinese platforms** (小红书, 即刻, B站): a draft in natural Chinese. The
-  labelling regulation in the reference applies to whoever publishes; name it
-  once, and the maintainer decides whether to turn the platform's AI label on.
+  labelling regulation in the reference applies to whoever publishes: a post
+  that goes up as generated text is declared and carries the platform's AI
+  label. Name it once; the maintainer decides what is published.
 - **Reddit**: every tool here is blocked from it, the Claude Chrome extension
   included ("not allowed due to safety restrictions"; opinion, observed 2026-11-03). Ask the maintainer to
   paste each target subreddit's rules page, draft to them, and leave the
