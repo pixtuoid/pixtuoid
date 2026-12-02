@@ -70,8 +70,8 @@ const PLUGIN_MENTION: &str = "pixtuoid";
 /// The fallback when a config cannot be PARSED for a real answer — without it, a
 /// never-connected OpenClaw user with a comment in their legal-JSON5 config was reported
 /// hooks-INSTALLED and then verified BROKEN. Lowercased for `kimi`, whose marker is the
-/// UPPERCASE `PIXTUOID_SOURCE=kimi`; an OpenClaw plugin id is
-/// case-SENSITIVE upstream (`openclaw::is_plugin_id`) — don't harmonize the two.
+/// UPPERCASE `PIXTUOID_SOURCE=kimi`; upstream lowercases an OpenClaw plugin id
+/// before it compares one too ([`openclaw::policy_id`] cites it).
 fn config_mentions_us(content: &str) -> bool {
     content.to_ascii_lowercase().contains(PLUGIN_MENTION)
 }
@@ -517,8 +517,7 @@ pub(crate) struct InstallReport {
     /// True when the bare `pixtuoid-hook` isn't on PATH (Claude/Unix, no explicit
     /// hook).
     pub path_warning: bool,
-    /// The target's `post_install_hint` — a step the user must still take for the
-    /// install to take effect (OpenClaw's running gateway must restart).
+    /// The target's [`Target::post_install_hint`] after this connect.
     pub post_install_hint: Option<&'static str>,
 }
 
@@ -610,7 +609,7 @@ fn install_target_from(
             (outcome, Vec::new())
         }
     };
-    write_beside(&beside)?;
+    let plugin = write_beside(&beside)?;
     // Independent of whether the content changed — a no-op re-install on a box without
     // pixtuoid-hook on PATH would otherwise warn nothing. Skipped for an embedded path.
     let path_warning = t.binary_strategy == BinaryStrategy::BareNameOnPath
@@ -644,7 +643,9 @@ fn install_target_from(
             InstallOutcome::AlreadyUpToDate
         },
         path_warning,
-        post_install_hint: t.post_install_hint,
+        post_install_hint: t
+            .post_install_hint
+            .and_then(|h| h.after(&outcome.content, outcome.changed, plugin)),
     })
 }
 
@@ -719,11 +720,16 @@ fn strip_outcome(
 /// deleted or tampered plugin file. Each file is its own lock target, disjoint from the
 /// primary's lock the caller holds and taken in a consistent primary→file order, so no
 /// self-deadlock.
-fn write_beside(files: &[(PathBuf, String)]) -> Result<()> {
+fn write_beside(files: &[(PathBuf, String)]) -> Result<target::PluginWrite> {
+    let mut plugin = target::PluginWrite::default();
     for (p, c) in files {
-        write_owned_file(p, || Ok(Some(c.clone())))?;
+        if let Some(was) = write_owned_file(p, || Ok(Some(c.clone())))? {
+            plugin.written = true;
+            // A file it creates reads as empty.
+            plugin.replaced |= !was.is_empty();
+        }
     }
-    Ok(())
+    Ok(plugin)
 }
 
 /// Rewrite `t`'s retired stub, where it sits byte-exact, to what a disconnect now
