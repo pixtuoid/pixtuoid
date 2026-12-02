@@ -24,7 +24,8 @@ use crate::harness::reads::{
     blank_of, child_pointer, embedded_json, is_hook_payloads, is_shim_stamp, string_leaves,
 };
 use crate::harness::{
-    CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, captures, read_json,
+    CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, WireBody, WireLine,
+    captures, read_json,
 };
 use crate::source::registry::ChildEndInference;
 use crate::{AgentEvent, AgentId};
@@ -721,10 +722,10 @@ fn judge(
         ));
     }
 
-    let payloads = hook_lines(dir)?;
+    let payloads = hook_lines(p.source, dir)?;
     let observed: BTreeSet<String> = payloads
         .iter()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter_map(|l| serde_json::from_str::<Value>(l.as_str()).ok())
         .filter_map(|v| (p.event_name)(&v).map(Cow::into_owned))
         .collect();
     for want in scenario.expects {
@@ -757,18 +758,21 @@ fn judge(
     if !payloads.is_empty() {
         absorb(HOOK_PAYLOADS, Drive::hooks().lines(&payloads), findings);
     }
-    let files = crate::harness::capture_files_under(p.source, dir);
+    let mut files = Vec::new();
+    for file in crate::harness::capture_files_under(p.source, dir) {
+        let body = WireBody::unchecked(std::fs::read(&file)?);
+        files.push((file, body));
+    }
     // A seeded transcript's drive reads its meta file itself.
-    for t in &files {
+    for (t, body) in &files {
         let Some(drive) = Drive::for_file(p.source, t)
             .filter(|d| matches!(d.kind(), FileKind::Session | FileKind::Records))
         else {
             continue;
         };
-        let bytes = std::fs::read(t)?;
         absorb(
             &t.display().to_string(),
-            drive.seeded().body(&bytes),
+            drive.seeded().body(body),
             findings,
         );
     }
@@ -1508,13 +1512,15 @@ fn breadcrumbs(scene: &str, findings: &mut Vec<(Label, String)>) {
     }
 }
 
-fn hook_lines(dir: &Path) -> std::io::Result<Vec<String>> {
-    match std::fs::read_to_string(dir.join(HOOK_PAYLOADS)) {
-        Ok(text) => Ok(text
-            .lines()
-            .filter(|l| !l.trim().is_empty())
-            .map(str::to_owned)
-            .collect()),
+/// A run's hook payloads: the shim's own output, so wire bytes.
+fn hook_lines(source: &str, dir: &Path) -> std::io::Result<Vec<WireLine>> {
+    let file = dir.join(HOOK_PAYLOADS);
+    match std::fs::read_to_string(&file) {
+        Ok(text) => Ok(
+            (crate::harness::wire_units(source, &file, &text).into_iter())
+                .map(|unit| WireLine::unchecked(unit.to_owned()))
+                .collect(),
+        ),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(e) => Err(e),
     }

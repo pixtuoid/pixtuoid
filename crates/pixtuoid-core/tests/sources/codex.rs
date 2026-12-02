@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::harness::{Drive, Driven, Fold, HOOK_PAYLOADS};
+use pixtuoid_core::harness::{Drive, Driven, Fold, HOOK_PAYLOADS, WireLine};
 use pixtuoid_core::source::AgentEvent;
 use serde_json::Value;
 
@@ -17,23 +17,23 @@ const SRC: &str = "codex";
 const SUBAGENT: &str = "subagent-hermetic";
 pub(super) const STOP_HOOK: &str = "subagent-stop-hook-hermetic";
 
-fn hooks_of(scenario: &str) -> Vec<String> {
+fn hooks_of(scenario: &str) -> Vec<WireLine> {
     super::captures::fixture_lines(
         &super::captures::scenario_dir(SRC, scenario).join(HOOK_PAYLOADS),
     )
 }
 
-fn hook_lines() -> Vec<String> {
+fn hook_lines() -> Vec<WireLine> {
     hooks_of(SUBAGENT)
 }
 
 /// The scenario's child rollout, the one whose head names a parent, and its
 /// lines.
-pub(super) fn child_rollout(scenario: &str) -> (PathBuf, Vec<String>) {
+pub(super) fn child_rollout(scenario: &str) -> (PathBuf, Vec<WireLine>) {
     pixtuoid_core::harness::transcripts_in(SRC, &super::captures::scenario_dir(SRC, scenario))
         .into_iter()
         .map(|t| (super::captures::fixture_lines(&t), t))
-        .find(|(lines, _)| parsed(&lines[0])["payload"]["parent_thread_id"].is_string())
+        .find(|(lines, _)| parsed(lines[0].as_str())["payload"]["parent_thread_id"].is_string())
         .map(|(lines, t)| (t, lines))
         .expect("the child's rollout")
 }
@@ -56,7 +56,7 @@ fn parsed(line: &str) -> Value {
 pub(super) fn ids(scenario: &str) -> (AgentId, AgentId) {
     let start = hooks_of(scenario)
         .iter()
-        .map(|l| parsed(l))
+        .map(|l| parsed(l.as_str()))
         .find(|v| v["hook_event_name"] == "SubagentStart")
         .expect("a SubagentStart");
     let id = |key: &str| AgentId::from_parts(SRC, start[key].as_str().expect("an id"));
@@ -70,14 +70,14 @@ fn fired(v: &Value, event: &str, by_child: bool) -> bool {
 }
 
 /// The line of `event` the root (`by_child: false`) or the child fired.
-pub(super) fn line_of(lines: &[String], event: &str, by_child: bool) -> usize {
+pub(super) fn line_of(lines: &[WireLine], event: &str, by_child: bool) -> usize {
     lines
         .iter()
-        .position(|l| fired(&parsed(l), event, by_child))
+        .position(|l| fired(&parsed(l.as_str()), event, by_child))
         .unwrap_or_else(|| panic!("a {event} line"))
 }
 
-fn drive(lines: &[String]) -> Driven {
+fn drive(lines: &[WireLine]) -> Driven {
     let d = Drive::hooks().lines(lines);
     d.assert_clean("codex subagent hooks");
     d
@@ -151,7 +151,7 @@ fn a_codex_child_works_under_its_root_and_its_turn_end_ends_it_alone() {
 #[test]
 fn a_child_outlives_its_blocked_subagent_stop_and_leaves_on_its_turn_end() {
     let lines = hooks_of(STOP_HOOK);
-    let wire: Vec<Value> = lines.iter().map(|l| parsed(l)).collect();
+    let wire: Vec<Value> = lines.iter().map(|l| parsed(l.as_str())).collect();
     let by_child = |event: &'static str| {
         let at = wire.iter().enumerate();
         at.filter(move |(_, v)| fired(v, event, true))
@@ -217,7 +217,7 @@ fn a_spawn_returning_after_its_child_started_leaves_the_child_running() {
 fn a_seeded_child_rollout_starts_under_the_parent_its_head_names() {
     let (parent, child) = ids(SUBAGENT);
     let (rollout, lines) = child_rollout(SUBAGENT);
-    let head = parsed(&lines[0]);
+    let head = parsed(lines[0].as_str());
     let d = rollout_drive(&rollout).lines(&lines);
     d.assert_clean("codex child rollout");
     let AgentEvent::SessionStart {

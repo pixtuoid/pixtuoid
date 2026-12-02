@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::mpsc;
 
-use pixtuoid_core::harness::{Drive, fixtures_dir, sources_root, transcript_in};
+use pixtuoid_core::harness::{Drive, WireLine, fixtures_dir, sources_root, transcript_in};
 use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::jsonl::{JsonlWatcher, ProbeSnapshot, force_polling_backend_for_tests};
 use pixtuoid_core::source::{AgentEvent, Source, Transport};
@@ -244,10 +244,10 @@ fn a_replay_closes() -> impl FnMut(&AgentEvent) -> bool {
 fn a_first_sight_ends(
     source: &str,
     transcript: &Path,
-    lines: &str,
+    lines: &[WireLine],
 ) -> impl FnMut(&AgentEvent) -> bool {
     let drive = Drive::transcript_at(source, transcript).expect("a transcript source");
-    let brackets = !drive.lines(lines.lines()).events.is_empty();
+    let brackets = !drive.lines(lines).events.is_empty();
     let mut closes = a_replay_closes();
     move |event| match brackets {
         true => closes(event),
@@ -303,17 +303,21 @@ fn split_before_last(
     source: &str,
     transcript: &Path,
     cut: impl Fn(&AgentEvent) -> bool,
-) -> (String, String) {
-    let body = std::fs::read_to_string(transcript).expect("a committed transcript");
+) -> (Vec<WireLine>, Vec<WireLine>) {
+    let mut lines = WireLine::read_recorded(transcript).expect("a committed transcript");
     let drive = Drive::transcript_at(source, transcript).expect("a transcript source");
-    let lines: Vec<&str> = body.lines().collect();
     let last = lines
         .iter()
-        .rposition(|line| drive.lines([*line]).events.iter().any(&cut))
+        .rposition(|line| drive.lines([line]).events.iter().any(&cut))
         .unwrap_or_else(|| panic!("{source}: no line decodes to it"));
     assert!(last > 0, "{source}: nothing before it");
-    let text = |part: &[&str]| part.iter().map(|l| format!("{l}\n")).collect();
-    (text(&lines[..last]), text(&lines[last..]))
+    let tail = lines.split_off(last);
+    (lines, tail)
+}
+
+/// `lines` as a file holds them.
+fn text(lines: &[WireLine]) -> String {
+    lines.iter().map(|l| format!("{}\n", l.as_str())).collect()
 }
 
 /// `head` written where `transcript` sits under `dir`, in a fresh root.

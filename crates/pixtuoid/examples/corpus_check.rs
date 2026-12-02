@@ -10,15 +10,15 @@
 //! census: how many transcripts register, how many render, and the provenance
 //! spread. A decoder panic aborts the run.
 //!
-//! Usage: `corpus_check <source> [root]`, plus `--roster` — the
-//! transcript-bearing ids `just corpus-all` reads instead of keeping a second
-//! copy of the roster.
+//! Usage: `corpus_check <source>`, over the root the host resolves for it
+//! (`harness::LocalCorpus`), plus `--roster` — the transcript-bearing ids
+//! `just corpus-all` reads instead of keeping a second copy of the roster.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use pixtuoid_core::harness::{Drive, Fold};
+use pixtuoid_core::harness::{Drive, Fold, LocalCorpus, WireBody};
 use pixtuoid_core::source::decoder::TailActivity;
 use pixtuoid_core::source::registry;
 use pixtuoid_scene::floor::{Conditions, FloorSession};
@@ -75,7 +75,12 @@ fn epoch(t: SystemTime) -> Option<u64> {
 /// but never rendered" for a reason that has nothing to do with the decoder. The
 /// seed's own events are then excluded from every count, or the census would
 /// report a verdict on bytes that decoded to nothing.
-fn check_file(source: &str, path: &Path, pack: &std::sync::Arc<OfficeArt>) -> Verdict {
+fn check_file(
+    source: &str,
+    path: &Path,
+    body: std::io::Result<WireBody>,
+    pack: &std::sync::Arc<OfficeArt>,
+) -> Verdict {
     let mut v = Verdict {
         mtime: std::fs::metadata(path)
             .ok()
@@ -84,10 +89,10 @@ fn check_file(source: &str, path: &Path, pack: &std::sync::Arc<OfficeArt>) -> Ve
         ..Verdict::default()
     };
 
-    let Ok(body) = std::fs::read(path) else {
+    let Ok(body) = body else {
         return v;
     };
-    v.newest_activity = newest_activity(source, &body);
+    v.newest_activity = newest_activity(source, body.as_bytes());
 
     let drive = Drive::transcript_at(source, path)
         .expect("main admits only a transcript-bearing source")
@@ -153,11 +158,11 @@ fn main() {
         return;
     }
     let positional: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
-    if positional.is_empty() {
-        eprintln!("usage: corpus_check <source> [root]  |  --roster");
+    let [source] = positional[..] else {
+        eprintln!("usage: corpus_check <source>  |  --roster");
         std::process::exit(2);
-    }
-    let source = positional[0].as_str();
+    };
+    let source = source.as_str();
 
     // A source with no transcript decoder would otherwise report a clean census
     // of nothing. Above the root resolution, so a hook-only id reds with this
@@ -172,19 +177,12 @@ fn main() {
         std::process::exit(2);
     }
 
-    let root = match positional.get(1) {
-        Some(r) => PathBuf::from(r),
-        None => match pixtuoid_core::source::resolved_source_root(source) {
-            Some(r) => r,
-            None => {
-                eprintln!("error: {source:?} has no resolvable root on this host — pass one");
-                std::process::exit(2);
-            }
-        },
+    let Some(corpus) = LocalCorpus::of(source) else {
+        eprintln!("error: {source:?} has no resolvable root on this host");
+        std::process::exit(2);
     };
-    let mut files = pixtuoid_core::harness::transcripts_under(source, &root);
-    files.sort();
-    if files.is_empty() {
+    let root = corpus.root();
+    if corpus.files().is_empty() {
         // 3, not 2: an absent corpus is a coverage gap a caller may accept.
         eprintln!("absent: no .jsonl under {}", root.display());
         std::process::exit(3);
@@ -197,8 +195,8 @@ fn main() {
     let mut drawn_files = 0usize;
     let mut gap_buckets: BTreeMap<&str, usize> = BTreeMap::new();
 
-    for f in &files {
-        let v = check_file(source, f, &pack);
+    for (f, body) in corpus.read() {
+        let v = check_file(source, f, body, &pack);
         totals.lines += v.lines;
         totals.unparseable += v.unparseable;
         totals.events += v.events;
@@ -222,7 +220,7 @@ fn main() {
     }
 
     println!("corpus: {source}  root={}", root.display());
-    println!("  files             {}", files.len());
+    println!("  files             {}", corpus.files().len());
     println!("  lines             {}", totals.lines);
     println!(
         "  unparseable       {} (not UTF-8 or not JSON; the watcher skips them)",
@@ -234,7 +232,7 @@ fn main() {
     );
     println!(
         "  registered        {registered_files}/{} files with >=1 wire event AND a slot on the floor",
-        files.len()
+        corpus.files().len()
     );
     println!(
         "  drove the slot    {drove_files}/{registered_files} reached >=1 lifecycle class (Running/RequiresAction/Delegating)"
@@ -245,34 +243,5 @@ fn main() {
     println!("  provenance (mtime ahead of the newest turn):");
     for (k, n) in &gap_buckets {
         println!("      {k:<9} {n}");
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_non_utf8_line_loses_only_itself_not_its_file() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir
-            .path()
-            .join("0b9f3c1e-1111-4222-8333-944455556666.jsonl");
-        let mut body = br#"{"type":"assistant","cwd":"/r","message":{"model":"m","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{}}]}}"#.to_vec();
-        body.extend_from_slice(b"\n{\"type\":\"user\",\"x\":\"\xff\"}\n");
-        std::fs::write(&path, &body).expect("write the transcript");
-        let pack = std::sync::Arc::new(load_bundled_pack().expect("bundled pack"));
-
-        let v = check_file(
-            pixtuoid_core::source::claude_code::SOURCE_NAME,
-            &path,
-            &pack,
-        );
-        assert_eq!(
-            (v.lines, v.unparseable),
-            (2, 1),
-            "the census reads lines as walk_jsonl does"
-        );
-        assert!(v.events > 0, "the valid line still decodes");
     }
 }

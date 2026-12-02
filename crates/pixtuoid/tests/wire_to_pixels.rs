@@ -7,12 +7,12 @@
 //!   - agent hook         → `Transport::Hook`  (every hook-only registered source)
 //!   - daemon presence    → the sibling channel (`apply_presence`) (openclaw)
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::SceneState;
-use pixtuoid_core::harness::{DRIVEN_DESKS, Drive, Fold, Reach, sources_root};
+use pixtuoid_core::harness::{DRIVEN_DESKS, Drive, Fold, Reach, WireBody, WireLine, sources_root};
 use pixtuoid_core::source::registry;
 use pixtuoid_scene::anim::PAINT_FRAME;
 use pixtuoid_scene::floor::VacancyDim;
@@ -27,15 +27,6 @@ use pixtuoid::dev::TuiRenderer;
 /// A fixed wall-clock so motion/animation is deterministic across runs.
 fn t0() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_716_286_800)
-}
-
-fn read_nonblank_lines(path: &Path) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
-        .lines()
-        .map(str::to_string)
-        .filter(|l| !l.trim().is_empty())
-        .collect()
 }
 
 fn pack() -> Arc<OfficeArt> {
@@ -140,7 +131,8 @@ fn assert_reaches_the_screen(case: &WireCase) {
         Wire::Hooks => Drive::hooks(),
     };
     let mut fold = Fold::default();
-    let body = std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let body =
+        WireBody::read_recorded(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     fold.feed_body(&drive, &body, t0());
     let driven = fold.finish();
 
@@ -396,9 +388,9 @@ fn lobster_px(r: &mut TuiRenderer<TestBackend>, scene: &SceneState, times: &[Sys
 /// live window.
 fn openclaw_scene(scenario: &str, attach_after: Option<&str>, stop_at: &[&str]) -> SceneState {
     let hooks = sources_root().join(format!("openclaw/fixtures/{scenario}/hook-payloads.jsonl"));
-    let lines = read_nonblank_lines(&hooks);
-    let type_of = |line: &String| {
-        let v: serde_json::Value = serde_json::from_str(line).expect("openclaw hook json");
+    let lines = WireLine::read_recorded(&hooks).unwrap_or_else(|e| panic!("{e}"));
+    let type_of = |line: &WireLine| {
+        let v: serde_json::Value = serde_json::from_str(line.as_str()).expect("openclaw hook json");
         v.get("type")
             .and_then(|t| t.as_str())
             .unwrap_or("")

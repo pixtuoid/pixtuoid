@@ -27,7 +27,7 @@ fn a_dispatchs_child_registers_under_it_and_its_return_walks_the_child_out() {
         );
         let payloads: Vec<Value> = lines
             .iter()
-            .map(|l| serde_json::from_str(l).expect("a captured payload is JSON"))
+            .map(|l| serde_json::from_str(l.as_str()).expect("a captured payload is JSON"))
             .collect();
         let dispatcher = payloads
             .iter()

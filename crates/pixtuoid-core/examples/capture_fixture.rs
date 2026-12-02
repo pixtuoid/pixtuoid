@@ -40,10 +40,10 @@ mod recorder {
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
         DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
-        ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
-        capture_root, capture_workspace, capture_workspace_tail, files_under, meta_file_of,
-        new_copy_of, outlived, replaced, required_version_probe, slashed_under, sources_root,
-        version_answer, wait_until, wire_units,
+        ProcessExit, SecondTurn, ServerStop, WireLine, canonical_capture, capture_base,
+        capture_files_under, capture_root, capture_workspace, capture_workspace_tail, files_under,
+        meta_file_of, new_copy_of, outlived, replaced, required_version_probe, slashed_under,
+        sources_root, version_answer, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -441,10 +441,10 @@ mod recorder {
     /// Why `payloads` are not all `source`'s own, if they are not: a hook outside
     /// pixtuoid's install for it ran the shim, so its bytes are another wire. A
     /// line that is not JSON is the strip's to name, not this.
-    fn foreign_hooks(source: &str, payloads: &[String]) -> Option<String> {
+    fn foreign_hooks(source: &str, payloads: &[impl AsRef<str>]) -> Option<String> {
         let foreign: BTreeSet<String> = payloads
             .iter()
-            .filter_map(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+            .filter_map(|p| serde_json::from_str::<serde_json::Value>(p.as_ref()).ok())
             .filter_map(|v| {
                 let tag = v.get(SOURCE_STAMP).and_then(|s| s.as_str());
                 (tag != Some(source)).then(|| tag.unwrap_or("untagged").to_owned())
@@ -460,7 +460,11 @@ mod recorder {
 
     /// [`foreign_hooks`] for a `sink` that commits: a raw capture is evidence
     /// of whatever ran.
-    fn committed_foreign_hooks(sink: &Sink, source: &str, payloads: &[String]) -> Option<String> {
+    fn committed_foreign_hooks(
+        sink: &Sink,
+        source: &str,
+        payloads: &[impl AsRef<str>],
+    ) -> Option<String> {
         matches!(sink, Sink::Committed { .. })
             .then(|| foreign_hooks(source, payloads))
             .flatten()
@@ -742,15 +746,13 @@ mod recorder {
         let scenario = hermetic::profile(&manifest.source)
             .and_then(|p| p.scenario(&manifest.scenario))
             .ok_or_else(|| std::io::Error::other(format!("{named}: no profiled scenario")))?;
-        let payloads: Vec<String> = match std::fs::read_to_string(run.join(HOOK_PAYLOADS)) {
-            Ok(text) => text
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-                .map(str::to_owned)
-                .collect(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        let hooks = run.join(HOOK_PAYLOADS);
+        let text = match std::fs::read_to_string(&hooks) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e),
         };
+        let payloads = wire_units(&manifest.source, &hooks, &text);
         if let Some(why) = foreign_hooks(&manifest.source, &payloads) {
             return Err(std::io::Error::other(format!("{named}: {why}")));
         }
@@ -938,7 +940,7 @@ mod recorder {
     /// The root session the first turn's own wire names: the first its hook
     /// payloads decode to, else the one its source derives from the path of the
     /// first session transcript it harvested, as the watcher keys it.
-    fn first_session(source: &str, payloads: &[String], harvest: &[PathBuf]) -> Option<String> {
+    fn first_session(source: &str, payloads: &[WireLine], harvest: &[PathBuf]) -> Option<String> {
         Drive::hooks()
             .lines(payloads)
             .events
@@ -1294,10 +1296,10 @@ mod recorder {
         (!whys.is_empty()).then(|| std::io::Error::other(whys.join("; ")))
     }
 
-    fn write_payloads(payloads: &[String], dest: &Path) -> std::io::Result<PathBuf> {
+    fn write_payloads(payloads: &[impl AsRef<str>], dest: &Path) -> std::io::Result<PathBuf> {
         let out = no_clobber(dest.join(HOOK_PAYLOADS));
         let mut f = std::fs::File::create(&out)?;
-        for p in payloads {
+        for p in payloads.iter().map(AsRef::as_ref) {
             // The shim already stamped `_pixtuoid_source`.
             let v: serde_json::Value = serde_json::from_str(p.trim()).map_err(|e| {
                 std::io::Error::other(format!("a captured payload is not JSON: {e}: {p:?}"))
@@ -2456,11 +2458,7 @@ mod recorder {
         #[test]
         fn the_second_turns_session_is_the_one_the_first_turns_wire_names() {
             let cc = sources_root().join("claude_code/fixtures/ultra-effort-hermetic");
-            let payloads: Vec<String> = std::fs::read_to_string(cc.join(HOOK_PAYLOADS))
-                .expect("payloads")
-                .lines()
-                .map(str::to_owned)
-                .collect();
+            let payloads = WireLine::read_recorded(&cc.join(HOOK_PAYLOADS)).expect("payloads");
             let transcript = pixtuoid_core::harness::transcript_in("claude-code", &cc)
                 .expect("the one transcript");
             let named = first_session("claude-code", &payloads, &[]).expect("a hook-named session");

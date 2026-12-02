@@ -8,9 +8,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use pixtuoid_core::harness::HOOK_PAYLOADS;
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
 pub(crate) use pixtuoid_core::harness::sources_root;
+use pixtuoid_core::harness::{HOOK_PAYLOADS, WireBody, WireLine};
 use pixtuoid_core::source::decoder::{FORWARDED_AT_STAMP, SOURCE_STAMP};
 use pixtuoid_core::source::registry;
 
@@ -78,15 +78,9 @@ pub(crate) fn saves_transcript(source: &str, dir: &Path) -> bool {
 }
 
 /// A fixture's JSONL payload as its non-empty lines — this binary's one line
-/// reader. One definition so a semantics change (a BOM skip, say) cannot reach
-/// one source's tests and miss its siblings (#936's diverging-copies class).
-pub(crate) fn fixture_lines(path: &Path) -> Vec<String> {
-    std::fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .map(str::to_string)
-        .collect()
+/// reader, over [`WireLine::read_recorded`].
+pub(crate) fn fixture_lines(path: &Path) -> Vec<WireLine> {
+    WireLine::read_recorded(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
 /// Every conformance scenario as `(source, dir)`, sorted: the walk's captures
@@ -506,7 +500,12 @@ fn every_capture_is_recorded_at_its_sources_pin() {
 fn no_child_calls_after_its_own_end() {
     let mut worked_on = Vec::new();
     for c in every_capture() {
-        let files = c.claimed();
+        let files: Vec<_> = (c.claimed().into_iter())
+            .map(|f| {
+                let body = WireBody::read_recorded(&f).unwrap_or_else(|e| panic!("{e}"));
+                (f, body)
+            })
+            .collect();
         let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
             .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
         worked_on.extend(
@@ -551,7 +550,7 @@ fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
         let mut dates: BTreeSet<String> = BTreeSet::new();
         if let Some(hooks) = c.hook_payloads() {
             for line in fixture_lines(&hooks) {
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(line.as_str()) else {
                     continue;
                 };
                 if let Some(src) = v.get(SOURCE_STAMP).and_then(|s| s.as_str()) {
@@ -685,7 +684,7 @@ fn each_sources_tool_id_key_is_the_one_its_captures_carry() {
         };
         let want = tool_id_key.wire_name();
         for line in fixture_lines(&hooks) {
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line.as_str()) else {
                 continue;
             };
             for wrong in KEYS.iter().filter(|k| **k != want) {

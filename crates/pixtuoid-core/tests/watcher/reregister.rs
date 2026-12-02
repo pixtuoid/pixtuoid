@@ -12,7 +12,7 @@ use pixtuoid_core::source::codex::CodexSource;
 use crate::today::spawn_source;
 use crate::{
     Watched, a_first_sight_ends, append, collect_until, fast_watch, recorded, split_before_last,
-    stage, start_id, write_lines,
+    stage, start_id, text, write_lines,
 };
 
 #[tokio::test]
@@ -161,7 +161,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
     use std::collections::HashSet;
 
     use pixtuoid_core::SceneState;
-    use pixtuoid_core::harness::Drive;
+    use pixtuoid_core::harness::{Drive, WireLine};
     use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT};
 
     const DESKS: usize = 8;
@@ -186,20 +186,18 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
         let (transcript, dir) = recorded(source, scenario);
         let (head, tail) = split_before_last(source, &transcript, is_call);
         let drive = Drive::transcript_at(source, &transcript).expect("a transcript source");
-        let renames = |line: &str| {
+        let renames = |line: &WireLine| {
             (drive.lines([line]).events.iter()).any(|e| matches!(e, AgentEvent::Rename { .. }))
         };
         // Cut where the transcript names its session again, so only the
         // re-registration can name the slot it brings back.
-        let tail: String = (tail.lines().take_while(|line| !renames(line)))
-            .map(|line| format!("{line}\n"))
-            .collect();
-        let calls = (drive.lines(tail.lines()).events.iter())
+        let tail: Vec<WireLine> = tail.into_iter().take_while(|l| !renames(l)).collect();
+        let calls = (drive.lines(&tail).events.iter())
             .filter(|e| is_call(e))
             .count();
         for (forget, forgotten) in forgets {
             let case = format!("{source}, {forget}");
-            let (root, path) = stage(&transcript, &dir, &head);
+            let (root, path) = stage(&transcript, &dir, &text(&head));
             let (tx, rx) = mpsc::channel(64);
             let handle = spawn_source(source, root.path().to_path_buf(), tx);
             let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
@@ -225,7 +223,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
             forgotten(&mut fold);
             assert!(fold.scene.agents.is_empty(), "{case}: not forgotten");
 
-            append(&path, &tail);
+            append(&path, &text(&tail));
             let again = fold.until(&case, is_call).await;
             handle.abort();
             let slot = fold.scene.agents.get(&id);
