@@ -721,6 +721,7 @@ mod tests {
             "PreToolUse",
             "PostToolUse",
             "PostToolUseFailure",
+            "PermissionDenied",
             "Notification",
             "PermissionRequest",
         ] {
