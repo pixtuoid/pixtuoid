@@ -407,15 +407,16 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 }
 
 /// The step a connect that wrote `content` leaves a RUNNING gateway: its
-/// [`restart_step`], else a restart when the connect rewrote only the plugin, which
-/// the gateway never watches ([`OPENCLAW`](crate::install::target::OPENCLAW)'s `pickup`).
-pub(crate) fn post_install_hint(content: &str, beside_only: bool) -> Option<&'static str> {
+/// [`restart_step`], else, when it replaced a plugin file, the reload upstream
+/// names for "source or manifest edits", as the gateway "reuses its current
+/// plugin inventory until startup or an explicit owner update"
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303>).
+pub(crate) fn post_install_hint(content: &str, plugin_replaced: bool) -> Option<&'static str> {
     serde_json::from_str(content)
         .ok()
         .and_then(|root| restart_step(&root))
-        .or(beside_only.then_some(
-            "a RUNNING gateway keeps the previous pixtuoid plugin until it is restarted \
-             (`openclaw gateway restart`)",
+        .or(plugin_replaced.then_some(
+            "a RUNNING gateway keeps the old plugin until `openclaw plugins reload pixtuoid`",
         ))
 }
 

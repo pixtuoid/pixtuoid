@@ -609,7 +609,7 @@ fn install_target_from(
             (outcome, Vec::new())
         }
     };
-    let beside_written = write_beside(&beside)?;
+    let plugin_replaced = write_beside(&beside)?;
     // Independent of whether the content changed — a no-op re-install on a box without
     // pixtuoid-hook on PATH would otherwise warn nothing. Skipped for an embedded path.
     let path_warning = t.binary_strategy == BinaryStrategy::BareNameOnPath
@@ -645,7 +645,7 @@ fn install_target_from(
         path_warning,
         post_install_hint: t
             .post_install_hint
-            .and_then(|h| h.after(&outcome.content, beside_written && !outcome.changed)),
+            .and_then(|h| h.after(&outcome.content, plugin_replaced)),
     })
 }
 
@@ -719,13 +719,14 @@ fn strip_outcome(
 /// WRITE so a re-install refreshes them even when the merge is a no-op, which heals a
 /// deleted or tampered plugin file. Each file is its own lock target, disjoint from the
 /// primary's lock the caller holds and taken in a consistent primary→file order, so no
-/// self-deadlock. Whether it wrote any.
+/// self-deadlock. Whether it overwrote a file's content, which a file it creates has
+/// none of.
 fn write_beside(files: &[(PathBuf, String)]) -> Result<bool> {
-    let mut wrote = false;
+    let mut replaced = false;
     for (p, c) in files {
-        wrote |= write_owned_file(p, || Ok(Some(c.clone())))?.is_some();
+        replaced |= write_owned_file(p, || Ok(Some(c.clone())))?.is_some_and(|was| !was.is_empty());
     }
-    Ok(wrote)
+    Ok(replaced)
 }
 
 /// Rewrite `t`'s retired stub, where it sits byte-exact, to what a disconnect now

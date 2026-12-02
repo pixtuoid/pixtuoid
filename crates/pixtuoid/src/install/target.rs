@@ -141,18 +141,18 @@ impl Target {
 pub enum PostInstallHint {
     /// After every connect.
     Always(&'static str),
-    /// After a connect whose primary, as written, is `content`; `beside_only` when
-    /// it rewrote files beside the primary and left the primary as it was.
-    Written(fn(content: &str, beside_only: bool) -> Option<&'static str>),
+    /// After a connect whose primary, as written, is `content`; `plugin_replaced`
+    /// when it overwrote a plugin file beside the primary.
+    Written(fn(content: &str, plugin_replaced: bool) -> Option<&'static str>),
 }
 
 impl PostInstallHint {
-    /// The hint after a connect that wrote `content`, `beside_only` as
+    /// The hint after a connect that wrote `content`, `plugin_replaced` as
     /// [`Self::Written`] reads it.
-    pub(crate) fn after(self, content: &str, beside_only: bool) -> Option<&'static str> {
+    pub(crate) fn after(self, content: &str, plugin_replaced: bool) -> Option<&'static str> {
         match self {
             Self::Always(hint) => Some(hint),
-            Self::Written(hint) => hint(content, beside_only),
+            Self::Written(hint) => hint(content, plugin_replaced),
         }
     }
 
@@ -576,8 +576,8 @@ pub(crate) const OPENCLAW: Target = Target {
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
-    // A running gateway applies a config write unless reload mode is `off`, and never a
-    // plugin-only one (`openclaw::post_install_hint`).
+    // A running gateway applies a config write unless reload mode is `off`, but never a
+    // replaced plugin file (`openclaw::post_install_hint`).
     post_install_hint: Some(PostInstallHint::Written(
         crate::install::openclaw::post_install_hint,
     )),

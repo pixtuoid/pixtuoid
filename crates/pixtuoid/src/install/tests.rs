@@ -649,11 +649,11 @@ fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
     });
 }
 
-/// The gateway reloads on a config change only, so a reconnect that rewrites
-/// just the plugin, as a moved hook binary does, names the restart even under
-/// hot reload.
+/// A hot reload loads a first install's plugin, never an overwritten one, so a
+/// connect that replaces the plugin, as a moved hook binary does, names its
+/// reload whether or not the config changed too.
 #[test]
-fn an_openclaw_reconnect_that_rewrites_only_the_plugin_names_the_restart() {
+fn an_openclaw_connect_that_replaces_the_plugin_names_its_reload() {
     let oc_home = tempfile::TempDir::new().unwrap();
     temp_env::with_var("OPENCLAW_STATE_DIR", Some(oc_home.path()), || {
         let tmp = tempfile::TempDir::new().unwrap();
@@ -664,17 +664,16 @@ fn an_openclaw_reconnect_that_rewrites_only_the_plugin_names_the_restart() {
                 .unwrap()
                 .post_install_hint
         };
-        assert_eq!(
-            connect("/old/pixtuoid-hook"),
-            None,
-            "its config change reloads it"
-        );
+        let reload = format!("openclaw plugins reload {}", openclaw::PLUGIN_ID);
+        assert_eq!(connect("/a/pixtuoid-hook"), None, "a first install");
         let config = std::fs::read_to_string(&cfg).unwrap();
-        let hint = connect("/new/pixtuoid-hook");
+        let hint = connect("/b/pixtuoid-hook").expect("the plugin replaced");
         assert_eq!(std::fs::read_to_string(&cfg).unwrap(), config);
-        let hint = hint.expect("only the plugin changed");
-        assert!(hint.contains("openclaw gateway restart"), "{hint}");
-        assert_eq!(connect("/new/pixtuoid-hook"), None, "nothing changed");
+        assert!(hint.contains(&reload), "{hint}");
+        std::fs::write(&cfg, "{}").unwrap();
+        let hint = connect("/c/pixtuoid-hook").expect("replaced beside a config write");
+        assert!(hint.contains(&reload), "{hint}");
+        assert_eq!(connect("/c/pixtuoid-hook"), None, "nothing changed");
     });
 }
 
