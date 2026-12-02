@@ -99,8 +99,8 @@ For every post:
   plain words;
 - no marketing language, no superlatives, no "!", no asking for upvotes or
   stars;
-- one link, in the body unless the platform's section in the reference puts it
-  elsewhere;
+- at most one link, in the body unless the platform's section in the reference
+  puts it elsewhere or rules it out;
 - the project file's alt text on every image and video that takes it.
 
 ### Media
