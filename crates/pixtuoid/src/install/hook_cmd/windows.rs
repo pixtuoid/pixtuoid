@@ -6,13 +6,34 @@
 
 use anyhow::Result;
 
-/// Characters special to cmd.exe's parser, hence unsafe in an UNQUOTED hook
-/// path: the first-token delimiters (space, tab, `;`, `,`, `=` — the last three
-/// are legal in an NTFS filename) TRUNCATE the command; the rest inject or
-/// redirect. `!` is deliberately excluded — special only under delayed expansion
-/// (`cmd /V:ON`), which these hook runners don't enable.
+/// What cmd.exe's parser reads as other than a literal in the UNQUOTED hook string:
+/// - the token delimiters (space, tab, VT, FF, `;`, `,`, `=`) split it, LF and
+///   Ctrl-Z end the command, and CR is dropped (<https://stackoverflow.com/a/4095133>,
+///   phases 0 and 2, which its command-line parser shares);
+/// - `"` `&` `|` `<` `>` `(` `)` `^` `%` transform the line
+///   (<https://learn.microsoft.com/en-us/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way>).
+///
+/// No Win32 name holds `"` `<` `>` `|` or a control character
+/// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
+/// but the string can name a missing file
+/// ([`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV)), which has no 8.3
+/// form, so only this guard keeps those out of a written command.
+///
+/// Left out, though cmd's quoting rule names them
+/// (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#remarks>):
+/// - `!`: special only under delayed expansion (`cmd /V:ON`), which these hook
+///   runners don't enable;
+/// - `~`: every 8.3 alias holds one;
+/// - `'` `+` `[` `]` `{` `}` `` ` ``: no metacharacter to the parser, per both sources
+///   above.
+///
+/// Also left out of the parser model's specials: `@`, special only as a command's
+/// first character, which no hook path starts with; and `<0xFF>`, a byte whose
+/// UTF-16 unit on a `cmd /C` line is unverified, while both candidates (U+00A0,
+/// U+00FF) are legal in a name.
 const CMD_UNSAFE: &[char] = &[
-    ' ', '\t', ';', ',', '=', '"', '&', '|', '<', '>', '(', ')', '^', '%',
+    ' ', '\t', '\x0B', '\x0C', ';', ',', '=', '\n', '\x1A', '\r', '"', '&', '|', '<', '>', '(',
+    ')', '^', '%',
 ];
 
 #[cfg_attr(
@@ -55,6 +76,7 @@ fn resolve_windows_command(
         Some((_, Some(c))) => c,
         None => bad,
     };
+    let path = crate::strip_control_chars(path);
     anyhow::bail!(
         "pixtuoid-hook is at a path containing {bad:?} ({path}) that the cmd.exe /C hook \
          runner can't safely invoke, and no DOS 8.3 short form of it is free of {kept:?} \
@@ -153,12 +175,27 @@ mod tests {
     }
 
     #[test]
-    fn windows_command_treats_every_cmd_metachar_a_path_can_hold_as_unsafe() {
+    fn a_refusal_quotes_the_path_without_terminal_unsafe_chars() {
+        let path = "C:\\tools\\a\nb\x1b[2J\u{202E}\\pixtuoid-hook.exe";
+        let err = resolve_windows_command(path, "codex", |_| None)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !err.chars()
+                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+            "{err:?}"
+        );
+        assert!(err.contains(r"C:\tools\ab[2J\pixtuoid-hook.exe"), "{err:?}");
+    }
+
+    #[test]
+    fn windows_command_substitutes_or_rejects_every_cmd_metachar() {
         // Spelled out, not read from `CMD_UNSAFE`, so a char dropped there fails
-        // here. Win32 names reserve `<` `>` `"` `|`
-        // (https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions);
-        // tab survives at the NTFS layer.
-        for c in [' ', '\t', ';', ',', '=', '&', '(', ')', '^', '%'] {
+        // here.
+        for c in [
+            ' ', '\t', '\x0B', '\x0C', ';', ',', '=', '\n', '\x1A', '\r', '"', '&', '|', '<', '>',
+            '(', ')', '^', '%',
+        ] {
             let path = &format!(r"C:\tools\a{c}b\pixtuoid-hook.exe");
             let short = resolve_windows_command(path, "codex", |_| {
                 Some(r"C:\TOOLS\SHORT~1\PIXTUO~1.EXE".to_string())

@@ -122,7 +122,7 @@ fn default_hook_binary_from(
     Err(anyhow!(
         "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
          binary at {}); {SHIM_LOCATE_REMEDY}",
-        dir.display()
+        crate::display_path(&dir)
     ))
 }
 
@@ -845,6 +845,20 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains(HOOK_OVERRIDE_ENV), "got: {e}");
+    }
+
+    #[test]
+    fn the_locate_refusal_quotes_the_exe_dir_without_terminal_unsafe_chars() {
+        let dir = PathBuf::from("/no/such\x1b[2J\u{202E}dir");
+        let e = default_hook_binary_from(|| None, "", || Ok(dir))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !e.chars()
+                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+            "{e:?}"
+        );
+        assert!(e.contains("/no/such[2Jdir"), "{e:?}");
     }
 
     #[cfg(unix)]

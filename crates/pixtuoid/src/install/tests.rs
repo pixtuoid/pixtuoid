@@ -239,7 +239,8 @@ fn is_drive_relative_only_matches_prefix_without_root() {
 #[cfg(windows)]
 #[test]
 fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
-    let err = resolve_hook_binary_from(&CODEX, Some(PathBuf::from(r"C:rel\hook.exe")), || {
+    let override_path = PathBuf::from("C:rel\x1b[2J\u{202E}\\hook.exe");
+    let err = resolve_hook_binary_from(&CODEX, Some(override_path), || {
         unreachable!("the env override must win")
     })
     .unwrap_err();
@@ -249,6 +250,11 @@ fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
             && msg.contains("drive-relative")
             && msg.contains("absolute path"),
         "the error must name the seam that supplied the bad path: {msg}"
+    );
+    assert!(
+        !msg.chars()
+            .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+        "{msg:?}"
     );
 }
 

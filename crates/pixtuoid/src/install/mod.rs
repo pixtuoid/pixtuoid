@@ -456,7 +456,7 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
         bail!(
             "{origin} {} is drive-relative (a drive prefix with no root, like C:foo.exe) \
              and would resolve against a per-drive cwd at hook time; pass an absolute path",
-            p.display()
+            crate::display_path(&p)
         );
     }
     if !p.is_relative() {

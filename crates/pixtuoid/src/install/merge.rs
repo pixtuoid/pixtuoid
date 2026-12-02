@@ -56,8 +56,12 @@ impl SentinelPlugin {
 /// `to_string_lossy`'d into a silently-dead hook.
 pub(crate) fn hook_path_str(p: &std::path::Path) -> anyhow::Result<&str> {
     use anyhow::anyhow;
-    p.to_str()
-        .ok_or_else(|| anyhow!("pixtuoid-hook path is non-UTF-8: {}", p.display()))
+    p.to_str().ok_or_else(|| {
+        anyhow!(
+            "pixtuoid-hook path is non-UTF-8: {}",
+            crate::display_path(p)
+        )
+    })
 }
 
 fn parse_toml(content: &str) -> anyhow::Result<toml::Table> {
@@ -917,18 +921,25 @@ command = \"notify-send done\" # theirs
         let bad = non_utf8_path();
         let err = hook_path_str(&bad).unwrap_err().to_string();
         assert!(err.contains("non-UTF-8"), "{err}");
+        assert!(
+            !err.chars()
+                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+            "{err:?}"
+        );
     }
 
     #[cfg(unix)]
     fn non_utf8_path() -> std::path::PathBuf {
         use std::os::unix::ffi::OsStrExt;
-        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/x/\xff\xfehook"))
+        std::path::PathBuf::from(std::ffi::OsStr::from_bytes(
+            b"/x/\x1b[2J\xe2\x80\xae\xff\xfehook",
+        ))
     }
 
     #[cfg(windows)]
     fn non_utf8_path() -> std::path::PathBuf {
         use std::os::windows::ffi::OsStringExt;
         // An unpaired surrogate (0xD800) is valid UTF-16 to the OS but not UTF-8.
-        std::ffi::OsString::from_wide(&[0x005C, 0x0078, 0xD800, 0x0068]).into()
+        std::ffi::OsString::from_wide(&[0x005C, 0x0078, 0x001B, 0x202E, 0xD800, 0x0068]).into()
     }
 }
