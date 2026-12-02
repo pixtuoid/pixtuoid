@@ -38,8 +38,9 @@ line; a post's body says what it is in plain words.
 ## Media
 A link that has to show the demo goes to the repo, whose README carries it at
 the top, once the README's demo on `main` passes step 5's media check (it
-shows nothing the release lacks, and the look the release ships); otherwise
-hold the post or ask the maintainer.
+shows nothing the release lacks, and the look the release ships), re-run just
+before the post goes up; otherwise hold the post or ask the maintainer. A
+tag's README is no substitute: its demo is a `HEAD` URL.
 The demo is the README's `docs/images/demo.gif` (the cutaway, rendered by
 `scripts/gen-media.py`).
 
