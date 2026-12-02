@@ -32,7 +32,8 @@ pub(crate) const PROFILE: Profile = Profile {
     // A local gateway on the run's daemon port, which every command dials
     // (`docs/help/faq/gateway-ports-and-remote-mode.md:16`) and `gateway run`
     // refuses without `gateway.mode`; a provider on the scripted model
-    // (`docs/gateway/config-tools/custom-providers.md`), its model the agents' default, and no separate utility model to title
+    // (`docs/gateway/config-tools/custom-providers.md:14-43` at `v2026.11.3`),
+    // its model the agents' default, and no separate utility model to title
     // the session (`docs/gateway/config-agents/models.md:63-66`). The agent works
     // in the run's workspace, not its state dir's, and writes no bootstrap
     // files there (`docs/gateway/config-agents/workspace-and-bootstrap.md:12-22`, `:81-83`).

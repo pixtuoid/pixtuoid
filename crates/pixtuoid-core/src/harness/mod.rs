@@ -106,7 +106,7 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> std::io::Result
 }
 
 /// `e`, of `kind`, naming `path`, which std's fs errors leave out
-/// (<https://github.com/andrewhickman/fs-err#error-messages>).
+/// (<https://github.com/andrewhickman/fs-err/blob/754bfb24166f91aca6fa60007e10dc0d91734489/README.md#error-messages>).
 fn naming(path: &Path, kind: std::io::ErrorKind, e: &dyn std::fmt::Display) -> std::io::Error {
     std::io::Error::new(kind, format!("{}: {e}", path.display()))
 }

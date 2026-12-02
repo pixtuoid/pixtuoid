@@ -1,6 +1,6 @@
 //! Reasonix source — HOOK-ONLY (no JSONL watcher).
 //!
-//! Reasonix (github.com/esengine/DeepSeek-Reasonix) ships a hook system on CC's
+//! Reasonix (<https://github.com/esengine/DeepSeek-Reasonix>) ships a hook system on CC's
 //! event names (`internal/ext/hook/hook.go:41-66` @ v2.61.0); connecting it
 //! links a GLOBAL plugin whose hooks run the shim —
 //! project hooks run only once approved (`internal/ext/hook/hook.go:228-229`
@@ -108,8 +108,9 @@ const SKILL_RUNNERS: &[&str] = &["run_skill", "read_only_skill"];
 /// (`internal/ext/hook/runner.go:57-66`), a subagent's `subagent:<call id>`
 /// (`internal/assembly/boot/delegation.go:101-108` @ v2.60.0).
 const SUBAGENT_ROLE: &str = ":subagent:";
-/// The planner's and guardian's roles (`internal/assembly/boot/roles.go:79`,
-/// `:118`): phases of the parent's own turn, not delegations.
+/// The planner's and guardian's roles
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/roles.go#L77>,
+/// `#L112`): phases of the parent's own turn, not delegations.
 const TURN_ROLES: &[&str] = &[":planner", ":guardian"];
 
 /// The agent a session id names, and its parent's id when it is a subagent's:

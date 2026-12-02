@@ -99,7 +99,7 @@ pub enum Package {
     GithubRelease {
         /// Its repository's `owner/name` as GitHub spells it now: an old name
         /// redirects only until it is reused
-        /// (docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository).
+        /// (<https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository>).
         repo: &'static str,
         /// Each platform's executable or `.tar.gz` containing one named as
         /// the asset without that suffix, as `(OS, ARCH, asset)` in
@@ -1255,8 +1255,8 @@ mod tests {
                     panic!("{}: {} replies stream", p.source, streams.len());
                 };
                 // Any other key may pace or cut the stream (aimock's
-                // `dist/sse-writer.js` `calculateDelay`, `dist/interruption.js`
-                // at v1.47.0).
+                // `dist/sse-writer.js:20-47`, `dist/interruption.js:2-35` at
+                // v1.48.0).
                 for key in stream.as_object().expect("a reply").keys() {
                     assert!(
                         ["match", "response", "latency", "chunkSize"].contains(&key.as_str()),
@@ -1275,7 +1275,7 @@ mod tests {
 
     /// The least time aimock holds `fixture`'s `reply`: it delays its first
     /// frame by `streamingProfile.ttft`, else `latency`, and each later frame
-    /// by `latency` (`dist/sse-writer.js` `calculateDelay` at v1.48.0; no
+    /// by `latency` (`dist/sse-writer.js:20-47` at v1.48.0; no
     /// script sets `tps`), and a reply streams at least one frame per content
     /// chunk.
     fn held(fixture: &Value, reply: &str) -> Duration {

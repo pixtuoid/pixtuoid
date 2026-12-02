@@ -190,7 +190,9 @@ fn repository() -> String {
 }
 
 /// How the README links a file of this tree, at `HEAD` as crates.io links what
-/// it resolves (crates_io_markdown's `raw/HEAD` and `blob/HEAD`).
+/// it resolves: `blob/HEAD`, and `raw/HEAD` for an image
+/// (<https://github.com/rust-lang/crates.io/blob/dba69e3d0891d4f3604465da9355ce88dfc547c8/crates/crates_io_markdown/src/lib.rs#L159>,
+/// <https://github.com/rust-lang/crates.io/blob/dba69e3d0891d4f3604465da9355ce88dfc547c8/crates/crates_io_markdown/src/lib.rs#L249>).
 struct RepoPrefixes {
     blob: String,
     raw: String,
@@ -256,8 +258,9 @@ fn first_word(s: &str) -> &str {
     s.split_whitespace().next().unwrap_or(s)
 }
 
-/// A fragment stays on the page; anything else must name its scheme (RFC 3986
-/// §3.1: a letter, then letters, digits, `+`, `-` or `.`).
+/// A fragment stays on the page; anything else must name its scheme: a letter,
+/// then letters, digits, `+`, `-` or `.`
+/// (<https://www.rfc-editor.org/rfc/rfc3986#section-3.1>).
 fn resolves_off_crate_dir(target: &str) -> bool {
     target.starts_with('#')
         || target.split_once(':').is_some_and(|(scheme, _)| {

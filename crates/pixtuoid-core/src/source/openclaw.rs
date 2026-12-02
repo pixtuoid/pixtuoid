@@ -1,7 +1,8 @@
 //! OpenClaw — the first DAEMON source (`SourceKind::Daemon`), producing NO agent
 //! activity: its backend coding sessions are already visualized by `cc·`. Each
-//! observed gateway earns a presence mascot instead, and OpenClaw officially supports
-//! several isolated gateways per host, so two live gateways render as two mascots.
+//! observed gateway earns a presence mascot instead, and OpenClaw supports several
+//! isolated gateways per host (<https://docs.openclaw.ai/gateway/multiple-gateways>),
+//! so two live gateways render as two mascots.
 //!
 //! This module owns ONLY the WIRE decode, including which gateway a payload came
 //! from (its resolved `gatewayPort` → `DaemonInstanceId`); the daemon-agnostic
@@ -102,10 +103,11 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
         .get(crate::source::decoder::PID_STAMP)
         .and_then(|p| p.as_i64())
         .and_then(crate::source::decoder::checked_pid);
-    // Presence is ANNOUNCE-only: upstream fires `gateway_start` once per gateway
-    // PROCESS start, so a gateway already running when pixtuoid boots stays
-    // invisible until it restarts. That is upstream's contract, not a hole to
-    // "fix" with a poll.
+    // Presence is ANNOUNCE-only: upstream fires `gateway_start` as a gateway
+    // starts, and again only as it replaces or recovers this plugin
+    // (https://docs.openclaw.ai/plugins/hooks/lifecycle#gateway-lifecycle), so a
+    // gateway already running when pixtuoid boots stays invisible until then.
+    // That is upstream's contract, not a hole to "fix" with a poll.
     let updates = match event {
         "gateway_start" => vec![DaemonPresenceUpdate::GatewayUp { pid }],
         "gateway_stop" => vec![DaemonPresenceUpdate::GatewayDown],

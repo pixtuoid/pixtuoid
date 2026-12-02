@@ -44,7 +44,7 @@ const SIZE: PtySize = PtySize {
 /// The terminal's cursor-position query. portable-pty creates the ConPTY
 /// inheriting the cursor (`src/win/psuedocon.rs:87` at 0.9.0), and its host
 /// must then answer that query or may hang
-/// (learn.microsoft.com/en-us/windows/console/createpseudoconsole).
+/// (<https://learn.microsoft.com/en-us/windows/console/createpseudoconsole#remarks>).
 const CURSOR_QUERY: &[u8] = b"\x1b[6n";
 /// The terminal the CLI is told it runs in: what the screen parser emulates,
 /// whatever the host's own is.
@@ -121,7 +121,7 @@ fn drive(line: CommandLine, budget: Duration) -> std::io::Result<i32> {
 
     // Output drains on its own thread, apart from the close: before Windows 11
     // 24H2 a ConPTY's close waits until its output is read
-    // (learn.microsoft.com/en-us/windows/console/closepseudoconsole).
+    // (https://learn.microsoft.com/en-us/windows/console/closepseudoconsole#remarks).
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];

@@ -50,7 +50,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             cross_fired: Some(cross_fired_by_another_app),
         }),
         caps: SourceCaps {
-            // agy has no session-end hook (antigravity.google/docs/hooks#supported-events
+            // agy has no session-end hook (https://antigravity.google/docs/hooks#supported-events
             // lists none) and the recordings' transcripts no end line
             // (`antigravity/fixtures/tool-run-hermetic`), so an exit rides the shim-stamped pid,
             // which a session no hook stamped lacks.
@@ -98,7 +98,7 @@ pub(crate) fn classify_path(path: &Path) -> PathKind {
 const TRANSCRIPT: &str = "transcript.jsonl";
 
 /// The session id = the conversation's dir, `<app_data_dir>/brain/<conversationId>/
-/// .system_generated/logs/` (<https://antigravity.google/docs/hooks.md>,
+/// .system_generated/logs/` (<https://antigravity.google/docs/hooks#common-input-fields>,
 /// `transcriptPath`): the id a hook names as `conversationId`, whichever log
 /// file its `transcriptPath` points at.
 pub(crate) fn ag_id_from_path(path: &Path) -> String {
@@ -186,7 +186,9 @@ fn decode_ag_tool_call(
     args: Option<&Value>,
     tool_use_id: Option<String>,
 ) -> AgentEvent {
-    // The tools that wait on the human (antigravity.google/docs/hooks#supported-tools).
+    // The tools that wait on the human: `ask_question`
+    // (https://antigravity.google/docs/hooks#interaction-and-media), and `ask_permission`,
+    // which that list omits but agy 1.5.22's binary declares.
     if name == "ask_permission" || name == "ask_question" {
         return AgentEvent::user_action_request(
             agent_id,
@@ -206,10 +208,9 @@ fn decode_ag_tool_call(
     }
 }
 
-/// Where agy's payload names its event and session. `hookEventName` is missing
-/// from antigravity.google/docs/hooks.md's "Common input fields", but agy sends it
-/// on every hook pixtuoid registers (`AG_EVENTS`;
-/// `antigravity/fixtures/*/hook-payloads.jsonl`).
+/// Where agy's payload names its event and session: `hookEventName` and
+/// `conversationId` (<https://antigravity.google/docs/hooks#common-input-fields>), present on
+/// every hook pixtuoid registers (`AG_EVENTS`; `antigravity/fixtures/*/hook-payloads.jsonl`).
 pub(crate) const ENVELOPE: Envelope = Envelope {
     event_field: "hookEventName",
     session_field: SessionField {
@@ -219,10 +220,11 @@ pub(crate) const ENVELOPE: Envelope = Envelope {
 };
 
 /// Whether another Antigravity app fired the hook: the App and the IDE load installed plugins
-/// too (antigravity.google/docs/hooks#managing-hooks-in-the-antigravity-app,
-/// antigravity.google/docs/plugins#standalone-ide-plugin-installation), each naming transcripts
-/// under an app data dir of its own (antigravity.google/docs/hooks#common-input-fields). No
-/// recording shows whether they name the event.
+/// too (<https://antigravity.google/docs/hooks#managing-hooks-in-the-antigravity-app>,
+/// <https://antigravity.google/docs/plugins#standalone-ide-plugin-installation>), each naming
+/// transcripts under an app data dir of its own
+/// (<https://antigravity.google/docs/hooks#common-input-fields>, which lists `hookEventName`
+/// for all of them).
 fn cross_fired_by_another_app(obj: &HookObject) -> bool {
     non_empty(obj, "transcriptPath").is_some_and(|p| {
         !Path::new(p)
@@ -286,8 +288,8 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 tool_use_id: call_id(),
             },
         ],
-        // Turn end, as the execution loop terminates (antigravity.google/docs/hooks#stop): the
-        // session lives on to the next prompt.
+        // Turn end, as the execution loop terminates (https://antigravity.google/docs/hooks#stop):
+        // the session lives on to the next prompt.
         "Stop" => vec![AgentEvent::turn_end(agent_id)],
         _ => return Ok(None),
     }))
@@ -297,7 +299,7 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 /// quote-stripped — the `: target` half of the Generic display.
 fn ag_tool_target(args: Option<&Value>) -> Option<String> {
     // Priority order. `Path` is `read_file`'s, `write_file`'s and `edit_file`'s
-    // in 1.4.8's tool declarations, as its request to the model lists them.
+    // (https://antigravity.google/docs/hooks#file-and-directory-operations).
     const KEYS: &[&str] = &[
         "DirectoryPath",
         "Path",

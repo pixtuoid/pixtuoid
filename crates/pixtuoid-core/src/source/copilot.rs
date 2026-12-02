@@ -182,7 +182,9 @@ const TOOL_CALL_ID: &str = "toolCallId";
 
 /// Decode one `events.jsonl` line into zero or more `AgentEvent`s. Unknown,
 /// ephemeral, or malformed shapes return `vec![]` and never panic — real files
-/// carry embedded-newline / U+2028 corruption (upstream copilot-cli #2649/#2012).
+/// carry embedded-newline / U+2028 corruption
+/// (<https://github.com/github/copilot-cli/issues/2649>,
+/// <https://github.com/github/copilot-cli/issues/2012>).
 pub(crate) fn decode_copilot_line(
     transcript_path: &str,
     source: &str,
@@ -326,12 +328,12 @@ pub(crate) fn decode_copilot_line(
         // bundled `cli-main.js` (:2122, :3100) passes `includeSubAgents`, without
         // which `SessionClient._dispatchEvent` (:1536) skips one with an `agentId`.
         SESSION_TASK_COMPLETE if acting == root => vec![AgentEvent::turn_end(root)],
-        // Each call's own usage record (1.0.115's `schemas/session-events.schema.json`,
-        // `UsageAccountingRecordData`), since a shutdown's `modelMetrics` totals
-        // every lifetime of a resumed session. Its required `usage.model` is the
-        // "Model identifier used for this API call" (`AssistantUsageData`), so a
-        // child's calls and a resumed lifetime's name theirs. `inputTokens`
-        // counts cache reads.
+        // Each call's own usage record (`UsageAccountingRecordData`, 1.0.117's
+        // `schemas/session-events.schema.json:30518-30536`), since a shutdown's
+        // `modelMetrics` totals every lifetime of a resumed session. Its required
+        // `usage.model` is the "Model identifier used for this API call"
+        // (`:2097-2100`, `:2478-2480`), so a child's calls and a resumed lifetime's
+        // name theirs. `inputTokens` counts cache reads (`:2113-2127`).
         SESSION_USAGE_RECORD => {
             let Some(usage) = required(source, SESSION_USAGE_RECORD, "usage", |k| {
                 data.and_then(|d| d.get(k))
@@ -492,7 +494,8 @@ mod tests {
 
     /// A `--resume` keeps the sessionId and appends to the same events.jsonl
     /// past its `session.shutdown`, so its structural marker is what revives
-    /// the session; the schema's `ResumeData` carries no sessionId.
+    /// the session; the schema's `ResumeData` carries no sessionId (1.0.117's
+    /// `schemas/session-events.schema.json:22002-22128`).
     #[test]
     fn session_resume_revives_the_root_with_its_cwd() {
         let line = r#"{"type":"session.resume","data":{"resumeTime":"2026-05-22T06:20:00.000Z","eventCount":42,"context":{"cwd":"d:\\contentforge-fullstack (1)"}},"id":"r1","timestamp":"2026-05-22T06:20:00.010Z","parentId":"220c4131"}"#;
@@ -772,7 +775,7 @@ mod tests {
 
     /// Copilot persists tool `arguments` and results verbatim, so its end's
     /// marker in them is content, and its event schema names no `session_end`
-    /// (the release asset's `schemas/session-events.schema.json`).
+    /// (the 1.0.117 release asset's `schemas/session-events.schema.json`).
     #[test]
     fn an_end_marker_in_content_ends_nothing() {
         for line in [

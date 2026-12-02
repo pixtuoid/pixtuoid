@@ -37,7 +37,8 @@ pub(crate) unsafe fn token_info(
     }
     // Size probe (returns 0 + sets `len`), then the real read.
     let mut len: u32 = 0;
-    // SAFETY: `token` is open; a null buffer of length 0 is the documented size probe.
+    // SAFETY: `token` is open; a null buffer of length 0 is the documented size probe
+    // (https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-gettokeninformation#parameters).
     unsafe { GetTokenInformation(token, class, std::ptr::null_mut(), 0, &mut len) };
     let blob = if len == 0 {
         None
@@ -67,7 +68,7 @@ pub(crate) unsafe fn wide_at(p: *const u16) -> std::ffi::OsString {
 }
 
 /// A known folder's path, which "does not include a trailing backslash"
-/// (learn.microsoft.com, SHGetKnownFolderPath).
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath#parameters>).
 ///
 /// # Errors
 ///
@@ -115,7 +116,8 @@ impl SecurityDescriptor {
         let wide = nul_terminated(OsStr::new(sddl));
         let mut psd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         // SAFETY: `wide` is NUL-terminated and outlives the call, psd is a live
-        // out-pointer, and the size out-param is documented optional (null allowed).
+        // out-pointer, and the size out-param is documented optional (null allowed)
+        // (https://learn.microsoft.com/en-us/windows/win32/api/sddl/nf-sddl-convertstringsecuritydescriptortosecuritydescriptorw#parameters).
         let ok = unsafe {
             ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 wide.as_ptr(),
@@ -153,9 +155,10 @@ impl SecurityDescriptor {
 
 impl Drop for SecurityDescriptor {
     fn drop(&mut self) {
-        // SAFETY: psd was LocalAlloc'd by the SDDL conversion (documented
-        // contract: caller frees with LocalFree) and is freed exactly once
-        // here; no other reads can follow Drop.
+        // SAFETY: psd was LocalAlloc'd by the SDDL conversion, whose caller frees
+        // it with LocalFree
+        // (https://learn.microsoft.com/en-us/windows/win32/api/sddl/nf-sddl-convertstringsecuritydescriptortosecuritydescriptorw#parameters),
+        // and is freed exactly once here; no other reads can follow Drop.
         unsafe {
             LocalFree(self.psd);
         }
@@ -175,7 +178,9 @@ pub(crate) mod test_support {
     pub(crate) fn held_dacl(handle: HANDLE, kind: SE_OBJECT_TYPE) -> String {
         let mut psd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         // SAFETY: a live handle; every out-pointer this call doesn't fill is
-        // null, as documented optional, and `psd` is a live out-pointer.
+        // null, as documented optional
+        // (https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo#parameters),
+        // and `psd` is a live out-pointer.
         let rc = unsafe {
             GetSecurityInfo(
                 handle,

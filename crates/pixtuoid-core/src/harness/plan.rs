@@ -35,9 +35,10 @@ pub(crate) const SEED_ENV: &str = "CAPTURE_SEED";
 /// home a billed capture's sandbox links, so a CLI that keeps its login there
 /// authenticates. cursor-agent 2026.10.22 runs `/usr/bin/security
 /// find-generic-password`, naming no keychain (its bundle's `index.js:414`,
-/// module `../keychain/dist/index.js`; security(1)). That the search list
-/// then follows `$HOME` is observed, not documented: `cursor-agent status`
-/// logs in through this link alone.
+/// module `../keychain/dist/index.js`;
+/// <https://github.com/apple-oss-distributions/Security/blob/Security-61901.120.67/SecurityTool/macOS/security.1?plain=1#L550-L558>).
+/// That the search list then follows `$HOME` is observed, not documented:
+/// `cursor-agent status` logs in through this link alone.
 pub const KEYCHAINS: &str = "Library/Keychains";
 
 /// A word a profile, script or config spells for the host to fill in. Each
@@ -57,7 +58,8 @@ pub enum Placeholder {
     /// The workspace the CLI runs in, with its OS's separators.
     Workspace,
     /// The same, with `/` separators, which a JSON string holds unescaped: how
-    /// Claude Code keys its projects on Windows (`Xz` in the 2.1.302 bundle).
+    /// Claude Code keys its projects on Windows (`hle` in the 2.1.332 bundle of
+    /// `@anthropic-ai/claude-code-win32-x64`).
     WorkspaceSlashed,
     /// The operator's user name.
     User,

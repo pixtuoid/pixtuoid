@@ -1,6 +1,5 @@
-//! copilot is closed source: its cites are docs.github.com,
-//! `github/copilot-cli` and the `@github/copilot-<platform>` binaries, at the
-//! version each cite names.
+//! copilot is closed source: its cites are its docs, `github/copilot-cli` and
+//! the `@github/copilot-<platform>` binaries, at the version each cite names.
 
 use super::AIMOCK_V1;
 use crate::harness::hermetic::{
@@ -33,8 +32,8 @@ pub(crate) const PROFILE: Profile = Profile {
     package: Package::Npm("@github/copilot"),
     plugin_types: &[],
     invocation: &["copilot", "-p", Placeholder::Prompt.as_str()],
-    // `-r, --resume [<value>]`: "optionally specify existing session ID"
-    // (`copilot --help` at 1.0.98).
+    // `--resume` takes a session ID
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#command-line-options).
     second_turn: Some(&[
         "copilot",
         "--resume",
@@ -42,8 +41,10 @@ pub(crate) const PROFILE: Profile = Profile {
         "-p",
         Placeholder::Prompt.as_str(),
     ]),
-    // The BYOK provider, with GitHub's servers kept out
-    // (`/en/copilot/how-tos/copilot-cli/customize-copilot/use-byok-models`).
+    // The BYOK provider from the environment
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson),
+    // with GitHub's servers kept out
+    // (https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/use-byok-models#running-in-offline-mode).
     env: &[
         ("COPILOT_OFFLINE", "true"),
         ("COPILOT_PROVIDER_BASE_URL", AIMOCK_V1),
@@ -72,11 +73,12 @@ pub(crate) const PROFILE: Profile = Profile {
         ],
     },
     // Instructions stop at the repository root
-    // (`/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions`),
+    // (https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions#types-of-custom-instructions),
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
     // The TUI asks to trust its folder at boot unless the Copilot home's
-    // `config.json` lists it (`trustedFolders`, `copilot help config` at 1.0.117).
+    // `config.json` lists it in `trustedFolders`
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#configjson).
     config: &[ConfigFile {
         home: "COPILOT_HOME",
         path: "config.json",
@@ -105,8 +107,9 @@ pub(crate) const PROFILE: Profile = Profile {
             shape: Shape::ToolRun,
             surface: Surface::Headless,
             expects: &[],
-            // `--autopilot`: "Start in autopilot mode" (`copilot --help` at
-            // 1.0.98), which offers the `task_complete` tool plain `-p` does not.
+            // `--autopilot` works until the `task_complete` tool is called
+            // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#command-line-options),
+            // a tool plain `-p` does not offer.
             turn: Turn {
                 args: &["--autopilot"],
                 ..Turn::PROFILE
@@ -142,8 +145,9 @@ pub(crate) const PROFILE: Profile = Profile {
         },
     ],
     // The shell tool is `bash` or `powershell`
-    // (`/en/copilot/reference/copilot-cli-reference/cli-command-reference`),
-    // `powershell` on Windows (`github/copilot-cli#4594`, `#4719`).
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#shell-tools),
+    // `powershell` on Windows (https://github.com/github/copilot-cli/issues/4594,
+    // https://github.com/github/copilot-cli/issues/4719).
     script_vars: &[(
         Placeholder::ShellTool.as_str(),
         PerOs {

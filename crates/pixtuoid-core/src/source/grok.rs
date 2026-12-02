@@ -406,7 +406,9 @@ pub(crate) fn decode_grok_line(path: &str, source: &str, v: Value) -> Vec<AgentE
             })
         }
         // xAI private extension namespace — ACP reserves the `_` prefix for
-        // implementation-specific methods, so none of this is ACP vocabulary.
+        // implementation-specific methods
+        // (https://agentclientprotocol.com/protocol/extensibility#extension-methods),
+        // so none of this is ACP vocabulary.
         XAI_SESSION_UPDATE_METHOD => match tag {
             XAI_SUBAGENT_SPAWNED => {
                 let Some(child_key) = transcript_child_key(update, tag) else {
@@ -517,10 +519,12 @@ pub(crate) fn grok_id_from_path(path: &Path) -> String {
 }
 
 /// The session's cwd from a transcript path: the GRANDPARENT dir name is
-/// grok's `encode_cwd_dirname(cwd)`. Mirrors upstream `decode_cwd_from_dirname`
-/// exactly — URL-decode the name and accept it only when it looks absolute;
-/// otherwise it is the `{slug}-{blake3_hex16}` long-path form, whose original
-/// cwd upstream records in a sibling `.cwd` file.
+/// grok's `encode_cwd_dirname(cwd)`
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/paths.rs#L58-L78>).
+/// Mirrors upstream `decode_cwd_from_dirname` (`#L80-L96`) exactly — URL-decode
+/// the name and accept it only when it looks absolute; otherwise it is the
+/// `{slug}-{blake3_hex16}` long-path form, whose original cwd upstream records
+/// in a sibling `.cwd` file (`#L159-L163`).
 #[cfg(feature = "native")]
 pub(crate) fn grok_cwd_from_path(path: &Path) -> Option<PathBuf> {
     let group = path.parent()?.parent()?;
@@ -549,8 +553,9 @@ fn read_bounded(path: &Path, cap: u64) -> Option<String> {
     Some(buf)
 }
 
-/// Pure `%XX` percent-decoding. Upstream's `urlencoding::encode` never emits
-/// `+` for a space, so `+` passes through literally.
+/// Pure `%XX` percent-decoding. Upstream's `urlencoding::encode`, 2.1.3
+/// (<https://github.com/kornelski/rust_urlencoding/blob/3cc277fc4e577a0bef99294d7ab9bc85232f0730/src/enc.rs#L68-L74>),
+/// never emits `+` for a space, so `+` passes through literally.
 #[cfg(feature = "native")]
 fn percent_decode(s: &str) -> Option<String> {
     let bytes = s.as_bytes();
@@ -571,18 +576,18 @@ fn percent_decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// The grok home dir, matching grok-build's own `grok_home()` (`xai-dirs`
-/// `src/lib.rs:61-97` @ 2bdd1d6a63): [`user_grok_home`], else `<cwd>/.grok`
-/// (upstream's `default_grok_home`). The watcher, the liveness probe and the
-/// installer's detection route through here; the installed hooks file through
-/// [`user_grok_home`], so the watched root, the installed hooks file and the
-/// probed registry can never disagree.
+/// The grok home dir, matching grok-build's own `grok_home()`
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-dirs/src/lib.rs#L61-L97>):
+/// [`user_grok_home`], else `<cwd>/.grok` (upstream's `default_grok_home`). The
+/// watcher, the liveness probe and the installer's detection route through
+/// here; the installed hooks file through [`user_grok_home`], so the watched
+/// root, the installed hooks file and the probed registry can never disagree.
 ///
 /// Not mirrored: upstream `dunce::canonicalize`s the DEFAULT home before joining
-/// `.grok` (never `$GROK_HOME`), so under a SYMLINKED `$HOME` its path string
-/// differs from ours while naming the same directory. Unobservable because the
-/// exposed surface — the sessions WATCH ROOT — is opened, not string-compared,
-/// and both forms resolve through the link to one dir.
+/// `.grok`, never `$GROK_HOME` (`#L41-L59`), so under a SYMLINKED `$HOME` its
+/// path string differs from ours while naming the same directory. Unobservable
+/// because the exposed surface — the sessions WATCH ROOT — is opened, not
+/// string-compared, and both forms resolve through the link to one dir.
 pub fn grok_home() -> PathBuf {
     resolve_grok_home(user_grok_home(), || {
         // Upstream canonicalizes `"."`, keeping it verbatim where that fails.
@@ -590,11 +595,13 @@ pub fn grok_home() -> PathBuf {
     })
 }
 
-/// grok's home with no cwd fallback, upstream's `user_grok_home()`, the root its
-/// hook discovery scans: `GROK_HOME` UNCONDITIONALLY when set (upstream takes the
-/// env var without an exists-check and `create_dir_all`s it — the opposite of
-/// codex's existing-dir gate), else `<home>/.grok` on EVERY OS (no XDG, no
-/// APPDATA), the home being `std::env::home_dir()`'s, so
+/// grok's home with no cwd fallback, upstream's `user_grok_home()`
+/// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-dirs/src/lib.rs#L94-L97>),
+/// the root its hook discovery scans: `GROK_HOME` UNCONDITIONALLY when set
+/// (upstream takes the env var without an exists-check and `create_dir_all`s it,
+/// `#L49-L59`, `#L81-L92` — the opposite of codex's existing-dir gate), else
+/// `<home>/.grok` on EVERY OS (no XDG, no APPDATA), the home being
+/// `std::env::home_dir()`'s (`#L33-L39`), so
 /// [`crate::platform::user_home_opt`]'s; none with neither.
 pub fn user_grok_home() -> Option<PathBuf> {
     resolve_user_grok_home(
@@ -972,8 +979,8 @@ mod tests {
 
     #[test]
     fn fresh_tool_call_line_is_tool_use_start_keyed_by_path() {
-        // A FRESH tool_call OMITS `status` (Pending is the ACP schema's serde
-        // skip-default) and its `title` is the RAW tool name.
+        // A FRESH tool_call OMITS `status` (`acp::decode_session_update`'s doc)
+        // and its `title` is the RAW tool name.
         let evs = decode_line(acp_line(json!({
             "sessionUpdate": "tool_call",
             "toolCallId": "call_42",

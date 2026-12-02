@@ -327,7 +327,7 @@ pub enum AgentEvent {
     },
     /// Whether ultracode is on: "a Claude Code setting rather than a model
     /// effort level", so it never rides [`ModelInfo`](Self::ModelInfo)'s
-    /// effort (code.claude.com/docs/en/model-config, Adjust effort level).
+    /// effort (<https://code.claude.com/docs/en/model-config#adjust-effort-level>).
     /// The reducer updates an EXISTING slot only.
     Ultracode {
         /// The agent whose setting this is.

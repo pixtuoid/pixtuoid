@@ -25,9 +25,11 @@ pub fn path_env(name: &str) -> Option<PathBuf> {
 }
 
 /// [`path_env`]'s TRIMMING twin — hermes mirrors Python's
-/// `os.environ.get(K, "").strip()`, so `" /srv/hm "` IS `/srv/hm` upstream. A
-/// value that is not UTF-8 cannot be trimmed as text and is taken VERBATIM:
-/// preserving a legal path beats stripping hypothetical padding from one.
+/// `os.environ.get(K, "").strip()`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_constants.py#L265>),
+/// so `" /srv/hm "` IS `/srv/hm` upstream. A value that is not UTF-8 cannot be
+/// trimmed as text and is taken VERBATIM: preserving a legal path beats
+/// stripping hypothetical padding from one.
 pub fn path_env_trimmed(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).and_then(trimmed_path)
 }

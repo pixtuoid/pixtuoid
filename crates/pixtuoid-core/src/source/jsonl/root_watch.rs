@@ -86,7 +86,7 @@ pub(crate) enum Reconciled {
 /// Which directory a path named. The birth time joins the id because an id
 /// alone can name a recreated directory: a freed inode number is reused, and
 /// Windows file ids are "not guaranteed to be unique over time", nor on ReFS
-/// (`BY_HANDLE_FILE_INFORMATION`'s docs).
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information>).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct DirId {
     volume: u64,

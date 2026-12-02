@@ -6,7 +6,7 @@ use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
 
 /// Claude Code's TUI. Manual mode asks before a non-read-only Bash call
-/// (code.claude.com/docs/en/permission-modes).
+/// (<https://code.claude.com/docs/en/permission-modes#available-modes>).
 const TUI: tui::Tui = tui::Tui {
     args: &["--permission-mode", "manual"],
     composer: tui::Composer {
@@ -20,8 +20,8 @@ const TUI: tui::Tui = tui::Tui {
         shows: "Do you want to proceed?",
         keys: &[tui::Key::Esc],
         // Past the 6 s an unanswered dialog waits before it fires `Notification`
-        // (`qYt=6000` in `eTe`, the 2.1.302 bundle), and so past the 150 ms it
-        // ignores keys for (`AM=150`).
+        // (`qYt=6000` in `eTe`, the 2.1.302 darwin-arm64 bundle), and so past the
+        // 150 ms it ignores keys for (`AM=150`).
         dwell: std::time::Duration::from_secs(7),
     }],
     // Esc interrupts the running turn, a subagent's with it
@@ -45,8 +45,8 @@ pub(crate) const PROFILE: Profile = Profile {
     package: Package::Npm("@anthropic-ai/claude-code"),
     plugin_types: &[],
     invocation: &["claude", "-p", Placeholder::Prompt.as_str()],
-    // `-r, --resume [value]`: "Resume a conversation by session ID"
-    // (`claude --help` at 2.1.302).
+    // `--resume` resumes a session by its ID
+    // (https://code.claude.com/docs/en/cli-reference#cli-flags).
     second_turn: Some(&[
         "claude",
         "-p",
@@ -57,10 +57,11 @@ pub(crate) const PROFILE: Profile = Profile {
     env: &[
         ("ANTHROPIC_BASE_URL", "http://127.0.0.1:{port}"),
         // A bearer token, not `ANTHROPIC_API_KEY`: the TUI asks to approve an API
-        // key once (code.claude.com/docs/en/env-vars), a dialog no run should answer.
+        // key once (https://code.claude.com/docs/en/env-vars#variables), a dialog no
+        // run should answer.
         ("ANTHROPIC_AUTH_TOKEN", "{key}"),
         // Auto-updates, telemetry, error reporting and the fast-mode probe
-        // (code.claude.com/docs/en/env-vars); the plugin marketplace's
+        // (https://code.claude.com/docs/en/env-vars#variables); the plugin marketplace's
         // auto-install has its own switch.
         ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
         ("CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL", "1"),
@@ -68,7 +69,8 @@ pub(crate) const PROFILE: Profile = Profile {
     homes: &[],
     // Managed settings, managed MCP servers and a managed CLAUDE.md, and
     // on Windows the registry policy beside them
-    // (code.claude.com/docs/en/managed-settings).
+    // (https://code.claude.com/docs/en/managed-settings#where-each-mechanism-stores-the-policy,
+    // https://code.claude.com/docs/en/memory#deploy-organization-wide-claude-md).
     system_config: PerOs {
         unix: &[
             HostConfig::Path("/Library/Application Support/ClaudeCode"),
@@ -87,7 +89,8 @@ pub(crate) const PROFILE: Profile = Profile {
         ],
     },
     // Memory files up to `/`, and AGENTS.md where none is found
-    // (code.claude.com/docs/en/memory).
+    // (https://code.claude.com/docs/en/memory#how-claude-md-files-load,
+    // `#when-claude-code-reads-agents-md`).
     ancestor_config: &["CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md"],
     // The TUI's first launch: onboarding, then a trust dialog per folder.
     config: &[ConfigFile {
@@ -120,7 +123,7 @@ pub(crate) const PROFILE: Profile = Profile {
         },
         // Ultracode on enters, a prompt naming ultrathink adds a reminder
         // that decodes nothing, and the resumed turn, ultracode off, exits
-        // (`GQr`, `jQr` in the 2.1.302 bundle).
+        // (`GQr`, `jQr` in the 2.1.302 darwin-arm64 bundle).
         Scenario {
             name: "ultra-effort",
             shape: Shape::ToolRun,
@@ -160,7 +163,7 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         // The seed's SubagentStop hook blocks the child's first stop, which
-        // keeps it running (code.claude.com/docs/en/hooks#subagentstop), so
+        // keeps it running (https://code.claude.com/docs/en/hooks#subagentstop), so
         // only its run's notice after its second stop ends it.
         Scenario {
             name: "subagent-stop-hook",
@@ -174,8 +177,8 @@ pub(crate) const PROFILE: Profile = Profile {
         },
         // The same in the foreground, which the seed's
         // `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS` makes every dispatch
-        // (code.claude.com/docs/en/sub-agents), so the end of the call that ran
-        // it ends it.
+        // (https://code.claude.com/docs/en/sub-agents#let-claude-wait-for-a-subagent),
+        // so the end of the call that ran it ends it.
         Scenario {
             name: "subagent-stop-hook-fg",
             shape: Shape::Subagent,

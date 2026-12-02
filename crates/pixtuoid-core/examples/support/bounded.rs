@@ -15,7 +15,8 @@ use pixtuoid_core::harness::wait_until;
 static GROUP: AtomicI32 = AtomicI32::new(0);
 
 /// How long a killed child may take to be reaped: a Job Object's exit messages
-/// are "not guaranteed" (learn.microsoft.com, `JOBOBJECT_ASSOCIATE_COMPLETION_PORT`),
+/// are "not guaranteed"
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port#remarks>),
 /// so the kill's own wait for one could block forever.
 const REAP: Duration = Duration::from_secs(10);
 

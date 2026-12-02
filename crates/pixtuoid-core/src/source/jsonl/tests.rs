@@ -193,9 +193,9 @@ fn fold_migrates_a_rebound_id_and_keeps_the_old_pids_sibling() {
     assert_eq!(ladder.pid_died(1), vec!["b".to_string()]);
 }
 
-/// A CC session resumed in a second terminal: two live processes each
-/// register it under their own pid ("messages from both interleave",
-/// code.claude.com/docs/en/sessions), so either one's death alone leaves it running.
+/// A CC session resumed in a second terminal, both writing to one transcript
+/// (<https://code.claude.com/docs/en/sessions#branch-a-session>): two live processes
+/// each register it under their own pid, so either one's death alone leaves it running.
 #[cfg(unix)]
 #[test]
 fn a_session_two_live_registry_entries_hold_outlives_either_exit() {

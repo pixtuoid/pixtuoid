@@ -92,7 +92,8 @@ async fn a_recreated_root_is_rewatched() {
 
 /// An empty anchor's own removal must wake a reconcile: on Linux an open
 /// handle on it would hold back inotify's `DELETE_SELF` until it closed
-/// (`fs/dcache.c`'s `d_delete`), leaving the recreated root to the poll.
+/// (<https://github.com/torvalds/linux/blob/v7.3/fs/dcache.c#L2693-L2711>),
+/// leaving the recreated root to the poll.
 #[tokio::test]
 async fn a_root_recreated_under_a_removed_empty_anchor_is_watched() {
     let dir = TempDir::new().unwrap();

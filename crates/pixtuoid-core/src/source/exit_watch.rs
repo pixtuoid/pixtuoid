@@ -178,8 +178,9 @@ mod imp {
     /// carry EV_ERROR; data is 0 on success, the errno otherwise), so a pid
     /// that died before this call is detected HERE rather than silently never
     /// firing. NOTE_EXITSTATUS is deliberately NOT requested — xnu's
-    /// filt_procattach has no credential check for plain NOTE_EXIT, so
-    /// same-user non-children (every CC/codex session) are watchable
+    /// filt_procattach has no credential check for plain NOTE_EXIT
+    /// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/kern_event.c#L1112-L1131>),
+    /// so same-user non-children (every CC/codex session) are watchable
     /// unprivileged.
     fn register(kq: BorrowedFd, pid: i32) -> Registered {
         let Some(rpid) = Pid::from_raw(pid) else {
@@ -694,8 +695,9 @@ mod tests {
 
         /// A pid no process holds: on Windows dropping `child` closes its handle,
         /// so OpenProcess fails with ERROR_INVALID_PARAMETER, a code its docs name
-        /// only for pid 0 (learn.microsoft.com, `OpenProcess`). A pid recycled
-        /// before the caller's `watch` would flake that caller.
+        /// only for pid 0
+        /// (<https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-openprocess#parameters>).
+        /// A pid recycled before the caller's `watch` would flake that caller.
         fn dead_pid() -> i32 {
             let mut child = sleeper();
             let pid = child.id() as i32;

@@ -142,8 +142,8 @@ pub fn capture_root() -> std::io::Result<PathBuf> {
 /// If `root` cannot be resolved.
 pub fn capture_sandbox(root: &Path) -> std::io::Result<PathBuf> {
     // Unix only: std's Windows form is an extended-length `\\?\` path
-    // (doc.rust-lang.org/std/fs/fn.canonicalize.html), and no Windows run
-    // records the corpus (`CORPUS_REFUSAL`).
+    // (https://doc.rust-lang.org/1.100.0/std/fs/fn.canonicalize.html#platform-specific-behavior),
+    // and no Windows run records the corpus (`CORPUS_REFUSAL`).
     #[cfg(unix)]
     let root = std::fs::canonicalize(root)?;
     Ok(root.join(CAPTURE_SANDBOX))

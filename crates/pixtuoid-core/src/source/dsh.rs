@@ -7,10 +7,16 @@
 //! events through the shim. A REMOTE subagent provider
 //! (`dsh-subagent-claude-code`/`-codex`/`-acp`) publishes no local child
 //! session, so such a delegation paints nothing here — at most the spawned
-//! CLI's own source shows a parentless sprite. Wire shape: upstream `packages/core/session/src/types.ts` (the
-//! `session/event` feed), `packages/interaction/user-approval/src/types.ts`
-//! (the log-only approval audit pair), `packages/core/agent/src/runtime-types.ts`
-//! (#928). One dsh process hosts MANY sessions (the `web` profile is a
+//! CLI's own source shows a parentless sprite. Wire shape (#928): the
+//! `session/event` feed
+//! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/session/src/index.ts#L79>)
+//! of `SessionEventMap`'s events
+//! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/session/src/types.ts#L287-L436>),
+//! the log-only approval audit pair among them
+//! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/interaction/user-approval/src/types.ts#L34-L60>),
+//! and the agent lifecycle
+//! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/agent/src/runtime-types.ts#L291-L300>).
+//! One dsh process hosts MANY sessions (the `web` profile is a
 //! server; the opencode pid model), so `sessionId` is the identity and `_pid`
 //! only drives liveness.
 
@@ -93,21 +99,27 @@ const MODEL: &str = "model";
 const USAGE: &str = "usage";
 
 /// Upstream's fail-closed grant is exactly `allowed-once`
-/// (`ApprovalOutcome`); every other outcome leaves the call unrun.
+/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/interaction/user-approval/src/types.ts#L28-L32>);
+/// every other outcome leaves the call unrun.
 const OUTCOME_ALLOWED: &str = "allowed-once";
 
 /// dsh's subagent dispatch tools. The first is capture-verified
 /// (`dsh/fixtures/subagent-hermetic`: the parent streams a `tool_call` naming it,
 /// the child arrives as its own `parentSession`-linked session, and the
 /// parent's `tool_result` lands at launch, before the child's first request). The
-/// second is preset-verified: the tool NAME is
-/// per-instance config (`dsh-tool-subagent` `toolName`, default `subagent`),
-/// and the standard preset ships BOTH instances enabled
-/// (`packages/preset/agent-presets/presets/standard/agent.cordis.yml`,
-/// fetched 2026-09-01) while `child-agent.ts` stamps the same
-/// `parentSession`/`origin` header pair for every provider. The two
-/// `disabled: true` remote instances (`subagent_codex`,
-/// `subagent_claude_code`) publish no local child and stay out. Name-keyed
+/// second is bundle-verified: the tool NAME is per-instance config
+/// (`dsh-tool-subagent` `toolName`, default `subagent`:
+/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/tool-subagent/src/index.ts#L84>),
+/// and the base bundle mounts BOTH instances
+/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/bundle/base/cordis.patch.yml#L391-L405>)
+/// while every local child, whatever its provider, gets the same
+/// `parentSession`/`origin` header pair
+/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/src/manager.ts#L382-L392>,
+/// <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/src/child-agent.ts#L135-L154>).
+/// The remote instances (`subagent_codex`, `subagent_claude_code`) mount only
+/// from their own patches
+/// (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent-codex/cordis.patch.yml#L4-L8>),
+/// publish no local child and stay out. Name-keyed
 /// like the delegation suite's other members, and structurally so: the
 /// plugin's privacy
 /// allowlist forwards only `callId`/`toolName` for a tool call, so no

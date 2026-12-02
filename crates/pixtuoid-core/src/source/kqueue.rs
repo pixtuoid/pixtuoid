@@ -61,9 +61,9 @@ impl WakeableKqueue {
         Ok(Self { kq })
     }
 
-    /// Trigger the wake slot, ending a blocked `kevent` wait. kevent(2) is
-    /// thread-safe on one kq, so the waking side may call this while the
-    /// waiting thread is blocked.
+    /// Trigger the wake slot, ending a blocked `kevent` wait from another
+    /// thread, as mio's `Waker` wakes its kqueue
+    /// (<https://github.com/tokio-rs/mio/blob/v1.2.4/src/sys/unix/selector/kqueue.rs#L253-L265>).
     pub(crate) fn wake(&self) -> rustix::io::Result<()> {
         let trigger = Event::new(wake_filter(true), EventFlags::empty(), ptr::null_mut());
         let eventlist: &mut [Event] = &mut [];
