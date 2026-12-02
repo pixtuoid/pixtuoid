@@ -34,11 +34,12 @@ Trove's tagline field); a post's body says what it is in plain words.
 ## Not to mention
 - Groundwork for things not shipped: `pixtuoid serve` and the iOS app, until
   the app launches.
-- Internal work: refactors, CI, test harness, counting fixes users can't see.
 
 ## Media
 A link that has to show the demo goes to the repo, whose README carries it at
-the top. The demo is the README's `docs/images/demo.gif` (the cutaway, rendered by
+the top, once the README's demo on `main` shows nothing the release lacks
+(compare it with the tag's); otherwise hold the post or ask the maintainer.
+The demo is the README's `docs/images/demo.gif` (the cutaway, rendered by
 `scripts/gen-media.py`).
 
 - Alt, short: Animated pixel-art office: small coworkers type at their desks
