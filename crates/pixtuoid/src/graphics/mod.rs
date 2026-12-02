@@ -74,10 +74,10 @@ pub(crate) struct Route {
 impl Route {
     /// Whether a terminal answering `protocol`, through tmux or not, may read
     /// shared memory at all: kitty's alone, and never through tmux, whose
-    /// session a client may later reattach from another host
-    /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#DESCRIPTION>), while a remote
-    /// client "must send the pixel data directly"
-    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client>).
+    /// session may later be reattached from a terminal on another host, over ssh(1)
+    /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#DESCRIPTION>), which makes this
+    /// process one of kitty's remote clients that "must send the pixel data
+    /// directly" (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client>).
     #[cfg(unix)]
     pub(crate) fn may_share(protocol: Option<ImageProtocol>, tmux: bool) -> bool {
         protocol == Some(ImageProtocol::Kitty) && !tmux
