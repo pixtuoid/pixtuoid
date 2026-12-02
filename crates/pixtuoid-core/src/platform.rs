@@ -1,4 +1,5 @@
-//! Cross-platform home-dir resolution, one resolver per runtime rule a CLI uses.
+//! Cross-platform resolution, one mirror per runtime rule a CLI uses: home dirs,
+//! env reads, path joins, and Bun's `.env` files (`bun_dotenv`).
 //!
 //! On native Windows `HOME` is normally unset, and when Git Bash *does* export
 //! one it is a POSIX-form path (`/c/Users/me`) that native Rust code must not
@@ -9,7 +10,9 @@
 //! unset. The home reads follow std and Go, which drop only an empty value.
 
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
+
+pub(crate) mod bun_dotenv;
 
 /// A PATH-valued env var, read as BYTES. `env::var` returns `Err` on a value
 /// that is not UTF-8 — and a filesystem path is not required to be, on any
@@ -98,6 +101,22 @@ pub fn dirs_home_dir() -> Option<PathBuf> {
     return crate::win32::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Profile).ok();
     #[cfg(not(windows))]
     user_home_opt()
+}
+
+/// Node's [`path.join`](https://nodejs.org/docs/v26.14.0/api/path.html#pathjoinpaths)
+/// of `base` and one `segment` for a ROOTED segment, which Node appends and
+/// Rust's [`Path::join`] lets REPLACE the base; so does a Windows PREFIX
+/// (`C:\srv` stays `<base>\srv`, not Node's uncreatable `<base>\C:\srv`).
+/// Node's `..` normalization is not mirrored: a `..` leaves the base, as in Node.
+pub(crate) fn node_path_join(base: &Path, segment: &str) -> PathBuf {
+    let mut out = base.to_path_buf();
+    for c in Path::new(segment).components() {
+        match c {
+            Component::Prefix(_) | Component::RootDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
 }
 
 /// Hand back a CLI's env home override unchanged, warning when it is RELATIVE.
@@ -291,6 +310,30 @@ mod tests {
             temp_env::with_var(USER_HOME_VAR, Some(value), || {
                 assert_eq!(go_user_home_dir(), want, "Go drops only an empty {value:?}");
             });
+        }
+    }
+
+    /// A segment can be user-controlled (omp's `PI_CONFIG_DIR`), so no ROOTED
+    /// value escapes the base. `/srv/omp` bites on every host; the drive-letter
+    /// entries bite only on Windows, where `C:\\srv` parses as Prefix+RootDir and
+    /// replaces the base, while on Unix it is one ordinary component, so a green
+    /// macOS run does NOT prove the Prefix arm (the `windows-test` class).
+    #[test]
+    fn node_path_join_never_lets_a_rooted_segment_escape_the_base() {
+        let base = Path::new("/home/u");
+        for hostile in [
+            "/srv/omp",
+            r"C:\srv\omp",
+            r"C:srv",
+            r"\srv",
+            r"\\?\C:\srv",
+            "plain",
+        ] {
+            let got = node_path_join(base, hostile);
+            assert!(
+                got.starts_with(base),
+                "{hostile:?} escaped the base: {got:?}"
+            );
         }
     }
 }
