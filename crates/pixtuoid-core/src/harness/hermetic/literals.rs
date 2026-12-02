@@ -959,7 +959,7 @@ mod tests {
         item("omp.rs", "PROFILES_SUBDIR", PATH_AXIS),
         item("omp.rs", "stem_chain", PATH_AXIS),
         item("omp.rs", "normalize_profile_name", PATH_AXIS),
-        item("omp.rs", "parse_omp_env_line", PATH_AXIS),
+        item("omp.rs", "parse_key", PATH_AXIS),
         item("omp.rs", "with_omp_dotenv", PATH_AXIS),
         item("omp.rs", "from_process", PATH_AXIS),
         item("omp.rs", "parse_omp_env_file", PATH_AXIS),

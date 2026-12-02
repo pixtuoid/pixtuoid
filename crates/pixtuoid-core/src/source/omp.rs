@@ -204,7 +204,12 @@ pub fn omp_extensions_dir() -> Option<PathBuf> {
 /// honors.
 fn overlaid_env() -> OmpEnv {
     with_omp_dotenv(&OmpEnv::from_process(), &|p| {
-        std::fs::read_to_string(p).ok()
+        // Lossy, as upstream's `readFileSync(…, "utf-8")` decodes under Bun
+        // (https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/bun_core/string/immutable.rs#L2674-L2692),
+        // so a stray non-UTF-8 byte hides none of the file's keys.
+        std::fs::read(p)
+            .ok()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
     })
 }
 
@@ -509,7 +514,7 @@ fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpE
         .into_iter()
         .flatten()
         .filter_map(|p| read(&p))
-        .flat_map(parse_omp_env_file)
+        .flat_map(|text| parse_omp_env_file(&text))
     {
         // The falsy fill test (`!Bun.env[key]`) splits by kind: a NAME keeps whatever
         // the shell had, while `path_env` already resolved a blank PATH to `None`.
@@ -524,7 +529,8 @@ fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpE
     out
 }
 
-/// Fill a NAME slot the shell left unset or blank (upstream's falsy test).
+/// Fill a NAME slot the shell left unset or blank (upstream's
+/// [falsy test](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L387)).
 fn fill_name(slot: &mut Option<String>, value: String) {
     if slot.as_deref().is_none_or(|s| s.trim().is_empty()) {
         *slot = Some(value);
@@ -539,12 +545,16 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
     }
 }
 
-/// Upstream `parseEnvFile`. The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole
-/// file is read because upstream lets it OVERRIDE an explicit `PI_` key.
-fn parse_omp_env_file(text: String) -> BTreeMap<String, String> {
-    let mut out: BTreeMap<String, String> = text
-        .lines()
-        .filter_map(|l| parse_omp_env_line(l).map(|(k, v)| (k.to_owned(), v)))
+/// Upstream [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L262-L287):
+/// the runtime's dotenv grammar, then only names [`is_valid_env_name`] admits and
+/// NUL-free values
+/// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
+/// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
+/// upstream lets it OVERRIDE an explicit `PI_` key.
+fn parse_omp_env_file(text: &str) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = DotenvParser::parse(text)
+        .into_iter()
+        .filter(|(k, v)| is_valid_env_name(k) && !v.contains('\0'))
         .collect();
     let aliases: Vec<_> = out
         .iter()
@@ -554,45 +564,147 @@ fn parse_omp_env_file(text: String) -> BTreeMap<String, String> {
     out
 }
 
-/// Upstream `parseEnvLine`: an optional `export` prefix, `#` comments (full-line
-/// and inline after whitespace), and single/double/backtick quoting inside which a
-/// `#` stays literal. A NUL-bearing value is dropped (`isSafeEnvValue`).
-fn parse_omp_env_line(line: &str) -> Option<(&str, String)> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return None;
-    }
-    let (head, rest) = trimmed.split_once('=')?;
-    let head = head.trim();
-    let key = match head.strip_prefix("export") {
-        Some(tail) if tail.starts_with([' ', '\t']) => tail.trim(),
-        _ => head,
-    };
-    if !is_valid_env_name(key) {
-        return None;
+/// Bun's `WHITESPACE_CHARS`: ASCII only, so a value keeps the NBSP `str::trim`
+/// would drop.
+const DOTENV_WHITESPACE: [char; 6] = ['\t', '\u{b}', '\u{c}', ' ', '\n', '\r'];
+
+/// The grammar of upstream's `parseEnv` (`node:util`), which under the Bun its
+/// [`engines`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/package.json#L57-L59)
+/// requires is Bun's dotenv
+/// [`Parser`](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/dotenv/env_loader.rs#L948-L1300),
+/// run [without `$VAR` expansion](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/runtime/node/node_util_binding.rs#L144-L146).
+/// A quoted value may span lines, so one cursor walks the whole file; each
+/// method is its namesake there.
+struct DotenvParser<'a> {
+    rest: &'a str,
+}
+
+impl<'a> DotenvParser<'a> {
+    /// Every assignment in `src`, a later duplicate winning.
+    fn parse(src: &'a str) -> BTreeMap<String, String> {
+        // `parse_bytes` drops the UTF-8 BOM Notepad writes.
+        let mut p = Self {
+            rest: src.strip_prefix('\u{feff}').unwrap_or(src),
+        };
+        let mut out = BTreeMap::new();
+        while !p.rest.is_empty() {
+            match p.parse_key(true) {
+                Some(key) => {
+                    let value = p.parse_value();
+                    out.insert(key.to_owned(), value);
+                }
+                None => p.skip_line(),
+            }
+        }
+        out
     }
 
-    let raw = rest.trim_start_matches([' ', '\t']);
-    let value = match raw.chars().next() {
-        Some(quote @ ('"' | '\'' | '`')) => {
-            let body = &raw[quote.len_utf8()..];
-            // The first quote NOT escaped by a preceding `\` closes the value; an
-            // unterminated one runs to end of line, as upstream's does.
-            let close = body
-                .match_indices(quote)
-                .find(|&(at, _)| body.as_bytes()[..at].last() != Some(&b'\\'))
-                .map(|(at, _)| at);
-            close.map_or(body, |at| &body[..at]).to_owned()
+    fn skip_line(&mut self) {
+        self.rest = self
+            .rest
+            .split_once(['\n', '\r'])
+            .map_or("", |(_, next)| next);
+    }
+
+    fn skip_whitespaces(&mut self) {
+        self.rest = self.rest.trim_start_matches(DOTENV_WHITESPACE);
+    }
+
+    /// A key and its `=` or `: `, consumed; on `None` nothing past the leading
+    /// whitespace is.
+    fn parse_key(&mut self, check_export: bool) -> Option<&'a str> {
+        if check_export {
+            self.skip_whitespaces();
         }
-        // Unquoted: an inline comment starts at the whitespace preceding its `#`.
-        _ => raw
-            .char_indices()
-            .find(|&(i, c)| matches!(c, ' ' | '\t') && raw[i + 1..].starts_with('#'))
-            .map_or(raw, |(i, _)| &raw[..i])
-            .trim_end()
-            .to_owned(),
-    };
-    (!value.contains('\0')).then_some((key, value))
+        let start = self.rest;
+        let len = start
+            .find(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
+            .unwrap_or(start.len());
+        if len > 0 {
+            let (key, after) = start.split_at(len);
+            self.rest = after;
+            self.skip_whitespaces();
+            // Bun also requires whitespace after `export`, which the word ending
+            // already implies: nothing that directly follows it can start a key.
+            if check_export
+                && key == "export"
+                && let Some(key) = self.parse_key(false)
+            {
+                return Some(key);
+            }
+            if let Some(value) = self.rest.strip_prefix('=') {
+                self.rest = value;
+                return Some(key);
+            }
+            if let Some(value) = self
+                .rest
+                .strip_prefix(':')
+                .and_then(|r| r.strip_prefix(DOTENV_WHITESPACE))
+            {
+                self.rest = value;
+                return Some(key);
+            }
+        }
+        self.rest = start;
+        None
+    }
+
+    /// The text up to the first unescaped twin of the opening `quote`, the rest
+    /// of that line dropped; `None` when nothing closes it.
+    fn parse_quoted(&mut self, quote: char) -> Option<String> {
+        let body = self.rest.strip_prefix(quote)?;
+        let mut chars = body.char_indices();
+        while let Some((i, c)) = chars.next() {
+            if c == '\\' {
+                chars.next();
+            } else if c == quote {
+                self.rest = chars.as_str();
+                self.skip_line();
+                return Some(unescape_dotenv_quoted(&body[..i], quote));
+            }
+        }
+        None
+    }
+
+    fn parse_value(&mut self) -> String {
+        let start = self.rest;
+        self.skip_whitespaces();
+        if let Some(quote @ ('`' | '"' | '\'')) = self.rest.chars().next()
+            && let Some(value) = self.parse_quoted(quote)
+        {
+            return value;
+        }
+        // Read from BEFORE the whitespace, so a quote nothing closes stays text
+        // and an unquoted value never starts on a later line.
+        let end = start.find(['#', '\r', '\n']).unwrap_or(start.len());
+        self.rest = &start[end..];
+        start[..end].trim_matches(DOTENV_WHITESPACE).to_owned()
+    }
+}
+
+/// Bun's in-quote rewrite: a raw CR or CRLF becomes LF, and only inside double
+/// quotes do `\n` and `\r` become LF and CR; every other escape stays as written.
+fn unescape_dotenv_quoted(body: &str, quote: char) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut chars = body.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quote == '"' => match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('r') => out.push('\r'),
+                other => {
+                    out.push('\\');
+                    out.extend(other);
+                }
+            },
+            '\r' => {
+                chars.next_if_eq(&'\n');
+                out.push('\n');
+            }
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// Upstream [`isValidEnvName`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L11-L20):
@@ -2853,43 +2965,90 @@ mod tests {
         );
     }
 
-    /// Upstream `parseEnvLine`, whose semantics a naive `split('=')` gets wrong
-    /// in both directions: each case is a value omp itself would read.
+    /// Bun's grammar, which [`DotenvParser`] cites: a quote spans lines, so a
+    /// per-line or `split('=')` reading gets it wrong in both directions.
     #[test]
-    fn dotenv_line_parsing_matches_upstream_bun_semantics() {
-        let got = |line: &str| parse_omp_env_line(line).map(|(k, v)| (k.to_owned(), v));
-        let kv = |k: &str, v: &str| Some((k.to_owned(), v.to_owned()));
+    fn dotenv_parsing_matches_buns_parser() {
+        let got = parse_omp_env_file;
+        let kv = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect()
+        };
+        let a = |v: &str| kv(&[("A", v)]);
 
-        assert_eq!(got("A=1"), kv("A", "1"));
-        assert_eq!(got("  export  A = 1 "), kv("A", "1"));
-        assert_eq!(got("A="), kv("A", ""));
+        assert_eq!(got("A=1"), a("1"));
+        assert_eq!(got("  export  A = 1 "), a("1"));
+        assert_eq!(got("A: 1"), a("1"));
+        assert_eq!(got("A="), a(""));
         // `export` needs its separator, or it is simply part of the name.
-        assert_eq!(got("exportA=1"), kv("exportA", "1"));
-        for skipped in ["", "   ", "# A=1", "NOEQUALS", "1BAD=x", "A-B=x", "=x"] {
-            assert_eq!(got(skipped), None, "{skipped:?} is not a dotenv assignment");
+        assert_eq!(got("exportA=1"), kv(&[("exportA", "1")]));
+        // Bun admits `1BAD`, `A-B` and `A.B` as keys; `isValidEnvName` drops them.
+        for skipped in [
+            "", "   ", "# A=1", "NOEQUALS", "1BAD=x", "A-B=x", "A.B=x", "=x", "A:1", "A B=1",
+        ] {
+            assert_eq!(got(skipped), kv(&[]), "{skipped:?} sets nothing");
         }
-        assert_eq!(got("A=hello # trailing"), kv("A", "hello"));
-        assert_eq!(got("A=hello#nospace"), kv("A", "hello#nospace"));
-        // `trimEnd`: untrimmed, `.pi ` names a directory omp never created.
-        assert_eq!(got("A=.pi  # note"), kv("A", ".pi"));
-        assert_eq!(got("A=.pi   "), kv("A", ".pi"));
-        assert_eq!(got(r#"A="hello # keep""#), kv("A", "hello # keep"));
-        assert_eq!(got("A='hello # keep'"), kv("A", "hello # keep"));
-        assert_eq!(got("A=`hello # keep`"), kv("A", "hello # keep"));
-        // An ESCAPED quote does not close the value, and upstream keeps the slash.
-        assert_eq!(got(r#"A="esc\"aped""#), kv("A", r#"esc\"aped"#));
-        // An EMPTY quoted value closes at index 0 — nothing precedes it to inspect.
+        assert_eq!(
+            got("=\"\nB=2\""),
+            kv(&[("B", "2\"")]),
+            "a line with no key is skipped whole, so its quote opens nothing"
+        );
+        // An unquoted value ends at ANY `#`, spaced or not.
+        assert_eq!(got("A=hello # trailing"), a("hello"));
+        assert_eq!(got("A=hello#nospace"), a("hello"));
+        // Untrimmed, `.pi ` names a directory omp never created…
+        assert_eq!(got("A=.pi  # note"), a(".pi"));
+        assert_eq!(got("A=.pi   "), a(".pi"));
+        // …but the trim is ASCII-only, so an NBSP is part of the name.
+        assert_eq!(got("A=.pi\u{a0}"), a(".pi\u{a0}"));
+        assert_eq!(got(r#"A="hello # keep""#), a("hello # keep"));
+        assert_eq!(got("A='hello # keep'"), a("hello # keep"));
+        assert_eq!(got("A=`hello # keep`"), a("hello # keep"));
         for empty in [r#"A="""#, "A=''", "A=``"] {
-            assert_eq!(got(empty), kv("A", ""), "{empty:?} is an empty value");
+            assert_eq!(got(empty), a(""), "{empty:?} is an empty value");
         }
-        assert_eq!(got(r#"A="unterminated"#), kv("A", "unterminated"));
-        // Multi-byte either side of the escape pins the quote-scan index arithmetic.
-        assert_eq!(got(r#"A="café\"ﬁn" # x"#), kv("A", r#"café\"ﬁn"#));
-        assert_eq!(got("A=café # x"), kv("A", "café"));
-        // CRLF: upstream trims the `\r`, our `.lines()` strips it — same value.
-        assert_eq!(got("A=1\r"), kv("A", "1"));
+        // An escaped quote neither closes the value nor loses its slash.
+        assert_eq!(got(r#"A="esc\"aped""#), a(r#"esc\"aped"#));
+        assert_eq!(got(r"A='it\'s'"), a(r"it\'s"));
+        // Multi-byte either side of the escape pins the quote scan's stepping.
+        assert_eq!(got(r#"A="café\"ﬁn" # x"#), a(r#"café\"ﬁn"#));
+        assert_eq!(got("A=café # x"), a("café"));
+        // Only double quotes turn `\n`/`\r` into LF/CR; every quote folds a raw
+        // CR or CRLF to LF.
+        assert_eq!(got(r#"A="a\nb\rc""#), a("a\nb\rc"));
+        assert_eq!(got(r"A='a\nb'"), a(r"a\nb"));
+        assert_eq!(got(r"A=`a\nb`"), a(r"a\nb"));
+        assert_eq!(got("A=\"a\r\nb\""), a("a\nb"));
+        assert_eq!(got("A='a\rb'"), a("a\nb"));
+        // A quote spans lines, and the rest of its closing line is dropped.
+        assert_eq!(got("A=\"x\ny\"\nB=2"), kv(&[("A", "x\ny"), ("B", "2")]));
+        assert_eq!(got("A=\"x\" junk\nB=2"), kv(&[("A", "x"), ("B", "2")]));
+        assert_eq!(got(r#"A="x"B=2"#), a("x"));
+        assert_eq!(
+            got("A-B=\"\nC=1\n\"\nD=2"),
+            kv(&[("D", "2")]),
+            "a dropped key's quoted value still swallows the lines it spans"
+        );
+        // A quote nothing closes is plain text, the quote kept, to the line's end.
+        assert_eq!(got("A=\"open\nB=2"), kv(&[("A", "\"open"), ("B", "2")]));
+        assert_eq!(got(r#"A="x\"#), a(r#""x\"#));
+        // The whitespace after `=` (or `: `) includes newlines, so a value may
+        // open on the next line, but only a quoted one.
+        assert_eq!(got("A=\n\"x\""), a("x"));
+        assert_eq!(got("A=\nB=2"), kv(&[("A", ""), ("B", "2")]));
+        assert_eq!(got("A:\nB=2"), a("B=2"));
+        assert_eq!(got("A=1\r\nB=2\r\n"), kv(&[("A", "1"), ("B", "2")]));
+        assert_eq!(got("A=1\rB=2"), kv(&[("A", "1"), ("B", "2")]));
+        assert_eq!(got("A=1\nA=2"), a("2"), "a later duplicate wins");
+        assert_eq!(
+            got("\u{feff}A=1"),
+            a("1"),
+            "a UTF-8 BOM is not part of the key"
+        );
         // `isSafeEnvValue`: a NUL would corrupt the C string of a real spawn.
-        assert_eq!(got("A=a\0b"), None);
+        assert_eq!(got("A=a\0b"), kv(&[]));
     }
 
     /// Live-env twin of the injected matrix: proves the PRODUCTION fn reads
@@ -2923,6 +3082,33 @@ mod tests {
             temp_env::with_var_unset("PI_CODING_AGENT_DIR", || {
                 assert_eq!(omp_sessions_dir(), fallback);
             });
+        });
+    }
+
+    /// A byte that is not UTF-8 costs only its own text, as in upstream's read
+    /// (`overlaid_env`), never the file's other keys.
+    #[test]
+    fn a_dotenv_that_is_not_utf8_still_moves_the_sessions_dir() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(
+            home.path().join(".env"),
+            b"# caf\xe9\nPI_CODING_AGENT_DIR=/from/dotenv\n",
+        )
+        .unwrap();
+        let pinned = [
+            ("OMP_PROFILE", None),
+            ("PI_PROFILE", None),
+            ("PI_CONFIG_DIR", None),
+            ("PI_CODING_AGENT_DIR", None),
+            ("XDG_DATA_HOME", None),
+            ("HOME", Some(home.path().as_os_str())),
+            ("USERPROFILE", Some(home.path().as_os_str())),
+        ];
+        temp_env::with_vars(pinned, || {
+            assert_eq!(
+                omp_sessions_dir(),
+                Some(PathBuf::from("/from/dotenv").join("sessions"))
+            );
         });
     }
 
