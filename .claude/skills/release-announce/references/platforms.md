@@ -33,7 +33,7 @@ post; rules change.
 - Link in the body, with enough context about what's behind it (opinion, from X's head of product, Apr 2026, https://x.com/nikitabier/status/2043428612108644848, read via roboin.io).
 - Replies count most: the 2023 open-sourced ranker weights a reply 13.5, a reply the author engages 75, a like 0.5 (https://github.com/twitter/the-algorithm-ml/blob/b85210863f7a94efded0ef5c5ccf4ff42767876c/projects/home/recap/README.md?plain=1#L29-L36; may have changed).
 - Alt text on images and GIFs, ≤1000 chars (https://help.x.com/en/using-x/add-image-descriptions, opinion, search index); none for video, so describe a video in the text (opinion).
-- Timing: weekdays 9–11am local time, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter-x/#key-takeaways).
+- Timing: weekdays 9–11am in your own local time, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter-x/#key-takeaways; zone: https://buffer.com/resources/best-time-to-post-on-twitter-x/#what-time-zone-does-this-study-apply-to).
 
 ### Threads
 - 500 chars, ≤5 links, 1 topic tag; the first URL becomes the preview card (https://developers.facebook.com/documentation/threads/posts).
@@ -49,7 +49,7 @@ post; rules change.
 - A post has ONE embed (images, video, external, record…): a video post's link is a facet in the text, with no card (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/feed/post.json#L24-L40).
 - Hashtags as tag facets reach tag feeds (#rustlang) (opinion).
 - Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/embed/video.json#L16-L47); it autoplays (https://bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (opinion, observed).
-- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky/#key-takeaways).
+- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X; these times are the audience's local time, where X's are your own (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky/#key-takeaways; zone: https://buffer.com/resources/best-time-to-post-on-bluesky/#best-time-to-post-on-bluesky).
 - No repetitive posting; label commercial content (https://bsky.social/about/support/community-guidelines#be-authentic).
 
 ### Mastodon (fosstodon.org)
@@ -76,12 +76,12 @@ post; rules change.
 ### V2EX
 - 分享创造 is for an independent developer's own work (https://www.v2ex.com/help/node#go-create); marketing belongs in 推广, and repeat misplacement "可能会对账号产生影响" (https://www.v2ex.com/help/node#go-promotions).
 - Plain first-person titles are the norm, "做了个 X，…" plus a concrete ask, and no hashtags (opinion, observed, not a rule).
-- A topic can move node within 10 minutes (https://www.v2ex.com/help/node#move-node). The image host is paid: embed media by a stable URL of the demo the release uses: the one the project file names, pinned to the release's tag (`https://raw.githubusercontent.com/<owner>/<repo>/<tag>/<path>`), or the render step 5 asked the maintainer for when the tag's is stale; never a `HEAD` one (https://www.v2ex.com/help). Zero-information replies get blocked or deleted (https://www.v2ex.com/about).
+- A topic can move node within 10 minutes (https://www.v2ex.com/help/node#move-node). The image host is paid (https://www.v2ex.com/help), so embed media by a stable URL of the demo the release uses: the one the project file names, pinned to the release's tag (`https://raw.githubusercontent.com/<owner>/<repo>/<tag>/<path>`), or the render step 5 asked the maintainer for when the tag's is stale; never a `HEAD` one. Zero-information replies get blocked or deleted (https://www.v2ex.com/about).
 
 ### Hacker News (Show HN)
 - Only something people can run; title starts "Show HN"; "New features and upgrades ("Foo 1.3.1 is out") generally aren't substantive enough"; no signup wall; never ask for votes (https://news.ycombinator.com/showhn.html).
 - No uppercase or exclamation points in titles; don't delete and repost (https://news.ycombinator.com/newsguidelines.html). Repost only after a significant change, about once or twice a year (moderator tips, https://news.ycombinator.com/item?id=22336638).
-- Drop marketing language. The link goes in the URL field (opinion); the text field gives the backstory and what makes it different, and shows at the top of the post, or, if it doesn't, goes in as the first comment (moderator tips, https://news.ycombinator.com/item?id=22336638).
+- The link goes in the URL field (opinion). Drop marketing language; the text field gives the backstory and what makes it different, and shows at the top of the post, or, if it doesn't, goes in as the first comment (moderator tips, https://news.ycombinator.com/item?id=22336638).
 - Title tagline neutral and factual, "Don't use superlatives"; "Reply when comments start appearing", agree with something first, no booster comments (https://news.ycombinator.com/yli.html). HN shows no media and takes no hashtags (opinion, observed), so the page the URL field links has to show the demo (opinion).
 - Timing: Mon 00:00 UTC had the best rate of 50+ point Show HNs (10.8%), then Sun 02:00 and Sat 19:00; competition peaks ~15:00 UTC, half-life ~24 h (one author's 188k-post analysis, https://danfking.github.io/blog/2026/04/23/show-hn-by-the-numbers/; no primary data).
 
