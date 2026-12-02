@@ -574,6 +574,7 @@ pub(crate) const OPENCLAW: Target = Target {
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
+    // Running gateways hot-reload the write unless reload mode is `off` (`openclaw::restart_step`).
     post_install_hint: Some(PostInstallHint::Written(
         crate::install::openclaw::post_install_hint,
     )),
