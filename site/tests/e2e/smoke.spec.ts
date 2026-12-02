@@ -4141,9 +4141,8 @@ for (const device of ['Galaxy Z Flip 6 Cover', 'Pixel 5 landscape']) {
   });
 }
 
-// The office is a fixed layer over the viewport alone, so what shows past the viewport's edge (an
-// overscroll, and under Safari 26's top bar: https://bugs.webkit.org/show_bug.cgi?id=301756#c2)
-// is the page's own ground.
+// The office is a fixed layer over the viewport alone, so what an overscroll shows past the
+// viewport's edge is the page's own ground.
 test("past the viewport's edge the landing page shows the theme's ground", async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   for (const theme of VALID_THEMES) {
