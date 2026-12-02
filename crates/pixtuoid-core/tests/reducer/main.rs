@@ -20,10 +20,26 @@ use pixtuoid_core::state::reducer::Reducer;
 const UNNAMED_CHILD_HOOKS: &str = "kimi";
 
 fn start(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId) {
-    start_as(reducer, scene, id, "claude-code");
+    start_at(reducer, scene, id, SystemTime::now());
 }
 
 fn start_as(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, source: &str) {
+    start_as_at(reducer, scene, id, source, SystemTime::now());
+}
+
+/// [`start`] at `at`, for a test whose other events run at fixed instants:
+/// the wall clock would make its verdict turn on the date.
+fn start_at(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, at: SystemTime) {
+    start_as_at(reducer, scene, id, "claude-code", at);
+}
+
+fn start_as_at(
+    reducer: &mut Reducer,
+    scene: &mut SceneState,
+    id: AgentId,
+    source: &str,
+    at: SystemTime,
+) {
     reducer.apply(
         scene,
         AgentEvent::SessionStart {
@@ -33,7 +49,7 @@ fn start_as(reducer: &mut Reducer, scene: &mut SceneState, id: AgentId, source: 
             cwd: PathBuf::from("/"),
             parent_id: None,
         },
-        SystemTime::now(),
+        at,
         Transport::Hook,
     );
 }

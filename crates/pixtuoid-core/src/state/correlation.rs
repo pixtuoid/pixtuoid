@@ -31,12 +31,12 @@ pub const STRAGGLER_TTL: Duration = Duration::from_secs(5);
 /// The slack a window sized past the watcher's polls adds to them.
 const HALF_A_POLL: Duration = Duration::from_secs(DEFAULT_POLL_INTERVAL.as_secs() / 2);
 
-/// How long a child's end keeps refusing a transcript re-registration of that
-/// child (#244), where [`Correlation::recent_child_end`] says. Sized past the
-/// watcher's poll backstop, the worst case for a late transcript first-sight,
-/// the dead child's echo; a hook past the straggler window is a new life, which
-/// [`authorizes`](crate::state::reducer::Reducer::authorizes) readmits under a
-/// live parent.
+/// How long a child's end refuses a re-registration of that child (#244), the
+/// freshness [`Correlation::recent_child_end`] checks. Sized past the watcher's
+/// poll backstop, the worst case for a late transcript first-sight, the dead
+/// child's echo. Within it [`authorizes`](crate::state::reducer::Reducer::authorizes)
+/// readmits only a new life under a live parent, and owns which attempts count
+/// as one.
 #[doc(hidden)]
 pub const CHILD_END_GATE_TTL: Duration = DEFAULT_POLL_INTERVAL.saturating_add(HALF_A_POLL);
 
@@ -49,10 +49,7 @@ pub const CHILD_END_GATE_TTL: Duration = DEFAULT_POLL_INTERVAL.saturating_add(HA
 /// [`CHILD_END_GATE_TTL`] came back an ORPHAN, the exact phantom #246 exists
 /// to eliminate. The gate is
 /// unaffected: [`Correlation::recent_child_end`] applies its OWN
-/// freshness check. A retained [`ChildEnd::OwnTurn`] refuses a
-/// re-registration under no live parent
-/// ([`Correlation::last_end_was_own_turn`]) whatever its age, so this TTL
-/// alone ends that refusal.
+/// freshness check.
 #[doc(hidden)]
 pub const CHILD_END_RELINK_TTL: Duration = Duration::from_secs(300);
 
@@ -274,7 +271,8 @@ pub(super) struct Correlation {
     /// Agents whose transcript events are live work, per
     /// [`AgentEvent::Backlog`](crate::AgentEvent::Backlog). Absent is closed: a
     /// reader that fails to declare costs its agent the count, and never counts
-    /// a replay.
+    /// a replay. A marker is its read's: no end of a life clears it, and
+    /// [`Reducer::tick`](super::reducer::Reducer::tick) drops one no slot holds.
     pub(super) caught_up: HashSet<AgentId>,
     /// Slots whose model an [`AgentEvent::ModelInfo`](crate::AgentEvent::ModelInfo)
     /// set, which no [`AgentEvent::ModelHint`](crate::AgentEvent::ModelHint)
@@ -402,13 +400,11 @@ impl Correlation {
     }
 
     /// `id`'s end as a child within [`CHILD_END_GATE_TTL`] — the #244 gate's
-    /// predicate. A [`ChildEnd::OwnTurn`] arms none: that end was read from
-    /// the child's own transcript, so no late first sight of it follows.
+    /// predicate.
     pub(super) fn recent_child_end(&self, id: AgentId, now: SystemTime) -> Option<ChildEnd> {
         self.lifecycles
             .get(&id)
             .and_then(|l| l.child_end)
-            .filter(|end| !matches!(end, ChildEnd::OwnTurn(_)))
             .filter(|end| is_fresh(now, end.at(), CHILD_END_GATE_TTL))
     }
 

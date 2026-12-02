@@ -5,7 +5,7 @@ use pixtuoid_core::source::{AgentEvent, CopyId, Transport};
 use pixtuoid_core::state::reducer::{COPY_RETENTION, EXIT_GRACE_WINDOW, Reducer};
 use pixtuoid_core::state::{SceneState, Today};
 
-use crate::{keyed_turn_end_event, start, turn_start_event};
+use crate::{keyed_turn_end_event, start_at, turn_start_event};
 
 use Beat::{
     Both, Call, Day, End, HookCall, HookCallEnd, HookDispatch, HookTokens, Identity, Live, Message,
@@ -72,7 +72,7 @@ fn call_with_copy(agent_id: AgentId, copy: Option<&str>) -> AgentEvent {
 fn parent_and_fork(r: &mut Reducer, scene: &mut SceneState) -> (AgentId, AgentId) {
     let (parent, fork) = (id("parent"), id("fork"));
     for a in [parent, fork] {
-        start(r, scene, a);
+        start_at(r, scene, a, t0());
         r.apply(scene, backlog(a, false), t0(), TAIL);
     }
     (parent, fork)
@@ -126,7 +126,7 @@ fn play(rows: &[(&str, &[Beat])]) {
         for beat in *beats {
             let (event, transport) = match *beat {
                 Start => {
-                    start(&mut r, &mut scene, a);
+                    start_at(&mut r, &mut scene, a, at);
                     continue;
                 }
                 Reap => {
@@ -218,7 +218,7 @@ fn a_replay_never_reaches_the_day() {
             &[Live, Tick, Start, Tokens(100), Day(0, 0)],
         ),
         (
-            "a session's end closes its next life",
+            "a reaped session's next life starts closed",
             &[Start, Live, End, Reap, Start, Tokens(100), Day(0, 0)],
         ),
         (
@@ -226,12 +226,8 @@ fn a_replay_never_reaches_the_day() {
             &[Start, Live, End, Reap, Start, Live, Tokens(5), Day(5, 0)],
         ),
         (
-            "a resurrected slot starts closed",
-            &[Start, Live, End, Start, Tokens(100), Day(0, 0)],
-        ),
-        (
-            "and can go live again",
-            &[Start, Live, End, Start, Live, Tokens(5), Day(5, 0)],
+            "a slot resurrected in the middle of a read keeps that read's declaration",
+            &[Start, Live, End, Start, Tokens(100), Day(100, 0)],
         ),
     ]);
 }
@@ -330,8 +326,8 @@ fn a_read_that_brings_a_codex_child_back_counts_toward_the_day() {
 fn one_agents_backlog_leaves_anothers_alone() {
     let (mut r, mut scene) = counting();
     let (a, b) = (id("a"), id("b"));
-    start(&mut r, &mut scene, a);
-    start(&mut r, &mut scene, b);
+    start_at(&mut r, &mut scene, a, t0());
+    start_at(&mut r, &mut scene, b, t0());
     r.apply(&mut scene, backlog(a, false), t0(), TAIL);
     r.apply(&mut scene, usage(b, 1_000, None), t0(), TAIL);
     r.apply(&mut scene, usage(a, 7, None), t0(), TAIL);
@@ -342,7 +338,7 @@ fn one_agents_backlog_leaves_anothers_alone() {
 fn a_backlog_touches_neither_the_slot_nor_its_liveness() {
     let (mut r, mut scene) = counting();
     let a = id("a");
-    start(&mut r, &mut scene, a);
+    start_at(&mut r, &mut scene, a, t0());
     let before = scene.agents[&a].clone();
     let later = t0() + Duration::from_secs(60);
     for replaying in [false, true] {
@@ -358,7 +354,7 @@ fn a_backlog_touches_neither_the_slot_nor_its_liveness() {
 fn the_first_event_after_midnight_starts_the_day_again() {
     let (mut r, mut scene) = counting();
     let a = id("a");
-    start(&mut r, &mut scene, a);
+    start_at(&mut r, &mut scene, a, t0());
     r.apply(&mut scene, usage(a, 100, None), t0(), HOOK);
     let next_day = t0() + A_DAY;
     r.apply(&mut scene, usage(a, 5, None), next_day, HOOK);
@@ -370,7 +366,7 @@ fn the_first_event_after_midnight_starts_the_day_again() {
 fn a_tick_past_midnight_retires_the_day() {
     let (mut r, mut scene) = counting();
     let a = id("a");
-    start(&mut r, &mut scene, a);
+    start_at(&mut r, &mut scene, a, t0());
     r.apply(&mut scene, usage(a, 100, None), t0(), HOOK);
     r.tick(&mut scene, t0() + A_DAY / 4);
     assert_eq!(counted(&scene), (100, 0), "still its day");
@@ -385,7 +381,7 @@ fn a_plain_reducer_keeps_no_count_and_leaves_one_it_was_handed() {
     let mut r = Reducer::new();
     let mut scene = SceneState::uniform(4);
     let a = id("a");
-    start(&mut r, &mut scene, a);
+    start_at(&mut r, &mut scene, a, t0());
     r.apply(&mut scene, usage(a, 100, None), t0(), HOOK);
     assert_eq!(scene.today, None);
 
@@ -436,24 +432,14 @@ fn a_hook_first_call_claims_its_copy_id_from_the_transcript() {
     assert_eq!(slot_of(&scene, fork), (0, 0));
 }
 
-/// Ends `a` at `at` and ticks past its walkout, vouching for `live` so it
-/// isn't swept with it; returns the tick's time.
-fn end_and_reap(
-    r: &mut Reducer,
-    scene: &mut SceneState,
-    a: AgentId,
-    live: &[AgentId],
-    at: SystemTime,
-) -> SystemTime {
+/// Ends `a` at `at` and ticks past its walkout; returns the tick's time.
+fn end_and_reap(r: &mut Reducer, scene: &mut SceneState, a: AgentId, at: SystemTime) -> SystemTime {
     let end = AgentEvent::SessionEnd {
         agent_id: a,
         as_child: false,
     };
     r.apply(scene, end, at, TAIL);
     let reaped = at + EXIT_GRACE_WINDOW + Duration::from_millis(1);
-    for &l in live {
-        r.apply(scene, AgentEvent::ProofOfLife { agent_id: l }, reaped, TAIL);
-    }
     r.tick(scene, reaped);
     assert!(!scene.agents.contains_key(&a), "precondition: reaped");
     reaped
@@ -467,14 +453,14 @@ fn an_ended_readers_copy_ids_outlive_it_by_the_retention() {
     let (mut r, mut scene) = counting();
     let (parent, fork) = parent_and_fork(&mut r, &mut scene);
     r.apply(&mut scene, usage_with_copy(parent, Some("c1")), t0(), TAIL);
-    let reaped = end_and_reap(&mut r, &mut scene, parent, &[fork], t0());
+    let reaped = end_and_reap(&mut r, &mut scene, parent, t0());
     r.apply(&mut scene, usage_with_copy(fork, Some("c1")), reaped, TAIL);
     assert_eq!(slot_of(&scene, fork), (0, 0), "within it");
 
-    let gone = end_and_reap(&mut r, &mut scene, fork, &[], reaped);
+    let gone = end_and_reap(&mut r, &mut scene, fork, reaped);
     let later = gone + COPY_RETENTION;
     let late = id("late");
-    start(&mut r, &mut scene, late);
+    start_at(&mut r, &mut scene, late, later);
     r.apply(&mut scene, backlog(late, false), later, TAIL);
     r.apply(&mut scene, usage_with_copy(late, Some("c1")), later, TAIL);
     assert_eq!(slot_of(&scene, late), (100, 0), "past it");
@@ -491,7 +477,7 @@ fn a_fork_of_a_fork_counts_nothing_its_grandparent_read() {
     for a in [parent, fork] {
         r.apply(&mut scene, usage_with_copy(a, Some("c1")), t0(), TAIL);
     }
-    let reaped = end_and_reap(&mut r, &mut scene, parent, &[fork], t0());
+    let reaped = end_and_reap(&mut r, &mut scene, parent, t0());
     let later = reaped + COPY_RETENTION;
     r.apply(
         &mut scene,
@@ -505,7 +491,7 @@ fn a_fork_of_a_fork_counts_nothing_its_grandparent_read() {
         "precondition: the fork lives"
     );
     let grandchild = id("grandchild");
-    start(&mut r, &mut scene, grandchild);
+    start_at(&mut r, &mut scene, grandchild, later);
     r.apply(&mut scene, backlog(grandchild, false), later, TAIL);
     r.apply(
         &mut scene,
@@ -528,8 +514,8 @@ fn a_reaped_agents_next_life_counts_its_own_copy_ids_again() {
         r.apply(&mut scene, call_with_copy(a, Some("k1")), t0(), TAIL);
     }
     let first_life = slot_of(&scene, parent);
-    let reaped = end_and_reap(&mut r, &mut scene, parent, &[fork], t0());
-    start(&mut r, &mut scene, parent);
+    let reaped = end_and_reap(&mut r, &mut scene, parent, t0());
+    start_at(&mut r, &mut scene, parent, reaped);
     r.apply(&mut scene, backlog(parent, true), reaped, TAIL);
     r.apply(
         &mut scene,
@@ -540,7 +526,7 @@ fn a_reaped_agents_next_life_counts_its_own_copy_ids_again() {
     r.apply(&mut scene, call_with_copy(parent, Some("k1")), reaped, TAIL);
     assert_eq!(slot_of(&scene, parent), first_life);
     let another = id("another");
-    start(&mut r, &mut scene, another);
+    start_at(&mut r, &mut scene, another, reaped);
     r.apply(
         &mut scene,
         usage_with_copy(another, Some("c1")),
@@ -566,8 +552,8 @@ fn a_reaped_forks_next_life_counts_none_of_its_copies() {
         r.apply(&mut scene, usage_with_copy(a, Some("c1")), t0(), TAIL);
         r.apply(&mut scene, call_with_copy(a, Some("k1")), t0(), TAIL);
     }
-    let reaped = end_and_reap(&mut r, &mut scene, fork, &[parent], t0());
-    start(&mut r, &mut scene, fork);
+    let reaped = end_and_reap(&mut r, &mut scene, fork, t0());
+    start_at(&mut r, &mut scene, fork, reaped);
     r.apply(&mut scene, backlog(fork, true), reaped, TAIL);
     r.apply(&mut scene, usage_with_copy(fork, Some("c1")), reaped, TAIL);
     r.apply(&mut scene, call_with_copy(fork, Some("k1")), reaped, TAIL);
