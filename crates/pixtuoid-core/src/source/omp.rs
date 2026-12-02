@@ -305,6 +305,9 @@ fn resolve_profile(env: &OmpEnv) -> Option<String> {
 const PROFILES_SUBDIR: &str = "profiles";
 /// The agent-dir segment under a config root (flattened away by the XDG arm).
 const AGENT_SUBDIR: &str = "agent";
+/// The sessions segment under an agent dir or XDG app root, also the boundary
+/// the subagent-chain climb stops at.
+const SESSIONS_SUBDIR: &str = "sessions";
 
 /// [`getProfileConfigRoot`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L115-L123)
 /// — `<home>/<PI_CONFIG_DIR|.omp>[/profiles/<profile>]`.
@@ -372,7 +375,7 @@ fn resolve_omp_sessions_dir(
         .flatten();
     // The flatten lives here: with XDG the base REPLACES `<…>/agent`, it does
     // not sit under it.
-    Some(xdg.unwrap_or(agent_dir).join("sessions"))
+    Some(xdg.unwrap_or(agent_dir).join(SESSIONS_SUBDIR))
 }
 
 /// Sessions dirs of every OTHER profile — the roots the primary
@@ -446,7 +449,7 @@ fn omp_profile_sessions_dirs_resolved(
             let xdg = xdg_platform
                 .then(|| xdg_app_root(env.xdg_data_home.as_deref(), Some(p), exists))
                 .flatten();
-            Some(xdg.unwrap_or(agent).join("sessions"))
+            Some(xdg.unwrap_or(agent).join(SESSIONS_SUBDIR))
         })
         .filter(|d| *d != primary)
         .collect()
@@ -621,7 +624,7 @@ fn stem_chain(path: &Path) -> Vec<String> {
         }
         // Bound the climb at omp's layout boundaries: above the watched root a
         // date-shaped dir (`~/backups/2026-…_snap/`) would fake a subagent chain.
-        if name == "sessions" || name.starts_with('-') {
+        if name == SESSIONS_SUBDIR || name.starts_with('-') {
             break;
         }
         // A task-id dir is indistinguishable from a foreign one until the root stem
