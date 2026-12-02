@@ -3,8 +3,7 @@ on:
   pull_request:
     # The queue squashes a PR into its title and body, so an edit to them, or
     # to the base, after the review's verdict is reviewed again: `edited` is
-    # either
-    # (https://docs.github.com/en/webhooks/webhook-events-and-payloads?actionType=edited#pull_request).
+    # either (docs.github.com/en/webhooks/webhook-events-and-payloads).
     types: [opened, synchronize, ready_for_review, reopened, edited]
 permissions: {}
 jobs:
