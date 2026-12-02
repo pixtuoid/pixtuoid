@@ -1260,7 +1260,7 @@ test('a remembered ♩ choice waits for a gesture that grants activation, not an
   expect(errors()).toEqual([]);
 });
 
-test('t, the dracula sequence and the channel digits honour the keyboard-shortcut off-switch (WCAG 2.1.4)', async ({
+test('t, the dracula sequence and the channel digits honour the keyboard-shortcuts switch (WCAG 2.1.4)', async ({
   page,
 }) => {
   const coral = () =>
@@ -1294,7 +1294,7 @@ test('t, the dracula sequence and the channel digits honour the keyboard-shortcu
   await expect(channel).toBeVisible();
 });
 
-test('WCAG 2.1.4: with the switch off, no printable key changes the page from any focus a shortcut reads', async ({
+test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no printable key changes the page from any focus a shortcut reads', async ({
   browser,
 }) => {
   // Reduced motion: rides and tunes are then synchronous, so a key that leaked shows at once.
@@ -1316,7 +1316,7 @@ test('WCAG 2.1.4: with the switch off, no printable key changes the page from an
       stages: Array.from(document.querySelectorAll<HTMLElement>('[data-stage]'), (s) => s.hidden),
     }));
   const floors = await page.locator('[data-floor]').evaluateAll((els) => els.map((el) => el.id));
-  const contexts: [string, () => Promise<void>][] = [
+  const focuses: [string, () => Promise<void>][] = [
     ['body', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())],
     ...floors.map((id): [string, () => Promise<void>] => [
       `#${id}`,
@@ -1329,7 +1329,7 @@ test('WCAG 2.1.4: with the switch off, no printable key changes the page from an
     ]),
     ['the statusline', () => page.locator('[data-floor-toggle]').focus()],
   ];
-  for (const [name, focus] of contexts) {
+  for (const [name, focus] of focuses) {
     await focus();
     const before = await state();
     await page.keyboard.type(keys.join(''));
@@ -2186,7 +2186,7 @@ test('statusline install chip: the ★ star segment renders the pinned count, ne
   await expect(stars).toHaveText(/^\s*★\s*\d+\s*$/);
 });
 
-test('WCAG 2.1.4: the statusline keys toggle turns the digit shortcuts off, then back on', async ({
+test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, then back on', async ({
   page,
 }) => {
   await gotoLive(page);
@@ -2206,7 +2206,7 @@ test('WCAG 2.1.4: the statusline keys toggle turns the digit shortcuts off, then
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
 });
 
-test('WCAG 2.1.4: with site data blocked, the keys switch still turns the shortcuts off and shows their state', async ({
+test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
   browser,
 }) => {
   // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked shows at once.
@@ -2232,6 +2232,32 @@ test('WCAG 2.1.4: with site data blocked, the keys switch still turns the shortc
   await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('3');
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+  await context.close();
+});
+
+test('WCAG 2.1.4: the keyboard-shortcuts switch follows a toggle made in another tab', async ({
+  browser,
+}) => {
+  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked shows at once.
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  await context.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  const [mine, other] = [await context.newPage(), await context.newPage()];
+  await mine.goto('./');
+  await other.goto('./');
+  const keysSwitch = (page: Page) =>
+    page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
+  await mine.locator('[data-floor-toggle]').click();
+  await other.locator('[data-floor-toggle]').click();
+  await expect(keysSwitch(mine)).toHaveAttribute('aria-checked', 'true');
+  await keysSwitch(other).click();
+  await expect(keysSwitch(mine)).toHaveAttribute('aria-checked', 'false');
+  const before = await mine.evaluate(() => window.scrollY);
+  await mine.keyboard.press('3');
+  expect(await mine.evaluate(() => window.scrollY)).toBe(before);
+  await keysSwitch(other).click();
+  await expect(keysSwitch(mine)).toHaveAttribute('aria-checked', 'true');
+  await mine.keyboard.press('3');
+  await expect(mine.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
   await context.close();
 });
 

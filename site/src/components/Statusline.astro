@@ -553,17 +553,19 @@ const FEED_ROTATE_MS = 6000;
     // window.__pixKeys (Base.astro, parse-first); here we only reflect + toggle.
     const keysToggle = bar.querySelector('[data-keys-toggle]');
     const keysState = bar.querySelector('[data-keys-state]');
-    function renderKeys(on) {
+    function renderKeys() {
+      const on = window.__pixKeys.enabled();
       keysToggle.setAttribute('aria-checked', on ? 'true' : 'false');
       keysState.textContent = on ? 'on' : 'off';
     }
     if (keysToggle) {
-      renderKeys(window.__pixKeys.enabled());
+      renderKeys();
       keysToggle.addEventListener('click', function () {
-        const next = !window.__pixKeys.enabled();
-        window.__pixKeys.setEnabled(next);
-        renderKeys(next);
+        window.__pixKeys.setEnabled(!window.__pixKeys.enabled());
+        renderKeys();
       });
+      // Another tab's toggle (https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event).
+      window.addEventListener('storage', renderKeys);
     }
     if ('IntersectionObserver' in window) {
       const io = new IntersectionObserver(

@@ -12,7 +12,7 @@ import loraLatinWoff2 from '@fontsource/lora/files/lora-latin-400-normal.woff2?u
 import '../styles/fonts.css';
 import 'prismjs/themes/prism-tomorrow.css';
 import '../styles/global.css';
-import { asset, THEMES, THEME_BG, THEME_STORAGE_KEY } from '../consts';
+import { asset, KEYS_STORAGE_KEY, THEMES, THEME_BG, THEME_STORAGE_KEY } from '../consts';
 import { BLOG_TITLE, FEED_ROUTE } from '../../config/blog.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import sources from '../sources.json';
@@ -83,6 +83,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       is:inline
       define:vars={{
         themeKey: THEME_STORAGE_KEY,
+        keysKey: KEYS_STORAGE_KEY,
         validThemes: VALID_THEMES,
         themeBG: THEME_BG,
       }}
@@ -142,7 +143,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         },
         enabled: function () {
           try {
-            return localStorage.getItem('pix-keys') !== 'off';
+            return localStorage.getItem(keysKey) !== 'off';
           } catch (e) {
             return keysOn;
           }
@@ -150,7 +151,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         setEnabled: function (on) {
           keysOn = on;
           try {
-            localStorage.setItem('pix-keys', on ? 'on' : 'off');
+            localStorage.setItem(keysKey, on ? 'on' : 'off');
           } catch (e) {}
         },
       };
