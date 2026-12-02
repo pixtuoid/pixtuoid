@@ -127,8 +127,9 @@ pub(crate) const PROFILE: Profile = Profile {
         // 2.1.332); the seed's `CLAUDE_CODE_AUTO_MODE_SERVER=0` asks the
         // scripted model instead
         // (<https://code.claude.com/docs/en/permission-modes#server-side-classifier-review>),
-        // whose script answers the top severity (`Kqe` in the 2.1.332
-        // darwin-arm64 bundle).
+        // whose script matches the classifier's system prompt (`ghs`) and
+        // answers the top severity (`Kqe`), both in the 2.1.332 darwin-arm64
+        // bundle.
         Scenario {
             name: "auto-denied",
             shape: Shape::ToolRun,
