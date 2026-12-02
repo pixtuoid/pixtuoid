@@ -1,10 +1,11 @@
 # Platform rules for release announcements
 
 Researched 2026-11-03, from each platform's own pages where a line cites one;
-a line that cites a third party names it. A line marked "(opinion, search index)"
-came from the search tool's reading of the cited page, not a direct fetch, and
-a line marked "opinion" alone has no source that settles it. Re-check a rule when it decides
-a post; rules change.
+a line that cites a third party names it. A line marked
+"(opinion, search index)" came from the search tool's reading of the cited
+page, not a direct fetch, and a line marked "opinion" alone has no source that
+settles it. A source settles only what it says: a clause that reasons past it
+("so …") is opinion. Re-check a rule when it decides a post; rules change.
 
 ## Who may write the text
 
@@ -51,7 +52,7 @@ a post; rules change.
 ### Mastodon (fosstodon.org)
 - "DO NOT post commercial promotions, or advertise" (posts of only links or excessive hashtags); "DO NOT use automated tools to post without also monitoring and/or interacting" (https://fosstodon.org/api/v1/instance/rules). "DO toot your own horn" (https://hub.fosstodon.org/coc/).
 - 500 chars, URL counts 23, 4 attachments, image ≤16 MB, video ≤99 MB. English instance (fosstodon.org/api/v2/instance).
-- Alt text on every picture and video (CoC), which web prompts for when it's missing (opinion). Web does not autoplay GIFs (`auto_play: false`, mastodon `app/models/user_settings.rb`), so frame 1 is what most see.
+- Alt text on every picture and video (CoC), which web prompts for when it's missing (opinion). Web does not autoplay GIFs (`auto_play: false`, mastodon `app/models/user_settings.rb`), so web viewers see frame 1 first.
 - A GIF becomes a silent looping MP4, and must be under 1 MP (1280×720), so a larger demo goes as an MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting). Set a focal point, or non-16:9 previews crop badly.
 - No algorithm: reach is boosts and hashtags, so use 2–3 in CamelCase (#RustLang) (opinion). Tags after a blank line render as a footer (opinion, from fedi.tips).
 
