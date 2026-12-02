@@ -3,7 +3,7 @@
   "type": "module",
   "description": "The runtime types the plugins here are checked against; `just plugin-types` adds each host's own at its source's verified_version.",
   "devDependencies": {
-    "@types/bun": "^1.4.4"
+    "@types/bun": "^1.4.5"
   },
   "allowScripts": {
     "@google/genai": false,
