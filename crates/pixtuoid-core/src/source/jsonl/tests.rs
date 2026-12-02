@@ -2699,6 +2699,50 @@ async fn a_meta_file_written_after_the_transcripts_last_line_is_read() {
     assert_eq!(links(&second), 1, "{second:?}");
 }
 
+/// A meta file Claude Code's agent listing still reads, one of 1 MiB (`JRe` in
+/// the 2.1.332 bundle), is read, though its adopt check refuses one past
+/// 64 KiB; one whose value ends a byte past the cap is not.
+#[tokio::test]
+async fn a_meta_file_is_read_to_the_cap_claude_codes_agent_listing_reads_one_to() {
+    fn meta_file(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
+        vec![AgentEvent::ParentLink {
+            agent_id: AgentId::from_parts(s, "agent-a1"),
+            parent_id: AgentId::from_parts(s, "p"),
+            background: false,
+        }]
+    }
+    let decoders = SourceDecoders {
+        decode_line: t_decode_lifecycle,
+        meta_file: Some(crate::source::decoder::MetaFile {
+            suffix: ".meta.json",
+            has_one: |_| true,
+            decode: meta_file,
+        }),
+        ..t_decoders()
+    };
+    let cap = crate::source::decoder::MetaFile::MAX_BYTES;
+    for (len, read) in [(1 << 20, true), (cap + 1, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-a1.jsonl");
+        tokio::fs::write(&path, "{\"type\":\"tool_use\"}\n")
+            .await
+            .unwrap();
+        let (open, close) = ("{\"pad\":\"", "\"}");
+        let pad = "x".repeat(len - open.len() - close.len());
+        tokio::fs::write(
+            dir.path().join("agent-a1.meta.json"),
+            format!("{open}{pad}{close}"),
+        )
+        .await
+        .unwrap();
+        let (cursors, seen) = Default::default();
+        let events =
+            walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+        let linked = (events.iter()).any(|(_, e)| matches!(e, AgentEvent::ParentLink { .. }));
+        assert_eq!(linked, read, "{len} bytes");
+    }
+}
+
 /// A Workflow journal over the pending cap claims no slot of its own, and the
 /// rescan of its tail sends the agent ends it holds.
 #[tokio::test]
