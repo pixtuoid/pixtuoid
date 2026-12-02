@@ -12,7 +12,14 @@ import loraLatinWoff2 from '@fontsource/lora/files/lora-latin-400-normal.woff2?u
 import '../styles/fonts.css';
 import 'prismjs/themes/prism-tomorrow.css';
 import '../styles/global.css';
-import { asset, KEYS_STORAGE_KEY, THEMES, THEME_BG, THEME_STORAGE_KEY } from '../consts';
+import {
+  asset,
+  BOOT_STORAGE_KEY,
+  KEYS_STORAGE_KEY,
+  THEMES,
+  THEME_BG,
+  THEME_STORAGE_KEY,
+} from '../consts';
 import { BLOG_TITLE, FEED_ROUTE } from '../../config/blog.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import sources from '../sources.json';
@@ -177,11 +184,11 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         }
       })();
     </script>
-    <script is:inline>
+    <script is:inline define:vars={{ bootKey: BOOT_STORAGE_KEY }}>
       try {
         if (
           !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-          !sessionStorage.getItem('pix-booted')
+          !sessionStorage.getItem(bootKey)
         ) {
           document.documentElement.dataset.booting = '1';
         }
@@ -366,7 +373,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         });
       })();
     </script>
-    <script is:inline>
+    <script is:inline define:vars={{ bootKey: BOOT_STORAGE_KEY }}>
       (function () {
         const root = document.documentElement;
         const boot = document.getElementById('boot');
@@ -401,7 +408,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         function settle() {
           boot.classList.add('is-done');
           try {
-            sessionStorage.setItem('pix-booted', '1');
+            sessionStorage.setItem(bootKey, '1');
           } catch (e) {}
           bg.forEach(function (el) {
             el.removeAttribute('inert');

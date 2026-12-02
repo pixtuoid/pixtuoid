@@ -25,6 +25,8 @@ export const floorHref = (id: string): string => `${asset('')}#${floorById(id).i
 // retune both together (config/theme-bg.test.mjs asserts they agree).
 export const THEME_STORAGE_KEY = 'pix-theme';
 export const KEYS_STORAGE_KEY = 'pix-keys';
+// A sessionStorage key: the boot splash plays once per tab.
+export const BOOT_STORAGE_KEY = 'pix-booted';
 export type ThemeId = (typeof VALID_THEMES)[number];
 export const THEME_BG: Record<ThemeId, string> = {
   day: '#f4eee2',
