@@ -125,8 +125,9 @@ impl ActionRequest {
     /// The pending calls of its turn it holds by the name of their tool, which
     /// neither Claude Code's hooks nor codex's rewrite: Claude Code's may
     /// replace a call's input alone
-    /// (code.claude.com/docs/en/hooks#pretooluse-decision-control,
-    /// #permissionrequest-decision-control), and codex's outputs name no tool
+    /// (<https://code.claude.com/docs/en/hooks#pretooluse-decision-control>,
+    /// <https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>),
+    /// and codex's outputs name no tool
     /// (`codex-rs/hooks/schema/generated/pre-tool-use.command.output.schema.json:12-43`,
     /// `permission-request.command.output.schema.json:12-40` at rust-v0.171.0).
     fn by_name<'a>(

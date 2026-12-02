@@ -155,8 +155,9 @@ mod tests {
     #[test]
     fn windows_command_treats_every_cmd_metachar_a_path_can_hold_as_unsafe() {
         // Spelled out, not read from `CMD_UNSAFE`, so a char dropped there fails
-        // here. Win32 names reserve `<` `>` `"` `|` ("Naming Files",
-        // learn.microsoft.com); tab survives at the NTFS layer.
+        // here. Win32 names reserve `<` `>` `"` `|`
+        // (https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions);
+        // tab survives at the NTFS layer.
         for c in [' ', '\t', ';', ',', '=', '&', '(', ')', '^', '%'] {
             let path = &format!(r"C:\tools\a{c}b\pixtuoid-hook.exe");
             let short = resolve_windows_command(path, "codex", |_| {

@@ -69,8 +69,9 @@ pub(crate) fn transmit(image: &TileImage, origin: Position) -> Vec<u8> {
     }
     let rows: Vec<&[usize]> = indices.chunks(width).collect();
     // One pass a band sets every colour's sixels, as libsixel's encoder does
-    // (`src/tosixel.c`, `sixel_encode_body`): testing each colour against
-    // every pixel of the band costs as many passes as it has colours.
+    // (https://github.com/saitoha/libsixel/blob/v1.8.7-r2/src/tosixel.c#L548-L602):
+    // testing each colour against every pixel of the band costs as many passes
+    // as it has colours.
     let mut slot = vec![None; palette.len()];
     let mut colours = Vec::new();
     let mut sixels: Vec<u8> = Vec::new();
@@ -109,8 +110,10 @@ pub(crate) fn transmit(image: &TileImage, origin: Position) -> Vec<u8> {
                 let bits = line[x];
                 let run = line[x..].iter().take_while(|&&b| b == bits).count();
                 // A colour's line ends at its last pixel, as libsixel's nodes
-                // do (`sixel_encode_body`'s `sx..mx`): the empty sixels after
-                // it set nothing, and `$` or `-` follows either way.
+                // do (`sx..mx`,
+                // https://github.com/saitoha/libsixel/blob/v1.8.7-r2/src/tosixel.c#L611-L645):
+                // the empty sixels after it set nothing, and `$` or `-` follows
+                // either way.
                 if bits == 0 && x + run == width {
                     break;
                 }
@@ -152,7 +155,8 @@ fn to_cube(v: u8) -> u8 {
 ///
 /// Hashed with foldhash, not std's SipHash: this map is hot in the encode and
 /// its keys are our own pixels, so HashDoS resistance buys nothing
-/// (perf-book, "Hashing"). The order is first-seen, whatever the hasher.
+/// (<https://nnethercote.github.io/perf-book/hashing.html#alternative-hashers>). The order is
+/// first-seen, whatever the hasher.
 fn indexed(pixels: &[[u8; 3]]) -> (Vec<[u8; 3]>, Vec<usize>) {
     let mut palette = Vec::new();
     let mut seen = HashMap::with_hasher(foldhash::fast::FixedState::default());

@@ -43,8 +43,10 @@ fn opencode_config_dir() -> Result<PathBuf> {
     )
 }
 
-/// Mirrors opencode's own precedence (`packages/util/src/global.ts:79`,
-/// `global-roots.ts:7`), so we write into the dir it actually scans for
+/// Mirrors opencode's own precedence
+/// (<https://github.com/anomalyco/opencode/blob/v2.4.2/packages/util/src/global.ts#L79>,
+/// <https://github.com/anomalyco/opencode/blob/v2.4.2/packages/util/src/global-roots.ts#L7>),
+/// so we write into the dir it actually scans for
 /// plugins: `OPENCODE_CONFIG_DIR`, then `$XDG_CONFIG_HOME/opencode`, then
 /// `<home>/.config/opencode`.
 fn config_dir_from(oc: Option<&Path>, xdg: Option<&Path>, home: Option<&Path>) -> Result<PathBuf> {
@@ -60,7 +62,7 @@ fn config_dir_from(oc: Option<&Path>, xdg: Option<&Path>, home: Option<&Path>) -
 }
 
 /// opencode auto-discovers `<config>/{plugin,plugins}/*.{ts,js}`
-/// (`packages/core/src/plugin/source-directory.ts:7`).
+/// (<https://github.com/anomalyco/opencode/blob/v2.4.2/packages/core/src/plugin/source-directory.ts#L7-L24>).
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     Ok(opencode_config_dir()?.join("plugins").join("pixtuoid.ts"))
 }

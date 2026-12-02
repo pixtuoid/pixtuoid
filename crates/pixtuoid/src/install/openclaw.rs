@@ -3,9 +3,12 @@
 //! with the shim path baked into `index.js`) PLUS a config merge into
 //! `<state-dir>/openclaw.json`; neither alone loads the plugin. The install is a
 //! pure `ConfigLock` write: a bare `plugins.load.paths` entry follows the normal
-//! policy for its origin (openclaw `docs/cli/plugins/install.md:318-320` @
-//! v2026.10.1), while `plugins install --link` creates a managed install record that
-//! requires capability consent (`docs/plugins/manage-plugins.md:216-218`). The
+//! policy for its origin
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/cli/plugins/install.md?plain=1#L334-L336>),
+//! while `plugins install --link` creates a managed install record that requires
+//! capability consent
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L217-L219>).
+//! The
 //! `allowConversationAccess` grant un-gates `before_agent_run`/`agent_end` (the running
 //! tell) and UNINSTALL REVOKES it; the plugin FILES are left in place (the config
 //! un-merge stops the gateway loading them).
@@ -46,7 +49,8 @@ pub(crate) const OPENCLAW_EVENTS: &[&str] = &[
 pub(crate) const OPENCLAW_VERDICT_EVENTS: &[&str] = &["model_call_ended"];
 
 /// OpenClaw's state dir (holds `openclaw.json` + `plugins/`), mirroring its own
-/// `resolveStateDir` (openclaw `src/config/state-dir.ts` @ v2026.11.2): the
+/// `resolveStateDir` (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/state-dir.ts#L19-L29>):
+/// the
 /// `OPENCLAW_STATE_DIR` override wins; else `<effective-home>/.openclaw`, where
 /// the effective home is `OPENCLAW_HOME`, then [`os_home`] — HOME-FIRST, NOT
 /// pixtuoid's generic `USERPROFILE`-first `user_home_opt`. A Windows user who
@@ -112,7 +116,8 @@ fn resolve_os_home(
 }
 
 /// The config file we merge into, mirroring OpenClaw's `resolveConfigPath`
-/// (`src/config/paths.ts` @ v2026.11.2): the `OPENCLAW_CONFIG_PATH` override (a
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/paths.ts#L234-L244>):
+/// the `OPENCLAW_CONFIG_PATH` override (a
 /// FULL config-file path), else `<state-dir>/openclaw.json`.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     if let Some(p) = pixtuoid_core::platform::path_env("OPENCLAW_CONFIG_PATH") {
@@ -201,9 +206,12 @@ fn contains_include(v: &Value) -> bool {
 
 /// Parse `openclaw.json` for a MERGE — strict JSON only, with the honest reason.
 ///
-/// OpenClaw reads its own config with **JSON5**, so comments, trailing commas,
-/// single quotes and unquoted keys are all LEGAL on disk even though OpenClaw's own
-/// writer emits strict JSON. Our read→merge→write round-trip re-serializes through
+/// OpenClaw reads its own config with **JSON5**
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/io.read-helpers.ts#L137-L146>),
+/// so comments, trailing commas, single quotes and unquoted keys are all LEGAL on disk
+/// even though OpenClaw's own writer emits strict JSON
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/io.write.ts#L310>).
+/// Our read→merge→write round-trip re-serializes through
 /// `serde_json`, which cannot represent any of that: parsing it would mean silently
 /// DELETING the user's comments on their next `connect`. So a non-strict document
 /// is refused with the owner-CLI path instead of being rewritten. Upstream's own
@@ -261,9 +269,10 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
             json!({ "enabled": true, "hooks": { "allowConversationAccess": true } }),
         );
 
-        // Upstream gates on `allow.length === 0 || allow.includes(id)`, so a curated
-        // list omitting us never loads the plugin however enabled its entry — while
-        // an EMPTY list is already NO restriction, with nothing to join.
+        // Upstream disables a plugin on `allow.length > 0 && !explicitlyAllowed`
+        // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L138-L140),
+        // so a curated list omitting us never loads the plugin however enabled its
+        // entry — while an EMPTY list is already NO restriction, with nothing to join.
         if let Some(allow) = plugins.get_mut("allow").and_then(Value::as_array_mut)
             && !allow.is_empty()
             && !allow.iter().any(is_plugin_id)
@@ -305,10 +314,10 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
         }
         if removed {
             // NEVER by emptying the list: dropping the last member turns
-            // `["pixtuoid"]` into `[]`, which upstream reads as NO restriction — an
-            // uninstall flipping a fail-closed key fail-OPEN. A single-member list is
-            // one we never wrote (install only joins a list that already had
-            // members), so leaving the dangling id is the fail-CLOSED residue.
+            // `["pixtuoid"]` into `[]`, which upstream reads as NO restriction (the gate
+            // `merge_install` cites) — an uninstall flipping a fail-closed key fail-OPEN.
+            // A single-member list is one we never wrote (install only joins a list that
+            // already had members), so leaving the dangling id is the fail-CLOSED residue.
             if let Some(allow) = plugins.get_mut("allow").and_then(Value::as_array_mut) {
                 // POST-condition, not a pre-count: `["pixtuoid", " pixtuoid "]` is two
                 // entries BOTH ours, so a `len() > 1` pre-check let the retain empty it.
@@ -375,7 +384,11 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .into(),
         );
     }
-    // Gates the WHOLE plugin system upstream, and an ABSENT key means enabled
+    // Gates the WHOLE plugin system upstream
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L92-L94),
+    // and an ABSENT key means enabled
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L175,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/default-enablement.ts#L1)
     // (`plugins enable` writes only the entry, never this), so only an EXPLICIT
     // `false` is reportable — and as the user's own switch it is a NOTE.
     if root["plugins"]["enabled"] == json!(false) {
@@ -398,7 +411,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
         ));
     }
     // Both FAIL-CLOSED for us and invisible to the checks above. An EMPTY allow list
-    // is NO restriction upstream (`allow.length === 0 || …`), so it stays silent.
+    // is NO restriction upstream (the gate `merge_install` cites), so it stays silent.
     if root["plugins"]["allow"]
         .as_array()
         .is_some_and(|allow| !allow.is_empty() && !allow.iter().any(is_plugin_id))

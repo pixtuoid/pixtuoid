@@ -3,7 +3,8 @@
 #
 # Deliberately NOT `useDefault = true`, and that is the whole reason this is a
 # second file rather than more rules in `.gitleaks.toml`. gitleaks' default
-# GLOBAL allowlist waives anything shaped like a filesystem path, and a global
+# GLOBAL allowlist waives anything shaped like a filesystem path
+# (https://github.com/gitleaks/gitleaks/blob/v8.30.1/config/gitleaks.toml#L63-L64), and a global
 # allowlist outranks a rule-scoped one — verified by running these rules merged
 # into the default corpus and again alone: `/home/alice` and `/home/alice/src/x.rs`
 # are reported only when alone. So under the default corpus the home rule was HALF
@@ -85,7 +86,9 @@ regex = '''(?:/(?:Users|home)/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+'''
 id = "pixtuoid-user-temp"
 description = "A macOS per-user temp dir, the recording account's"
 # confstr(3) `_CS_DARWIN_USER_TEMP_DIR`: "the path to a user's temporary items
-# directory". A sandbox made under it once rode every path a CLI wrote there.
+# directory"
+# (https://github.com/apple-oss-distributions/Libc/blob/Libc-1752.120.2/gen/confstr.3#L100-L101).
+# A sandbox made under it once rode every path a CLI wrote there.
 regex = '''/var/folders/[^/\s"]+/[^/\s"]+'''
 
 [[rules]]

@@ -59,7 +59,8 @@ const TUI_NESTED: tui::Tui = tui::Tui {
 const TUI_ASK: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
         // The row the form always draws (`:158`, `:1830-1835`), which no
-        // startup tip holds (`packages/tui/src/prompt/tips.txt`).
+        // startup tip holds (`packages/coding-agent/src/ui/welcome/tips.txt` at
+        // `v19.3.0`).
         shows: "Submit",
         keys: &[tui::Key::Enter],
         dwell: std::time::Duration::ZERO,
@@ -212,7 +213,7 @@ startup:
             turn: Turn::PROFILE,
         },
         // omp's question is a tool the model calls, which only a UI answers
-        // (`docs/tools/ask.md` at `v18.18.8`).
+        // (`docs/tools/ask.md:39-40` at `v19.3.0`).
         Scenario {
             name: "ask",
             shape: Shape::Permission,

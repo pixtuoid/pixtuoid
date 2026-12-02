@@ -68,7 +68,8 @@ fn completions_emit_a_clean_script_for_every_supported_shell() {
     }
 }
 
-/// homebrew-core's formula writes this stdout as its man page (`Utils.safe_popen_read`).
+/// homebrew-core's formula writes this stdout as its man page
+/// (<https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L38>).
 #[test]
 fn man_emits_clean_roff_to_stdout() {
     let out = run(&["man"]);

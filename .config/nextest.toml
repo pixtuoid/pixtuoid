@@ -35,7 +35,7 @@ threads-required = "num-test-threads"
 # profile: it starts first, so it never trails the run, and its bound leaves
 # room for a machine that slows several-fold under load before it counts as
 # hung. Every profile reads the default's overrides after its own
-# (https://nexte.st/docs/configuration/per-test-overrides/, "Override precedence").
+# (https://nexte.st/docs/configuration/per-test-overrides/#override-precedence).
 [[profile.default.overrides]]
 filter = 'test(every_order_of_a_two_transport_run_ends_alike)'
 priority = 100

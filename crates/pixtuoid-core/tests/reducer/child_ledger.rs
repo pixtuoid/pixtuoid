@@ -1940,7 +1940,7 @@ fn a_codex_childs_next_turn_revive_keeps_a_named_turn_ahead_of_its_rollout() {
 /// pixtuoid starting while a child works its next turn replays each rollout
 /// whole, with no hook naming a turn, in whichever order its scan lists them
 /// (`read_dir`'s, "platform and filesystem dependent",
-/// https://doc.rust-lang.org/std/fs/fn.read_dir.html): the child's last turn's
+/// <https://doc.rust-lang.org/1.100.0/std/fs/fn.read_dir.html>): the child's last turn's
 /// end walks it out, its next turn's start brings it back to work, and that
 /// turn's end ends it.
 #[test]

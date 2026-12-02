@@ -512,9 +512,9 @@ impl Reducer {
                 background,
             } => {
                 // cursor resumes a finished subagent by its agent id
-                // (cursor.com/docs/subagents, "Resuming subagents"); a resume
-                // posting `isBackground: false` is unverified, and on one the
-                // drain ends the child again.
+                // (https://docs.grok.com/build/agents-window/subagents#resuming-subagents);
+                // a resume posting `isBackground: false` is unverified, and on
+                // one the drain ends the child again.
                 if background {
                     self.corr.background.insert(agent_id, parent_id);
                 } else {

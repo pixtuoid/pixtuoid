@@ -31,12 +31,14 @@ pub(crate) fn crash_log_path() -> PathBuf {
 }
 
 /// How long a run's log outlives its last write before a later run removes
-/// it: WezTerm's week (`env-bootstrap/src/ringlog.rs` `prune_old_logs`), so
-/// what `doctor` reports is recent.
+/// it: WezTerm's week
+/// (<https://github.com/wezterm/wezterm/blob/20240203-110809-5046fc22/env-bootstrap/src/ringlog.rs#L239-L240>),
+/// so what `doctor` reports is recent.
 const RUN_LOG_RETAIN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// A run's sink, which a live run's [`prune_runs`] must not remove: std shares
-/// delete by default on Windows (`sys/fs/windows.rs` `share_mode`).
+/// delete by default on Windows
+/// (<https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sys/fs/windows.rs#L210>).
 fn live_run_options() -> OpenOptions {
     #[cfg(windows)]
     {
@@ -154,11 +156,12 @@ fn open_private_append_vetted(
     }
     let file = opts.open(path)?;
     // `O_CREAT` leaves a file already there as its maker made it (POSIX `open`,
-    // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html):
+    // https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03):
     // another user's, or a hard link to one they read, would hand them the log.
     // A character device is exempt: only a privileged caller makes one (mknod(2),
     // https://man7.org/linux/man-pages/man2/mknod.2.html; FreeBSD's "requires
-    // super-user privileges"), so `/dev/null` was never another user's plant.
+    // super-user privileges", https://man.freebsd.org/cgi/man.cgi?query=mknod&sektion=2&manpath=FreeBSD+15.1-RELEASE),
+    // so `/dev/null` was never another user's plant.
     #[cfg(unix)]
     {
         use std::os::unix::fs::{FileTypeExt, MetadataExt};
@@ -697,8 +700,8 @@ mod tests {
     }
 
     /// A runs directory that can't be listed makes the drift counts
-    /// meaningless, so it warns. Unix only, where opendir(3) documents ENOTDIR
-    /// for a file.
+    /// meaningless, so it warns. Unix only, where `opendir` fails ENOTDIR on a
+    /// file (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/opendir.html#tag_17_143_05>).
     #[cfg(unix)]
     #[test]
     fn an_unlistable_runs_dir_warns() {

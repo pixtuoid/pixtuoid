@@ -50,8 +50,8 @@ pub(crate) const GROK_EVENTS: &[&str] = &[
     // the two child rounds of `grok/fixtures/subagent-stop-hook-hermetic`), whatever
     // `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:467-469`'s "fires once"
     // says. `Stop` fires at session end too (`stop_gate.rs:95-111`); the `.rs` files are
-    // under `crates/codegen/xai-grok-shell/src/session/acp_session_impl/` at
-    // `xai-org/grok-build` `2bdd1d6a63`.
+    // under `crates/codegen/xai-grok-shell/src/session/acp_session_impl/`, and every
+    // cite here is at `xai-org/grok-build` `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`.
     "SubagentStart",
     "SessionEnd",
 ];

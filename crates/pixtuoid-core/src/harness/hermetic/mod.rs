@@ -99,7 +99,7 @@ pub enum Package {
     GithubRelease {
         /// Its repository's `owner/name` as GitHub spells it now: an old name
         /// redirects only until it is reused
-        /// (docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository).
+        /// (<https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository>).
         repo: &'static str,
         /// Each platform's executable or `.tar.gz` containing one named as
         /// the asset without that suffix, as `(OS, ARCH, asset)` in
@@ -744,7 +744,8 @@ pub const NOT_HERMETIC: &[Unprofiled] = &[Unprofiled {
     // Owner, 2026-10-13: no custom model endpoint. `--endpoint` re-points
     // Cursor's own backend (default `https://api2.cursor.sh`, `cursor-agent
     // --help` at 2026.11.22-e9042b2), which "all requests are routed through"
-    // (<https://cursor.com/help/models-and-usage/api-keys>), not a model API.
+    // (https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys#will-my-api-key-be-stored-or-leave-my-device),
+    // not a model API.
     absence: Absence::NoModelEndpoint,
     // `DOWNLOAD_URL="https://downloads.cursor.com/lab/<build>/${OS}/${ARCH}/…"`
     // (the script at 2026.10.22-27dcf5f, `:85`).
@@ -1255,8 +1256,8 @@ mod tests {
                     panic!("{}: {} replies stream", p.source, streams.len());
                 };
                 // Any other key may pace or cut the stream (aimock's
-                // `dist/sse-writer.js` `calculateDelay`, `dist/interruption.js`
-                // at v1.47.0).
+                // `dist/sse-writer.js:20-47`, `dist/interruption.js:2-35` at
+                // v1.48.0).
                 for key in stream.as_object().expect("a reply").keys() {
                     assert!(
                         ["match", "response", "latency", "chunkSize"].contains(&key.as_str()),
@@ -1275,7 +1276,7 @@ mod tests {
 
     /// The least time aimock holds `fixture`'s `reply`: it delays its first
     /// frame by `streamingProfile.ttft`, else `latency`, and each later frame
-    /// by `latency` (`dist/sse-writer.js` `calculateDelay` at v1.48.0; no
+    /// by `latency` (`dist/sse-writer.js:20-47` at v1.48.0; no
     /// script sets `tps`), and a reply streams at least one frame per content
     /// chunk.
     fn held(fixture: &Value, reply: &str) -> Duration {

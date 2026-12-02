@@ -397,7 +397,8 @@ fn neutral_of(kind: FileKind, at: &str, node: &Value) -> Option<Value> {
     }
 }
 
-/// The JSON pointer to `key` under `at`, escaped (RFC 6901).
+/// The JSON pointer to `key` under `at`, escaped
+/// (<https://www.rfc-editor.org/rfc/rfc6901.html#section-3>).
 pub(crate) fn child_pointer(at: &str, key: &str) -> String {
     format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"))
 }

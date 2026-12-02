@@ -1,6 +1,7 @@
 //! Follows transcripts their writer holds open. macOS's FSEvents reports a
-//! file's writes only at its close (xnu `bsd/vfs/vfs_vnops.c:887-893` at
-//! `f6217f89`), so a source whose writer keeps its transcript open (one with an
+//! file's writes only at its close
+//! (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>),
+//! so a source whose writer keeps its transcript open (one with an
 //! open-fd liveness probe) gets a kqueue knote per followed transcript, each
 //! write becoming a walk.
 
@@ -8,8 +9,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// The followed set's moves after a healthy probe. The probe is the only
-/// per-file sign that a writer is gone: kqueue has no close note (xnu
-/// `bsd/sys/event.h:242-252` at `f6217f89`).
+/// per-file sign that a writer is gone: kqueue has no close note
+/// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/sys/event.h#L242-L252>).
 #[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Plan {

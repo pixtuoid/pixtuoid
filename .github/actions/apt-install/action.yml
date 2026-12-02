@@ -31,12 +31,15 @@ runs:
         apt_opts=(-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
         install_opts=(-y)
         [[ "$RECOMMENDS" == true ]] || install_opts+=(--no-install-recommends)
-        # The runner's mirror list moves past a mirror only when it fails
-        # (actions/runner-images configure-apt-sources.sh), and either mirror
-        # can trickle or stall without failing, so each attempt leads with the
-        # next; Azure's, whose archive downloads trickle (runner-images#14823),
-        # goes second, and archive.ubuntu.com's stalls after a failover
-        # (runner-images#15040).
+        # The runner's mirror list
+        # (https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/scripts/build/configure-apt-sources.sh#L18-L30)
+        # moves past a mirror only when it fails
+        # (https://manpages.ubuntu.com/manpages/resolute/en/man1/apt-transport-mirror.1.html#description),
+        # and either mirror can trickle or stall without failing, so each attempt leads with the
+        # next; Azure's, whose archive downloads trickle
+        # (https://github.com/actions/runner-images/issues/14823), goes second, and
+        # archive.ubuntu.com's stalls after a failover
+        # (https://github.com/actions/runner-images/issues/15040).
         rotation=(archive.ubuntu.com azure.archive.ubuntu.com)
         for ((attempt = 1; ; attempt++)); do
           ranked="$(mktemp)"

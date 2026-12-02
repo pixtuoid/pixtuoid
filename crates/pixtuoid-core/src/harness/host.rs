@@ -22,9 +22,8 @@ use crate::win32::nul_terminated;
 pub(crate) enum KnownFolder {
     /// `FOLDERID_ProgramData`.
     ProgramData,
-    /// `FOLDERID_Profile`: `~` as the `dirs` crate resolves it on Windows,
-    /// whatever `USERPROFILE` says (dirs `src/win.rs:5` @00511bdc25, through
-    /// dirs-sys `src/lib.rs:172-173` @8bcd4aa2c3).
+    /// `FOLDERID_Profile`, the Windows home
+    /// [`dirs_home_dir`](crate::platform::dirs_home_dir) resolves.
     Profile,
 }
 
@@ -79,10 +78,10 @@ pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
         // (`which-8.0.6/src/finder.rs:277`).
         "PATHEXT",
         // "In order to run a side-by-side assembly the specified env must
-        // include a valid %SystemRoot%" (https://docs.python.org/3/library/subprocess.html#popen-constructor).
+        // include a valid %SystemRoot%" (https://docs.python.org/3.14/library/subprocess.html#popen-constructor).
         "SystemRoot",
         // A CLI's shell: Node falls back to `cmd.exe` without it
-        // (https://nodejs.org/api/child_process.html#child_process_default_windows_shell).
+        // (https://nodejs.org/docs/v26.14.0/api/child_process.html#default-windows-shell).
         "ComSpec",
         // TMPDIR's twins: GetTempPath reads TMP, then TEMP, then
         // USERPROFILE, a sandbox home (https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppath2w#remarks).
@@ -156,8 +155,9 @@ impl SandboxEnv {
     }
 
     /// A child of the sandbox. Its stdin is empty: `opencode run` reads a
-    /// non-TTY stdin to its end (`packages/cli/src/run/run.ts:76`), so an
-    /// inherited one that never closes hangs the run.
+    /// piped stdin to its end
+    /// (<https://github.com/anomalyco/opencode/blob/v2.4.2/packages/cli/src/util/io.ts#L14-L16>),
+    /// so an inherited one that never closes hangs the run.
     pub fn command(&self, program: impl AsRef<OsStr>) -> Command {
         let mut c = Command::new(program);
         c.env_clear()
@@ -576,8 +576,8 @@ fn held(_: &std::io::Error) -> bool {
 }
 
 /// The entry's owner against the SID this token gives each object it creates,
-/// which may be one of its groups rather than its user (learn.microsoft.com,
-/// TOKEN_OWNER).
+/// which may be one of its groups rather than its user
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-token_owner#members>).
 #[cfg(windows)]
 fn windows_owned(path: &Path) -> Option<bool> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, LocalFree};
@@ -612,7 +612,8 @@ fn windows_owned(path: &Path) -> Option<bool> {
         let mut owner: PSID = std::ptr::null_mut();
         let mut psd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
         // SAFETY: `file` was opened with READ_CONTROL; the out-pointers are
-        // live, and those this call doesn't fill are null, as documented optional.
+        // live, and those this call doesn't fill are null, as each may be
+        // (https://learn.microsoft.com/en-us/windows/win32/api/aclapi/nf-aclapi-getsecurityinfo#parameters).
         let rc = unsafe {
             GetSecurityInfo(
                 file,
@@ -1045,7 +1046,8 @@ mod tests {
         let wide = nul_terminated(std::ffi::OsStr::new(&sub));
         let mut made: HKEY = std::ptr::null_mut();
         // SAFETY: `wide` is NUL-terminated; every other pointer is a live
-        // out-pointer or documented optional null.
+        // out-pointer or a null its parameter takes
+        // (https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regcreatekeyexw#parameters).
         let rc = unsafe {
             RegCreateKeyExW(
                 HKEY_CURRENT_USER,

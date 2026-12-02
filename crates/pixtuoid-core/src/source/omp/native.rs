@@ -209,11 +209,16 @@ impl Source for OmpSource {
 /// under `sessions_root` held OPEN by a running omp process, plus every pid
 /// holding each.
 ///
-/// omp keeps a for-lifetime append fd on its session file, so an open
-/// transcript fd IS the first-party liveness signal. BOTH process names are
-/// probed: a packaged omp (Homebrew ships a Bun-compiled single binary, which
-/// reports `omp`) and a `bun run` checkout, whose kernel-truncated name is
-/// `bun`. The fd MODE is not checked, so a long-lived bun tool reading an OLD
+/// omp keeps a for-lifetime append fd on its session file
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-storage.ts#L336-L340>),
+/// so an open transcript fd IS the first-party liveness signal. BOTH process names
+/// are probed: a packaged omp (its Homebrew formula installs the compiled binary as
+/// `omp`: <https://github.com/can1357/oh-my-pi/blob/v19.3.0/scripts/ci-update-brew-formula.ts#L138>)
+/// and a `bun run` checkout, whose kernel-truncated name is `bun`, its
+/// executable's
+/// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/kern_exec.c#L947-L967>,
+/// <https://github.com/torvalds/linux/blob/v7.3/fs/exec.c#L1293-L1297>). The fd MODE
+/// is not checked, so a long-lived bun tool reading an OLD
 /// transcript vouches for it: an accepted intermittent resurrection, reaped
 /// again once the fd closes.
 pub(crate) fn live_omp_session_ids(sessions_root: &Path) -> Option<ProbeSnapshot> {

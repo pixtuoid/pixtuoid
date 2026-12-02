@@ -92,7 +92,8 @@ async fn a_recreated_root_is_rewatched() {
 
 /// An empty anchor's own removal must wake a reconcile: on Linux an open
 /// handle on it would hold back inotify's `DELETE_SELF` until it closed
-/// (`fs/dcache.c`'s `d_delete`), leaving the recreated root to the poll.
+/// (<https://github.com/torvalds/linux/blob/v7.3/fs/dcache.c#L2693-L2711>),
+/// leaving the recreated root to the poll.
 #[tokio::test]
 async fn a_root_recreated_under_a_removed_empty_anchor_is_watched() {
     let dir = TempDir::new().unwrap();
@@ -304,9 +305,9 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 }
 
 /// codex and omp hold their transcript open for the whole session, and macOS's
-/// FSEvents reports a file's writes only at its close (xnu
-/// `bsd/vfs/vfs_vnops.c:887-893` at `f6217f89`). Each source's own poll is
-/// `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
+/// FSEvents reports a file's writes only at its close
+/// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>).
+/// Each source's own poll is `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
 ///
 /// Not on Windows: NTFS reports a held-open file's writes "when the last
 /// handle to a file object is closed"

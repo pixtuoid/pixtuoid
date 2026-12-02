@@ -1,5 +1,6 @@
 //! agy is closed source: its cites are its installer,
-//! antigravity.google/cli/install.sh, and the agy 1.4.8 binary.
+//! <https://antigravity.google/cli/install.sh>, its docs and the agy 1.5.20
+//! linux-x64 binary.
 
 use crate::harness::plan::Placeholder;
 use std::borrow::Cow;
@@ -20,7 +21,8 @@ pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::antigravity::SOURCE_NAME,
     package: Package::UpdaterManifest {
         manifest: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/{platform}.json",
-        // The installer's `${os}_${arch}`, glibc's on Linux (`install.sh:69-99`).
+        // The installer's `${os}_${arch}`, glibc's on Linux
+        // (https://antigravity.google/cli/install.sh, `:68-94`).
         platforms: &[
             ("macos", "aarch64", "darwin_arm64"),
             ("macos", "x86_64", "darwin_amd64"),
@@ -35,8 +37,9 @@ pub(crate) const PROFILE: Profile = Profile {
     invocation: &["agy", "-p", Placeholder::Prompt.as_str()],
     second_turn: None,
     // The Gemini API route at a custom endpoint, and Go's proxy variables
-    // (pkg.go.dev/net/http#ProxyFromEnvironment) sending all but the mock
-    // to a closed port: an unproxied run updated its own binary.
+    // (https://pkg.go.dev/net/http@go1.27.4#ProxyFromEnvironment) sending all but the mock
+    // to a closed port: an unproxied run updated its own binary (opinion: observed,
+    // never recorded).
     env: &[
         ("GEMINI_API_KEY", "{key}"),
         ("GOOGLE_GEMINI_BASE_URL", "http://127.0.0.1:{port}"),
@@ -53,7 +56,8 @@ pub(crate) const PROFILE: Profile = Profile {
     // reached no request in a run, and the recorder's `git init` makes the
     // workspace that root.
     ancestor_config: &[],
-    // `agy changelog`, 1.1.13: the key route reads `modelProvider`.
+    // The key route reads `modelProvider`
+    // (https://antigravity.google/docs/changelog#rel-cli-1.1.13).
     config: &[ConfigFile {
         home: "HOME",
         path: ".gemini/antigravity-cli/settings.json",
@@ -68,7 +72,7 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         // `-p` answers the question itself: "Auto-answering ask_question at
-        // step %d with skipped=true" (the 1.4.8 binary's `ask_question_manager.go`).
+        // step %d with skipped=true" (a string of the 1.5.20 linux-x64 binary).
         Scenario {
             name: "ask-question",
             shape: Shape::Permission,

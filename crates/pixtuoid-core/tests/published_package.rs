@@ -1,11 +1,14 @@
 //! A crates.io tarball holds only its own crate's directory, plus what
-//! `cargo package` copies in. MIT makes its text a condition of every copy, so
-//! each published crate's `LICENSE` is a symlink to the root one, which
-//! `cargo package` flattens to its target
-//! (<https://doc.rust-lang.org/cargo/commands/cargo-package.html>). Its
-//! crates.io page is the `readme` it inherits from the workspace root
-//! (<https://doc.rust-lang.org/cargo/reference/workspaces.html>), which
-//! `cargo package` copies into the crate's root.
+//! `cargo package` copies in
+//! (<https://github.com/rust-lang/cargo/blob/0.101.0/src/ops/cargo_package/mod.rs#L498-L530>).
+//! MIT makes its text a condition of every copy (`LICENSE:12-13`), so each
+//! published crate's `LICENSE` is a symlink to the root one, whose target's
+//! bytes `cargo package` archives (`#L901-L910`). Its crates.io page is the
+//! `readme` it inherits from the workspace root
+//! (<https://doc.rust-lang.org/1.100.0/cargo/reference/workspaces.html#the-package-table>,
+//! <https://doc.rust-lang.org/1.100.0/cargo/reference/manifest.html#the-readme-field>),
+//! which `cargo package` copies into the crate's root
+//! (<https://github.com/rust-lang/cargo/blob/0.101.0/src/ops/cargo_package/mod.rs#L665-L684>).
 
 // Unix only: a Windows checkout without `core.symlinks` writes the link as a
 // file holding its target path, and the crates publish from release-plz.yml's
@@ -190,7 +193,9 @@ fn repository() -> String {
 }
 
 /// How the README links a file of this tree, at `HEAD` as crates.io links what
-/// it resolves (crates_io_markdown's `raw/HEAD` and `blob/HEAD`).
+/// it resolves: `blob/HEAD`, and `raw/HEAD` for an image
+/// (<https://github.com/rust-lang/crates.io/blob/dba69e3d0891d4f3604465da9355ce88dfc547c8/crates/crates_io_markdown/src/lib.rs#L159>,
+/// <https://github.com/rust-lang/crates.io/blob/dba69e3d0891d4f3604465da9355ce88dfc547c8/crates/crates_io_markdown/src/lib.rs#L249>).
 struct RepoPrefixes {
     blob: String,
     raw: String,
@@ -256,8 +261,9 @@ fn first_word(s: &str) -> &str {
     s.split_whitespace().next().unwrap_or(s)
 }
 
-/// A fragment stays on the page; anything else must name its scheme (RFC 3986
-/// §3.1: a letter, then letters, digits, `+`, `-` or `.`).
+/// A fragment stays on the page; anything else must name its scheme: a letter,
+/// then letters, digits, `+`, `-` or `.`
+/// (<https://www.rfc-editor.org/rfc/rfc3986#section-3.1>).
 fn resolves_off_crate_dir(target: &str) -> bool {
     target.starts_with('#')
         || target.split_once(':').is_some_and(|(scheme, _)| {

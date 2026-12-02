@@ -21,10 +21,11 @@ fn imp(pid: i32) -> Option<u64> {
     // struct (integers + byte arrays only).
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    // SAFETY: the buffer is exactly `size` bytes of a repr(C) struct matching
-    // the macOS SDK's proc_bsdinfo layout (proc_info.h, ABI-stable since
-    // 10.5), so the kernel fills only memory we own. PROC_PIDTBSDINFO returns
-    // the full struct or <= 0 on failure.
+    // SAFETY: the buffer is exactly `size` bytes, and the kernel refuses one
+    // shorter than its proc_bsdinfo
+    // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/proc_info.c#L2190-L2192),
+    // so it fills only memory we own. PROC_PIDTBSDINFO returns the full struct
+    // or <= 0 on failure.
     let n = unsafe {
         libc::proc_pidinfo(
             pid,
@@ -107,8 +108,8 @@ pub(crate) fn pid_start(pid: i32) -> Option<Start> {
 
 /// The boot in epoch seconds by the clock now. Realtime − Boottime is the
 /// `offs_real − offs_boot` that `getboottime64` takes
-/// (kernel/time/timekeeping.c), so a realtime step moves it, while the
-/// marker, ticks after boot, stays.
+/// (<https://github.com/torvalds/linux/blob/v7.3/kernel/time/timekeeping.c#L2697-L2703>),
+/// so a realtime step moves it, while the marker, ticks after boot, stays.
 #[cfg(target_os = "linux")]
 fn boot_secs() -> Option<u64> {
     use rustix::time::{ClockId, clock_gettime};

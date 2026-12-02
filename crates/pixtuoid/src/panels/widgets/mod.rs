@@ -40,7 +40,8 @@ pub(crate) use pixtuoid_scene::footer::RungKind as StateKind;
 
 /// Write `grid` into `buf` with its top-left at `at`, only where it falls in
 /// `clip`: screen text as terminal cells. The cells a wide cluster covers are
-/// reset, as ratatui's own `Buffer::set_stringn` leaves them.
+/// reset, as ratatui's own `Buffer::set_stringn` leaves them
+/// (<https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/buffer.rs#L363-L367>).
 pub(crate) fn put_grid(
     buf: &mut ratatui::buffer::Buffer,
     grid: &CellGrid,

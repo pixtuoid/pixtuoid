@@ -7,9 +7,11 @@ on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout or PR-code execution; policy pins the cache-only job
     types: [closed]
   # Each new rust cache generation strands its predecessor on the main ref;
-  # deleting it deterministically beats the LRU lottery at the cache quota.
+  # deleting it deterministically beats the LRU lottery at the cache quota
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits).
   # Every push, not a path filter, which would copy the files rust-cache
-  # hashes into a generation (its src/config.ts).
+  # hashes into a generation
+  # (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L154-L260).
   push:
     branches: [main]
 
@@ -55,7 +57,8 @@ jobs:
         run: |
           set -euo pipefail
           # Stripping the last segment reproduces rust-cache's own restoreKey
-          # boundary (key = prefix-{shared key or job}-OS-arch-envhash-genhash),
+          # boundary (key = prefix-{shared key or job}-OS-arch-envhash-genhash,
+          # https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L73-L133),
           # so only generations compete inside a family; a toolchain bump
           # changes envhash, so it forks a new family and leaves the old one to
           # expire. A key with a non-hex tail becomes its own one-element
@@ -64,10 +67,14 @@ jobs:
           # After a revert, or main builds saving out of order, that is not the
           # live generation: the live one is deleted, and the next build
           # restores the kept one and rebuilds what differs.
-          # An assignment propagates a pipeline failure under pipefail (a
-          # process substitution would swallow it); --limit 300 is an order
-          # of magnitude past what the cache quota can hold
-          # (docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
+          # An assignment takes its command substitution's status, a failed
+          # pipeline's under pipefail
+          # (https://www.gnu.org/software/bash/manual/html_node/Simple-Command-Expansion.html,
+          # https://www.gnu.org/software/bash/manual/html_node/Pipelines.html), which an
+          # asynchronous process substitution would swallow
+          # (https://www.gnu.org/software/bash/manual/html_node/Process-Substitution.html);
+          # --limit 300 is an order of magnitude past what the cache quota can hold
+          # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits).
           ids=$(
             gh cache list --ref refs/heads/main --key v1-rust- --limit 300 --json id,key,createdAt \
               | jq -r 'group_by(.key | sub("-[0-9a-f]+$"; ""))

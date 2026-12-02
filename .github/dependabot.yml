@@ -25,8 +25,9 @@ updates:
         update-types:
           ["version-update:semver-minor", "version-update:semver-major"]
       # ratatui-core 0.1.2 adds a cell per halfwidth sound mark on top of
-      # unicode-width, which counts one itself from 0.2.3 (ratatui/ratatui#2886),
-      # so it moves with the ratatui-core release carrying ratatui/ratatui#2887.
+      # unicode-width, which counts one itself from 0.2.3
+      # (https://github.com/ratatui/ratatui/issues/2886), so it moves with the
+      # ratatui-core release carrying https://github.com/ratatui/ratatui/pull/2887.
       - dependency-name: "unicode-width"
         versions: [">=0.2.3"]
       # objc2-app-kit MUST track winit's stack: winit 0.30.x still pulls 0.2.x,
@@ -89,7 +90,8 @@ updates:
     # `directory: /` searches ONLY `.github/workflows` plus a root `action.yml`,
     # so composite actions need the second entry — and it must be
     # `/.github/actions/*`, NOT `/.github/actions/*/action.yml`, which silently
-    # degrades back to workflows-only (dependabot-core#6704).
+    # degrades back to workflows-only
+    # (https://github.com/dependabot/dependabot-core/issues/6704#issuecomment-3232918902).
     directories:
       - /
       - /.github/actions/*

@@ -181,7 +181,7 @@ mod tests {
     const STRIPPED: &str = r#""deidentified":{"method":"decoder-allowlist","blanked":0}"#;
     const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","captured":"d","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0}}"#;
 
-    /// serde's docs (https://serde.rs/container-attrs.html) say nothing of
+    /// serde's docs (<https://serde.rs/container-attrs.html#deny_unknown_fields>) say nothing of
     /// `deny_unknown_fields` inside an internally tagged newtype variant; the
     /// whole gate rests on it.
     #[test]

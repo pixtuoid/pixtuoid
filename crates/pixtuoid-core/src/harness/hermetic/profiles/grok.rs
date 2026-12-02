@@ -1,5 +1,6 @@
-//! grok's cites are `xai-org/grok-build` at `37949780c1`, the monorepo sync
-//! nearest 1.0.25 (the repo tags no release), unless a cite names its own ref.
+//! grok's cites are `xai-org/grok-build` at
+//! `37949780c144e37df692e3d669051a21fec24f20`, the monorepo sync nearest 1.0.25
+//! (the repo tags no release), unless a cite names its own ref.
 
 use crate::harness::plan::Placeholder;
 use std::borrow::Cow;
@@ -117,7 +118,7 @@ pub(crate) const PROFILE: Profile = Profile {
     // recorder's `git init` makes the workspace.
     ancestor_config: &[],
     // The TUI asks to trust a folder its home's trust store does not name,
-    // keyed on the git root's realpath (at main 2bdd1d6a:
+    // keyed on the git root's realpath (at `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
     // `crates/codegen/xai-grok-permission-rules/src/trust.rs:7-12`, `:389-397`, `:447-450`).
     config: &[ConfigFile {
         home: "GROK_HOME",
@@ -140,7 +141,8 @@ pub(crate) const PROFILE: Profile = Profile {
         },
         // A tool that fails to dispatch fires PostToolUseFailure, a built-in's
         // logical error PostToolUse, and `use_tool` on a tool no server holds
-        // errs (at main 2bdd1d6a: `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:94-95`,
+        // errs (at `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
+        // `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:94-95`,
         // `crates/codegen/xai-grok-tools/src/registry/types.rs:1611-1615`,
         // `crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs:1064-1074`, `:1148-1152`).
         Scenario {
@@ -174,8 +176,8 @@ pub(crate) const PROFILE: Profile = Profile {
         // returns, an end that must not walk it out (grok's `child_end_inference`).
         // Both keep `every_order_of_a_two_transport_run_ends_alike`'s orders
         // inside its `.config/nextest.toml` bound: that spawn names an agent
-        // type that doesn't exist, so it fails with no child of its own (at main
-        // 2bdd1d6a:
+        // type that doesn't exist, so it fails with no child of its own (at
+        // `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
         // `crates/codegen/xai-grok-tools/src/implementations/grok_build/task/mod.rs:811-812`),
         // and the child's last reply is held past the watcher's
         // `DEFAULT_POLL_INTERVAL`, so no transcript line of the spawns can
@@ -196,7 +198,8 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         // The seed's SubagentStop hook blocks the child's first stop, so the
-        // child runs another round in the same turn (at main 2bdd1d6a:
+        // child runs another round in the same turn (at
+        // `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
         // `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:360-363`);
         // grok runs a trusted project's `.grok/hooks/*.json` (`:69`).
         Scenario {
@@ -239,7 +242,8 @@ pub(crate) const PROFILE: Profile = Profile {
         },
         // A question headless cannot answer: the shell fires the
         // `elicitation_dialog` notification, then headless cancels it at
-        // once (at main 2bdd1d6a: `crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs:2336-2341`,
+        // once (at `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
+        // `crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs:2336-2341`,
         // `crates/codegen/xai-grok-pager/src/headless/ext_protocol.rs:27`).
         Scenario {
             name: "ask-user",

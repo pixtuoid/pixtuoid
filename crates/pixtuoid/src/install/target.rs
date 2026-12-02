@@ -368,8 +368,9 @@ pub(crate) const CODEX: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codex::detect_installed,
-    // Untrusted hooks never run (`codex-rs/tui/src/startup_hooks_review.rs`
-    // @ rust-v0.162.1), and a changed hook asks again.
+    // Untrusted hooks never run, and a changed hook asks again
+    // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
+    // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
     post_install_hint: Some(
         "restart it and trust pixtuoid's hooks at its \"Hooks need review\" prompt",
     ),

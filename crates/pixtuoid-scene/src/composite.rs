@@ -1,6 +1,7 @@
 //! Alpha compositing, painter-neutral: one colour over another by coverage, per
-//! sRGB channel, as the web composites. A gradient between two hues whose middle
-//! must not sag is [`Rgb::mix`] instead.
+//! sRGB channel, by the web's simple alpha compositing
+//! (<https://www.w3.org/TR/2024/CRD-compositing-1-20240321/#simplealphacompositing>). A gradient
+//! between two hues whose middle must not sag is [`Rgb::mix`] instead.
 
 use crate::sprite::Rgb;
 

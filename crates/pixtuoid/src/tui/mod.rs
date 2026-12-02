@@ -174,7 +174,7 @@ struct Held {
 }
 
 /// Begin and end synchronized update
-/// (<https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md>).
+/// (<https://github.com/contour-terminal/vt-extensions/blob/05050a11e793c8f4362bf4e34a59ed3f7e5105fe/synchronized-output.md#semantics>).
 const BEGIN_SYNC: &[u8] = b"\x1b[?2026h";
 const END_SYNC: &[u8] = b"\x1b[?2026l";
 

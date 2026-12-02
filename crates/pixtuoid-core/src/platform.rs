@@ -25,9 +25,11 @@ pub fn path_env(name: &str) -> Option<PathBuf> {
 }
 
 /// [`path_env`]'s TRIMMING twin — hermes mirrors Python's
-/// `os.environ.get(K, "").strip()`, so `" /srv/hm "` IS `/srv/hm` upstream. A
-/// value that is not UTF-8 cannot be trimmed as text and is taken VERBATIM:
-/// preserving a legal path beats stripping hypothetical padding from one.
+/// `os.environ.get(K, "").strip()`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_constants.py#L265>),
+/// so `" /srv/hm "` IS `/srv/hm` upstream. A value that is not UTF-8 cannot be
+/// trimmed as text and is taken VERBATIM: preserving a legal path beats
+/// stripping hypothetical padding from one.
 pub fn path_env_trimmed(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).and_then(trimmed_path)
 }
@@ -61,7 +63,7 @@ fn is_blank(v: &OsStr) -> bool {
 /// profile dir `GetUserProfileDirectoryW` reports, on Windows; `HOME`, else the
 /// passwd database, elsewhere (std 1.99.1 `sys/paths/windows.rs:174-179`,
 /// `sys/paths/unix.rs:430-484`), the reads libuv's `uv_os_homedir` makes too
-/// (node v26.13.0 `deps/uv/src/win/util.c:970-990`,
+/// (node v26.14.0 `deps/uv/src/win/util.c:970-990`,
 /// `deps/uv/src/unix/core.c:1265-1281`).
 pub fn user_home_opt() -> Option<PathBuf> {
     std::env::home_dir()
@@ -75,18 +77,22 @@ pub(crate) const NO_HOME: &str = "no home directory";
 pub const USER_HOME_VAR: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
 
 /// `~` as a Go CLI resolves it, Go's `os.UserHomeDir`: [`USER_HOME_VAR`] and no
-/// OS fallback, so `None` where Go errors (golang/go `src/os/file.go:605-623` @
-/// be57ebb0f3).
+/// OS fallback, so `None` where Go errors
+/// (<https://github.com/golang/go/blob/be57ebb0f3c3ec056ccf39107a5d1380a51ff1c2/src/os/file.go#L605-L623>).
 pub fn go_user_home_dir() -> Option<PathBuf> {
     std::env::var_os(USER_HOME_VAR)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
 
-/// `~` as a CLI on the `dirs` crate resolves it (dirs 6.0.0 @ 00511bdc25,
-/// dirs-sys 0.5.0 @ 8bcd4aa2c3): on Windows `FOLDERID_Profile`, which no
-/// variable moves (`src/win.rs:5`, `src/lib.rs:172-173`); elsewhere a copy of
-/// std's `home_dir` (`src/lib.rs:33-37`), so [`user_home_opt`].
+/// `~` as a CLI on the `dirs` crate resolves it: on Windows `FOLDERID_Profile`,
+/// which no variable moves (dirs 6.0.0's
+/// <https://github.com/dirs-dev/dirs-rs/blob/00511bdc252f491a72ac89f6d6a2463406266fb2/src/win.rs#L5>,
+/// dirs-sys 0.5.0's
+/// <https://github.com/dirs-dev/dirs-sys-rs/blob/8bcd4aa2c35990d57a2cff2953793525fc42709c/src/lib.rs#L172-L173>);
+/// elsewhere a copy of std's `home_dir`
+/// (<https://github.com/dirs-dev/dirs-sys-rs/blob/8bcd4aa2c35990d57a2cff2953793525fc42709c/src/lib.rs#L33-L37>),
+/// so [`user_home_opt`].
 pub fn dirs_home_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     return crate::win32::known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Profile).ok();

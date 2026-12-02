@@ -1,5 +1,6 @@
-# rust/cleartext-logging's `maybeAccountInfo` name heuristic reads each of these
-# as account info; each returns an agent CLI's local session id.
+# rust/cleartext-logging's `maybeAccountInfo` name heuristic
+# (https://github.com/github/codeql/blob/codeql-cli/v2.27.6/shared/concepts/codeql/concepts/internal/SensitiveDataHeuristics.qll#L67-L68)
+# reads each of these as account info; each returns an agent CLI's local session id.
 extensions:
   - addsTo:
       pack: codeql/rust-all

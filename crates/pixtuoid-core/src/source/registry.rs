@@ -1185,8 +1185,8 @@ mod tests {
         );
 
         // A named profile derives its own agent dir and IGNORES the override
-        // (`dirs.ts`), so an exported OMP_PROFILE/PI_PROFILE reds this gate blaming
-        // the resolver. Scrub them. omp ignores it with no home too.
+        // (`omp::resolve_omp_agent_dir_parts`), so an exported OMP_PROFILE/PI_PROFILE
+        // reds this gate blaming the resolver. Scrub them. omp ignores it with no home too.
         let home = tempfile::tempdir().expect("tempdir");
         let vars = [
             ("OMP_PROFILE", None),
@@ -1200,7 +1200,8 @@ mod tests {
             let mut failures: Vec<String> = Vec::new();
             for (name, var) in declared {
                 // A REAL dir: upstream `find_codex_home` gates `CODEX_HOME` on the path
-                // existing, so a bare string names no home.
+                // existing, so a bare string names no home
+                // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/utils/home-dir/src/lib.rs#L24-L35).
                 let tmp = tempfile::tempdir().expect("tempdir");
                 let root_env = tmp.path().to_path_buf();
                 let resolved = temp_env::with_var(var, Some(&root_env), || {

@@ -345,8 +345,8 @@ pub(crate) fn fingerprint(kind: &PieceKind) -> u64 {
 /// call so one frame built twice hashes alike (`one_frame_builds_one_list`).
 /// foldhash's quality hasher, not std's SipHash: a fingerprint only tells this
 /// frame's piece from the last frame's in one process, so HashDoS resistance
-/// buys it nothing (perf-book "Hashing"); and not foldhash's `fast`, since a
-/// collision is a missed repaint.
+/// buys it nothing (<https://nnethercote.github.io/perf-book/hashing.html#alternative-hashers>); and
+/// not foldhash's `fast`, since a collision is a missed repaint.
 pub(crate) fn fingerprint_hasher() -> impl std::hash::Hasher {
     use std::hash::BuildHasher;
     foldhash::quality::FixedState::with_seed(0).build_hasher()

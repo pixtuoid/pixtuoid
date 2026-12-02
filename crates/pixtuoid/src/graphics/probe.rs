@@ -7,8 +7,8 @@
 use super::wire::{self, Answer, Passthrough, Question, Reader};
 use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv, env_set};
 
-/// The capability query's kitty image: kitty's own example's id (kitty's
-/// graphics protocol, "Querying support and available transmission mediums").
+/// The capability query's kitty image: kitty's own example's id
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
 const KITTY_QUERY_ID: u32 = 31;
 const KITTY_QUERY: Question<'static> = Question::Kitty {
     id: KITTY_QUERY_ID,
@@ -30,13 +30,14 @@ enum Terminal {
     Konsole,
     /// Built on xterm.js, which draws images only through its image addon,
     /// loaded where the user turns it on: VS Code's `enableImages`
-    /// (microsoft/vscode `src/vs/workbench/contrib/terminal/browser/xterm/xtermTerminal.ts:1025`),
-    /// Tabby's `terminal.sixel` (Eugeny/tabby
-    /// `tabby-terminal/src/frontends/xtermFrontend.ts:210`), Hyper's
-    /// `imageSupport` (vercel/hyper `lib/components/term.tsx:243`).
+    /// (<https://github.com/microsoft/vscode/blob/1.148.0/src/vs/workbench/contrib/terminal/browser/xterm/xtermTerminal.ts#L1056-L1060>),
+    /// Tabby's `terminal.sixel`
+    /// (<https://github.com/Eugeny/tabby/blob/v1.0.238/tabby-terminal/src/frontends/xtermFrontend.ts#L212-L214>),
+    /// Hyper's `imageSupport`
+    /// (<https://github.com/vercel/hyper/blob/v4.0.0-canary.5/lib/components/term.tsx#L238-L239>).
     XtermJs,
     /// Another terminal that speaks iTerm2's images and isn't iTerm2
-    /// (`picker.rs:372-390`).
+    /// (<https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L372-L390>).
     SpeaksIterm2,
     /// Any other, kitty, Ghostty and Alacritty among them.
     Other,
@@ -59,8 +60,9 @@ enum Iterm2Sign {
     /// The terminal's name: it always draws them.
     Name,
     /// SIXEL in its DA1, which xterm.js's image addon lists only once loaded
-    /// (xtermjs/xterm.js@c58ea36 `addons/addon-image/src/ImageAddon.ts:284-296`;
-    /// without it, `src/common/InputHandler.ts:1706-1716`).
+    /// (<https://github.com/xtermjs/xterm.js/blob/c58ea3637f3968e0e6e79cd92cf9aace7ef89ee2/addons/addon-image/src/ImageAddon.ts#L284-L296>;
+    /// without it,
+    /// <https://github.com/xtermjs/xterm.js/blob/c58ea3637f3968e0e6e79cd92cf9aace7ef89ee2/src/common/InputHandler.ts#L1706-L1716>).
     Sixel,
 }
 
@@ -96,22 +98,23 @@ impl Terminal {
     fn animates(self) -> &'static [Pick] {
         use Pick::{Iterm2, Kitty, Sixel};
         match self {
-            // Its kitty, "except animation" (iterm2.com/downloads.html
-            // changelog), is far too slow for 16x frames, and its inline
-            // images nearly so; its SIXEL keeps up.
+            // Its kitty, "except animation" (https://iterm2.com/downloads.html,
+            // 3.5.4beta2's changelog), is far too slow for 16x frames, and its inline
+            // images nearly so; its SIXEL keeps up (measured in iTerm2 3.7.3, #1405).
             Self::Iterm2 => &[Sixel, Kitty, Iterm2(Iterm2Sign::Name)],
             Self::Warp => &[],
             // Neither implements kitty's placeholders, Konsole's SIXEL is
             // buggy, and WezTerm draws better through iTerm2
-            // (`picker.rs:119-128`).
+            // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L119-L128).
             Self::WezTerm => &[Iterm2(Iterm2Sign::Name)],
             Self::Konsole => &[],
             // Its kitty answers but parses no Unicode placeholder (no `U` key,
-            // xtermjs/xterm.js@c58ea36
-            // `addons/addon-image/src/kitty/KittyGraphicsTypes.ts:39-81`).
+            // https://github.com/xtermjs/xterm.js/blob/c58ea3637f3968e0e6e79cd92cf9aace7ef89ee2/addons/addon-image/src/kitty/KittyGraphicsTypes.ts#L39-L81).
             Self::XtermJs => &[Iterm2(Iterm2Sign::Sixel)],
-            // Kitty over SIXEL where both answer (`picker.rs:544-554`), then
-            // the iTerm2 guess (`picker.rs:136-140`).
+            // Kitty over SIXEL where both answer
+            // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L544-L554),
+            // then the iTerm2 guess
+            // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L136-L140).
             Self::SpeaksIterm2 => &[Kitty, Sixel, Iterm2(Iterm2Sign::Name)],
             Self::Other => &[Kitty, Sixel],
         }
@@ -128,7 +131,7 @@ struct EnvHints {
     konsole: bool,
     iterm_session: bool,
     /// `WARP_CLIENT_VERSION`, which Warp sets in every shell it starts
-    /// (warpdotdev/warp `crates/warp_terminal/src/local_tty/unix.rs`).
+    /// (<https://github.com/warpdotdev/warp/blob/6d29ad600b9255e41f6de380cb6f3bd82cc778c6/crates/warp_terminal/src/local_tty/unix.rs#L334-L347>).
     warp_client: bool,
 }
 
@@ -168,9 +171,10 @@ impl EnvHints {
     /// started from another's shell inherits the rest, and those that set
     /// no `TERM_PROGRAM` inherit that too.
     fn terminal(&self) -> Terminal {
-        // Their defaults: kovidgoyal/kitty `kitty/options/definition.py:3322`,
-        // ghostty-org/ghostty `src/config/Config.zig:3928`,
-        // alacritty/alacritty `alacritty_terminal/src/tty/mod.rs:104`.
+        // Their defaults:
+        // https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/options/definition.py#L3424-L3426,
+        // https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/config/Config.zig#L3935,
+        // https://github.com/alacritty/alacritty/blob/v0.17.0/alacritty_terminal/src/tty/mod.rs#L104.
         const OWN_TERMS: [&str; 3] = ["xterm-kitty", "xterm-ghostty", "alacritty"];
         const XTERM_JS: [&str; 3] = ["vscode", "Tabby", "Hyper"];
         const SPEAKS_ITERM2: [&str; 3] = ["mintty", "rio", "Bobcat"];
@@ -310,8 +314,9 @@ fn reads_shared_memory() -> bool {
     answered == Some(true) && reader.answer().kitty
 }
 
-/// Our pane's `allow-passthrough`, inherited value included (tmux(1)
-/// `show-options -A`); `None` when tmux cannot say. Asked only where
+/// Our pane's `allow-passthrough`, inherited value included
+/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#show-options>, `-A`); `None` when tmux cannot
+/// say. Asked only where
 /// [`EnvHints::our_tmux_pane`] holds.
 fn tmux_passthrough() -> Option<bool> {
     let out = std::process::Command::new("tmux")

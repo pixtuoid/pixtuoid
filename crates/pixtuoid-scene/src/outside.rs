@@ -272,7 +272,7 @@ impl Wall {
 /// another): the clouds' masses, and the last frame's views beside what
 /// `Outside::of` drew them from and what that resolved to, which a frame
 /// given the same, or resolving to the same, reuses
-/// ([Blink's display-item cache](https://chromium.googlesource.com/chromium/src/+/HEAD/third_party/blink/renderer/core/paint/README.md#display-item-caching)).
+/// ([Blink's display-item cache](https://chromium.googlesource.com/chromium/src/+/160.0.8195.12/third_party/blink/renderer/core/paint/README.md#display-item-caching)).
 #[derive(Debug, Default)]
 pub struct OutsideCache {
     pub(crate) clouds: crate::clouds::CloudCache,

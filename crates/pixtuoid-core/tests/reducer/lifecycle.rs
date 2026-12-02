@@ -1284,8 +1284,8 @@ fn model_events_and_ultracode_for_an_unknown_agent_never_register() {
 }
 
 /// Two facts with one producer each: "Turning ultracode on or off … leaves
-/// the effort level unchanged" (code.claude.com/docs/en/model-config, Adjust
-/// effort level).
+/// the effort level unchanged"
+/// (<https://code.claude.com/docs/en/model-config#adjust-effort-level>).
 #[test]
 fn a_cc_effort_level_and_ultracode_end_alike_in_either_order() {
     let id = AgentId::from_parts("claude-code", "ses_x");

@@ -474,14 +474,16 @@ mod tests {
 
     #[test]
     fn the_plugin_subscribes_only_verified_channels_and_never_awaits() {
-        // Allowlist, not denylist: upstream carries ~21 non-emit (waterfall/
+        // Allowlist, not denylist: upstream carries non-emit (waterfall/
         // serial/parallel) events and the set churns, so naming bad ones can
         // only sample the invariant. The enforceable form: every `ctx.on`
         // call site names a channel verified upstream — `@mode emit`, or
         // `agent/created`, `@mode serial` since dsh renamed `agent/session-start`
-        // (deepseek-harness 9b7a8ccc), whose listener the no-await assert below
-        // keeps synchronous (`runtime-types.ts` for the agent channels,
-        // `session/src/index.ts` for `session/event`; fetched 2026-10-05).
+        // (https://github.com/deepseek-ai/deepseek-harness/commit/9b7a8ccc9fabc2e87386acf7f8b0741baf978022),
+        // whose listener the no-await assert below keeps synchronous (the agent channels:
+        // https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/agent/src/runtime-types.ts#L289-L300;
+        // `session/event`:
+        // https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/session/src/index.ts#L77-L79).
         // A channel is a literal, or a const the template declares it by.
         let subscribed: std::collections::BTreeSet<&str> = PLUGIN_TEMPLATE
             .split(r#"ctx.on("#)
@@ -541,8 +543,9 @@ mod tests {
     #[test]
     fn the_plugin_forwards_parent_session_only_for_subagent_headers() {
         // `parentSession` alone is upstream's seed-lineage field — an ordinary
-        // user branch (`ctx.sessions.fork()`) stamps it too; forwarded ungated,
-        // a branched conversation renders as a delegation child.
+        // user branch (`ctx.sessions.fork()`) stamps it too (`dsh_plugin.mjs`'s
+        // `base` cites it); forwarded ungated, a branched conversation renders as a
+        // delegation child.
         assert!(
             PLUGIN_TEMPLATE.contains(r#"header.origin === "subagent" && header.parentSession"#),
             "base() lost the subagent-discriminator gate on parentSession"

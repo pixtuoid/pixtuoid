@@ -51,14 +51,17 @@ jobs:
           path: ./site
           node-version: ${{ steps.site-node.outputs.node-version }}
           # DON'T re-enable the action's Astro build cache: its bare
-          # `astro-cache-<os>-` restore-key prefix means a deploy that once
-          # rendered /architecture EMPTY caches that empty <Content /> and every
-          # later deploy serves it back as a cache HIT, never re-rendering the
-          # ```mermaid block. Cost of `false` is a cold content-layer rebuild.
+          # `astro-cache-<os>-` restore-key prefix
+          # (https://github.com/withastro/action/blob/v6.1.4/action.yml#L152-L154)
+          # means a deploy that once rendered /architecture EMPTY caches that
+          # empty <Content /> and every later deploy serves it back as a cache
+          # HIT, never re-rendering the ```mermaid block (#682). Cost of `false` is a
+          # cold content-layer rebuild.
           cache: false
-          # PIN npm: bypass the action's lockfile sniff. #680 deployed an EMPTY
-          # /architecture when the sniff picked another manager and installed a
-          # tree package-lock.json never pinned.
+          # PIN npm: bypass the action's lockfile sniff
+          # (https://github.com/withastro/action/blob/v6.1.4/action.yml#L46-L89).
+          # #680 deployed an EMPTY /architecture when the sniff picked another
+          # manager and installed a tree package-lock.json never pinned.
           package-manager: npm
           # Assert every doc page rendered a body IN the action's own context,
           # before it uploads: a doc's <Content /> can collapse to an empty
