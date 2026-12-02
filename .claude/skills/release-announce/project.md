@@ -20,8 +20,7 @@ Quote it only where a listing asks for the project's own line (Terminal
 Trove's tagline field); a post's body says what it is in plain words.
 
 ## Verified behaviour to describe
-`site/src/features.json`, from which the README's feature table is generated,
-plus: an idle coworker wanders off its desk.
+`site/src/features.json`, from which the README's feature table is generated.
 
 ## Voice
 - Tidy and conversational, not loose: normal capitalisation, first person, a
@@ -40,22 +39,22 @@ plus: an idle coworker wanders off its desk.
 ## Media
 The demo is the README's `docs/images/demo.gif` (the cutaway, rendered by
 `scripts/gen-media.py`).
-Re-check the alt text against it whenever it is re-rendered.
 
 - Alt, short: Animated pixel-art office: small coworkers type at their desks
   under name plates, a ? pops up over the ones waiting for approval, and the
-  city outside turns from day to night.
+  city outside turns from day to a snowy night.
 - Alt, long: A top-down pixel-art office in a terminal. A new coworker steps
   out of the elevator and takes a desk. A dozen small round characters sit at
   monitors under name plates like cc-api-87a5; two have a yellow ? over their
-  heads, and the sign in the corner reads "2 agents need you!". One naps under
-  a little z. Through the tall windows the skyline goes from blue sky to dusk
-  to night with lit windows. A lounge, a pantry and plants fill the left side,
-  and the bottom bar lists the tools in use: Bash, Grep, Read, Write.
+  heads, and the sign in the corner flashes "2 agents need you!". One naps
+  under a little z. Through the tall windows the skyline goes from blue sky to
+  dusk to a snowy night with lit windows. A lounge, a pantry and plants fill
+  the left side, and the bottom bar lists the tools in use: Bash, Grep, Read,
+  Write.
 
 ## Install channels
 `site/src/install.json`.
 
 ## Approved posts
-The maintainer's final text for each platform, newest first, as the model for
-the next draft. Add each one after it goes up.
+The maintainer's final text for each platform, newest first, the newest two
+per platform, as the model for the next draft.
