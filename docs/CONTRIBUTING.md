@@ -137,9 +137,12 @@ features on macOS *and* Linux: the one configuration our release never builds.
   never fails: the owner, who sent a test update before its release, was told
   to release first (no public record). Step 4 settles it.
 - Don't try to preempt BrewTestBot. The formula is on homebrew-core's
-  autobump list, so `brew bump-formula-pr pixtuoid` refuses by policy, and
-  the bot opens the PR itself on its next scheduled run
-  ([`autobump.yml`](https://github.com/Homebrew/homebrew-core/blob/main/.github/workflows/autobump.yml)).
+  autobump list (`"autobump": true` in
+  [its API record](https://formulae.brew.sh/api/formula/pixtuoid.json)), so
+  `brew bump-formula-pr pixtuoid` refuses by policy
+  ([`bump-formula-pr.rb`](https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/dev-cmd/bump-formula-pr.rb#L155-L161)),
+  and the bot opens the PR itself on its next scheduled run
+  ([`autobump.yml`](https://github.com/Homebrew/homebrew-core/blob/a0d6b85b39ec802cf8d015426b9f775b658032f2/.github/workflows/autobump.yml#L14-L16)).
   Watch THAT PR's CI, and step in only if it fails.
 
 ### A release that bumps `remote::VERSION`
@@ -147,7 +150,7 @@ features on macOS *and* Linux: the one configuration our release never builds.
 It goes out with the iOS App, in this order:
 
 1. Once the bump is on `main`, build the App against that rev through
-   [`[patch.crates-io]`](https://doc.rust-lang.org/cargo/reference/overriding-dependencies.html#working-with-an-unpublished-minor-version)
+   [`[patch.crates-io]`](https://doc.rust-lang.org/1.100.0/cargo/reference/overriding-dependencies.html#working-with-an-unpublished-minor-version)
    and submit it with ["Manually release this version"](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/select-an-app-store-version-release-option),
    rebuilding it if `VERSION` moves again before the tag.
 2. Once it is Pending Developer Release, cut the release.
@@ -217,10 +220,11 @@ itself:
   another.
 - **Check `df -h /` before parallel builds.** A target runs to several GB.
 - **Another Cargo repo's copy stays outside this tree.** Nested in it, a copy
-  whose manifest declares no `[workspace]` resolves to this tree's root, which
-  rejects it, so every cargo command in it fails
-  ([Cargo](https://doc.rust-lang.org/cargo/reference/workspaces.html)). The
-  session whose subagent made the copy deletes it once that subagent ends.
+  whose manifest declares no `[workspace]` resolves to this tree's root
+  ([workspaces](https://doc.rust-lang.org/1.100.0/cargo/reference/workspaces.html#the-members-and-exclude-fields)),
+  which rejects it, so every cargo command in it fails
+  ([`workspace.rs`](https://github.com/rust-lang/cargo/blob/3acc79c0c841844675bc53a605922dbfc441e750/src/workspace/workspace.rs#L1164-L1174)).
+  The session whose subagent made the copy deletes it once that subagent ends.
 - **A deliverable a session reads after its subagent ends goes to the main
   checkout's gitignored `target/<subagent>/`, written from the shell.** Claude
   Code can remove a subagent's worktree once its `git status` is clean and it
@@ -262,8 +266,10 @@ Two special cases:
 
 - Comment `@mergifyio queue` once what no check can confirm holds. The command
   waits for the `queue_conditions`
-  ([queue](https://docs.mergify.com/commands/queue/)).
-- A push cancels the command or dequeues the PR, so comment again after one.
+  ([queue](https://docs.mergify.com/commands/queue/#syntax)).
+- A push cancels the command or dequeues the PR
+  ([queue](https://docs.mergify.com/commands/queue/#pushing-while-the-command-waits)),
+  so comment again after one.
 - A session or the owner queues a bot's PR only after reading what no review
   sees: `media-regen.yml`'s images, and `hermetic-nightly.yml`'s whole diff,
   fixtures included.
@@ -273,13 +279,17 @@ Two special cases:
 - It tests up to `batch_size` PRs together on a draft PR
   (`mergify/merge-queue/…`) running the full tier, then merges the PRs
   themselves.
-- An up-to-date PR alone at the front merges on its own CI instead
-  ([direct merge](https://docs.mergify.com/merge-queue/direct-merge/)), so it
-  skips the full tier (`ci.yml`'s `tier` job).
+- Even an up-to-date PR alone at the front gets that draft: the queue rule's
+  `merge_conditions` differ from its `queue_conditions`
+  ([`.mergify.yml`](https://github.com/pixtuoid/.github/blob/main/.mergify.yml)),
+  which makes its CI
+  [two-step](https://docs.mergify.com/merge-queue/batches/draft-pull-requests/#why-the-queue-opens-draft-pull-requests)
+  and rules out
+  [direct merge](https://docs.mergify.com/merge-queue/direct-merge/#in-both-cases).
 - It never updates a PR's own branch
-  ([batches](https://docs.mergify.com/merge-queue/batches/): "the original PRs
-  are the ones merged"), so the bots' statuses on the PR's head are the ones
-  its `queue_conditions` read.
+  ([batches](https://docs.mergify.com/merge-queue/batches/#how-batches-behave):
+  "Mergify merges the original pull requests"), so the bots' statuses on the
+  PR's head are the ones its `queue_conditions` read.
 
 #### A fork's or a bot's PR
 

@@ -7,7 +7,8 @@ import { asset } from '../consts';
 ---
 
 {/* role="region": a bare div's implicit role (generic) PROHIBITS an
-  accessible name per WAI-ARIA 1.2, so the aria-label would be dropped. */}
+  accessible name per WAI-ARIA 1.2 (https://www.w3.org/TR/wai-aria-1.2/#generic), so
+  the aria-label would be dropped. */}
 <div class="proof" id="proof" role="region" aria-label="proof: a real session drives the office">
   <div class="proof__stage hw-panel">
     {/* Both variants ship [hidden] with a data-poster: a browser fetches a

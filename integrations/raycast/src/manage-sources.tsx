@@ -60,7 +60,7 @@ export default function ManageSources() {
   return (
     <List isLoading={isLoading} searchBarPlaceholder="Filter agent CLIs…">
       {/* Raycast shows an EmptyView while loading once the search bar has text, where its own would read as no
-          match (developers.raycast.com/api-reference/user-interface/list). */}
+          match (https://developers.raycast.com/api-reference/user-interface/list#list.emptyview). */}
       {data === undefined && <List.EmptyView icon={Icon.Plug} title="Loading sources…" />}
       {(data ?? []).map((s) => (
         <List.Item
