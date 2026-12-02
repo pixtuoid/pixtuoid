@@ -1,12 +1,12 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.172.0",
-  "captured": "2026-11-26",
+  "version": "codex-cli 0.173.0",
+  "captured": "2026-12-02",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 108
+    "blanked": 107
   },
   "aimock": "1.48.0",
   "script": "tests/sources/codex/hermetic/code-mode-failure.json",
@@ -30,7 +30,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-11-25T18-57-10-01a215c9-1968-7d60-a763-a4576703d5df.jsonl": [
+    "rollout-2026-12-02T05-29-57-01a2353b-2033-72b0-924f-c48fcc3066f6.jsonl": [
       "6:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens"
     ]
