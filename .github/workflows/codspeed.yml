@@ -7,8 +7,10 @@ name: codspeed
 # ADVISORY by construction like
 # bench.yml: nothing `needs:` it, it is not a required check, and
 # both action steps are `continue-on-error` — trend evidence, never a gate.
-# Reports need the CodSpeed GitHub App installed on the repo; auth is OIDC
-# (`id-token: write`, job-scoped per this repo's convention), no token secret.
+# Reports need the CodSpeed GitHub App installed on the repo
+# (https://codspeed.io/docs/integrations/providers/github#account-permissions);
+# auth is OIDC (`id-token: write`, job-scoped per this repo's convention), no
+# token secret (https://codspeed.io/docs/integrations/ci/github-actions#1-create-the-benchmarks-workflow).
 # Steps follow CodSpeed's documented criterion workflow
 # (https://codspeed.io/docs/benchmarks/rust/criterion#running-the-benchmarks-in-your-ci);
 # moonrepo/setup-rust installs cargo-codspeed via binstall
@@ -16,9 +18,13 @@ name: codspeed
 # revisit if taiki-e/install-action adds it).
 #
 # TWO action steps rather than one `mode: simulation,memory`: the runner uploads
-# only after EVERY mode's run part completes, so a single process drops an
-# already-good simulation result whenever the newer memory instrument fails.
-# The build takes no mode — both instruments consume the same build today.
+# only after EVERY mode's run part completes
+# (https://github.com/CodSpeedHQ/runner/blob/v5.6.3/src/executor/orchestrator.rs#L143-L172),
+# so a single process drops an already-good simulation result whenever the newer
+# memory instrument fails. The build names no mode: both instruments run the
+# analysis build, its default
+# (https://github.com/CodSpeedHQ/codspeed-rust/blob/v6.0.0/crates/cargo-codspeed/src/measurement_mode.rs#L5-L8,
+# `#L35-L41`).
 on:
   # A PR compares against the latest base-branch commit that has a run
   # (https://codspeed.io/docs/features/understanding-the-metrics#pull-request),

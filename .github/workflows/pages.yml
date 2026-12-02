@@ -55,7 +55,7 @@ jobs:
           # (https://github.com/withastro/action/blob/v6.1.4/action.yml#L152-L154)
           # means a deploy that once rendered /architecture EMPTY caches that
           # empty <Content /> and every later deploy serves it back as a cache
-          # HIT, never re-rendering the ```mermaid block. Cost of `false` is a
+          # HIT, never re-rendering the ```mermaid block (#682). Cost of `false` is a
           # cold content-layer rebuild.
           cache: false
           # PIN npm: bypass the action's lockfile sniff

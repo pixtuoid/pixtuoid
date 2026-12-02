@@ -977,7 +977,7 @@ mod tests {
     #[test]
     fn fresh_tool_call_line_is_tool_use_start_keyed_by_path() {
         // A FRESH tool_call OMITS `status` (`acp::decode_session_update`'s doc)
-        // and its `title` is the RAW tool name.
+        // and its `title` is the RAW tool name (`grok/fixtures/tool-run-hermetic`).
         let evs = decode_line(acp_line(json!({
             "sessionUpdate": "tool_call",
             "toolCallId": "call_42",

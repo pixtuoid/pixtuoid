@@ -375,7 +375,7 @@ pub(crate) enum ClassicReason {
     /// A SIXEL or iTerm2 image sent through tmux's passthrough bypasses tmux
     /// (<https://man.openbsd.org/tmux.1#allow-passthrough>): tmux never holds it, so a pane or window
     /// switch redraws the pane without it. kitty's Unicode placeholders are ordinary cells tmux stores
-    /// and redraws.
+    /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
     TmuxNeedsKitty(ImageProtocol),
     /// The terminal has a protocol, but its cell has no [`cutaway_fit`].
     CellTooSmall {

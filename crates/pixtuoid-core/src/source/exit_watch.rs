@@ -175,7 +175,9 @@ mod imp {
 
     /// Register a NOTE_EXIT knote for `pid`, resolving the registration race
     /// via EV_RECEIPT: the receipt entry comes back in the SAME call (flags
-    /// carry EV_ERROR; data is 0 on success, the errno otherwise), so a pid
+    /// carry EV_ERROR; data is 0 on success, the errno otherwise:
+    /// <https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/man/man2/kqueue.2#L326-L331>,
+    /// `#L706-L717`), so a pid
     /// that died before this call is detected HERE rather than silently never
     /// firing. NOTE_EXITSTATUS is deliberately NOT requested — xnu's
     /// filt_procattach has no credential check for plain NOTE_EXIT

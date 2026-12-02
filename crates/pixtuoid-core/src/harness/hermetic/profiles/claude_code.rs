@@ -60,9 +60,9 @@ pub(crate) const PROFILE: Profile = Profile {
         // key once (https://code.claude.com/docs/en/env-vars#variables), a dialog no
         // run should answer.
         ("ANTHROPIC_AUTH_TOKEN", "{key}"),
-        // Auto-updates, telemetry, error reporting and the fast-mode probe
-        // (https://code.claude.com/docs/en/env-vars#variables); the plugin marketplace's
-        // auto-install has its own switch.
+        // Auto-updates, telemetry, error reporting and the fast-mode probe; the
+        // plugin marketplace's auto-install has its own switch
+        // (https://code.claude.com/docs/en/env-vars#variables).
         ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
         ("CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL", "1"),
     ],

@@ -25,7 +25,7 @@ pub(crate) const HOOK_PLACEHOLDER: &str = "\"{{HOOK_PATH_JSON}}\"";
 /// Bake `hook_path` (JSON-escaped) into a plugin `template` at
 /// [`HOOK_PLACEHOLDER`]. A JSON string is a string literal in JS since ES2019's
 /// [JSON superset](https://github.com/tc39/proposal-json-superset) and in Python
-/// ([escapes](https://docs.python.org/3/reference/lexical_analysis.html#escape-sequences)).
+/// ([escapes](https://docs.python.org/3.15/reference/lexical_analysis.html#escape-sequences)).
 pub(crate) fn bake_hook_path(
     template: &str,
     hook_path: &str,

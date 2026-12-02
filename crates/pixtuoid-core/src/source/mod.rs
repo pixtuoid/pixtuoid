@@ -169,7 +169,7 @@ pub enum AgentEvent {
     /// The agent is blocked on a permission/input prompt — the slot goes RequiresAction.
     ///
     /// `#[non_exhaustive]`: keeps adding a field non-breaking
-    /// ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.html#enum-fields-new)).
+    /// ([Cargo's SemVer guide](https://doc.rust-lang.org/1.100.0/cargo/reference/semver.html#enum-fields-new)).
     #[non_exhaustive]
     UserActionRequest {
         /// The agent requiring action.
@@ -371,7 +371,7 @@ pub enum AgentEvent {
 /// where it names nothing.
 ///
 /// `#[non_exhaustive]`: keeps adding a key non-breaking
-/// ([Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.html#struct-add-public-field-when-no-private)).
+/// ([Cargo's SemVer guide](https://doc.rust-lang.org/1.100.0/cargo/reference/semver.html#struct-add-public-field-when-no-private)).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestKeys {

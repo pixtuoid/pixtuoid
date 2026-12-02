@@ -1,14 +1,15 @@
 //! CodeWhale hook install target.
 //!
 //! The `[hooks]` table holds a single `hooks` ARRAY of `{event, command}`
-//! entries — NOT Codex's per-event group keys, NOT Claude's nested
-//! `{matcher, hooks}`.
+//! entries (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L355-L358>, `#L244-L251`) — NOT Codex's
+//! per-event group keys, NOT Claude's nested `{matcher, hooks}`.
 //!
-//! - **Per-event command.** CodeWhale sets no event env var, so the event name
+//! - **Per-event command.** CodeWhale sets no event env var
+//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/hooks/executor.rs#L366-L451>), so the event name
 //!   is BAKED into each entry's command as ` --event <name>`; `hook_command`
 //!   returns the BASE command and `merge_install` appends the suffix.
-//! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`
-//!   (absent defaults true).
+//! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`, absent
+//!   defaulting true (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L361-L362>, `#L383-L385`, `#L497-L500`).
 //! - **`_pixtuoid` sentinel.** CodeWhale's `Hook` serde has no
 //!   `deny_unknown_fields`
 //!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L242-L244>),

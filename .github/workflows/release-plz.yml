@@ -17,9 +17,10 @@ on:
 
 # `release-pr` and `release` write through the GitHub API with RELEASE_PLZ_TOKEN,
 # a fine-grained PAT (this repository; Contents + Pull requests read/write):
-# GitHub never starts a workflow off GITHUB_TOKEN, so a tag created with the
-# workflow's own token would leave release.yml silent — the job token itself
-# needs no write.
+# GitHub starts no workflow off a push made with GITHUB_TOKEN
+# (https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs),
+# so a tag created with the workflow's own token would leave release.yml silent —
+# the job token itself needs no write.
 # The action's git-config step fails loudly on an empty token
 # (https://github.com/release-plz/git-config/blob/59144859caf016f8b817a2ac9b051578729173c4/action.yml#L26-L29).
 #
@@ -27,11 +28,15 @@ on:
 # `cargo-semver-checks` on the release PR, `cargo publish` on the tag — so every
 # dependency build script runs with a repository-scoped write credential in its
 # environment, and in `release` with the OIDC claim crates.io trades for a
-# publish token. `release-plz.toml` turned both on deliberately. A GitHub App
-# installation token (~1 h, `actions/create-github-app-token`) would bound the
-# PAT, not the claim. The `release` environment's required reviewer bounds
-# which `release` runs get them; `release-pr` holds the PAT behind its
-# dispatch-from-main `if` alone, and nothing bounds what runs inside either.
+# publish token
+# (https://release-plz.dev/docs/github/quickstart#2-set-the-cargo_registry_token-secret).
+# `release-plz.toml` turned both on deliberately. A GitHub App installation token
+# (1 h,
+# https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app;
+# `actions/create-github-app-token`) would bound the PAT, not the claim. The
+# `release` environment's required reviewer bounds which `release` runs get them;
+# `release-pr` holds the PAT behind its dispatch-from-main `if` alone, and nothing
+# bounds what runs inside either.
 permissions: {}
 
 # A restored cache is written by any main run, so it would reach a build that
@@ -163,7 +168,11 @@ jobs:
           echo "a merged release PR at ${SHA::7}: $release"
 
   # A push trigger, not workflow_run, so the OIDC claim and GITHUB_SHA stay the
-  # merge push's own; release-plz's documented gate is a check before
+  # merge push's own: workflow_run's are its own event's and the default
+  # branch's last commit
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run,
+  # https://docs.github.com/en/actions/reference/security/oidc#oidc-token-claims);
+  # release-plz's documented gate is a check before
   # `release` in the publishing workflow
   # (https://release-plz.dev/docs/github/advanced#add-additional-checks-before-releasing).
   ci-passed:

@@ -1,16 +1,17 @@
 //! Kimi Code CLI (`kimi`, MoonshotAI) source — HOOK-ONLY (no transcript watcher).
 //!
 //! Session transcripts DO exist (`<KIMI_CODE_HOME>/sessions/<workDirKey>/
-//! <sessionId>/agents/main/wire.jsonl`, default home `~/.kimi-code`) but the wire
-//! format is EXPLICITLY unstable: a `WIRE_PROTOCOL_VERSION` in a first-line
+//! <sessionId>/agents/main/wire.jsonl`, default home `~/.kimi-code`:
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L21>)
+//! but the wire format is EXPLICITLY unstable: a `WIRE_PROTOCOL_VERSION` in a first-line
 //! `metadata` record from a `wire/migration/` module
 //! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/wire/record.ts#L6-L10>,
 //! `#L60-L67`, `#L80-L87`), docs saying *"do not manually edit files inside
 //! `sessions/`"*
 //! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L28>),
 //! and undocumented version-specific op `type` strings. So pixtuoid does NOT
-//! tail it. The seam is **hooks**
-//! (`<KIMI_CODE_HOME>/config.toml` `[[hooks]]`), whose payload is
+//! tail it. The seam is **hooks** (`<KIMI_CODE_HOME>/config.toml` `[[hooks]]`:
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L42>), whose payload is
 //! CLAUDE-CODE-SHAPED: snake_case
 //! `hook_event_name`/`session_id`/`cwd`/`tool_name`/`tool_input` with PascalCase
 //! event VALUES — **except the per-call id, which Kimi spells `tool_call_id`**
@@ -84,7 +85,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         // kimi-code 2.2.0 spawns every hook with `shell: true`, which Node runs as
         // `/bin/sh -c` on Unix and `%ComSpec%` on Windows
         // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:66-67`,
-        // https://nodejs.org/api/child_process.html): re-check both if either changes.
+        // https://nodejs.org/docs/v26.13.0/api/child_process.html#child_processspawncommand-args-options):
+        // re-check both if either changes.
         focus: FocusChannel::ShimStamp(Corroboration::OnceViaShell),
     },
     #[cfg(feature = "native")]

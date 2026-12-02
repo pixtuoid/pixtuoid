@@ -493,7 +493,8 @@ mod tests {
     }
 
     /// A `--resume` keeps the sessionId and appends to the same events.jsonl
-    /// past its `session.shutdown`, so its structural marker is what revives
+    /// past its `session.shutdown` (`copilot/fixtures/resume-hermetic`), so its
+    /// structural marker is what revives
     /// the session; the schema's `ResumeData` carries no sessionId (1.0.117's
     /// `schemas/session-events.schema.json:22002-22128`).
     #[test]
@@ -773,9 +774,10 @@ mod tests {
         }
     }
 
-    /// Copilot persists tool `arguments` and results verbatim, so its end's
-    /// marker in them is content, and its event schema names no `session_end`
-    /// (the 1.0.117 release asset's `schemas/session-events.schema.json`).
+    /// Copilot persists a tool's `arguments` as passed and its result as the
+    /// text sent to the model, so its end's marker in them is content, and its
+    /// event schema names no `session_end` (the 1.0.117 release asset's
+    /// `schemas/session-events.schema.json`, `:29346-29349`, `:28916-28919`).
     #[test]
     fn an_end_marker_in_content_ends_nothing() {
         for line in [

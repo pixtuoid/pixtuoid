@@ -142,7 +142,7 @@ impl Default for RenderScale {
 /// with its text on that grid) and the image is that render upscaled a
 /// whole number of times to [`Self::scale`], so every art pixel lands as an
 /// equal square (integer scaling, as pixel-art engines draw:
-/// <https://docs.godotengine.org/en/stable/tutorials/rendering/multiple_resolutions.html>),
+/// <https://docs.godotengine.org/en/4.7/tutorials/rendering/multiple_resolutions.html#stretch-scale-mode>),
 /// pixel-identical to a render at the scale itself (pinned by
 /// `the_cutaway_paints_whole_art_pixels` and
 /// `the_baked_classic_upscales_whole`). The office takes the surface's

@@ -22,11 +22,8 @@ use crate::win32::nul_terminated;
 pub(crate) enum KnownFolder {
     /// `FOLDERID_ProgramData`.
     ProgramData,
-    /// `FOLDERID_Profile`: `~` as the `dirs` crate resolves it on Windows,
-    /// whatever `USERPROFILE` says
-    /// (<https://github.com/dirs-dev/dirs-rs/blob/00511bdc252f491a72ac89f6d6a2463406266fb2/src/win.rs#L5>,
-    /// through
-    /// <https://github.com/dirs-dev/dirs-sys-rs/blob/8bcd4aa2c35990d57a2cff2953793525fc42709c/src/lib.rs#L172-L173>).
+    /// `FOLDERID_Profile`, the Windows home
+    /// [`dirs_home_dir`](crate::platform::dirs_home_dir) resolves.
     Profile,
 }
 
@@ -81,10 +78,10 @@ pub(crate) const PLATFORM_INHERITED: PerOs<&[&str]> = PerOs {
         // (`which-8.0.6/src/finder.rs:277`).
         "PATHEXT",
         // "In order to run a side-by-side assembly the specified env must
-        // include a valid %SystemRoot%" (https://docs.python.org/3/library/subprocess.html#popen-constructor).
+        // include a valid %SystemRoot%" (https://docs.python.org/3.15/library/subprocess.html#popen-constructor).
         "SystemRoot",
         // A CLI's shell: Node falls back to `cmd.exe` without it
-        // (https://nodejs.org/api/child_process.html#child_process_default_windows_shell).
+        // (https://nodejs.org/docs/v26.13.0/api/child_process.html#default-windows-shell).
         "ComSpec",
         // TMPDIR's twins: GetTempPath reads TMP, then TEMP, then
         // USERPROFILE, a sandbox home (https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppath2w#remarks).

@@ -5,7 +5,9 @@
 //! - kitty shows every tile through Unicode placeholders, which are ordinary
 //!   text, so a modal or tooltip drawn after them takes their cells as any
 //!   text would (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
-//! - SIXEL and iTerm2 draw pixels at the cursor. Their cells are left out of
+//! - SIXEL draws pixels at the cursor
+//!   (<https://vt100.net/docs/vt3xx-gp/chapter14.html#S14.4.1>), and iTerm2 too
+//!   (opinion). Their cells are left out of
 //!   ratatui's diff, and a tile under text is sent without its text cells:
 //!   text and image never share a cell.
 

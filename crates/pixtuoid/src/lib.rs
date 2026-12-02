@@ -169,7 +169,7 @@ fn fatal_error_text(e: &anyhow::Error) -> String {
 /// [`EXIT_WAIT`]: a failed run must still end with stderr into a paused pipe,
 /// where a quit signal no longer kills it once a run has armed its own (tokio
 /// never unregisters a signal handler:
-/// <https://docs.rs/tokio/latest/tokio/signal/unix/fn.signal.html>).
+/// <https://docs.rs/tokio/1.54.1/tokio/signal/unix/fn.signal.html>).
 /// Mechanism for `main`, not contract.
 #[doc(hidden)]
 pub fn report_fatal(e: &anyhow::Error) {
@@ -207,7 +207,7 @@ pub(crate) fn within(
     let (done, finished) = std::sync::mpsc::channel();
     // `Builder::spawn`: running out of threads is then an `Err` the caller
     // answers (`report_fatal` writes inline), where `thread::spawn` panics
-    // (<https://doc.rust-lang.org/std/thread/struct.Builder.html#method.spawn>).
+    // (https://doc.rust-lang.org/1.100.0/std/thread/struct.Builder.html#method.spawn).
     let started = std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {

@@ -370,7 +370,8 @@ fn base_for(seed: u64) -> u32 {
 /// passthrough (<https://man.openbsd.org/tmux.1#allow-passthrough>) when `tmux`. Shared memory that
 /// can't be had falls back to the escapes.
 ///
-/// `q=2` on every chunk: a reply would arrive as input mid-frame.
+/// `q=2` on every chunk: a reply would arrive as input mid-frame
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#suppressing-responses-from-the-terminal>).
 pub(crate) fn transmit(id: u32, image: &TileImage, tmux: bool, medium: Medium) -> Vec<u8> {
     match medium {
         #[cfg(unix)]

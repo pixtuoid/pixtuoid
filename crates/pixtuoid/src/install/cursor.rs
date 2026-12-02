@@ -2,12 +2,13 @@
 //! The `cursor-agent` CLI reads both that file and a project
 //! `<repo>/.cursor/hooks.json`; we install user-global so it covers every project.
 //!
-//! Schema (<https://docs.grok.com/build/agents-window/hooks#configuration-file>,
+//! Both files' schema (<https://docs.grok.com/build/agents-window/hooks#configuration-file>,
 //! where `https://cursor.com/docs/hooks` redirects) is a `version` + per-event arrays of FLAT
 //! `{command}` entries — NOT Claude's nested `{matcher, hooks:[...]}` groups, which
-//! reportedly do not fire in the Cursor CLI. `version` is required by Cursor (set to
-//! 1 on install if absent, a user's value preserved); `_pixtuoid` is the
-//! managed-entry sentinel, which Cursor's loader ignores as an unknown object field.
+//! reportedly do not fire in the Cursor CLI (opinion). `version` is required by Cursor
+//! (`#global-configuration-options`; set to 1 on install if absent, a user's value
+//! preserved); `_pixtuoid` is the managed-entry sentinel, which Cursor's loader ignores
+//! as an unknown object field (`cursor/fixtures/tool-run` was recorded under it).
 
 use std::path::{Path, PathBuf};
 
@@ -38,7 +39,8 @@ pub(crate) const CURSOR_EVENTS: &[&str] = &[
 /// (`userConfigPath`, `dist-package/9622.index.js` in cursor-agent
 /// 2026.11.22-e9042b2's darwin-arm64 build);
 /// `CURSOR_CONFIG_DIR` and `XDG_CONFIG_HOME` move its CLI config, not its hooks.
-/// The home base is `USERPROFILE`-first (Node `os.homedir`), NOT the Electron
+/// The home base is `USERPROFILE`-first (Node `os.homedir`,
+/// [`user_home_opt`](pixtuoid_core::platform::user_home_opt)), NOT the Electron
 /// IDE's `%APPDATA%\Cursor`.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     io::home_relative(".cursor/hooks.json")

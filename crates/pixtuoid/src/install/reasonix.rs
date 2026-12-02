@@ -7,15 +7,18 @@
 //! <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/hook_notice.go#L51>).
 //!
 //! - `match` is OMITTED: empty = every tool. Any other value is an ANCHORED
-//!   regex, and a malformed one never fires.
+//!   regex, and a malformed one never runs, blocking the gating PreToolUse
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1076-L1077>,
+//!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/unevaluable.go#L62-L88>).
 //! - `timeout` is in MILLISECONDS, and on the gating PreToolUse a TIMEOUT BLOCKS
-//!   the user's tool call.
+//!   the user's tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L146-L147>, `#L958-L971`).
 //! - EXEC form (`args` present): a command with neither `args` nor `shellCommand`
 //!   that is not an absolute path resolves inside the plugin root
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L403-L411>,
 //!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_posix_script.go#L26-L30>),
 //!   so a shell-form `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
-//! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields.
+//! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L446-L447>).
 
 use std::path::{Path, PathBuf};
 

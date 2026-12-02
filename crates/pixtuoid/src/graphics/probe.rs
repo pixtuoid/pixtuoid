@@ -100,7 +100,7 @@ impl Terminal {
         match self {
             // Its kitty, "except animation" (https://iterm2.com/downloads.html,
             // 3.5.4beta2's changelog), is far too slow for 16x frames, and its inline
-            // images nearly so; its SIXEL keeps up.
+            // images nearly so; its SIXEL keeps up (measured in iTerm2 3.7.3, #1405).
             Self::Iterm2 => &[Sixel, Kitty, Iterm2(Iterm2Sign::Name)],
             Self::Warp => &[],
             // Neither implements kitty's placeholders, Konsole's SIXEL is

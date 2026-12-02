@@ -35,7 +35,7 @@ impl ClaudeCodeSource {
         }
         #[cfg(unix)]
         {
-            // Absolute-only (https://specifications.freedesktop.org/basedir/latest/#basics).
+            // Absolute-only (https://specifications.freedesktop.org/basedir/0.8/#basics).
             // Empty → `/pixtuoid.sock` (fatal bind); relative → shim/daemon cwd
             // mis-rendezvous → treated as unset. Parity with paths.rs.
             if let Some(dir) = crate::platform::path_env("XDG_RUNTIME_DIR")

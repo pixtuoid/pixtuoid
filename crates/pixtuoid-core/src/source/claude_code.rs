@@ -162,8 +162,9 @@ fn runs_on(source: &str, result: &serde_json::Map<String, Value>) -> Option<Agen
     Some(AgentId::from_parts(source, &subagent_session(child)))
 }
 
-/// A subagent's session id from the wire's `agent_id`: BARE hex, while the
-/// watcher's id space is `agent-<id>`; the example in
+/// A subagent's session id from the wire's `agent_id`: BARE hex
+/// (`claude_code/fixtures/subagent-hermetic`), while the watcher's id space is
+/// `agent-<id>`; the example in
 /// <https://code.claude.com/docs/en/hooks#subagentstart-input> shows one already prefixed.
 fn subagent_session(wire_agent_id: &str) -> String {
     if wire_agent_id.starts_with(SUBAGENT_STEM) {
@@ -234,7 +235,8 @@ fn attribution_label(obj: &serde_json::Map<String, Value>) -> Option<String> {
 }
 
 /// Whether an `attachment` line turns ultracode on or off: CC stamps a
-/// reminder while it is on and a marker on leaving it. Its `ultrathink_effort`
+/// reminder while it is on and a marker on leaving it
+/// (`claude_code/fixtures/ultra-effort-hermetic`). Its `ultrathink_effort`
 /// reminder says nothing of its own: the raise it asks for is the turn's level
 /// (<https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning>),
 /// which [`turn_effort`] reads.

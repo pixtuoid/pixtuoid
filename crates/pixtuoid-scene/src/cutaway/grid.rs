@@ -21,7 +21,7 @@ pub fn glyph_cell(scale: u16) -> CellPx {
 
 /// The whole-number scale glyphs draw at to fit `cell`, at least 1: pixel
 /// art scales by whole numbers only (Godot's stretch scale mode `integer`,
-/// <https://docs.godotengine.org/en/stable/tutorials/rendering/multiple_resolutions.html#stretch-scale-mode>).
+/// <https://docs.godotengine.org/en/4.7/tutorials/rendering/multiple_resolutions.html#stretch-scale-mode>).
 fn scale(cell: CellPx) -> u16 {
     (cell.w / ADVANCE).min(cell.h / LINE_H).max(1)
 }

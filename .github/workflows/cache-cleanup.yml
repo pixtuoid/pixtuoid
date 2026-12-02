@@ -7,7 +7,8 @@ on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout or PR-code execution; policy pins the cache-only job
     types: [closed]
   # Each new rust cache generation strands its predecessor on the main ref;
-  # deleting it deterministically beats the LRU lottery at the cache quota.
+  # deleting it deterministically beats the LRU lottery at the cache quota
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits).
   # Every push, not a path filter, which would copy the files rust-cache
   # hashes into a generation
   # (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L154-L260).
@@ -66,9 +67,13 @@ jobs:
           # After a revert, or main builds saving out of order, that is not the
           # live generation: the live one is deleted, and the next build
           # restores the kept one and rebuilds what differs.
-          # An assignment propagates a pipeline failure under pipefail (a
-          # process substitution would swallow it); --limit 300 is an order
-          # of magnitude past what the cache quota can hold
+          # An assignment takes its command substitution's status, a failed
+          # pipeline's under pipefail
+          # (https://www.gnu.org/software/bash/manual/html_node/Simple-Command-Expansion.html,
+          # https://www.gnu.org/software/bash/manual/html_node/Pipelines.html), which an
+          # asynchronous process substitution would swallow
+          # (https://www.gnu.org/software/bash/manual/html_node/Process-Substitution.html);
+          # --limit 300 is an order of magnitude past what the cache quota can hold
           # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits).
           ids=$(
             gh cache list --ref refs/heads/main --key v1-rust- --limit 300 --json id,key,createdAt \

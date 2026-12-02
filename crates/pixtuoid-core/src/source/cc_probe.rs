@@ -193,7 +193,8 @@ fn consumed<'v, T>(
 }
 
 /// Tolerance for the `startedAt` ↔ kernel-start-time identity check. CC stamps
-/// `startedAt` once its runtime has loaded, a little after the start the
+/// `startedAt` once its runtime has loaded (`startedAt:Date.now()` in `$Y`,
+/// `@anthropic-ai/claude-code-darwin-arm64@2.1.332`), a little after the start the
 /// kernel reports (macOS's `pbi_start_tvsec`,
 /// <https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/proc_info.h#L80>;
 /// Linux's `starttime` dated by the boot,

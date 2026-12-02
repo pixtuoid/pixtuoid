@@ -26,7 +26,9 @@ jobs:
   # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
   # pushes run the light tier and pass ci-gate on it; the full tier runs on main, and on the
   # merge queue's draft PR, which Mergify skips for an up-to-date PR alone at
-  # the front of the queue.
+  # the front of the queue
+  # (https://docs.mergify.com/merge-queue/direct-merge/#the-already-up-to-date-case;
+  # #2391 merged so, with no draft).
   tier:
     runs-on: ubuntu-latest
     timeout-minutes: 2

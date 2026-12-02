@@ -421,7 +421,7 @@ mod tests {
                 // A whole ms before: the beat floors whole ms, and a nanosecond
                 // before rounds away where "the time is represented in 100
                 // nanosecond intervals" (Windows,
-                // https://doc.rust-lang.org/std/time/struct.SystemTime.html#platform-specific-behavior).
+                // https://doc.rust-lang.org/1.100.0/std/time/struct.SystemTime.html#platform-specific-behavior).
                 assert_eq!(
                     motion.beat(wall),
                     motion.beat(turn - Duration::from_millis(1)),

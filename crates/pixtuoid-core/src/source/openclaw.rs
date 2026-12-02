@@ -1,7 +1,9 @@
 //! OpenClaw — the first DAEMON source (`SourceKind::Daemon`), producing NO agent
-//! activity: its backend coding sessions are already visualized by `cc·`. Each
-//! observed gateway earns a presence mascot instead, and OpenClaw supports several
-//! isolated gateways per host (<https://docs.openclaw.ai/gateway/multiple-gateways>),
+//! activity: its `claude-cli` backend runs Claude Code
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/gateway/cli-backends.md?plain=1#L25>),
+//! whose coding sessions `cc·` already visualizes (opinion). Each observed gateway
+//! earns a presence mascot instead, and OpenClaw supports several isolated
+//! gateways per host (<https://docs.openclaw.ai/gateway/multiple-gateways>),
 //! so two live gateways render as two mascots.
 //!
 //! This module owns ONLY the WIRE decode, including which gateway a payload came
@@ -11,10 +13,12 @@
 //! INSTANCE-tagged SIBLING channel merged by `daemon::apply_presence` — never
 //! `Reducer::apply`, which is `AgentId`-pure (invariant #2).
 //!
-//! Capture-grounded: tools are invisible under the `claude-cli` backend (no
-//! `before_tool_call`), `before_agent_run`/`agent_end` require
-//! `allowConversationAccess`, and `session_end` fires on a clean stop but not on
-//! a kill. Running is therefore a self-healing decay keyed PER TURN, never a latch —
+//! `before_agent_run`/`agent_end` require `allowConversationAccess`
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L130>),
+//! and `session_end` fires on a clean stop (`openclaw/fixtures/tool-run-hermetic`)
+//! but not on a SIGKILL, which "cannot be caught"
+//! (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html#tag_14_45_03>).
+//! Running is therefore a self-healing decay keyed PER TURN, never a latch —
 //! the daemon-wide `last_seen` is refreshed by every proof-of-life update, so keying the decay on it
 //! latched Running on a gateway that kept serving other traffic.
 

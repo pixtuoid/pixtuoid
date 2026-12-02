@@ -2,7 +2,7 @@
 //! `~/.gemini/config/plugins/pixtuoid/`
 //! (<https://antigravity.google/docs/plugins#manual-plugin-installation>), so pixtuoid
 //! writes only its own files. `agy plugin install` would only copy a dir to that same
-//! place.
+//! place (<https://antigravity.google/docs/plugins#cli-filesystem-location>).
 
 use std::path::{Path, PathBuf};
 

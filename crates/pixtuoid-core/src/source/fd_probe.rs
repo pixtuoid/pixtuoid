@@ -37,7 +37,8 @@ mod imp {
 
     // libc lacks ONLY the per-fd vnode-path flavor — the constant and the two
     // structs below, from <sys/proc_info.h>
-    // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/proc_info.h#L329-L332);
+    // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/proc_info.h#L783,
+    // `#L251-L257`, `#L329-L332`);
     // `proc_pidfdinfo`, which reads them, is among libproc's interfaces Apple
     // calls private and "subject to change in future releases"
     // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/libsyscall/wrappers/libproc/libproc.h#L42-L43).

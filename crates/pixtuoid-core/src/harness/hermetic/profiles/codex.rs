@@ -57,9 +57,9 @@ const TUI_POLICY: tui::Tui = tui::Tui { gates: &[], ..TUI };
 
 /// Code mode: the model's `exec` cell runs JavaScript whose tools are nested
 /// calls (`code-mode-protocol/src/description.rs:23-48` at `rust-v0.164.0`),
-/// off by default for the profile's model (`features/src/lib.rs:1356-1359`,
-/// `core/src/tools/mod.rs:69-79`; `models-manager/models.json:1877` at
-/// `rust-v0.172.0` gives `gpt-5.5` no `tool_mode`).
+/// off by default for the profile's model (at `rust-v0.172.0`:
+/// `features/src/lib.rs:1356-1359`, `core/src/tools/mod.rs:69-79`, and
+/// `models-manager/models.json:1877` giving `gpt-5.5` no `tool_mode`).
 const CODE_MODE: [&str; 2] = ["-c", "features.code_mode=true"];
 
 /// [`TUI`] in code mode.

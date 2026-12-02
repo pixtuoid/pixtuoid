@@ -299,7 +299,10 @@
   why: >-
     These workflows run agent CLIs nobody here vets, on runners holding the
     job's cache token, and a cache saved into main's scope reaches every ref's
-    restore, release builds included. Only `cache-mode` scopes the token, so
+    restore, release builds included
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
+    Only `cache-mode` scopes the token
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#controlling-cache-access-with-cache-mode), so
     each workflow defaults to read, and the one job that may write runs no CLI.
     `run` restores what `build` saved only while both share one rust-cache key:
     the same shared key, and none of the env rust-cache hashes
@@ -402,7 +405,9 @@
   why: >-
     `gate` is the only CI check branch protection requires; hermetic's jobs are
     all full-tier, and how a call whose every job skipped reports is
-    undocumented, so its `required` is the job that always runs. A job skipped because a job it needs failed reports
+    undocumented (the reusable-workflow reference names no skip:
+    https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations),
+    so its `required` is the job that always runs. A job skipped because a job it needs failed reports
     "Success" and does not block a merge
     (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions),
     so each aggregator must run on `always()`, need every other job, and judge

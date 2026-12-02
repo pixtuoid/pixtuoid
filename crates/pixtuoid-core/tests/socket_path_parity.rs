@@ -47,7 +47,7 @@ fn shim_and_daemon_resolve_identical_socket_paths_in_all_three_branches() {
 
     temp_env::with_var_unset("PIXTUOID_SOCKET", || {
         // XDG_RUNTIME_DIR is absolute-only
-        // (https://specifications.freedesktop.org/basedir/latest/#basics), so an
+        // (https://specifications.freedesktop.org/basedir/0.8/#basics), so an
         // empty/relative value must be ignored — never `/pixtuoid.sock` or a
         // cwd-relative path.
         // Safety: getuid is always safe on Unix.

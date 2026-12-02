@@ -38,7 +38,8 @@ pub(crate) const PROFILE: Profile = Profile {
     second_turn: None,
     // The Gemini API route at a custom endpoint, and Go's proxy variables
     // (https://pkg.go.dev/net/http#ProxyFromEnvironment) sending all but the mock
-    // to a closed port: an unproxied run updated its own binary.
+    // to a closed port: an unproxied run updated its own binary (opinion: observed,
+    // never recorded).
     env: &[
         ("GEMINI_API_KEY", "{key}"),
         ("GOOGLE_GEMINI_BASE_URL", "http://127.0.0.1:{port}"),

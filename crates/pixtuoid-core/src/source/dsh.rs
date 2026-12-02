@@ -1,12 +1,18 @@
 //! DeepSeek Harness (`dsh`) source. Hook-only: dsh persists a session as
-//! zstd-compressed concatenated frames (`session.jsonl.zstd`, format v0 with no
-//! migration promise), which no line reader can tail, so the only plane is a
+//! concatenated zstd frames (`session.v3.jsonl.zstd` at this tag), whose format
+//! generations it migrates as "storage-internal details"
+//! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/session/session-persistence-jsonl/README.md?plain=1#L12>,
+//! `#L63-L66`, `#L111`), which no line reader can tail, so the only plane is a
 //! pixtuoid-owned cordis plugin (`pixtuoid/src/install/dsh_plugin.mjs`; its
 //! mount and never-block stories live on the template and its tests) mounted
 //! through the home-level `$DSH_HOME/cordis.patch.yml`, forwarding emit-only
 //! events through the shim. A REMOTE subagent provider
 //! (`dsh-subagent-claude-code`/`-codex`/`-acp`) publishes no local child
-//! session, so such a delegation paints nothing here — at most the spawned
+//! session
+//! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent-claude-code/README.md?plain=1#L79>,
+//! <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent-codex/README.md?plain=1#L77>,
+//! <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent-acp/README.md?plain=1#L127>),
+//! so such a delegation paints nothing here — at most the spawned
 //! CLI's own source shows a parentless sprite. Wire shape (#928): the
 //! `session/event` feed
 //! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/session/src/index.ts#L79>)
@@ -16,9 +22,11 @@
 //! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/interaction/user-approval/src/types.ts#L34-L60>),
 //! and the agent lifecycle
 //! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/agent/src/runtime-types.ts#L291-L300>).
-//! One dsh process hosts MANY sessions (the `web` profile is a
-//! server; the opencode pid model), so `sessionId` is the identity and `_pid`
-//! only drives liveness.
+//! One dsh process hosts MANY sessions, its session plugin "creates and holds
+//! event-sourced `Session` instances"
+//! (<https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/session/README.md?plain=1#L28>;
+//! the opencode pid model), so `sessionId` is the identity and `_pid` only drives
+//! liveness.
 
 use crate::AgentId;
 use crate::source::decoder::Hook;
