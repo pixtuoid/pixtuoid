@@ -32,7 +32,7 @@ fn session_start_creates_idle_slot_at_first_free_desk() {
             cwd: PathBuf::from("/repo"),
             parent_id: None,
         },
-        SystemTime::now(),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
         Transport::Hook,
     );
 
@@ -770,6 +770,7 @@ fn codex_session_start(
     scene: &mut SceneState,
     id: AgentId,
     parent: Option<AgentId>,
+    at: SystemTime,
     transport: Transport,
 ) {
     r.apply(
@@ -781,7 +782,7 @@ fn codex_session_start(
             cwd: PathBuf::from("/repo"),
             parent_id: parent,
         },
-        SystemTime::now(),
+        at,
         transport,
     );
 }
@@ -792,14 +793,15 @@ fn session_start_enriches_parent_id_on_existing_orphan() {
     let mut r = Reducer::new();
     let parent = AgentId::from_parts("codex", "parent-sess");
     let child = AgentId::from_parts("codex", "child-agent");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    codex_session_start(&mut r, &mut scene, child, None, Transport::Jsonl);
+    codex_session_start(&mut r, &mut scene, child, None, t0, Transport::Jsonl);
     assert!(
         scene.agents.get(&child).unwrap().parent_id.is_none(),
         "JSONL-created subagent starts orphaned"
     );
 
-    codex_session_start(&mut r, &mut scene, child, Some(parent), Transport::Hook);
+    codex_session_start(&mut r, &mut scene, child, Some(parent), t0, Transport::Hook);
     assert_eq!(
         scene.agents.get(&child).unwrap().parent_id,
         Some(parent),
@@ -814,9 +816,10 @@ fn session_start_does_not_reparent_when_parent_already_set() {
     let child = AgentId::from_parts("codex", "child");
     let p1 = AgentId::from_parts("codex", "p1");
     let p2 = AgentId::from_parts("codex", "p2");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    codex_session_start(&mut r, &mut scene, child, Some(p1), Transport::Hook);
-    codex_session_start(&mut r, &mut scene, child, Some(p2), Transport::Hook);
+    codex_session_start(&mut r, &mut scene, child, Some(p1), t0, Transport::Hook);
+    codex_session_start(&mut r, &mut scene, child, Some(p2), t0, Transport::Hook);
     assert_eq!(
         scene.agents.get(&child).unwrap().parent_id,
         Some(p1),
@@ -830,12 +833,12 @@ fn codex_subagent_cascades_with_parent_on_session_end() {
     let mut r = Reducer::new();
     let parent = AgentId::from_parts("codex", "parent-sess");
     let child = AgentId::from_parts("codex", "child-agent");
-    let now = SystemTime::now();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    codex_session_start(&mut r, &mut scene, parent, None, Transport::Hook);
-    codex_session_start(&mut r, &mut scene, child, Some(parent), Transport::Hook);
+    codex_session_start(&mut r, &mut scene, parent, None, t0, Transport::Hook);
+    codex_session_start(&mut r, &mut scene, child, Some(parent), t0, Transport::Hook);
 
-    sess_end(&mut r, &mut scene, parent, false, now, Transport::Hook);
+    sess_end(&mut r, &mut scene, parent, false, t0, Transport::Hook);
     assert!(
         scene.agents.get(&parent).unwrap().exiting_at.is_some(),
         "parent should be exiting"
@@ -2045,7 +2048,7 @@ fn connected_set<const N: usize>(srcs: [&str; N]) -> std::collections::HashSet<S
 fn reconcile_connected_evicts_disconnected_sources_and_cascades_subtree() {
     let mut scene = SceneState::uniform(8);
     let mut reducer = Reducer::new();
-    let now = SystemTime::now();
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
     let (cc_parent, cc_child) = delegating_pair(&mut reducer, &mut scene, "x", now);
     let cx = AgentId::from_transcript_path("/p/cx.jsonl");
