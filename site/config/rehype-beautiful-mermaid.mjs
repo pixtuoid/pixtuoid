@@ -64,7 +64,8 @@ function inheritPageTokens(svg) {
 function labelled(svg, index, title, descr) {
   const id = `diagram-${index}`;
   const label = (tagName, value) => h(tagName, { id: `${id}-${tagName}` }, value);
-  // WCAG 1.1.1: a diagram is non-text content, so it ships its text alternative
+  // WCAG 1.1.1 (https://www.w3.org/TR/WCAG22/#non-text-content): a diagram is non-text
+  // content, so it ships its text alternative
   if (!title || !descr) {
     throw new Error(`mermaid diagram ${index} needs accTitle and accDescr (WCAG 1.1.1)`);
   }

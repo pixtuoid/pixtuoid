@@ -146,8 +146,9 @@ def wanted(cp):
     # KS X 1001's 2,350 syllables: EUC-KR's two-byte set, the repertoire a
     # Korean bitmap font ships; the other 8,822 would quadruple the Hangul.
     if 0xAC00 <= cp <= 0xD7A3:
-        # CPython's euc_kr spells any other syllable as an 8-byte KS X 1001
-        # Annex 3 make-up sequence instead of raising.
+        # CPython's euc_kr spells any other syllable as an 8-byte KS X
+        # 1001:1998 make-up sequence instead of raising
+        # (https://github.com/python/cpython/blob/v3.15.2/Modules/cjkcodecs/_codecs_kr.c#L61-L85).
         return len(chr(cp).encode("euc_kr")) == 2
     return True
 
@@ -213,7 +214,8 @@ def main():
         io.BytesIO(unzip(SITE_URL, SITE_SHA256, SITE_FONTS).read(SITE_MEMBER)),
         recalcTimestamp=False,
     )
-    # Every name kept: the copyright and license notice the OFL requires.
+    # Every name kept: the copyright and license notice the OFL requires
+    # (site/src/assets/fonts/OFL-Fusion-Pixel.txt:59-64).
     latin = subset.Subsetter(
         subset.Options(flavor="woff2", name_IDs=["*"], name_languages=["*"])
     )

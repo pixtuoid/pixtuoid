@@ -110,10 +110,11 @@ for (const [chId, name] of featureChannelOwner) {
     );
 }
 
-// Astro's built-in CSP (`security.csp` below) hashes the scripts it bundles and
-// never adds a hash to `style-src-attr`
-// (docs.astro.build/en/reference/configuration-reference/#securitycsp); this
-// site's scripts are template-level `is:inline`, which it does not bundle. This
+// Astro's built-in CSP (`security.csp` below) hashes the scripts it bundles
+// (https://docs.astro.build/en/reference/configuration-reference/#securitycsp)
+// and never adds a hash to `style-src-attr`
+// (https://docs.astro.build/en/reference/configuration-reference/#securitycspstyledirective);
+// this site's scripts are template-level `is:inline`, which it does not bundle. This
 // hook hashes every inline script, <style> and style attribute from the BUILT html.
 function cspInlineHashes() {
   return {
@@ -176,8 +177,8 @@ export default defineConfig({
     // excludeLangs keeps ```mermaid a RAW code node — the highlighter would
     // otherwise split the source into token spans the diagram plugin cannot read
     // back. Prism emits classes, not Shiki's inline style attributes
-    // (docs.astro.build/en/guides/syntax-highlighting/), so it needs no CSP
-    // style hash.
+    // (https://docs.astro.build/en/guides/syntax-highlighting/#add-a-prism-stylesheet),
+    // so it needs no CSP style hash.
     syntaxHighlight: { type: 'prism', excludeLangs: ['mermaid'] },
     // Astro 7 deprecated the legacy `markdown.rehypePlugins` key, a hard error
     // without @astrojs/markdown-remark (astro's core/config/validate.js:51 and

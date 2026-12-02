@@ -535,7 +535,7 @@ const FEED_ROTATE_MS = 6000;
       document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || list.hidden) return;
         // closing the popup is display:none, which would drop focus to <body>
-        // (WCAG 2.4.3)
+        // (WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order)
         const inside = list.contains(document.activeElement);
         closeList();
         if (inside) toggle.focus();
@@ -546,7 +546,8 @@ const FEED_ROTATE_MS = 6000;
         go(b);
       });
     });
-    // Keyboard-shortcuts off-switch (WCAG 2.1.4). The FLAG lives in
+    // Keyboard-shortcuts off-switch (WCAG 2.1.4,
+    // https://www.w3.org/TR/WCAG22/#character-key-shortcuts). The FLAG lives in
     // window.__pixKeys (Base.astro, parse-first); here we only reflect + toggle.
     const keysToggle = bar.querySelector('[data-keys-toggle]');
     const keysState = bar.querySelector('[data-keys-state]');
@@ -586,12 +587,14 @@ const FEED_ROTATE_MS = 6000;
         document.documentElement.scrollHeight - bottomClampEpsilonPx;
       if (atBottom) setActive(btns[btns.length - 1].dataset.floorBtn);
     }
-    // straight from the scroll event: it already fires at the frame rate (MDN scroll_event)
+    // straight from the scroll event: it already fires at the frame rate
+    // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
     window.addEventListener('scroll', clampToLastFloorAtBottom, { passive: true });
     clampToLastFloorAtBottom(); // a hash-anchored load can already start at the bottom
 
-    // The office pause switch (WCAG 2.2.2) governs every >5s auto-motion, so it
-    // holds the feed ticker too; reduced motion drives the same stop path.
+    // The office pause switch (WCAG 2.2.2, https://www.w3.org/TR/WCAG22/#pause-stop-hide)
+    // governs every >5s auto-motion, so it holds the feed ticker too; reduced motion
+    // drives the same stop path.
     let userPaused = false;
 
     // The feed items are absolutely stacked, so the fade-out → fade-in must be

@@ -9,7 +9,9 @@ written; 2 = usage / size mismatch; an unreadable image raises).
 
 NOTE: compare in RGB, never RGBA — ImageChops.difference of two opaque RGBA
 images has an all-zero alpha band, and Pillow >= 10's getbbox() defaults to
-alpha_only=True, which would make ANY two same-size images compare equal.
+alpha_only=True
+(https://pillow.readthedocs.io/en/stable/releasenotes/10.0.0.html#added-alpha-only-argument-to-getbbox),
+which would make ANY two same-size images compare equal.
 """
 
 import subprocess

@@ -69,7 +69,7 @@ export async function start(figure) {
     ['agent', 'shim', 'decoder', 'office'].forEach(function (role) {
       const pre = el('pre', 'fig-journey__out');
       // A scroll container takes focus, so a keyboard can scroll it
-      // (WCAG 2.1.1, w3.org/WAI/WCAG22/Understanding/keyboard).
+      // (WCAG 2.1.1, https://www.w3.org/WAI/WCAG22/Understanding/keyboard).
       pre.tabIndex = 0;
       pre.hidden = true;
       stops[role].querySelector('.fig-journey__what').after(pre);

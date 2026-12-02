@@ -81,7 +81,8 @@ deploys.
     where something claims them: a typing surface, a modifier, the boot
     splash, or a focused `[data-keys-scope]` region. The appearance key
     retints only while focus is on the page, a floor or the statusline, so
-    dictation into a control can't fire it (WCAG 2.1.4). The statusline's
+    dictation into a control can't fire it
+    ([WCAG 2.1.4](https://www.w3.org/TR/WCAG22/#character-key-shortcuts)). The statusline's
     popover holds the saved off-switch for the keys.
   - The 404 page is the office at 3 a.m.
 - **Cross-component seams.**

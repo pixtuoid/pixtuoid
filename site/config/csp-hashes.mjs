@@ -9,7 +9,8 @@ const HASH = /^'sha(256|384|512)-/;
 // (a CSP block in production only). The end tag must match everything a browser
 // treats as a script close, including the parser-error forms `</script >` and
 // `</script foo="bar">` — leaving content past a fake-strict `</script>`
-// unhashed is the CodeQL js/bad-tag-filter primitive.
+// unhashed is the CodeQL js/bad-tag-filter primitive
+// (https://codeql.github.com/codeql-query-help/javascript/js-bad-tag-filter/).
 const SCRIPT_RE = /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script[^>]*>/gi;
 
 // A real `src` ATTRIBUTE (external script → rides 'self', no hash). Quoted
@@ -61,8 +62,10 @@ function decodeAttr(value) {
   return value.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));/gi, (ref, hex, dec, name) => {
     if (hex || dec) {
       const cp = hex ? parseInt(hex, 16) : parseInt(dec, 10);
-      // HTML's tokenizer remaps these (NUL and surrogates to U+FFFD, 0x80–0x9F
-      // per windows-1252), so a literal decode would hash other text
+      // HTML's tokenizer remaps these (NUL, surrogates and past U+10FFFF to
+      // U+FFFD, most of 0x80–0x9F by a table:
+      // https://html.spec.whatwg.org/multipage/parsing.html#numeric-character-reference-end-state),
+      // so a literal decode would hash other text
       if (
         cp > 0x10ffff ||
         cp === 0 ||

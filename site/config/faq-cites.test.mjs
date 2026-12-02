@@ -16,8 +16,8 @@ for (const { src } of faq) {
     assert.ok(at > 0, `${src} names no heading of a repo file`);
     const [file, fragment] = [src.slice(0, at), src.slice(at + 1)];
     assert.ok(existsSync(repoFile(file)), `${file} is not at the repo root`);
-    // One slugger per file: its `slug` numbers a slug it already gave (github-slugger's README,
-    // at package.json's version).
+    // One slugger per file: its `slug` numbers a slug it already gave
+    // (https://github.com/Flet/github-slugger/blob/2.0.0/README.md?plain=1#L30-L34).
     const slugger = new GithubSlugger();
     const anchors = [...readFileSync(repoFile(file), 'utf8').matchAll(/^#{1,6} (.+)$/gm)].map((m) =>
       slugger.slug(m[1])

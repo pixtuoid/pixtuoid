@@ -13,9 +13,10 @@ const MUSIC_WORKER_URL = new URL('music-worker.js', import.meta.url).href;
 const MUSIC_WORKLET_URL = new URL('music-worklet.js', import.meta.url).href;
 const MUSIC_WASM_JS_URL = new URL('wasm/pixtuoid_web_music.js', import.meta.url).href;
 
-// Chromium lays a box out in 64ths of a CSS px (`LayoutUnit`, blink's layout_unit.h:473), so a box finer than that
-// rasterizes a device pixel short and shifts every frame pixel past it: the office grows to a whole CSS pixel, within
-// as many units as the ratio's numerator (21 at 2.625).
+// Chromium lays a box out in 64ths of a CSS px (`LayoutUnit`,
+// https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.6/third_party/blink/renderer/platform/geometry/layout_unit.h#473),
+// so a box finer than that rasterizes a device pixel short and shifts every frame pixel past it: the office grows to a
+// whole CSS pixel, within as many units as the ratio's numerator (21 at 2.625).
 const WHOLE_CSS_TRIES = 32;
 // A ratio's float32 noise (110% reads 1.100000023841858) moves a whole size by far less; the box is then set to the
 // whole px itself, so no conversion of a fraction decides it.
@@ -201,14 +202,16 @@ const LIGHTNING_PERIOD_MS = 15000;
 const STRIKE_GAP_MS = 1000;
 
 // The strike-free instant in `t`'s lightning bucket: where a clock jump lands
-// so it can't start a flash (WCAG 2.3.1 caps flashes at three a second).
+// so it can't start a flash (WCAG 2.3.1 caps flashes at three a second:
+// https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold).
 export function quietInstant(t) {
   const bucket = Math.floor(t / LIGHTNING_PERIOD_MS) * LIGHTNING_PERIOD_MS;
   return bucket + LIGHTNING_PERIOD_MS - STRIKE_GAP_MS;
 }
 
-// W3C Web Audio, § DynamicsCompressorNode Processing: "Compute reduction gain to be compressor gain multiplied by the
-// return value of computing the makeup gain", (1 / curve(1.0)) to this power — a lift even under the threshold.
+// "Compute reduction gain to be compressor gain multiplied by the return value of computing the makeup gain",
+// (1 / curve(1.0)) to this power — a lift even under the threshold
+// (https://www.w3.org/TR/webaudio-1.1/#DynamicsCompressorOptions-processing).
 const MAKEUP_EXPONENT = 0.6;
 
 const dbToAmplitude = (db) => 10 ** (db / 20);
@@ -218,8 +221,10 @@ const dbToAmplitude = (db) => 10 ** (db / 20);
 export function audioBus(ctx, audio) {
   const ceilingDbfs = audio.ceilingDbfs;
   const ceiling = dbToAmplitude(ceilingDbfs);
-  // The spec's attack is the time to cut the gain by 10 dB, rodio's a one-pole time constant: one value sets both
-  // limiters' speed, not their curve.
+  // The spec's attack is the time to cut the gain by 10 dB
+  // (https://www.w3.org/TR/webaudio-1.1/#dom-dynamicscompressornode-attack), rodio's a one-pole time constant
+  // (https://github.com/RustAudio/rodio/blob/v0.23.0/src/math.rs#L111-L113): one value sets both limiters' speed,
+  // not their curve.
   const limiter = new DynamicsCompressorNode(ctx, {
     threshold: ceilingDbfs,
     knee: 0,
@@ -230,8 +235,9 @@ export function audioBus(ctx, audio) {
   // curve(1.0) in dB, on the ratio segment a zero knee leaves above the threshold.
   const fullScaleDb = limiter.threshold.value * (1 - 1 / limiter.ratio.value);
   const makeup = (1 / dbToAmplitude(fullScaleDb)) ** MAKEUP_EXPONENT;
-  // § WaveShaperNode: "Any sample value greater than +1 will correspond to the last value in the curve array", and
-  // less than -1 to the first, so the curve [-ceiling, ceiling] over the signal divided by the ceiling clamps it there.
+  // "Any sample value greater than +1 will correspond to the last value in the curve array", and less than -1 to the
+  // first (https://www.w3.org/TR/webaudio-1.1/#dom-waveshapernode-curve), so the curve [-ceiling, ceiling] over the
+  // signal divided by the ceiling clamps it there.
   const trim = new GainNode(ctx, { gain: 1 / makeup / ceiling });
   const clamp = new WaveShaperNode(ctx, { curve: new Float32Array([-ceiling, ceiling]) });
   limiter.connect(trim).connect(clamp).connect(ctx.destination);

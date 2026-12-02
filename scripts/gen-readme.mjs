@@ -44,8 +44,9 @@ for (const f of features) {
 }
 
 // Neutralize only what breaks a GFM table row. `|` uses the HTML entity —
-// backslash-escaping would itself need backslash escaping first (CodeQL
-// js/incomplete-sanitization). Cell text is intentionally markdown-bearing.
+// backslash-escaping would itself need backslash escaping first
+// (https://codeql.github.com/codeql-query-help/javascript/js-incomplete-sanitization/).
+// Cell text is intentionally markdown-bearing.
 const cell = (/** @type {unknown} */ s) => String(s).replace(/\|/g, '&#124;').replace(/\r?\n/g, ' ');
 
 // The `() => block` replacer must stay a FUNCTION: it inserts the value

@@ -1,5 +1,5 @@
 // `<!-- figure: <kind> -->` above a GFM table marks a figure: GitHub hides the comment
-// (docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#hiding-content-with-comments)
+// (https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#hiding-content-with-comments)
 // and shows the table, and this build turns the same table into the figure, so a
 // doc holds one copy of its data. Wing.astro styles the markup.
 import { toText } from 'hast-util-to-text';

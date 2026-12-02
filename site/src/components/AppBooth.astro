@@ -8,7 +8,7 @@ import { floorById, floorName } from '../../config/floors.mjs';
 const floor = floorById('app');
 const AUTO_SIZES = 'auto, 100vw';
 // Rounded: a width descriptor is "a valid
-// non-negative integer" (html.spec.whatwg.org/multipage/images.html#srcset-attributes).
+// non-negative integer" (https://html.spec.whatwg.org/multipage/images.html#srcset-attributes).
 const candidates = (asset: ImageMetadata) => [Math.round(asset.width / 2), asset.width];
 ---
 
@@ -37,7 +37,7 @@ const candidates = (asset: ImageMetadata) => [Math.round(asset.width / 2), asset
     <div class="app__devices reveal">
       <div class="app__stack">
         {/* Each image's width follows the viewport, which rules out `x` descriptors
-            (html.spec.whatwg.org/multipage/images.html#device-pixel-ratio), and a written
+            (https://html.spec.whatwg.org/multipage/images.html#device-pixel-ratio), and a written
             `sizes` list would copy this layout's widths: `auto` reads the laid-out width,
             which it may only on a lazy image, and `100vw` serves a browser without it. */}
         <Image

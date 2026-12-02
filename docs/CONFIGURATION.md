@@ -140,7 +140,7 @@ uninvited.
   and cpal can't load it later yet
   ([cpal#1421](https://github.com/RustAudio/cpal/issues/1421)). Homebrew's
   Linux bottle brings `alsa-lib`
-  ([formula](https://github.com/Homebrew/homebrew-core/blob/main/Formula/p/pixtuoid.rb)).
+  ([formula](https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L21-L23)).
   `cargo install` needs `pkg-config` and the ALSA headers, `libasound2-dev`
   on Debian and Ubuntu or `alsa-lib-devel` on Fedora
   ([alsa-sys](https://github.com/diwic/alsa-sys/blob/v0.4.0/build.rs#L7-L11)),

@@ -29,7 +29,7 @@ const TAGLINE = __PIXTUOID_TAGLINE__;
 const {
   title = `pixtuoid — ${TAGLINE.replace(/\.$/, '')}`,
   // Google may show this as the snippet under the title
-  // (developers.google.com/search/docs/appearance/snippet), so it says what the title doesn't.
+  // (https://developers.google.com/search/docs/appearance/snippet#meta-descriptions), so it says what the title doesn't.
   description = "pixtuoid shows every running AI coding agent (Claude Code, Codex, Cursor and more) as a pixel-art coworker, so you can see at a glance who's working, who's waiting for you, and who's done.",
   preloadImage,
 } = Astro.props;
@@ -124,8 +124,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           const sl = document.getElementById('statusline');
           return !!(sl && sl.contains(a));
         },
-        // WCAG 2.1.4 off-switch: the digit vocabulary is single-character and NOT
-        // focus-scoped, so it needs a documented turn-off.
+        // WCAG 2.1.4 off-switch (https://www.w3.org/TR/WCAG22/#character-key-shortcuts): the digit
+        // vocabulary is single-character and NOT focus-scoped, so it needs a documented
+        // turn-off.
         enabled: function () {
           try {
             return localStorage.getItem('pix-keys') !== 'off';
@@ -309,7 +310,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             setTheme(T.ok(saved) ? saved : T.fallback());
             return;
           }
-          // WCAG 2.1.4 covers a typed sequence too: the digits' off-switch gates it
+          // WCAG 2.1.4 covers a typed sequence too
+          // (https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts): the
+          // digits' off-switch gates it
           if (e.key && e.key.length === 1 && window.__pixKeys.enabled()) {
             buf = (buf + e.key.toLowerCase()).slice(-7);
             if (buf.indexOf('dracula') !== -1) {
@@ -331,7 +334,8 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           // "press any key to skip" the boot must not also retint (inert blocks
           // focus/clicks, not document-level keydown)
           if (document.documentElement.dataset.booting === '1') return;
-          // WCAG 2.1.4: neutral focus context only, so dictation can't retint
+          // WCAG 2.1.4 (https://www.w3.org/TR/WCAG22/#character-key-shortcuts): neutral focus
+          // context only, so dictation can't retint
           if (window.__pixKeys.typing(e) || !window.__pixKeys.shortcutContext()) return;
           i = (i + 1) % accents.length;
           const s = document.documentElement.style;
@@ -342,8 +346,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       })();
     </script>
     <!-- Floor digits ride to their [data-floor] sections from ANY scroll depth, so unlike
-         the appearance key they are deliberately NOT focus-gated: WCAG 2.1.4 is
-         satisfied by the __pixKeys.enabled() off-switch instead. -->
+         the appearance key they are deliberately NOT focus-gated: WCAG 2.1.4
+         (https://www.w3.org/TR/WCAG22/#character-key-shortcuts) is satisfied by the
+         __pixKeys.enabled() off-switch instead. -->
     <script is:inline>
       (function () {
         document.addEventListener('keydown', function (e) {

@@ -137,9 +137,10 @@ features on macOS *and* Linux: the one configuration our release never builds.
   never fails: the owner, who sent a test update before its release, was told
   to release first (no public record). Step 4 settles it.
 - Don't try to preempt BrewTestBot. The formula is on homebrew-core's
-  autobump list, so `brew bump-formula-pr pixtuoid` refuses by policy, and
-  the bot opens the PR itself on its next scheduled run
-  ([`autobump.yml`](https://github.com/Homebrew/homebrew-core/blob/main/.github/workflows/autobump.yml)).
+  autobump list, so `brew bump-formula-pr pixtuoid` refuses by policy
+  ([`bump-formula-pr.rb`](https://github.com/Homebrew/brew/blob/7.0.18/Library/Homebrew/dev-cmd/bump-formula-pr.rb#L155-L161)),
+  and the bot opens the PR itself on its next scheduled run
+  ([`autobump.yml`](https://github.com/Homebrew/homebrew-core/blob/a0d6b85b39ec802cf8d015426b9f775b658032f2/.github/workflows/autobump.yml#L14-L16)).
   Watch THAT PR's CI, and step in only if it fails.
 
 ### A release that bumps `remote::VERSION`

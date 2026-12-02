@@ -586,9 +586,10 @@ toolchain-ceiling: (_toolchain-covers HAWK_RUST "HAWK_RUST")
 
 # A dependency or API the pin admits must still build on `version`'s rustc.
 # Minors, not patches: a point release carries only accepted stable backports
-# (forge.rust-lang.org/release/backporting.html). A `1.N.0-nightly` is built
-# before 1.N branches to beta, so it lacks 1.N's later stabilizations and covers
-# only older minors (forge.rust-lang.org/release/process.html).
+# (https://forge.rust-lang.org/release/backporting.html#stable-backporting-in-rust-langrust).
+# A `1.N.0-nightly` is built before 1.N branches to beta, so it lacks 1.N's later
+# stabilizations and covers only older minors
+# (https://forge.rust-lang.org/release/process.html#bump-the-stable-version-number-friday-the-week-before).
 [private]
 _toolchain-covers version name:
     #!/usr/bin/env bash
@@ -621,7 +622,8 @@ doc-check: (_targets DOC_TARGETS)
     for target in "" {{ DOC_TARGETS }}; do
         [ "$target" = "$host" ] && continue # the "" pass already rendered it
         # The `pixtuoid` bin shares its lib's name, so the workspace pass skips it
-        # (cargo still warns the two share one output path: cargo#6313).
+        # (cargo still warns the two share one output path:
+        # https://github.com/rust-lang/cargo/issues/6313).
         # Cross passes leave `serve` out, as the cross-lints do.
         doc -p pixtuoid --bin pixtuoid ${target:+--target "$target" --no-default-features --features audio}
         doc --workspace ${target:+--target "$target" --no-default-features --features pixtuoid/audio}

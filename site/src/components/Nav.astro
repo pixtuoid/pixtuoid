@@ -89,7 +89,8 @@ const { floating = false } = Astro.props;
       });
 
     // `focusFirst` moves focus into the revealed panel so a menu that renders
-    // BELOW its trigger still follows it in tab order (WCAG 2.4.3).
+    // BELOW its trigger still follows it in tab order
+    // (WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order).
     function wireDisclosure(trigger, panel, opts) {
       opts = opts || {};
       const isOpen = function () {
@@ -122,7 +123,7 @@ const { floating = false } = Astro.props;
       document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || !isOpen()) return;
         // closing the panel is display:none, which would drop focus to <body>
-        // if it were inside (WCAG 2.4.3)
+        // if it were inside (WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order)
         const inside = panel.contains(document.activeElement);
         set(false);
         if (inside) trigger.focus();
@@ -276,7 +277,7 @@ const { floating = false } = Astro.props;
   }
   /* The wide bar waits for the wider of a px and an em width: its mark, toggle and the office
      controls' gutter are px, and its text and gaps rem, which follow the user's default font size as
-     a media query's em does (www.w3.org/TR/mediaqueries-4/#units). */
+     a media query's em does (https://www.w3.org/TR/mediaqueries-4/#units). */
   @media (min-width: 800px) and (min-width: 50em) {
     .nav__links {
       display: flex;
