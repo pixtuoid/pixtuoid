@@ -512,7 +512,7 @@ impl Reducer {
                 background,
             } => {
                 // cursor resumes a finished subagent by its agent id
-                // (https://web.archive.org/web/20261027213022/https://cursor.com/docs/subagents#resuming-subagents);
+                // (https://docs.grok.com/build/agents-window/subagents#resuming-subagents);
                 // a resume posting `isBackground: false` is unverified, and on
                 // one the drain ends the child again.
                 if background {
