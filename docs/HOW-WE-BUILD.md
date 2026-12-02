@@ -21,7 +21,7 @@ each part links the file that holds it, which wins wherever the two disagree.
 | --- | --- |
 | The owner ([AGENTS.md](../AGENTS.md)) | Setting the bar and the Roadmap, reviewing every doc change, merging the release PR by hand |
 | A session ([Parallel sessions](CONTRIBUTING.md#parallel-sessions)) | Working one branch in its own worktree, through the arc when the work is non-trivial and always through the merge gate |
-| A subagent ([local review](https://github.com/pixtuoid/.github/blob/main/plugins/pixtuoid-dev/skills/local-review/SKILL.md)) | Reviewing or verifying one scope for its session, then reporting |
+| A subagent ([local review](https://github.com/pixtuoid/.github/blob/main/plugins/pixtuoid-dev/skills/local-review/SKILL.md)) | Building, reviewing or verifying one scope for its session, then reporting |
 | [The CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml), an AI code review Claude Code runs | Posting a verdict and its findings on the PR |
 | [Mergify](https://github.com/pixtuoid/.github/blob/main/.mergify.yml) | Merging once the queue's conditions hold |
 

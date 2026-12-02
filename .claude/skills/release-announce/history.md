@@ -1,3 +1,3 @@
 # Announcement history
 
-One line per post: date | project | version | platform (subreddit) | URL.
+One line per post: date | version | platform (subreddit) | URL.

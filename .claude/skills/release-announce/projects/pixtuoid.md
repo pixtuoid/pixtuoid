@@ -15,22 +15,11 @@ feeling; HN and Reddit's tech subs say plainly what it is and does first, with
 the feeling in the backstory.
 
 ## What it is, in its own words
-"Your AI coding agents, visualized as pixel-art coworkers in a terminal office."
-(README.)
+The tagline: `Cargo.toml`'s `description`, which the README and the site carry.
 
-## Verified behaviour to describe (README feature table and code)
-- Coworkers type, raise a `?` when they need you, nap under little z's, and
-  walk between desks; an idle one wanders off its desk.
-- Agents in the same working directory wear the same colours.
-- Each desk's monitor glows with the tool in use; paper piles up as a session
-  uses tokens.
-- A cat or dog per floor roams and sleeps near idle agents; click it and
-  hearts float up.
-- Day turns to night outside, the weather changes, each theme restyles it.
-- A lofi soundtrack made in code follows time, weather and activity.
-- `pixtuoid floating`: the office in a frameless, always-on-top window.
-- Two looks: the pixel-art cutaway on terminals that show images, the
-  half-block classic everywhere else.
+## Verified behaviour to describe
+`site/src/features.json`, from which the README's feature table is generated,
+plus: an idle coworker wanders off its desk.
 
 ## Voice
 - Tidy and conversational, not loose: normal capitalisation, first person, a
@@ -48,7 +37,8 @@ the feeling in the backstory.
 - Internal work: refactors, CI, test harness, counting fixes users can't see.
 
 ## Media
-The demo is the README's `docs/images/demo.gif` (the cutaway, 1536×1024).
+The demo is the README's `docs/images/demo.gif` (the cutaway, rendered by
+`scripts/gen-media.py`).
 Re-check the alt text against it whenever it is re-rendered.
 
 - Alt, short: Animated pixel-art office: small coworkers type at their desks
@@ -63,8 +53,7 @@ Re-check the alt text against it whenever it is re-rendered.
   and the bottom bar lists the tools in use: Bash, Grep, Read, Write.
 
 ## Install channels
-Homebrew (`brew install pixtuoid`) and npm (`npm install -g pixtuoid`). Wait
-for Homebrew's autobump before posting.
+`site/src/install.json`. Wait for Homebrew's autobump before posting.
 
 ## Approved posts
 The maintainer's final text for each platform, newest first, as the model for

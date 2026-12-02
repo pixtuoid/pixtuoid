@@ -31,24 +31,24 @@ it decides a post; rules change.
 - Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter).
 
 ### Hashtags elsewhere
-- Mastodon: hashtags are how a post is found (no algorithm); use 2–3 in CamelCase (#RustLang), never only links and tags (fosstodon's rule).
-- Bluesky: make them tag facets so they reach tag feeds (#rustlang).
+- Mastodon: hashtags are how a post is found (no algorithm); use 2–3 in CamelCase (#RustLang, opinion), never only links and tags (fosstodon's rule).
+- Bluesky: make them tag facets so they reach tag feeds (#rustlang) (opinion).
 - Threads: one topic tag per post (API limit).
 - 小红书: topic tags are the norm. 即刻: no hashtags; post into a relevant 圈子. Reddit, HN, V2EX: none (opinion, from each community's norm).
 
 ### Threads
 - 500 chars, ≤5 links, 1 topic tag; the first URL becomes the preview card (https://developers.facebook.com/docs/threads/posts).
 - Images JPEG/PNG ≤8 MB, 320–1440 px wide; video MOV/MP4 ≤300 s, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/docs/threads/overview).
-- GIFs only through GIPHY on text-only posts: convert a demo GIF to MP4.
+- GIFs only through GIPHY on text-only posts: convert a demo GIF to MP4 (observed).
 - Meta bans posting "at very high frequencies" and engagement bait (https://transparency.meta.com/policies/community-standards/spam/).
 - "Replies account for almost half of the views"; media posts that also carry text do "significantly better"; posting on weekends "may help" (https://creators.instagram.com/threads). Tagged topics "generally receive more views" (about.fb.com/news/2025/03/new-threads-features-more-personalized-experience-you-control).
-- The link card works only on text posts: a video post carries the link as plain text (developers.facebook.com/docs/threads/posts). `alt_text` on images and video (…/threads/posts/accessibility). Feed video plays muted.
+- The link card works only on text posts: a video post carries the link as plain text (developers.facebook.com/docs/threads/posts). `alt_text` on images and video (…/threads/posts/accessibility). Feed video plays muted (observed).
 - Communities (Tech Threads among them) also surface in For You (about.fb.com/news/2025/10/introducing-threads-communities, search index).
 
 ### Bluesky
 - 300 graphemes; 4 images ≤2 MB each; 1 MP4 ≤300 MB; ≤8 tags (atproto lexicons, `app/bsky/feed/post`, `embed/images`, `embed/video`).
 - A post has ONE embed (images, video, external, record…): a video post's link is a facet in the text, with no card (`app/bsky/feed/post.json`).
-- Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (`embed/video.json`); it autoplays (bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting.
+- Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (`embed/video.json`); it autoplays (bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (observed).
 - Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky).
 - No repetitive posting; label commercial content (https://bsky.social/about/support/community-guidelines).
 
@@ -57,7 +57,7 @@ it decides a post; rules change.
 - 500 chars, URL counts 23, 4 attachments, image ≤16 MB, video ≤99 MB. English instance (fosstodon.org/api/v2/instance).
 - Alt text on every picture and video (CoC); web prompts when it's missing and does not autoplay GIFs (`auto_play: false`, mastodon `app/models/user_settings.rb`), so frame 1 is what most see.
 - A GIF becomes a silent looping MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting). Set a focal point, or non-16:9 previews crop badly.
-- Tags after a blank line render as a footer (fedi.tips). No algorithm: reach is boosts.
+- Tags after a blank line render as a footer (fedi.tips). No algorithm: reach is boosts (opinion).
 
 ### 即刻
 - No platform rule found beyond the CAC labelling rule. Post into 1–2 matching 圈子 in a first-person "做了个…" voice with a clip, and reply to every comment (opinion).
@@ -70,7 +70,7 @@ it decides a post; rules change.
 
 ### 小红书
 - Primary rules unreadable without a browser. Secondary reports say links, QR codes and contact handles that lead off the platform are punished (unverified): put the project name, not a URL, in the post.
-- Image-first; write in Chinese.
+- Image-first; write in Chinese (opinion).
 - The feed is two columns of cover plus two title lines, so the cover carries the pitch: big Chinese text on 3:4 (1080×1440) (canva.cn/learn/xiaohongshu-note-cover). A note has one ratio, and other images are padded white; a video's cover defaults to frame 1, so re-pick it at upload (canva.cn/learn/redbook-note-cover-design).
 - Title ≤20 chars, 5–10 topic tags at the end (third-party tools, search index; check the composer).
 

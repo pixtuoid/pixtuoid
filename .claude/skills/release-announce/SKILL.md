@@ -22,15 +22,14 @@ From the release itself, never from memory:
 - the media already made for it: README images and GIFs, site clips, release
   assets;
 - `history.md` beside this file: where earlier releases were posted and when;
-- `projects/<project>.md`: why the project exists, its voice, the behaviour
-  already verified, what not to mention, and the maintainer's approved posts.
-  Write from it; it is what makes a first draft come out right. If the project
-  has none, ask the maintainer for the why and the voice once, before drafting,
-  and create it.
+- `projects/pixtuoid.md`: why the project exists, its voice, where its
+  verified behaviour lives, what not to mention, and the maintainer's approved
+  posts. Write from it; it is what makes a first draft come out right.
 
 Announce only once every install command a post names serves the new version:
-a reader who installs through a channel that lags (Homebrew's autobump can
-take a day) gets the old version and none of what the post promised.
+a reader who installs through a channel that lags (Homebrew's autobump, the
+repo's `docs/CONTRIBUTING.md` "Homebrew") gets the old version and none of
+what the post promised.
 
 ## 2. Pick what a user gets today
 
@@ -79,7 +78,7 @@ What each one gets depends on who may write it (the table in the reference):
   labelling regulation in the reference applies to whoever publishes; name it
   once, and the maintainer decides whether to turn the platform's AI label on.
 - **Reddit**: every tool here is blocked from it, the Claude Chrome extension
-  included ("not allowed due to safety restrictions"). Ask the maintainer to
+  included ("not allowed due to safety restrictions", observed 2026-11-03). Ask the maintainer to
   paste each target subreddit's rules page, draft to them, and leave the
   posting to the maintainer. If the rules ban AI-written posts, treat it as
   human-only.
@@ -152,7 +151,7 @@ Login, captchas and 2FA are the maintainer's to do.
 ## 6. Record it
 
 After each post goes up:
-- append a line to `history.md`: date, project, version, platform (and
+- append a line to `history.md`: date, version, platform (and
   subreddit), URL;
 - add the text as posted to the project file's approved posts, keeping the
   newest two per platform.

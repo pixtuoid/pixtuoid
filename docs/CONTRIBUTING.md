@@ -216,17 +216,17 @@ itself:
   across branches swaps uplifted examples and builds one branch's types into
   another.
 - **Check `df -h /` before parallel builds.** A target runs to several GB.
-- **A subagent keeps its repo copy and build dir under its worktree's
-  gitignored `target/`**, never the scratchpad, where its `rm` is denied.
-  Another Cargo repo's copy goes in the scratchpad instead: nested in this
-  workspace, its cargo hooks fail.
-- **A deliverable the lead reads afterwards goes to the main checkout's
-  gitignored `target/<agent>/`**, or to the scratchpad when that write is
-  denied, and the lead moves it at once: a worktree that ends with no tracked
-  change is deleted, `target/` included.
-- **A builder's last step is `cargo clean` on its own worktree.** A fold
-  rebuilds anyway, and idle build dirs ran the disk short three times in one
-  day.
+- **Another Cargo repo's copy stays outside this tree.** Nested under it,
+  Cargo's upward `[workspace]` search adopts it, so every cargo command in it
+  fails ([Cargo](https://doc.rust-lang.org/cargo/reference/workspaces.html)).
+  Its session deletes the copy when the subagent ends.
+- **A deliverable a session reads after its subagent ends goes to the main
+  checkout's gitignored `target/<agent>/`.** Claude Code removes a worktree
+  with no new commits, whatever its gitignored files hold
+  ([worktrees](https://code.claude.com/docs/en/worktrees.md)).
+- **A subagent that builds runs `cargo clean` on its worktree last.** Its
+  target holds several GB until the worktree goes, and idle ones ran the disk
+  short three times in one day.
 - **Remove a PR's worktree and local branch once it merges.**
 - **Add to an open PR first.** A change to a surface an open PR already
   touches goes into that PR.
