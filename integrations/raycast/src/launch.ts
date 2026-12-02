@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 
 /** How long a boot may take to write its ready newline before it counts as hung
  *  and is killed (stderr output does not extend it): Raycast bounds a no-view
- *  command's memory, not its time (https://developers.raycast.com/information/lifecycle),
+ *  command's memory, not its time (https://developers.raycast.com/information/lifecycle#unloading),
  *  so a hung boot would leave Start Floating pending for good. The 30 s is an
  *  unmeasured margin over a real boot (about 1 s in the walks), not a measured bound. */
 export const READY_DEADLINE_MS = 30_000;
@@ -62,9 +62,10 @@ export function launchUntilReady(
       letGo();
       resolve();
     });
-    // An `error` event with no listener is thrown (https://nodejs.org/api/events.html#error-events);
+    // An `error` event with no listener is thrown
+    // (https://nodejs.org/docs/v26.14.0/api/events.html#error-events);
     // after a settle, a reject is a no-op
-    // (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/Promise).
+    // (https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/Promise#description).
     child.once("error", (e) => {
       clearTimeout(deadline);
       reject(e);

@@ -21,7 +21,7 @@ const POLL_TICK_MS = 25;
 export const POSIX = process.platform !== "win32";
 
 // Every child this process spawned that has yet to emit `close`, a
-// ChildProcess's last event (https://nodejs.org/api/child_process.html#event-close).
+// ChildProcess's last event (https://nodejs.org/docs/v26.14.0/api/child_process.html#event-close).
 /** @type {Set<import("node:child_process").ChildProcess>} */
 const open = new Set();
 const { spawn } = childProcess;
@@ -36,7 +36,7 @@ childProcess.spawn = /** @type {typeof spawn} */ (
   }
 );
 // A plugin's imported `spawn` reaches this wrapper once the builtin's live
-// bindings are resynced (https://nodejs.org/api/module.html#modulesyncbuiltinesmexports).
+// bindings are resynced (https://nodejs.org/docs/v26.14.0/api/module.html#modulesyncbuiltinesmexports).
 syncBuiltinESMExports();
 
 /**

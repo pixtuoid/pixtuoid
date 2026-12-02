@@ -5,7 +5,7 @@ import { newestFirst, postRoute } from '../config/blog.mjs';
 export type Post = CollectionEntry<'blog'>;
 
 // Sorted: `getCollection()` promises no order
-// (docs.astro.build/en/guides/content-collections/#querying-build-time-collections).
+// (https://docs.astro.build/en/guides/content-collections/#querying-build-time-collections).
 export const posts = async (): Promise<Post[]> =>
   (await getCollection('blog')).sort((a, b) => newestFirst(a.data.pubDate, b.data.pubDate));
 

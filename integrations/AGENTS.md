@@ -8,7 +8,7 @@ each to its CLI call. Cross-cutting rules: the workspace
 [`AGENTS.md`](../AGENTS.md). This guide sits here, not in `raycast/`, because
 the Store review rejects an extension folder that ships an `AGENTS.md`
 (`no-agent-scaffolding` in raycast/extensions'
-[`.greptile/config.json`](https://github.com/raycast/extensions/blob/main/.greptile/config.json)).
+[`.greptile/config.json`](https://github.com/raycast/extensions/blob/092555dd3e726bf33ce2a1b3da5f434bfab1ea71/.greptile/config.json#L212-L213)).
 
 ## What it is
 
@@ -93,7 +93,7 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
   them with `npm install-scripts ls`.
 - `npm audit` documents no per-advisory ignore, and `--audit-level` is "the
   minimum level of vulnerability for `npm audit` to exit with a non-zero exit
-  code" ([npm-audit](https://docs.npmjs.com/cli/v12/commands/npm-audit)). So
+  code" ([npm-audit](https://docs.npmjs.com/cli/v12/commands/npm-audit/#audit-level)). So
   if an unfixable advisory recurs here, restore the per-advisory allow-list
   script (`raycast/scripts/audit-adjudicated.mjs`, deleted in #856) rather
   than loosen `--audit-level`: hiding one advisory that way stops its whole

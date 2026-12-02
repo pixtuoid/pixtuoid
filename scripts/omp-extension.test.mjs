@@ -1,6 +1,9 @@
 // Contract test for `crates/pixtuoid/src/install/omp_extension.ts`: drives the
-// rendered extension the way omp's loader does, with `Bun.spawn` as Bun
-// documents it (bun.com/docs/runtime/child-process) over a real recorder.
+// rendered extension the way omp's loader does, calling its default export
+// with the API (https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/extensions/loader.ts#L92-L95,
+// https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/extensions/loader.ts#L523),
+// with `Bun.spawn` as Bun documents it (https://bun.com/docs/runtime/child-process)
+// over a real recorder.
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
