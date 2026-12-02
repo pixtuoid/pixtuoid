@@ -107,8 +107,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
-      // shortcutContext gates a shortcut to a NEUTRAL surface — never a real
-      // interactive control, so dictation or stray focus can't fire it.
+      // shortcutContext: focus is on the page itself or where the site's own
+      // navigation leaves it (a floor section, the statusline), so a key pressed
+      // while any other control has focus is left to that control.
       window.__pixKeys = {
         typing: function (e) {
           const t = e && e.target;
@@ -334,8 +335,6 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           // "press any key to skip" the boot must not also retint (inert blocks
           // focus/clicks, not document-level keydown)
           if (document.documentElement.dataset.booting === '1') return;
-          // WCAG 2.1.4 (https://www.w3.org/TR/WCAG22/#character-key-shortcuts): neutral focus
-          // context only, so dictation can't retint
           if (window.__pixKeys.typing(e) || !window.__pixKeys.shortcutContext()) return;
           i = (i + 1) % accents.length;
           const s = document.documentElement.style;
@@ -346,9 +345,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       })();
     </script>
     <!-- Floor digits ride to their [data-floor] sections from ANY scroll depth, so unlike
-         the appearance key they are deliberately NOT focus-gated: WCAG 2.1.4
-         (https://www.w3.org/TR/WCAG22/#character-key-shortcuts) is satisfied by the
-         __pixKeys.enabled() off-switch instead. -->
+         the appearance key they are deliberately NOT gated on shortcutContext(); WCAG
+         2.1.4's turn-off (https://www.w3.org/TR/WCAG22/#character-key-shortcuts) is the
+         __pixKeys.enabled() off-switch. -->
     <script is:inline>
       (function () {
         document.addEventListener('keydown', function (e) {

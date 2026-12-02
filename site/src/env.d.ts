@@ -34,8 +34,7 @@ interface Window {
     fallback: () => string;
   };
   /** Key-shortcut guards (Base.astro): the typing-surface check shared by every
-   * single-char shortcut, and the WCAG 2.1.4 focus gate
-   * (https://www.w3.org/TR/WCAG22/#character-key-shortcuts) the appearance key alone rides — the
+   * single-char shortcut, and the focus filter the appearance key alone rides — the
    * digits are document-global, gated by enabled()/typing(). */
   __pixKeys?: {
     typing: (_e: Event) => boolean;
