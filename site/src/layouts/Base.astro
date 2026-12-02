@@ -107,9 +107,6 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
-      // shortcutContext: focus is on the page itself or where the site's own
-      // navigation leaves it (a floor section, the statusline), so a key pressed
-      // while any other control has focus is left to that control.
       window.__pixKeys = {
         typing: function (e) {
           const t = e && e.target;
@@ -118,6 +115,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
           );
         },
+        // Focus is on the page itself or where the site's own navigation leaves it
+        // (a floor section, the statusline), so a key pressed while any other
+        // control has focus is left to that control.
         shortcutContext: function () {
           const a = document.activeElement;
           if (!a || a === document.body || a === document.documentElement) return true;

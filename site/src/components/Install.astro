@@ -52,8 +52,9 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
         data-panel={t.id}
       >
         <Code code={t.cmds.join('\n')} lang="bash" theme="vesper" />
-        {/* no aria-label: the visible "Copy" text IS the accessible name, so
-              the textContent swap stays exposed. A name change alone isn't
+        {/* no aria-label: the visible "Copy" text IS the accessible name
+              (https://www.w3.org/TR/html-aam-1.0/#button-element-accessible-name-computation),
+              so the textContent swap stays exposed. A name change alone isn't
               announced (opinion), hence the role=status sibling — WCAG 4.1.3
               (https://www.w3.org/TR/WCAG22/#status-messages). */}
         {t.commands.length > 0 && (
