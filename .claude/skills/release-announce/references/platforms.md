@@ -87,7 +87,7 @@ post; rules change.
 ### Bilibili, YouTube Shorts
 - B站: unlabelled AI content gets 补标, 打回 or 下架 (https://www.bilibili.com/opus/1202507670848798745, opinion, search index).
 - B站: a 4:3 cover (1200×900) for the mobile feed and 16:9 elsewhere, so keep its text central (bilibili.com/opus/517638323328040669, opinion, search index); landscape and watched with sound, the link in 简介 or a pinned comment (opinion). Sub-categories went 2025-03-07: tech goes under 科技数码 or 人工智能; no unrelated trending tags (opinion, from search results).
-- Shorts: vertical, ≤3 min, ≤1080p (https://support.google.com/youtube/answer/10059070); description URLs are not clickable, but its Related Video link is, so the link goes on that related long-form video (https://support.google.com/youtube/answer/13748639); no templated or repetitive uploads (https://support.google.com/youtube/answer/2801973).
+- Shorts: vertical, ≤3 min, ≤1080p (https://support.google.com/youtube/answer/10059070); description URLs are not clickable, but its Related Video link is, so the link goes on that related long-form video (https://support.google.com/youtube/answer/13748639), which needs the channel's advanced feature access and a public or unlisted video of its own (https://support.google.com/youtube/answer/14075157); without them, the Short carries no link; no templated or repetitive uploads (https://support.google.com/youtube/answer/2801973).
 - Shorts: only square or vertical becomes a Short (3:2 stays long-form); a Short over a minute with any copyright claim is blocked globally, so use only our own audio (https://support.google.com/youtube/answer/15424877).
 
 ### This Week in Rust
