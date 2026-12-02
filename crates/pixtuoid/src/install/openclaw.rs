@@ -375,20 +375,15 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
             removed |= entries.len() != was;
         }
         if removed {
-            // NEVER by emptying the list: dropping the last member turns
-            // `["pixtuoid"]` into `[]`, which upstream reads as NO restriction (the gate
-            // `merge_install` cites) — an uninstall flipping a fail-closed key fail-OPEN.
-            // So a list of only our ids stays as found, the fail-CLOSED residue, and any
-            // other loses just ours, even when all it keeps is a blank upstream drops:
-            // v0.23.0 joined such a list too.
+            // Ours go only when what is left still `restricts`: an uninstall never
+            // flips a fail-closed key fail-OPEN. Or to undo a released join, which put
+            // exactly `PLUGIN_ID` on any non-empty list (v0.23.0); else it stays as found.
             if let Some(allow) = plugins.get_mut("allow").and_then(Value::as_array_mut) {
-                // A POST-condition, not a count: `["pixtuoid", "Pixtuoid"]` is all ours.
-                let kept: Vec<Value> = allow
+                let (ours, kept): (Vec<Value>, Vec<Value>) = allow
                     .iter()
-                    .filter(|v| !v.as_str().is_some_and(is_plugin_id))
                     .cloned()
-                    .collect();
-                if !kept.is_empty() {
+                    .partition(|v| v.as_str().is_some_and(is_plugin_id));
+                if restricts(&kept) || (!kept.is_empty() && ours.iter().all(|v| v == PLUGIN_ID)) {
                     *allow = kept;
                 }
             }
@@ -409,6 +404,26 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
         changed,
         content: emit_json(content, &root)?,
     })
+}
+
+/// The [`restart_step`] a connect that wrote `content` leaves.
+pub(crate) fn post_install_hint(content: &str) -> Option<&'static str> {
+    restart_step(&serde_json::from_str(content).ok()?)
+}
+
+/// What a RUNNING gateway still needs before it applies `root`, the config.
+fn restart_step(root: &Value) -> Option<&'static str> {
+    // Upstream marks every `plugins` key we write `kind: "hot"`
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L242,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L303)
+    // and reads every `gateway.reload.mode` but `off` as `hybrid`
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-settings.ts#L8),
+    // so only `off` leaves a RUNNING gateway serving without the plugin.
+    (root["gateway"]["reload"]["mode"] == "off").then_some(
+        "openclaw.json `gateway.reload.mode = \"off\"` leaves config changes unapplied — \
+         a RUNNING gateway keeps serving without pixtuoid until it is restarted \
+         (`openclaw gateway restart`)",
+    )
 }
 
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
@@ -482,20 +497,9 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .into(),
         );
     }
-    // Upstream marks every `plugins` key we write `kind: "hot"`
-    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L242,
-    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L303)
-    // and reads every `gateway.reload.mode` but `off` as `hybrid`
-    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-settings.ts#L8),
-    // so only `off` leaves a RUNNING gateway serving without the plugin. A NOTE: the
-    // install is sound, just not applied.
-    if root["gateway"]["reload"]["mode"] == json!("off") {
-        notes.push(
-            "openclaw.json `gateway.reload.mode = \"off\"` leaves config changes unapplied — \
-             a RUNNING gateway keeps serving without pixtuoid until it is restarted \
-             (`openclaw gateway restart`)"
-                .into(),
-        );
+    // A NOTE: the install is sound, just not applied.
+    if let Some(step) = restart_step(&root) {
+        notes.push(step.into());
     }
     // Both FAIL-CLOSED for us and invisible to the checks above. An EMPTY allow list
     // is NO restriction upstream (the gate `merge_install` cites), so it stays silent.
@@ -1404,20 +1408,28 @@ mod tests {
         });
     }
 
-    /// v0.23.0 joined any non-empty allowlist, so an upgrader can hold
-    /// `[" ", "pixtuoid"]`, which upstream reads as only us.
+    /// v0.23.0 joined exactly `PLUGIN_ID` onto any non-empty allowlist, so an
+    /// upgrader can hold `[" ", "pixtuoid"]`, which upstream reads as only us.
     #[test]
     fn uninstall_undoes_a_released_join_onto_a_list_that_restricted_nothing() {
         in_state_dir(|| {
-            let mut connected: Value =
+            let connected: Value =
                 serde_json::from_str(&merge_install("{}", "").unwrap().content).unwrap();
-            connected["plugins"]["allow"] = json!([" ", "pixtuoid"]);
-            let out = merge_uninstall(&connected.to_string()).unwrap();
-            let v: Value = serde_json::from_str(&out.content).unwrap();
+            let uninstalled = |allow: Value| {
+                let mut v = connected.clone();
+                v["plugins"]["allow"] = allow;
+                let out = merge_uninstall(&v.to_string()).unwrap();
+                serde_json::from_str::<Value>(&out.content).unwrap()["plugins"]["allow"].clone()
+            };
             assert_eq!(
-                v["plugins"]["allow"],
+                uninstalled(json!([" ", "pixtuoid"])),
                 json!([" "]),
-                "the list v0.23.0 joined comes back as it found it, got {v}"
+                "the list v0.23.0 joined comes back as it found it"
+            );
+            assert_eq!(
+                uninstalled(json!([" ", "Pixtuoid"])),
+                json!([" ", "Pixtuoid"]),
+                "no version joined this spelling, so it is the user's only restriction"
             );
         });
     }

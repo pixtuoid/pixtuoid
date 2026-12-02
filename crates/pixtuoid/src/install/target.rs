@@ -96,7 +96,7 @@ pub struct Target {
     /// A one-line note the presenters append after a SUCCESSFUL connect, naming a
     /// step the user must still take before the hooks fire, in a session already
     /// running or the next one. Its target's row says why.
-    pub post_install_hint: Option<&'static str>,
+    pub post_install_hint: Option<PostInstallHint>,
     /// How the CLI picks up the files pixtuoid writes, a rewrite included.
     pub pickup: Pickup,
     /// The hook names the installed artifact subscribes to: a profiled CLI's
@@ -133,6 +133,33 @@ impl Target {
             panic!("{} merges into a config", self.name);
         };
         removed().expect("renders")
+    }
+}
+
+/// A [`Target::post_install_hint`].
+#[derive(Debug, Clone, Copy)]
+pub enum PostInstallHint {
+    /// After every connect.
+    Always(&'static str),
+    /// After a connect whose primary, as written, is `content`.
+    Written(fn(content: &str) -> Option<&'static str>),
+}
+
+impl PostInstallHint {
+    /// The hint after a connect that wrote `content`.
+    pub(crate) fn after(self, content: &str) -> Option<&'static str> {
+        match self {
+            Self::Always(hint) => Some(hint),
+            Self::Written(hint) => hint(content),
+        }
+    }
+
+    /// The hint a reader without the written primary can name.
+    pub(crate) fn always(self) -> Option<&'static str> {
+        match self {
+            Self::Always(hint) => Some(hint),
+            Self::Written(_) => None,
+        }
     }
 }
 
@@ -371,9 +398,9 @@ pub(crate) const CODEX: Target = Target {
     // Untrusted hooks never run, and a changed hook asks again
     // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
     // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
-    post_install_hint: Some(
+    post_install_hint: Some(PostInstallHint::Always(
         "restart it and trust pixtuoid's hooks at its \"Hooks need review\" prompt",
-    ),
+    )),
     pickup: Pickup::Plugin(&crate::install::codex::HOST),
     #[cfg(test)]
     consumes: &[],
@@ -547,9 +574,9 @@ pub(crate) const OPENCLAW: Target = Target {
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
-    // A RUNNING gateway hot-reloads its plugins on the config write unless
-    // `gateway.reload.mode` is `off`, which `openclaw::verify_schema` notes and cites.
-    post_install_hint: None,
+    post_install_hint: Some(PostInstallHint::Written(
+        crate::install::openclaw::post_install_hint,
+    )),
     // A launch's refresh (`sources::converge_owned`) rewrites only the plugin dir, which
     // the gateway never watches: it loads edited plugin files at its next start or on
     // `openclaw plugins reload`
@@ -633,9 +660,9 @@ pub(crate) const DSH: Target = Target {
     presence_probe: crate::install::dsh::detect_installed,
     // Profiles other than `web` compose patches once at boot (`web` watches
     // and hot-reloads both user patch files).
-    post_install_hint: Some(
+    post_install_hint: Some(PostInstallHint::Always(
         "running dsh sessions (except the web profile) must restart to load the plugin",
-    ),
+    )),
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -661,7 +688,9 @@ pub(crate) const OMP: Target = Target {
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
     // Extensions load once at startup (`discoverAndLoadExtensions`).
-    post_install_hint: Some("already-running omp sessions must restart to load the bridge"),
+    post_install_hint: Some(PostInstallHint::Always(
+        "already-running omp sessions must restart to load the bridge",
+    )),
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
