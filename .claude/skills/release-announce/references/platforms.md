@@ -23,7 +23,7 @@ settles it. A source settles only what it says: a clause that reasons past it
 
 ### X
 - 280 weighted chars; a URL counts 23, CJK and emoji count 2 each (https://docs.x.com/fundamentals/counting-characters).
-- Media: 4 images (5 MB each), or 1 GIF (≤15 MB, ≤1280×1080, ≤350 frames), or 1 video (H.264/AAC, 1280×720 or 720×1280) (https://docs.x.com/x-api/media/quickstart/best-practices).
+- Media: 4 images (5 MB each), or 1 GIF (≤15 MB, ≤1280×1080, ≤350 frames, width × height × frames ≤300 million), or 1 video (H.264/AAC, 1280×720 or 720×1280) (https://docs.x.com/x-api/media/quickstart/best-practices).
 - No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, opinion, search index).
 - Post by hand: API posting requires the account's "Automated" label and a bot bio (https://docs.x.com/developer-guidelines).
 - Hashtags: "no more than 2" per post is X's own best practice (https://help.x.com/en/using-x/how-to-use-hashtags, opinion, search index).
@@ -34,7 +34,7 @@ settles it. A source settles only what it says: a clause that reasons past it
 
 ### Threads
 - 500 chars, ≤5 links, 1 topic tag; the first URL becomes the preview card (https://developers.facebook.com/docs/threads/posts).
-- Images JPEG/PNG ≤8 MB, 320–1440 px wide; video MOV/MP4 ≤300 s, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/docs/threads/overview).
+- Images JPEG/PNG ≤8 MB, 320–1440 px wide; video MOV/MP4 ≤300 s at 23–60 fps, so a converted demo is re-timed into that range, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/docs/threads/overview).
 - GIFs only through GIPHY on text-only posts: convert a demo GIF to MP4 (opinion, observed).
 - Meta bans posting "at very high frequencies" and engagement bait (https://transparency.meta.com/policies/community-standards/spam/).
 - "Replies account for almost half of the views"; media posts that also carry text do "significantly better"; posting on weekends "may help" (https://creators.instagram.com/threads). Tagged topics "generally receive more views" (about.fb.com/news/2025/03/new-threads-features-more-personalized-experience-you-control).
@@ -99,5 +99,5 @@ settles it. A source settles only what it says: a clause that reasons past it
 - rothgar/awesome-tuis: repo ≥6 months old (`.github/pull_request_template.md`), counted from the later of the first commit and the repo's creation date (`.github/src/readme_pr_repo_first_commit.py`); alphabetical order is CI-checked (`.github/src/readme_pr_alphabetical.py`).
 
 ### Product Hunt (an app launch)
-- Tagline ≤60 chars; square 240×240 thumbnail whose first frame stands alone; gallery 1270×760, ≥2 images; video on YouTube; schedule for 12:01am PT (https://www.producthunt.com/launch/preparing-for-launch).
-- No vote asking, bots or mass messaging (https://help.producthunt.com/en/articles/3615694-community-guidelines); ≥2 months between launches, and a new mobile app counts as a new launch (https://help.producthunt.com/en/articles/484934-can-i-relaunch-my-product).
+- Tagline ≤60 chars; square 240×240 thumbnail whose first frame stands alone; gallery 1270×760, ≥2 images; video on YouTube (https://www.producthunt.com/launch/preparing-for-launch); pick a launch date, which goes live at midnight Pacific (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page).
+- No vote asking, bots or mass messaging (https://help.producthunt.com/en/articles/3615694-community-guidelines); ≥2 months between launches, with a significant update: a new mobile app or a redesign with new functionality, not a new UI alone (https://help.producthunt.com/en/articles/484934-can-i-relaunch-my-product).
