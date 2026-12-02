@@ -105,7 +105,8 @@ pub fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> std::io::Result
     serde_json::from_str(&text).map_err(|e| naming(path, std::io::ErrorKind::InvalidData, &e))
 }
 
-/// `e`, of `kind`, naming `path`, which std's fs errors leave out.
+/// `e`, of `kind`, naming `path`, which std's fs errors leave out
+/// (<https://github.com/andrewhickman/fs-err#error-messages>).
 fn naming(path: &Path, kind: std::io::ErrorKind, e: &dyn std::fmt::Display) -> std::io::Error {
     std::io::Error::new(kind, format!("{}: {e}", path.display()))
 }
@@ -1042,9 +1043,9 @@ impl Fold {
 
     /// What the transcript's meta file holds, read once, as the watcher's
     /// `read_meta_file`: after a read its claim stands on, the first time the
-    /// file holds one whole value. From disk: only a seeded drive claims, and
-    /// its read held the fold to its transcript's capture ([`Self::hold_read`])
-    /// unless the harness alone vouches for it.
+    /// file holds one whole value. From disk: only a seeded drive reads one,
+    /// and its own read held the fold to its transcript's capture
+    /// ([`Self::hold_read`]) unless the harness alone vouches for it.
     fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
         let (
             Some((source, path)),
@@ -1733,11 +1734,30 @@ mod tests {
             assert!(WireLine::read_recorded(file).is_err(), "{file:?}");
             assert!(WireBody::read_recorded(file).is_err(), "{file:?}");
         }
-        let missing = capture.join("missing.jsonl");
-        let refused = WireLine::read_recorded(&missing)
-            .expect_err("no file")
-            .to_string();
-        assert!(refused.contains(&*missing.to_string_lossy()), "{refused}");
+    }
+
+    /// A recorded read that fails names its file, wherever it fails: missing,
+    /// a directory, or not UTF-8.
+    #[test]
+    fn a_failed_recorded_read_names_its_file() {
+        let capture = sources_root().join("dsh/fixtures/subagent-hermetic");
+        let root = tempfile::tempdir().expect("tempdir");
+        let temp = fixtures_dir(root.path(), "dsh").join("scenario");
+        std::fs::create_dir_all(&temp).expect("mkdir");
+        std::fs::copy(capture.join(PROVENANCE), temp.join(PROVENANCE)).expect("copy");
+        let not_utf8 = temp.join(HOOK_PAYLOADS);
+        std::fs::write(&not_utf8, b"\xff\n").expect("write");
+        let reads = [
+            (sources_root(), capture.join("missing.jsonl")),
+            (sources_root(), capture),
+            (root.path().to_path_buf(), not_utf8),
+        ];
+        for (under, file) in reads {
+            let refused = recorded_lines(&under, &file)
+                .expect_err("refused")
+                .to_string();
+            assert!(refused.contains(&*file.to_string_lossy()), "{refused}");
+        }
     }
 
     #[test]
