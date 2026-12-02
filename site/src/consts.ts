@@ -19,7 +19,6 @@ export const asset = (p: string): string => withBase(BASE, p);
 // A floor's anchor on the home page, from any page.
 export const floorHref = (id: string): string => `${asset('')}#${floorById(id).id}`;
 
-// Base.astro's is:inline scripts can't import, so they take these through define:vars.
 export const THEME_STORAGE_KEY = 'pix-theme';
 export const KEYS_STORAGE_KEY = 'pix-keys';
 // A sessionStorage key: the boot splash plays once per tab.

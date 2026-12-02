@@ -57,6 +57,10 @@ function parseRgb(css: string): [number, number, number, number] {
 // frame or two after the scroll.
 const SCROLL_SETTLE_MS = 300;
 
+// Reduced motion makes a floor ride one synchronous scroll and a channel tune one synchronous
+// swap, so a key that leaked shows at once.
+const SYNC_MOTION = { reducedMotion: 'reduce' } as const;
+
 /** The observer adds `.in` once, then unobserves — `.in` IS the settled state. */
 async function settleReveals(page: Page): Promise<void> {
   await page.evaluate(() =>
@@ -723,8 +727,7 @@ test('digit keys ride between floors (scrollspy round-trip)', async ({ page }) =
 test('the statusline names the digit keys the floors have, and the next digit rides nowhere', async ({
   browser,
 }) => {
-  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked would have moved the page.
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const context = await browser.newContext(SYNC_MOTION);
   const page = await context.newPage();
   const errors = watchErrors(page);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
@@ -1270,8 +1273,7 @@ test('t, the dracula sequence and the channel digits honour the keyboard-shortcu
   const coral = () =>
     page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'));
   const channel = page.locator('[data-stage="openclaw"]');
-  // Reduced motion: a tune is then one synchronous swap, so a digit that leaked shows at once.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.emulateMedia(SYNC_MOTION);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await page.evaluate(() => localStorage.setItem('pix-keys', 'off'));
@@ -1301,8 +1303,7 @@ test('t, the dracula sequence and the channel digits honour the keyboard-shortcu
 test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no printable key changes the page from any focus a shortcut reads', async ({
   browser,
 }) => {
-  // Reduced motion: rides and tunes are then synchronous, so a key that leaked shows at once.
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const context = await browser.newContext(SYNC_MOTION);
   const page = await context.newPage();
   await page.addInitScript(() => {
     sessionStorage.setItem('pix-booted', '1');
@@ -2072,9 +2073,8 @@ test('key vocabulary: digits ride globally, typing surfaces stay guarded, t keep
   expect(
     await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'))
   ).toBe('');
-  // Reduced motion, which also hides #office-pause: a ride is then one synchronous scroll, so a
-  // digit that leaked shows at once.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  // Last, since reduced motion hides #office-pause, which the steps above focus.
+  await page.emulateMedia(SYNC_MOTION);
   await page.evaluate(() => {
     const inp = document.createElement('input');
     document.body.appendChild(inp);
@@ -2195,9 +2195,9 @@ test('statusline install chip: the ★ star segment renders the pinned count, ne
 test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, then back on', async ({
   page,
 }) => {
-  await gotoLive(page);
-  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked shows at once.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
   await page.keyboard.press('2');
   await expect(page.locator('[data-lift-digit]')).toHaveText('2F', { timeout: 10_000 });
   await page.locator('[data-floor-toggle]').click();
@@ -2217,8 +2217,7 @@ test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, t
 test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
   browser,
 }) => {
-  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked shows at once.
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const context = await browser.newContext(SYNC_MOTION);
   const page = await context.newPage();
   await page.addInitScript(() => {
     const blocked = () => {
@@ -2245,8 +2244,7 @@ test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still tu
 test('WCAG 2.1.4: the keyboard-shortcuts switch follows a toggle made in another tab', async ({
   browser,
 }) => {
-  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked shows at once.
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const context = await browser.newContext(SYNC_MOTION);
   await context.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   const [mine, other] = [await context.newPage(), await context.newPage()];
   await mine.goto('./');
