@@ -81,7 +81,7 @@ post; rules change.
 ### Hacker News (Show HN)
 - Only something people can run; title starts "Show HN"; "New features and upgrades ("Foo 1.3.1 is out") generally aren't substantive enough"; no signup wall; never ask for votes (https://news.ycombinator.com/showhn.html).
 - No uppercase or exclamation points in titles; don't delete and repost (guidelines). Repost only after a significant change, about once or twice a year (moderator tips, https://news.ycombinator.com/item?id=22336638).
-- Drop marketing language. The link goes in the URL field; the text field gives the backstory and what makes it different, and shows at the top of the post (same tips).
+- Drop marketing language. The link goes in the URL field; the text field gives the backstory and what makes it different, and shows at the top of the post, or, if it doesn't, goes in as the first comment (same tips; https://news.ycombinator.com/showhn.html).
 - Title tagline neutral and factual, "Don't use superlatives"; "Reply when comments start appearing", agree with something first, no booster comments (https://news.ycombinator.com/yli.html). HN shows no media and takes no hashtags (opinion, observed), so the page the URL field links has to show the demo (opinion).
 - Timing: Sun/Mon 00:00–02:00 UTC had the best rate of 50+ point Show HNs, competition peaks ~15:00 UTC, half-life ~24 h (one author's 188k-post analysis, danfking.github.io/blog/2026/04/23/show-hn-by-the-numbers; no primary data).
 
