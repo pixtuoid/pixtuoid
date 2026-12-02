@@ -128,7 +128,7 @@ impl Drive {
         let mut decoded = Driven::empty();
         // Each line arrives alone, so it is a read of its own.
         let (own, mut fold) = (self.own_agent(), Fold::default());
-        fold.pin_read(self, hooks.iter().chain(lines).map(|l| &l.borrow().vouch));
+        fold.hold_read(self, hooks.iter().chain(lines).map(|l| &l.borrow().vouch));
         let read =
             |line: &WireLine, events| fold.deliver(self, own, &[Some(line.as_str())], events);
         let sink = BreadcrumbSink::default();
