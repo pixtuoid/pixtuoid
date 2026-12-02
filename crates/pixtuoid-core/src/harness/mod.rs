@@ -350,7 +350,8 @@ impl WireLine {
     ///
     /// # Errors
     ///
-    /// If `file` cannot be read, is not UTF-8, or lies in no recorded capture.
+    /// If `file` cannot be read, is not UTF-8, or is none of a recorded
+    /// capture's own files.
     pub fn read_recorded(file: &Path) -> std::io::Result<Vec<Self>> {
         recorded_lines(&sources_root(), file)
     }
@@ -389,9 +390,9 @@ impl WireBody {
     ///
     /// # Errors
     ///
-    /// If `file` cannot be read or lies in no recorded capture.
+    /// If `file` cannot be read or is none of a recorded capture's own files.
     pub fn read_recorded(file: &Path) -> std::io::Result<Self> {
-        let (capture, bytes) = recorded_bytes(&sources_root(), file)?;
+        let (capture, _, bytes) = recorded_bytes(&sources_root(), file)?;
         Ok(Self {
             bytes,
             vouch: Vouch::Capture(capture.dir.into()),
@@ -462,13 +463,14 @@ enum Vouch {
     Unchecked,
 }
 
-/// `file`'s units, a recorded capture's, framed by its source.
+/// `file`'s units, a recorded capture's, framed by its source as the file
+/// that capture lists, whatever link `file` reaches it through.
 fn recorded_lines(root: &Path, file: &Path) -> std::io::Result<Vec<WireLine>> {
-    let (capture, bytes) = recorded_bytes(root, file)?;
+    let (capture, listed, bytes) = recorded_bytes(root, file)?;
     let text =
         String::from_utf8(bytes).map_err(|e| naming(file, std::io::ErrorKind::InvalidData, &e))?;
     let dir = Arc::<Path>::from(capture.dir.as_path());
-    Ok((wire_units(&capture.source, file, &text).into_iter())
+    Ok((wire_units(&capture.source, &listed, &text).into_iter())
         .map(|unit| WireLine {
             line: unit.to_owned(),
             vouch: Vouch::Capture(Arc::clone(&dir)),
@@ -476,17 +478,19 @@ fn recorded_lines(root: &Path, file: &Path) -> std::io::Result<Vec<WireLine>> {
         .collect())
 }
 
-/// `file`'s bytes and the capture it lies in ([`recorded_capture`]).
-fn recorded_bytes(root: &Path, file: &Path) -> std::io::Result<(Capture, Vec<u8>)> {
-    let capture = recorded_capture(root, file)?;
-    let bytes = std::fs::read(file).map_err(|e| naming(file, e.kind(), &e))?;
-    Ok((capture, bytes))
+/// `file`'s bytes, read whole at the path the capture that owns it lists
+/// ([`recorded_capture`]), with that capture and path.
+fn recorded_bytes(root: &Path, file: &Path) -> std::io::Result<(Capture, PathBuf, Vec<u8>)> {
+    let (capture, listed) = recorded_capture(root, file)?;
+    let bytes = std::fs::read(&listed).map_err(|e| naming(file, e.kind(), &e))?;
+    Ok((capture, listed, bytes))
 }
 
-/// The capture under `root` that owns `file` ([`Capture::files`]), one
-/// [`captures`] lists whose provenance parses: any other file is no
-/// recording. Canonical, so no link or `..` reaches out of one.
-fn recorded_capture(root: &Path, file: &Path) -> std::io::Result<Capture> {
+/// The capture under `root` that owns `file`, one [`captures`] lists whose
+/// provenance parses, and the path it lists `file` at ([`Capture::files`]):
+/// any other file is no recording. Canonical, so no link or `..` reaches out
+/// of one.
+fn recorded_capture(root: &Path, file: &Path) -> std::io::Result<(Capture, PathBuf)> {
     let resolve = |path: &Path| path.canonicalize().map_err(|e| naming(path, e.kind(), &e));
     let (root, canonical) = (resolve(root)?, resolve(file)?);
     let refused = |why: String| naming(file, std::io::ErrorKind::InvalidInput, &why);
@@ -496,15 +500,26 @@ fn recorded_capture(root: &Path, file: &Path) -> std::io::Result<Capture> {
     else {
         return Err(refused(format!("in no capture under {}", root.display())));
     };
-    provenance::Provenance::read(&capture.provenance_path())?;
+    provenance::Provenance::read(&capture.provenance_path())
+        .map_err(|e| naming(file, e.kind(), &e))?;
     let owned = |f: &PathBuf| f.canonicalize().is_ok_and(|f| f == canonical);
-    if !capture.files().iter().any(owned) {
+    let Some(listed) = capture.files().into_iter().find(owned) else {
         return Err(refused(format!(
             "none of {}'s files",
             capture.dir.display()
         )));
+    };
+    Ok((capture, listed))
+}
+
+/// The capture that owns the meta file at `file` and the path it lists it at
+/// ([`recorded_capture`]), or `None` where no file is there, as the watcher's
+/// open(2) finds none: no other refusal reads as absent.
+fn recorded_meta_file(root: &Path, file: &Path) -> std::io::Result<Option<(Capture, PathBuf)>> {
+    if matches!(file.try_exists(), Ok(false)) {
+        return Ok(None);
     }
-    Ok(capture)
+    recorded_capture(root, file).map(Some)
 }
 
 /// The decode-and-fold pipeline for one source's bytes.
@@ -851,8 +866,8 @@ impl Fold {
     ///
     /// If the read splices two recordings: a recorded line from a capture other
     /// than the one the fold holds; a read, recorded or empty, of a seeded
-    /// transcript keyed outside every capture or in another; or a meta file
-    /// that resolves outside the capture the fold holds.
+    /// transcript keyed on no file of a capture, or on another capture's; or a
+    /// meta file the fold's capture doesn't own.
     pub fn feed<I>(&mut self, drive: &Drive, lines: I, at: SystemTime)
     where
         I: IntoIterator,
@@ -880,16 +895,15 @@ impl Fold {
     /// Holds the fold to the one capture a read of `drive` comes from
     /// ([`Self::hold`]), so no read splices two recordings: the one each of its
     /// recorded lines names, and, unless the harness alone vouches for the
-    /// read, the one `drive`'s seeded transcript lies in, whose meta file lies
-    /// beside it.
+    /// read, the one that owns `drive`'s seeded transcript.
     fn hold_read<'a>(&mut self, drive: &Drive, vouches: impl IntoIterator<Item = &'a Vouch>) {
         let vouches: Vec<&Vouch> = vouches.into_iter().collect();
         // An empty read names no vouch, so it holds its seeded transcript's
         // capture too.
         let unchecked = !vouches.is_empty() && vouches.iter().all(|v| **v == Vouch::Unchecked);
         if !unchecked && let Some((_, path)) = drive.keyed_on().filter(|_| drive.seeded) {
-            let own = recorded_capture(&sources_root(), path)
-                .unwrap_or_else(|e| panic!("a read of a transcript outside every capture: {e}"));
+            let (own, _) = recorded_capture(&sources_root(), path)
+                .unwrap_or_else(|e| panic!("a read of a transcript no capture owns: {e}"));
             self.hold(&own.dir);
         }
         for vouch in vouches {
@@ -1062,8 +1076,8 @@ impl Fold {
     /// file holds one whole value. Only a seeded drive's key is held to a
     /// capture ([`Self::hold_read`]), so only it reads a meta file: an
     /// unseeded key's could be composed. Once the fold holds a capture, the
-    /// meta file must lie in it ([`recorded_bytes`], [`Self::hold`]), since a
-    /// link, in the key or in the meta file, can put it elsewhere.
+    /// meta file must be one it owns ([`recorded_meta_file`], [`Self::hold`]),
+    /// since a link, in the key or in the meta file, can put it elsewhere.
     fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
         let (
             Some((source, path)),
@@ -1084,20 +1098,16 @@ impl Fold {
         else {
             return Vec::new();
         };
-        let (read, recorded) = match self.capture {
-            Some(_) => match recorded_bytes(&sources_root(), &file) {
-                Ok((capture, mut bytes)) => {
-                    bytes.truncate(MetaFile::MAX_BYTES);
-                    (Some(bytes), Some(capture.dir))
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
-                Err(e) => panic!("a meta file outside its transcript's capture: {e}"),
+        let (at, recorded) = match self.capture {
+            Some(_) => match recorded_meta_file(&sources_root(), &file) {
+                Ok(Some((capture, listed))) => (Some(listed), Some(capture.dir)),
+                Ok(None) => (None, None),
+                Err(e) => panic!("a meta file no capture owns: {e}"),
             },
-            None => {
-                let read = crate::source::read_bounded_bytes(&file, MetaFile::MAX_BYTES as u64);
-                (read.ok(), None)
-            }
+            None => (Some(file), None),
         };
+        let read = at
+            .and_then(|at| crate::source::read_bounded_bytes(&at, MetaFile::MAX_BYTES as u64).ok());
         let events = meta_file.take(claim, read, &path.to_string_lossy(), source);
         if let Some(dir) = recorded {
             self.hold(&dir);
@@ -1579,7 +1589,8 @@ mod tests {
     }
 
     /// A recorded file is framed as its pipeline frames it (`wire_units`): a
-    /// meta file is one value, whatever its line breaks.
+    /// meta file is one value, whatever its line breaks or the name a link
+    /// reaches it by.
     #[test]
     fn a_recorded_meta_file_is_one_unit() {
         let root = tempfile::tempdir().expect("tempdir");
@@ -1593,6 +1604,27 @@ mod tests {
         std::fs::write(&meta, "{\n  \"agentType\": \"general-purpose\"\n}").expect("write");
         let units = recorded_lines(root.path(), &meta).expect("recorded");
         assert_eq!(units.len(), 1, "{units:?}");
+        #[cfg(unix)]
+        {
+            let alias = root.path().join("alias.jsonl");
+            std::os::unix::fs::symlink(&meta, &alias).expect("link");
+            let units = recorded_lines(root.path(), &alias).expect("recorded");
+            assert_eq!(units.len(), 1, "{units:?}");
+        }
+    }
+
+    /// A held fold takes a meta file for absent only where no file is there:
+    /// one in a capture with no provenance is refused.
+    #[test]
+    fn a_meta_file_is_absent_only_where_no_file_is() {
+        let root = tempfile::tempdir().expect("tempdir");
+        let unrecorded = fixtures_dir(root.path(), "dsh").join("unrecorded");
+        std::fs::create_dir_all(&unrecorded).expect("mkdir");
+        let meta = unrecorded.join("agent-a1.meta.json");
+        let absent = recorded_meta_file(root.path(), &meta).expect("absent");
+        assert!(absent.is_none(), "{absent:?}");
+        std::fs::write(&meta, "{}").expect("write");
+        assert!(recorded_meta_file(root.path(), &meta).is_err());
     }
 
     /// `scenario`'s claude-code capture.
@@ -1617,10 +1649,10 @@ mod tests {
     const COMPOSED_CHILD: &str =
         "/x/projects/-r/6179491d-0d5e-4aa2-b662-c8a783e79e48/subagents/agent-zz.jsonl";
 
-    /// A recorded line keyed on a transcript outside every capture fails: it
-    /// would pin what the recording never showed on a key no one recorded.
+    /// A recorded line keyed on a transcript no capture owns fails: it would
+    /// pin what the recording never showed on a key no one recorded.
     #[test]
-    #[should_panic(expected = "outside every capture")]
+    #[should_panic(expected = "a read of a transcript no capture owns")]
     fn a_recorded_line_fed_to_a_transcript_outside_every_capture_fails() {
         let child = recorded_transcript("subagent-stop-hook-fg-hermetic", true);
         let lines = WireLine::read_recorded(&child).expect("recorded");
@@ -1628,10 +1660,10 @@ mod tests {
         drive.seeded().lines(&lines);
     }
 
-    /// An empty read registers its seeded transcript, so one outside every
-    /// capture fails too, as a recorded line keyed there does.
+    /// An empty read registers its seeded transcript, so one no capture owns
+    /// fails too, as a recorded line keyed there does.
     #[test]
-    #[should_panic(expected = "outside every capture")]
+    #[should_panic(expected = "a read of a transcript no capture owns")]
     fn an_empty_read_of_a_transcript_outside_every_capture_fails() {
         let drive = Drive::transcript(CC, COMPOSED_CHILD).expect("a transcript");
         drive.seeded().lines(std::iter::empty::<WireLine>());
@@ -1649,11 +1681,11 @@ mod tests {
         drive.seeded().lines(&lines);
     }
 
-    /// An empty read beside another recording's hooks holds its own capture,
-    /// though no meta file sits beside a root's transcript.
+    /// An empty read folded after another recording's hooks holds its own
+    /// capture, though no meta file sits beside a root's transcript.
     #[test]
     #[should_panic(expected = "another capture")]
-    fn an_empty_read_beside_another_recordings_hooks_fails() {
+    fn an_empty_read_after_another_recordings_hooks_fails() {
         let mut fold = Fold::default();
         fold.feed(
             &Drive::hooks(),
@@ -1728,7 +1760,7 @@ mod tests {
     /// outside its transcript's capture fails, as a linked transcript does.
     #[cfg(unix)]
     #[test]
-    #[should_panic(expected = "a meta file outside its transcript's capture")]
+    #[should_panic(expected = "a meta file no capture owns")]
     fn a_meta_file_linked_out_of_its_capture_fails() {
         let d = tempfile::tempdir().expect("tempdir");
         let outside = d.path().join("outside.json");
@@ -1842,21 +1874,27 @@ mod tests {
     }
 
     /// A recorded read that fails names its file, wherever it fails: missing,
-    /// none of its capture's files, or not UTF-8.
+    /// in no capture, in one with no provenance, none of its capture's files,
+    /// or not UTF-8.
     #[test]
     fn a_failed_recorded_read_names_its_file() {
-        let capture = sources_root().join("dsh/fixtures/subagent-hermetic");
         let root = tempfile::tempdir().expect("tempdir");
+        let written = |file: PathBuf| {
+            std::fs::create_dir_all(file.parent().expect("a parent")).expect("mkdir");
+            std::fs::write(&file, "{}\n").expect("write");
+            file
+        };
+        let stray = hooks_in(root.path(), "stray", b"{}\n").with_file_name("extra.txt");
+        let unrecorded = fixtures_dir(root.path(), "dsh").join("unrecorded");
         let reads = [
-            (sources_root(), capture.join("missing.jsonl")),
-            (sources_root(), capture),
-            (
-                root.path().to_path_buf(),
-                hooks_in(root.path(), "not-utf8", b"\xff\n"),
-            ),
+            root.path().join("missing.jsonl"),
+            written(root.path().join("loose.jsonl")),
+            written(unrecorded.join(HOOK_PAYLOADS)),
+            written(stray),
+            hooks_in(root.path(), "not-utf8", b"\xff\n"),
         ];
-        for (under, file) in reads {
-            assert!(names_it(&under, &file), "{file:?}");
+        for file in reads {
+            assert!(names_it(root.path(), &file), "{file:?}");
         }
     }
 
