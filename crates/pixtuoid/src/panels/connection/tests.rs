@@ -331,11 +331,10 @@ fn only_restart_bound_targets_declare_a_post_install_step_naming_it() {
         with_hint,
         vec![
             pixtuoid_core::source::codex::SOURCE_NAME,
-            pixtuoid_core::source::openclaw::SOURCE_NAME,
             pixtuoid_core::source::omp::SOURCE_NAME,
             pixtuoid_core::source::dsh::SOURCE_NAME,
         ],
-        "only codex, openclaw, omp and dsh need a post-install step today"
+        "only codex, omp and dsh need a post-install step today"
     );
 }
 

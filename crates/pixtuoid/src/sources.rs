@@ -1347,7 +1347,7 @@ mod tests {
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
         let openclaw = refreshed_notice(by_source("openclaw").unwrap());
-        assert!(openclaw.contains("openclaw gateway restart"), "{openclaw}");
+        assert!(openclaw.contains("restart OpenClaw"), "{openclaw}");
         let hermes = refreshed_notice(by_source("hermes").unwrap());
         assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
         let claude = refreshed_notice(by_source("claude-code").unwrap());
@@ -1356,16 +1356,6 @@ mod tests {
 
     #[test]
     fn post_install_hint_names_a_real_step_only_for_targets_that_need_one() {
-        let hint = post_install_hint("openclaw").expect("openclaw needs a restart step");
-        assert!(
-            hint.contains("restart") && hint.contains("gateway"),
-            "the step must actually say to restart the gateway — got {hint:?}"
-        );
-        assert!(
-            hint.contains("openclaw gateway restart"),
-            "and name the runnable command, so the user need not guess — got {hint:?}"
-        );
-
         let hint = post_install_hint("omp").expect("omp needs a restart step");
         assert!(
             hint.contains("restart"),
@@ -1389,7 +1379,7 @@ mod tests {
         );
 
         for id in pixtuoid_core::source::registry::registered_source_names() {
-            if id == "codex" || id == "openclaw" || id == "omp" || id == "dsh" {
+            if id == "codex" || id == "omp" || id == "dsh" {
                 continue;
             }
             assert!(

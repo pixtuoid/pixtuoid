@@ -2179,13 +2179,13 @@ mod dispatch_tests {
     #[test]
     fn onboarding_reports_each_failure_and_each_step() {
         use crate::sources::{Made, WireOutcome};
-        let step = crate::sources::post_install_hint("openclaw").expect("openclaw declares one");
+        let step = crate::sources::post_install_hint("dsh").expect("dsh declares one");
         let reason = "settings is valid JSON but not an object";
         let outcomes = vec![
             (
-                "openclaw",
+                "dsh",
                 Ok(Made::new(
-                    "openclaw",
+                    "dsh",
                     true,
                     WireOutcome::Connected,
                     false,
@@ -2215,8 +2215,8 @@ mod dispatch_tests {
             notices,
             [
                 (
-                    "openclaw",
-                    format!("\u{2713} {} connected \u{b7} {step}", name("openclaw")),
+                    "dsh",
+                    format!("\u{2713} {} connected \u{b7} {step}", name("dsh")),
                     false
                 ),
                 (

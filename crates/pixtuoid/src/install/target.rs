@@ -415,7 +415,7 @@ pub(crate) const CODEWHALE: Target = Target {
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "`codewhale install` leaves a plugin disabled and untrusted until `/plugin trust` and `/plugin enable` run in a session (`docs/PLUGINS.md:79-81,151-152` @ v0.10.2)",
+        no_owned_route: "`codewhale install` leaves a plugin disabled and untrusted until `/plugin trust` and `/plugin enable` run in a session (https://github.com/codewhale-hq/Codewhale/blob/v0.10.2/docs/PLUGINS.md?plain=1#L79-L81, https://github.com/codewhale-hq/Codewhale/blob/v0.10.2/docs/PLUGINS.md?plain=1#L151-L152)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
@@ -494,7 +494,7 @@ pub(crate) const CURSOR: Target = Target {
         verify_schema: crate::install::cursor::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "`~/.cursor/plugins/local` is the pre-publish test route, off by default on Enterprise, and a marketplace plugin is reviewed by hand (https://cursor.com/docs/plugins.md#test-plugins-locally)",
+        no_owned_route: "`~/.cursor/plugins/local` is the pre-publish test route, off by default on Enterprise, and a marketplace plugin is reviewed by hand (https://docs.grok.com/build/agents-window/plugins#test-plugins-locally)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::cursor::detect_installed,
@@ -541,15 +541,19 @@ pub(crate) const OPENCLAW: Target = Target {
         verify_schema: crate::install::openclaw::verify_schema,
         beside: Some(crate::install::openclaw::plugin_artifacts),
         #[cfg(test)]
-        no_owned_route: "the conversation-hook grant is `plugins.entries.<id>.hooks.allowConversationAccess` in the user's config (`docs/plugins/hooks.md:126` @ v2026.10.9)",
+        no_owned_route: "the conversation-hook grant is `plugins.entries.<id>.hooks.allowConversationAccess` in the user's config (https://github.com/openclaw/openclaw/blob/v2026.10.9/docs/plugins/hooks.md?plain=1#L125-L126)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
-    // `plugins.load` is `kind: "restart"` upstream, so a RUNNING gateway does not
-    // hot-load the plugin — the lobster appears on its next restart.
-    post_install_hint: Some("restart the gateway to load it (openclaw gateway restart)"),
+    // A RUNNING gateway hot-reloads its plugins on the config write unless
+    // `gateway.reload.mode` is `off`, which `openclaw::verify_schema` notes and cites.
+    post_install_hint: None,
+    // A launch's refresh (`sources::converge_owned`) rewrites only the plugin dir, which
+    // the gateway never watches: it loads edited plugin files at its next start or on
+    // `openclaw plugins reload`
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || {
@@ -574,7 +578,7 @@ pub(crate) const JCODE: Target = Target {
         verify_schema: crate::install::jcode::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (`docs/HOOKS.md:11` @ v0.99.1)",
+        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (https://github.com/1jehuang/jcode/blob/v0.99.1/docs/HOOKS.md?plain=1#L11-L12)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
@@ -597,7 +601,7 @@ pub(crate) const KIMI: Target = Target {
         verify_schema: crate::install::kimi::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "a plugin's hooks need `/plugins install`, a TUI command with no CLI form (`docs/en/customization/plugins.md:33,57` @ 2.4.1)",
+        no_owned_route: "a plugin's hooks need `/plugins install`, a TUI command with no CLI form (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.4.1/docs/en/customization/plugins.md?plain=1#L33, https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.4.1/docs/en/customization/plugins.md?plain=1#L57)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // Kimi may not create config.toml until a provider is configured, so probe the
@@ -622,7 +626,7 @@ pub(crate) const DSH: Target = Target {
         verify_schema: crate::install::dsh::verify_schema,
         beside: Some(crate::install::dsh::plugin_artifacts),
         #[cfg(test)]
-        no_owned_route: "a plugin reaches every profile only by a row in the one home patch file (`apps/cli/src/profile-boot.ts:68-73` @ dsh-v0.2.1-rc.5)",
+        no_owned_route: "a plugin reaches every profile only by a row in the one home patch file (https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.1-rc.5/apps/cli/src/profile-boot.ts#L68-L73)",
     },
     // The plugin spawns the shim under Node by embedded path — no PATH.
     binary_strategy: BinaryStrategy::EmbedAbsolute,
@@ -878,8 +882,8 @@ mod tests {
         for t in TARGETS {
             if let Primary::Config { no_owned_route, .. } = t.primary {
                 assert!(
-                    no_owned_route.contains("https://") || no_owned_route.contains(" @ "),
-                    "{}: no_owned_route needs an upstream cite, `path:line @ version` or a URL",
+                    no_owned_route.contains("https://"),
+                    "{}: no_owned_route needs an upstream cite by URL",
                     t.name
                 );
             }

@@ -189,12 +189,12 @@ mod tests {
     /// registered never fires.
     #[test]
     fn a_changes_notes_ride_under_its_row() {
-        let step = sources::post_install_hint("openclaw").expect("openclaw declares a step");
+        let step = sources::post_install_hint("dsh").expect("dsh declares a step");
         let rows: Vec<SourceChange> = vec![
             (
-                "openclaw",
+                "dsh",
                 Ok(Made::new(
-                    "openclaw",
+                    "dsh",
                     true,
                     WireOutcome::Connected,
                     true,
@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(
             text_lines(&rows),
             [
-                "openclaw: connected".to_owned(),
+                "dsh: connected".to_owned(),
                 "  \u{21b3} \u{26a0} pixtuoid-hook not on PATH".to_owned(),
                 format!("  \u{21b3} {step}"),
                 "codex: disconnected".to_owned(),
@@ -229,28 +229,21 @@ mod tests {
         assert_eq!(
             json_notes(&rows),
             [
-                "openclaw: \u{26a0} pixtuoid-hook not on PATH".to_owned(),
-                format!("openclaw: {step}"),
+                "dsh: \u{26a0} pixtuoid-hook not on PATH".to_owned(),
+                format!("dsh: {step}"),
                 "codex: \u{26a0} plugin left registered (codex not on PATH)".to_owned(),
             ]
         );
     }
 
-    /// `no_op` especially: a re-run of `sources set` must not nag about a
-    /// gateway the user already restarted.
+    /// `no_op` especially: a re-run of `sources set` must not nag about
+    /// sessions the user already restarted.
     #[test]
     fn a_change_with_nothing_to_say_is_its_row_alone() {
         let rows: Vec<SourceChange> = vec![
             (
-                "openclaw",
-                Ok(Made::new(
-                    "openclaw",
-                    true,
-                    WireOutcome::NoOp,
-                    false,
-                    None,
-                    None,
-                )),
+                "dsh",
+                Ok(Made::new("dsh", true, WireOutcome::NoOp, false, None, None)),
             ),
             (
                 "claude-code",
@@ -264,10 +257,7 @@ mod tests {
                 )),
             ),
         ];
-        assert_eq!(
-            text_lines(&rows),
-            ["openclaw: no_op", "claude-code: connected"]
-        );
+        assert_eq!(text_lines(&rows), ["dsh: no_op", "claude-code: connected"]);
         assert!(json_notes(&rows).is_empty());
     }
 }
