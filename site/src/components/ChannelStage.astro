@@ -225,7 +225,8 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
        can't drift across the track and thumb sites. */
     --track-h: 16px;
     --thumb-d: 24px;
-    /* a dark hairline so the thumb clears WCAG 1.4.11 even over the bright noon
+    /* a dark hairline so the thumb clears WCAG 1.4.11
+       (https://www.w3.org/TR/WCAG22/#non-text-contrast) even over the bright noon
        band, where the warm sun fill alone does not; pairs with the light
        --thumb-ring for a two-tone edge that reads on any sky. */
     --thumb-edge: 0 0 0 1px rgba(10, 14, 36, 0.6);
@@ -382,7 +383,8 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
     height: 12px;
     border-radius: 3px;
     background: var(--chip);
-    /* a perceivable edge for fills that sit below WCAG 1.4.11 against the chip */
+    /* a perceivable edge for fills that sit below WCAG 1.4.11 against the chip
+       (https://www.w3.org/TR/WCAG22/#non-text-contrast) */
     border: 1px solid var(--border-strong);
     image-rendering: pixelated;
   }

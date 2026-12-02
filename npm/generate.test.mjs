@@ -228,7 +228,7 @@ test(
     cpSync(join(dirname(SCRIPT), "pixtuoid", "bin"), join(modules, "pixtuoid", "bin"), { recursive: true });
     cpSync(join(npmDir, pkg), join(modules, pkg), { recursive: true });
     // The launcher runs as on that host, whichever this one is: a `--require`
-    // preload (https://nodejs.org/api/cli.html#-r---require-module) sets the
+    // preload (https://nodejs.org/docs/v26.14.0/api/cli.html#-require-module) sets the
     // platform and arch it names its package by.
     const host = join(dir, "host.cjs");
     writeFileSync(

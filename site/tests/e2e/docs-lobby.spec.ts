@@ -49,8 +49,8 @@ test('404 mounts the statusline too', async ({ page }) => {
 });
 
 // GitHub Pages redirects a page's unslashed URL to its slashed one
-// (github.com/slorber/trailing-slash-guide#summary), so a link that differs
-// from the canonical costs every click and hover-prefetch a round trip.
+// (https://github.com/slorber/trailing-slash-guide/blob/9a184c710c7d6e955a979d22c472b5a028f84b9e/README.md?plain=1#L47),
+// so a link that differs from the canonical costs every click and hover-prefetch a round trip.
 test("every link to one of the site's pages names that page's canonical URL", async ({
   page,
   request,

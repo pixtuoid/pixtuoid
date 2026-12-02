@@ -52,7 +52,7 @@ office over local IPC, never a network.
   another user can't race a listener onto the path to read the payload, and
   one who makes the directory first breaks the hooks loudly: the office refuses
   the directory and warns. `$XDG_RUNTIME_DIR` is already yours alone
-  ([XDG Base Directory](https://specifications.freedesktop.org/basedir-spec/latest/):
+  ([XDG Base Directory](https://specifications.freedesktop.org/basedir/0.8/#variables):
   "Its Unix access mode MUST be 0700"), and a `PIXTUOID_SOCKET` endpoint is
   yours to trust, so neither gets the peer check.
 - **On Windows** it writes to a named pipe, `\\.\pipe\pixtuoid-<user>`,
