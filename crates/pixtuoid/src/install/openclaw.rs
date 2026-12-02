@@ -417,8 +417,10 @@ pub(crate) fn post_install_hint(
     changed: bool,
     plugin: PluginWrite,
 ) -> Option<&'static str> {
-    // A config change hot-reloads the plugins (`restart_step`'s cite), which
-    // loads a first install's created files but none it replaced.
+    // A config change hot-reloads `plugins` (`restart_step`'s cite), loading a
+    // plugin it hasn't loaded yet
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442)
+    // but never re-reading the files of one it already has (the doc's cite).
     let unloaded = plugin.replaced || (plugin.written && !changed);
     serde_json::from_str(content)
         .ok()
