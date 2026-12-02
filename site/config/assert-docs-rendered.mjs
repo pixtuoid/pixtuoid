@@ -4,7 +4,8 @@
 // build` (#680) — and GENERIC on purpose: it globs every page carrying the wing
 // shell's `<article class="prose">`, so no per-page string can drift. A render
 // step that throws fails `astro build` by itself (the glob loader logs and
-// rethrows: astro's content/loaders/glob.js:148-150, at package.json's version);
+// rethrows:
+// https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/content/loaders/glob.ts#L235-L238);
 // this is for the one that
 // returns nothing without throwing.
 //

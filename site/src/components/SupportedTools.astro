@@ -21,8 +21,9 @@ const OSES = [
   { key: 'linux', label: 'Linux' },
   { key: 'windows', label: 'Windows' },
 ] as const;
-// WCAG 1.4.1 shape-not-just-hue: supported is a FILLED glowing disc,
-// experimental a HOLLOW ring, so the distinction survives colour-blindness.
+// WCAG 1.4.1 (https://www.w3.org/TR/WCAG22/#use-of-color) shape-not-just-hue: supported is a
+// FILLED glowing disc, experimental a HOLLOW ring, so the distinction survives
+// colour-blindness.
 // PAIRED-COPY PIN: smoke.spec.ts's planned-row probe hand-copies the
 // 'planned'/'soon' branch's markup (this fn is unexported frontmatter it
 // can't call) — change that branch and the probe together.
@@ -294,7 +295,8 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     text-transform: uppercase;
     letter-spacing: 0.06em;
     /* informative, so a muted AA color and NOT opacity — element opacity put
-       this below WCAG 1.4.3 in day theme. */
+       this below WCAG 1.4.3 (https://www.w3.org/TR/WCAG22/#contrast-minimum) in day
+       theme. */
     color: var(--fg-muted);
     padding-top: 0.9rem;
     border-bottom: none;

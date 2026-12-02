@@ -3,8 +3,9 @@
 // throttling never reaches it.
 'use strict';
 
-// Frames per chunk: few enough messages that the worklet's garbage stays small (Chrome's "Audio worklet design
-// pattern" names MessagePort's "repetitive memory allocation" as its cost).
+// Frames per chunk: few enough messages that the worklet's garbage stays small (Chrome's Audio Worklet design
+// pattern names MessagePort's "repetitive memory allocation" as its cost:
+// https://developer.chrome.com/blog/audio-worklet-design-pattern#webaudio_powerhouse_audio_worklet_and_sharedarraybuffer).
 const CHUNK_FRAMES = 4096;
 
 class MusicPlayer extends AudioWorkletProcessor {
@@ -66,7 +67,8 @@ class MusicPlayer extends AudioWorkletProcessor {
       }
     }
     this.ask();
-    // MDN, Using AudioWorklet: "you must always return true from process(), at least on Chrome".
+    // "you must always return true from process(), at least on Chrome"
+    // (https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Using_AudioWorklet#lifetime_of_an_audio_worklet_processor).
     return true;
   }
 }

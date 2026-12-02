@@ -90,8 +90,9 @@ def start_at(run):
 def sweep(fd, cols, rows, stop):
     """Move the pointer a cell at a time along the terminal's middle row, to and
     fro, until `stop`: SGR reports of motion, 32, with no button, 3
-    (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html, "Button-event
-    tracking" and "Extended coordinates")."""
+    (https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Button-event-tracking,
+    https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Normal-tracking-mode,
+    https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Extended-coordinates)."""
     y, x, step = rows // 2, 1, 1
     while not stop.is_set():
         os.write(fd, f"\x1b[<35;{x};{y}M".encode())

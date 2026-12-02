@@ -368,8 +368,8 @@ const officeDriverUrl = asset('office-driver.js');
       const r = wrap.getBoundingClientRect();
       // The ratio the fit was asked at: a reply that lands after the ratio moves sizes the box it was fitted for.
       const dpr = devicePixelRatio;
-      // CSS pixels times the ratio, the one measure every engine has: Safari has no device-pixel content box (MDN
-      // browser-compat-data, api/ResizeObserverEntry.json).
+      // CSS pixels times the ratio, the one measure every engine has: Safari has no device-pixel content box
+      // (https://github.com/mdn/browser-compat-data/blob/v8.1.11/api/ResizeObserverEntry.json#L186-L189).
       const devW = Math.round(r.width * dpr);
       const devH = Math.round(r.height * dpr);
       if (!hero || devW < 1 || devH < 1) return;
@@ -629,7 +629,8 @@ const officeDriverUrl = asset('office-driver.js');
     function setPaused(p) {
       paused = p;
       pauseBtn.setAttribute('aria-pressed', String(p));
-      // WCAG 2.2.2 covers the page, not just this canvas — ONE control fans out to every other auto-motion surface.
+      // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide) covers the page, not just this canvas — ONE
+      // control fans out to every other auto-motion surface.
       document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: p } }));
       syncAudioCtx();
       if (p) {

@@ -4,8 +4,9 @@ import Ajv2020, { type AnySchema } from "ajv/dist/2020.js";
 export type Schema = AnySchema;
 
 // A Tolerant Reader: `removeAdditional: true` drops only the properties an
-// `additionalProperties: false` forbids (ajv docs/options.md), so a newer CLI's
-// added field is ignored rather than failing an installed copy.
+// `additionalProperties: false` forbids
+// (https://github.com/ajv-validator/ajv/blob/v8.20.0/docs/options.md?plain=1#L279),
+// so a newer CLI's added field is ignored rather than failing an installed copy.
 const ajv = new Ajv2020({ removeAdditional: true });
 
 /** Whether `value` is an instance of `schema`. */
