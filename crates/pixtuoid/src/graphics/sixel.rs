@@ -155,7 +155,8 @@ fn to_cube(v: u8) -> u8 {
 ///
 /// Hashed with foldhash, not std's SipHash: this map is hot in the encode and
 /// its keys are our own pixels, so HashDoS resistance buys nothing
-/// (perf-book, "Hashing"). The order is first-seen, whatever the hasher.
+/// (<https://nnethercote.github.io/perf-book/hashing.html>). The order is
+/// first-seen, whatever the hasher.
 fn indexed(pixels: &[[u8; 3]]) -> (Vec<[u8; 3]>, Vec<usize>) {
     let mut palette = Vec::new();
     let mut seen = HashMap::with_hasher(foldhash::fast::FixedState::default());

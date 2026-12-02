@@ -343,8 +343,8 @@ pub(crate) struct Placeholder {
 }
 
 /// `tile`'s image id in the block from `base`, the same every frame so a
-/// re-send replaces it in place ("Display images on screen": re-sent data
-/// replaces the id's image); `None` past the block.
+/// re-send replaces it in place (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#display-images-on-screen>: re-sent
+/// data replaces the id's image); `None` past the block.
 pub(crate) fn image_id(base: u32, tile: Tile) -> Option<u32> {
     (tile.index < SPAN).then(|| base + tile.index)
 }
@@ -481,8 +481,8 @@ pub(crate) fn unwind_for(ids: RangeInclusive<u32>, tmux: bool) -> Vec<u8> {
     [super::ST, &delete(ids, tmux)].concat()
 }
 
-/// Deletes the images `ids` names and frees their data ("Deleting images":
-/// `d=R` takes ids from `x` to `y`, both included).
+/// Deletes the images `ids` names and frees their data
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#deleting-images>: `d=R` takes ids from `x` to `y`, both included).
 fn delete(ids: RangeInclusive<u32>, tmux: bool) -> Vec<u8> {
     let Passthrough { open, esc, close } = Passthrough::new(tmux);
     format!(
