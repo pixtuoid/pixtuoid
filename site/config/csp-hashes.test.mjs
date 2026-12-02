@@ -15,7 +15,7 @@ test('a > inside a quoted attribute value does not truncate the content', () => 
   assert.ok(!h.has(sha('b">doWork()')));
 });
 
-test('parser-error end tags a browser still honors match (js/bad-tag-filter)', () => {
+test('every end tag a browser honors matches, whitespace or attributes included (js/bad-tag-filter)', () => {
   // A browser ends the script at each of these; content the regex misses would
   // ship unhashed → prod-only CSP block.
   assert.ok(inlineScriptHashes('<script>doWork()</script >').has(sha('doWork()')));

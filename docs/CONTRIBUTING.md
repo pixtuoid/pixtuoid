@@ -282,7 +282,9 @@ Two special cases:
 - Even an up-to-date PR alone at the front gets that draft: the queue rule's
   `merge_conditions` differ from its `queue_conditions`
   ([`.mergify.yml`](https://github.com/pixtuoid/.github/blob/main/.mergify.yml)),
-  which makes its CI two-step and rules out
+  which makes its CI
+  [two-step](https://docs.mergify.com/merge-queue/batches/draft-pull-requests/#why-the-queue-opens-draft-pull-requests)
+  and rules out
   [direct merge](https://docs.mergify.com/merge-queue/direct-merge/#in-both-cases).
 - It never updates a PR's own branch
   ([batches](https://docs.mergify.com/merge-queue/batches/#how-batches-behave):
