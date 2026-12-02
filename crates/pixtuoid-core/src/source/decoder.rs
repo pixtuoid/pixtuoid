@@ -133,9 +133,12 @@ pub(crate) struct MetaFile {
 
 #[cfg(any(feature = "native", feature = "harness"))]
 impl MetaFile {
-    /// How much of one is read: Claude Code's own cap on reading its
-    /// `agent-<id>.meta.json` (`cz(g,65536)` in the 2.1.332 bundle).
-    pub(crate) const MAX_BYTES: usize = 64 * 1024;
+    /// How much of one is read: the cap Claude Code's agent listing, which
+    /// places each agent under its parent as this read does, puts on an
+    /// `agent-<id>.meta.json` (`JRe` in `XRe`,
+    /// `@anthropic-ai/claude-code-darwin-arm64@2.1.332`), not the 64 KiB of
+    /// its adopt check (`se`), which gates linking one into another session.
+    pub(crate) const MAX_BYTES: usize = 1024 * 1024;
 
     /// Where the transcript at `transcript` keeps its meta file, if it has one.
     pub(crate) fn path_for(self, transcript: &Path) -> Option<PathBuf> {

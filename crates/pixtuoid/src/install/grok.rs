@@ -104,9 +104,10 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     let path = crate::install::merge::hook_path_str(resolved)?;
     if path.contains('$') {
         anyhow::bail!(
-            "the hook binary path {path:?} contains '$' — grok env-expands hook command \
+            "the hook binary path {} contains '$' — grok env-expands hook command \
              strings at load time, so this path cannot be installed faithfully; move the \
              shim, or point {} at a '$'-free absolute path",
+            crate::display_path(resolved),
             crate::install::io::HOOK_OVERRIDE_ENV
         );
     }
@@ -314,9 +315,15 @@ mod tests {
 
     #[test]
     fn hook_command_rejects_a_dollar_path_loudly() {
-        let err = hook_command(Path::new("/opt/$weird/pixtuoid-hook"), false)
+        let err = hook_command(Path::new("/opt/$weird\x1b[2J/pixtuoid-hook"), false)
             .expect_err("a $-carrying path must be refused");
         let msg = format!("{err:#}");
+        assert!(msg.contains("/opt/$weird[2J/pixtuoid-hook"), "{msg:?}");
+        assert!(
+            !msg.chars()
+                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+            "{msg:?}"
+        );
         // `--hook-path` no longer exists — clap rejects it, so the remedy the
         // bail names must be one the user can actually take.
         assert!(

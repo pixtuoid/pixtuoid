@@ -16,8 +16,8 @@ changing one.
 You need a recent stable Rust toolchain and [`mise`](https://mise.jdx.dev),
 [activated](https://mise.jdx.dev/getting-started.html#activate-mise): its
 `mise install` brings `just` and the other dev tools. On Linux you also need
-`lld`, `pkg-config` and the ALSA headers (`apt install lld pkg-config
-libasound2-dev`), and, with no GPU driver, Mesa's software Vulkan for the GPU
+`pkg-config` and the ALSA headers (`apt install pkg-config libasound2-dev`),
+and, with no GPU driver, Mesa's software Vulkan for the GPU
 tests (`apt install mesa-vulkan-drivers`).
 
 ```bash
