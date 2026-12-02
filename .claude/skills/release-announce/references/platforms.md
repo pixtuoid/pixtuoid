@@ -26,7 +26,7 @@ a post; rules change.
 - No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, opinion, search index).
 - Post by hand: API posting requires the account's "Automated" label and a bot bio (https://docs.x.com/developer-guidelines).
 - Hashtags: "no more than 2" per post is X's own best practice (https://help.x.com/en/using-x/how-to-use-hashtags, opinion, search index).
-- Link in the body, with enough context about what's behind it (X's head of product, Apr 2026, x.com/nikitabier/status/2043428612108644848, via roboin.io).
+- Link in the body, with enough context about what's behind it (opinion, from X's head of product, Apr 2026, x.com/nikitabier/status/2043428612108644848, read via roboin.io).
 - Replies count most: the 2023 open-sourced ranker weights a reply 13.5, a reply the author engages 75, a like 0.5 (github.com/twitter/the-algorithm-ml, projects/home/recap/README.md; may have changed).
 - Alt text on images and GIFs, ≤1000 chars (https://help.x.com/en/using-x/add-image-descriptions, opinion, search index); none for video, so describe a video in the text (opinion).
 - Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter).
@@ -53,7 +53,7 @@ a post; rules change.
 - 500 chars, URL counts 23, 4 attachments, image ≤16 MB, video ≤99 MB. English instance (fosstodon.org/api/v2/instance).
 - Alt text on every picture and video (CoC), which web prompts for when it's missing (opinion). Web does not autoplay GIFs (`auto_play: false`, mastodon `app/models/user_settings.rb`), so frame 1 is what most see.
 - A GIF becomes a silent looping MP4, and must be under 1 MP (1280×720), so a larger demo goes as an MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting). Set a focal point, or non-16:9 previews crop badly.
-- No algorithm: reach is boosts and hashtags, so use 2–3 in CamelCase (#RustLang) (opinion). Tags after a blank line render as a footer (fedi.tips).
+- No algorithm: reach is boosts and hashtags, so use 2–3 in CamelCase (#RustLang) (opinion). Tags after a blank line render as a footer (opinion, from fedi.tips).
 
 ### 即刻
 - No platform rule found beyond the CAC labelling rule. Post into 1–2 matching 圈子 in a first-person "做了个…" voice with a clip and no hashtags, and reply to every comment (opinion).
