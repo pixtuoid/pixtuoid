@@ -3056,7 +3056,8 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
   page,
 }) => {
   // The diagram's ink is SVG `fill`, which axe's color-contrast, Lighthouse's
-  // too, never reads (axe-core reads `-webkit-text-fill-color` or `color`:
+  // too (https://github.com/GoogleChrome/lighthouse/blob/v13.6.0/core/audits/accessibility/color-contrast.js#L29),
+  // never reads (axe-core reads `-webkit-text-fill-color` or `color`:
   // https://github.com/dequelabs/axe-core/blob/v4.14.0/lib/commons/color/get-foreground-color.js#L76-L81),
   // and its plate is the last <rect> before the <text> in its own <g>
   // (node fill, subgraph header, edge-label backing) — never a CSS background.
@@ -4142,7 +4143,7 @@ for (const device of ['Galaxy Z Flip 6 Cover', 'Pixel 5 landscape']) {
 }
 
 // The office is a fixed layer over the viewport alone, so what an overscroll shows past the
-// viewport's edge is the page's own ground.
+// viewport's edge is the page's own ground (opinion).
 test("past the viewport's edge the landing page shows the theme's ground", async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   for (const theme of VALID_THEMES) {

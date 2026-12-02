@@ -15,8 +15,8 @@ const MUSIC_WASM_JS_URL = new URL('wasm/pixtuoid_web_music.js', import.meta.url)
 
 // Chromium lays a box out in 64ths of a CSS px (`LayoutUnit`,
 // https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.6/third_party/blink/renderer/platform/geometry/layout_unit.h#473),
-// so a box finer than that rasterizes a device pixel short and shifts every frame pixel past it: the office grows to a
-// whole CSS pixel, within as many units as the ratio's numerator (21 at 2.625).
+// so a box finer than that rasterizes a device pixel short and shifts every frame pixel past it (opinion): the office
+// grows to a whole CSS pixel, within as many units as the ratio's numerator (21 at 2.625).
 const WHOLE_CSS_TRIES = 32;
 // A ratio's float32 noise (110% reads 1.100000023841858) moves a whole size by far less; the box is then set to the
 // whole px itself, so no conversion of a fraction decides it.
@@ -34,7 +34,7 @@ function wholeCss(units, pxPerUnit, dpr) {
 
 // Calls `then` each time the window's device-pixel ratio changes. A window moved to a screen of another ratio keeps its
 // CSS size, so no `resize` says so: a query on the current ratio does, made anew for each ratio
-// (https://developer.mozilla.org/en-US/docs/Web/API/Window/devicePixelRatio).
+// (https://developer.mozilla.org/en-US/docs/Web/API/Window/devicePixelRatio#monitoring_screen_resolution_or_zoom_level_changes).
 export function onRatioChange(then) {
   (function watch() {
     window.matchMedia('(resolution: ' + window.devicePixelRatio + 'dppx)').addEventListener(

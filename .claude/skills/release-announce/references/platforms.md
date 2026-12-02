@@ -20,43 +20,43 @@ post; rules change.
 | awesome-claude-code | Human only: recommendations "must be created by human beings" | https://github.com/hesreallyhim/awesome-claude-code/blob/3ded0a0f7560445b7858c7d08bbf3ff0aa56089c/CONTRIBUTING.md?plain=1#L51 |
 | 小红书, 即刻, B站 | Generated content must be declared and carry the platform's AI label (《人工智能生成合成内容标识办法》 Art. 10, in force 2025-09-01) | https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm |
 | X, Threads, Bluesky, Mastodon | No rule found against drafted text | each platform's rules below |
-| Reddit | Unread: Reddit blocks every tool, the Claude Chrome extension included ("not allowed due to safety restrictions") (opinion, observed 2026-11-03). Each subreddit's rules decide | https://old.reddit.com/r/<sub>/about/rules |
+| Reddit | Unread: Reddit blocks every tool, the Claude Chrome extension included ("not allowed due to safety restrictions") (opinion, observed 2026-11-03). Each subreddit's rules decide | `https://old.reddit.com/r/<sub>/about/rules` |
 
 ## Limits and norms
 
 ### X
 - 280 weighted chars; a URL counts 23, CJK and emoji count 2 each (https://docs.x.com/fundamentals/counting-characters).
 - Media: 4 images (5 MB each), or 1 GIF (≤15 MB, ≤1280×1080, ≤350 frames, width × height × frames ≤300 million), or 1 video (H.264/AAC, 1280×720 or 720×1280) (https://docs.x.com/x-api/media/quickstart/best-practices).
-- No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, opinion, search index).
-- Post by hand: API posting requires the account's "Automated" label and a bot bio (https://docs.x.com/developer-guidelines).
+- No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases#automation-spam-and-auto-responses); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, opinion, search index).
+- Post by hand: API posting requires the account's "Automated" label and a bot bio (https://docs.x.com/developer-guidelines#requirements-for-automated-accounts).
 - Hashtags: "no more than 2" per post is X's own best practice (https://help.x.com/en/using-x/how-to-use-hashtags, opinion, search index).
 - Link in the body, with enough context about what's behind it (opinion, from X's head of product, Apr 2026, https://x.com/nikitabier/status/2043428612108644848, read via roboin.io).
 - Replies count most: the 2023 open-sourced ranker weights a reply 13.5, a reply the author engages 75, a like 0.5 (https://github.com/twitter/the-algorithm-ml/blob/b85210863f7a94efded0ef5c5ccf4ff42767876c/projects/home/recap/README.md?plain=1#L29-L36; may have changed).
 - Alt text on images and GIFs, ≤1000 chars (https://help.x.com/en/using-x/add-image-descriptions, opinion, search index); none for video, so describe a video in the text (opinion).
-- Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter).
+- Timing: weekdays 9–11am in the audience's time zone, Tue 9am top (Buffer, 8.7M posts, https://buffer.com/resources/best-time-to-post-on-twitter#key-takeaways).
 
 ### Threads
-- 500 chars, ≤5 links, 1 topic tag; the first URL becomes the preview card (https://developers.facebook.com/docs/threads/posts).
-- Images JPEG/PNG ≤8 MB, 320–1440 px wide; video MOV/MP4 ≤300 s at 23–60 fps, so a converted demo is re-timed into that range, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/docs/threads/overview).
+- 500 chars, ≤5 links, 1 topic tag; the first URL becomes the preview card (https://developers.facebook.com/documentation/threads/posts).
+- Images JPEG/PNG ≤8 MB, 320–1440 px wide; video MOV/MP4 ≤300 s at 23–60 fps, so a converted demo is re-timed into that range, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/documentation/threads/overview).
 - GIFs only through GIPHY on text-only posts: convert a demo GIF to MP4 (opinion, observed).
 - Meta bans posting "at very high frequencies" and engagement bait (https://transparency.meta.com/policies/community-standards/spam/).
 - "Replies account for almost half of the views"; media posts that also carry text do "significantly better"; posting on weekends "may help" (https://creators.instagram.com/threads). Tagged topics "generally receive more views" (https://about.fb.com/news/2025/03/new-threads-features-more-personalized-experience-you-control/).
-- The link card works only on text posts (https://developers.facebook.com/docs/threads/posts#topic-tags--links--and-gifs): a video post carries the link as plain text (opinion). `alt_text` on images and video (https://developers.facebook.com/docs/threads/posts/accessibility). Feed video plays muted (opinion, observed).
-- Communities (Tech Threads among them) also surface in For You (https://about.fb.com/news/2025/10/introducing-threads-communities, opinion, search index).
+- The link card works only on text posts (https://developers.facebook.com/documentation/threads/posts#topic-tags--links--and-gifs): a video post carries the link as plain text (opinion). `alt_text` on images and video (https://developers.facebook.com/documentation/threads/posts/accessibility). Feed video plays muted (opinion, observed).
+- A topic tag with a community, marked by a three-dot icon, leads readers from the post into that community (https://about.fb.com/news/2025/10/introducing-threads-communities-find-your-people/).
 
 ### Bluesky
 - 300 graphemes (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/feed/post.json#L16); 4 images ≤2 MB each (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/embed/images.json#L10-L25), or up to 10 as a gallery (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/embed/gallery.json#L10-L13); 1 MP4 ≤300 MB (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/embed/video.json#L10-L14).
 - A post has ONE embed (images, video, external, record…): a video post's link is a facet in the text, with no card (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/feed/post.json#L24-L40).
 - Hashtags as tag facets reach tag feeds (#rustlang) (opinion).
 - Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/embed/video.json#L16-L47); it autoplays (https://bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (opinion, observed).
-- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky).
-- No repetitive posting; label commercial content (https://bsky.social/about/support/community-guidelines).
+- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky#key-takeaways).
+- No repetitive posting; label commercial content (https://bsky.social/about/support/community-guidelines#be-authentic).
 
 ### Mastodon (fosstodon.org)
-- "DO NOT post commercial promotions, or advertise" (posts of only links or excessive hashtags); "DO NOT use automated tools to post without also monitoring and/or interacting" (https://fosstodon.org/api/v1/instance/rules). "DO toot your own horn" (https://hub.fosstodon.org/coc/).
+- "DO NOT post commercial promotions, or advertise" (posts of only links or excessive hashtags); "DO NOT use automated tools to post without also monitoring and/or interacting" (https://fosstodon.org/api/v1/instance/rules). "DO toot your own horn" (https://hub.fosstodon.org/coc/#conduct).
 - 500 chars, URL counts 23, 4 attachments, image ≤16 MB, video ≤99 MB. English instance (https://fosstodon.org/api/v2/instance).
-- Alt text on every picture and video (https://hub.fosstodon.org/coc/), which web prompts for when it's missing (opinion). Web does not autoplay GIFs (`auto_play: false`, https://github.com/mastodon/mastodon/blob/v4.7.6/app/models/user_settings.rb#L39), so web viewers see frame 1 first.
-- A GIF becomes a silent looping MP4, and must be under 1 MP (1280×720), so a larger demo goes as an MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting). Set a focal point, or non-16:9 previews crop badly.
+- Alt text on every picture and video (https://hub.fosstodon.org/coc/#conduct), which web prompts for when it's missing (opinion). Web does not autoplay GIFs (`auto_play: false`, https://github.com/mastodon/mastodon/blob/v4.7.6/app/models/user_settings.rb#L39), so web viewers see frame 1 first.
+- A GIF becomes a silent looping MP4, and must be under 1 MP (1280×720), so a larger demo goes as an MP4; video is re-encoded at ≤1300 kbps (https://docs.joinmastodon.org/user/posting#media). Set a focal point, or non-16:9 previews crop badly (https://docs.joinmastodon.org/user/posting#edit).
 - No algorithm: reach is boosts and hashtags, so use 2–3 in CamelCase (#RustLang) (opinion). Tags after a blank line render as a footer (opinion, from fedi.tips).
 
 ### 即刻
@@ -74,16 +74,16 @@ post; rules change.
 - Title ≤20 chars, 5–10 topic tags at the end (opinion, from third-party tools; check the composer).
 
 ### V2EX
-- 分享创造 is for an independent developer's own work; marketing belongs in 推广, and repeat misplacement "可能会对账号产生影响" (https://www.v2ex.com/help/node).
+- 分享创造 is for an independent developer's own work (https://www.v2ex.com/help/node#go-create); marketing belongs in 推广, and repeat misplacement "可能会对账号产生影响" (https://www.v2ex.com/help/node#go-promotions).
 - Plain first-person titles are the norm, "做了个 X，…" plus a concrete ask, and no hashtags (opinion, observed, not a rule).
-- A topic can move node within 10 minutes (https://www.v2ex.com/help/node). The image host is paid: embed media by a stable URL of the demo the release uses: the one the project file names, pinned to the release's tag (`https://raw.githubusercontent.com/<owner>/<repo>/<tag>/<path>`), or the render step 5 asked the maintainer for when the tag's is stale; never a `HEAD` one (https://www.v2ex.com/help). Zero-information replies get blocked or deleted (https://www.v2ex.com/about).
+- A topic can move node within 10 minutes (https://www.v2ex.com/help/node#move-node). The image host is paid: embed media by a stable URL of the demo the release uses: the one the project file names, pinned to the release's tag (`https://raw.githubusercontent.com/<owner>/<repo>/<tag>/<path>`), or the render step 5 asked the maintainer for when the tag's is stale; never a `HEAD` one (https://www.v2ex.com/help). Zero-information replies get blocked or deleted (https://www.v2ex.com/about).
 
 ### Hacker News (Show HN)
 - Only something people can run; title starts "Show HN"; "New features and upgrades ("Foo 1.3.1 is out") generally aren't substantive enough"; no signup wall; never ask for votes (https://news.ycombinator.com/showhn.html).
 - No uppercase or exclamation points in titles; don't delete and repost (https://news.ycombinator.com/newsguidelines.html). Repost only after a significant change, about once or twice a year (moderator tips, https://news.ycombinator.com/item?id=22336638).
 - Drop marketing language. The link goes in the URL field (opinion); the text field gives the backstory and what makes it different, and shows at the top of the post, or, if it doesn't, goes in as the first comment (moderator tips, https://news.ycombinator.com/item?id=22336638).
 - Title tagline neutral and factual, "Don't use superlatives"; "Reply when comments start appearing", agree with something first, no booster comments (https://news.ycombinator.com/yli.html). HN shows no media and takes no hashtags (opinion, observed), so the page the URL field links has to show the demo (opinion).
-- Timing: Mon 00:00 UTC had the best rate of 50+ point Show HNs (10.8%), then Sun 02:00 and Sat 19:00; competition peaks ~15:00 UTC, half-life ~24 h (one author's 188k-post analysis, https://danfking.github.io/blog/2026/04/23/show-hn-by-the-numbers; no primary data).
+- Timing: Mon 00:00 UTC had the best rate of 50+ point Show HNs (10.8%), then Sun 02:00 and Sat 19:00; competition peaks ~15:00 UTC, half-life ~24 h (one author's 188k-post analysis, https://danfking.github.io/blog/2026/04/23/show-hn-by-the-numbers/; no primary data).
 
 ### Bilibili, YouTube Shorts
 - B站: unlabelled AI content gets 补标, 打回 or 下架 (https://www.bilibili.com/opus/1202507670848798745, opinion, search index).
@@ -102,5 +102,5 @@ post; rules change.
 - rothgar/awesome-tuis: repo ≥6 months old (https://github.com/rothgar/awesome-tuis/blob/3135b32c65c702fd74e4528bbdd03ccb67ac6d44/.github/pull_request_template.md?plain=1#L5), counted from the later of the first commit and the repo's creation date (https://github.com/rothgar/awesome-tuis/blob/3135b32c65c702fd74e4528bbdd03ccb67ac6d44/.github/src/readme_pr_repo_first_commit.py#L156-L167); alphabetical order is CI-checked (https://github.com/rothgar/awesome-tuis/blob/3135b32c65c702fd74e4528bbdd03ccb67ac6d44/.github/src/readme_pr_alphabetical.py#L2-L8).
 
 ### Product Hunt
-- Tagline ≤60 chars; square 240×240 thumbnail whose first frame stands alone; gallery 1270×760, ≥2 images; video on YouTube (https://www.producthunt.com/launch/preparing-for-launch); pick a launch date, which goes live at midnight Pacific (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page).
-- No vote asking, bots or mass messaging (https://help.producthunt.com/en/articles/3615694-community-guidelines); ≥2 months between launches, with a significant update: a new mobile app or a redesign with new functionality, not a new UI alone (https://help.producthunt.com/en/articles/484934-can-i-relaunch-my-product).
+- Tagline ≤60 chars; square 240×240 thumbnail whose first frame stands alone; gallery 1270×760, ≥2 images; video on YouTube (https://www.producthunt.com/launch/preparing-for-launch); pick a launch date, which goes live at midnight Pacific (https://help.producthunt.com/en/articles/17834537-4-build-your-product-page#h_d8847ff35e).
+- No vote asking, bots or mass messaging (https://help.producthunt.com/en/articles/3615694-community-guidelines#h_2628263718); ≥2 months between launches, with a significant update: a new mobile app or a redesign with new functionality, not a new UI alone (https://help.producthunt.com/en/articles/484934-can-i-relaunch-my-product).

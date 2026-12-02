@@ -20,14 +20,15 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: {
-    // The astro bin DIRECTLY — an `npm run` wrapper leaves an orphaned astro
-    // child holding the port when Playwright kills the tree. reuse stays false
-    // for the same reason: a squatted port must fail loud, never quietly test
-    // old bytes. Readiness stays Playwright's URL poll because Astro's
-    // /_astro/status health endpoint is DEV-SERVER-ONLY; `astro preview` 404s it.
+    // reuse stays false: a squatted port must fail loud, never quietly test old
+    // bytes. Readiness stays Playwright's URL poll because Astro's /_astro/status
+    // health endpoint is a `configureServer` middleware
+    // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/vite-plugin-dev-status/index.ts#L6-L8),
+    // a hook Vite runs on its dev server alone
+    // (https://vite.dev/guide/api-plugin.html#configureserver); `astro preview` 404s it.
     // Under an agent astro daemonizes `preview`, which Playwright reads as an early
     // exit; `--ignore-lock` keeps it a foreground child
-    // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/cli/preview/index.ts#L56-L61).
+    // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/cli/preview/index.ts#L56-L62).
     command: 'node node_modules/astro/bin/astro.mjs preview --port 4321 --ignore-lock',
     url: 'http://localhost:4321/',
     reuseExistingServer: false,

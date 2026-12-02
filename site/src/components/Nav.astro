@@ -123,7 +123,8 @@ const { floating = false } = Astro.props;
       document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || !isOpen()) return;
         // closing the panel is display:none, which would drop focus to <body>
-        // if it were inside (WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order)
+        // if it were inside (https://html.spec.whatwg.org/multipage/webappapis.html#focus-fixup-rule;
+        // WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order)
         const inside = panel.contains(document.activeElement);
         set(false);
         if (inside) trigger.focus();

@@ -12,7 +12,7 @@ const PREFIX = "Fatal: ";
 
 // In a process of its own, which must exit while the child it launched runs on: Raycast
 // unloads a no-view command "after the script finishes"
-// (https://developers.raycast.com/information/lifecycle).
+// (https://developers.raycast.com/information/lifecycle#unloading).
 test("a launch settles once its child says it is up, and the child outlives the launcher", () => {
   const pidFile = join(mkdtempSync(join(tmpdir(), "launch-")), "pid");
   const child =

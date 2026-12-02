@@ -39,7 +39,9 @@ const candidates = (asset: ImageMetadata) => [Math.round(asset.width / 2), asset
         {/* Each image's width follows the viewport, which rules out `x` descriptors
             (https://html.spec.whatwg.org/multipage/images.html#device-pixel-ratio), and a written
             `sizes` list would copy this layout's widths: `auto` reads the laid-out width,
-            which it may only on a lazy image, and `100vw` serves a browser without it. */}
+            which it may only on a lazy image
+            (https://html.spec.whatwg.org/multipage/embedded-content.html#allows-auto-sizes), and
+            `100vw` serves a browser without it. */}
         <Image
           class="app__ipad"
           src={ipadOffice}

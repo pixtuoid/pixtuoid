@@ -13,7 +13,8 @@ test(
   { skip: !existsSync(`${root}.git`) },
   () => {
     // The names of the files to read: -z and --no-color print them verbatim
-    // (https://git-scm.com/docs/git-grep).
+    // (https://git-scm.com/docs/git-grep#Documentation/git-grep.txt--z,
+    // https://git-scm.com/docs/git-grep#Documentation/git-grep.txt---no-color).
     const files = execFileSync(
       'git',
       ['grep', '-lzF', '--no-color', 'https://discord.gg/', '--', ':!site/config/discord.mjs'],

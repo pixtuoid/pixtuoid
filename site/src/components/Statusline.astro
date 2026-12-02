@@ -535,7 +535,8 @@ const FEED_ROTATE_MS = 6000;
       document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || list.hidden) return;
         // closing the popup is display:none, which would drop focus to <body>
-        // (WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order)
+        // (https://html.spec.whatwg.org/multipage/webappapis.html#focus-fixup-rule;
+        // WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order)
         const inside = list.contains(document.activeElement);
         closeList();
         if (inside) toggle.focus();

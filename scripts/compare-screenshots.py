@@ -8,7 +8,9 @@ Exit codes: 0 = identical; non-zero otherwise (1 = images differ, diff overlay
 written; 2 = usage / size mismatch; an unreadable image raises).
 
 NOTE: compare in RGB, never RGBA — ImageChops.difference of two opaque RGBA
-images has an all-zero alpha band, and Pillow >= 10's getbbox() defaults to
+images has an all-zero alpha band
+(https://pillow.readthedocs.io/en/stable/reference/ImageChops.html#PIL.ImageChops.difference),
+and Pillow >= 10's getbbox() defaults to
 alpha_only=True
 (https://pillow.readthedocs.io/en/stable/releasenotes/10.0.0.html#added-alpha-only-argument-to-getbbox),
 which would make ANY two same-size images compare equal.

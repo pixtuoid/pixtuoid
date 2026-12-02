@@ -217,7 +217,7 @@ you can't read, `pixtuoid run` refuses to start the office and says why:
   *empty* `$NO_COLOR` doesn't turn color off, and is ignored.
 - **`$TERM=dumb`** means the terminal can't show escape sequences or color at
   all: ncurses' `dumb` entry has no such capability
-  ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html)).
+  ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html#tic-dumb)).
 
 Use a graphical terminal, or `pixtuoid run --headless` for a plain-text
 summary, which works without color. `pixtuoid doctor` shows the color status.

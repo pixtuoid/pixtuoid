@@ -7,8 +7,10 @@ const HASH = /^'sha(256|384|512)-/;
 // Quote-aware opening tag: it ends at the first `>` that is NOT inside a quoted
 // attribute value, so `data-x="a>b"` can't truncate it and hash the wrong bytes
 // (a CSP block in production only). The end tag must match everything a browser
-// treats as a script close, including the parser-error forms `</script >` and
-// `</script foo="bar">` — leaving content past a fake-strict `</script>`
+// treats as a script close, `</script >` and the parser-error form
+// `</script foo="bar">` included
+// (https://html.spec.whatwg.org/multipage/parsing.html#script-data-end-tag-name-state)
+// — leaving content past a fake-strict `</script>`
 // unhashed is the CodeQL js/bad-tag-filter primitive
 // (https://codeql.github.com/codeql-query-help/javascript/js-bad-tag-filter/).
 const SCRIPT_RE = /<script\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)<\/script[^>]*>/gi;

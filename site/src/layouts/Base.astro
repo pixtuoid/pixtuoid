@@ -311,7 +311,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             return;
           }
           // WCAG 2.1.4 covers a typed sequence too
-          // (https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts): the
+          // (https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts#intent): the
           // digits' off-switch gates it
           if (e.key && e.key.length === 1 && window.__pixKeys.enabled()) {
             buf = (buf + e.key.toLowerCase()).slice(-7);

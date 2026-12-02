@@ -188,9 +188,9 @@ for (const job of captioned) {
     continue;
   }
   // A linked image names where it goes
-  // (https://www.w3.org/WAI/tutorials/images/functional/, Example 1); an
+  // (https://www.w3.org/WAI/tutorials/images/functional/#example-1-image-used-alone-as-a-linked-logo); an
   // unlinked one takes `alt=""`, its caption already describing it
-  // (https://www.w3.org/WAI/tutorials/images/decorative/, Example 3).
+  // (https://www.w3.org/WAI/tutorials/images/decorative/#example-3-image-with-adjacent-text-alternative).
   const href = 'href' in job ? new URL(String(job.href), SITE) : null;
   const alt = href ? `${href.host}${href.pathname}`.replace(/\/$/, '') : '';
   const img = `<img src="${RAW}/${file}" alt="${esc(alt)}" width="${README_IMAGE_WIDTH}" />`;

@@ -188,7 +188,8 @@ const nameRules = badges
     color: color-mix(in srgb, var(--badge) 50%, black);
   }
   /* The name types itself over the prompt (a clip is paint-only, so hover never
-     touches layout). It reveals only where :has() exists (Baseline widely available,
+     touches layout: https://www.w3.org/TR/css-masking-1/#placement). It reveals only
+     where :has() exists (Baseline widely available,
      across browsers since Dec 2023:
      https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:has), because
      only :has() can also hide the default text under it; elsewhere the prompt simply

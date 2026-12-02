@@ -113,8 +113,9 @@ for (const [chId, name] of featureChannelOwner) {
 // Astro's built-in CSP (`security.csp` below) hashes the scripts it bundles
 // (https://docs.astro.build/en/reference/configuration-reference/#securitycsp)
 // and never adds a hash to `style-src-attr`
-// (https://docs.astro.build/en/reference/configuration-reference/#securitycspstyledirective);
-// this site's scripts are template-level `is:inline`, which it does not bundle. This
+// (https://docs.astro.build/en/reference/configuration-reference/#securitycspstyledirectivehashes);
+// this site's scripts are template-level `is:inline`, which it does not bundle
+// (https://docs.astro.build/en/reference/directives-reference/#isinline). This
 // hook hashes every inline script, <style> and style attribute from the BUILT html.
 function cspInlineHashes() {
   return {
@@ -176,14 +177,16 @@ export default defineConfig({
   markdown: {
     // excludeLangs keeps ```mermaid a RAW code node — the highlighter would
     // otherwise split the source into token spans the diagram plugin cannot read
-    // back. Prism emits classes, not Shiki's inline style attributes
+    // back (https://github.com/withastro/astro/blob/@astrojs/markdown-remark@7.3.9/packages/markdown/remark/src/index.ts#L140-L159).
+    // Prism emits classes, not Shiki's inline style attributes
     // (https://docs.astro.build/en/guides/syntax-highlighting/#add-a-prism-stylesheet),
     // so it needs no CSP style hash.
     syntaxHighlight: { type: 'prism', excludeLangs: ['mermaid'] },
     // Astro 7 deprecated the legacy `markdown.rehypePlugins` key, a hard error
-    // without @astrojs/markdown-remark (astro's core/config/validate.js:51 and
-    // :77, at package.json's version): opt back into the remark/rehype pipeline
-    // explicitly — the diagram plugin needs it.
+    // without @astrojs/markdown-remark
+    // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/core/config/validate.ts#L79-L84,
+    // https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/core/config/validate.ts#L106-L110):
+    // opt back into the remark/rehype pipeline explicitly — the diagram plugin needs it.
     processor: unified({
       rehypePlugins: [
         rehypeBeautifulMermaid,
