@@ -190,3 +190,34 @@ async fn watcher_skips_non_utf8_line_and_keeps_going() {
     .await;
     handle.abort();
 }
+
+/// Lost events are rescanned for at once, not at the poll: a polled walk
+/// reports an unreadable directory as an error each pass, as a recursive
+/// watch reports a subtree it failed to cover.
+#[cfg(unix)]
+#[tokio::test]
+async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use crate::{codex_watcher, vouch_snapshot};
+    let dir = TempDir::new().unwrap();
+    let sealed = dir.path().join("sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let uuid = "01000000-0000-7000-8000-0000000000ad";
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
+    let watcher = codex_watcher(dir.path().to_path_buf())
+        .with_poll_interval(Duration::from_secs(3600))
+        .with_liveness_probe(std::sync::Arc::new(move || vouch_snapshot(&[uuid])));
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+
+    // Each pass vouches the probe's id once, the boot's first.
+    let mut passes = 0;
+    collect_until(&mut rx, "a pass past the boot's", |e| {
+        passes += usize::from(matches!(e, AgentEvent::ProofOfLife { .. }));
+        passes == 2
+    })
+    .await;
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    handle.abort();
+}

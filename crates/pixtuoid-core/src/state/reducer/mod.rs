@@ -248,9 +248,6 @@ enum Refusal {
     Straggler,
     /// A re-registration of a child that already ended (#244).
     ChildEnded,
-    /// A re-registration of a child its own turn end walked out, under no
-    /// live parent.
-    NoLiveParent,
     /// A transcript sight of a top-level life a hook ended.
     HookOwnsRevival,
 }
@@ -271,12 +268,6 @@ impl Refusal {
                 ?session_id,
                 ?proposed_parent,
                 "skipped child SessionStart — the child already ended (#244)"
-            ),
-            Self::NoLiveParent => tracing::debug!(
-                ?agent_id,
-                ?session_id,
-                ?proposed_parent,
-                "skipped child SessionStart — its own turn ended and its parent left or walks out"
             ),
             Self::HookOwnsRevival => tracing::debug!(
                 ?agent_id,
@@ -358,8 +349,7 @@ impl Reducer {
         {
             scene.today = None;
         }
-        // What no slot holds: a backlog marker for an id that never
-        // registered, a gone slot's turns, closed and newest, which
+        // What no slot holds: a backlog marker, a gone slot's turns, which
         // `remove_agent_correlation` keeps through a revive, and a background
         // or dispatched child whose slot and parent's are both gone: their one
         // release.
@@ -890,17 +880,7 @@ impl Reducer {
             if !revives {
                 return;
             }
-            let caught_up = self.corr.caught_up.contains(&agent_id);
-            let named = self.corr.turns.named(&agent_id).cloned();
             self.revive_in_place(scene, agent_id, now);
-            // The read the watcher declared caught up goes on past the revive,
-            // and so does a turn its hooks named that the read has yet to reach.
-            if caught_up {
-                self.corr.caught_up.insert(agent_id);
-            }
-            if let Some(named) = named {
-                self.corr.turns.name(agent_id, named);
-            }
         }
         let Start::Opened { superseded } = self.corr.turns.start(agent_id, turn) else {
             return;
@@ -952,10 +932,8 @@ impl Reducer {
         };
         let resolved = self.close_turn(scene, agent_id, ended, from);
         self.end_item(scene, agent_id, resolved, applies, now);
-        let ended_turn = turn.as_ref().or(implied.as_ref());
-        let named_turn_ended = applies
-            && (self.corr.turns.named(&agent_id)).is_none_or(|named| Some(named) == ended_turn);
-        if named_turn_ended
+        let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
+        if no_turn_named_ahead
             && let Some(slot) = scene.agents.get_mut(&agent_id)
             && ends_with_own_turn(slot)
         {
@@ -1323,43 +1301,34 @@ impl Reducer {
                 };
             return Verdict::Enrich { revive };
         }
+        // A hook, or a transcript's line read after an end that same
+        // transcript wrote, which delivers its lines in order.
+        let after_end = from == Transport::Hook || corr.last_end_was_own_turn(id);
         let refusal = match attempt.kind {
             AttemptKind::Start if starts_fresh => revival_owned.then_some(Refusal::HookOwnsRevival),
-            // A child its own turn end walked out comes back under a live
-            // parent alone: one walking out would leave behind a slot
-            // registered now, and one with no slot is gone, since its rollout
-            // registers in the scan that registered this child, its process
-            // holding both open.
-            _ if corr.last_end_was_own_turn(id)
-                && !attempt.parent.as_ref().is_some_and(parent_lives) =>
-            {
-                Some(Refusal::NoLiveParent)
-            }
             // #242: hook deliveries ride per-connection tasks, so an end can be
-            // DECODED ahead of its life's trailing events. A hook start after
-            // the walkout is the child's next turn, judged below: the slot's
-            // own revive covered the window before it. So is a transcript's
-            // start after an end read from that same transcript, which
-            // delivers its lines in order.
+            // DECODED ahead of its life's trailing events. A start `after_end`
+            // past the walkout is the child's next turn, judged below: the
+            // slot's own revive covered the window before it.
             _ if corr.ended_within_straggler_window(id, now)
-                && !((from == Transport::Hook || corr.last_end_was_own_turn(id))
+                && !(after_end
                     && attempt.kind == AttemptKind::Start
                     && corr.child_ended_before(id, now, EXIT_GRACE_WINDOW)) =>
             {
                 Some(Refusal::Straggler)
             }
-            // #244: inside the child gate a transcript registration is the dead
-            // child's late first sight.
+            // #244: inside the child gate a re-registration is the dead child's
+            // late first sight, unless it comes `after_end` under a parent that
+            // still lives.
             _ => match corr.recent_child_end(id, now) {
                 None => None,
-                // A hook is the CLI starting the child again (a CC resume),
-                // under a parent that still lives.
-                Some(_)
-                    if from == Transport::Hook
-                        && attempt.parent.as_ref().is_some_and(parent_lives) =>
-                {
-                    None
-                }
+                // The CLI starting the child again (a CC resume, a codex
+                // child's next turn), under a parent that still lives: one
+                // walking out would leave behind a slot registered now. A codex
+                // child's parent with no slot is gone, since its rollout
+                // registers in the scan that registered this child, its process
+                // holding both open.
+                Some(_) if after_end && attempt.parent.as_ref().is_some_and(parent_lives) => None,
                 Some(_) => Some(Refusal::ChildEnded),
             },
         };
@@ -1783,7 +1752,6 @@ impl Reducer {
         self.corr.action_requests.end_life(id);
         self.corr.turns.end_life(*id);
         self.corr.calls.end_life(id);
-        self.corr.caught_up.remove(id);
         self.pending_b1_cascades.remove(id);
     }
 

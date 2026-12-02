@@ -24,11 +24,14 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
-# Our own crates embed OFL fonts; scoped here so a third-party OFL crate still
-# fails, since `just stage-notices` ships only our crates' font notices.
 exceptions = [
+    # Our own crates embed OFL fonts; scoped here so a third-party OFL crate
+    # still fails, since `just stage-notices` ships only our crates' font notices.
     { allow = ["OFL-1.1"], crate = "pixtuoid" },
     { allow = ["OFL-1.1"], crate = "pixtuoid-scene" },
+    # notify's hard dependency. BSL-1.0 asks for no notice in machine-executable
+    # form (https://www.boost.org/LICENSE_1_0.txt), so a binary ships none.
+    { allow = ["BSL-1.0"], crate = "xxhash-rust" },
 ]
 
 [bans]

@@ -276,7 +276,7 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
     use crate::AgentId;
     use crate::source::{AgentEvent, Transport};
     use crate::state::SceneState;
-    use crate::state::correlation::{CHILD_END_GATE_TTL, CHILD_END_RELINK_TTL, STRAGGLER_TTL};
+    use crate::state::correlation::{CHILD_END_GATE_TTL, STRAGGLER_TTL};
     use std::path::PathBuf;
     use std::time::{Duration, SystemTime};
 
@@ -431,7 +431,7 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
                 child,
                 hook,
                 t0 + EXIT_GRACE_WINDOW,
-                Refuse(Refusal::NoLiveParent),
+                Refuse(Refusal::ChildEnded),
             )],
         ),
         (
@@ -443,26 +443,27 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
                     child,
                     hook,
                     t0 + EXIT_GRACE_WINDOW,
-                    Refuse(Refusal::NoLiveParent),
+                    Refuse(Refusal::ChildEnded),
                 ),
                 (
                     child,
                     jsonl,
                     t0 + EXIT_GRACE_WINDOW,
-                    Refuse(Refusal::NoLiveParent),
+                    Refuse(Refusal::ChildEnded),
                 ),
                 (
                     child_identity,
                     hook,
                     t0 + STRAGGLER_TTL,
-                    Refuse(Refusal::NoLiveParent),
+                    Refuse(Refusal::ChildEnded),
                 ),
                 (
                     child_identity,
                     jsonl,
-                    t0 + CHILD_END_GATE_TTL,
-                    Refuse(Refusal::NoLiveParent),
+                    t0 + CHILD_END_GATE_TTL - ms,
+                    Refuse(Refusal::ChildEnded),
                 ),
+                (child_identity, jsonl, t0 + CHILD_END_GATE_TTL, Create),
             ],
         ),
     ] {
@@ -491,27 +492,6 @@ fn authorizes_decides_each_attempt_by_the_end_it_meets() {
                 now.duration_since(t0)
             );
         }
-    }
-
-    // Under a parent with no slot its own turn's end refuses until `gc`, run
-    // at each apply, drops it.
-    let mut r = super::Reducer::new();
-    let scene = SceneState::uniform(4);
-    r.corr.note_own_turn_end(id, t0);
-    for (now, want) in [
-        (
-            t0 + CHILD_END_RELINK_TTL - ms,
-            Refuse(Refusal::NoLiveParent),
-        ),
-        (t0 + CHILD_END_RELINK_TTL, Create),
-    ] {
-        r.corr.gc(now);
-        assert_eq!(
-            r.authorizes(&scene, id, child, hook, now),
-            want,
-            "+{:?}",
-            now.duration_since(t0)
-        );
     }
 
     // An end pixtuoid only inferred: no straggler window, and only a hook

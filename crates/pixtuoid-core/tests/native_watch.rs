@@ -93,9 +93,6 @@ async fn a_recreated_root_is_rewatched() {
 /// An empty anchor's own removal must wake a reconcile: on Linux an open
 /// handle on it would hold back inotify's `DELETE_SELF` until it closed
 /// (`fs/dcache.c`'s `d_delete`), leaving the recreated root to the poll.
-/// Windows reports nothing for a watched dir's own removal (notify's
-/// `windows.rs` unwatches it silently), so there it does wait for the poll.
-#[cfg(unix)]
 #[tokio::test]
 async fn a_root_recreated_under_a_removed_empty_anchor_is_watched() {
     let dir = TempDir::new().unwrap();
@@ -157,24 +154,73 @@ impl Drop for CwdGuard {
     }
 }
 
-/// A relative root (a relative `CLAUDE_CONFIG_DIR`) is spelled once: notify's
-/// events come back absolute, so a scan under the relative spelling keys one
-/// transcript under two cursors and replays it from the top.
+/// A relative root (a relative `CLAUDE_CONFIG_DIR`) absent at boot is watched
+/// once it appears, through the anchor `absolute_root` gives it: spelled
+/// relative, it would name no ancestor above the cwd, leaving its appearance
+/// to the poll.
 #[tokio::test]
-async fn a_relative_root_keys_each_transcript_once() {
+async fn a_relative_root_absent_at_boot_is_watched_once_it_appears() {
     let dir = TempDir::new().unwrap();
-    // Canonical, as FSEvents reports it: macOS's temp dir sits under a symlink.
-    let base = dunce::canonicalize(dir.path()).unwrap();
-    let root = base.join("sessions");
-    tokio::fs::create_dir(&root).await.unwrap();
-    let uuid = "ff000000-0000-7000-8000-0000000000f6";
-    write_session(&root, uuid).await;
     // Declared after `dir`, so the cwd is restored before the dir is removed.
     let _cwd = CwdGuard(std::env::current_dir().unwrap());
-    std::env::set_current_dir(&base).unwrap();
-
+    std::env::set_current_dir(dir.path()).unwrap();
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let watcher = codex_watcher(std::path::PathBuf::from("sessions"));
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+
+    // Past the boot's reconcile, so only the anchor sees the root appear.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let root = dir.path().join("sessions");
+    tokio::fs::create_dir(&root).await.unwrap();
+    let uuid = "ff000000-0000-7000-8000-0000000000f5";
+    write_session(&root, uuid).await;
+    expect_session_start(&mut rx, uuid, "a session under the relative root").await;
+    assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
+    handle.abort();
+}
+
+/// A root spelled through a symlink (a stow-managed `~/.claude`) keys each
+/// transcript once: an event spelled otherwise than the scan's listing, as
+/// FSEvents resolves it, keys one transcript under two cursors and replays it
+/// from the top. notify reports the spelling it watched (notify 9.0.0
+/// `lib.rs:510-513`).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_root_under_a_symlink_keys_each_transcript_once() {
+    let dir = TempDir::new().unwrap();
+    let real = dir.path().join("real");
+    tokio::fs::create_dir(&real).await.unwrap();
+    std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+    let root = dir.path().join("link").join("sessions");
+    tokio::fs::create_dir(&root).await.unwrap();
+    decodes_under_one_cursor(&root, &root).await;
+}
+
+/// A directory linked inside the root keys each transcript once: the scan
+/// follows no link, and an inotify watch that follows one reports a write
+/// under each path reaching it (notify's `docs/UPGRADING_V8_TO_V9.md:365-366`
+/// at `notify-9.0.0`). Of the native backends built here, only inotify follows
+/// a link in a tree (notify 9.0.0 `config.rs:138-140`).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_directory_linked_inside_the_root_keys_each_transcript_once() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("sessions");
+    let real = root.join("real");
+    tokio::fs::create_dir_all(&real).await.unwrap();
+    std::os::unix::fs::symlink(&real, root.join("alias")).unwrap();
+    decodes_under_one_cursor(&root, &real).await;
+}
+
+/// Watches `root`, writes a transcript into `dir` before the watch and appends
+/// to it after, and asserts it decoded under one cursor.
+#[cfg(unix)]
+async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path) {
+    let uuid = "ff000000-0000-7000-8000-0000000000f6";
+    write_session(dir, uuid).await;
+
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let watcher = codex_watcher(root.to_path_buf());
     let handle = tokio::spawn(async move { watcher.run(tx).await });
 
     let id = AgentId::from_parts("codex", uuid);
@@ -184,7 +230,7 @@ async fn a_relative_root_keys_each_transcript_once() {
     // canary, written after it, so the append below can't land unwatched.
     let mut events =
         collect_until(&mut rx, "the boot scan's transcript", |e| is_start(e, &id)).await;
-    write_session(&root, canary).await;
+    write_session(dir, canary).await;
     events
         .extend(collect_until(&mut rx, "the watch going live", |e| is_start(e, &canary_id)).await);
 
@@ -196,7 +242,7 @@ async fn a_relative_root_keys_each_transcript_once() {
     std::io::Write::write_all(
         &mut std::fs::OpenOptions::new()
             .append(true)
-            .open(root.join(format!("{uuid}.jsonl")))
+            .open(dir.join(format!("{uuid}.jsonl")))
             .unwrap(),
         format!("{work}\n").as_bytes(),
     )
@@ -217,6 +263,43 @@ async fn a_relative_root_keys_each_transcript_once() {
         (1, 1),
         "one transcript must decode under one cursor: {events:?}"
     );
+    handle.abort();
+}
+
+/// A subtree inotify can't watch is rescanned at once: a recursive watch
+/// reports it as an error and keeps the rest (notify's
+/// `docs/UPGRADING_V8_TO_V9.md:306-309` at `notify-9.0.0`), here a directory
+/// without read access, which `inotify_add_watch(2)` refuses
+/// (<https://man7.org/linux/man-pages/man2/inotify_add_watch.2.html>).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    use pixtuoid_core::source::jsonl::ProbeSnapshot;
+    let dir = TempDir::new().unwrap();
+    let sealed = dir.path().join("sealed");
+    std::fs::create_dir(&sealed).unwrap();
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let uuid = "ff000000-0000-7000-8000-0000000000f8";
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let watcher = codex_watcher(dir.path().to_path_buf()).with_liveness_probe(std::sync::Arc::new(
+        move || {
+            let mut live = ProbeSnapshot::default();
+            live.bind_pid(uuid.to_string(), std::process::id() as i32);
+            Some(live)
+        },
+    ));
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+
+    // Each pass vouches the probe's id once, the boot's first.
+    let mut passes = 0;
+    collect_until(&mut rx, "a pass past the boot's", |e| {
+        passes += usize::from(matches!(e, AgentEvent::ProofOfLife { .. }));
+        passes == 2
+    })
+    .await;
+    std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
     handle.abort();
 }
 
@@ -303,7 +386,7 @@ mod held_open {
     /// session's does: inotify reports nothing written into a directory it
     /// has not yet watched.
     fn root_for(dir: &TempDir, wire: &Wire) -> std::path::PathBuf {
-        let root = dunce::canonicalize(dir.path()).unwrap().join("sessions");
+        let root = dir.path().join("sessions");
         std::fs::create_dir_all(root.join(wire.path).parent().unwrap()).unwrap();
         root
     }
