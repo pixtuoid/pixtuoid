@@ -104,10 +104,10 @@ pub fn dirs_home_dir() -> Option<PathBuf> {
 }
 
 /// Node's [`path.join`](https://nodejs.org/docs/v26.14.0/api/path.html#pathjoinpaths)
-/// of `base` and one `segment`, for the ONE place it differs from Rust's
-/// [`Path::join`]: a ROOTED segment, which Node appends while Rust lets it
-/// REPLACE the base. The PREFIX matters as much, and only on Windows: `C:\srv`
-/// stays bound to `<base>\srv`, not Node's literal, uncreatable `<base>\C:\srv`.
+/// of `base` and one `segment` for a ROOTED segment, which Node appends and
+/// Rust's [`Path::join`] lets REPLACE the base; so does a Windows PREFIX
+/// (`C:\srv` stays `<base>\srv`, not Node's uncreatable `<base>\C:\srv`).
+/// Node's `..` normalization is not mirrored: a `..` leaves the base, as in Node.
 pub(crate) fn node_path_join(base: &Path, segment: &str) -> PathBuf {
     let mut out = base.to_path_buf();
     for c in Path::new(segment).components() {
@@ -313,8 +313,8 @@ mod tests {
         }
     }
 
-    /// A segment can be user-controlled (omp's `PI_CONFIG_DIR`), so the invariant
-    /// is that NO value escapes the base. Its TEETH are Windows-CI-only, and
+    /// A segment can be user-controlled (omp's `PI_CONFIG_DIR`), so no ROOTED
+    /// value escapes the base. Its TEETH are Windows-CI-only, and
     /// deliberately so: the drive-letter escape exists only there (`C:\\srv`
     /// parses as Prefix+RootDir and replaces the base), while on Unix that string
     /// is one ordinary component that never could — so a green macOS run does NOT

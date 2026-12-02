@@ -491,7 +491,7 @@ fn xdg_app_root(
 fn with_omp_dotenv(
     env: &OmpEnv,
     read: &dyn Fn(&Path) -> Option<String>,
-    names: EnvNameCase,
+    name_case: EnvNameCase,
 ) -> OmpEnv {
     let agent_dir = resolve_omp_agent_dir_parts(env).map(|(dir, _, _)| dir);
     let config_root = omp_config_root(env, resolve_profile(env).as_deref());
@@ -506,11 +506,11 @@ fn with_omp_dotenv(
         .into_iter()
         .flatten()
         .filter_map(|p| read(&p))
-        .flat_map(|text| parse_omp_env_file(&text, names))
+        .flat_map(|text| parse_omp_env_file(&text, name_case))
     {
         // The falsy fill test (`!Bun.env[key]`) splits by kind: a NAME keeps whatever
         // the shell had, while `path_env` already resolved a blank PATH to `None`.
-        match &*names.fold(&key) {
+        match &*name_case.fold(&key) {
             "PI_CONFIG_DIR" => fill_name(&mut out.config_dir_name, value),
             "PI_PROFILE" => fill_name(&mut out.pi_profile_live, value),
             "PI_CODING_AGENT_DIR" => fill_path(&mut out.agent_dir, value),
@@ -550,8 +550,8 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 /// upstream lets it OVERRIDE an explicit `PI_` key. The pairs keep the object's
 /// order: on Windows two of its keys can name one var, and the overlay's first
 /// fill wins.
-fn parse_omp_env_file(text: &str, names: EnvNameCase) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = bun_dotenv::parse(text, names)
+fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = bun_dotenv::parse(text, name_case)
         .into_iter()
         .filter(|(k, v)| is_valid_env_name(k) && !v.contains('\0'))
         .collect();
@@ -2569,7 +2569,7 @@ mod tests {
     /// `files` maps an absolute `.env` path to its contents; a path absent from
     /// it does not exist, so the empty table is the no-files baseline.
     fn dotenv_sessions_as(
-        names: EnvNameCase,
+        name_case: EnvNameCase,
         vars: &[(&str, &str)],
         files: &[(&str, &str)],
         existing_xdg: Option<&str>,
@@ -2601,7 +2601,7 @@ mod tests {
                     .find(|(n, _)| Path::new(n) == p)
                     .map(|(_, c)| (*c).to_owned())
             },
-            names,
+            name_case,
         );
         resolve_omp_sessions_dir(&overlaid, true, &|p| {
             existing_xdg.is_some_and(|x| p == Path::new(x))

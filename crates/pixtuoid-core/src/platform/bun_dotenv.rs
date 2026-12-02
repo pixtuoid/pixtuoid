@@ -39,10 +39,10 @@ const WHITESPACE_CHARS: [char; 6] = ['\t', '\u{b}', '\u{c}', ' ', '\n', '\r'];
 /// returns them under Bun: its dotenv
 /// [`Parser`](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/dotenv/env_loader.rs#L948-L1300),
 /// run [without `$VAR` expansion](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/runtime/node/node_util_binding.rs#L144-L146).
-/// A later duplicate, as `names` compares them, replaces the value but keeps
+/// A later duplicate, as `name_case` compares them, replaces the value but keeps
 /// the first spelling.
-pub(crate) fn parse(src: &str, names: EnvNameCase) -> Vec<(String, String)> {
-    // `parse_bytes` drops the UTF-8 BOM Notepad writes.
+pub(crate) fn parse(src: &str, name_case: EnvNameCase) -> Vec<(String, String)> {
+    // Bun's `parse_bytes` drops the UTF-8 BOM Notepad writes.
     let mut p = Parser {
         rest: src.strip_prefix('\u{feff}').unwrap_or(src),
     };
@@ -53,7 +53,7 @@ pub(crate) fn parse(src: &str, names: EnvNameCase) -> Vec<(String, String)> {
                 let value = p.parse_value();
                 match out
                     .iter_mut()
-                    .find(|(k, _)| names.fold(k) == names.fold(key))
+                    .find(|(k, _)| name_case.fold(k) == name_case.fold(key))
                 {
                     Some((_, v)) => *v = value,
                     None => out.push((key.to_owned(), value)),
