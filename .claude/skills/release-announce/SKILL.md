@@ -17,9 +17,11 @@ Platform limits, rules and sources live in
 From the release itself, never from memory:
 - the version's changelog entry, the release page URL, and the install command
   for each channel the project file names;
-- the media already made for it: README images and GIFs, site clips, release
-  assets, read at the release's tag (`git show v<version>:<path>`), since
-  `main` moves on after it;
+- the media already made for it, as the release's tag has it, since `main`
+  moves on: the README's images and GIFs (`git show v<version>:docs/images/<file>`),
+  release assets, and the site's clips, which are never committed, so render
+  them in a worktree at the tag (`git worktree add <dir> v<version>`, then
+  `just gen-media --only site` there);
 - `history.md` beside this file: where earlier releases were posted and when;
 - `project.md` beside this file: the maintainer's positions on the project.
   Write from it; it is what makes a first draft come out right.
@@ -77,9 +79,9 @@ What each one gets depends on who may write it (the table in the reference):
   that goes up as generated text follows that row whoever publishes it: tell the
   maintainer once, with the drafts, that such a post must be declared and carry
   the platform's AI label; the maintainer decides what is published.
-- **Reddit**: no tool here can read it (the table's Reddit row). Ask the
-  maintainer to paste each target subreddit's rules page, draft to them, and
-  leave the posting to the maintainer. If the rules ban AI-written posts, treat
+- **Reddit** (the table's Reddit row): ask the maintainer to paste each target
+  subreddit's rules page, draft to them, and leave the posting to the
+  maintainer. If the rules ban AI-written posts, treat
   it as human-only. An r/rust post is also how a release reaches This Week in
   Rust (the reference's TWiR section); when that pickup is wanted, treat the
   post as human-only.
