@@ -72,7 +72,7 @@ a post; rules change.
 ### V2EX
 - 分享创造 is for an independent developer's own work; marketing belongs in 推广, and repeat misplacement "可能会对账号产生影响" (https://www.v2ex.com/help/node).
 - Plain first-person titles are the norm, "做了个 X，…" plus a concrete ask, and no hashtags (opinion, observed, not a rule).
-- A topic can move node within 10 minutes (help/node). The image host is paid: embed media by a stable URL of the demo the release uses: the tag's (`https://raw.githubusercontent.com/pixtuoid/pixtuoid/v<version>/docs/images/demo.gif`), or the render step 5 asked the maintainer for when the tag's is stale; never the README's `HEAD` one (https://www.v2ex.com/help). Zero-information replies get deleted (about).
+- A topic can move node within 10 minutes (help/node). The image host is paid: embed media by a stable URL of the demo the release uses: the one the project file names, pinned to the release's tag (`https://raw.githubusercontent.com/<owner>/<repo>/<tag>/<path>`), or the render step 5 asked the maintainer for when the tag's is stale; never a `HEAD` one (https://www.v2ex.com/help). Zero-information replies get deleted (about).
 
 ### Hacker News (Show HN)
 - Only something people can run; title starts "Show HN"; "New features and upgrades ("Foo 1.3.1 is out") generally aren't substantive enough"; no signup wall; never ask for votes (https://news.ycombinator.com/showhn.html).
