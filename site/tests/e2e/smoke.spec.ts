@@ -9,6 +9,7 @@ import { DISCORD } from '../../config/discord.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import { JOURNEY_STOPS } from '../../config/rehype-figures.mjs';
 import { workspacePackageField } from '../../config/workspace-package.mjs';
+import { SYNC_MOTION } from './motion';
 
 // WCAG 2.2's AA floors: text (SC 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum) and non-text
 // (SC 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
@@ -56,10 +57,6 @@ function parseRgb(css: string): [number, number, number, number] {
 // The dimmer polls scrollY each animation frame: its target opacity lands a
 // frame or two after the scroll.
 const SCROLL_SETTLE_MS = 300;
-
-// Reduced motion makes a floor ride one synchronous scroll and a channel tune one synchronous
-// swap, so a key that leaked shows at once.
-const SYNC_MOTION = { reducedMotion: 'reduce' } as const;
 
 /** The observer adds `.in` once, then unobserves — `.in` IS the settled state. */
 async function settleReveals(page: Page): Promise<void> {
@@ -1300,7 +1297,7 @@ test('t, the dracula sequence and the channel digits honour the keyboard-shortcu
   await expect(channel).toBeVisible();
 });
 
-test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no printable key changes the page from any focus a shortcut reads', async ({
+test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no character key fires a shortcut from any focus a shortcut reads', async ({
   browser,
 }) => {
   const context = await browser.newContext(SYNC_MOTION);
@@ -1310,7 +1307,8 @@ test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no printable key chang
     localStorage.setItem('pix-keys', 'off');
   });
   await page.goto('./');
-  // Printable ASCII but Space, whose native scroll no shortcut owns.
+  // Printable ASCII but Space, whose default action scrolls the page
+  // (https://webaim.org/techniques/keyboard/).
   const keys = Array.from({ length: 0x7e - 0x20 }, (_, i) => String.fromCharCode(0x21 + i));
   const state = () =>
     page.evaluate(() => ({
