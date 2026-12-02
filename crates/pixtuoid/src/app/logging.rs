@@ -128,7 +128,8 @@ where
 /// The default field layout with every value's [terminal-unsafe] characters
 /// escaped as `char::escape_debug` writes them, so a `%` field is as safe as a
 /// `?` one: the default escapes only the message, and of it only some controls
-/// (tracing-subscriber's `fmt/format/escape.rs`). It works on each value, not
+/// (<https://github.com/tokio-rs/tracing/blob/tracing-subscriber-0.3.23/tracing-subscriber/src/fmt/format/escape.rs#L24-L41>).
+/// It works on each value, not
 /// on the written line, where the formatter's own SGR would look injected.
 ///
 /// [terminal-unsafe]: pixtuoid_core::source::decoder::is_terminal_unsafe

@@ -357,7 +357,8 @@ impl Pacer {
 /// A model of the TUI's frame clock, which runs on tokio's
 /// `MissedTickBehavior::Skip`: a frame ready before its tick starts on it,
 /// one ready after starts at once, and the tick after that is the next one on
-/// the grid from the first (tokio's `time/interval.rs`, `next_timeout`).
+/// the grid from the first
+/// (<https://github.com/tokio-rs/tokio/blob/tokio-1.54.1/tokio/src/time/interval.rs#L339-L355>).
 #[derive(Default)]
 struct SkipClock {
     /// The next tick, from the first frame's start.

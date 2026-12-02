@@ -265,8 +265,7 @@ pub(crate) fn query_truecolor() -> Truecolor {
 /// DECRQM for synchronized output (mode 2026), which a terminal answers 0 (not
 /// recognized) when it doesn't know the mode, or leaves unanswered without
 /// DECRQM
-/// (<https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md>,
-/// "Feature detection").
+/// (<https://github.com/contour-terminal/vt-extensions/blob/05050a11e793c8f4362bf4e34a59ed3f7e5105fe/synchronized-output.md#feature-detection>).
 #[cfg(unix)]
 const SYNC_OUTPUT_PROBE: &[u8] = b"\x1b[?2026$p";
 

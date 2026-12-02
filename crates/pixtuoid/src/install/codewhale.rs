@@ -10,9 +10,11 @@
 //! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`
 //!   (absent defaults true).
 //! - **`_pixtuoid` sentinel.** CodeWhale's `Hook` serde has no
-//!   `deny_unknown_fields`, so the marker round-trips; managed-entry detection
-//!   keys on it (the per-event command's last token is the event name, not the
-//!   binary, so a Codex-style command-basename fallback wouldn't apply).
+//!   `deny_unknown_fields`
+//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L242-L244>),
+//!   so the marker round-trips; managed-entry detection keys on it (the per-event
+//!   command's last token is the event name, not the binary, so a Codex-style
+//!   command-basename fallback wouldn't apply).
 
 use std::path::{Path, PathBuf};
 
@@ -67,7 +69,8 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
     )
 }
 
-/// The OS home as CodeWhale resolves it (`crates/paths/src/lib.rs` `user_home`):
+/// The OS home as CodeWhale resolves it
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L106-L117>):
 /// a set `HOME` decides alone and must be absolute, else `USERPROFILE`, else
 /// Windows' `HOMEDRIVE` + `HOMEPATH`, each absolute. Not mirrored: its last
 /// `dirs::home_dir` passwd lookup.
@@ -85,10 +88,10 @@ fn cw_home() -> Option<PathBuf> {
         })
 }
 
-/// A CodeWhale path variable as CodeWhale reads it (`crates/paths/src/lib.rs`
-/// `absolute_path_env`): blank is unset, text is trimmed, and a leading `~`
-/// expands against the OS home. One still relative CodeWhale refuses, as the
-/// install's refusal does.
+/// A CodeWhale path variable as CodeWhale reads it
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L165-L174>):
+/// blank is unset, text is trimmed, and a leading `~` expands against the OS home.
+/// One still relative CodeWhale refuses, as the install's refusal does.
 fn cw_env(name: &str, home: Option<&Path>) -> Option<PathBuf> {
     let raw = pixtuoid_core::platform::path_env_trimmed(name)?;
     // Upstream expands only text; other bytes stay verbatim, and so relative.
@@ -115,8 +118,8 @@ fn resolve_config_path(
     if let Some(p) = deepseek_config_env {
         return Ok(p);
     }
-    // An explicit CODEWHALE_HOME is final (`crates/config/src/lib.rs`
-    // `default_config_path`, `codewhale_home_is_explicit`).
+    // An explicit CODEWHALE_HOME is final
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/config_migration.rs#L12-L15).
     if let Some(h) = codewhale_home_env {
         return Ok(h.join("config.toml"));
     }

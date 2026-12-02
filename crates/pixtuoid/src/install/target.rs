@@ -368,8 +368,9 @@ pub(crate) const CODEX: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codex::detect_installed,
-    // Untrusted hooks never run (`codex-rs/tui/src/startup_hooks_review.rs`
-    // @ rust-v0.162.1), and a changed hook asks again.
+    // Untrusted hooks never run, and a changed hook asks again
+    // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
+    // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
     post_install_hint: Some(
         "restart it and trust pixtuoid's hooks at its \"Hooks need review\" prompt",
     ),
@@ -546,8 +547,10 @@ pub(crate) const OPENCLAW: Target = Target {
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
-    // `plugins.load` is `kind: "restart"` upstream, so a RUNNING gateway does not
-    // hot-load the plugin — the lobster appears on its next restart.
+    // `plugins.load` is `kind: "hot"` upstream
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-plan.ts#L242),
+    // so a RUNNING gateway reloads its plugins on the write unless `gateway.reload.mode`
+    // is `off` (`openclaw::verify_schema` cites it).
     post_install_hint: Some("restart the gateway to load it (openclaw gateway restart)"),
     pickup: Pickup::NextStart,
     #[cfg(test)]

@@ -1,7 +1,8 @@
 //! Antigravity CLI hook install target — a plugin agy discovers in
-//! `~/.gemini/config/plugins/pixtuoid/` (antigravity.google/docs/plugins.md,
-//! "Manual plugin installation"), so pixtuoid writes only its own files. `agy plugin
-//! install` would only copy a dir to that same place.
+//! `~/.gemini/config/plugins/pixtuoid/`
+//! (<https://antigravity.google/docs/plugins#manual-plugin-installation>), so pixtuoid
+//! writes only its own files. `agy plugin install` would only copy a dir to that same
+//! place.
 
 use std::path::{Path, PathBuf};
 
@@ -62,8 +63,8 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
     Ok(config_dir()?.join("plugins").join(NAME).join(HOOKS_FILE))
 }
 
-/// The global hooks file agy reads beside every plugin's (antigravity.google/docs/hooks.md,
-/// "Managing hooks in Antigravity CLI").
+/// The global hooks file agy reads beside every plugin's
+/// (<https://antigravity.google/docs/hooks#managing-hooks-in-antigravity-cli>).
 fn shared_hooks_path() -> Result<PathBuf> {
     Ok(config_dir()?.join(HOOKS_FILE))
 }
@@ -129,8 +130,8 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     Ok(Unregistered::Removed)
 }
 
-/// `plugin list --json`'s shape is antigravity.google/docs/plugins.md's, "List
-/// installed plugins".
+/// `plugin list --json`'s shape is the one "List installed plugins" shows
+/// (<https://antigravity.google/docs/plugins#cli-shell-subcommands-agy-plugin>).
 fn is_registered() -> Result<bool> {
     let listed = CLI.run(&[PLUGIN.as_ref(), LIST.as_ref(), JSON_OUTPUT.as_ref()])?;
     let plugins: Vec<Value> =
@@ -184,8 +185,8 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
         }
     }
     let mut extra = Vec::new();
-    // agy skips a hook switched off by `"enabled": false` (antigravity.google/docs/hooks.md,
-    // "Hook definition fields").
+    // agy skips a hook switched off by `"enabled": false`
+    // (https://antigravity.google/docs/hooks#hook-definition-fields).
     if set.get("enabled") == Some(&Value::Bool(false)) {
         extra.push(format!(
             "the `{NAME}` hook is disabled (`\"enabled\": false`)"

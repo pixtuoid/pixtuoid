@@ -7,19 +7,21 @@ use pixtuoid_core::remote::SERVICE_TYPE;
 use server::ServerProxy;
 use zbus::Connection;
 
-/// Avahi's bus name (avahi-common/dbus.h), which the proxies below spell again:
-/// a macro attribute takes only a literal.
+/// Avahi's bus name (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/dbus.h#L30>),
+/// which the proxies below spell again: a macro attribute takes only a literal.
 const AVAHI: &str = "org.freedesktop.Avahi";
 
-/// `AVAHI_DBUS_ERR_COLLISION` (avahi-common/dbus.h): `AddService` met a name
-/// already held, by this host or another.
+/// `AVAHI_DBUS_ERR_COLLISION` (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/dbus.h#L61>):
+/// `AddService` met a name already held, by this host or another.
 const COLLISION_ERROR: &str = "org.freedesktop.Avahi.CollisionError";
 
-/// `AVAHI_IF_UNSPEC` and `AVAHI_PROTO_UNSPEC` (avahi-common/address.h): every
-/// interface, both IP versions.
+/// `AVAHI_IF_UNSPEC` and `AVAHI_PROTO_UNSPEC`
+/// (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/address.h#L42-L47>):
+/// every interface, both IP versions.
 const UNSPEC: i32 = -1;
 
-/// `AvahiEntryGroupState` (avahi-common/defs.h), numbered from 0.
+/// `AvahiEntryGroupState` (<https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L229-L236>),
+/// numbered from 0.
 const ESTABLISHED: i32 = 2;
 const COLLISION: i32 = 3;
 const FAILURE: i32 = 4;
@@ -138,8 +140,8 @@ trait EntryGroup {
 /// Announce `instance` on `port`, with the pin `spki`, whenever Avahi's host
 /// name is established, until Avahi lets the service go or leaves the bus,
 /// which frees a client's groups with it. A taken name is renamed as
-/// avahi-common/defs.h asks: "add your services back to the entry group (but
-/// with new names …) and commit again".
+/// <https://github.com/avahi/avahi/blob/009b4e01dbc7b405fc18e23d3b9cac83b0a129d3/avahi-common/defs.h#L139-L143> asks:
+/// "add your services back to the entry group (but with new names …) and commit again".
 pub(super) async fn announce(instance: &str, port: u16, spki: &str) -> Result<()> {
     let connection = Connection::system()
         .await

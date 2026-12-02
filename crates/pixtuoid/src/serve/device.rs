@@ -426,7 +426,8 @@ mod tests {
     /// A pause that waits on `release`, and rows behind it, to show what goes on
     /// during an ask. A test over it keeps the real clock: its pause runs in a
     /// `spawn_blocking`, which holds a paused clock's auto-advance until it ends
-    /// (tokio's `runtime/blocking/schedule.rs`), and the frame gap with it.
+    /// (<https://github.com/tokio-rs/tokio/blob/tokio-1.54.1/tokio/src/runtime/blocking/schedule.rs#L19-L51>),
+    /// and the frame gap with it.
     struct Held {
         pause: Pause,
         rows: ReadRows,
@@ -1189,8 +1190,9 @@ mod tests {
 
     /// `first`'s answer, once a write asked as soon as it came has run within
     /// `EDGE` of the gap's end, on either side. The clock pauses, and a
-    /// `spawn_blocking` holds its auto-advance until it ends (tokio's
-    /// `runtime/blocking/schedule.rs`), so the first write began as it answered.
+    /// `spawn_blocking` holds its auto-advance until it ends
+    /// (<https://github.com/tokio-rs/tokio/blob/tokio-1.54.1/tokio/src/runtime/blocking/schedule.rs#L19-L51>),
+    /// so the first write began as it answered.
     async fn a_second_write_waits_after(first: &Ask) -> Answer {
         const EDGE: Duration = Duration::from_millis(1);
         let fixture = fixture();

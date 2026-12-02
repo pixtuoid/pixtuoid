@@ -1,10 +1,10 @@
 //! Pixels handed to a terminal on this host through POSIX shared memory, the
 //! kitty graphics protocol's `t=s` medium
-//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/>, "The transmission
-//! medium"): the terminal "must read the data from the memory object and then
-//! unlink and close it on POSIX". An object the terminal never reads — its
-//! escape dropped, or this process gone first — outlives the process, so the
-//! [`Ledger`] holds every name until it is unlinked, by the terminal or by us.
+//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium>):
+//! the terminal "must read the data from the memory object and then unlink and close
+//! it on POSIX". An object the terminal never reads — its escape dropped, or this
+//! process gone first — outlives the process, so the [`Ledger`] holds every name
+//! until it is unlinked, by the terminal or by us.
 
 use std::collections::VecDeque;
 use std::io;

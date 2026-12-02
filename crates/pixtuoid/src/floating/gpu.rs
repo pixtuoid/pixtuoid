@@ -25,7 +25,8 @@ const VERTEX_BYTES: u64 = (VERTEX_FLOATS * std::mem::size_of::<f32>()) as u64;
 const QUAD_VERTICES: u32 = 6;
 
 /// The adapter to draw with: the host's, else its software fallback,
-/// "generally a 'software' implementation" (wgpu's `force_fallback_adapter`).
+/// "generally a 'software' implementation"
+/// (<https://docs.rs/wgpu-types/30.0.1/wgpu_types/struct.RequestAdapterOptions.html#structfield.force_fallback_adapter>).
 pub(super) fn adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
@@ -380,7 +381,8 @@ fn surface_size((w, h): (u32, u32), max: u32) -> (u32, u32) {
 
 /// Configure `surface`, its layer tagged sRGB on macOS: wgpu's `Srgb` leaves
 /// a `CAMetalLayer`'s colorspace nil, which Apple documents as "the rendered
-/// content isn't color-matched" (`CAMetalLayer.colorspace`).
+/// content isn't color-matched"
+/// (<https://developer.apple.com/documentation/quartzcore/cametallayer/colorspace#Discussion>).
 fn configure(
     surface: &wgpu::Surface<'_>,
     device: &wgpu::Device,

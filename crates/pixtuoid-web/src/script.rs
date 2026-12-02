@@ -88,7 +88,9 @@ pub(crate) fn hero_gateway() -> DaemonInstanceKey {
     )
 }
 
-/// OpenClaw's documented default gateway port — the hero's single instance id.
+/// OpenClaw's documented default gateway port
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/web/index.md?plain=1#L11>)
+/// — the hero's single instance id.
 const HERO_GATEWAY_PORT: std::num::NonZeroU16 = std::num::NonZeroU16::new(18789).expect("nonzero");
 
 /// The lobster's loop: the OpenClaw mascot scuttles in mid-loop, shuttles

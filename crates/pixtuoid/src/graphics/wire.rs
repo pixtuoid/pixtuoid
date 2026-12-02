@@ -6,8 +6,8 @@
 use super::CellSize;
 
 /// How an escape reaches the terminal: as written, or inside tmux's
-/// passthrough (tmux(1), `allow-passthrough`), which takes the escape's own
-/// ESCs doubled.
+/// passthrough (<https://man.openbsd.org/tmux.1#allow-passthrough>), which takes the
+/// escape's own ESCs doubled (<https://github.com/tmux/tmux/blob/3.8/input.c#L683-L699>).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Passthrough {
     pub(crate) open: &'static str,
@@ -55,8 +55,9 @@ pub(crate) enum Question<'a> {
 }
 
 /// The bytes asking `questions` inside `passthrough`, then the device-status
-/// request every terminal answers (xterm's ctlseqs, `CSI 5 n`), whose reply
-/// ends the answer.
+/// request every terminal answers (`CSI 5 n`,
+/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>),
+/// whose reply ends the answer.
 #[cfg(unix)]
 pub(crate) fn ask(questions: &[Question<'_>], passthrough: Passthrough) -> String {
     use std::fmt::Write as _;
@@ -100,7 +101,7 @@ pub(crate) struct Answer {
 }
 
 /// Where the [`Reader`] is in an escape sequence: the DEC parser's states
-/// (vt100.net/emu/dec_ansi_parser), except that an APC's text is kept, since
+/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC's text is kept, since
 /// kitty answers in one.
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

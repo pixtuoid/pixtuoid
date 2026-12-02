@@ -1,7 +1,10 @@
 //! Reasonix hook install target: a plugin `reasonix plugin install --link` loads in
 //! place from pixtuoid's config dir, through its native `reasonix-plugin.json`
-//! (`docs/PLUGIN_PACKAGES.md` @ v2.39.0). A global plugin's hooks need no
-//! `/hooks trust`, which project-scope hooks do.
+//! (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L86-L87>,
+//! <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L319>).
+//! A global plugin's hooks need no `reasonix trust`, which project-scope hooks do
+//! (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L248-L258>,
+//! <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/hook_notice.go#L51>).
 //!
 //! - `match` is OMITTED: empty = every tool. Any other value is an ANCHORED
 //!   regex, and a malformed one never fires.
@@ -9,8 +12,9 @@
 //!   the user's tool call.
 //! - EXEC form (`args` present): a command with neither `args` nor `shellCommand`
 //!   that is not an absolute path resolves inside the plugin root
-//!   (`internal/ext/hook/windows_posix_script.go` @ v2.39.0), so a shell-form
-//!   `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L403-L411>,
+//!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_posix_script.go#L26-L30>),
+//!   so a shell-form `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
 //! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields.
 
 use std::path::{Path, PathBuf};
@@ -94,7 +98,7 @@ fn settings_path() -> Result<PathBuf> {
 }
 
 /// Where Reasonix records its installed plugins and whether each is enabled
-/// (`internal/ext/pluginpkg/pluginpkg.go` @ v2.39.0).
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/pluginpkg/pluginpkg.go#L253-L266>).
 fn packages_path() -> Result<PathBuf> {
     Ok(home()?.join(PACKAGES))
 }
@@ -272,7 +276,8 @@ pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
 }
 
 /// `--yes` is the CLI's consent to write, not a trust step; `--replace` makes a
-/// repeat connect re-link (`docs/PLUGIN_PACKAGES.md` @ v2.39.0).
+/// repeat connect re-link
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L81-L83>).
 fn register(config: &Path) -> Result<()> {
     let (plugin, _) = host_plugin::layout(config, &[MANIFEST])?;
     CLI.run(&[
@@ -287,8 +292,9 @@ fn register(config: &Path) -> Result<()> {
 }
 
 /// Reads Reasonix's state first, so a disconnect with nothing registered starts no
-/// CLI. Removing a linked plugin leaves its dir (`docs/PLUGIN_PACKAGES.md`
-/// @ v2.39.0), so this deletes it.
+/// CLI. Removing a linked plugin leaves its dir
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L205-L207>),
+/// so this deletes it.
 fn unregister(config: &Path) -> Result<Unregistered> {
     let (_, root) = host_plugin::layout(config, &[MANIFEST])?;
     let installed = plugin_entry()?.is_some();

@@ -17,10 +17,11 @@ import type { Fields } from "./plugin-types.js"
 const HOOK_PATH: string = "{{HOOK_PATH_JSON}}"
 
 // opencode's plugin host awaits the cleanup `setup` returns
-// (`packages/plugin/src/promise/adapter.ts:610-613`, v2.0.27), and a standalone
-// server shuts down the moment its `run` exits, with the turn's last events
-// still queued here; its client kills it 3s after SIGTERM
-// (`packages/cli/src/services/standalone.ts:31`), so the drain ends first.
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/plugin/src/promise/adapter.ts#L722-L726),
+// and a standalone server shuts down the moment its `run` exits, with the turn's
+// last events still queued here; its client kills it 3s after SIGTERM
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/cli/src/services/standalone.ts#L29-L30),
+// so the drain ends first.
 const DRAIN_MS = 2000
 // How long nothing may be in flight before the drain is done: an event already
 // published reaches the loop well within it.
@@ -90,12 +91,17 @@ const send = (payload: string) =>
 
 // A session's record, or nothing when it cannot be read: `ctx.session.get`'s
 // endpoint answers `{ data: PublicSessionInfo }`
-// (`packages/protocol/src/groups/session.ts:127-130`, `:287-290`), whose lone
-// `data` the promise adapter unwraps (`packages/plugin/src/promise/adapter.ts:186-197`),
-// so it returns the `Session.Info` (`packages/schema/src/session.ts:31-59`). A
-// fork's row keeps its source in `fork_session_id` with `parent_id` null
-// (`packages/core/src/session/projector.ts:160-161`), read back as `fork`, not
-// `parentID` (`packages/core/src/session/info.ts:21-28`), so a fork stays a root.
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/protocol/src/groups/session.ts#L277-L280,
+// https://github.com/anomalyco/opencode/blob/v2.4.2/packages/protocol/src/groups/session.ts#L48-L51),
+// whose lone `data` the promise adapter unwraps
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/plugin/src/promise/adapter.ts#L187-L198),
+// so it returns the `Session.Info`
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/schema/src/session.ts#L32-L63). A fork's
+// row keeps its source in `fork_session_id` with `parent_id` null
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/core/src/session/projector.ts#L167-L168),
+// read back as `fork`, not `parentID`
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/core/src/session/info.ts#L18-L25), so a fork
+// stays a root.
 const record = async (ctx: Plugin.Context, sessionID: SessionRecord["id"]): Promise<Partial<SessionRecord>> => {
   try {
     return (await ctx.session.get({ sessionID })) ?? {}

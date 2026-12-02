@@ -2,14 +2,16 @@
 //!
 //! Writes the GLOBAL Kimi config (`<KIMI_CODE_HOME>/config.toml`, default
 //! `~/.kimi-code/config.toml`) — Kimi's documented hooks live in a top-level
-//! `[[hooks]]` array of tables.
+//! `[[hooks]]` array of tables
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L42>).
 //!
 //! Load-bearing details:
 //! - **NO `_pixtuoid` sentinel.** Kimi's `[[hooks]]` allows EXACTLY four fields
 //!   (`event`/`matcher`/`command`/`timeout`) and extra fields fail the config
-//!   load, so managed-entry detection keys on the **command's source marker**
-//!   instead (see [`is_managed_command`]), which is path-independent so it still
-//!   matches after a shim-path change.
+//!   load (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L51>),
+//!   so managed-entry detection keys on the **command's source marker** instead (see
+//!   [`is_managed_command`]), which is path-independent so it still matches after a
+//!   shim-path change.
 //! - **One command for all events.** Kimi's shim reads the event off stdin, so
 //!   every `[[hooks]]` entry carries the identical command. `matcher` is OMITTED
 //!   (match every tool).
@@ -47,9 +49,10 @@ pub(crate) const KIMI_EVENTS: &[&str] = &[
 const KIMI_HOOK_TIMEOUT_SECS: i64 = 5;
 
 /// The data-root dir Kimi actually reads: `$KIMI_CODE_HOME` verbatim (the ONE
-/// documented override; no `KIMI_HOME`/`KIMI_CONFIG_DIR`), else
-/// `<home>/.kimi-code`. Env is taken verbatim (no `~`-expand): the documented
-/// value is already shell-expanded/absolute.
+/// documented override,
+/// <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/configuration/env-vars.md?plain=1#L15-L21>;
+/// no `KIMI_HOME`/`KIMI_CONFIG_DIR`), else `<home>/.kimi-code`. Env is taken verbatim
+/// (no `~`-expand): the documented value is already shell-expanded/absolute.
 fn kimi_config_dir() -> Option<PathBuf> {
     resolve_config_dir(
         pixtuoid_core::platform::path_env("KIMI_CODE_HOME"),

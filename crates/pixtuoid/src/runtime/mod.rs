@@ -343,8 +343,10 @@ const QUIT_SIGNALS: [(tokio::signal::unix::SignalKind, &str); 4] = {
 
 /// The quit signal that ended a run. After the painter's teardown,
 /// [`reraise`](Self::reraise) hands it back to the kernel, so the exit status and a
-/// SIGQUIT core dump are its own (glibc, "Termination in Handler"); for SIGINT a
-/// waiting shell reads the death as the user's interrupt (cons.org/cracauer/sigint.html).
+/// SIGQUIT core dump are its own
+/// (<https://sourceware.org/glibc/manual/latest/html_node/Termination-in-Handler.html>);
+/// for SIGINT a waiting shell reads the death as the user's interrupt
+/// (<https://www.cons.org/cracauer/sigint.html>).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct QuitSignal(#[cfg(unix)] std::os::raw::c_int);
 
@@ -376,7 +378,8 @@ impl QuitSignal {
 /// kitty shared-memory unlink), so no signal can land in between and kill the
 /// process by its default disposition. A signal inherited as SIG_IGN stays
 /// unarmed: a handler would replace the ignore that `nohup`, or a
-/// non-job-control shell for a background job (POSIX Shell §2.12), gave a run
+/// non-job-control shell for a background job
+/// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_12>), gave a run
 /// meant to outlive its terminal.
 pub(crate) struct QuitArms(Vec<QuitArm>);
 
@@ -1158,7 +1161,7 @@ mod tests {
 /// Armed quit arms catch a signal raised before they are first polled — the
 /// window between arming and the loop that listens. The dispositions are
 /// process-wide, which only nextest's process per test isolates
-/// (nexte.st/docs/design/how-it-works/).
+/// (<https://nexte.st/docs/design/how-it-works/>).
 #[cfg(all(test, unix))]
 mod quit_arms {
     use super::{QUIT_SIGNALS, QuitArms, QuitSignal};

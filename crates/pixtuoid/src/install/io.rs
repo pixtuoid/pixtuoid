@@ -342,7 +342,8 @@ fn create_parent(target: &Path) -> Result<()> {
 /// pre-planted at `<target>.lock` fails the open rather than making us flock an
 /// arbitrary file, and an owner-only CREATE mode so a co-located user can't
 /// open+flock it and wedge every install/uninstall AND every config save
-/// (`flock(2)` grants an exclusive lock through a read-only descriptor, so a
+/// (`flock(2)` grants an exclusive lock through a read-only descriptor,
+/// <https://man7.org/linux/man-pages/man2/flock.2.html#DESCRIPTION>, so a
 /// umask-default 0644 sidecar would be enough for them).
 fn open_lock_sidecar(lock_path: &Path) -> std::io::Result<File> {
     let mut opts = OpenOptions::new();
@@ -605,7 +606,8 @@ fn locked(child: &Shared) -> std::sync::MutexGuard<'_, Box<dyn process_wrap::std
 
 /// How [`kill_running`] reaches a running CLI: its process group, which it
 /// leads, and which a terminal's Ctrl-C never reaches, since INTR signals the
-/// foreground group only (POSIX Base Definitions 11.1.9).
+/// foreground group only
+/// (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap11.html#tag_11_01_09>).
 #[cfg(unix)]
 pub(crate) type KillHandle = u32;
 

@@ -159,11 +159,11 @@ impl ImageProtocol {
     /// The most tiles, each its own image, one whole frame may hold, where the
     /// terminal's cost grows with the images on screen; `None` where it
     /// doesn't. Each image added scans those held — Ghostty's placements
-    /// (ghostty-org/ghostty `src/terminal/kitty/graphics_storage.zig`,
-    /// `addImage` → `removePlacementsByImageId`, `removeOrphans`), kitty's
-    /// images (kovidgoyal/kitty `kitty/graphics.c`, `handle_add_command` →
-    /// `remove_images`, `img_by_client_id`) — so a frame costs the tiles sent
-    /// times the tiles on screen.
+    /// (<https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/terminal/kitty/graphics_storage.zig#L445-L453>),
+    /// kitty's images
+    /// (<https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L965>,
+    /// <https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/graphics.c#L217-L218>)
+    /// — so a frame costs the tiles sent times the tiles on screen.
     pub(crate) fn image_budget(self) -> Option<u32> {
         match self {
             Self::Kitty => Some(KITTY_IMAGE_BUDGET),
@@ -362,7 +362,7 @@ pub(crate) enum ClassicReason {
     /// The terminal answered, and it has no graphics protocol.
     NoProtocol,
     /// Inside tmux with `allow-passthrough` off: no image, and no query for
-    /// one, reaches the terminal (tmux(1), `allow-passthrough`).
+    /// one, reaches the terminal (<https://man.openbsd.org/tmux.1#allow-passthrough>).
     TmuxPassthroughOff,
     /// The terminal has no image protocol the cutaway animates with
     /// ([`Detected::unanimated`]).
@@ -373,7 +373,7 @@ pub(crate) enum ClassicReason {
     /// Inside tmux, with a protocol other than kitty.
     ///
     /// A SIXEL or iTerm2 image sent through tmux's passthrough bypasses tmux
-    /// (tmux(1), `allow-passthrough`): tmux never holds it, so a pane or window
+    /// (<https://man.openbsd.org/tmux.1#allow-passthrough>): tmux never holds it, so a pane or window
     /// switch redraws the pane without it. kitty's Unicode placeholders are ordinary cells tmux stores
     /// and redraws.
     TmuxNeedsKitty(ImageProtocol),
@@ -946,9 +946,10 @@ pub(crate) static IN_GRID: std::sync::atomic::AtomicBool =
 
 /// The unwind's part for pixels in the grid: nothing unless this process
 /// `drew` some; then an ST that ends an image a failed write cut short, and
-/// ED 2. 1049 clears the alternate screen on the way IN (ctlseqs, "Use
-/// Alternate Screen Buffer ... clearing it first"), so nothing promises its
-/// pixels go on the way out.
+/// ED 2. 1049 clears the alternate screen on the way IN ("switch to the Alternate
+/// Screen Buffer, clearing it first",
+/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>),
+/// so nothing promises its pixels go on the way out.
 pub(crate) fn grid_unwind(drew: bool) -> Vec<u8> {
     if drew {
         [ST, b"\x1b[2J"].concat()

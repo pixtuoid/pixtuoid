@@ -4,8 +4,7 @@
 //!
 //! - kitty shows every tile through Unicode placeholders, which are ordinary
 //!   text, so a modal or tooltip drawn after them takes their cells as any
-//!   text would (<https://sw.kovidgoyal.net/kitty/graphics-protocol/>,
-//!   "Unicode placeholders").
+//!   text would (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
 //! - SIXEL and iTerm2 draw pixels at the cursor. Their cells are left out of
 //!   ratatui's diff, and a tile under text is sent without its text cells:
 //!   text and image never share a cell.
@@ -594,7 +593,7 @@ pub(crate) fn place_image_cell(buf: &mut Buffer, scene: Rect, at: Position, imag
 /// to ratatui's diff. One whose symbol stayed is `image` again, whatever style
 /// was drawn over it: a drop shadow's dim would rename the image a kitty
 /// placeholder names in its foreground colour
-/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/>, "Unicode placeholders").
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
 pub(crate) fn carve_image_cell(buf: &mut Buffer, scene: Rect, at: Position, image: &Cell) -> bool {
     let Some(cell) = image_cell(buf, scene, at) else {
         return false;

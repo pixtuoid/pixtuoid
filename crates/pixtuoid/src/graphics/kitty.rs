@@ -1,6 +1,6 @@
 //! A tile as a kitty image, shown through Unicode placeholders: the image is
 //! then ordinary text in cells, which a host like tmux stores and redraws
-//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/>, "Unicode placeholders").
+//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
 use std::hash::BuildHasher;
 use std::ops::RangeInclusive;
 use std::sync::OnceLock;
@@ -367,7 +367,7 @@ fn base_for(seed: u64) -> u32 {
 
 /// The escapes that (re)transmit `image` as image `id` through `medium` and
 /// make its virtual placement over the tile's cells, each wrapped for tmux's
-/// passthrough (tmux(1), `allow-passthrough`) when `tmux`. Shared memory that
+/// passthrough (<https://man.openbsd.org/tmux.1#allow-passthrough>) when `tmux`. Shared memory that
 /// can't be had falls back to the escapes.
 ///
 /// `q=2` on every chunk: a reply would arrive as input mid-frame.

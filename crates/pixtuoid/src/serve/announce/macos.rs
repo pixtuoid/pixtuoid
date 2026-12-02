@@ -1,7 +1,8 @@
 //! mDNSResponder's `DNSServiceRegister` ([dns_sd.h](https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2881.120.11/mDNSShared/dns_sd.h)),
 //! in libSystem, which std already links. Its replies arrive on a socket this
 //! future reads, since "the daemon may terminate its connection with a client
-//! that does not process the daemon's responses".
+//! that does not process the daemon's responses"
+//! (<https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2881.120.11/mDNSShared/dns_sd.h#L1119-L1120>).
 
 use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -164,11 +165,13 @@ impl Driver {
     }
 }
 
-/// A ref, deallocated on drop, which "will be deregistered".
+/// A ref, deallocated on drop, which "will be deregistered"
+/// (<https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2881.120.11/mDNSShared/dns_sd.h#L1133>).
 struct Service(ServiceRef);
 
 // SAFETY: dns_sd.h "does no locking internally" and leaves serializing a ref's
-// use to its client; only the one future that owns this one ever uses it.
+// use to its client (https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2881.120.11/mDNSShared/dns_sd.h#L417-L422);
+// only the one future that owns this one ever uses it.
 unsafe impl Send for Service {}
 
 impl Drop for Service {
