@@ -957,7 +957,7 @@ mod tests {
         item("omp.rs", "AGENT_SUBDIR", PATH_AXIS),
         item("omp.rs", "EXTENSIONS_SUBDIR", PATH_AXIS),
         item("omp.rs", "PROFILES_SUBDIR", PATH_AXIS),
-        item("omp.rs", "stem_chain", PATH_AXIS),
+        item("omp.rs", "SESSIONS_SUBDIR", PATH_AXIS),
         item("omp.rs", "normalize_profile_name", PATH_AXIS),
         item("omp.rs", "with_omp_dotenv", PATH_AXIS),
         item("omp.rs", "from_process", PATH_AXIS),
