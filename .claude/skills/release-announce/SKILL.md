@@ -17,11 +17,8 @@ Platform limits, rules and sources live in
 From the release itself, never from memory:
 - the version's changelog entry, the release page URL, and the install command
   for each channel the project file names;
-- the media already made for it, as the release's tag has it, since `main`
-  moves on: the README's images and GIFs (`git show v<version>:docs/images/<file>`),
-  release assets, and the site's clips, which are never committed, so render
-  them in a worktree at the tag (`git worktree add <dir> v<version>`, then
-  `just gen-media --only site` there);
+- the README's images and GIFs as the release's tag has them
+  (`git show v<version>:docs/images/<file>`), since `main` moves on;
 - `history.md` beside this file: where earlier releases were posted and when;
 - `project.md` beside this file: the maintainer's positions on the project.
   Write from it; it is what makes a first draft come out right.
@@ -126,7 +123,9 @@ project file and the reference, and fix what fails:
   and reads like the approved posts;
 - every behaviour it describes is in the project file's verified list, or you
   just checked it in the code, both at the release's tag;
-- its media shows nothing the release lacks;
+- its media shows nothing the release lacks, and the look the release ships:
+  if the tag's demo predates a look change the release carries, ask the
+  maintainer for one rendered at the tag;
 - it holds no story or motive the maintainer didn't give;
 - it names nothing on the project file's not-to-mention list, and nothing a
   user can't use today;
