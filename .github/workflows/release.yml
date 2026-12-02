@@ -189,7 +189,8 @@ jobs:
       # (https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases#best-practices-for-publishing-immutable-releases).
       - name: Fill and publish the draft release
         if: ${{ !contains(github.ref_name, '-') }}
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4 # zizmor: ignore[superfluous-actions] mature release action avoids hand-rolled gh release behavior
+        # zizmor: ignore[superfluous-actions] mature release action avoids hand-rolled gh release behavior
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           files: |
             artifacts/*.tar.gz
