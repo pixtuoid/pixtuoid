@@ -21,11 +21,14 @@ use anyhow::Result;
 ///
 /// Left out, though cmd's quoting rule names them
 /// (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#remarks>):
-/// - `!`: special only under delayed expansion (`cmd /V:ON`), which these hook
-///   runners don't enable;
+/// - `!`: special only under delayed expansion, which Microsoft documents a
+///   `cmd /C` line getting only from `/v:on`
+///   (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#parameters>),
+///   a flag these hook runners don't pass;
 /// - `~`: every 8.3 alias holds one;
-/// - `'` `+` `[` `]` `{` `}` `` ` ``: no metacharacter to the parser, per both sources
-///   above.
+/// - `+` `[` `]`: they end an internal command's name (the first source above,
+///   phase 7.1), and a drive- or UNC-rooted path never starts with one;
+/// - `'` `{` `}` `` ` ``: no metacharacter to the parser, per both sources above.
 ///
 /// Also left out of the parser model's specials: `@`, special only as a command's
 /// first character, which no hook path starts with; and `<0xFF>`, a byte whose
@@ -76,9 +79,9 @@ fn resolve_windows_command(
         Some((_, Some(c))) => c,
         None => bad,
     };
-    let path = crate::strip_control_chars(path);
+    let shown = crate::display_path(std::path::Path::new(path));
     anyhow::bail!(
-        "pixtuoid-hook is at a path containing {bad:?} ({path}) that the cmd.exe /C hook \
+        "pixtuoid-hook is at a path containing {bad:?} ({shown}) that the cmd.exe /C hook \
          runner can't safely invoke, and no DOS 8.3 short form of it is free of {kept:?} \
          (the volume may keep no 8.3 names, or the component already fits 8.3). \
          Install pixtuoid to a path of ordinary characters (e.g. %USERPROFILE%\\.cargo\\bin \

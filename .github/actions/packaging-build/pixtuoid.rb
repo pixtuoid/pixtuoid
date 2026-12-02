@@ -18,9 +18,6 @@ class Pixtuoid < Formula
   end
 
   def install
-    # Drop upstream's x86_64 Linux lld linker pin
-    rm ".cargo/config.toml"
-
     system "cargo", "install", *std_cargo_args(path: "crates/pixtuoid")
     system "cargo", "install", *std_cargo_args(path: "crates/pixtuoid-hook")
 
