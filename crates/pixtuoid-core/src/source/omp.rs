@@ -18,7 +18,7 @@
 //! [`extensibility/`](https://github.com/can1357/oh-my-pi/tree/v19.3.0/packages/coding-agent/src/extensibility)
 //! (extension events).
 
-use std::collections::BTreeMap;
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 use crate::source::decoder::DecodeResult as Result;
@@ -203,14 +203,18 @@ pub fn omp_extensions_dir() -> Option<PathBuf> {
 /// [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L267-L270)
 /// honors.
 fn overlaid_env() -> OmpEnv {
-    with_omp_dotenv(&OmpEnv::from_process(), &|p| {
-        // Lossy, as upstream's `readFileSync(…, "utf-8")` decodes under Bun
-        // (https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/bun_core/string/immutable.rs#L2674-L2692),
-        // so a stray non-UTF-8 byte hides none of the file's keys.
-        std::fs::read(p)
-            .ok()
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-    })
+    with_omp_dotenv(
+        &OmpEnv::from_process(),
+        &|p| {
+            // Lossy, as upstream's `readFileSync(…, "utf-8")` decodes under Bun
+            // (https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/bun_core/string/immutable.rs#L2674-L2692),
+            // so a stray non-UTF-8 byte hides none of the file's keys.
+            std::fs::read(p)
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+        },
+        EnvNameCase::HOST,
+    )
 }
 
 /// The process environment omp's resolver reads, injected so every arm — the
@@ -500,7 +504,11 @@ fn xdg_app_root(
 /// <https://bun.com/docs/runtime/environment-variables#setting-environment-variables>),
 /// unreachable out-of-process because pixtuoid never knows which directory
 /// omp was launched from.
-fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpEnv {
+fn with_omp_dotenv(
+    env: &OmpEnv,
+    read: &dyn Fn(&Path) -> Option<String>,
+    names: EnvNameCase,
+) -> OmpEnv {
     let agent_dir = resolve_omp_agent_dir_parts(env).map(|(dir, _, _)| dir);
     let config_root = omp_config_root(env, resolve_profile(env).as_deref());
     let files = [
@@ -514,11 +522,11 @@ fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpE
         .into_iter()
         .flatten()
         .filter_map(|p| read(&p))
-        .flat_map(|text| parse_omp_env_file(&text))
+        .flat_map(|text| parse_omp_env_file(&text, names))
     {
         // The falsy fill test (`!Bun.env[key]`) splits by kind: a NAME keeps whatever
         // the shell had, while `path_env` already resolved a blank PATH to `None`.
-        match key.as_str() {
+        match &*names.fold(&key) {
             "PI_CONFIG_DIR" => fill_name(&mut out.config_dir_name, value),
             "PI_PROFILE" => fill_name(&mut out.pi_profile_live, value),
             "PI_CODING_AGENT_DIR" => fill_path(&mut out.agent_dir, value),
@@ -529,16 +537,19 @@ fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpE
     out
 }
 
-/// Fill a NAME slot the shell left unset or blank (upstream's
-/// [falsy test](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L387)).
+/// Fill a NAME slot the shell left unset or empty (upstream's
+/// [falsy test](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L387),
+/// for which a whitespace-only value is set).
 fn fill_name(slot: &mut Option<String>, value: String) {
-    if slot.as_deref().is_none_or(|s| s.trim().is_empty()) {
+    if slot.as_deref().is_none_or(str::is_empty) {
         *slot = Some(value);
     }
 }
 
 /// Fill a PATH slot the shell left unset. `platform::path_env` already mapped a
-/// blank value to `None`, so absence IS the falsy test here.
+/// blank value to `None`: a whitespace-only one is truthy upstream, but it
+/// [resolves](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L382)
+/// against omp's cwd, which pixtuoid never knows.
 fn fill_path(slot: &mut Option<PathBuf>, value: String) {
     if slot.is_none() && !value.trim().is_empty() {
         *slot = Some(PathBuf::from(value));
@@ -550,9 +561,11 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 /// NUL-free values
 /// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
 /// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
-/// upstream lets it OVERRIDE an explicit `PI_` key.
-fn parse_omp_env_file(text: &str) -> BTreeMap<String, String> {
-    let mut out: BTreeMap<String, String> = DotenvParser::parse(text)
+/// upstream lets it OVERRIDE an explicit `PI_` key. The pairs keep the object's
+/// order: on Windows two of its keys can name one var, and the overlay's first
+/// fill wins.
+fn parse_omp_env_file(text: &str, names: EnvNameCase) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = DotenvParser::parse(text, names)
         .into_iter()
         .filter(|(k, v)| is_valid_env_name(k) && !v.contains('\0'))
         .collect();
@@ -560,8 +573,43 @@ fn parse_omp_env_file(text: &str) -> BTreeMap<String, String> {
         .iter()
         .filter_map(|(k, v)| Some((format!("PI_{}", k.strip_prefix("OMP_")?), v.clone())))
         .collect();
-    out.extend(aliases);
+    // A JS property write: exact-case on every host, in place or appended.
+    for (key, value) in aliases {
+        match out.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => *v = value,
+            None => out.push((key, value)),
+        }
+    }
     out
+}
+
+/// How env var names compare. Windows' are case-insensitive, and Bun follows
+/// it both in its dotenv
+/// [map](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/dotenv/env_loader.rs#L1310-L1317)
+/// and in `process.env`, which
+/// [`Bun.env` is](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/jsc/bindings/BunObject.cpp#L104-L111)
+/// ([its proxy upper-cases every key](https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/js/builtins/ProcessObjectInternals.ts#L483-L519)).
+#[derive(Clone, Copy)]
+enum EnvNameCase {
+    Exact,
+    /// ASCII is enough: every name compared passed Bun's ASCII key charset.
+    AsciiCaseInsensitive,
+}
+
+impl EnvNameCase {
+    const HOST: Self = if cfg!(windows) {
+        Self::AsciiCaseInsensitive
+    } else {
+        Self::Exact
+    };
+
+    /// The form two names that compare equal share.
+    fn fold(self, name: &str) -> Cow<'_, str> {
+        match self {
+            Self::Exact => Cow::Borrowed(name),
+            Self::AsciiCaseInsensitive => Cow::Owned(name.to_ascii_uppercase()),
+        }
+    }
 }
 
 /// Bun's `WHITESPACE_CHARS`: ASCII only, so a value keeps the NBSP `str::trim`
@@ -580,18 +628,25 @@ struct DotenvParser<'a> {
 }
 
 impl<'a> DotenvParser<'a> {
-    /// Every assignment in `src`, a later duplicate winning.
-    fn parse(src: &'a str) -> BTreeMap<String, String> {
+    /// Every assignment in `src` in first-seen order; a later duplicate, as
+    /// `names` compares them, replaces the value but keeps the first spelling.
+    fn parse(src: &'a str, names: EnvNameCase) -> Vec<(String, String)> {
         // `parse_bytes` drops the UTF-8 BOM Notepad writes.
         let mut p = Self {
             rest: src.strip_prefix('\u{feff}').unwrap_or(src),
         };
-        let mut out = BTreeMap::new();
+        let mut out: Vec<(String, String)> = Vec::new();
         while !p.rest.is_empty() {
             match p.parse_key(true) {
                 Some(key) => {
                     let value = p.parse_value();
-                    out.insert(key.to_owned(), value);
+                    match out
+                        .iter_mut()
+                        .find(|(k, _)| names.fold(k) == names.fold(key))
+                    {
+                        Some((_, v)) => *v = value,
+                        None => out.push((key.to_owned(), value)),
+                    }
                 }
                 None => p.skip_line(),
             }
@@ -2718,10 +2773,20 @@ mod tests {
         );
     }
 
+    /// [`dotenv_sessions_as`] with POSIX's exact-case env names.
+    fn dotenv_sessions(
+        vars: &[(&str, &str)],
+        files: &[(&str, &str)],
+        existing_xdg: Option<&str>,
+    ) -> PathBuf {
+        dotenv_sessions_as(EnvNameCase::Exact, vars, files, existing_xdg)
+    }
+
     /// [`resolve_omp_sessions_dir`] with omp's `.env` overlay applied first.
     /// `files` maps an absolute `.env` path to its contents; a path absent from
     /// it does not exist, so the empty table is the no-files baseline.
-    fn dotenv_sessions(
+    fn dotenv_sessions_as(
+        names: EnvNameCase,
         vars: &[(&str, &str)],
         files: &[(&str, &str)],
         existing_xdg: Option<&str>,
@@ -2743,12 +2808,16 @@ mod tests {
             agent_dir: get_path("PI_CODING_AGENT_DIR"),
             xdg_data_home: get_path("XDG_DATA_HOME"),
         };
-        let overlaid = with_omp_dotenv(&env, &|p| {
-            files
-                .iter()
-                .find(|(n, _)| Path::new(n) == p)
-                .map(|(_, c)| (*c).to_owned())
-        });
+        let overlaid = with_omp_dotenv(
+            &env,
+            &|p| {
+                files
+                    .iter()
+                    .find(|(n, _)| Path::new(n) == p)
+                    .map(|(_, c)| (*c).to_owned())
+            },
+            names,
+        );
         resolve_omp_sessions_dir(&overlaid, true, &|p| {
             existing_xdg.is_some_and(|x| p == Path::new(x))
         })
@@ -2794,7 +2863,17 @@ mod tests {
                 None
             ),
             Path::new("/home/u/.pi/agent/sessions"),
-            "a set-but-blank NAME yields to a file, as upstream's falsy test does"
+            "a set-but-empty NAME yields to a file, as upstream's falsy test does"
+        );
+        // Only `""` is falsy, so a whitespace-only NAME is set and keeps its value.
+        assert_eq!(
+            dotenv_sessions(
+                &[("PI_CONFIG_DIR", " ")],
+                &[(HOME_ENV, "PI_CONFIG_DIR=.pi")],
+                None
+            ),
+            Path::new("/home/u/ /agent/sessions"),
+            "a whitespace-only NAME is truthy upstream, so no file overrides it"
         );
         // The other direction: a blank value IN a file is not a definition, so it
         // never claims the first-to-define slot from a later file.
@@ -2965,12 +3044,55 @@ mod tests {
         );
     }
 
+    /// The [`EnvNameCase::AsciiCaseInsensitive`] arm, Windows', on any host.
+    #[test]
+    fn a_dotenv_key_names_its_var_in_any_case_on_windows() {
+        use EnvNameCase::{AsciiCaseInsensitive as Windows, Exact as Posix};
+        const HOME_ENV: &str = "/home/u/.env";
+        let default = Path::new("/home/u/.omp/agent/sessions");
+        let lower = [(HOME_ENV, "pi_coding_agent_dir=/data/omp")];
+        assert_eq!(
+            dotenv_sessions_as(Windows, &[], &lower, None),
+            Path::new("/data/omp/sessions")
+        );
+        assert_eq!(dotenv_sessions_as(Posix, &[], &lower, None), default);
+        // Bun's map keeps a name's first spelling and its last value.
+        assert_eq!(
+            parse_omp_env_file("PI_CODING_AGENT_DIR=/a\npi_coding_agent_dir=/b", Windows),
+            [("PI_CODING_AGENT_DIR".to_owned(), "/b".to_owned())]
+        );
+        // The `OMP_` alias is an exact-case write: it replaces `PI_X` in place but
+        // lands after a differently-cased `pi_x`, which the overlay meets first…
+        assert_eq!(
+            dotenv_sessions_as(
+                Windows,
+                &[],
+                &[(
+                    HOME_ENV,
+                    "pi_coding_agent_dir=/explicit\nOMP_CODING_AGENT_DIR=/aliased"
+                )],
+                None
+            ),
+            Path::new("/explicit/sessions")
+        );
+        // …and only an upper-case `OMP_` prefix aliases.
+        assert_eq!(
+            dotenv_sessions_as(
+                Windows,
+                &[],
+                &[(HOME_ENV, "omp_coding_agent_dir=/aliased")],
+                None
+            ),
+            default
+        );
+    }
+
     /// Bun's grammar, which [`DotenvParser`] cites: a quote spans lines, so a
     /// per-line or `split('=')` reading gets it wrong in both directions.
     #[test]
     fn dotenv_parsing_matches_buns_parser() {
-        let got = parse_omp_env_file;
-        let kv = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        let got = |text: &str| parse_omp_env_file(text, EnvNameCase::Exact);
+        let kv = |pairs: &[(&str, &str)]| -> Vec<(String, String)> {
             pairs
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -3085,16 +3207,11 @@ mod tests {
         });
     }
 
-    /// A byte that is not UTF-8 costs only its own text, as in upstream's read
-    /// (`overlaid_env`), never the file's other keys.
-    #[test]
-    fn a_dotenv_that_is_not_utf8_still_moves_the_sessions_dir() {
+    /// The PRODUCTION [`omp_sessions_dir`] under a temp home whose only `.env`
+    /// holds `dotenv`, every var it reads unset; and that home's default root.
+    fn live_sessions_dir(dotenv: &[u8]) -> (Option<PathBuf>, PathBuf) {
         let home = tempfile::tempdir().unwrap();
-        std::fs::write(
-            home.path().join(".env"),
-            b"# caf\xe9\nPI_CODING_AGENT_DIR=/from/dotenv\n",
-        )
-        .unwrap();
+        std::fs::write(home.path().join(".env"), dotenv).unwrap();
         let pinned = [
             ("OMP_PROFILE", None),
             ("PI_PROFILE", None),
@@ -3104,12 +3221,24 @@ mod tests {
             ("HOME", Some(home.path().as_os_str())),
             ("USERPROFILE", Some(home.path().as_os_str())),
         ];
-        temp_env::with_vars(pinned, || {
-            assert_eq!(
-                omp_sessions_dir(),
-                Some(PathBuf::from("/from/dotenv").join("sessions"))
-            );
-        });
+        let got = temp_env::with_vars(pinned, omp_sessions_dir);
+        (got, home.path().join(".omp").join("agent").join("sessions"))
+    }
+
+    /// A byte that is not UTF-8 costs only its own text, as in upstream's read
+    /// (`overlaid_env`), never the file's other keys.
+    #[test]
+    fn a_dotenv_that_is_not_utf8_still_moves_the_sessions_dir() {
+        let (got, _) = live_sessions_dir(b"# caf\xe9\nPI_CODING_AGENT_DIR=/from/dotenv\n");
+        assert_eq!(got, Some(PathBuf::from("/from/dotenv").join("sessions")));
+    }
+
+    /// Production compares names as its host does ([`EnvNameCase::HOST`]).
+    #[test]
+    fn a_lowercase_dotenv_key_moves_the_sessions_dir_only_on_windows() {
+        let (got, default) = live_sessions_dir(b"pi_coding_agent_dir=/from/dotenv\n");
+        let folded = PathBuf::from("/from/dotenv").join("sessions");
+        assert_eq!(got, Some(if cfg!(windows) { folded } else { default }));
     }
 
     // -- extension-bridge hook payloads (#951) ------------------------------
