@@ -107,16 +107,19 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
+      // What the switch holds when storage throws, as it does when the visitor blocks site
+      // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
+      let keysOn = true;
       window.__pixKeys = {
-        // The page may claim the key: no modifier chord, no typing surface, and not the
-        // keypress that skips the boot splash (inert blocks focus and clicks, not
-        // document-level keydown: https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees).
+        // The page may claim this key: no modifier chord, boot-splash skip or typing surface.
         claimable: function (e) {
           const t = e.target;
           return !(
             e.ctrlKey ||
             e.metaKey ||
             e.altKey ||
+            // the boot splash's skip keypress: inert blocks focus and clicks, not document-level
+            // keydown (https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees)
             document.documentElement.dataset.booting === '1' ||
             (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))
           );
@@ -141,10 +144,11 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           try {
             return localStorage.getItem('pix-keys') !== 'off';
           } catch (e) {
-            return true;
+            return keysOn;
           }
         },
         setEnabled: function (on) {
+          keysOn = on;
           try {
             localStorage.setItem('pix-keys', on ? 'on' : 'off');
           } catch (e) {}

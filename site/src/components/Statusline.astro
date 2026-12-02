@@ -134,14 +134,15 @@ const FEED_ROTATE_MS = 6000;
             {f.fl} <span class="sl__floorname">{floorName(f)}</span>
           </button>)}
           <div class="sl__keysrow">
-            <label class="sl__keyslabel" for="sl-keys">keyboard shortcuts</label>
+            <label for="sl-keystoggle">keyboard shortcuts</label>
             <button
-              id="sl-keys"
+              id="sl-keystoggle"
               class="sl__keystoggle"
               type="button"
               data-keys-toggle
               role="switch"
               aria-checked="true"
+              aria-describedby="sl-keys"
             >
               <span data-keys-state>on</span>
             </button>
@@ -193,7 +194,7 @@ const FEED_ROTATE_MS = 6000;
   {
     /* deliberately AFTER #sl-install: bundling this into the index fragment
       above silently swaps the two rightmost items */
-    index && <span class="sl__keys" aria-hidden="true"> keys 1–{FLOORS.length} </span>
+    index && <span id="sl-keys" class="sl__keys" aria-hidden="true"> keys 1–{FLOORS.length} </span>
   }
 </div>
 
@@ -556,7 +557,7 @@ const FEED_ROTATE_MS = 6000;
       keysToggle.setAttribute('aria-checked', on ? 'true' : 'false');
       keysState.textContent = on ? 'on' : 'off';
     }
-    if (keysToggle && window.__pixKeys) {
+    if (keysToggle) {
       renderKeys(window.__pixKeys.enabled());
       keysToggle.addEventListener('click', function () {
         const next = !window.__pixKeys.enabled();

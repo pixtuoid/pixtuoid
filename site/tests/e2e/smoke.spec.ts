@@ -1294,6 +1294,50 @@ test('t, the dracula sequence and the channel digits honour the keyboard-shortcu
   await expect(channel).toBeVisible();
 });
 
+test('WCAG 2.1.4: with the switch off, no printable key changes the page from any focus a shortcut reads', async ({
+  browser,
+}) => {
+  // Reduced motion: rides and tunes are then synchronous, so a key that leaked shows at once.
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    localStorage.setItem('pix-keys', 'off');
+  });
+  await page.goto('./');
+  // Printable ASCII but Space, whose native scroll no shortcut owns.
+  const keys = Array.from({ length: 0x7e - 0x20 }, (_, i) => String.fromCharCode(0x21 + i));
+  const state = () =>
+    page.evaluate(() => ({
+      theme: document.documentElement.dataset.theme,
+      style: document.documentElement.getAttribute('style'),
+      scrollY: window.scrollY,
+      hash: location.hash,
+      stages: Array.from(document.querySelectorAll<HTMLElement>('[data-stage]'), (s) => s.hidden),
+    }));
+  const floors = await page.locator('[data-floor]').evaluateAll((els) => els.map((el) => el.id));
+  const contexts: [string, () => Promise<void>][] = [
+    ['body', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())],
+    ...floors.map((id): [string, () => Promise<void>] => [
+      `#${id}`,
+      () =>
+        page.evaluate((id) => {
+          const sec = document.getElementById(id)!;
+          sec.setAttribute('tabindex', '-1');
+          sec.focus({ preventScroll: true });
+        }, id),
+    ]),
+    ['the statusline', () => page.locator('[data-floor-toggle]').focus()],
+  ];
+  for (const [name, focus] of contexts) {
+    await focus();
+    const before = await state();
+    await page.keyboard.type(keys.join(''));
+    expect.soft(await state(), `keys typed with focus on ${name}`).toEqual(before);
+  }
+  await context.close();
+});
+
 test('crisp AA captions overlay the live office (name badges + neon board)', async ({ page }) => {
   const errors = watchErrors(page);
   // Lighthouse's color-contrast (axe-core 4.14.0, axe.js:29626-29633, calculateBlendedForegroundColor)
@@ -2150,6 +2194,7 @@ test('WCAG 2.1.4: the statusline keys toggle turns the digit shortcuts off, then
   await expect(page.locator('[data-lift-digit]')).toHaveText('2F', { timeout: 10_000 });
   await page.locator('[data-floor-toggle]').click();
   const keysToggle = page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
+  await expect(keysToggle).toHaveAccessibleDescription(`keys 1–${FLOORS.length}`);
   await keysToggle.click();
   await expect(keysToggle).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('3');
@@ -2159,6 +2204,35 @@ test('WCAG 2.1.4: the statusline keys toggle turns the digit shortcuts off, then
   await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('3');
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+});
+
+test('WCAG 2.1.4: with site data blocked, the keys switch still turns the shortcuts off and shows their state', async ({
+  browser,
+}) => {
+  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked shows at once.
+  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const blocked = () => {
+      throw new DOMException('persistence blocked', 'SecurityError');
+    };
+    Storage.prototype.getItem = blocked;
+    Storage.prototype.setItem = blocked;
+  });
+  await page.goto('./');
+  await page.locator('[data-floor-toggle]').click();
+  const keysToggle = page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
+  await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
+  await keysToggle.click();
+  await expect(keysToggle).toHaveAttribute('aria-checked', 'false');
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('3');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await keysToggle.click();
+  await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('3');
+  await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+  await context.close();
 });
 
 test('the clock forces night after hours and clears on an explicit theme act', async ({ page }) => {
