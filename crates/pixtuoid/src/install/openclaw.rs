@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::install::io;
 use crate::install::merge::{emit_json, parse_json_or_empty, prune_empty, prune_empty_root};
-use crate::install::target::MergeOutcome;
+use crate::install::target::{MergeOutcome, PluginWrite};
 
 pub(crate) const PLUGIN_ID: &str = "pixtuoid";
 pub(crate) const PLUGIN_NAME: &str = "Pixtuoid";
@@ -407,15 +407,23 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 }
 
 /// The step a connect that wrote `content` leaves a RUNNING gateway: its
-/// [`restart_step`], else, when it replaced a plugin file, the reload upstream
-/// names for "source or manifest edits", as the gateway "reuses its current
-/// plugin inventory until startup or an explicit owner update"
+/// [`restart_step`], else, when it wrote a plugin file that no config change
+/// loads as new, the reload upstream names for "source or manifest edits", as
+/// the gateway "reuses its current plugin inventory until startup or an
+/// explicit owner update"
 /// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303>).
-pub(crate) fn post_install_hint(content: &str, plugin_replaced: bool) -> Option<&'static str> {
+pub(crate) fn post_install_hint(
+    content: &str,
+    changed: bool,
+    plugin: PluginWrite,
+) -> Option<&'static str> {
+    // A config change hot-reloads the plugins (`restart_step`'s cite), which
+    // loads a first install's created files but none it replaced.
+    let unloaded = plugin.replaced || (plugin.written && !changed);
     serde_json::from_str(content)
         .ok()
         .and_then(|root| restart_step(&root))
-        .or(plugin_replaced.then_some(
+        .or(unloaded.then_some(
             "a RUNNING gateway keeps the old plugin until `openclaw plugins reload pixtuoid`",
         ))
 }

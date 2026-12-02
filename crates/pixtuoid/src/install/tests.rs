@@ -651,7 +651,8 @@ fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
 
 /// A hot reload loads a first install's plugin, never an overwritten one, so a
 /// connect that replaces the plugin, as a moved hook binary does, names its
-/// reload whether or not the config changed too.
+/// reload whether or not the config changed too, as does one that recreates it
+/// under a config left as it was.
 #[test]
 fn an_openclaw_connect_that_replaces_the_plugin_names_its_reload() {
     let oc_home = tempfile::TempDir::new().unwrap();
@@ -674,6 +675,10 @@ fn an_openclaw_connect_that_replaces_the_plugin_names_its_reload() {
         let hint = connect("/c/pixtuoid-hook").expect("replaced beside a config write");
         assert!(hint.contains(&reload), "{hint}");
         assert_eq!(connect("/c/pixtuoid-hook"), None, "nothing changed");
+        let plugin_dir = oc_home.path().join("plugins").join(openclaw::PLUGIN_ID);
+        std::fs::remove_file(plugin_dir.join("index.js")).unwrap();
+        let hint = connect("/c/pixtuoid-hook").expect("recreated under an unchanged config");
+        assert!(hint.contains(&reload), "{hint}");
     });
 }
 
