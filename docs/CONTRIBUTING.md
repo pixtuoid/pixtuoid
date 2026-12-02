@@ -216,17 +216,19 @@ itself:
   across branches swaps uplifted examples and builds one branch's types into
   another.
 - **Check `df -h /` before parallel builds.** A target runs to several GB.
-- **Another Cargo repo's copy stays outside this tree.** Nested under it,
-  Cargo's upward `[workspace]` search adopts it, so every cargo command in it
-  fails ([Cargo](https://doc.rust-lang.org/cargo/reference/workspaces.html)).
-  Its session deletes the copy when the subagent ends.
+- **Another Cargo repo's copy stays outside this tree.** Nested in it, a copy
+  whose manifest declares no `[workspace]` resolves to this tree's root, which
+  rejects it, so every cargo command in it fails
+  ([Cargo](https://doc.rust-lang.org/cargo/reference/workspaces.html)). The
+  session whose subagent made the copy deletes it once that subagent ends.
 - **A deliverable a session reads after its subagent ends goes to the main
-  checkout's gitignored `target/<agent>/`.** Claude Code removes a worktree
-  with no new commits, whatever its gitignored files hold
+  checkout's gitignored `target/<agent>/`, written from the shell.** Claude
+  Code can remove a subagent's worktree once its `git status` is clean and it
+  has no new commits, gitignored files aside, and it refuses a worktree
+  subagent's Edit or Write into the main checkout, though not a `cp`
   ([worktrees](https://code.claude.com/docs/en/worktrees.md)).
 - **A subagent that builds runs `cargo clean` on its worktree last.** Its
-  target holds several GB until the worktree goes, and idle ones ran the disk
-  short three times in one day.
+  target otherwise stays until the worktree goes.
 - **Remove a PR's worktree and local branch once it merges.**
 - **Add to an open PR first.** A change to a surface an open PR already
   touches goes into that PR.

@@ -1,6 +1,6 @@
 ---
 name: release-announce
-description: Prepare a release's announcements for every platform it belongs on — X, Threads, Bluesky, Mastodon, 即刻, Reddit, 小红书, V2EX, Hacker News, Bilibili/YouTube Shorts, This Week in Rust, Terminal Trove, awesome lists, Product Hunt — as per-platform drafts or fact sheets for the maintainer to review and post. Use it after a version ships, or whenever someone asks to announce, promote or post about a release ("发版宣传", "写发布帖", "post v0.22 on reddit/小红书/X", "announce the new version"), even when only one platform is named.
+description: Prepare a pixtuoid release's announcements for every platform it belongs on — X, Threads, Bluesky, Mastodon, 即刻, Reddit, 小红书, V2EX, Hacker News, Bilibili/YouTube Shorts, This Week in Rust, Terminal Trove, awesome lists, Product Hunt — as per-platform drafts or fact sheets for the maintainer to review and post. Use it after a version ships, or whenever someone asks to announce, promote or post about a release ("发版宣传", "写发布帖", "post v0.22 on reddit/小红书/X", "announce the new version"), even when only one platform is named.
 ---
 
 # Release announcements
@@ -22,7 +22,7 @@ From the release itself, never from memory:
 - the media already made for it: README images and GIFs, site clips, release
   assets;
 - `history.md` beside this file: where earlier releases were posted and when;
-- `projects/pixtuoid.md`: why the project exists, its voice, where its
+- `project.md` beside this file: why the project exists, its voice, where its
   verified behaviour lives, what not to mention, and the maintainer's approved
   posts. Write from it; it is what makes a first draft come out right.
 
@@ -78,7 +78,7 @@ What each one gets depends on who may write it (the table in the reference):
   labelling regulation in the reference applies to whoever publishes; name it
   once, and the maintainer decides whether to turn the platform's AI label on.
 - **Reddit**: every tool here is blocked from it, the Claude Chrome extension
-  included ("not allowed due to safety restrictions", observed 2026-11-03). Ask the maintainer to
+  included ("not allowed due to safety restrictions"; opinion, observed 2026-11-03). Ask the maintainer to
   paste each target subreddit's rules page, draft to them, and leave the
   posting to the maintainer. If the rules ban AI-written posts, treat it as
   human-only.
@@ -114,7 +114,7 @@ Make one file per shape a chosen platform needs, from the release's own demo:
 
 Reach a shape by padding and integer nearest-neighbour scaling only: a
 fractional resample smears pixel art. The first frame is the cover on
-Mastodon web, 小红书, B站 and Shorts, so pick one that explains itself, and
+Mastodon web and 小红书 (and, opinion, on B站 and Shorts), so pick one that explains itself, and
 every word on a band is a claim, verified like the draft's. Look at each file
 after the platform re-encodes it, and never ship one it will reject.
 

@@ -15,7 +15,7 @@ it decides a post; rules change.
 | awesome-claude-code | Human only: recommendations "must be created by human beings" | https://github.com/hesreallyhim/awesome-claude-code/blob/main/CONTRIBUTING.md |
 | 小红书, 即刻, B站 | Generated content must be declared and carry the platform's AI label (《人工智能生成合成内容标识办法》 Art. 10, in force 2025-09-01) | https://www.cac.gov.cn/2025-03/14/c_1743654684782215.htm |
 | X, Threads, Bluesky, Mastodon | No rule found against drafted text; posting through an API needs X's "Automated" label | https://docs.x.com/developer-guidelines |
-| Reddit | Unread: Reddit blocks every tool fetch. Read each subreddit's rules in the browser before drafting | old.reddit.com/r/<sub>/about/rules |
+| Reddit | Unread: Reddit blocks every tool fetch (opinion, observed 2026-11-03). Read each subreddit's rules in the browser before drafting | old.reddit.com/r/<sub>/about/rules |
 
 ## Limits and norms
 
@@ -39,16 +39,16 @@ it decides a post; rules change.
 ### Threads
 - 500 chars, ≤5 links, 1 topic tag; the first URL becomes the preview card (https://developers.facebook.com/docs/threads/posts).
 - Images JPEG/PNG ≤8 MB, 320–1440 px wide; video MOV/MP4 ≤300 s, 9:16 recommended; carousel 2–20 (https://developers.facebook.com/docs/threads/overview).
-- GIFs only through GIPHY on text-only posts: convert a demo GIF to MP4 (observed).
+- GIFs only through GIPHY on text-only posts: convert a demo GIF to MP4 (opinion, observed).
 - Meta bans posting "at very high frequencies" and engagement bait (https://transparency.meta.com/policies/community-standards/spam/).
 - "Replies account for almost half of the views"; media posts that also carry text do "significantly better"; posting on weekends "may help" (https://creators.instagram.com/threads). Tagged topics "generally receive more views" (about.fb.com/news/2025/03/new-threads-features-more-personalized-experience-you-control).
-- The link card works only on text posts: a video post carries the link as plain text (developers.facebook.com/docs/threads/posts). `alt_text` on images and video (…/threads/posts/accessibility). Feed video plays muted (observed).
+- The link card works only on text posts: a video post carries the link as plain text (developers.facebook.com/docs/threads/posts). `alt_text` on images and video (…/threads/posts/accessibility). Feed video plays muted (opinion, observed).
 - Communities (Tech Threads among them) also surface in For You (about.fb.com/news/2025/10/introducing-threads-communities, search index).
 
 ### Bluesky
 - 300 graphemes; 4 images ≤2 MB each; 1 MP4 ≤300 MB; ≤8 tags (atproto lexicons, `app/bsky/feed/post`, `embed/images`, `embed/video`).
 - A post has ONE embed (images, video, external, record…): a video post's link is a facet in the text, with no card (`app/bsky/feed/post.json`).
-- Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (`embed/video.json`); it autoplays (bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (observed).
+- Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (`embed/video.json`); it autoplays (bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (opinion, observed).
 - Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky).
 - No repetitive posting; label commercial content (https://bsky.social/about/support/community-guidelines).
 
@@ -76,7 +76,7 @@ it decides a post; rules change.
 
 ### V2EX
 - 分享创造 is for an independent developer's own work; marketing belongs in 推广, and repeat misplacement "可能会对账号产生影响" (https://www.v2ex.com/help/node).
-- Plain first-person titles are the norm, "做了个 X，…" plus a concrete ask (observed, not a rule).
+- Plain first-person titles are the norm, "做了个 X，…" plus a concrete ask (opinion, observed, not a rule).
 - A topic can move node within 10 minutes (help/node). The image host is paid: embed media by URL, e.g. the README's (https://www.v2ex.com/help). Zero-information replies get deleted (about).
 
 ### Hacker News (Show HN)
