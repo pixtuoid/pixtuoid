@@ -1601,14 +1601,22 @@ mod tests {
         std::fs::write(subagents.join("agent-a1.jsonl"), "{}\n").expect("write");
         let meta = subagents.join("agent-a1.meta.json");
         std::fs::write(&meta, "{\n  \"agentType\": \"general-purpose\"\n}").expect("write");
-        let units = recorded_lines(root.path(), &meta).expect("recorded");
+        let lines = |file: &Path| -> Vec<String> {
+            (recorded_lines(root.path(), file)
+                .expect("recorded")
+                .into_iter())
+            .map(|unit| unit.line)
+            .collect()
+        };
+        let units = lines(&meta);
         assert_eq!(units.len(), 1, "{units:?}");
         #[cfg(unix)]
         {
-            let alias = root.path().join("alias.jsonl");
-            std::os::unix::fs::symlink(&meta, &alias).expect("link");
-            let units = recorded_lines(root.path(), &alias).expect("recorded");
-            assert_eq!(units.len(), 1, "{units:?}");
+            // Listed too, and sorted before the meta file it links to.
+            let hooks = capture.join(HOOK_PAYLOADS);
+            std::os::unix::fs::symlink(&meta, &hooks).expect("link");
+            assert_eq!(lines(&meta), units);
+            assert_eq!(lines(&hooks), units);
         }
     }
 

@@ -543,25 +543,23 @@ pub fn jsonl_files_under(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Every regular file of a `source` capture under `dir`, sorted, none through a
-/// link: what its watcher reads there ([`watched_under`]), its [`HOOK_PAYLOADS`]
-/// and each read transcript's meta file, but a run dir's [`DRIVER_COPY`]. The
-/// recorder copies, strips, scans and replaces these; the corpus gates claim
-/// them, and a wire file beside them they don't is an orphan ([`unclaimed`]).
+/// Every file of a `source` capture under `dir`, sorted: what its watcher reads
+/// there ([`watched_under`]), its [`HOOK_PAYLOADS`] and each read transcript's
+/// meta file, but a run dir's [`DRIVER_COPY`]. The recorder copies, strips, scans
+/// and replaces these; the corpus gates claim them, and a wire file beside them
+/// they don't is an orphan ([`unclaimed`]).
 pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
     let driver = dir.join(DRIVER_COPY);
     let mut files: Vec<PathBuf> = (watched_under(source, dir).into_iter())
         .filter(|p| !p.starts_with(&driver))
         .collect();
-    // As `watched_under` lists none: a link beside the file it reaches would
-    // list that one file under two names.
-    let regular = |p: &PathBuf| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file());
     let meta_files: Vec<PathBuf> = (files.iter())
         .filter_map(|t| meta_file_of(source, t))
-        .filter(regular)
+        // Through a link, as the watcher's own open(2) of a meta file follows one.
+        .filter(|s| s.is_file())
         .collect();
     files.extend(meta_files);
-    files.extend(Some(dir.join(HOOK_PAYLOADS)).filter(regular));
+    files.extend(Some(dir.join(HOOK_PAYLOADS)).filter(|hooks| hooks.is_file()));
     files.sort();
     files.dedup();
     files
@@ -1617,22 +1615,6 @@ mod tests {
             names,
             [PathBuf::from(HOOK_PAYLOADS), PathBuf::from("s/t.jsonl")]
         );
-    }
-
-    /// A link is none of a capture's files, even one to a file it lists.
-    #[cfg(unix)]
-    #[test]
-    fn a_link_is_none_of_a_captures_files() {
-        let d = tempfile::tempdir().expect("tempdir");
-        let subagents = d.path().join("r/subagents");
-        std::fs::create_dir_all(&subagents).expect("mkdir");
-        let child = subagents.join("agent-a1.jsonl");
-        std::fs::write(&child, "{}\n").expect("write");
-        let meta = subagents.join("agent-a1.meta.json");
-        std::os::unix::fs::symlink(&child, &meta).expect("link the meta file");
-        let hooks = d.path().join(HOOK_PAYLOADS);
-        std::os::unix::fs::symlink(&child, &hooks).expect("link the hooks");
-        assert_eq!(capture_files_under("claude-code", d.path()), [child]);
     }
 
     #[cfg(unix)]
