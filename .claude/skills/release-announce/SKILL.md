@@ -94,6 +94,7 @@ file's Voice sets. What gives generated text away is sameness and gloss
 - stock words: seamless, cozy, delightful, game-changer, elevate, effortless,
   and in Chinese 不仅……更……, 赋能, 一站式, 排比句;
 - em dashes in casual English.
+
 Use concrete things the reader can picture, like those in the project file's
 alt text.
 
