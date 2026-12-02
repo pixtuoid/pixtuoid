@@ -314,11 +314,10 @@ mod tests {
     }
 
     /// A segment can be user-controlled (omp's `PI_CONFIG_DIR`), so no ROOTED
-    /// value escapes the base. Its TEETH are Windows-CI-only, and
-    /// deliberately so: the drive-letter escape exists only there (`C:\\srv`
-    /// parses as Prefix+RootDir and replaces the base), while on Unix that string
-    /// is one ordinary component that never could — so a green macOS run does NOT
-    /// prove this (the `windows-test` class).
+    /// value escapes the base. `/srv/omp` bites on every host; the drive-letter
+    /// entries bite only on Windows, where `C:\\srv` parses as Prefix+RootDir and
+    /// replaces the base, while on Unix it is one ordinary component, so a green
+    /// macOS run does NOT prove the Prefix arm (the `windows-test` class).
     #[test]
     fn node_path_join_never_lets_a_rooted_segment_escape_the_base() {
         let base = Path::new("/home/u");
