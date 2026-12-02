@@ -28,7 +28,7 @@ post; rules change.
 - 280 weighted chars; a URL counts 23, CJK and emoji count 2 each (https://docs.x.com/fundamentals/counting-characters).
 - Media: 4 images (5 MB each), or 1 GIF (≤15 MB, ≤1280×1080, ≤350 frames, width × height × frames ≤300 million), or 1 video (H.264/AAC, 1280×720 or 720×1280) (https://docs.x.com/x-api/media/quickstart/best-practices).
 - No identical or near-identical posts across accounts (https://docs.x.com/developer-terms/restricted-use-cases#automation-spam-and-auto-responses); duplicates get a spam review (https://help.x.com/en/rules-and-policies/copypasta-duplicate-content, opinion, search index).
-- Post by hand: API posting requires the account's "Automated" label and a bot bio (https://docs.x.com/developer-guidelines#requirements-for-automated-accounts).
+- Post by hand. An automated account (a bot) posting through the API needs the "Automated" label and a bot bio (https://docs.x.com/developer-guidelines#requirements-for-automated-accounts); whether one maintainer-approved API post makes the project account one is unsettled (opinion).
 - Hashtags: "no more than 2" per post is X's own best practice (https://help.x.com/en/using-x/how-to-use-hashtags, opinion, search index).
 - Link in the body, with enough context about what's behind it (opinion, from X's head of product, Apr 2026, https://x.com/nikitabier/status/2043428612108644848, read via roboin.io).
 - Replies count most: the 2023 open-sourced ranker weights a reply 13.5, a reply the author engages 75, a like 0.5 (https://github.com/twitter/the-algorithm-ml/blob/b85210863f7a94efded0ef5c5ccf4ff42767876c/projects/home/recap/README.md?plain=1#L29-L36; may have changed).
@@ -49,7 +49,7 @@ post; rules change.
 - A post has ONE embed (images, video, external, record…): a video post's link is a facet in the text, with no card (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/feed/post.json#L24-L40).
 - Hashtags as tag facets reach tag feeds (#rustlang) (opinion).
 - Video takes `alt`, up to 20 WebVTT caption tracks, and `presentation:"gif"` for a loop (https://github.com/bluesky-social/bsky/blob/2310874c7d20d3eb4735d0e22c6f434d347a58f5/lexicons/app/bsky/embed/video.json#L16-L47); it autoplays (https://bsky.social/about/blog/09-11-2024-video). Users can require alt text before posting (opinion, observed).
-- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X; these times are the audience's local time, where X's are your own (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky/#key-takeaways; zone: https://buffer.com/resources/best-time-to-post-on-bluesky/#best-time-to-post-on-bluesky).
+- Timing: weekend afternoons and evenings, Sat 5pm top, the opposite of X; these times are the audience's local time (Buffer, 3M posts, https://buffer.com/resources/best-time-to-post-on-bluesky/#key-takeaways; zone: https://buffer.com/resources/best-time-to-post-on-bluesky/#best-time-to-post-on-bluesky).
 - No repetitive posting; label commercial content (https://bsky.social/about/support/community-guidelines#be-authentic).
 
 ### Mastodon (fosstodon.org)
