@@ -406,9 +406,17 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
-/// The [`restart_step`] a connect that wrote `content` leaves.
-pub(crate) fn post_install_hint(content: &str) -> Option<&'static str> {
-    restart_step(&serde_json::from_str(content).ok()?)
+/// The step a connect that wrote `content` leaves a RUNNING gateway: its
+/// [`restart_step`], else a restart when the connect rewrote only the plugin, which
+/// the gateway never watches ([`OPENCLAW`](crate::install::target::OPENCLAW)'s `pickup`).
+pub(crate) fn post_install_hint(content: &str, beside_only: bool) -> Option<&'static str> {
+    serde_json::from_str(content)
+        .ok()
+        .and_then(|root| restart_step(&root))
+        .or(beside_only.then_some(
+            "a RUNNING gateway keeps the previous pixtuoid plugin until it is restarted \
+             (`openclaw gateway restart`)",
+        ))
 }
 
 /// What a RUNNING gateway still needs before it applies `root`, the config.

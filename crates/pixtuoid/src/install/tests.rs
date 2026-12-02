@@ -620,8 +620,9 @@ fn install_on_a_malformed_config_errors_without_rewriting() {
     }
 }
 
-/// A running gateway applies the write unless `gateway.reload.mode` is `off`, so
-/// only then does a connect name the restart, as the note doctor shows.
+/// A running gateway applies a config write unless `gateway.reload.mode` is `off`,
+/// so only then does a connect that changes it name the restart, as the note
+/// doctor shows.
 #[test]
 fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
     let oc_home = tempfile::TempDir::new().unwrap();
@@ -645,6 +646,35 @@ fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
             None,
             "the default reloads the plugin itself"
         );
+    });
+}
+
+/// The gateway reloads on a config change only, so a reconnect that rewrites
+/// just the plugin, as a moved hook binary does, names the restart even under
+/// hot reload.
+#[test]
+fn an_openclaw_reconnect_that_rewrites_only_the_plugin_names_the_restart() {
+    let oc_home = tempfile::TempDir::new().unwrap();
+    temp_env::with_var("OPENCLAW_STATE_DIR", Some(oc_home.path()), || {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cfg = tmp.path().join("openclaw.json");
+        std::fs::write(&cfg, "{}").unwrap();
+        let connect = |hook: &str| {
+            install_target_from(&OPENCLAW, Some(cfg.clone()), Some(PathBuf::from(hook)))
+                .unwrap()
+                .post_install_hint
+        };
+        assert_eq!(
+            connect("/old/pixtuoid-hook"),
+            None,
+            "its config change reloads it"
+        );
+        let config = std::fs::read_to_string(&cfg).unwrap();
+        let hint = connect("/new/pixtuoid-hook");
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), config);
+        let hint = hint.expect("only the plugin changed");
+        assert!(hint.contains("openclaw gateway restart"), "{hint}");
+        assert_eq!(connect("/new/pixtuoid-hook"), None, "nothing changed");
     });
 }
 
