@@ -1,6 +1,6 @@
 ---
 name: release-announce
-description: Prepare a pixtuoid release's announcements for every platform it belongs on — X, Threads, Bluesky, Mastodon, 即刻, Reddit, 小红书, V2EX, Hacker News, Bilibili/YouTube Shorts, This Week in Rust, Terminal Trove, awesome lists, Product Hunt — as per-platform drafts or fact sheets for the maintainer to review and post. Use it after a version ships, or whenever someone asks to announce, promote or post about a release ("发版宣传", "写发布帖", "post v0.22 on reddit/小红书/X", "announce the new version"), even when only one platform is named.
+description: Prepare a pixtuoid release's announcements for every platform it belongs on — X, Threads, Bluesky, Mastodon, 即刻, Reddit, 小红书, V2EX, Hacker News, Bilibili/YouTube Shorts, Terminal Trove, awesome lists, Product Hunt — as per-platform drafts or fact sheets for the maintainer to review and post. Use it after a version ships, or whenever someone asks to announce, promote or post about a release ("发版宣传", "写发布帖", "post v0.22 on reddit/小红书/X", "announce the new version"), even when only one platform is named.
 ---
 
 # Release announcements
@@ -56,7 +56,7 @@ Three tiers, by what the release carries (opinion, from each platform's rules):
 | Tier | When | Platforms |
 |---|---|---|
 | Feed | a release with something a user can see or do | X, Threads, Bluesky, Mastodon, 即刻 |
-| Community | a release worth a discussion, rotating so no community hears from us every time | Reddit, This Week in Rust, 小红书, V2EX, Bilibili, YouTube Shorts |
+| Community | a release worth a discussion, rotating so no community hears from us every time | Reddit, 小红书, V2EX, Bilibili, YouTube Shorts |
 | Once | the first full post, or a major overhaul | Show HN, Product Hunt, Terminal Trove, awesome lists |
 
 Check `history.md`: a community that heard from us recently is skipped, and so
@@ -72,13 +72,15 @@ one as a copy-paste (opinion).
 What each one gets depends on who may write it (the table in the reference):
 - **Human-only platforms** (the table's "Human only" rows): a fact sheet and an
   outline, never a finished post. The maintainer writes it in their own words.
-- **Chinese platforms** (the table's labelling row): a draft in Chinese. A post
+- **Labelled platforms** (the table's labelling row): a draft in Chinese. A post
   that goes up as generated text follows that row, whoever publishes it; name
   it once, and the maintainer decides what is published.
 - **Reddit**: no tool here can read it (the table's Reddit row). Ask the
   maintainer to paste each target subreddit's rules page, draft to them, and
   leave the posting to the maintainer. If the rules ban AI-written posts, treat
-  it as human-only.
+  it as human-only. An r/rust post is also how a release reaches This Week in
+  Rust (the reference's TWiR section); when that pickup is wanted, treat the
+  post as human-only.
 - **Feed platforms**: a ready draft inside the platform's limits.
 
 Write it the way the maintainer would post it, in the register the project
@@ -130,7 +132,8 @@ The maintainer's time goes on taste, not on catching these.
 Show the maintainer every draft and fact sheet together, grouped by tier, each
 with its target, character count, media file and any rule it depends on.
 
-Give a schedule with the drafts: each platform at its time in the reference,
+Give a schedule with the drafts: each platform at its time in the reference
+where it gives one, and a proposed time marked opinion where it doesn't,
 staggered so each post's first hours stay free for its replies (the reference
 says where replies rank a post).
 
