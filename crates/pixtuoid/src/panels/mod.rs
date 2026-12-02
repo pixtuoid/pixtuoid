@@ -2179,7 +2179,7 @@ mod dispatch_tests {
     #[test]
     fn onboarding_reports_each_failure_and_each_step() {
         use crate::sources::{Made, WireOutcome};
-        let step = crate::sources::post_install_hint("dsh").expect("dsh declares one");
+        let step = "restart it";
         let reason = "settings is valid JSON but not an object";
         let outcomes = vec![
             (

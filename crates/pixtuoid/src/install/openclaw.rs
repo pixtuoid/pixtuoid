@@ -90,10 +90,10 @@ fn resolve_openclaw_state_dir(
 }
 
 /// OpenClaw's OS home, its `resolveRawOsHomeDir`
-/// (`packages/normalization-core/src/home-dir.ts:28-35` @ v2026.11.2): `HOME`,
-/// then `USERPROFILE`, then Node's `os.homedir()`, each unset when it trims to
-/// nothing, `undefined` or `null` (`:4-15`). Not mirrored: its Termux rung
-/// (`:17-26`), which needs Android's `ANDROID_DATA`.
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/home-dir.ts#L28-L35>):
+/// `HOME`, then `USERPROFILE`, then Node's `os.homedir()`, each unset when it
+/// trims to nothing, `undefined` or `null` (its `normalizeHomeDirValue`). Not
+/// mirrored: its Termux rung, which needs Android's `ANDROID_DATA`.
 fn os_home() -> Option<PathBuf> {
     use pixtuoid_core::platform::{path_env_trimmed, user_home_opt};
     resolve_os_home(
@@ -214,6 +214,31 @@ fn restricts(allow: &[Value]) -> bool {
         .any(|id| policy_id(id).is_some())
 }
 
+/// Does upstream read this `allow` or `deny` list as naming us?
+fn lists_us(ids: &[Value]) -> bool {
+    ids.iter().filter_map(Value::as_str).any(is_plugin_id)
+}
+
+/// Does this allowlist keep us out: it [`restricts`], just not to us?
+fn excludes_us(allow: &[Value]) -> bool {
+    restricts(allow) && !lists_us(allow)
+}
+
+/// Upstream's `mergeDeep`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/infra/deep-merge.ts#L21-L55>):
+/// objects merge key by key, and anything else in `over` replaces what `base`
+/// holds. Its prototype-key guard has nothing to guard in a serde map.
+fn merge_deep(base: &mut Value, over: Value) {
+    match (base, over) {
+        (Value::Object(base), Value::Object(over)) => {
+            for (k, v) in over {
+                merge_deep(base.entry(k).or_insert(Value::Null), v);
+            }
+        }
+        (base, over) => *base = over,
+    }
+}
+
 /// Does `v` carry an [`INCLUDE_KEY`] ANYWHERE, not just at the document root? A
 /// root-only check would hand a clean bill to a config whose real `plugins` block
 /// we never saw. Recursion depth is bounded by serde_json's own parse limit.
@@ -285,23 +310,31 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
 
         let entries = plugins.entry("entries").or_insert_with(|| json!({}));
         let entries = obj_mut(entries, "plugins.entries")?;
-        // Upstream folds every key naming us into one entry, a later key's fields
-        // winning
-        // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L142-L162),
-        // so another spelling would override the one we write.
-        entries.retain(|k, _| k == PLUGIN_ID || !is_plugin_id(k));
-        entries.insert(
-            PLUGIN_ID.to_string(),
+        // Every key naming us is our entry upstream, so fold them into one as its own
+        // `plugins enable` does, keeping each setting: the other spellings first (it
+        // sorts those by `localeCompare`, file order here), ours last
+        // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/toggle-config.ts#L18-L35),
+        // then the fields we write.
+        let mut entry = json!({});
+        let spellings = entries
+            .iter()
+            .filter(|(k, _)| *k != PLUGIN_ID && is_plugin_id(k));
+        for (_, v) in spellings.chain(entries.get_key_value(PLUGIN_ID)) {
+            merge_deep(&mut entry, v.clone());
+        }
+        merge_deep(
+            &mut entry,
             json!({ "enabled": true, "hooks": { "allowConversationAccess": true } }),
         );
+        entries.retain(|k, _| k == PLUGIN_ID || !is_plugin_id(k));
+        entries.insert(PLUGIN_ID.to_string(), entry);
 
         // Upstream disables a plugin on `allow.length > 0 && !explicitlyAllowed`
         // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L138-L140),
         // so a curated list omitting us never loads the plugin however enabled its
         // entry — while an EMPTY list is already NO restriction, with nothing to join.
         if let Some(allow) = plugins.get_mut("allow").and_then(Value::as_array_mut)
-            && restricts(allow)
-            && !allow.iter().filter_map(Value::as_str).any(is_plugin_id)
+            && excludes_us(allow)
         {
             allow.push(json!(PLUGIN_ID));
         }
@@ -345,17 +378,17 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
             // NEVER by emptying the list: dropping the last member turns
             // `["pixtuoid"]` into `[]`, which upstream reads as NO restriction (the gate
             // `merge_install` cites) — an uninstall flipping a fail-closed key fail-OPEN.
-            // A list only we restrict is one we never wrote (install only joins a list
-            // that already restricted), so leaving the dangling id is the fail-CLOSED residue.
+            // So a list of only our ids stays as found, the fail-CLOSED residue, and any
+            // other loses just ours, even when all it keeps is a blank upstream drops:
+            // v0.23.0 joined such a list too.
             if let Some(allow) = plugins.get_mut("allow").and_then(Value::as_array_mut) {
-                // A POST-condition on what upstream enforces, not a count: `["pixtuoid",
-                // "Pixtuoid"]` is all ours, and `["pixtuoid", " "]` leaves a blank it drops.
+                // A POST-condition, not a count: `["pixtuoid", "Pixtuoid"]` is all ours.
                 let kept: Vec<Value> = allow
                     .iter()
-                    .filter(|v| !v.as_str().is_some_and(is_plugin_id))
+                    .filter(|v| !lists_us(std::slice::from_ref(*v)))
                     .cloned()
                     .collect();
-                if restricts(&kept) {
+                if !kept.is_empty() {
                     *allow = kept;
                 }
             }
@@ -398,13 +431,13 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             shim: ShimRef::Unknown,
         };
     };
-    let ours: Vec<&Value> = root["plugins"]["entries"]
+    let our_entries: Vec<&Value> = root["plugins"]["entries"]
         .as_object()
         .into_iter()
         .flatten()
         .filter_map(|(k, v)| is_plugin_id(k).then_some(v))
         .collect();
-    let entry = match ours[..] {
+    let entry = match our_entries[..] {
         [entry] => entry,
         [] => {
             return SchemaParse::broken(format!(
@@ -412,8 +445,9 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
             ));
         }
-        // Upstream folds them into one, field by field (`merge_install` cites it);
-        // a reconnect leaves the single entry this check reads.
+        // Upstream's loader folds them into one, a later key's fields winning
+        // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L142-L162);
+        // a reconnect folds them into the single entry this check reads.
         _ => {
             return SchemaParse::broken(format!(
                 "openclaw.json `plugins.entries` names pixtuoid more than once — {}",
@@ -465,9 +499,10 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     }
     // Both FAIL-CLOSED for us and invisible to the checks above. An EMPTY allow list
     // is NO restriction upstream (the gate `merge_install` cites), so it stays silent.
-    if root["plugins"]["allow"].as_array().is_some_and(|allow| {
-        restricts(allow) && !allow.iter().filter_map(Value::as_str).any(is_plugin_id)
-    }) {
+    if root["plugins"]["allow"]
+        .as_array()
+        .is_some_and(|allow| excludes_us(allow))
+    {
         issues.push(
             "openclaw.json `plugins.allow` does not list pixtuoid — the allowlist is \
              fail-closed, so the plugin never loads"
@@ -476,7 +511,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     }
     if root["plugins"]["deny"]
         .as_array()
-        .is_some_and(|deny| deny.iter().filter_map(Value::as_str).any(is_plugin_id))
+        .is_some_and(|deny| lists_us(deny))
     {
         issues.push(
             "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it never \
@@ -1016,6 +1051,30 @@ mod tests {
     }
 
     #[test]
+    fn install_folds_every_spelling_into_ours_keeping_each_setting() {
+        in_state_dir(|| {
+            let input = json!({ "plugins": { "entries": {
+                "pixtuoid": { "enabled": false, "config": { "mode": "ours" } },
+                "Pixtuoid": {
+                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": false },
+                    "config": { "mode": "alias", "extra": 1 },
+                },
+            } } });
+            let out = merge_install(&input.to_string(), "").unwrap();
+            let v: Value = serde_json::from_str(&out.content).unwrap();
+            assert_eq!(
+                v["plugins"]["entries"],
+                json!({ PLUGIN_ID: {
+                    "enabled": true,
+                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": true },
+                    "config": { "mode": "ours", "extra": 1 },
+                } }),
+                "every spelling's settings survive, ours winning, then our own fields"
+            );
+        });
+    }
+
+    #[test]
     fn verify_flags_every_fail_closed_switch_that_silently_stops_the_plugin() {
         in_state_dir(|| {
             let installed = merge_install("{}", "").unwrap();
@@ -1345,14 +1404,30 @@ mod tests {
         });
     }
 
+    /// v0.23.0 joined any non-empty allowlist, so an upgrader can hold
+    /// `[" ", "pixtuoid"]`, which upstream reads as only us.
+    #[test]
+    fn uninstall_undoes_a_released_join_onto_a_list_that_restricted_nothing() {
+        in_state_dir(|| {
+            let mut connected: Value =
+                serde_json::from_str(&merge_install("{}", "").unwrap().content).unwrap();
+            connected["plugins"]["allow"] = json!([" ", "pixtuoid"]);
+            let out = merge_uninstall(&connected.to_string()).unwrap();
+            let v: Value = serde_json::from_str(&out.content).unwrap();
+            assert_eq!(
+                v["plugins"]["allow"],
+                json!([" "]),
+                "the list v0.23.0 joined comes back as it found it, got {v}"
+            );
+        });
+    }
+
     #[test]
     fn uninstall_never_empties_the_allowlist_even_when_every_entry_is_ours() {
         in_state_dir(|| {
-            // Each list's every entry is ours or a blank upstream drops (`policy_id`).
             for input in [
                 r#"{"plugins":{"allow":["pixtuoid"," PIXTUOID "]}}"#,
                 r#"{"plugins":{"allow":["pixtuoid","pixtuoid"]}}"#,
-                r#"{"plugins":{"allow":["pixtuoid"," "]}}"#,
                 r#"{"plugins":{"allow":["pixtuoid"]}}"#,
             ] {
                 let installed = merge_install(input, "").unwrap();

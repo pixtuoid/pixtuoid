@@ -161,8 +161,7 @@ pub(crate) enum DisconnectOutcome {
     Uninstalled(UninstallReport),
 }
 
-/// The step (if any) a user must still take after a successful `connect` —
-/// `None` for a target whose hooks take effect on the CLI's next run.
+/// `id`'s target's [`Target::post_install_hint`].
 pub(crate) fn post_install_hint(id: &str) -> Option<&'static str> {
     crate::install::target::by_source(id).and_then(|t| t.post_install_hint)
 }

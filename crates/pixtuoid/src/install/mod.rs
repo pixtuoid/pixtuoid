@@ -517,8 +517,7 @@ pub(crate) struct InstallReport {
     /// True when the bare `pixtuoid-hook` isn't on PATH (Claude/Unix, no explicit
     /// hook).
     pub path_warning: bool,
-    /// The target's `post_install_hint` — a step the user must still take for the
-    /// install to take effect (running omp sessions must restart).
+    /// The target's [`Target::post_install_hint`].
     pub post_install_hint: Option<&'static str>,
 }
 

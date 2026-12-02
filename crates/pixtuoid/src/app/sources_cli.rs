@@ -137,8 +137,7 @@ fn emit_outcomes(rows: &[SourceChange], json: bool) -> Result<bool> {
 
 /// The ONE human (non-`--json`) form of a batch: each row as `id: token`, with
 /// the failure detail appended, and under it what its change still asks of the
-/// user or warns of (OpenClaw's running gateway must restart before it loads
-/// the plugin).
+/// user or warns of.
 fn text_lines(rows: &[SourceChange]) -> Vec<String> {
     let mut lines = Vec::new();
     for (id, done) in rows {
@@ -189,7 +188,7 @@ mod tests {
     /// registered never fires.
     #[test]
     fn a_changes_notes_ride_under_its_row() {
-        let step = sources::post_install_hint("dsh").expect("dsh declares a step");
+        let step = "restart it";
         let rows: Vec<SourceChange> = vec![
             (
                 "dsh",
