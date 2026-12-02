@@ -1,6 +1,11 @@
 # DO NOT delete or rename this file without a coordinated homebrew-core PR:
 # their formula's `install` opens with `rm ".cargo/config.toml"` (to drop the
-# lld pin below). Ruby's `rm` raises Errno::ENOENT on a missing path, so
+# lld pin below;
+# https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L31-L33).
+# That `rm` is Ruby's FileUtils one
+# (https://github.com/Homebrew/brew/blob/53c5856230b72e866ee4da77cfb9d39880291a99/Library/Homebrew/formula.rb#L89),
+# which raises Errno::ENOENT on a missing path
+# (https://docs.ruby-lang.org/en/3.4/FileUtils.html#method-i-rm), so
 # removing this file fails their build on its FIRST line.
 #
 # Link with lld on x86_64 Linux — every ubuntu-latest CI job links natively for

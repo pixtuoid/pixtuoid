@@ -421,7 +421,7 @@ mod tests {
                 // A whole ms before: the beat floors whole ms, and a nanosecond
                 // before rounds away where "the time is represented in 100
                 // nanosecond intervals" (Windows,
-                // doc.rust-lang.org/std/time/struct.SystemTime.html).
+                // https://doc.rust-lang.org/std/time/struct.SystemTime.html#platform-specific-behavior).
                 assert_eq!(
                     motion.beat(wall),
                     motion.beat(turn - Duration::from_millis(1)),
@@ -466,7 +466,8 @@ mod tests {
             .collect()
     }
 
-    /// WCAG's general flash: a rise and a fall of 10% of full or more.
+    /// WCAG's general flash: a rise and a fall of 10% of full or more
+    /// (<https://www.w3.org/TR/WCAG22/#dfn-general-flash-and-red-flash-thresholds>).
     #[test]
     fn a_flash_is_a_rise_and_a_fall_of_a_tenth_or_more() {
         let pulse = |level: f32| most_flashes_in_a_second([(0, 0.0), (100, level), (200, 0.0)]);

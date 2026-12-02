@@ -14,8 +14,9 @@ env:
 
 jobs:
   # Unit tests on every platform run on every PR push
-  # (docs.mergify.com/merge-queue/two-step: the preliminary step runs
-  # "linters, formatters, unit tests, basic compile checks").
+  # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
+  # preliminary step runs "linters, formatters, unit tests, basic compile
+  # checks").
   test:
     name: ${{ matrix.platform }}-test
     strategy:

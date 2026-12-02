@@ -45,7 +45,8 @@ allow_attributes_without_reason = "warn"
 undocumented_unsafe_blocks      = "warn"
 # Picked from `pedantic` for the failure each prevents: an overflowing
 # `(a + b) / 2`, a hand-rolled range check before a cast, an undocumented
-# error or panic contract (the Rust API Guidelines' C-FAILURE), and an exported
+# error or panic contract
+# (https://rust-lang.github.io/api-guidelines/documentation.html#c-failure), and an exported
 # method's dropped `Self`, which leaves a `Copy` or borrowed receiver unchanged.
 manual_midpoint                 = "warn"
 checked_conversions             = "warn"
@@ -188,5 +189,6 @@ signal-hook        = "0.4"
 # keep the sums check testable.
 regex              = "1"
 sha2               = { version = "0.11", default-features = false }
-# The fuzz targets' mutator: rust-fuzz's book names it for `fuzz_mutator!`.
+# The fuzz targets' mutator: rust-fuzz's book names it for `fuzz_mutator!`
+# (https://rust-fuzz.github.io/book/cargo-fuzz/structure-aware-fuzzing.html#structure-aware-mutation).
 mutatis            = { version = "0.5", features = ["std"] }

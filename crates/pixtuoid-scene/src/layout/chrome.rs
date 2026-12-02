@@ -7,13 +7,14 @@ use super::{Bounds, Insets, SceneLayout, Size, Viewport};
 /// The narrowest office [`Viewport::fitted`] lays out, so a narrower surface
 /// scrolls across it. Every meeting room keeps its furniture this wide
 /// (`a_fitted_office_keeps_every_meeting_rooms_furniture`), and the value is
-/// the App's design margin over the narrowest that does (pixtuoid-apple
-/// `docs/design.md`).
+/// the App's design margin over the narrowest that does
+/// (<https://github.com/pixtuoid/apple/blob/bfbc396af4446901138f267bdb39258819cb366c/docs/design.md?plain=1#L66-L67>).
 pub(crate) const FITTED_MIN_W: u16 = 150;
 
 /// The tallest office [`Viewport::fitted`] lays out, so a taller surface takes
-/// bigger pixels instead: the App's (pixtuoid-apple `docs/design.md`), past
-/// which a layout stretches its rooms and shrinks its people.
+/// bigger pixels instead: the App's
+/// (<https://github.com/pixtuoid/apple/blob/bfbc396af4446901138f267bdb39258819cb366c/docs/design.md?plain=1#L67-L69>),
+/// past which a layout stretches its rooms and shrinks its people.
 pub(crate) const FITTED_MAX_H: u16 = 218;
 
 /// [`Viewport::fitted`] before its layout's size gate.

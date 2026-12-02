@@ -1079,9 +1079,11 @@ fn nightfall_begins_when_nightfall_on_says() {
 /// New Year's Eve's bursts through [`Sky::at`], the one pin on the
 /// calendar-to-sky path (painter tests inject bursts with
 /// [`Sky::with_bursts`]): on a moving tier they fire and never flash past
-/// WCAG's three a second, the midnight finale included, which holds more
-/// bursts at once than the all-night lanes do; Calm holds each phase a Calm
-/// tick; at rest, and on the night before, none fire.
+/// WCAG's three a second
+/// (<https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold>), the
+/// midnight finale included, which holds more bursts at once than the
+/// all-night lanes do; Calm holds each phase a Calm tick; at rest, and on the
+/// night before, none fire.
 #[test]
 fn new_years_eve_bursts_through_the_sky_on_every_tier() {
     use crate::anim::{

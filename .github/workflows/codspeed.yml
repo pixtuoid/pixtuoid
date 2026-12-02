@@ -9,9 +9,11 @@ name: codspeed
 # both action steps are `continue-on-error` — trend evidence, never a gate.
 # Reports need the CodSpeed GitHub App installed on the repo; auth is OIDC
 # (`id-token: write`, job-scoped per this repo's convention), no token secret.
-# Steps follow CodSpeed's documented criterion workflow; moonrepo/setup-rust
-# installs cargo-codspeed via binstall (revisit if taiki-e/install-action adds
-# it).
+# Steps follow CodSpeed's documented criterion workflow
+# (https://codspeed.io/docs/benchmarks/rust/criterion#running-the-benchmarks-in-your-ci);
+# moonrepo/setup-rust installs cargo-codspeed via binstall
+# (https://github.com/moonrepo/setup-rust/blob/v1.3.0/dist/index.js#L51251-L51254;
+# revisit if taiki-e/install-action adds it).
 #
 # TWO action steps rather than one `mode: simulation,memory`: the runner uploads
 # only after EVERY mode's run part completes, so a single process drops an
@@ -19,8 +21,8 @@ name: codspeed
 # The build takes no mode — both instruments consume the same build today.
 on:
   # A PR compares against the latest base-branch commit that has a run
-  # (codspeed.io/docs/features/understanding-the-metrics), so a main push that
-  # touches no Rust needs none.
+  # (https://codspeed.io/docs/features/understanding-the-metrics#pull-request),
+  # so a main push that touches no Rust needs none.
   push:
     branches: [main]
     paths: &rust-paths
@@ -50,7 +52,7 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     # One Ubuntu release for a PR's run and the main run it is diffed against,
     # else `-latest` moving to the next shows up as a regression
-    # (codspeed.io/docs/instruments/cpu/regression-causes).
+    # (https://codspeed.io/docs/instruments/cpu/regression-causes#toolchain-updates).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -96,8 +98,9 @@ jobs:
           # One CPU makes `pixtuoid_scene::par::cores` one, so no frame splits
           # across threads, whose allocations interleave in the scheduler's
           # order and move the counts and peak with no code change
-          # (codspeed.io/docs/instruments/memory).
+          # (https://codspeed.io/docs/instruments/memory#limitations).
           run: taskset -c 0 cargo codspeed run
           # Resident memory also follows the allocator's retention and the
-          # kernel's lazy paging (same page), not just what the code asks for.
+          # kernel's lazy paging (same page, `#allocated-vs-physical-memory`),
+          # not just what the code asks for.
           disable-memory-track-physical: true

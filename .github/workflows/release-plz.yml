@@ -20,7 +20,8 @@ on:
 # GitHub never starts a workflow off GITHUB_TOKEN, so a tag created with the
 # workflow's own token would leave release.yml silent — the job token itself
 # needs no write.
-# The action's git-config step fails loudly on an empty token.
+# The action's git-config step fails loudly on an empty token
+# (https://github.com/release-plz/git-config/blob/59144859caf016f8b817a2ac9b051578729173c4/action.yml#L26-L29).
 #
 # ACCEPTED RISK: both jobs COMPILE inside the step that holds this token —
 # `cargo-semver-checks` on the release PR, `cargo publish` on the tag — so every
@@ -90,9 +91,11 @@ jobs:
           if ! drift="$(diff -u --label homebrew-core --label "$COMMITTED" <(printf '%s\n' "$theirs") "$COMMITTED")"; then
             report "homebrew-core's formula differs from $COMMITTED" "$(printf '~~~diff\n%s\n~~~' "$drift")"
           fi
-      # SHA-pinned: the step sees the PAT (release-plz.dev/docs/github/security), and the
-      # SHA also pins the release-plz binary the action installs. Dependabot
-      # moves the pin.
+      # SHA-pinned: the step sees the PAT
+      # (https://release-plz.dev/docs/github/security#-solution-pin-the-action-version),
+      # and the SHA also pins the release-plz binary the action installs
+      # (https://github.com/release-plz/action/blob/66b324fd6c72d05d2a08568492ecdd62bfb8a62b/action.yml#L28-L30).
+      # Dependabot moves the pin.
       - id: release-plz
         uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5.148
         with:
@@ -115,8 +118,10 @@ jobs:
 
   # release-plz's own test with `release_always = false`: the pushed commit's
   # associated PRs include one whose head branch carries `pr_branch_prefix`
-  # (release_plz_core command/release.rs `should_release`). Every other push
-  # is a no-op for `release`, so nothing after this holds a runner for it.
+  # (`should_release`,
+  # https://github.com/release-plz/release-plz/blob/release-plz-v0.4.3/crates/release_plz_core/src/command/release.rs#L749-L789).
+  # Every other push is a no-op for `release`, so nothing after this holds a
+  # runner for it.
   release-merge:
     name: is this push a merged release PR
     if: github.event_name == 'push' && github.repository_id == '1245333424'
@@ -159,7 +164,8 @@ jobs:
 
   # A push trigger, not workflow_run, so the OIDC claim and GITHUB_SHA stay the
   # merge push's own; release-plz's documented gate is a check before
-  # `release` in the publishing workflow (release-plz.dev/docs/github/advanced).
+  # `release` in the publishing workflow
+  # (https://release-plz.dev/docs/github/advanced#add-additional-checks-before-releasing).
   ci-passed:
     needs: release-merge
     if: needs.release-merge.outputs.release == 'true'
