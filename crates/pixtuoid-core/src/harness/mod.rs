@@ -310,8 +310,9 @@ pub const DRIVEN_DESKS: usize = 64;
 /// driver wants to observe.
 const SEED_CWD: &str = "/pixtuoid/harness";
 
-/// One line of real wire bytes, the only line [`Drive::lines`], [`Fold::feed`]
-/// and [`Drive::merges`] take: a composed fixture pins its author's belief
+/// One line of wire bytes, recorded ([`Self::read_recorded`]) or made by the
+/// harness itself, the only line [`Drive::lines`], [`Fold::feed`] and
+/// [`Drive::merges`] take: a composed fixture pins its author's belief
 /// about the wire, not the wire (`tests/sources/README.md`), so one fails to
 /// compile,
 ///
@@ -377,8 +378,8 @@ impl AsRef<str> for WireLine {
     }
 }
 
-/// A file of real wire bytes, the only bytes [`Fold::feed_body`] takes, which
-/// it cuts as the watcher cuts a read.
+/// A file of wire bytes, recorded or made by the harness itself, the only bytes
+/// [`Fold::feed_body`] takes, which it cuts as the watcher cuts a read.
 #[derive(Clone, Debug)]
 pub struct WireBody {
     bytes: Vec<u8>,
