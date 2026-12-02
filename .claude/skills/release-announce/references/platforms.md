@@ -1,6 +1,7 @@
 # Platform rules for release announcements
 
-Researched 2026-11-03, from each platform's own pages where a line cites one;
+Researched 2026-11-03, parts re-checked 2026-12-02, from each platform's own
+pages where a line cites one;
 a line that cites a third party names it. A clause marked
 "(opinion, search index)" came from the search tool's reading of the cited
 page, not a direct fetch, and a clause marked "opinion" alone has no source
