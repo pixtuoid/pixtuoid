@@ -16,8 +16,8 @@ the feeling in the backstory.
 
 ## What it is, in its own words
 The tagline: `Cargo.toml`'s `description`, which the README and the site carry.
-Quote it only where a listing asks for the project's own line (Terminal
-Trove's tagline field); a post's body says what it is in plain words.
+Quote it only in a listing field the reference gives for the project's own
+line; a post's body says what it is in plain words.
 
 ## Verified behaviour to describe
 `site/src/features.json`, from which the README's feature table is generated.
@@ -37,8 +37,9 @@ Trove's tagline field); a post's body says what it is in plain words.
 
 ## Media
 A link that has to show the demo goes to the repo, whose README carries it at
-the top, once the README's demo on `main` shows nothing the release lacks
-(compare it with the tag's); otherwise hold the post or ask the maintainer.
+the top, once the README's demo on `main` passes step 5's media check (it
+shows nothing the release lacks, and the look the release ships); otherwise
+hold the post or ask the maintainer.
 The demo is the README's `docs/images/demo.gif` (the cutaway, rendered by
 `scripts/gen-media.py`).
 
