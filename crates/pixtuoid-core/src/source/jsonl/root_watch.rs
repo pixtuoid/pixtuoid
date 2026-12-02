@@ -2,16 +2,19 @@
 //! is watched exactly while it exists. No notify backend can watch an absent
 //! path, and inotify and Windows drop a watch whose directory is deleted, so a
 //! non-recursive watch also sits on the root's nearest existing ancestor —
-//! notify's advice for a watched path that may be removed (`Watcher::watch`'s
-//! docs). Its events only wake [`RootWatch::reconcile`], which re-reads the
-//! filesystem, so a lost or coalesced event can't leave the watch stale.
+//! notify's advice for a watched path that may be removed (notify 9.0.0
+//! `lib.rs:132-135`). Its paths only wake [`RootWatch::reconcile`], which
+//! re-reads the filesystem, so a lost or coalesced event can't leave the watch
+//! stale.
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use notify::event::{EventKind, ModifyKind};
-use notify::{Config, EventHandler, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::{
+    Config, EventHandler, EventKindMask, PollWatcher, RecommendedWatcher, RecursiveMode, Watcher,
+};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
 
@@ -21,7 +24,7 @@ use super::health::FailureLatch;
 mod kqueue;
 
 /// Wakes a [`RootWatch`]'s owner. One slot: a full channel already holds a
-/// pending wake, and a reconcile reads the present filesystem, so a dropped
+/// pending wake, and what it wakes reads the present filesystem, so a dropped
 /// nudge loses nothing.
 #[derive(Clone, Debug)]
 pub(crate) struct Nudge(mpsc::Sender<()>);
@@ -36,23 +39,22 @@ impl Nudge {
         let _ = self.0.try_send(());
     }
 
-    /// Nudges on an event that can change which directories exist, or an error
-    /// (events may have been lost).
+    /// Nudges on an event that can change which directories exist, or on a
+    /// notice that events were lost: an error, or a rescan of any kind.
     pub(crate) fn on_event(&self, res: &notify::Result<notify::Event>) {
         match res {
-            Ok(event) => self.on_kind(&event.kind),
-            Err(_) => self.send(),
+            Ok(event) if !event.need_rescan() => self.on_kind(&event.kind),
+            _ => self.send(),
         }
     }
 
-    /// An open, a content or a metadata write can't change which directories
-    /// exist, and an anchor such as `$HOME` sees a stream of them — inotify
-    /// reports the reconcile's own opens, so nudging on those would loop.
+    /// A content or a metadata write can't change which directories exist,
+    /// and an anchor such as `$HOME` sees a stream of them. No access event
+    /// arrives ([`watch_config`]).
     fn on_kind(&self, kind: &EventKind) {
         let structural = !matches!(
             kind,
-            EventKind::Access(_)
-                | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_))
+            EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Metadata(_))
                 // Windows' FILE_ACTION_MODIFIED: a write, never a new entry.
                 | EventKind::Modify(ModifyKind::Any)
         );
@@ -158,9 +160,9 @@ async fn read_placement(root: &Path) -> io::Result<Placement> {
 }
 
 /// The one spelling of a watch root, taken where a root enters the watching:
-/// notify makes a relative watch path absolute against the cwd, and its events
-/// carry that spelling (notify 8.2.0 `inotify.rs:547-551`,
-/// `windows.rs:530-534`), so every other consumer must hold it too.
+/// spelled relative, a root names no ancestor above the cwd to anchor on, and
+/// notify reports events in the spelling it watched (notify 9.0.0
+/// `lib.rs:510-513`), so every other consumer must hold it too.
 pub(crate) fn absolute_root(root: PathBuf) -> PathBuf {
     std::path::absolute(&root).unwrap_or(root)
 }
@@ -172,9 +174,9 @@ pub(super) type BuildWatcher = Box<dyn Fn() -> notify::Result<Box<dyn Watcher + 
 pub(super) type BuildShared = Box<dyn Fn(&Path) -> notify::Result<Box<dyn Watcher + Send>> + Send>;
 
 /// How a [`Placement`]'s watches are hosted. Each placement gets fresh
-/// watchers: notify's backends key watches by path, so re-watching a recreated
-/// directory on a kept watcher lets the dead one's late removal (inotify's
-/// `DELETE_SELF`, Windows' silent unwatch) take the new watch with it.
+/// watchers, whose drop ends every old watch, one on a directory already gone
+/// included: macOS's kqueue dir watcher keeps a path it holds (`Vnodes::add`),
+/// so a recreated directory re-watched on a kept one would stay unwatched.
 pub(super) enum Backend {
     /// Both watches on one watcher, its events routed by [`Routed`]: one
     /// inotify instance per root, against `inotify(7)`'s per-user
@@ -255,8 +257,9 @@ impl Backend {
 /// A shared watcher's events, routed by path: those strictly inside the root
 /// are the root's; the rest — the root itself, the anchor and its other
 /// entries, such as CC's `history.jsonl` beside its projects root — only
-/// nudge. Exact on inotify and Windows: their events join the watched path,
-/// spelled as [`absolute_root`] spells every root.
+/// nudge. A lost-events notice goes to both, whatever paths it names. Exact on
+/// inotify and Windows: their events join the watched path, spelled as
+/// [`absolute_root`] spells every root.
 #[derive(Clone)]
 pub(super) struct Routed<H> {
     pub(super) root: PathBuf,
@@ -267,18 +270,17 @@ pub(super) struct Routed<H> {
 impl<H: EventHandler> EventHandler for Routed<H> {
     fn handle_event(&mut self, res: notify::Result<notify::Event>) {
         let mut event = match res {
-            Ok(event) => event,
-            Err(e) => {
+            Ok(event) if !event.need_rescan() => event,
+            lost => {
                 self.nudge.send();
-                self.root_events.handle_event(Err(e));
+                self.root_events.handle_event(lost);
                 return;
             }
         };
         let (inside, outside): (Vec<_>, Vec<_>) = std::mem::take(&mut event.paths)
             .into_iter()
             .partition(|p| *p != self.root && p.starts_with(&self.root));
-        // A pathless event is a rescan: events were lost.
-        if !outside.is_empty() || inside.is_empty() {
+        if !outside.is_empty() {
             self.nudge.on_kind(&event.kind);
         }
         if !inside.is_empty() {
@@ -288,29 +290,42 @@ impl<H: EventHandler> EventHandler for Routed<H> {
     }
 }
 
+/// What every watcher here is built with.
+pub(super) fn watch_config() -> Config {
+    Config::default()
+        // The handlers read what they hear about, and inotify would report
+        // each of those opens (notify's `docs/UPGRADING_V8_TO_V9.md:388-390`
+        // at `notify-9.0.0`).
+        .with_event_kinds(EventKindMask::CORE)
+        // A tree watch follows no link, as the scan follows none
+        // (`walk::walk_jsonl`): a directory linked inside the root would key
+        // its transcripts a second time.
+        .with_follow_symlinks(false)
+}
+
 fn tree_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher + Send>> {
     Ok(match super::TEST_POLL_OVERRIDE.get().copied() {
         // `with_compare_contents` detects changes by hashing file contents, not
         // just mtime/size, so truncate-rewrites are caught reliably.
         Some(interval) => Box::new(PollWatcher::new(
             handler,
-            Config::default()
+            watch_config()
                 .with_poll_interval(interval)
                 .with_compare_contents(true),
         )?),
-        None => Box::new(RecommendedWatcher::new(handler, Config::default())?),
+        None => Box::new(RecommendedWatcher::new(handler, watch_config())?),
     })
 }
 
 /// A watcher of one directory's entries. Not notify's on macOS, where an anchor
 /// can be `$HOME`: its FSEvents stream would span the subtree, ~/Documents
-/// included, and its kqueue backend (built only without FSEvents, notify's
-/// `lib.rs`) recursively watches each new child.
+/// included, and its kqueue backend is built only in place of the FSEvents a
+/// root's tree watch needs (notify 9.0.0 `lib.rs:647-661`).
 fn dir_watcher<H: EventHandler>(handler: H) -> notify::Result<Box<dyn Watcher + Send>> {
     #[cfg(target_os = "macos")]
-    let watcher = kqueue::KqueueDirWatcher::new(handler, Config::default())?;
+    let watcher = kqueue::KqueueDirWatcher::new(handler, watch_config())?;
     #[cfg(not(target_os = "macos"))]
-    let watcher = RecommendedWatcher::new(handler, Config::default())?;
+    let watcher = RecommendedWatcher::new(handler, watch_config())?;
     Ok(Box::new(watcher))
 }
 
@@ -333,8 +348,8 @@ pub(crate) struct RootWatch {
 
 impl RootWatch {
     /// `root` arrives spelled by [`absolute_root`]. `root_events` receives the
-    /// root watch's events; the anchor's only wake `nudge`'s receiver, so an
-    /// ancestor's own files never reach `root_events`.
+    /// root watch's events; the anchor's paths only wake `nudge`'s receiver, so
+    /// an ancestor's own files never reach `root_events`.
     pub(crate) fn new<H: EventHandler + Clone>(
         root: PathBuf,
         mode: RecursiveMode,
@@ -361,10 +376,7 @@ impl RootWatch {
                     root_events: root_events.clone(),
                     nudge: nudge.clone(),
                 };
-                Ok(Box::new(RecommendedWatcher::new(
-                    routed,
-                    Config::default(),
-                )?))
+                Ok(Box::new(RecommendedWatcher::new(routed, watch_config())?))
             }))
         };
         Self::with_backend(root, mode, backend, nudge)

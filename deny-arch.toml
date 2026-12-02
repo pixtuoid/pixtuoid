@@ -108,5 +108,6 @@ allow = [
     "winapi-util",
     "windows-link",
     "winnow",
+    "xxhash-rust",
     "zmij",
 ]

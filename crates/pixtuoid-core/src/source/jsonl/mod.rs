@@ -186,6 +186,68 @@ pub fn force_polling_backend_for_tests(interval: Duration) {
 
 static TEST_POLL_OVERRIDE: OnceLock<Duration> = OnceLock::new();
 
+/// The root watch's events as the watch loop takes them: each `.jsonl` path
+/// to walk, and a rescan wherever events may have been lost.
+#[derive(Clone)]
+struct RootEvents {
+    paths: tokio::sync::mpsc::Sender<PathBuf>,
+    rescan: Nudge,
+    health: FailureLatch,
+    backpressure: FailureLatch,
+}
+
+impl notify::EventHandler for RootEvents {
+    fn handle_event(&mut self, res: notify::Result<notify::Event>) {
+        let event = match res {
+            Ok(event) => event,
+            Err(e) => {
+                if self.health.on_failure() {
+                    warn!(
+                        error = ?e,
+                        "file-watch backend error; events may have been lost — the poll \
+                         backstop covers until it recovers"
+                    );
+                }
+                // Also how a recursive watch reports a subtree it failed to
+                // cover (notify's `docs/UPGRADING_V8_TO_V9.md:306-309` at
+                // `notify-9.0.0`).
+                self.rescan.send();
+                return;
+            }
+        };
+        if self.health.on_success() {
+            tracing::info!("file-watch backend is delivering events again");
+        }
+        // Before the paths, which a rescan may lack (notify's
+        // `docs/UPGRADING_V8_TO_V9.md:358-360` at `notify-9.0.0`).
+        if event.need_rescan() {
+            self.rescan.send();
+            return;
+        }
+        for path in event.paths {
+            if path.extension().and_then(|s| s.to_str()) != Some("jsonl") {
+                continue;
+            }
+            match self.paths.try_send(path) {
+                Ok(()) => {
+                    if self.backpressure.on_success() {
+                        tracing::info!("notify path channel draining again");
+                    }
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
+                    if self.backpressure.on_failure() {
+                        tracing::warn!(
+                            "notify path channel saturated under load — dropping paths; a rescan re-walks them"
+                        );
+                    }
+                    self.rescan.send();
+                }
+                Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {}
+            }
+        }
+    }
+}
+
 impl JsonlWatcher {
     /// A watcher over `root` reading `source`'s transcripts as its registry row
     /// says, so there is no per-source `run()` wiring to forget and the offline
@@ -264,8 +326,9 @@ impl JsonlWatcher {
         self.with_liveness_probe(Arc::new(move || probe(&root)))
     }
 
-    /// The initial seed, the `DEFAULT_POLL_INTERVAL` poll and the pass after a
-    /// nudge re-attaches the watch root all run this SAME sequence.
+    /// The initial seed, the `DEFAULT_POLL_INTERVAL` poll, and the pass after a
+    /// nudge re-attaches the watch root or the watch loses events all run this
+    /// SAME sequence.
     async fn run_scan_pass(
         &self,
         ctx: &WatchCtx<'_>,
@@ -330,56 +393,26 @@ impl JsonlWatcher {
         drop(exit_tx);
 
         // Bound on buffered notify PATHS (#585) so a reducer stall can't grow it
-        // without limit; drop-on-Full is safe because the poll re-walks.
+        // without limit; drop-on-Full is safe because a rescan re-walks.
         const NOTIFY_PATH_CHANNEL_CAP: usize = 1024;
         let (notify_tx, mut notify_rx) =
             tokio::sync::mpsc::channel::<PathBuf>(NOTIFY_PATH_CHANNEL_CAP);
-        let mut notify_health = FailureLatch::default();
-        let mut notify_backpressure = FailureLatch::default();
-        let event_handler = move |res: notify::Result<notify::Event>| match res {
-            Ok(event) => {
-                if notify_health.on_success() {
-                    tracing::info!("file-watch backend is delivering events again");
-                }
-                for path in event.paths {
-                    if path.extension().and_then(|s| s.to_str()) == Some("jsonl") {
-                        match notify_tx.try_send(path) {
-                            Ok(()) => {
-                                if notify_backpressure.on_success() {
-                                    tracing::info!("notify path channel draining again");
-                                }
-                            }
-                            Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
-                                if notify_backpressure.on_failure() {
-                                    tracing::warn!(
-                                        "notify path channel saturated under load — dropping paths; the 60s poll re-walks them"
-                                    );
-                                }
-                            }
-                            Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {}
-                        }
-                    }
-                }
-            }
-            Err(e) => {
-                if notify_health.on_failure() {
-                    warn!(
-                        error = %e,
-                        "file-watch backend error; events may have been lost — the poll \
-                         backstop covers until it recovers"
-                    );
-                }
-            }
+        let (rescan, mut rescans) = Nudge::channel();
+        let root_events = RootEvents {
+            paths: notify_tx,
+            rescan,
+            health: FailureLatch::default(),
+            backpressure: FailureLatch::default(),
         };
         let follower = self
             .writer_holds_open
-            .then(|| Follower::spawn(event_handler.clone()))
+            .then(|| Follower::spawn(root_events.clone()))
             .flatten();
         let (nudge, mut nudges) = Nudge::channel();
         let mut root_watch = RootWatch::new(
             self.root.clone(),
             RecursiveMode::Recursive,
-            event_handler,
+            root_events,
             nudge,
         );
         // The root is another CLI's, and auto-detect keys on its presence, so it
@@ -437,6 +470,11 @@ impl JsonlWatcher {
                 }
                 Some(path) = notify_rx.recv() => {
                     walk_jsonl(&path, decoders, &ctx, false).await;
+                }
+                Some(()) = rescans.recv() => {
+                    // What the poll would find of the lost events, found now.
+                    self.run_scan_pass(&ctx, &mut scan_state, exit_watch.as_ref(), decoders)
+                        .await;
                 }
                 _ = poll.tick() => {
                     root_watch.reconcile_logged(Wake::Poll).await;
