@@ -1043,9 +1043,10 @@ impl Fold {
 
     /// What the transcript's meta file holds, read once, as the watcher's
     /// `read_meta_file`: after a read its claim stands on, the first time the
-    /// file holds one whole value. From disk: only a seeded drive reads one,
-    /// and its own read held the fold to its transcript's capture
-    /// ([`Self::hold_read`]) unless the harness alone vouches for it.
+    /// file holds one whole value. Only a seeded drive reads one; in a fold
+    /// that holds a capture ([`Self::hold_read`]), as any recorded file is
+    /// read ([`recorded_bytes`]), so one that resolves outside it, through a
+    /// link or `..`, fails, and in one that holds none, as the disk has it.
     fn meta_file(&mut self, drive: &Drive, own: Option<AgentId>) -> Vec<AgentEvent> {
         let (
             Some((source, path)),
@@ -1066,8 +1067,25 @@ impl Fold {
         else {
             return Vec::new();
         };
-        let read = crate::source::read_bounded_bytes(&file, MetaFile::MAX_BYTES as u64).ok();
-        meta_file.take(claim, read, &path.to_string_lossy(), source)
+        let (read, recorded) = match self.capture {
+            Some(_) => match recorded_bytes(&sources_root(), &file) {
+                Ok((capture, mut bytes)) => {
+                    bytes.truncate(MetaFile::MAX_BYTES);
+                    (Some(bytes), Some(capture.dir))
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+                Err(e) => panic!("a meta file outside its transcript's capture: {e}"),
+            },
+            None => {
+                let read = crate::source::read_bounded_bytes(&file, MetaFile::MAX_BYTES as u64);
+                (read.ok(), None)
+            }
+        };
+        let events = meta_file.take(claim, read, &path.to_string_lossy(), source);
+        if let Some(dir) = recorded {
+            self.hold(&dir);
+        }
+        events
     }
 
     /// Fold [`Self::deliver`]'s delivery for one read.
@@ -1660,6 +1678,28 @@ mod tests {
         let drive = Drive::transcript_at(CC, &child).expect("a transcript");
         let hooks = recorded_hooks("subagent-hermetic");
         let _ = drive.seeded().merges(&hooks, &lines);
+    }
+
+    /// A meta file is read as any recorded file is: one linked to a file
+    /// outside its transcript's capture fails, as a linked transcript does. The
+    /// transcript key here links into a capture so the fold holds it.
+    #[cfg(unix)]
+    #[test]
+    #[should_panic(expected = "a meta file outside its transcript's capture")]
+    fn a_meta_file_linked_out_of_its_capture_fails() {
+        let child = recorded_transcript("subagent-stop-hook-fg-hermetic", true);
+        let lines = WireLine::read_recorded(&child).expect("recorded");
+        let d = tempfile::tempdir().expect("tempdir");
+        let key = d.path().join("p/subagents/agent-a1.jsonl");
+        std::fs::create_dir_all(key.parent().expect("a parent")).expect("mkdir");
+        std::os::unix::fs::symlink(&child, &key).expect("link the key");
+        let outside = d.path().join("outside.json");
+        let dispatch = r#"{"requestShape":"foreground","toolUseId":"toolu_outside"}"#;
+        std::fs::write(&outside, dispatch).expect("write");
+        let meta = meta_file_of(CC, &key).expect("a subagent's");
+        std::os::unix::fs::symlink(&outside, &meta).expect("link the meta file");
+        let drive = Drive::transcript_at(CC, &key).expect("a transcript");
+        drive.seeded().lines(&lines);
     }
 
     /// An unseeded drive reads no meta file, though a seeded drive's claim
