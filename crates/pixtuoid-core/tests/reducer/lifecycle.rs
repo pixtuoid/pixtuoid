@@ -9,8 +9,8 @@ use pixtuoid_core::state::reducer::{
 use pixtuoid_core::state::{ActivityState, FloorDesk, SceneState};
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end, start,
-    tool_use_end, tool_use_start, user_action_request,
+    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end,
+    start_at, tool_use_end, tool_use_start, user_action_request,
 };
 
 fn desk(floor: usize, index: usize) -> Option<FloorDesk> {
@@ -52,10 +52,10 @@ fn session_end_marks_slot_exiting_then_tick_removes_it_after_grace() {
     let mut r = Reducer::new();
     let a = AgentId::from_transcript_path("/p/a.jsonl");
     let b = AgentId::from_transcript_path("/p/b.jsonl");
-    start(&mut r, &mut scene, a);
-    start(&mut r, &mut scene, b);
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, a, t0);
+    start_at(&mut r, &mut scene, b, t0);
 
-    let t0 = SystemTime::now();
     sess_end(&mut r, &mut scene, a, false, t0, Transport::Hook);
 
     let slot = scene
@@ -67,16 +67,14 @@ fn session_end_marks_slot_exiting_then_tick_removes_it_after_grace() {
         "SessionEnd should mark exiting_at"
     );
 
-    r.tick(
-        &mut scene,
-        t0 + EXIT_GRACE_WINDOW + std::time::Duration::from_millis(100),
-    );
+    let swept = t0 + EXIT_GRACE_WINDOW + Duration::from_millis(100);
+    r.tick(&mut scene, swept);
     assert!(
         !scene.agents.contains_key(&a),
         "tick should sweep expired exit"
     );
     let c = AgentId::from_transcript_path("/p/c.jsonl");
-    start(&mut r, &mut scene, c);
+    start_at(&mut r, &mut scene, c, swept);
     assert_eq!(scene.agents[&c].desk, desk(0, 0), "the swept slot's desk");
 }
 
@@ -321,7 +319,7 @@ fn session_start_on_exiting_slot_resurrects_in_place() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
     sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
     assert!(scene.agents.get(&id).unwrap().exiting_at.is_some());
 
@@ -366,7 +364,7 @@ fn resurrect_in_place_folds_the_running_span_into_running_ms() {
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
 
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
     tool_use_start(&mut r, &mut scene, id, None, None, t0, Transport::Hook);
     sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
     assert_eq!(
@@ -739,7 +737,7 @@ fn duplicate_session_start_refreshes_liveness() {
     let mut r = Reducer::new();
     let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
 
     let near = t0 + STALE_IDLE_TIMEOUT - Duration::from_secs(10);
     r.apply(
@@ -1300,7 +1298,7 @@ fn a_cc_effort_level_and_ultracode_end_alike_in_either_order() {
     };
     let end = |order: [&AgentEvent; 2]| {
         let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-        start(&mut r, &mut scene, id);
+        start_at(&mut r, &mut scene, id, t0);
         for event in order {
             r.apply(&mut scene, event.clone(), t0, Transport::Jsonl);
         }
@@ -1388,7 +1386,7 @@ fn a_model_hint_yields_only_to_a_model_info() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     for (row, events, model) in rows {
         let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
-        start(&mut r, &mut scene, id);
+        start_at(&mut r, &mut scene, id, t0);
         for (event, from) in events {
             r.apply(&mut scene, event.clone(), t0, *from);
         }
@@ -1401,8 +1399,8 @@ fn ultracode_holds_until_it_turns_off() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "ses_u");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     let ultracode = |on| AgentEvent::Ultracode { agent_id: id, on };
     r.apply(&mut scene, ultracode(true), t0, Transport::Jsonl);
     // An hour is past the scene's effort TTL (`tooltip`'s private `EFFORT_TTL_SECS`).
@@ -1463,8 +1461,9 @@ fn usage_scene() -> (Reducer, SceneState, AgentId, SystemTime) {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("claude-code", "ses_m");
-    start(&mut r, &mut scene, id);
-    (r, scene, id, UNIX_EPOCH + Duration::from_secs(1_000_000))
+    let t0 = UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
+    (r, scene, id, t0)
 }
 
 #[test]
@@ -1515,7 +1514,7 @@ fn an_unnamed_reading_counts_every_time() {
 fn a_reading_id_is_its_own_agents() {
     let (mut r, mut scene, id, t0) = usage_scene();
     let other = AgentId::from_parts("claude-code", "ses_n");
-    start(&mut r, &mut scene, other);
+    start_at(&mut r, &mut scene, other, t0);
     for agent in [id, other] {
         r.apply(
             &mut scene,
@@ -1540,16 +1539,14 @@ fn a_slots_end_forgets_its_reading_ids() {
         Transport::Jsonl,
     );
     sess_end(&mut r, &mut scene, id, false, t0, Transport::Hook);
-    r.tick(
-        &mut scene,
-        t0 + EXIT_GRACE_WINDOW + Duration::from_millis(1),
-    );
+    let reborn = t0 + EXIT_GRACE_WINDOW + Duration::from_millis(1);
+    r.tick(&mut scene, reborn);
     assert!(!scene.agents.contains_key(&id));
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, reborn);
     r.apply(
         &mut scene,
         usage_of(id, 100, Some("msg_1")),
-        t0,
+        reborn,
         Transport::Jsonl,
     );
     assert_eq!(scene.agents[&id].tokens_used, 100);
@@ -2086,9 +2083,9 @@ fn reconcile_connected_is_idempotent_on_already_exiting() {
     let mut scene = SceneState::uniform(4);
     let mut reducer = Reducer::new();
     let id = AgentId::from_transcript_path("/p/a.jsonl");
-    start(&mut reducer, &mut scene, id);
-
     let t1 = SystemTime::UNIX_EPOCH + Duration::from_secs(1000);
+    start_at(&mut reducer, &mut scene, id, t1);
+
     let none = connected_set([]);
     reducer.reconcile_connected(&mut scene, &none, t1);
     let first = scene.agents.get(&id).unwrap().exiting_at;

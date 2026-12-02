@@ -6,7 +6,7 @@ use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
-use crate::{start, tool_use_start};
+use crate::{start_at, tool_use_start};
 
 #[test]
 fn session_start_with_cwd_derives_label_from_basename() {
@@ -163,14 +163,15 @@ fn rename_updates_slot_label() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/a.jsonl");
-    start(&mut r, &mut scene, id);
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     r.apply(
         &mut scene,
         AgentEvent::Rename {
             agent_id: id,
             label: "feature-dev:code-explorer".into(),
         },
-        SystemTime::now(),
+        t0,
         Transport::Jsonl,
     );
     assert_eq!(
