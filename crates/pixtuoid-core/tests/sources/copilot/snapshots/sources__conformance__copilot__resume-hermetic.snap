@@ -3,53 +3,53 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 17491308679740512088
+    agent_id: 11772430779515963994
     source: copilot
-    session_id: 4adae468-d23d-4aff-b0f9-2902f7ce2a1f
+    session_id: a0e58e03-058e-45bb-af8f-714eabd9648f
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 17491308679740512088
+    agent_id: 11772430779515963994
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 17491308679740512088
-    fresh_tokens: 5657
-    reading_id: a4a73637-1224-4e15-91cc-13aead4dcfdb
+    agent_id: 11772430779515963994
+    fresh_tokens: 5666
+    reading_id: 8fa0616b-87f8-4dce-8e21-0ba48acf54bb
 - ToolUseStart:
-    agent_id: 17491308679740512088
-    tool_use_id: call_JToNkDE8_e4DdHku
+    agent_id: 11772430779515963994
+    tool_use_id: call_x8sheJlLH3dqc2L1
     detail:
       Generic:
         display: "view: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - ToolUseEnd:
-    agent_id: 17491308679740512088
-    tool_use_id: call_JToNkDE8_e4DdHku
+    agent_id: 11772430779515963994
+    tool_use_id: call_x8sheJlLH3dqc2L1
 - ModelInfo:
-    agent_id: 17491308679740512088
+    agent_id: 11772430779515963994
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 17491308679740512088
-    fresh_tokens: 5645
-    reading_id: 4d5c5a6d-e538-4332-a444-47106ccd20f2
+    agent_id: 11772430779515963994
+    fresh_tokens: 5654
+    reading_id: 5b51eb01-051b-4eed-b067-9253792ff1e8
 - SessionEnd:
-    agent_id: 17491308679740512088
+    agent_id: 11772430779515963994
     as_child: false
 - SessionStart:
-    agent_id: 17491308679740512088
+    agent_id: 11772430779515963994
     source: copilot
-    session_id: 4adae468-d23d-4aff-b0f9-2902f7ce2a1f
+    session_id: a0e58e03-058e-45bb-af8f-714eabd9648f
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 17491308679740512088
+    agent_id: 11772430779515963994
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 17491308679740512088
-    fresh_tokens: 5665
-    reading_id: 5bc8b2fb-a642-400a-bb0c-4f2fd2dc91f0
+    agent_id: 11772430779515963994
+    fresh_tokens: 5674
+    reading_id: c8cb21cb-000b-4605-8395-fceabd442540
 - SessionEnd:
-    agent_id: 17491308679740512088
+    agent_id: 11772430779515963994
     as_child: false
