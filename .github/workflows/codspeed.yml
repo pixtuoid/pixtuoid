@@ -101,6 +101,7 @@ jobs:
           # (https://codspeed.io/docs/instruments/memory#limitations).
           run: taskset -c 0 cargo codspeed run
           # Resident memory also follows the allocator's retention and the
-          # kernel's lazy paging (same page, `#allocated-vs-physical-memory`),
+          # kernel's lazy paging
+          # (https://codspeed.io/docs/instruments/memory#allocated-vs-physical-memory),
           # not just what the code asks for.
           disable-memory-track-physical: true

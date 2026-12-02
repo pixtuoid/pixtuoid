@@ -23,8 +23,10 @@ pub(crate) enum KnownFolder {
     /// `FOLDERID_ProgramData`.
     ProgramData,
     /// `FOLDERID_Profile`: `~` as the `dirs` crate resolves it on Windows,
-    /// whatever `USERPROFILE` says (dirs `src/win.rs:5` @00511bdc25, through
-    /// dirs-sys `src/lib.rs:172-173` @8bcd4aa2c3).
+    /// whatever `USERPROFILE` says
+    /// (<https://github.com/dirs-dev/dirs-rs/blob/00511bdc252f491a72ac89f6d6a2463406266fb2/src/win.rs#L5>,
+    /// through
+    /// <https://github.com/dirs-dev/dirs-sys-rs/blob/8bcd4aa2c35990d57a2cff2953793525fc42709c/src/lib.rs#L172-L173>).
     Profile,
 }
 

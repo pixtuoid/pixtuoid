@@ -479,8 +479,8 @@ mod tests {
         // only sample the invariant. The enforceable form: every `ctx.on`
         // call site names a channel verified upstream — `@mode emit`, or
         // `agent/created`, `@mode serial` since dsh renamed `agent/session-start`
-        // (deepseek-harness 9b7a8ccc), whose listener the no-await assert below
-        // keeps synchronous (the agent channels:
+        // (https://github.com/deepseek-ai/deepseek-harness/commit/9b7a8ccc9fabc2e87386acf7f8b0741baf978022),
+        // whose listener the no-await assert below keeps synchronous (the agent channels:
         // https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/agent/src/runtime-types.ts#L289-L300;
         // `session/event`:
         // https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/core/session/src/index.ts#L77-L79).

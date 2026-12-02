@@ -124,8 +124,10 @@ fn create(bytes: &[u8]) -> io::Result<String> {
     Ok(name)
 }
 
-/// Size the object to `bytes` and copy them in. An object takes no
-/// `write(2)` on macOS, so through a mapping.
+/// Size the object to `bytes` and copy them in. An object takes no `write` on
+/// macOS
+/// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/posix_shm.c#L201>),
+/// so through a mapping.
 fn fill(fd: &OwnedFd, bytes: &[u8]) -> io::Result<()> {
     use rustix::mm::{MapFlags, ProtFlags};
     rustix::fs::ftruncate(fd, u64::try_from(bytes.len()).map_err(io::Error::other)?)?;

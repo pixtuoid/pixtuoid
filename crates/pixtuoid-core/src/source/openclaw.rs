@@ -104,9 +104,13 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
         .and_then(|p| p.as_i64())
         .and_then(crate::source::decoder::checked_pid);
     // Presence is ANNOUNCE-only: upstream fires `gateway_start` as a gateway
-    // starts, and again only as it replaces or recovers this plugin
-    // (https://docs.openclaw.ai/plugins/hooks/lifecycle#gateway-lifecycle), so a
-    // gateway already running when pixtuoid boots stays invisible until then.
+    // starts (https://docs.openclaw.ai/plugins/hooks/lifecycle#gateway-lifecycle),
+    // and again only as a reload replaces or recovers this plugin, running just
+    // the changed plugins' hooks
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L615,
+    // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L214-L219),
+    // so a gateway already running when pixtuoid boots stays invisible until then.
     // That is upstream's contract, not a hole to "fix" with a poll.
     let updates = match event {
         "gateway_start" => vec![DaemonPresenceUpdate::GatewayUp { pid }],

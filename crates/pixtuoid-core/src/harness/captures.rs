@@ -555,7 +555,9 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
         .collect();
     let meta_files: Vec<PathBuf> = (files.iter())
         .filter_map(|t| meta_file_of(source, t))
-        // Through a link, as the watcher's own open(2) of a meta file follows one.
+        // Through a link, as the watcher's own open of a meta file, with no
+        // `O_NOFOLLOW`, follows one
+        // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03).
         .filter(|s| s.is_file())
         .collect();
     files.extend(meta_files);
@@ -1402,7 +1404,10 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         #[cfg(windows)]
         use std::os::windows::process::ExitStatusExt;
-        // A Unix raw status is a wait(2) word, exit code in its high byte; a
+        // A Unix raw status is a `wait` status, exit code in its high byte
+        // (libc's `WEXITSTATUS`:
+        // https://github.com/rust-lang/libc/blob/0.2.191/src/unix/linux_like/mod.rs#L1857-L1858,
+        // https://github.com/rust-lang/libc/blob/0.2.191/src/unix/bsd/mod.rs#L568-L569); a
         // Windows one is the exit code itself.
         std::process::ExitStatus::from_raw(if cfg!(unix) { 1 << 8 } else { 1 })
     }

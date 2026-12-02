@@ -1,5 +1,6 @@
 //! agy is closed source: its cites are its installer,
-//! <https://antigravity.google/cli/install.sh>, its docs and the agy 1.5.22 binary.
+//! <https://antigravity.google/cli/install.sh>, its docs and the agy 1.5.20
+//! linux-x64 binary.
 
 use crate::harness::plan::Placeholder;
 use std::borrow::Cow;
@@ -70,7 +71,7 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         // `-p` answers the question itself: "Auto-answering ask_question at
-        // step %d with skipped=true" (a string of the 1.5.22 binary).
+        // step %d with skipped=true" (a string of the 1.5.20 linux-x64 binary).
         Scenario {
             name: "ask-question",
             shape: Shape::Permission,

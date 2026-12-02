@@ -35,8 +35,8 @@ pub(crate) const CURSOR_EVENTS: &[&str] = &[
 ];
 
 /// cursor-agent reads user hooks from `os.homedir()/.cursor/hooks.json` only
-/// (`userConfigPath`, `dist-package/9622.index.js:1`, a one-line bundle, at
-/// cursor-agent 2026.11.22-e9042b2);
+/// (`userConfigPath`, `dist-package/9622.index.js` in cursor-agent
+/// 2026.11.22-e9042b2's darwin-arm64 build);
 /// `CURSOR_CONFIG_DIR` and `XDG_CONFIG_HOME` move its CLI config, not its hooks.
 /// The home base is `USERPROFILE`-first (Node `os.homedir`), NOT the Electron
 /// IDE's `%APPDATA%\Cursor`.
@@ -47,7 +47,8 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 /// cursor-agent's CLI config dir (`cli-config.json`), which a first run creates:
 /// `CURSOR_CONFIG_DIR`, else `$XDG_CONFIG_HOME/cursor`, else `~/.cursor`, on
 /// every platform, a blank value counting as unset (`o()` beside `m()`'s
-/// `cli-config.json`, `dist-package/index.js:414` at cursor-agent 2026.11.22-e9042b2).
+/// `cli-config.json`, `dist-package/index.js:414` in cursor-agent
+/// 2026.11.22-e9042b2's darwin-arm64 build).
 fn cli_config_dir() -> Option<PathBuf> {
     resolve_cli_config_dir(
         pixtuoid_core::platform::path_env("CURSOR_CONFIG_DIR"),

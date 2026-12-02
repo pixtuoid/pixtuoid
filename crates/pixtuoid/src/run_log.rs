@@ -700,8 +700,8 @@ mod tests {
     }
 
     /// A runs directory that can't be listed makes the drift counts
-    /// meaningless, so it warns. Unix only, where opendir(3) documents ENOTDIR
-    /// for a file.
+    /// meaningless, so it warns. Unix only, where `opendir` fails ENOTDIR on a
+    /// file (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/opendir.html#tag_17_143_05>).
     #[cfg(unix)]
     #[test]
     fn an_unlistable_runs_dir_warns() {

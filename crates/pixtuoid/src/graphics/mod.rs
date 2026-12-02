@@ -454,7 +454,7 @@ struct TermEnv {
     tmux_client: bool,
     ssh: bool,
     /// `$STY`, which GNU screen sets in each window it starts
-    /// (gnu-mirror-unofficial/screen@58aa0f9 `src/screen.c:1432`).
+    /// (<https://github.com/gnu-mirror-unofficial/screen/blob/58aa0f9f1c6c88e1551ec78763742d136f8873ed/src/screen.c#L1432>).
     screen_window: bool,
 }
 
@@ -464,7 +464,8 @@ impl TermEnv {
             term: pixtuoid_core::platform::text_env("TERM"),
             term_program: pixtuoid_core::platform::text_env("TERM_PROGRAM"),
             tmux_client: env_set("TMUX"),
-            // ssh(1) ENVIRONMENT: what a session's sshd sets, SSH_TTY only with a tty.
+            // What ssh sets in a session, SSH_TTY only with a tty
+            // (https://man.openbsd.org/ssh.1#ENVIRONMENT).
             ssh: env_set("SSH_CONNECTION") || env_set("SSH_TTY"),
             screen_window: env_set("STY"),
         }

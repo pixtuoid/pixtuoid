@@ -69,8 +69,9 @@ pub(crate) fn transmit(image: &TileImage, origin: Position) -> Vec<u8> {
     }
     let rows: Vec<&[usize]> = indices.chunks(width).collect();
     // One pass a band sets every colour's sixels, as libsixel's encoder does
-    // (`src/tosixel.c`, `sixel_encode_body`): testing each colour against
-    // every pixel of the band costs as many passes as it has colours.
+    // (https://github.com/saitoha/libsixel/blob/v1.8.7-r2/src/tosixel.c#L548-L602):
+    // testing each colour against every pixel of the band costs as many passes
+    // as it has colours.
     let mut slot = vec![None; palette.len()];
     let mut colours = Vec::new();
     let mut sixels: Vec<u8> = Vec::new();
@@ -109,8 +110,10 @@ pub(crate) fn transmit(image: &TileImage, origin: Position) -> Vec<u8> {
                 let bits = line[x];
                 let run = line[x..].iter().take_while(|&&b| b == bits).count();
                 // A colour's line ends at its last pixel, as libsixel's nodes
-                // do (`sixel_encode_body`'s `sx..mx`): the empty sixels after
-                // it set nothing, and `$` or `-` follows either way.
+                // do (`sx..mx`,
+                // https://github.com/saitoha/libsixel/blob/v1.8.7-r2/src/tosixel.c#L611-L645):
+                // the empty sixels after it set nothing, and `$` or `-` follows
+                // either way.
                 if bits == 0 && x + run == width {
                     break;
                 }

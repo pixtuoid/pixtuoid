@@ -374,7 +374,8 @@ pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
     ))
 }
 
-/// `s` for jiff's parser when it has RFC 3339's `date-time` shape: that parser
+/// `s` for jiff's parser when it has RFC 3339's `date-time` shape
+/// (<https://www.rfc-editor.org/rfc/rfc3339#section-5.6>): that parser
 /// reads Temporal's wider grammar (jiff 1.0.2 `src/fmt/temporal/mod.rs:1-56`)
 /// (no seconds, a comma fraction, a `[zone]` annotation, `+0200`, `+02:00:30`),
 /// so the shape is held here and jiff checks the ranges.
@@ -406,8 +407,9 @@ fn rfc3339_date_time(s: &str) -> Option<std::borrow::Cow<'_, str>> {
         }
         None => (0, rest),
     };
-    /// RFC 3339's `time-hour` ends at 23, where jiff's offset hours run to 25
-    /// (jiff-core 1.0.1 `src/bounds.rs:277`).
+    /// RFC 3339's `time-hour` ends at 23
+    /// (<https://www.rfc-editor.org/rfc/rfc3339#section-5.6>), where jiff's offset
+    /// hours run to 25 (jiff-core 1.0.1 `src/bounds.rs:277`).
     const OFFSET_HOUR_END: [u8; 2] = *b"24";
     let offset_fits = match *offset.as_bytes() {
         [b'Z' | b'z'] => true,
@@ -2440,8 +2442,8 @@ mod tests {
                 "session_id",
             ),
             // A real payload always carries its cwd and workspace root:
-            // neither is an `Option` (`crates/codegen/xai-grok-hooks/src/event.rs:362-363`
-            // at `xai-org/grok-build` `2bdd1d6a63`).
+            // neither is an `Option`
+            // (https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-hooks/src/event.rs#L362-L363).
             (
                 grok::SOURCE_NAME,
                 json!({

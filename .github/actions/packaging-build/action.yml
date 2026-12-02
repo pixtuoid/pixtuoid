@@ -20,7 +20,7 @@ runs:
         # (https://github.com/Homebrew/actions/blob/61b401267256bb9c047d6d1481b176d5772a0ba7/setup-homebrew/main.sh#L116-L122,
         # https://github.com/Homebrew/actions/blob/61b401267256bb9c047d6d1481b176d5772a0ba7/setup-homebrew/main.sh#L222),
         # which only a developer's update reaches
-        # (https://github.com/Homebrew/brew/blob/53c5856230/Library/Homebrew/cmd/update.sh#L595-L602).
+        # (https://github.com/Homebrew/brew/blob/53c5856230b72e866ee4da77cfb9d39880291a99/Library/Homebrew/cmd/update.sh#L595-L602).
         HOMEBREW_DEVELOPER=1 brew update
         version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)"
         # A tag's tarball is its `git archive`

@@ -33,9 +33,9 @@ pub(crate) const PROMPT_ENV: &str = "CAPTURE_PROMPT";
 pub(crate) const SEED_ENV: &str = "CAPTURE_SEED";
 /// Where macOS keeps a home's login keychain: the one part of the operator's
 /// home a billed capture's sandbox links, so a CLI that keeps its login there
-/// authenticates. cursor-agent 2026.10.22 runs `/usr/bin/security
-/// find-generic-password`, naming no keychain (its bundle's `index.js:414`,
-/// module `../keychain/dist/index.js`;
+/// authenticates. cursor-agent runs `/usr/bin/security find-generic-password`,
+/// naming no keychain (`dist-package/index.js:414`, module
+/// `../keychain/dist/index.js`, in 2026.11.22-e9042b2's darwin-arm64 build;
 /// <https://github.com/apple-oss-distributions/Security/blob/Security-61901.120.67/SecurityTool/macOS/security.1?plain=1#L550-L558>).
 /// That the search list then follows `$HOME` is observed, not documented:
 /// `cursor-agent status` logs in through this link alone.

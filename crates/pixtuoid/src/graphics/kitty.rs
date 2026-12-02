@@ -15,9 +15,9 @@ use super::wire::Passthrough;
 
 pub(crate) const PLACEHOLDER: char = '\u{10EEEE}';
 
-/// The numbers 0.. as row/column diacritics: all of kitty's
-/// `gen/rowcolumn-diacritics.txt` (kovidgoyal/kitty@24f7369bb638), so a tile
-/// an image budget coarsens is still numbered cell by cell.
+/// The numbers 0.. as row/column diacritics: all of kitty's table
+/// (<https://github.com/kovidgoyal/kitty/blob/24f7369bb6385e06c44c35702a1478b51611510d/gen/rowcolumn-diacritics.txt#L14-L310>),
+/// so a tile an image budget coarsens is still numbered cell by cell.
 const DIACRITICS: [char; 297] = [
     '\u{305}',
     '\u{30D}',
@@ -707,8 +707,9 @@ mod tests {
         );
     }
 
-    /// Against `gen/rowcolumn-diacritics.txt` (kitty@24f7369bb638): its 297
-    /// rows, first and last.
+    /// Against kitty's table
+    /// (<https://github.com/kovidgoyal/kitty/blob/24f7369bb6385e06c44c35702a1478b51611510d/gen/rowcolumn-diacritics.txt#L14-L310>):
+    /// its 297 rows, first and last.
     #[test]
     fn the_diacritics_number_every_cell_of_a_kitty_tile() {
         assert_eq!(DIACRITICS.len(), 297);

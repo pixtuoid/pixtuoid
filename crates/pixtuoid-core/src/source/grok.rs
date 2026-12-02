@@ -1,7 +1,8 @@
 //! Grok Build source (`grok`, xai-org/grok-build) — TRANSCRIPT-BEARING with a
 //! hook install target (the CC/Codex class: both transports). Upstream cites
-//! are `xai-org/grok-build` at `2bdd1d6a63`, its last public sync, whose
-//! `xai-grok-shell` is 1.0.45 (`crates/codegen/xai-grok-shell/Cargo.toml:4`).
+//! are `xai-org/grok-build` at `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`, its
+//! last public sync, whose `xai-grok-shell` is 1.0.45
+//! (`crates/codegen/xai-grok-shell/Cargo.toml:4`).
 //! No public commit maps to the 1.0.92 pin, whose `--version` names the
 //! unpublished `b06756fd6256` (`grok/fixtures/two-turn-hermetic/provenance.json`):
 //! where a 1.0.92 recording reaches a claim, it is the authority.
@@ -94,8 +95,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // the probe over `active_sessions.json` reads nothing off Unix
             // (`native.rs:76-81`) and never sees a headless run, registered there
             // only under `GROK_TRACK_HEADLESS`
-            // (`crates/codegen/xai-grok-pager/src/headless.rs:1078-1086` at
-            // `2bdd1d6a63`).
+            // (`crates/codegen/xai-grok-pager/src/headless.rs:1078-1086`).
             exits_can_go_unseen: true,
             // Every prompt fires `user_prompt_submit` (→ SessionStart) but a
             // message relayed to a running subagent from its parent: upstream
@@ -103,9 +103,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`session/acp_session_impl/turn.rs:909`), the authority of
             // `ParentAgentMessage` and `ParentHumanMessage`
             // (`session/mod.rs:179-195`), both under
-            // `crates/codegen/xai-grok-shell/src/` at `xai-org/grok-build`
-            // `2bdd1d6a63`. So a swept LIVE session walks back in on the next
-            // prompt that fires it, and one no hook reaches on the
+            // `crates/codegen/xai-grok-shell/src/`. So a swept LIVE session walks
+            // back in on the next prompt that fires it, and one no hook reaches on the
             // `turn_completed` line that ends each turn, a tool-less one's
             // included (`grok/fixtures/model-error-hermetic`).
             re_registers_each_turn: true,
@@ -117,7 +116,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`grok/fixtures/background-subagent-hermetic`), a blocking one past
             // its await budget
             // (`crates/codegen/xai-grok-tools/src/implementations/grok_build/task/mod.rs:722-741`,
-            // `task/types.rs:456-459` at `2bdd1d6a63`). Every child ends on its
+            // `task/types.rs:456-459`). Every child ends on its
             // own `session_end` hook and its parent's `subagent_finished` line
             // (`grok/fixtures/subagent-hermetic`), which upstream writes for each
             // outcome (`crates/codegen/xai-grok-shell/src/extensions/notification.rs:815-825`).
@@ -157,8 +156,8 @@ pub(crate) fn cross_fired_through_another_config(obj: &HookObject) -> bool {
 }
 
 /// Where grok's payload names its event and session: `HookEventEnvelope`'s camelCase keys
-/// (`crates/codegen/xai-grok-hooks/src/event.rs:358-361` at `xai-org/grok-build`
-/// `2bdd1d6a63`), whose `sessionId` is no `Option`.
+/// (`crates/codegen/xai-grok-hooks/src/event.rs:358-361`), whose `sessionId` is no
+/// `Option`.
 const ENVELOPE: Envelope = Envelope {
     event_field: HOOK_EVENT_NAME,
     session_field: SessionField {
@@ -206,8 +205,8 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         "session_start" => {
             // grok's payload ALSO carries a public `source` field, "new" or
             // "load" (`crates/codegen/xai-grok-hooks/src/event.rs:413-414`,
-            // `crates/codegen/xai-grok-shell/src/agent/mvp_agent/agent_ops.rs:5075`
-            // at `2bdd1d6a63`): the start REASON, exactly CC's overload. Never read it:
+            // `crates/codegen/xai-grok-shell/src/agent/mvp_agent/agent_ops.rs:5075`):
+            // the start REASON, exactly CC's overload. Never read it:
             // attribution comes ONLY from `_pixtuoid_source`, else agents split
             // into un-reapable ghosts.
             let (agent_id, key) = session()?;
@@ -218,8 +217,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
             let mut evs = vec![start(agent_id, key)];
             // Upstream fires it with the turn's prompt id, the key the
             // transcript's `turn_completed` ends the turn by
-            // (`crates/codegen/xai-grok-shell/src/session/acp_session_impl/turn.rs:909-917`
-            // at `xai-org/grok-build` `2bdd1d6a63`).
+            // (`crates/codegen/xai-grok-shell/src/session/acp_session_impl/turn.rs:909-917`).
             if let Some(prompt) = required(SOURCE_NAME, event, "promptId", |k| non_empty(obj, k)) {
                 evs.push(AgentEvent::TurnStart {
                     agent_id,
@@ -444,8 +442,8 @@ pub(crate) fn decode_grok_line(path: &str, source: &str, v: Value) -> Vec<AgentE
                 }]
             }
             // Written on every terminal of a turn (`emit_turn_completed`,
-            // `crates/codegen/xai-grok-shell/src/session/acp_session_impl/turn_end.rs:384-416`
-            // at `2bdd1d6a63`), under the prompt id its hook started it by: a
+            // `crates/codegen/xai-grok-shell/src/session/acp_session_impl/turn_end.rs:384-416`),
+            // under the prompt id its hook started it by: a
             // required pairing key, so a blank one is drift, breadcrumbed and
             // dropped.
             XAI_TURN_COMPLETED => required(SOURCE_NAME, tag, "prompt_id", |k| non_empty(update, k))
@@ -490,8 +488,7 @@ pub(crate) fn extract_grok_cwd(_v: &Value) -> Option<PathBuf> {
 }
 
 /// grok's spawn tool, by name: its model-facing schema has no `subagent_type`
-/// (`crates/common/xai-tool-types/src/task.rs:26-32` at `xai-org/grok-build`
-/// `2bdd1d6a63`).
+/// (`crates/common/xai-tool-types/src/task.rs:26-32`).
 const SPAWN_TOOL: &str = "spawn_subagent";
 
 /// Only `updates.jsonl` is the tailable transcript. Every session dir carries
@@ -1154,7 +1151,8 @@ mod tests {
 
     /// `child_session_id` is required on every subagent update, so it alone keys
     /// the child (`crates/codegen/xai-grok-shell/src/extensions/notification.rs:679,753`
-    /// at `37949780c1`): a line without it is not one grok writes.
+    /// at `37949780c144e37df692e3d669051a21fec24f20`): a line without it is not one
+    /// grok writes.
     #[test]
     fn a_subagent_update_keys_its_child_by_child_session_id_alone() {
         for tag in ["subagent_spawned", "subagent_finished"] {

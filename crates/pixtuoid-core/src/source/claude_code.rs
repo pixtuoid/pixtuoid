@@ -651,7 +651,8 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
 /// CC label: subagent paths → "subagent", else "cc·" + cwd basename. With `cwd`
 /// unknown, the bare prefix, which never replaces a label a hook gave: the
 /// project dir writes the cwd's '/', '.' and '_' alike as '-' (observed;
-/// anthropics/claude-code#19972), so no basename reads back from it.
+/// <https://github.com/anthropics/claude-code/issues/19972>), so no basename reads
+/// back from it.
 pub fn cc_derive_label(path: &Path, source: &str, cwd: &Path) -> String {
     // Slash-bounded, and shared with `detect_parent_id`: a loose `"subagents"`
     // substring mislabels a `subagents-paper` repo's parent transcript.

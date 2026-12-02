@@ -18,10 +18,12 @@ use windows_sys::Win32::NetworkManagement::Dns::{
 };
 
 /// Announce `instance` on `port`, with the pin `spki`, as `<instance>.<type>.local`
-/// on `<host>.local`, until dropped. The forms follow the DNS_SERVICE_INSTANCE
-/// page and Microsoft's [mDNS sample](https://github.com/microsoft/Xbox-GDK-Samples/blob/3acf5ffbe5cdb0d42db773a46bc083cc8b481233/Samples/Live/mDNS/mDNS.cpp),
-/// which appends ".local" to the DNS host name: ".local must be appended in
-/// order for mDNS to work".
+/// on `<host>.local`, until dropped. The forms follow `DNS_SERVICE_INSTANCE`'s
+/// members
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/windns/ns-windns-dns_service_instance#members>)
+/// and Microsoft's mDNS sample, which appends ".local" to the DNS host name:
+/// ".local must be appended in order for mDNS to work"
+/// (<https://github.com/microsoft/Xbox-GDK-Samples/blob/3acf5ffbe5cdb0d42db773a46bc083cc8b481233/Samples/Live/mDNS/mDNS.cpp#L375>).
 pub(super) async fn announce(instance: &str, port: u16, spki: &str) -> Result<()> {
     let (registration, mut completed) = register(instance, port, spki)?;
     held(*completed.wait_for(|&status| status != PENDING).await?)?;

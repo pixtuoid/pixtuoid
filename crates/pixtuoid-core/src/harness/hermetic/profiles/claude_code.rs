@@ -90,7 +90,7 @@ pub(crate) const PROFILE: Profile = Profile {
     },
     // Memory files up to `/`, and AGENTS.md where none is found
     // (https://code.claude.com/docs/en/memory#how-claude-md-files-load,
-    // `#when-claude-code-reads-agents-md`).
+    // https://code.claude.com/docs/en/memory#when-claude-code-reads-agents-md).
     ancestor_config: &["CLAUDE.md", "CLAUDE.local.md", ".claude", "AGENTS.md"],
     // The TUI's first launch: onboarding, then a trust dialog per folder.
     config: &[ConfigFile {

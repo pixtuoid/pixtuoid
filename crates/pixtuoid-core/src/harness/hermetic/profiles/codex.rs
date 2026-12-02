@@ -57,8 +57,8 @@ const TUI_POLICY: tui::Tui = tui::Tui { gates: &[], ..TUI };
 
 /// Code mode: the model's `exec` cell runs JavaScript whose tools are nested
 /// calls (`code-mode-protocol/src/description.rs:23-48` at `rust-v0.164.0`),
-/// off by default for the profile's model (`features/src/lib.rs:1198-1201`,
-/// `core/src/tools/mod.rs:65-75`; `models-manager/models.json:1877` at
+/// off by default for the profile's model (`features/src/lib.rs:1356-1359`,
+/// `core/src/tools/mod.rs:69-79`; `models-manager/models.json:1877` at
 /// `rust-v0.172.0` gives `gpt-5.5` no `tool_mode`).
 const CODE_MODE: [&str; 2] = ["-c", "features.code_mode=true"];
 
@@ -100,8 +100,8 @@ pub(crate) const PROFILE: Profile = Profile {
     // System config, requirements and managed config; `CODEX_HOME` never
     // reaches them (`codex-rs/config/src/loader/mod.rs:83`, `:116-120`,
     // `layer_io.rs:223-228`). On Windows they live in the known
-    // ProgramData (`:86`, `:849-858`, `:883-934`) unless HKLM's policy key
-    // moves requirements (`:861-874`), and skills come from the known
+    // ProgramData (`mod.rs:86`, `:849-858`, `:883-934`) unless HKLM's policy key
+    // moves requirements (`mod.rs:861-874`), and skills come from the known
     // profile, which no variable moves (`ext/skills/src/host_roots.rs:71-72`,
     // `:160-166`); all at rust-v0.172.0.
     system_config: PerOs {

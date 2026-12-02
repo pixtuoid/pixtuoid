@@ -145,7 +145,9 @@ mod tests {
     #[test]
     fn an_unconnected_socket_is_not_us() {
         use std::os::fd::FromRawFd;
-        // Safety: socket(2) takes no pointers; a non-negative fd is ours to own.
+        // Safety: `socket` takes no pointers
+        // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/socket.html);
+        // a non-negative fd is ours to own.
         let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
         assert!(fd >= 0, "a socket");
         // Safety: `fd` is a fresh socket nothing else owns.

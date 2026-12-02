@@ -1,4 +1,5 @@
-//! mDNSResponder's `DNSServiceRegister` ([dns_sd.h](https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2881.120.11/mDNSShared/dns_sd.h)),
+//! mDNSResponder's `DNSServiceRegister`
+//! (<https://github.com/apple-oss-distributions/mDNSResponder/blob/mDNSResponder-2881.120.11/mDNSShared/dns_sd.h#L1442-L1456>),
 //! in libSystem, which std already links. Its replies arrive on a socket this
 //! future reads, since "the daemon may terminate its connection with a client
 //! that does not process the daemon's responses"

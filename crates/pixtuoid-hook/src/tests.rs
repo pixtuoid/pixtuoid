@@ -314,7 +314,8 @@ fn default_socket_path_branches() {
             );
         });
 
-        // A relative XDG_RUNTIME_DIR counts as unset per the XDG absolute-only spec.
+        // A relative XDG_RUNTIME_DIR counts as unset
+        // (https://specifications.freedesktop.org/basedir/latest/#basics).
         // Safety: getuid is always safe on Unix.
         let uid = unsafe { libc::getuid() };
         let tmp_fallback = format!("/tmp/pixtuoid-{uid}/pixtuoid.sock");

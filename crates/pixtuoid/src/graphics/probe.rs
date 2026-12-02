@@ -37,7 +37,7 @@ enum Terminal {
     /// (<https://github.com/vercel/hyper/blob/v4.0.0-canary.5/lib/components/term.tsx#L238-L239>).
     XtermJs,
     /// Another terminal that speaks iTerm2's images and isn't iTerm2
-    /// (`picker.rs:372-390`).
+    /// (<https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L372-L390>).
     SpeaksIterm2,
     /// Any other, kitty, Ghostty and Alacritty among them.
     Other,
@@ -60,8 +60,9 @@ enum Iterm2Sign {
     /// The terminal's name: it always draws them.
     Name,
     /// SIXEL in its DA1, which xterm.js's image addon lists only once loaded
-    /// (xtermjs/xterm.js@c58ea36 `addons/addon-image/src/ImageAddon.ts:284-296`;
-    /// without it, `src/common/InputHandler.ts:1706-1716`).
+    /// (<https://github.com/xtermjs/xterm.js/blob/c58ea3637f3968e0e6e79cd92cf9aace7ef89ee2/addons/addon-image/src/ImageAddon.ts#L284-L296>;
+    /// without it,
+    /// <https://github.com/xtermjs/xterm.js/blob/c58ea3637f3968e0e6e79cd92cf9aace7ef89ee2/src/common/InputHandler.ts#L1706-L1716>).
     Sixel,
 }
 
@@ -104,15 +105,16 @@ impl Terminal {
             Self::Warp => &[],
             // Neither implements kitty's placeholders, Konsole's SIXEL is
             // buggy, and WezTerm draws better through iTerm2
-            // (`picker.rs:119-128`).
+            // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L119-L128).
             Self::WezTerm => &[Iterm2(Iterm2Sign::Name)],
             Self::Konsole => &[],
             // Its kitty answers but parses no Unicode placeholder (no `U` key,
-            // xtermjs/xterm.js@c58ea36
-            // `addons/addon-image/src/kitty/KittyGraphicsTypes.ts:39-81`).
+            // https://github.com/xtermjs/xterm.js/blob/c58ea3637f3968e0e6e79cd92cf9aace7ef89ee2/addons/addon-image/src/kitty/KittyGraphicsTypes.ts#L39-L81).
             Self::XtermJs => &[Iterm2(Iterm2Sign::Sixel)],
-            // Kitty over SIXEL where both answer (`picker.rs:544-554`), then
-            // the iTerm2 guess (`picker.rs:136-140`).
+            // Kitty over SIXEL where both answer
+            // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L544-L554),
+            // then the iTerm2 guess
+            // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L136-L140).
             Self::SpeaksIterm2 => &[Kitty, Sixel, Iterm2(Iterm2Sign::Name)],
             Self::Other => &[Kitty, Sixel],
         }

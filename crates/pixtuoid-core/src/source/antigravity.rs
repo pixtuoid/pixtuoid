@@ -188,7 +188,7 @@ fn decode_ag_tool_call(
 ) -> AgentEvent {
     // The tools that wait on the human: `ask_question`
     // (https://antigravity.google/docs/hooks#interaction-and-media), and `ask_permission`,
-    // which that list omits but agy 1.5.22's binary declares.
+    // which that list omits but agy 1.5.20's linux-x64 binary declares.
     if name == "ask_permission" || name == "ask_question" {
         return AgentEvent::user_action_request(
             agent_id,

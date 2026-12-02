@@ -716,7 +716,7 @@ const MESSAGE: &str = "message";
 /// totals count it beside the turns, and none appears as a turn too
 /// (`docs/session.md:214-220`,
 /// `packages/coding-agent/src/session/session-stats.ts:72-93` at v18.18.8;
-/// can1357/oh-my-pi#18491).
+/// <https://github.com/can1357/oh-my-pi/pull/18491>).
 const MODEL_USAGE: &str = "model_usage";
 
 /// The `custom` entry. Its `customType:"tool_execution_start"` duplicates

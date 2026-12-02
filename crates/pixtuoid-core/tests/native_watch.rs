@@ -305,9 +305,9 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 }
 
 /// codex and omp hold their transcript open for the whole session, and macOS's
-/// FSEvents reports a file's writes only at its close (xnu
-/// `bsd/vfs/vfs_vnops.c:887-893` at `f6217f89`). Each source's own poll is
-/// `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
+/// FSEvents reports a file's writes only at its close
+/// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>).
+/// Each source's own poll is `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
 ///
 /// Not on Windows: NTFS reports a held-open file's writes "when the last
 /// handle to a file object is closed"

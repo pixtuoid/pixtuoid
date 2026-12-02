@@ -897,7 +897,7 @@ pub(crate) fn respawn(handle: &AudioHandle, volume: f32) {
 /// which "All threads are created using"
 /// (<https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities>),
 /// and Linux's is nice 0
-/// (<https://chromium.googlesource.com/chromium/src/+/refs/tags/161.0.8196.1/base/threading/platform_thread_linux.cc#96>),
+/// (<https://chromium.googlesource.com/chromium/src/+/refs/tags/161.0.8196.1/base/threading/platform_thread_linux.cc#294>),
 /// which an unprivileged thread lowers its nice to only under a suitable `RLIMIT_NICE`
 /// (<https://man7.org/linux/man-pages/man2/setpriority.2.html#DESCRIPTION>). Best
 /// effort: a refusal leaves the thread as it was.

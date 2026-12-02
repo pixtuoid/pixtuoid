@@ -20,7 +20,7 @@ const HOOK_PATH: string = "{{HOOK_PATH_JSON}}"
 // (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/plugin/src/promise/adapter.ts#L722-L726),
 // and a standalone server shuts down the moment its `run` exits, with the turn's
 // last events still queued here; its client kills it 3s after SIGTERM
-// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/cli/src/services/standalone.ts#L29-L30),
+// (https://github.com/anomalyco/opencode/blob/v2.4.2/packages/cli/src/services/standalone.ts#L30-L31),
 // so the drain ends first.
 const DRAIN_MS = 2000
 // How long nothing may be in flight before the drain is done: an event already

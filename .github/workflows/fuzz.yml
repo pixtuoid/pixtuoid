@@ -7,7 +7,8 @@ name: fuzz
 # would upload on every main push
 # (https://github.com/google/clusterfuzzlite/blob/884713a6c30a92e5e8544c39945cd7cb630abcd1/docs/running-clusterfuzzlite/github_actions.md#continuous-builds),
 # a reproducible crash "was newly introduced"
-# (https://github.com/google/oss-fuzz/blob/ad04878a77986daa718570b0f7c277d98be76b8d/infra/cifuzz/fuzz_target.py#L387-L397).
+# (https://github.com/google/oss-fuzz/blob/ad04878a77986daa718570b0f7c277d98be76b8d/infra/cifuzz/fuzz_target.py#L52-L54,
+# https://github.com/google/oss-fuzz/blob/ad04878a77986daa718570b0f7c277d98be76b8d/infra/cifuzz/fuzz_target.py#L387-L397).
 #
 # A crash reads the same on either trigger: the run goes red and its
 # `crashes-<target>` artifact holds the input and stack, which `just fuzz` replays.

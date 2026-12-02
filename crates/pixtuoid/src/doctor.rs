@@ -502,8 +502,8 @@ fn probe_versions<'a, A: AsRef<[&'a str]>>(
 /// once `deadline` passes: a launcher can leave the hung work to a child of its
 /// own. A NONZERO exit's text never shows as a version. On process-wrap's tokio
 /// side: 10.0.1's std Job Object has no kill on close (`src/std/job_object.rs:106`)
-/// until watchexec/process-wrap#69 ships, and the tokio side's `KillOnDrop` has
-/// one (`src/tokio/job_object.rs:86`).
+/// until 11.0.0 (<https://github.com/watchexec/process-wrap/pull/69>), and the
+/// tokio side's `KillOnDrop` has one (`src/tokio/job_object.rs:86`).
 async fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersion {
     use std::process::Stdio;
     let Some((cmd, args)) = argv.split_first() else {

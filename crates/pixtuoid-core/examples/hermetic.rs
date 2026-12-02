@@ -1005,7 +1005,8 @@ mod run {
 
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
     /// failed, if it did: an HTTP error or no response is a failure though
-    /// curl exited 0, as curl 8.14 does under `--retry` (curl/curl#17554).
+    /// curl exited 0, as curl 8.14 does under `--retry`
+    /// (<https://github.com/curl/curl/issues/17554>).
     fn curl_answer(
         url: &str,
         status: ExitStatus,

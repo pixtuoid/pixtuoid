@@ -1,5 +1,5 @@
 //! Cursor CLI source — HOOK-ONLY (no JSONL watcher). Bundle cites are
-//! cursor-agent 2026.11.22-e9042b2's `dist-package/` files.
+//! cursor-agent 2026.11.22-e9042b2's darwin-arm64 `dist-package/` files.
 //!
 //! Only one of Cursor's three seams is reachable by a passive observer:
 //! `--output-format stream-json` is a `--print` run's stdout (`8587.index.js`),
@@ -210,8 +210,8 @@ pub(crate) fn decode_cursor_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
             .collect(),
         // Claims, unlike the shared `Stop`: a child's loop ends on `subagentStop`, and
         // `stop` blocks its loop for a follow-up reply, so none lands past a `Task` post
-        // (cursor-agent 2026.11.22-e9042b2's `9622.index.js`: `case"stop"` replies
-        // `followupMessage`, and `shouldSkipHookDueToLoopLimit` pairs `stop` with `subagentStop`).
+        // (`9622.index.js`: `case"stop"` replies `followupMessage`, and
+        // `shouldSkipHookDueToLoopLimit` pairs `stop` with `subagentStop`).
         "stop" => vec![identity(), AgentEvent::turn_end(agent_id)],
         "sessionEnd" => vec![AgentEvent::SessionEnd {
             agent_id,
