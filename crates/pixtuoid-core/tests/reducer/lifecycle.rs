@@ -1567,8 +1567,12 @@ fn a_live_slot_keeps_its_reading_ids_past_every_sweep() {
         Transport::Jsonl,
     );
     let later = t0 + STALE_BLOCKED_TIMEOUT + Duration::from_secs(1);
+    proof_of_life(&mut r, &mut scene, id, later, Transport::Jsonl);
     r.tick(&mut scene, later);
-    assert!(scene.agents.contains_key(&id), "precondition: still live");
+    assert!(
+        scene.agents[&id].exiting_at.is_none(),
+        "precondition: still live"
+    );
     r.apply(
         &mut scene,
         usage_of(id, 100, Some("msg_1")),
