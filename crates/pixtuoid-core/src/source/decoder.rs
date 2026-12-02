@@ -774,8 +774,10 @@ pub(crate) fn shared_hook_arms(
         // A failed call fires PostToolUseFailure in PostToolUse's place
         // (<https://code.claude.com/docs/en/hooks#posttoolusefailure>;
         // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:347-361`
-        // at `@moonshot-ai/kimi-code@2.8.0`).
-        "PostToolUse" | "PostToolUseFailure" => {
+        // at `@moonshot-ai/kimi-code@2.8.0`), and a call auto mode denies,
+        // which never runs, PermissionDenied
+        // (<https://code.claude.com/docs/en/hooks#permissiondenied>).
+        "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => {
             let tool_use_id = non_empty(obj, tool_id_key).map(String::from);
             vec![
                 hook_identity(agent_id, source, session_id, obj),
@@ -1449,26 +1451,30 @@ mod tests {
         );
     }
 
-    /// A failed call's hook ends it as a successful one's does, under the
-    /// call-id key each source spells.
+    /// A failed or denied call's hook ends it as a successful one's does, under
+    /// the call-id key each source spells.
     #[test]
-    fn a_post_tool_use_failure_ends_its_call() {
-        for (source, key) in [("claude-code", "tool_use_id"), ("kimi", "tool_call_id")] {
-            let decode = |event: &str| {
+    fn a_failed_or_denied_calls_hook_ends_it() {
+        for (source, key, event) in [
+            ("claude-code", "tool_use_id", "PostToolUseFailure"),
+            ("claude-code", "tool_use_id", "PermissionDenied"),
+            ("kimi", "tool_call_id", "PostToolUseFailure"),
+        ] {
+            let decode = |name: &str| {
                 let mut v = json!({
-                    "_pixtuoid_source": source, "hook_event_name": event,
+                    "_pixtuoid_source": source, "hook_event_name": name,
                     "session_id": "s", "cwd": "/repo", "tool_name": "Bash",
                 });
                 v[key] = json!("t1");
                 decode_hook_payload(v).expect("decodes")
             };
-            let failed = decode("PostToolUseFailure");
+            let ended = decode(event);
             assert!(
-                failed.iter().any(|e| matches!(e,
+                ended.iter().any(|e| matches!(e,
                     AgentEvent::ToolUseEnd { tool_use_id: Some(id), .. } if id == "t1")),
-                "{source}: {failed:?}"
+                "{source} {event}: {ended:?}"
             );
-            assert_eq!(failed, decode("PostToolUse"), "{source}");
+            assert_eq!(ended, decode("PostToolUse"), "{source} {event}");
         }
     }
 
