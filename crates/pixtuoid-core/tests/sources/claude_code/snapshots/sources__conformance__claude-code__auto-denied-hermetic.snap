@@ -1,0 +1,64 @@
+---
+source: crates/pixtuoid-core/tests/sources/conformance.rs
+expression: events
+---
+- ModelInfo:
+    agent_id: 16727875767303863387
+    model: claude-opus-5-5
+    effort: medium
+- Usage:
+    agent_id: 16727875767303863387
+    fresh_tokens: 19
+    reading_id: msg_HkBwfBvpFl2BpgdH
+    copy_id: msg_HkBwfBvpFl2BpgdH
+- ToolUseStart:
+    agent_id: 16727875767303863387
+    tool_use_id: toolu_zyq_qsYZkJkRaWiv
+    detail:
+      Generic:
+        display: "Bash: git push origin main"
+    copy_id: toolu_zyq_qsYZkJkRaWiv
+- ToolUseEnd:
+    agent_id: 16727875767303863387
+    tool_use_id: toolu_zyq_qsYZkJkRaWiv
+- ModelInfo:
+    agent_id: 16727875767303863387
+    model: claude-opus-5-5
+    effort: medium
+- Usage:
+    agent_id: 16727875767303863387
+    fresh_tokens: 19
+    reading_id: msg_nC0f8lWHeSZlS5mW
+    copy_id: msg_nC0f8lWHeSZlS5mW
+- SessionStart:
+    agent_id: 16727875767303863387
+    source: claude-code
+    session_id: 45482528-a888-4231-8164-c6adb274e250
+    cwd: /private/tmp/pixtuoid-capture/proj
+    parent_id: ~
+- Identity:
+    agent_id: 16727875767303863387
+    source: claude-code
+    session_id: 45482528-a888-4231-8164-c6adb274e250
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUsePending:
+    agent_id: 16727875767303863387
+    tool_use_id: toolu_zyq_qsYZkJkRaWiv
+    tool_name: Bash
+- ToolUseStart:
+    agent_id: 16727875767303863387
+    tool_use_id: toolu_zyq_qsYZkJkRaWiv
+    detail:
+      Generic:
+        display: "Bash: git push origin main"
+- Identity:
+    agent_id: 16727875767303863387
+    source: claude-code
+    session_id: 45482528-a888-4231-8164-c6adb274e250
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUseEnd:
+    agent_id: 16727875767303863387
+    tool_use_id: toolu_zyq_qsYZkJkRaWiv
+- SessionEnd:
+    agent_id: 16727875767303863387
+    as_child: false

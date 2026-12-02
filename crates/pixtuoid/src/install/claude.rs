@@ -15,6 +15,7 @@ pub(crate) const EVENTS: &[&str] = &[
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
+    "PermissionDenied",
     "Notification",
     // A tool gate arrives as `PermissionRequest`. The decoder has read this
     // event since Codex needed it — unregistered, the bytes never came.
@@ -506,6 +507,7 @@ mod tests {
                 "PreToolUse",
                 "PostToolUse",
                 "PostToolUseFailure",
+                "PermissionDenied",
                 "Notification",
                 "PermissionRequest",
                 "SubagentStart",

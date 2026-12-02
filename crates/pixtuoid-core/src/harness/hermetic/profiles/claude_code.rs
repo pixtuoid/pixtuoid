@@ -121,6 +121,31 @@ pub(crate) const PROFILE: Profile = Profile {
             ],
             turn: Turn::PROFILE,
         },
+        // A push auto mode's classifier blocks, so it never runs. Through a
+        // gateway auto mode asks the server for the check, which the scripted
+        // model can't give, and a headless run then exits 1 (observed at
+        // 2.1.332); the seed's `CLAUDE_CODE_AUTO_MODE_SERVER=0` asks the
+        // scripted model instead
+        // (<https://code.claude.com/docs/en/permission-modes#server-side-classifier-review>),
+        // whose script matches the classifier's system prompt (`ghs`) and
+        // answers the top severity (`Kqe`), both in the 2.1.332 darwin-arm64
+        // bundle.
+        Scenario {
+            name: "auto-denied",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "PermissionDenied",
+                "SessionEnd",
+            ],
+            turn: Turn {
+                args: &["--permission-mode", "auto"],
+                seed: Some("auto-denied"),
+                ..Turn::PROFILE
+            },
+        },
         // Ultracode on enters, a prompt naming ultrathink adds a reminder
         // that decodes nothing, and the resumed turn, ultracode off, exits
         // (`GQr`, `jQr` in the 2.1.302 darwin-arm64 bundle).
