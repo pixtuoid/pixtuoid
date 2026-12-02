@@ -41,8 +41,9 @@ Drop:
 
 If nothing survives, the release gets no announcement, and say so.
 
-Check every claim about how the product looks or behaves against its code or
-docs before it goes in a draft: a vivid detail from memory ("its hand goes up
+Check every claim about how the product looks or behaves against the project
+file's verified list or the code, at the release's tag, before it goes in a
+draft: a vivid detail from memory ("its hand goes up
 when it needs you") is the one readers try first, and the one that's wrong.
 
 A draft speaks in the maintainer's voice, so it holds no story, motive or
@@ -122,8 +123,7 @@ Before the maintainer sees anything, go through every draft once against the
 project file and the reference, and fix what fails:
 - it opens as "Why it exists" weights it for that platform, keeps the Voice,
   and reads like the approved posts;
-- every behaviour it describes is in the project file's verified list, or you
-  just checked it in the code, both at the release's tag;
+- every behaviour it describes passed step 2's check;
 - its media shows nothing the release lacks, and the look the release ships:
   if the tag's demo predates a look change the release carries, ask the
   maintainer for one rendered at the tag;
