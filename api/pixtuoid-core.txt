@@ -761,7 +761,7 @@ pub fn pixtuoid_core::source::grok::user_grok_home() -> core::option::Option<std
 pub mod pixtuoid_core::source::hermes
 pub const pixtuoid_core::source::hermes::SOURCE_NAME: &str
 pub fn pixtuoid_core::source::hermes::hermes_home() -> core::option::Option<std::path::PathBuf>
-pub fn pixtuoid_core::source::hermes::hermes_home_vars() -> alloc::vec::Vec<&'static str>
+pub fn pixtuoid_core::source::hermes::hermes_home_inputs() -> alloc::vec::Vec<&'static str>
 pub mod pixtuoid_core::source::hook
 pub enum pixtuoid_core::source::hook::EndpointStatus
 pub pixtuoid_core::source::hook::EndpointStatus::Absent

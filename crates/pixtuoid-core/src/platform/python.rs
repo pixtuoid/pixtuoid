@@ -116,7 +116,7 @@ pub(crate) fn home(windows: bool, var: &dyn Fn(&str) -> Option<OsString>) -> Opt
 
 /// The variables [`home`] resolves from in its `windows` flavour, any one
 /// enough: `HOMEDRIVE` only prefixes `HOMEPATH`.
-pub(crate) fn home_vars(windows: bool) -> &'static [&'static str] {
+pub(crate) fn home_inputs(windows: bool) -> &'static [&'static str] {
     if windows {
         &[USERPROFILE, HOMEPATH]
     } else {

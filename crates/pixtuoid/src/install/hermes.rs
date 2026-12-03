@@ -68,8 +68,8 @@ const PLUGIN: SentinelPlugin = SentinelPlugin {
 };
 
 fn home() -> Result<PathBuf> {
-    use pixtuoid_core::source::hermes::{hermes_home, hermes_home_vars};
-    hermes_home().ok_or_else(|| io::home_unset("the Hermes home", &hermes_home_vars().join("/")))
+    use pixtuoid_core::source::hermes::{hermes_home, hermes_home_inputs};
+    hermes_home().ok_or_else(|| io::home_unset("the Hermes home", &hermes_home_inputs().join("/")))
 }
 
 /// Where hermes discovers a user plugin

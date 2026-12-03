@@ -108,7 +108,7 @@ pub fn hermes_home() -> Option<PathBuf> {
     let from_env = raw.is_some();
     let dir = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
-    // from another of `hermes_home_vars`, and naming an unset var as the cause
+    // from another of `hermes_home_inputs`, and naming an unset var as the cause
     // sends the reader chasing the wrong one (#881 review).
     Some(if from_env {
         crate::platform::warn_if_relative_override(HOME_ENV, dir)
@@ -150,16 +150,16 @@ const LOCAL_APP_DATA: &str = "LOCALAPPDATA";
 
 /// The variables [`hermes_home`] resolves from on this platform, any one
 /// enough, so the ones an unresolved-home error names.
-pub fn hermes_home_vars() -> Vec<&'static str> {
-    resolver_vars(cfg!(windows))
+pub fn hermes_home_inputs() -> Vec<&'static str> {
+    resolver_inputs(cfg!(windows))
 }
 
-/// [`hermes_home_vars`] for [`resolve_hermes_home`]'s `windows` flavour.
-fn resolver_vars(windows: bool) -> Vec<&'static str> {
+/// [`hermes_home_inputs`] for [`resolve_hermes_home`]'s `windows` flavour.
+fn resolver_inputs(windows: bool) -> Vec<&'static str> {
     [HOME_ENV]
         .into_iter()
         .chain(windows.then_some(LOCAL_APP_DATA))
-        .chain(python::home_vars(windows).iter().copied())
+        .chain(python::home_inputs(windows).iter().copied())
         .collect()
 }
 
@@ -640,12 +640,12 @@ mod tests {
     }
 
     /// An UNSET `HERMES_HOME` must never be blamed for a relative default: the
-    /// default is derived from another of [`hermes_home_vars`], so naming the
+    /// default is derived from another of [`hermes_home_inputs`], so naming the
     /// wrong variable sends the reader chasing a var they never set (#881 review).
     #[test]
     fn an_unset_hermes_home_is_never_named_as_the_cause_of_a_relative_default() {
-        // Every home var but HERMES_HOME, relative.
-        let relative_home: Vec<_> = hermes_home_vars()[1..]
+        // Every home input but HERMES_HOME, relative.
+        let relative_home: Vec<_> = hermes_home_inputs()[1..]
             .iter()
             .map(|v| (*v, Some("relative-home")))
             .collect();
@@ -717,7 +717,7 @@ mod tests {
     /// An unresolved home's error lists what the resolver read before giving
     /// up, each enough alone; `HERMES_HOME` arrives as its argument.
     #[test]
-    fn the_home_vars_are_what_the_resolver_gives_up_after_each_enough_alone() {
+    fn the_home_inputs_are_what_the_resolver_gives_up_after_each_enough_alone() {
         for windows in [true, false] {
             let read = std::cell::RefCell::new(Vec::new());
             let resolved = resolve_hermes_home(None, windows, &|name: &str| {
@@ -725,10 +725,10 @@ mod tests {
                 None
             });
             assert_eq!(resolved, None);
-            let vars = resolver_vars(windows);
-            assert_eq!(vars.first(), Some(&HOME_ENV));
-            assert_eq!(vars[1..], read.into_inner(), "windows: {windows}");
-            for var in &vars[1..] {
+            let inputs = resolver_inputs(windows);
+            assert_eq!(inputs.first(), Some(&HOME_ENV));
+            assert_eq!(inputs[1..], read.into_inner(), "windows: {windows}");
+            for var in &inputs[1..] {
                 assert!(home(None, windows, &[(var, "x")]).is_some(), "{var}");
             }
         }
