@@ -1,3 +1,11 @@
-# The org's queue, pixtuoid/.github's .mergify.yml
-# (https://docs.mergify.com/configuration/sharing/#extending-configuration-files).
+# The org's queue (pixtuoid/.github's .mergify.yml), whose defaults still apply
+# to the rule below (https://docs.mergify.com/configuration/sharing/#extending-configuration-files).
 extends: .github
+
+queue_rules:
+  - name: default
+    # merge_conditions differ from queue_conditions, so the queue opens a draft
+    # for every PR, and that draft runs the full tier (.github/workflows/ci.yml
+    # `tier`; docs/CONTRIBUTING.md#how-mergify-merges).
+    merge_conditions:
+      - check-success = ci-gate
