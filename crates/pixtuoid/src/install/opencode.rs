@@ -51,8 +51,8 @@ fn opencode_config_dir() -> Result<PathBuf> {
 /// `<home>/.config/opencode`.
 fn config_dir_from(oc: Option<&Path>, xdg: Option<&Path>, home: Option<&Path>) -> Result<PathBuf> {
     // opencode cannot start without a home, so no override places a plugin it
-    // loads: its CLI's first import reads `os.homedir()` at load, which throws
-    // there (`packages/cli/src/index.ts#L13` → `packages/util/src/global.ts#L13`
+    // loads: its CLI reads `os.homedir()` at load through its `Global` import,
+    // which throws there (`packages/cli/src/index.ts#L13` → `packages/util/src/global.ts#L13`
     // → `global-roots.ts#L4` @ v2.4.3, Bun v1.4.4
     // `src/runtime/node/node_os.rs:560-564`, `:621-644`).
     let home = home.ok_or_else(|| {

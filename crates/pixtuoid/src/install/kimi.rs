@@ -50,8 +50,9 @@ pub(crate) const KIMI_EVENTS: &[&str] = &[
 /// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L49>).
 const KIMI_HOOK_TIMEOUT_SECS: i64 = 5;
 
-/// The data-root dir Kimi actually reads, its `getDataDir`
-/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/apps/kimi-code/src/utils/paths.ts#L26-L32>):
+/// The data-root dir Kimi reads its `config.toml` from, its `resolveKimiHome`
+/// and `resolveConfigPath`
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L181>):
 /// `$KIMI_CODE_HOME` verbatim, with no `~`-expand, else `<home>/.kimi-code`.
 fn kimi_config_dir() -> Result<PathBuf> {
     resolve_config_dir(
@@ -61,16 +62,16 @@ fn kimi_config_dir() -> Result<PathBuf> {
 }
 
 /// Pure core for [`kimi_config_dir`], with the env override and home injected so
-/// both arms unit-test without env/FS mutation.
+/// each arm unit-tests without env/FS mutation.
 fn resolve_config_dir(
     kimi_code_home_env: Option<PathBuf>,
     home: Option<PathBuf>,
 ) -> Result<PathBuf> {
     // Kimi cannot start without a home, so no override places hooks it reads:
-    // each session entry reads `os.homedir()`, override set or not (the shell's
-    // `apps/kimi-code/src/cli/run-shell.ts#L102`, the rest through `resolveKimiHome`'s
-    // default, `packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L174`
-    // @ 2.8.1), and Node's throws there (v26.14.0 `lib/os.js:63-72`, `:81`).
+    // each session entry reads `os.homedir()` through `resolveKimiHome`'s default
+    // argument, override set or not (`packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L174`
+    // @ 2.8.1; the shell also at `apps/kimi-code/src/cli/run-shell.ts#L102`), and
+    // Node's throws there (v26.14.0 `lib/os.js:63-72`, `:81`).
     let home = home.ok_or_else(|| {
         io::home_unset("Kimi Code's home", pixtuoid_core::platform::USER_HOME_VAR)
     })?;
@@ -246,19 +247,23 @@ mod tests {
 
     #[test]
     fn default_config_path_honors_kimi_code_home_env() {
-        // Unconditional (not `if let Ok`) so a mutation making default_config_path
-        // always-Err is CAUGHT, not skipped.
-        let custom = std::env::temp_dir().join("pixtuoid-kimi-home-cfg-test");
-        temp_env::with_var("KIMI_CODE_HOME", Some(&custom), || {
-            assert_eq!(default_config_path().unwrap(), custom.join("config.toml"));
-        });
-
-        // Assert only the filename when a home resolves — a stripped env
-        // legitimately errs.
-        temp_env::with_var("KIMI_CODE_HOME", Some(""), || {
-            if let Ok(p) = default_config_path() {
-                assert_eq!(p.file_name().and_then(|n| n.to_str()), Some("config.toml"));
-            }
+        let home = tempfile::tempdir().unwrap();
+        let custom = home.path().join("custom");
+        let pinned = [
+            ("HOME", Some(home.path())),
+            ("USERPROFILE", Some(home.path())),
+        ];
+        temp_env::with_vars(pinned, || {
+            temp_env::with_var("KIMI_CODE_HOME", Some(&custom), || {
+                assert_eq!(default_config_path().unwrap(), custom.join("config.toml"));
+            });
+            temp_env::with_var("KIMI_CODE_HOME", Some(""), || {
+                assert_eq!(
+                    default_config_path().unwrap(),
+                    home.path().join(".kimi-code").join("config.toml"),
+                    "a blank override reads as unset"
+                );
+            });
         });
     }
 
@@ -266,7 +271,12 @@ mod tests {
     fn detect_installed_probes_the_data_root_not_the_config_file() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("kimi");
-        temp_env::with_var("KIMI_CODE_HOME", Some(&root), || {
+        let vars = [
+            ("HOME", Some(tmp.path())),
+            ("USERPROFILE", Some(tmp.path())),
+            ("KIMI_CODE_HOME", Some(root.as_path())),
+        ];
+        temp_env::with_vars(vars, || {
             assert!(
                 !(crate::install::target::KIMI.presence_probe)(),
                 "an absent data root must not detect"
