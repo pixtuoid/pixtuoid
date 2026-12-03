@@ -133,14 +133,14 @@ pub(crate) const PROFILE: Profile = Profile {
         path: "config.toml",
         template: r#"# Cites at codex `rust-v0.163.0`.
 model = "gpt-5.5"
-model_provider = "aimock"
+model_provider = "{provider}"
 model_reasoning_effort = "high"
 # A trust decision would make the sandbox workspace-write
 # (`codex-rs/config/src/config_toml.rs:855-861`).
 sandbox_mode = "read-only"
 
-[model_providers.aimock]
-name = "aimock"
+[model_providers.{provider}]
+name = "{provider}"
 base_url = "http://127.0.0.1:{port}/v1"
 env_key = "HERMETIC_API_KEY"
 wire_api = "responses"
