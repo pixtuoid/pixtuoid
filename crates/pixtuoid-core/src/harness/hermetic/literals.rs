@@ -941,6 +941,13 @@ mod tests {
             "an agent call naming one decodes as one naming none, so the strip blanks it",
         ),
         item("copilot.rs", "KEYS", LABEL_DETAIL),
+        item("copilot.rs", "classify_path", PATH_AXIS),
+        literal(
+            "copilot.rs",
+            "checkpoint",
+            "a replay head: copilot rotates its journal only under a variable it doesn't \
+             document (`COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES`), which no scenario sets",
+        ),
         item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
         item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
