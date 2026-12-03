@@ -20,6 +20,9 @@ export default {
         // (https://github.com/GoogleChrome/lighthouse/blob/v13.6.0/core/config/default-config.js#L532), whose
         // budget a total contrast failure still clears.
         'color-contrast': ['error', { minScore: 1, ...EVERY_RUN }],
+        // Its own assertion: the category weighs it 0
+        // (https://github.com/GoogleChrome/lighthouse/blob/v13.6.0/core/config/default-config.js#L585).
+        'label-content-name-mismatch': ['error', { minScore: 1, ...EVERY_RUN }],
         'categories:seo': ['error', { minScore: 0.9, ...MEDIAN }],
         'categories:best-practices': ['error', { minScore: 0.9, ...MEDIAN }],
         'categories:performance': ['error', { minScore: 0.7, ...MEDIAN }],

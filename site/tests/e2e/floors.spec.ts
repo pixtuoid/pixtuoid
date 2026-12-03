@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { FLOORS, floorById } from '../../config/floors.mjs';
+import { FLOORS, floorById, floorName } from '../../config/floors.mjs';
 import featuresData from '../../src/features.json' with { type: 'json' };
 import sourcesData from '../../src/sources.json' with { type: 'json' };
 import { SYNC_MOTION } from './motion';
@@ -149,6 +149,27 @@ test('every floor is reachable from the floor popover, and the statusline digit 
       'location'
     );
   }
+});
+
+test("WCAG 2.5.3: the floor button's name is the floor it shows, then its action", async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const toggle = page.locator('[data-floor-toggle]');
+  const shows = async (floor: (typeof FLOORS)[number]) => {
+    await expect(page.locator('[data-lift-digit]')).toHaveText(floor.fl, { timeout: 10_000 });
+    await expect(page.locator('[data-lift-name]')).toHaveText(floorName(floor));
+    await expect(toggle).toHaveAccessibleName(`${floor.fl} ${floorName(floor)} — jump to a floor`);
+  };
+  await shows(FLOORS[0]);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await shows(FLOORS[0]);
+  await page.locator(`#sl-floors [data-floor-btn="${FLOORS[1].fl}"]`).click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await shows(FLOORS[1]);
 });
 
 test('scroll budget: the page fits its roster-aware viewport-height budget at 1440×900', async ({
