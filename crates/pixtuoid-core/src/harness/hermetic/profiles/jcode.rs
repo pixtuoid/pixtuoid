@@ -34,7 +34,7 @@ pub(crate) const PROFILE: Profile = Profile {
         "--socket",
         "jcode.sock",
         "--provider-profile",
-        "hermetic",
+        "aimock",
         "--tools",
         "read",
         "run",
@@ -58,7 +58,7 @@ pub(crate) const PROFILE: Profile = Profile {
     config: &[ConfigFile {
         home: "JCODE_HOME",
         path: "config.toml",
-        template: r#"[providers.hermetic]
+        template: r#"[providers.aimock]
 type = "openai-compatible"
 base_url = "http://127.0.0.1:{port}/v1"
 api_key = "{key}"
