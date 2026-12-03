@@ -61,13 +61,15 @@ pub(crate) const GROK_EVENTS: &[&str] = &[
 /// NOTHING, and writing into `grok_home()`'s cwd fallback would land hooks grok
 /// never reads.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
-    let home = pixtuoid_core::source::grok::user_grok_home().ok_or_else(|| {
-        io::home_unset(
-            "grok's home",
-            &format!("GROK_HOME/{}", pixtuoid_core::platform::USER_HOME_VAR),
-        )
-    })?;
+    let home = pixtuoid_core::source::grok::user_grok_home().ok_or_else(home_unresolved)?;
     Ok(home.join("hooks").join("pixtuoid.json"))
+}
+
+fn home_unresolved() -> anyhow::Error {
+    io::home_unset(
+        "grok's home",
+        &pixtuoid_core::source::grok::user_grok_home_inputs().join("/"),
+    )
 }
 
 /// Presence probe for auto-detect: grok's OWN root or its canonical binary path,
@@ -246,6 +248,20 @@ fn extract_shim_path(cmd: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["GROK_HOME", home];
+        assert_eq!(
+            home_unresolved().to_string(),
+            io::home_unset("grok's home", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(
+            &read,
+            pixtuoid_core::source::grok::user_grok_home,
+        );
+    }
 
     #[test]
     fn the_presence_probe_reads_groks_sessions_root() {
