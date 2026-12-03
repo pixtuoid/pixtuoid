@@ -2395,6 +2395,13 @@ mod run {
     /// A profile string with its run's ports, the dummy key and the provider
     /// name in it.
     fn expanded(template: &str, ports: Ports) -> String {
+        // A literal copy can drift from the word that selects it, as jcode's
+        // `--provider-profile` selects its config's `[providers.*]` table.
+        debug_assert!(
+            !template.contains(PROVIDER),
+            "{template:?} spells {PROVIDER}: write {}",
+            Placeholder::Provider.as_str()
+        );
         template
             .replace(Placeholder::Port.as_str(), &ports.model.to_string())
             .replace(Placeholder::DaemonPort.as_str(), &ports.daemon.to_string())
@@ -3329,6 +3336,26 @@ mod run {
         }
 
         #[test]
+        fn expanded_fills_each_placeholder_with_its_runs_value() {
+            let spelled = [
+                Placeholder::Port,
+                Placeholder::DaemonPort,
+                Placeholder::Key,
+                Placeholder::Provider,
+            ]
+            .map(Placeholder::as_str)
+            .join(" ");
+            let want = [
+                TEST_PORTS.model.to_string(),
+                TEST_PORTS.daemon.to_string(),
+                DUMMY_KEY.to_owned(),
+                PROVIDER.to_owned(),
+            ]
+            .join(" ");
+            assert_eq!(expanded(&spelled, TEST_PORTS), want);
+        }
+
+        #[test]
         fn every_child_of_a_run_gets_the_profiles_env_and_config_expanded() {
             // What a shebang's `env -S VAR=value` sets.
             let launch = Launch {
@@ -3366,7 +3393,8 @@ mod run {
                         "{}: {k} misses `connect`'s children",
                         p.source
                     );
-                    // `want` is `expanded`'s own answer, so only this sees an arm it drops.
+                    // `want` is `expanded`'s own answer, so only this sees a placeholder
+                    // it leaves.
                     if let Err(e) = Resolved::try_from(want.as_str()) {
                         panic!("{}: {k}: {e}", p.source);
                     }
