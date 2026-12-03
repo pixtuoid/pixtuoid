@@ -1,7 +1,5 @@
-# The org's queue (pixtuoid/.github's .mergify.yml), and the two-step CI
-# pixtuoid's full tier needs in its own rule. A repo's `default` replaces the
-# org's rule, while the org's defaults still apply to it
-# (https://docs.mergify.com/configuration/sharing/#extending-configuration-files).
+# The org's queue (pixtuoid/.github's .mergify.yml), whose defaults still apply
+# to the rule below (https://docs.mergify.com/configuration/sharing/#extending-configuration-files).
 extends: .github
 
 queue_rules:
