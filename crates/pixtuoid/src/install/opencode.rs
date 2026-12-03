@@ -37,11 +37,14 @@ pub(crate) const V1_REMOVED_STUB: &str = "// pixtuoid opencode plugin removed by
 
 fn opencode_config_dir() -> Result<PathBuf> {
     config_dir_from(
-        pixtuoid_core::platform::path_env("OPENCODE_CONFIG_DIR").as_deref(),
-        pixtuoid_core::platform::path_env("XDG_CONFIG_HOME").as_deref(),
+        pixtuoid_core::platform::path_env(CONFIG_DIR_ENV).as_deref(),
+        pixtuoid_core::platform::path_env(XDG_CONFIG_ENV).as_deref(),
         pixtuoid_core::platform::user_home_opt().as_deref(),
     )
 }
+
+const CONFIG_DIR_ENV: &str = "OPENCODE_CONFIG_DIR";
+const XDG_CONFIG_ENV: &str = "XDG_CONFIG_HOME";
 
 /// Mirrors opencode's own precedence
 /// (<https://github.com/anomalyco/opencode/blob/v2.4.2/packages/util/src/global.ts#L79>,
@@ -58,7 +61,14 @@ fn config_dir_from(oc: Option<&Path>, xdg: Option<&Path>, home: Option<&Path>) -
         return Ok(xdg.join("opencode"));
     }
     home.map(|h| h.join(".config").join("opencode"))
-        .ok_or_else(|| io::home_unset("the home directory", pixtuoid_core::platform::USER_HOME_VAR))
+        .ok_or_else(|| {
+            let inputs = [
+                CONFIG_DIR_ENV,
+                XDG_CONFIG_ENV,
+                pixtuoid_core::platform::USER_HOME_VAR,
+            ];
+            io::home_unset("opencode's config dir", &inputs.join("/"))
+        })
 }
 
 /// opencode auto-discovers `<config>/{plugin,plugins}/*.{ts,js}`
@@ -268,6 +278,17 @@ mod tests {
         // (`platform::path_env`), which is where that policy now lives.
         // No home anywhere → a hard error (never a CWD-relative file).
         assert!(config_dir_from(None, None, None).is_err());
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", home];
+        assert_eq!(
+            config_dir_from(None, None, None).unwrap_err().to_string(),
+            io::home_unset("opencode's config dir", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(&read, || opencode_config_dir().ok());
     }
 
     #[test]

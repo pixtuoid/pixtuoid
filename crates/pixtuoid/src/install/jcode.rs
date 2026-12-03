@@ -25,11 +25,21 @@ pub(crate) const JCODE_EVENTS: &[&str] = &[
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     jcode_home()
         .map(|home| home.join("config.toml"))
-        .ok_or_else(|| super::io::home_unset("Jcode's home", "JCODE_HOME"))
+        .ok_or_else(home_unresolved)
 }
 
+fn home_unresolved() -> anyhow::Error {
+    let inputs: Vec<_> = [HOME_ENV]
+        .into_iter()
+        .chain(pixtuoid_core::platform::DIRS_HOME_VAR)
+        .collect();
+    super::io::home_unset("Jcode's home", &inputs.join("/"))
+}
+
+const HOME_ENV: &str = "JCODE_HOME";
+
 fn jcode_home() -> Option<PathBuf> {
-    pixtuoid_core::platform::path_env("JCODE_HOME")
+    pixtuoid_core::platform::path_env(HOME_ENV)
         // jcode-storage::jcode_dir reads it with `env::var`.
         .filter(|home| home.to_str().is_some())
         // jcode-storage::jcode_dir's `dirs::home_dir` (`src/lib.rs:163-170` @ v0.99.1).
@@ -286,6 +296,21 @@ mod tests {
                 },
             );
         }
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        use crate::install::io;
+        let read: &[&str] = if cfg!(windows) {
+            &["JCODE_HOME"]
+        } else {
+            &["JCODE_HOME", "HOME"]
+        };
+        assert_eq!(
+            home_unresolved().to_string(),
+            io::home_unset("Jcode's home", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(read, jcode_home);
     }
 
     #[test]

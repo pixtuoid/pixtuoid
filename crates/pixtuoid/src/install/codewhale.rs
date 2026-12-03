@@ -19,7 +19,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::install::SENTINEL_KEY;
 use crate::install::target::MergeOutcome;
@@ -61,32 +61,53 @@ pub(crate) const CODEWHALE_EVENTS: &[(&str, bool)] = &[
 /// If no home resolves.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     let home = cw_home();
+    let tilde_home = home.as_deref().ok();
     resolve_config_path(
-        cw_env("CODEWHALE_CONFIG_PATH", home.as_deref()),
-        cw_env("DEEPSEEK_CONFIG_PATH", home.as_deref()),
-        cw_env("CODEWHALE_HOME", home.as_deref()),
-        home.clone(),
+        cw_env(CONFIG_PATH_ENV, tilde_home),
+        cw_env(LEGACY_CONFIG_PATH_ENV, tilde_home),
+        cw_env(HOME_ENV, tilde_home),
+        home,
         |p| p.exists(),
     )
 }
+
+const CONFIG_PATH_ENV: &str = "CODEWHALE_CONFIG_PATH";
+const LEGACY_CONFIG_PATH_ENV: &str = "DEEPSEEK_CONFIG_PATH";
+const HOME_ENV: &str = "CODEWHALE_HOME";
+const OS_HOME_ENV: &str = "HOME";
+const PROFILE_ENV: &str = "USERPROFILE";
 
 /// The OS home as CodeWhale resolves it
 /// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L106-L117>):
 /// a set `HOME` decides alone and must be absolute, else `USERPROFILE`, else
 /// Windows' `HOMEDRIVE` + `HOMEPATH`, each absolute. Not mirrored: its last
 /// `dirs::home_dir` passwd lookup.
-fn cw_home() -> Option<PathBuf> {
+fn cw_home() -> Result<PathBuf, NoHome> {
     use pixtuoid_core::platform::path_env_trimmed;
-    if let Some(home) = path_env_trimmed("HOME") {
-        return home.is_absolute().then_some(home);
+    if let Some(home) = path_env_trimmed(OS_HOME_ENV) {
+        return if home.is_absolute() {
+            Ok(home)
+        } else {
+            Err(NoHome::RelativeHome(home))
+        };
     }
-    path_env_trimmed("USERPROFILE")
+    path_env_trimmed(PROFILE_ENV)
         .filter(|p| p.is_absolute())
         .or_else(|| {
             let mut p = path_env_trimmed("HOMEDRIVE").filter(|_| cfg!(windows))?;
             p.push(path_env_trimmed("HOMEPATH")?);
             Some(p).filter(|p| p.is_absolute())
         })
+        .ok_or(NoHome::Unresolved)
+}
+
+/// Why [`cw_home`] resolves none.
+#[derive(Debug, PartialEq, Eq)]
+enum NoHome {
+    /// The set `HOME`, which decides alone and is relative.
+    RelativeHome(PathBuf),
+    /// No variable it reads names an absolute home.
+    Unresolved,
 }
 
 /// A CodeWhale path variable as CodeWhale reads it
@@ -110,7 +131,7 @@ fn resolve_config_path(
     codewhale_config_env: Option<PathBuf>,
     deepseek_config_env: Option<PathBuf>,
     codewhale_home_env: Option<PathBuf>,
-    os_home: Option<PathBuf>,
+    os_home: Result<PathBuf, NoHome>,
     exists: impl Fn(&Path) -> bool,
 ) -> Result<PathBuf> {
     if let Some(p) = codewhale_config_env {
@@ -124,11 +145,24 @@ fn resolve_config_path(
     if let Some(h) = codewhale_home_env {
         return Ok(h.join("config.toml"));
     }
-    let Some(home) = os_home else {
-        return Err(io::home_unset(
-            "CodeWhale's home",
-            "CODEWHALE_CONFIG_PATH/DEEPSEEK_CONFIG_PATH/CODEWHALE_HOME/HOME/USERPROFILE",
-        ));
+    let home = match os_home {
+        Ok(home) => home,
+        // CodeWhale's own error for it (`crates/paths/src/lib.rs:142-150`, its
+        // text `:59-64` @ v0.10.4).
+        Err(NoHome::RelativeHome(home)) => bail!(
+            "cannot resolve CodeWhale's home: {OS_HOME_ENV} must be an absolute path, got {}",
+            crate::display_path(&home)
+        ),
+        Err(NoHome::Unresolved) => {
+            let inputs = [
+                CONFIG_PATH_ENV,
+                LEGACY_CONFIG_PATH_ENV,
+                HOME_ENV,
+                OS_HOME_ENV,
+                PROFILE_ENV,
+            ];
+            return Err(io::home_unset("CodeWhale's home", &inputs.join("/")));
+        }
     };
     let modern = home.join(".codewhale").join("config.toml");
     let legacy = home.join(".deepseek").join("config.toml");
@@ -144,9 +178,9 @@ fn resolve_config_path(
 /// layout puts config elsewhere — so probe the state dirs (created by CodeWhale on
 /// first launch) rather than the file we write.
 pub(crate) fn detect_installed() -> bool {
-    let home = cw_home();
+    let home = cw_home().ok();
     // An explicit CODEWHALE_HOME suppresses the legacy dir (`legacy_deepseek_home`).
-    match cw_env("CODEWHALE_HOME", home.as_deref()) {
+    match cw_env(HOME_ENV, home.as_deref()) {
         // CodeWhale refuses a relative override (`validate_absolute_path`), so it
         // is no install; the install's refusal covers writes only.
         Some(h) => h.is_absolute() && h.exists(),
@@ -363,11 +397,15 @@ mod tests {
                 ("USERPROFILE", Some(profile.path().to_str().unwrap())),
             ],
             || {
-                assert!(
-                    cw_home().is_none(),
+                assert_eq!(
+                    cw_home(),
+                    Err(NoHome::RelativeHome("rel/home".into())),
                     "a relative HOME is no home, not a fallback"
                 );
-                assert!(default_config_path().is_err());
+                assert_eq!(
+                    default_config_path().unwrap_err().to_string(),
+                    "cannot resolve CodeWhale's home: HOME must be an absolute path, got rel/home"
+                );
             },
         );
     }
@@ -401,14 +439,18 @@ mod tests {
             Some("/custom/cw.toml".into()),
             Some("/custom/ds.toml".into()),
             Some("/ignored/home".into()),
-            Some(PathBuf::from("/home/u")),
+            Ok(PathBuf::from("/home/u")),
             |_| panic!("exists() must not be consulted when an env override is set"),
         )
         .unwrap();
         assert_eq!(p, PathBuf::from("/custom/cw.toml"));
-        let p = resolve_config_path(None, Some("/custom/ds.toml".into()), None, None, |_| {
-            panic!("exists() must not be consulted when an env override is set")
-        })
+        let p = resolve_config_path(
+            None,
+            Some("/custom/ds.toml".into()),
+            None,
+            Err(NoHome::Unresolved),
+            |_| panic!("exists() must not be consulted when an env override is set"),
+        )
         .unwrap();
         assert_eq!(p, PathBuf::from("/custom/ds.toml"));
     }
@@ -419,28 +461,27 @@ mod tests {
         let os_home = PathBuf::from("/home/u");
         let modern = PathBuf::from(cw_home).join("config.toml");
         let legacy = os_home.join(".deepseek").join("config.toml");
-        let p = resolve_config_path(
-            None,
-            None,
-            Some(cw_home.into()),
-            Some(os_home.clone()),
-            |q| q == modern,
-        )
+        let p = resolve_config_path(None, None, Some(cw_home.into()), Ok(os_home.clone()), |q| {
+            q == modern
+        })
         .unwrap();
         assert_eq!(p, modern);
-        let p = resolve_config_path(
-            None,
-            None,
-            Some(cw_home.into()),
-            Some(os_home.clone()),
-            |q| q == legacy,
-        )
+        let p = resolve_config_path(None, None, Some(cw_home.into()), Ok(os_home.clone()), |q| {
+            q == legacy
+        })
         .unwrap();
         assert_eq!(
             p, modern,
             "an explicit CODEWHALE_HOME never falls back to .deepseek"
         );
-        let p = resolve_config_path(None, None, Some(cw_home.into()), None, |_| false).unwrap();
+        let p = resolve_config_path(
+            None,
+            None,
+            Some(cw_home.into()),
+            Err(NoHome::Unresolved),
+            |_| false,
+        )
+        .unwrap();
         assert_eq!(p, modern);
     }
 
@@ -449,21 +490,34 @@ mod tests {
         let home = PathBuf::from("/home/u");
         let modern = home.join(".codewhale").join("config.toml");
         let legacy = home.join(".deepseek").join("config.toml");
-        let p = resolve_config_path(None, None, None, Some(home.clone()), |q| q == modern).unwrap();
+        let p = resolve_config_path(None, None, None, Ok(home.clone()), |q| q == modern).unwrap();
         assert_eq!(p, modern);
-        let p = resolve_config_path(None, None, None, Some(home.clone()), |q| q == legacy).unwrap();
+        let p = resolve_config_path(None, None, None, Ok(home.clone()), |q| q == legacy).unwrap();
         assert_eq!(p, legacy);
-        let p = resolve_config_path(None, None, None, Some(home), |_| false).unwrap();
+        let p = resolve_config_path(None, None, None, Ok(home), |_| false).unwrap();
         assert_eq!(p, modern);
     }
 
     #[test]
-    fn config_path_errors_when_no_home_and_no_override() {
-        let err = resolve_config_path(None, None, None, None, |_| false).unwrap_err();
-        assert!(
-            err.to_string().ends_with("unset); set one"),
-            "no home + no override must surface the actionable error: {err}"
-        );
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let read = [
+            "CODEWHALE_CONFIG_PATH",
+            "DEEPSEEK_CONFIG_PATH",
+            "CODEWHALE_HOME",
+            "HOME",
+            "USERPROFILE",
+        ];
+        // Read too, but only as a pair, so neither is enough alone.
+        let pair = ["HOMEDRIVE", "HOMEPATH"];
+        temp_env::with_vars_unset([read.as_slice(), &pair].concat(), || {
+            assert_eq!(
+                default_config_path().unwrap_err().to_string(),
+                io::home_unset("CodeWhale's home", &read.join("/")).to_string()
+            );
+        });
+        temp_env::with_vars_unset(pair, || {
+            io::assert_each_home_input_resolves_alone(&read, || default_config_path().ok());
+        });
     }
 
     #[test]

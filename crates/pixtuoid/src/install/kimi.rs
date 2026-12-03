@@ -55,36 +55,39 @@ const KIMI_HOOK_TIMEOUT_SECS: i64 = 5;
 /// <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/configuration/env-vars.md?plain=1#L15-L21>;
 /// no `KIMI_HOME`/`KIMI_CONFIG_DIR`), else `<home>/.kimi-code`. Env is taken verbatim
 /// (no `~`-expand): the documented value is already shell-expanded/absolute.
-fn kimi_config_dir() -> Option<PathBuf> {
+fn kimi_config_dir() -> Result<PathBuf> {
     resolve_config_dir(
-        pixtuoid_core::platform::path_env("KIMI_CODE_HOME"),
+        pixtuoid_core::platform::path_env(HOME_ENV),
         pixtuoid_core::platform::user_home_opt(),
     )
 }
+
+const HOME_ENV: &str = "KIMI_CODE_HOME";
 
 /// Pure core for [`kimi_config_dir`], with the env override and home injected so
 /// both arms unit-test without env/FS mutation.
 fn resolve_config_dir(
     kimi_code_home_env: Option<PathBuf>,
     home: Option<PathBuf>,
-) -> Option<PathBuf> {
+) -> Result<PathBuf> {
     if let Some(h) = kimi_code_home_env {
-        return Some(h);
+        return Ok(h);
     }
-    home.map(|h| h.join(".kimi-code"))
+    home.map(|h| h.join(".kimi-code")).ok_or_else(|| {
+        let inputs = [HOME_ENV, pixtuoid_core::platform::USER_HOME_VAR];
+        io::home_unset("Kimi Code's home", &inputs.join("/"))
+    })
 }
 
 pub(crate) fn default_config_path() -> Result<PathBuf> {
-    kimi_config_dir()
-        .map(|d| d.join("config.toml"))
-        .ok_or_else(|| io::home_unset("the home directory", pixtuoid_core::platform::USER_HOME_VAR))
+    Ok(kimi_config_dir()?.join("config.toml"))
 }
 
 /// Presence probe for auto-detection. Kimi may not create `config.toml` until the
 /// user configures a provider, but it creates its data root on first run — probe
 /// that dir, not the file we write.
 pub(crate) fn detect_installed() -> bool {
-    kimi_config_dir().is_some_and(|d| d.exists())
+    kimi_config_dir().is_ok_and(|d| d.exists())
 }
 
 /// Kimi runs the `command` under a shell (module doc), so the OS forms are
@@ -220,14 +223,24 @@ mod tests {
     #[test]
     fn config_dir_honors_kimi_code_home_then_default() {
         assert_eq!(
-            resolve_config_dir(Some("/custom/kimi".into()), Some("/home/u".into())),
-            Some(PathBuf::from("/custom/kimi"))
+            resolve_config_dir(Some("/custom/kimi".into()), Some("/home/u".into())).unwrap(),
+            PathBuf::from("/custom/kimi")
         );
         assert_eq!(
-            resolve_config_dir(None, Some("/home/u".into())),
-            Some(PathBuf::from("/home/u").join(".kimi-code"))
+            resolve_config_dir(None, Some("/home/u".into())).unwrap(),
+            PathBuf::from("/home/u").join(".kimi-code")
         );
-        assert_eq!(resolve_config_dir(None, None), None);
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["KIMI_CODE_HOME", home];
+        assert_eq!(
+            resolve_config_dir(None, None).unwrap_err().to_string(),
+            io::home_unset("Kimi Code's home", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(&read, || kimi_config_dir().ok());
     }
 
     #[test]
