@@ -1,7 +1,8 @@
 //! copilot's recorded runs: two refusals, the `-p` auto-deny, whose call then
 //! ends, and Esc at an interactive prompt, which aborts the turn with no end for
 //! the call, each one call that resolves its wait; a child whose request errs,
-//! which its own failure ends; and the meter of a resume, a re-read and a child.
+//! which its own failure ends; the meter of a resume, a re-read and a child;
+//! and a session's reasoning effort.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -173,8 +174,8 @@ fn a_rewinds_re_read_counts_no_call_twice() {
     assert_eq!(meter, records.values().sum::<u64>());
 }
 
-/// A child's usage records name it, so its spend and its model land on its own
-/// slot.
+/// A child's usage records name it, so its spend, its model and its effort land
+/// on its own slot.
 #[test]
 fn a_childs_usage_is_its_own() {
     let (t, lines, records) = usage_records("subagent-hermetic");
@@ -195,4 +196,28 @@ fn a_childs_usage_is_its_own() {
         .find(|a| a.parent_id.is_some())
         .expect("the recording's child");
     assert_eq!(child.model.as_deref(), Some("gpt-4.1"));
+    assert_eq!(child.effort.as_ref().map(|e| &*e.value), Some("low"));
+}
+
+/// A session run at a reasoning effort shows the level its turn asked for.
+#[test]
+fn a_sessions_effort_reaches_its_slot() {
+    let asked = (pixtuoid_core::harness::hermetic::profile(SRC))
+        .and_then(|p| p.scenario("effort"))
+        .expect("copilot's effort scenario")
+        .turn
+        .args
+        .windows(2)
+        .find_map(|w| (w[0] == "--reasoning-effort").then_some(w[1]))
+        .expect("the level its turn asks for");
+    let t = transcript("effort-hermetic");
+    let d = Drive::transcript_at("copilot", &t)
+        .expect("copilot has a line decoder")
+        .lines(super::captures::fixture_lines(&t));
+    d.assert_clean("effort");
+    let slots: Vec<_> = d.scene.agents.values().collect();
+    let [slot] = slots[..] else {
+        panic!("{} slots", slots.len());
+    };
+    assert_eq!(slot.effort.as_ref().map(|e| &*e.value), Some(asked));
 }
