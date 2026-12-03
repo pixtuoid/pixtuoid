@@ -53,6 +53,8 @@ pub enum Placeholder {
     Port,
     /// The scripted model's dummy key.
     Key,
+    /// The name a CLI's config gives the scripted model's provider.
+    Provider,
     /// A daemon's port.
     DaemonPort,
     /// The workspace the CLI runs in, with its OS's separators.
@@ -79,6 +81,7 @@ impl Placeholder {
             Self::Session => "{session}",
             Self::Port => "{port}",
             Self::Key => "{key}",
+            Self::Provider => "{provider}",
             Self::DaemonPort => "{daemon_port}",
             Self::Workspace => "{workspace}",
             Self::WorkspaceSlashed => "{workspace_slashed}",

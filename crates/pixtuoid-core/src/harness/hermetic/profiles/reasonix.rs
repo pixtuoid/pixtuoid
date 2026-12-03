@@ -65,14 +65,14 @@ pub(crate) const PROFILE: Profile = Profile {
         // A role with the executor's own model builds no planner
         // (`internal/assembly/boot/roles.go:56`), so each has a model of
         // its own for a script to match on.
-        template: r#"default_model = "aimock"
+        template: r#"default_model = "{provider}"
 
 [agent]
 planner_model = "planner"
 guardian_model = "guardian"
 
 [[providers]]
-name = "aimock"
+name = "{provider}"
 kind = "openai"
 base_url = "http://127.0.0.1:{port}/v1"
 model = "deepseek-v4-flash"
