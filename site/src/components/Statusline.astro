@@ -115,6 +115,9 @@ const FEED_ROTATE_MS = 6000;
           <span class="sl__name" data-lift-name>
             {floorName(FLOORS[0])}
           </span>
+          {/* The name carries the action, which the nav's label gives only in context; the
+              visible floor leads it (https://www.w3.org/WAI/WCAG22/Understanding/label-in-name). */}
+          <span class="sr-only">— jump to a floor</span>
           <span class="sl__caret" aria-hidden="true"> ▴ </span>
         </button>
         <div id="sl-floors" class="sl__floors" hidden>

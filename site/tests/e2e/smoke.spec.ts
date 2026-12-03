@@ -410,6 +410,7 @@ function shortcutState(page: Page) {
     scrollY: window.scrollY,
     hash: location.hash,
     stages: Array.from(document.querySelectorAll<HTMLElement>('[data-stage]'), (s) => s.hidden),
+    focus: document.activeElement && (document.activeElement.id || document.activeElement.tagName),
   }));
 }
 
