@@ -3355,6 +3355,13 @@ mod run {
             assert_eq!(expanded(&spelled, TEST_PORTS), want);
         }
 
+        #[cfg(debug_assertions)]
+        #[test]
+        #[should_panic(expected = "spells aimock")]
+        fn expanded_refuses_a_template_that_spells_the_provider() {
+            expanded(&format!("--provider-profile {PROVIDER}"), TEST_PORTS);
+        }
+
         #[test]
         fn every_child_of_a_run_gets_the_profiles_env_and_config_expanded() {
             // What a shebang's `env -S VAR=value` sets.
