@@ -17,7 +17,10 @@ use pixtuoid_core::source::registry;
 use crate::config;
 use crate::install::{
     self, InstallOutcome, InstallReport, UninstallOutcome, UninstallReport,
-    target::{HostRegistration, Pickup, PluginCopy, PluginReload, Refresh, Target, by_source},
+    target::{
+        HostRegistration, Pickup, PluginCopy, PluginReload, PostInstallHint, Refresh, Target,
+        by_source,
+    },
 };
 use crate::runtime::ConnectedSources;
 
@@ -161,10 +164,9 @@ pub(crate) enum DisconnectOutcome {
     Uninstalled(UninstallReport),
 }
 
-/// The step (if any) a user must still take after a successful `connect` —
-/// `None` for a target whose hooks take effect on the CLI's next run.
+/// `id`'s target's [`Target::post_install_hint`], as [`PostInstallHint::always`] reads it.
 pub(crate) fn post_install_hint(id: &str) -> Option<&'static str> {
-    crate::install::target::by_source(id).and_then(|t| t.post_install_hint)
+    by_source(id)?.post_install_hint?.always()
 }
 
 /// Whether each registered source is connected, by [`is_on`].
@@ -302,7 +304,10 @@ fn reload_failed(
 /// has a newer plugin to load.
 pub(crate) fn refreshed_notice(t: &Target) -> String {
     let name = t.display_name();
-    let step = match (t.post_install_hint, t.host().map(|h| &h.refresh)) {
+    let step = match (
+        t.post_install_hint.and_then(PostInstallHint::always),
+        t.host().map(|h| &h.refresh),
+    ) {
         (Some(hint), _) => hint.to_string(),
         // A connect runs the reload.
         (None, Some(Refresh::Reload(_))) => format!("reconnect {name} to load it"),
@@ -1347,7 +1352,7 @@ mod tests {
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
         let openclaw = refreshed_notice(by_source("openclaw").unwrap());
-        assert!(openclaw.contains("openclaw gateway restart"), "{openclaw}");
+        assert!(openclaw.contains("restart OpenClaw"), "{openclaw}");
         let hermes = refreshed_notice(by_source("hermes").unwrap());
         assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
         let claude = refreshed_notice(by_source("claude-code").unwrap());
@@ -1356,16 +1361,6 @@ mod tests {
 
     #[test]
     fn post_install_hint_names_a_real_step_only_for_targets_that_need_one() {
-        let hint = post_install_hint("openclaw").expect("openclaw needs a restart step");
-        assert!(
-            hint.contains("restart") && hint.contains("gateway"),
-            "the step must actually say to restart the gateway — got {hint:?}"
-        );
-        assert!(
-            hint.contains("openclaw gateway restart"),
-            "and name the runnable command, so the user need not guess — got {hint:?}"
-        );
-
         let hint = post_install_hint("omp").expect("omp needs a restart step");
         assert!(
             hint.contains("restart"),
@@ -1388,12 +1383,14 @@ mod tests {
             "every line it rides names the CLI first, so it doesn't again — got {hint:?}"
         );
 
+        // OpenClaw's reads the config a connect wrote, which
+        // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads` pins.
         for id in pixtuoid_core::source::registry::registered_source_names() {
-            if id == "codex" || id == "openclaw" || id == "omp" || id == "dsh" {
+            if id == "codex" || id == "omp" || id == "dsh" || id == "openclaw" {
                 continue;
             }
             assert!(
-                post_install_hint(id).is_none(),
+                by_source(id).and_then(|t| t.post_install_hint).is_none(),
                 "{id} declares a post-install step — if that is intended, assert it here"
             );
         }
