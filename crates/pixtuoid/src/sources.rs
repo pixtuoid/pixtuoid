@@ -18,8 +18,7 @@ use crate::config;
 use crate::install::{
     self, InstallOutcome, InstallReport, UninstallOutcome, UninstallReport,
     target::{
-        HostRegistration, Pickup, PluginCopy, PluginReload, PostInstallHint, Refresh, Target,
-        by_source,
+        HostRegistration, Pickup, PluginCopy, PluginReload, PluginWrite, Refresh, Target, by_source,
     },
 };
 use crate::runtime::ConnectedSources;
@@ -298,17 +297,26 @@ fn reload_failed(
 /// The line a launch prints for a target [`converge_owned`] returned: its CLI now
 /// has a newer plugin to load.
 pub(crate) fn refreshed_notice(t: &Target) -> String {
+    let primary = (t.default_config_path)()
+        .and_then(|path| install::io::read_config(&path))
+        .unwrap_or_default();
+    refreshed_notice_over(t, &primary)
+}
+
+/// [`refreshed_notice`] over `primary`, the primary as the launch left it.
+fn refreshed_notice_over(t: &Target, primary: &str) -> String {
     let name = t.display_name();
-    let step = t
-        .post_install_hint
-        .and_then(PostInstallHint::always)
-        .or(t.pickup.restart_step())
-        .map_or_else(
-            // A failed reload, which a connect runs again: `converge_owned` returns no
-            // target that watches its files.
-            || format!("reconnect {name} to load it"),
-            str::to_owned,
-        );
+    // A launch replaces plugin files and never changes the primary.
+    let refreshed = PluginWrite {
+        written: true,
+        replaced: true,
+    };
+    let step = t.step_after(primary, false, refreshed).map_or_else(
+        // A failed reload, which a connect runs again: `converge_owned` returns no
+        // target that watches its files.
+        || format!("reconnect {name} to load it"),
+        str::to_owned,
+    );
     format!("pixtuoid: refreshed the {name} plugin to this build — {step}")
 }
 
@@ -1318,11 +1326,8 @@ mod tests {
         let [claude] = refreshed.as_slice() else {
             panic!("{:?}", refreshed.iter().map(|t| t.name).collect::<Vec<_>>());
         };
-        assert!(
-            refreshed_notice(claude).ends_with(RESTART_STEP),
-            "{}",
-            refreshed_notice(claude)
-        );
+        let notice = refreshed_notice_over(claude, "");
+        assert!(notice.ends_with(RESTART_STEP), "{notice}");
     }
 
     /// The heal's whole population is the disconnected: a stub is what a
@@ -1346,16 +1351,23 @@ mod tests {
         );
     }
 
+    /// A launch replaces plugin files and leaves the primary, so OpenClaw's gateway,
+    /// which applied the config, needs the reload that re-reads a plugin it has.
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
-        let openclaw = refreshed_notice(by_source("openclaw").unwrap());
+        let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}");
+        let openclaw = notice("openclaw");
+        let reload = format!(
+            "openclaw plugins reload {}",
+            crate::install::openclaw::PLUGIN_ID
+        );
         assert!(
-            openclaw.contains("OpenClaw") && openclaw.ends_with(RESTART_STEP),
+            openclaw.contains("OpenClaw") && openclaw.contains(&reload),
             "{openclaw}"
         );
-        let hermes = refreshed_notice(by_source("hermes").unwrap());
+        let hermes = notice("hermes");
         assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
-        let claude = refreshed_notice(by_source("claude-code").unwrap());
+        let claude = notice("claude-code");
         assert!(
             claude.contains("Claude Code") && claude.ends_with(RESTART_STEP),
             "{claude}"
@@ -1363,18 +1375,18 @@ mod tests {
     }
 
     #[test]
-    fn post_install_hint_names_a_real_step_only_for_targets_that_need_one() {
+    fn only_codex_dsh_and_openclaw_name_a_step_of_their_own() {
         let step = |id| by_source(id).and_then(Target::step);
-        let hint = step("dsh").expect("dsh needs a restart step");
+        let dsh = step("dsh").expect("dsh needs a restart step");
         assert!(
-            hint.contains("restart") && hint.contains("web"),
-            "non-web profiles compose patches once at boot; web hot-reloads — got {hint:?}"
+            dsh.contains("restart") && dsh.contains("web"),
+            "non-web profiles compose patches once at boot; web hot-reloads — got {dsh:?}"
         );
 
-        let hint = step("codex").expect("codex needs a trust step");
+        let codex = step("codex").expect("codex needs a trust step");
         assert!(
-            hint.contains("Hooks need review"),
-            "untrusted hooks never run, so the step names Codex's own prompt — got {hint:?}"
+            codex.contains("Hooks need review"),
+            "untrusted hooks never run, so the step names Codex's own prompt — got {codex:?}"
         );
 
         // OpenClaw's reads the config a connect wrote, which
@@ -1385,7 +1397,8 @@ mod tests {
             }
             assert!(
                 by_source(id).and_then(|t| t.post_install_hint).is_none(),
-                "{id} declares a post-install step — if that is intended, assert it here"
+                "{id} names a step of its own (`post_install_hint`) — if that is intended, \
+                 assert it here"
             );
         }
         assert!(step("not-a-source").is_none());
