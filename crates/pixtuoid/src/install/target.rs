@@ -215,7 +215,7 @@ pub enum Pickup {
     Plugin(&'static HostRegistration),
 }
 
-pub(crate) const RESTART_STEP: &str = "running sessions must restart to load the hooks";
+pub(crate) const RESTART_STEP: &str = "running sessions load the hooks once restarted";
 
 impl Pickup {
     /// [`RESTART_STEP`] for a CLI whose running process keeps the files it loaded.
@@ -726,8 +726,9 @@ pub(crate) const DSH: Target = Target {
     // The plugin spawns the shim under Node by embedded path — no PATH.
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::dsh::detect_installed,
-    // Profiles other than `web` compose patches once at boot (`web` watches
-    // and hot-reloads both user patch files).
+    // Of the official profiles only `web` keeps `hmr`, which watches both user patch files
+    // (`packages/boot/hmr/src/index.ts:385,406`); `acp-app`, `headless` and `sdk-app` disable
+    // it in their `cordis.patch.yml`, and `sdk-minimal` lacks `base` (@ dsh-v0.2.2-rc.5).
     own_step: Some(OwnStep::Always(
         "running sessions must restart to load the plugin, except under the web profile",
     )),

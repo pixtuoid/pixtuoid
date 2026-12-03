@@ -1352,8 +1352,9 @@ mod tests {
         );
     }
 
-    /// A launch replaces plugin files and leaves the primary, so OpenClaw's gateway,
-    /// which applied the config, needs the reload that re-reads a plugin it has.
+    /// A launch replaces OpenClaw's plugin files and leaves its config, so a gateway that
+    /// applied the config needs the reload that re-reads a plugin it has, and one under
+    /// `off` its restart.
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
         let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}");
