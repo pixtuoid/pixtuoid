@@ -332,18 +332,22 @@ pub(crate) fn decode_copilot_line(
         // `schemas/session-events.schema.json:30518-30536`), since a shutdown's
         // `modelMetrics` totals every lifetime of a resumed session. Its required
         // `usage.model` is the "Model identifier used for this API call"
-        // (`:2097-2100`, `:2478-2480`), so a child's calls and a resumed lifetime's
-        // name theirs. `inputTokens` counts cache reads (`:2113-2127`).
+        // (`:2097-2100`, `:2478-2480`) and its `reasoningEffort` that call's level
+        // (`:2376-2379`), so a child's calls and a resumed lifetime's name theirs.
+        // `inputTokens` counts cache reads (`:2113-2127`).
         SESSION_USAGE_RECORD => {
             let Some(usage) = required(source, SESSION_USAGE_RECORD, "usage", |k| {
                 data.and_then(|d| d.get(k))
             }) else {
                 return vec![];
             };
-            let mut out: Vec<AgentEvent> =
-                AgentEvent::model_info(acting, str_at(usage, "model"), None)
-                    .into_iter()
-                    .collect();
+            let mut out: Vec<AgentEvent> = AgentEvent::model_info(
+                acting,
+                str_at(usage, "model"),
+                str_at(usage, "reasoningEffort"),
+            )
+            .into_iter()
+            .collect();
             let count = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
             let fresh = count("inputTokens")
                 .saturating_sub(count("cacheReadTokens"))
