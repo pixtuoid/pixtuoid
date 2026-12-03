@@ -44,9 +44,9 @@ mod run {
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
         self, DUMMY_KEY, Fallback, Feed, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
-        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, Package, PerOs,
-        Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG,
-        installer_build,
+        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, PROVIDER, Package,
+        PerOs, Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface,
+        TUI_LOG, installer_build,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
@@ -2392,12 +2392,14 @@ mod run {
             .replace(Placeholder::Workspace.as_str(), workspace)
     }
 
-    /// A profile string with its run's ports and the dummy key in it.
+    /// A profile string with its run's ports, the dummy key and the provider
+    /// name in it.
     fn expanded(template: &str, ports: Ports) -> String {
         template
             .replace(Placeholder::Port.as_str(), &ports.model.to_string())
             .replace(Placeholder::DaemonPort.as_str(), &ports.daemon.to_string())
             .replace(Placeholder::Key.as_str(), DUMMY_KEY)
+            .replace(Placeholder::Provider.as_str(), PROVIDER)
     }
 
     /// `workspace` as a CLI's `getcwd` reports it: Unix's realpath (macOS's
@@ -3357,13 +3359,7 @@ mod run {
                     p.source
                 );
                 for (k, v) in p.env {
-                    let want = v
-                        .replace(Placeholder::Port.as_str(), &TEST_PORTS.model.to_string())
-                        .replace(
-                            Placeholder::DaemonPort.as_str(),
-                            &TEST_PORTS.daemon.to_string(),
-                        )
-                        .replace(Placeholder::Key.as_str(), DUMMY_KEY);
+                    let want = expanded(v, TEST_PORTS);
                     assert_eq!(
                         sandbox.var_os(k),
                         Some(&OsString::from(&want)),

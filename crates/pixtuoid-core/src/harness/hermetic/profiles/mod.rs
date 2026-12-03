@@ -42,7 +42,7 @@ fn event_field(v: &Value) -> Option<Cow<'_, str>> {
 #[cfg(test)]
 mod tests {
     use super::AIMOCK_V1;
-    use crate::harness::hermetic::PROFILES;
+    use crate::harness::hermetic::{PROFILES, PROVIDER, Surface};
     use crate::harness::plan::Placeholder;
 
     // A `&'static str` template can't splice the const, so each copy is a
@@ -72,6 +72,46 @@ mod tests {
                         p.source
                     );
                 }
+            }
+        }
+    }
+
+    // A literal copy can drift from the word that selects it, as jcode's
+    // `--provider-profile` selects its config's `[providers.*]` table.
+    #[test]
+    fn every_profile_names_the_scripted_models_provider_through_its_placeholder() {
+        for p in PROFILES {
+            let daemon = p.daemon.iter().flat_map(|d| {
+                d.start
+                    .iter()
+                    .chain(d.ready)
+                    .copied()
+                    .chain(d.env.iter().map(|(_, v)| *v))
+            });
+            let turns = p.scenarios.iter().flat_map(|s| {
+                let row = match s.surface {
+                    Surface::Tui { row } => row.args(),
+                    Surface::Headless => &[],
+                };
+                s.turn.args.iter().chain(row).copied()
+            });
+            let texts = p
+                .invocation
+                .iter()
+                .chain(p.second_turn.into_iter().flatten())
+                .chain(p.server_stop.into_iter().flatten())
+                .copied()
+                .chain(p.env.iter().map(|(_, v)| *v))
+                .chain(p.config.iter().map(|c| c.template))
+                .chain(daemon)
+                .chain(turns);
+            for text in texts {
+                assert!(
+                    !text.contains(PROVIDER),
+                    "{}: {text:?} spells {PROVIDER}, not {}",
+                    p.source,
+                    Placeholder::Provider.as_str()
+                );
             }
         }
     }

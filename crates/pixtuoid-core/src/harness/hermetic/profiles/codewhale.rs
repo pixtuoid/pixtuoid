@@ -74,9 +74,9 @@ pub(crate) const PROFILE: Profile = Profile {
     config: &[ConfigFile {
         home: "HOME",
         path: ".codewhale/config.toml",
-        template: r#"provider = "aimock"
+        template: r#"provider = "{provider}"
 
-[providers.aimock]
+[providers.{provider}]
 kind = "openai-compatible"
 base_url = "http://127.0.0.1:{port}/v1"
 model = "hermetic"

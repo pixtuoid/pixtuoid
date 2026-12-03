@@ -30,6 +30,10 @@ pub mod verify;
 /// any, and a real provider must refuse it.
 pub const DUMMY_KEY: &str = "hermetic-dummy-key";
 
+/// What [`Placeholder::Provider`] fills: the scripted service's own name, one
+/// for every profile.
+pub const PROVIDER: &str = "aimock";
+
 /// The first line of [`Placeholder::Stream`]'s reply: on screen, the TUI
 /// driver's cue that the turn is mid-stream.
 pub(crate) const STREAM_CUE: &str = "HERMETIC-STREAM";
@@ -452,8 +456,9 @@ impl Live {
 /// OS: one that outlives it is killed, and its capture fails.
 #[derive(Debug)]
 pub struct Daemon {
-    /// Its start, after the CLI's binary; [`Placeholder::Port`], [`Placeholder::Key`] and
-    /// [`Placeholder::DaemonPort`] expand in the runner, here and in [`Self::ready`].
+    /// Its start, after the CLI's binary; [`Placeholder::Port`], [`Placeholder::Key`],
+    /// [`Placeholder::Provider`] and [`Placeholder::DaemonPort`] expand in the runner, here
+    /// and in [`Self::ready`].
     pub start: &'static [&'static str],
     /// What exits 0 once it serves, after the CLI's binary.
     pub ready: &'static [&'static str],
@@ -472,8 +477,9 @@ pub struct ConfigFile {
     pub home: &'static str,
     /// The file's path under that home.
     pub path: &'static str,
-    /// Its contents; [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::DaemonPort`],
-    /// [`Placeholder::Workspace`] and [`Placeholder::WorkspaceSlashed`] expand.
+    /// Its contents; [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::Provider`],
+    /// [`Placeholder::DaemonPort`], [`Placeholder::Workspace`] and
+    /// [`Placeholder::WorkspaceSlashed`] expand.
     pub template: &'static str,
 }
 
@@ -490,14 +496,16 @@ pub struct Profile {
     pub plugin_types: &'static [&'static str],
     /// The headless invocation: [`Placeholder::Prompt`] expands to the
     /// scenario's prompt in the runner, else to [`crate::harness::plan::DEFAULT_PROMPT`], and
-    /// [`Placeholder::Port`], [`Placeholder::Key`] and [`Placeholder::DaemonPort`] too.
+    /// [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::Provider`] and
+    /// [`Placeholder::DaemonPort`] too.
     pub invocation: &'static [&'static str],
     /// The headless invocation of a second turn, as [`Turn::second`] runs it:
-    /// the runner expands [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::DaemonPort`] and a
-    /// [`Second::Prompt`]'s [`Placeholder::Prompt`], the recorder only [`Placeholder::Session`].
+    /// the runner expands [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::Provider`],
+    /// [`Placeholder::DaemonPort`] and a [`Second::Prompt`]'s [`Placeholder::Prompt`], the
+    /// recorder only [`Placeholder::Session`].
     pub second_turn: Option<&'static [&'static str]>,
     /// Environment for the CLI: endpoint, key, model and opt-outs; [`Placeholder::Port`],
-    /// [`Placeholder::Key`] and [`Placeholder::DaemonPort`] expand.
+    /// [`Placeholder::Key`], [`Placeholder::Provider`] and [`Placeholder::DaemonPort`] expand.
     pub env: &'static [(&'static str, &'static str)],
     /// Homes the registry row does not name, each pointed into the sandbox.
     pub(crate) homes: &'static [&'static str],

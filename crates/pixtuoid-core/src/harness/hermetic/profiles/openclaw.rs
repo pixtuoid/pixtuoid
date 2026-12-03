@@ -42,14 +42,14 @@ pub(crate) const PROFILE: Profile = Profile {
         path: ".openclaw/openclaw.json",
         template: r#"{
   "gateway": { "mode": "local", "bind": "loopback", "port": {daemon_port} },
-  "models": { "providers": { "aimock": {
+  "models": { "providers": { "{provider}": {
     "baseUrl": "http://127.0.0.1:{port}/v1",
     "api": "openai-completions",
     "apiKey": "{key}",
     "models": [{ "id": "hermetic", "name": "hermetic" }]
   } } },
   "agents": { "defaults": {
-    "model": "aimock/hermetic",
+    "model": "{provider}/hermetic",
     "utilityModel": "",
     "workspace": "{workspace_slashed}",
     "skipBootstrap": true
