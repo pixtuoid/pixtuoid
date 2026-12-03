@@ -361,8 +361,10 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
 }
 
 /// How long an effort observation stays fresh. A carrier that re-stamps per turn
-/// or per call keeps it fresh while its session works; one that fires only on a
-/// change (omp's) drops a pinned effort off the ★ row past it — cosmetic, accepted.
+/// or per call keeps it fresh only while those observations keep coming: a gap
+/// longer than this (a long tool run or turn, an idle session) drops the level off
+/// the ★ row, as does a carrier that fires only on a change (omp's) — cosmetic,
+/// accepted.
 const EFFORT_TTL_SECS: u64 = 600;
 
 /// What the ★ row's effort shows while ultracode is on.
