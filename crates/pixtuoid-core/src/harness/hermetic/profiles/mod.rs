@@ -76,35 +76,26 @@ mod tests {
         }
     }
 
-    // A literal copy can drift from the word that selects it, as jcode's
-    // `--provider-profile` selects its config's `[providers.*]` table.
+    // Where the runner expands `{provider}`, a literal copy can drift from the
+    // word that selects it, as jcode's `--provider-profile` selects its
+    // config's `[providers.*]` table.
     #[test]
-    fn every_profile_names_the_scripted_models_provider_through_its_placeholder() {
+    fn no_profile_spells_the_provider_literally() {
         for p in PROFILES {
-            let daemon = p.daemon.iter().flat_map(|d| {
-                d.start
-                    .iter()
-                    .chain(d.ready)
-                    .copied()
-                    .chain(d.env.iter().map(|(_, v)| *v))
+            let after_binary = |words: &'static [&'static str]| words.iter().skip(1);
+            let daemon = p.daemon.iter().flat_map(|d| d.start.iter().chain(d.ready));
+            let tui_rows = p.scenarios.iter().flat_map(|s| match s.surface {
+                Surface::Tui { row } => row.args(),
+                Surface::Headless => &[],
             });
-            let turns = p.scenarios.iter().flat_map(|s| {
-                let row = match s.surface {
-                    Surface::Tui { row } => row.args(),
-                    Surface::Headless => &[],
-                };
-                s.turn.args.iter().chain(row).copied()
-            });
-            let texts = p
-                .invocation
-                .iter()
-                .chain(p.second_turn.into_iter().flatten())
-                .chain(p.server_stop.into_iter().flatten())
+            let texts = after_binary(p.invocation)
+                .chain(p.second_turn.into_iter().flat_map(after_binary))
+                .chain(p.server_stop.into_iter().flat_map(after_binary))
+                .chain(daemon)
+                .chain(tui_rows)
                 .copied()
                 .chain(p.env.iter().map(|(_, v)| *v))
-                .chain(p.config.iter().map(|c| c.template))
-                .chain(daemon)
-                .chain(turns);
+                .chain(p.config.iter().map(|c| c.template));
             for text in texts {
                 assert!(
                     !text.contains(PROVIDER),

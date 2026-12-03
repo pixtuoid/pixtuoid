@@ -3329,7 +3329,7 @@ mod run {
         }
 
         #[test]
-        fn every_child_of_a_run_gets_the_profiles_env_expanded() {
+        fn every_child_of_a_run_gets_the_profiles_env_and_config_expanded() {
             // What a shebang's `env -S VAR=value` sets.
             let launch = Launch {
                 program: PathBuf::from("node"),
@@ -3366,12 +3366,23 @@ mod run {
                         "{}: {k} misses `connect`'s children",
                         p.source
                     );
+                    // `want` is `expanded`'s own answer, so only this sees an arm it drops.
+                    if let Err(e) = Resolved::try_from(want.as_str()) {
+                        panic!("{}: {k}: {e}", p.source);
+                    }
                     // The only path past the recorder's `CLAUDE_CODE_*` scrub.
                     assert!(
                         cli_env.get(*k) == Some(&want),
                         "{}: {k} misses the CLI's `cli_env`",
                         p.source
                     );
+                }
+                for c in p.config {
+                    let file = sandbox.var(c.home).expect("a sandboxed home").join(c.path);
+                    let text = std::fs::read_to_string(&file).expect("written");
+                    if let Err(e) = Resolved::try_from(text) {
+                        panic!("{}: {}: {e}", p.source, c.path);
+                    }
                 }
                 for (var, _) in SANDBOX_HOMES {
                     let home = sandbox.var(var).expect("set");

@@ -30,8 +30,8 @@ pub mod verify;
 /// any, and a real provider must refuse it.
 pub const DUMMY_KEY: &str = "hermetic-dummy-key";
 
-/// What [`Placeholder::Provider`] fills: the scripted service's own name, one
-/// for every profile.
+/// What [`Placeholder::Provider`] fills: aimock's own name, one for every
+/// profile.
 pub const PROVIDER: &str = "aimock";
 
 /// The first line of [`Placeholder::Stream`]'s reply: on screen, the TUI
