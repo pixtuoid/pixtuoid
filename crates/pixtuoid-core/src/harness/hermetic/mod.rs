@@ -496,7 +496,7 @@ pub struct Profile {
     /// the runner expands [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::DaemonPort`] and a
     /// [`Second::Prompt`]'s [`Placeholder::Prompt`], the recorder only [`Placeholder::Session`].
     pub second_turn: Option<&'static [&'static str]>,
-    /// Environment for the CLI: endpoint, dummy key and opt-outs; [`Placeholder::Port`],
+    /// Environment for the CLI: endpoint, key, model and opt-outs; [`Placeholder::Port`],
     /// [`Placeholder::Key`] and [`Placeholder::DaemonPort`] expand.
     pub env: &'static [(&'static str, &'static str)],
     /// Homes the registry row does not name, each pointed into the sandbox.
