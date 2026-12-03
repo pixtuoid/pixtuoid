@@ -42,7 +42,7 @@ const EXTENSION: SentinelPlugin = SentinelPlugin {
 /// [`omp_extensions_dir`]: pixtuoid_core::source::omp::omp_extensions_dir
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     let dir = pixtuoid_core::source::omp::omp_extensions_dir().ok_or_else(|| {
-        crate::install::io::home_unset("omp's agent dir", pixtuoid_core::platform::USER_HOME_VAR)
+        crate::install::io::home_unset("the home omp needs", pixtuoid_core::platform::USER_HOME_VAR)
     })?;
     Ok(dir.join("pixtuoid.ts"))
 }
