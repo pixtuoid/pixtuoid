@@ -2,7 +2,7 @@
   "origin": "recorded",
   "cli": "copilot",
   "version": "GitHub Copilot CLI 1.0.117.",
-  "captured": "2026-11-27",
+  "captured": "2026-12-02",
   "command": "just hermetic --record copilot",
   "deidentified": {
     "method": "decoder-allowlist",
@@ -27,7 +27,7 @@
     }
   },
   "sentinel_reads": {
-    "f3302365-fc75-4e27-9026-5bd15e012102/events.jsonl": [
+    "d8b595e9-2f8e-46f3-8f7d-cfc57d307ca0/events.jsonl": [
       "2:/data/usage/cacheReadTokens"
     ]
   }

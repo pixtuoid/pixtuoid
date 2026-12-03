@@ -4,7 +4,7 @@
 │                                                                                                                    │
 │  ╭─╮╭─╮                             │  Getting started                                                             │
 │  ╰─╯╰─╯  Copilot v1.0.117 uses AI.  │  Use the tabs above to explore your sessions and pull requests               │
-│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across providers, or use Auto                        │
+│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across providers, or use Copilot Fusion              │
 │   ▔▔▔▔                              │                                                                              │
 │                                                                                                                    │
 ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -37,4 +37,4 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 ❯
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
- ● Loading:                                                                                                     gpt-4.1
+ ● Loading:                                                                                            hermetic/gpt-4.1

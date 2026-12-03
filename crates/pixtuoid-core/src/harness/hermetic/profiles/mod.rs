@@ -20,7 +20,7 @@ pub(super) mod openclaw;
 pub(super) mod opencode;
 pub(super) mod reasonix;
 
-/// The scripted model's `/v1` base, as a profile's env spells it.
+/// The scripted model's `/v1` base, as a profile's env or config spells it.
 const AIMOCK_V1: &str = "http://127.0.0.1:{port}/v1";
 
 /// The prompt a TUI's second turn types: its script tells the turns apart by
@@ -37,4 +37,42 @@ fn type_field(v: &Value) -> Option<Cow<'_, str>> {
 
 fn event_field(v: &Value) -> Option<Cow<'_, str>> {
     v.get("event")?.as_str().map(Cow::Borrowed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AIMOCK_V1;
+    use crate::harness::hermetic::PROFILES;
+    use crate::harness::plan::Placeholder;
+
+    // A `&'static str` template can't splice the const, so each copy is a
+    // literal this pins.
+    #[test]
+    fn every_url_on_the_scripted_models_port_is_aimock_v1_or_its_origin() {
+        let origin = AIMOCK_V1
+            .match_indices('/')
+            .nth(2)
+            .map_or(AIMOCK_V1, |(path_start, _)| &AIMOCK_V1[..path_start]);
+        let edge = |c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',');
+        for p in PROFILES {
+            let texts = p
+                .env
+                .iter()
+                .map(|(_, v)| *v)
+                .chain(p.config.iter().map(|c| c.template));
+            for text in texts {
+                for (at, _) in text.match_indices(Placeholder::Port.as_str()) {
+                    let (before, after) = text.split_at(at);
+                    let head = before.rsplit_once(edge).map_or(before, |(_, head)| head);
+                    let tail = after.split_once(edge).map_or(after, |(tail, _)| tail);
+                    let url = format!("{head}{tail}");
+                    assert!(
+                        !url.contains("://") || url == AIMOCK_V1 || url == origin,
+                        "{}: {url} is neither {AIMOCK_V1} nor {origin}",
+                        p.source
+                    );
+                }
+            }
+        }
+    }
 }
