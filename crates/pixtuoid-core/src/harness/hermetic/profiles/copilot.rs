@@ -116,6 +116,18 @@ pub(crate) const PROFILE: Profile = Profile {
             },
         },
         Scenario {
+            name: "effort",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[],
+            // The level each of its calls runs at
+            // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#command-line-options).
+            turn: Turn {
+                args: &["--reasoning-effort", "high"],
+                ..Turn::PROFILE
+            },
+        },
+        Scenario {
             name: "autopilot",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
