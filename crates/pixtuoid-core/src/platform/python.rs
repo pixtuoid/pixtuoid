@@ -58,9 +58,8 @@ pub(crate) fn expandvars(
 }
 
 /// `os.path.expanduser(path)` (CPython 3.14.8's `Lib/posixpath.py:229-280`,
-/// `Lib/ntpath.py:345-389`). On Unix, where Python asks the passwd database,
-/// which this mirror doesn't read, a `~user` and a `~` with no `HOME` stay as
-/// written.
+/// `Lib/ntpath.py:345-389`). On Unix a `~user` stays as written, where Python
+/// asks the passwd database.
 pub(crate) fn expanduser(
     path: &str,
     windows: bool,
@@ -89,25 +88,40 @@ pub(crate) fn expanduser(
     out.into()
 }
 
+const USERPROFILE: &str = "USERPROFILE";
+const HOMEPATH: &str = "HOMEPATH";
+const HOME: &str = "HOME";
+
 /// `Path.home()`, `os.path.expanduser("~")`
 /// (`Lib/pathlib/__init__.py:1256-1262` at v3.14.8): `USERPROFILE`, else
-/// `HOMEDRIVE` + `HOMEPATH`, on Windows; `HOME` elsewhere, `/` when it is empty.
+/// `HOMEDRIVE` + `HOMEPATH`, on Windows; `HOME` elsewhere, `/` when it is empty,
+/// and `None` with no `HOME`, where Python asks the passwd database.
 pub(crate) fn home(windows: bool, var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     if windows {
-        if let Some(profile) = var("USERPROFILE") {
+        if let Some(profile) = var(USERPROFILE) {
             return Some(profile.into());
         }
-        let path = var("HOMEPATH")?;
+        let path = var(HOMEPATH)?;
         let mut home = var("HOMEDRIVE").unwrap_or_default();
         home.push(path);
         return Some(home.into());
     }
-    let home = var("HOME")?;
+    let home = var(HOME)?;
     Some(if home.is_empty() {
         "/".into()
     } else {
         home.into()
     })
+}
+
+/// The variables [`home`] resolves from in its `windows` flavour, any one
+/// enough: `HOMEDRIVE` only prefixes `HOMEPATH`.
+pub(crate) fn home_vars(windows: bool) -> &'static [&'static str] {
+    if windows {
+        &[USERPROFILE, HOMEPATH]
+    } else {
+        &[HOME]
+    }
 }
 
 /// `ntpath.expanduser`'s guess at `user`'s home (`Lib/ntpath.py:370-384` at

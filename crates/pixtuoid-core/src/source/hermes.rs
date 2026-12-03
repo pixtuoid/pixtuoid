@@ -27,6 +27,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::AgentId;
+use crate::platform::python;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
     DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_keyed_detail, non_empty,
@@ -48,7 +49,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     verified_version: "0.23.5",
     version_probe: Some(&["hermes", "--version"]),
     version_hyphen: Hyphen::Prerelease,
-    home_env: Some("HERMES_HOME"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: None,
         hook: Some(HookDecoding::ClaimsAll {
@@ -103,14 +104,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// Hermes PROFILES are applied out-of-band and are deliberately not mirrored:
 /// each CLI's resolver is mirrored on its OWN axes, never a generic union.
 pub fn hermes_home() -> Option<PathBuf> {
-    let raw = crate::platform::path_env_trimmed("HERMES_HOME");
+    let raw = crate::platform::path_env_trimmed(HOME_ENV);
     let from_env = raw.is_some();
     let dir = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
     // from HOME/LOCALAPPDATA, and naming an unset var as the cause sends the
     // reader chasing the wrong one (#881 review).
     Some(if from_env {
-        crate::platform::warn_if_relative_override("HERMES_HOME", dir)
+        crate::platform::warn_if_relative_override(HOME_ENV, dir)
     } else {
         dir
     })
@@ -124,7 +125,6 @@ fn resolve_hermes_home(
     windows: bool,
     var: &dyn Fn(&str) -> Option<OsString>,
 ) -> Option<PathBuf> {
-    use crate::platform::python;
     if let Some(h) = hermes_home_env {
         return Some(match h.to_str() {
             Some(raw) => python::expanduser(&python::expandvars(raw, windows, var), windows, var),
@@ -132,7 +132,7 @@ fn resolve_hermes_home(
         });
     }
     let (base, mut leaf) = if windows {
-        let local = var("LOCALAPPDATA").and_then(crate::platform::trimmed_path);
+        let local = var(LOCAL_APP_DATA).and_then(crate::platform::trimmed_path);
         let base = match local {
             Some(l) => l,
             None => python::home(true, var)?.join("AppData").join("Local"),
@@ -143,6 +143,24 @@ fn resolve_hermes_home(
     };
     leaf.push(var("HERMES_DATA_DIR_SUFFIX").unwrap_or_default());
     Some(base.join(leaf))
+}
+
+const HOME_ENV: &str = "HERMES_HOME";
+const LOCAL_APP_DATA: &str = "LOCALAPPDATA";
+
+/// The variables [`hermes_home`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+pub fn hermes_home_vars() -> Vec<&'static str> {
+    resolver_vars(cfg!(windows))
+}
+
+/// [`hermes_home_vars`] for [`resolve_hermes_home`]'s `windows` flavour.
+fn resolver_vars(windows: bool) -> Vec<&'static str> {
+    [HOME_ENV]
+        .into_iter()
+        .chain(windows.then_some(LOCAL_APP_DATA))
+        .chain(python::home_vars(windows).iter().copied())
+        .collect()
 }
 
 const ON_SESSION_START: &str = "on_session_start";
@@ -690,6 +708,26 @@ mod tests {
             ),
             Some(PathBuf::from(r"C:\Users\ada\h"))
         );
+    }
+
+    /// An unresolved home's error lists what the resolver read before giving
+    /// up, each enough alone; `HERMES_HOME` arrives as its argument.
+    #[test]
+    fn the_home_vars_are_what_the_resolver_gives_up_after_each_enough_alone() {
+        for windows in [true, false] {
+            let read = std::cell::RefCell::new(Vec::new());
+            let resolved = resolve_hermes_home(None, windows, &|name: &str| {
+                read.borrow_mut().push(name.to_owned());
+                None
+            });
+            assert_eq!(resolved, None);
+            let vars = resolver_vars(windows);
+            assert_eq!(vars.first(), Some(&HOME_ENV));
+            assert_eq!(vars[1..], read.into_inner(), "windows: {windows}");
+            for var in &vars[1..] {
+                assert!(home(None, windows, &[(var, "x")]).is_some(), "{var}");
+            }
+        }
     }
 
     /// `<home>/.hermes`, suffixed literally by `HERMES_DATA_DIR_SUFFIX`, which an

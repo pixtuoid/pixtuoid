@@ -68,8 +68,8 @@ const PLUGIN: SentinelPlugin = SentinelPlugin {
 };
 
 fn home() -> Result<PathBuf> {
-    pixtuoid_core::source::hermes::hermes_home()
-        .ok_or_else(|| io::home_unset("the Hermes home", "HERMES_HOME/HOME"))
+    use pixtuoid_core::source::hermes::{hermes_home, hermes_home_vars};
+    hermes_home().ok_or_else(|| io::home_unset("the Hermes home", &hermes_home_vars().join("/")))
 }
 
 /// Where hermes discovers a user plugin
@@ -277,6 +277,29 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
         assert!(hook_command(bad, false).is_err());
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let vars = [
+            "HERMES_HOME",
+            "LOCALAPPDATA",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "HOME",
+        ];
+        let read: &[&str] = if cfg!(windows) {
+            &["HERMES_HOME", "LOCALAPPDATA", "USERPROFILE", "HOMEPATH"]
+        } else {
+            &["HERMES_HOME", "HOME"]
+        };
+        temp_env::with_vars_unset(vars, || {
+            assert_eq!(
+                home().unwrap_err().to_string(),
+                io::home_unset("the Hermes home", &read.join("/")).to_string()
+            );
+        });
     }
 
     #[test]
