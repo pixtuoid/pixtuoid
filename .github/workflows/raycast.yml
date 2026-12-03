@@ -50,8 +50,9 @@ jobs:
       - name: contract types match the committed schemas
         run: npm run gen:contract && git diff --exit-code src/contract.ts src/contract-outcome.ts
       # Writes raycast-env.d.ts (the manifest's generated `Preferences`), which
-      # tsc reads, and validates the manifest, icons and metadata for the store.
+      # tsc reads, and checks each command and tool the manifest names has its file.
       - run: npx ray build -e dist -I -o "$RUNNER_TEMP/ray-dist"
+      # The store's icon and metadata checks; its prettier and eslint read only src/**.
       - run: npx ray lint
       - run: npx tsc --noEmit
       - run: npm test
