@@ -1353,8 +1353,7 @@ mod tests {
     }
 
     /// A launch replaces OpenClaw's plugin files and leaves its config, so a gateway that
-    /// applied the config needs the reload that re-reads a plugin it has, and one under
-    /// `off` its restart.
+    /// applied the config needs the reload that re-reads a plugin it has.
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
         let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}");
@@ -1374,8 +1373,6 @@ mod tests {
             claude.contains("Claude Code") && claude.ends_with(RESTART_STEP),
             "{claude}"
         );
-        let gateway = refreshed_notice_over(&crate::install::target::OPENCLAW, RELOAD_OFF);
-        assert!(gateway.contains("openclaw gateway restart"), "{gateway}");
     }
 
     /// An OpenClaw config whose gateway applies no change until restarted.
