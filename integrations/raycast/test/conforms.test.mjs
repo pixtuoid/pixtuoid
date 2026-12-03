@@ -45,5 +45,8 @@ test("rowsOf returns conforming rows and throws the skew error on anything else"
   const skew = /pixtuoid sources --json printed rows this extension can't read/;
   assert.throws(() => rowsOf("{}", sourceStatus, "sources --json"), skew);
   assert.throws(() => rowsOf(JSON.stringify([source, { id: 1 }]), sourceStatus, "sources --json"), skew);
-  assert.throws(() => rowsOf(JSON.stringify([{ id: "codex", outcome: "partial" }]), outcomeRow, "sources --json"), skew);
+  assert.throws(
+    () => rowsOf(JSON.stringify([{ id: "codex", outcome: "partial" }]), outcomeRow, "sources --json"),
+    skew,
+  );
 });

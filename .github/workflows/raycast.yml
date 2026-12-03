@@ -56,6 +56,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npx eslint .
+      - run: npx prettier --check .
       - uses: ./.github/actions/path-changed
         id: lockfile
         with:
