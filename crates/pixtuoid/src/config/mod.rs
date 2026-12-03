@@ -207,9 +207,16 @@ pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
 /// ([`nonempty_abs_env`](crate::install::io::nonempty_abs_env) owns the rule) rather
 /// than resolving against the CWD.
 pub(crate) fn config_base() -> Option<PathBuf> {
-    crate::install::io::nonempty_abs_env("XDG_CONFIG_HOME")
+    crate::install::io::nonempty_abs_env(XDG_CONFIG_ENV)
         .or_else(|| pixtuoid_core::platform::user_home_opt().map(|h| h.join(".config")))
 }
+
+const XDG_CONFIG_ENV: &str = "XDG_CONFIG_HOME";
+
+/// The variables [`config_base`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+pub(crate) const CONFIG_BASE_INPUTS: [&str; 2] =
+    [XDG_CONFIG_ENV, pixtuoid_core::platform::USER_HOME_VAR];
 
 /// Where pixtuoid keeps what a later run reads back, apart from a stow-managed
 /// `~/.config` (invariant #4), which is a dotfiles repo.

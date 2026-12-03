@@ -82,13 +82,13 @@ const PROFILE_ENV: &str = "USERPROFILE";
 /// a set `HOME` decides alone and must be absolute, else `USERPROFILE`, else
 /// Windows' `HOMEDRIVE` + `HOMEPATH`, each absolute. Not mirrored: its last
 /// `dirs::home_dir` passwd lookup.
-fn cw_home() -> Result<PathBuf, NoHome> {
+fn cw_home() -> Result<PathBuf, CwHomeUnresolved> {
     use pixtuoid_core::platform::path_env_trimmed;
     if let Some(home) = path_env_trimmed(OS_HOME_ENV) {
         return if home.is_absolute() {
             Ok(home)
         } else {
-            Err(NoHome::RelativeHome(home))
+            Err(CwHomeUnresolved::RelativeHome(home))
         };
     }
     path_env_trimmed(PROFILE_ENV)
@@ -98,16 +98,16 @@ fn cw_home() -> Result<PathBuf, NoHome> {
             p.push(path_env_trimmed("HOMEPATH")?);
             Some(p).filter(|p| p.is_absolute())
         })
-        .ok_or(NoHome::Unresolved)
+        .ok_or(CwHomeUnresolved::NoHome)
 }
 
-/// Why [`cw_home`] resolves none.
+/// Why [`cw_home`] names none.
 #[derive(Debug, PartialEq, Eq)]
-enum NoHome {
+enum CwHomeUnresolved {
+    /// No variable it reads names an absolute home.
+    NoHome,
     /// The set `HOME`, which decides alone and is relative.
     RelativeHome(PathBuf),
-    /// No variable it reads names an absolute home.
-    Unresolved,
 }
 
 /// A CodeWhale path variable as CodeWhale reads it
@@ -131,7 +131,7 @@ fn resolve_config_path(
     codewhale_config_env: Option<PathBuf>,
     deepseek_config_env: Option<PathBuf>,
     codewhale_home_env: Option<PathBuf>,
-    os_home: Result<PathBuf, NoHome>,
+    os_home: Result<PathBuf, CwHomeUnresolved>,
     exists: impl Fn(&Path) -> bool,
 ) -> Result<PathBuf> {
     if let Some(p) = codewhale_config_env {
@@ -149,11 +149,11 @@ fn resolve_config_path(
         Ok(home) => home,
         // CodeWhale's own error for it (`crates/paths/src/lib.rs:142-150`, its
         // text `:59-64` @ v0.10.4).
-        Err(NoHome::RelativeHome(home)) => bail!(
+        Err(CwHomeUnresolved::RelativeHome(home)) => bail!(
             "cannot resolve CodeWhale's home: {OS_HOME_ENV} must be an absolute path, got {}",
             crate::display_path(&home)
         ),
-        Err(NoHome::Unresolved) => {
+        Err(CwHomeUnresolved::NoHome) => {
             let inputs = [
                 CONFIG_PATH_ENV,
                 LEGACY_CONFIG_PATH_ENV,
@@ -399,7 +399,7 @@ mod tests {
             || {
                 assert_eq!(
                     cw_home(),
-                    Err(NoHome::RelativeHome("rel/home".into())),
+                    Err(CwHomeUnresolved::RelativeHome("rel/home".into())),
                     "a relative HOME is no home, not a fallback"
                 );
                 assert_eq!(
@@ -448,7 +448,7 @@ mod tests {
             None,
             Some("/custom/ds.toml".into()),
             None,
-            Err(NoHome::Unresolved),
+            Err(CwHomeUnresolved::NoHome),
             |_| panic!("exists() must not be consulted when an env override is set"),
         )
         .unwrap();
@@ -478,7 +478,7 @@ mod tests {
             None,
             None,
             Some(cw_home.into()),
-            Err(NoHome::Unresolved),
+            Err(CwHomeUnresolved::NoHome),
             |_| false,
         )
         .unwrap();

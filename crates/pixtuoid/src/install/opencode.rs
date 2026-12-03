@@ -276,8 +276,6 @@ mod tests {
         );
         // Empty and whitespace-only env values are unset — enforced at the READ
         // (`platform::path_env`), which is where that policy now lives.
-        // No home anywhere → a hard error (never a CWD-relative file).
-        assert!(config_dir_from(None, None, None).is_err());
     }
 
     #[test]

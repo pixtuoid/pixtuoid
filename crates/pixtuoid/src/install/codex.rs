@@ -7,7 +7,7 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::target::{CliConfig, HostRegistration, PluginCopy, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef};
 use crate::install::{io, merge};
-use pixtuoid_core::source::codex::CodexHomeUnresolved;
+use pixtuoid_core::source::codex::{CodexHomeUnresolved, HOME_ENV};
 
 pub(crate) const CODEX_EVENTS: &[&str] = &[
     "SessionStart",
@@ -79,7 +79,7 @@ fn home() -> Result<PathBuf> {
 fn remedy(unresolved: CodexHomeUnresolved) -> anyhow::Error {
     match unresolved {
         CodexHomeUnresolved::NotADirectory(set) => anyhow!(
-            "CODEX_HOME is {}, which is no directory, so codex itself won't start; create it or unset CODEX_HOME",
+            "{HOME_ENV} is {}, which is no directory, so codex itself won't start; create it or unset {HOME_ENV}",
             crate::display_path(&set)
         ),
         CodexHomeUnresolved::NoHome => io::home_unset(

@@ -476,7 +476,8 @@ pub fn codex_home() -> std::result::Result<PathBuf, CodexHomeUnresolved> {
     )
 }
 
-const HOME_ENV: &str = "CODEX_HOME";
+/// The variable that moves [`codex_home`], so the one its errors name.
+pub const HOME_ENV: &str = "CODEX_HOME";
 
 /// The variables [`codex_home`] resolves from on this platform, any one
 /// enough, so the ones an unresolved-home error names.
@@ -503,9 +504,11 @@ pub enum CodexHomeUnresolved {
 impl CodexHomeUnresolved {
     /// Why a lookup under Codex's home names no path.
     pub(crate) fn reason(&self) -> &'static str {
+        static NOT_A_DIRECTORY: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("{HOME_ENV} is no directory"));
         match self {
             Self::NoHome => crate::platform::NO_HOME,
-            Self::NotADirectory(_) => "CODEX_HOME is no directory",
+            Self::NotADirectory(_) => &NOT_A_DIRECTORY,
         }
     }
 }
