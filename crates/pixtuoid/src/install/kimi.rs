@@ -73,7 +73,10 @@ fn resolve_config_dir(
     // @ 2.8.1; the shell also at `apps/kimi-code/src/cli/run-shell.ts#L102`), and
     // Node's throws there (v26.14.0 `lib/os.js:63-72`, `:81`).
     let home = home.ok_or_else(|| {
-        io::home_unset("Kimi Code's home", pixtuoid_core::platform::USER_HOME_VAR)
+        io::home_unset(
+            "the home Kimi Code needs",
+            pixtuoid_core::platform::USER_HOME_VAR,
+        )
     })?;
     Ok(kimi_code_home_env.unwrap_or_else(|| home.join(".kimi-code")))
 }
@@ -238,7 +241,7 @@ mod tests {
             resolve_config_dir(Some("/custom/kimi".into()), None)
                 .unwrap_err()
                 .to_string(),
-            io::home_unset("Kimi Code's home", &read.join("/")).to_string()
+            io::home_unset("the home Kimi Code needs", &read.join("/")).to_string()
         );
         temp_env::with_var_unset("KIMI_CODE_HOME", || {
             io::assert_each_home_input_resolves_alone(&read, || kimi_config_dir().ok());

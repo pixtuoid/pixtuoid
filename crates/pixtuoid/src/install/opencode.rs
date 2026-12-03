@@ -57,7 +57,7 @@ fn config_dir_from(oc: Option<&Path>, xdg: Option<&Path>, home: Option<&Path>) -
     // `src/runtime/node/node_os.rs:560-564`, `:621-644`).
     let home = home.ok_or_else(|| {
         io::home_unset(
-            "opencode's config dir",
+            "the home opencode needs",
             pixtuoid_core::platform::USER_HOME_VAR,
         )
     })?;
@@ -286,7 +286,7 @@ mod tests {
             config_dir_from(Some(oc), Some(xdg), None)
                 .unwrap_err()
                 .to_string(),
-            io::home_unset("opencode's config dir", &read.join("/")).to_string()
+            io::home_unset("the home opencode needs", &read.join("/")).to_string()
         );
         temp_env::with_vars_unset(["OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"], || {
             io::assert_each_home_input_resolves_alone(&read, || opencode_config_dir().ok());
