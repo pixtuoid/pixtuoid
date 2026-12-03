@@ -1,3 +1,16 @@
-# The org's queue, pixtuoid/.github's .mergify.yml
+# The org's queue (pixtuoid/.github's .mergify.yml), and the two-step CI
+# pixtuoid's full tier needs in its own rule. A repo's `default` replaces the
+# org's rule, while the org's defaults still apply to it
 # (https://docs.mergify.com/configuration/sharing/#extending-configuration-files).
 extends: .github
+
+queue_rules:
+  - name: default
+    # A PR's own ci-gate passes on the light tier, the full one running only on
+    # the queue's draft (.github/workflows/ci.yml `tier`). Merge conditions that
+    # differ from queue_conditions are evaluated on that draft
+    # (https://docs.mergify.com/merge-queue/batches/draft-pull-requests/#why-the-queue-opens-draft-pull-requests),
+    # and "a pull request that does not satisfy them is not merged, directly or
+    # otherwise" (https://docs.mergify.com/merge-queue/direct-merge/).
+    merge_conditions:
+      - check-success = ci-gate

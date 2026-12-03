@@ -281,7 +281,7 @@ Two special cases:
   themselves.
 - Even an up-to-date PR alone at the front gets that draft: the queue rule's
   `merge_conditions` differ from its `queue_conditions`
-  ([`.mergify.yml`](https://github.com/pixtuoid/.github/blob/main/.mergify.yml)),
+  ([`.mergify.yml`](../.mergify.yml)),
   which makes its CI
   [two-step](https://docs.mergify.com/merge-queue/batches/draft-pull-requests/#why-the-queue-opens-draft-pull-requests)
   and rules out
