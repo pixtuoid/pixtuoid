@@ -50,21 +50,11 @@ pub(crate) const OPENCLAW_VERDICT_EVENTS: &[&str] = &["model_call_ended"];
 
 /// OpenClaw's state dir (holds `openclaw.json` + `plugins/`), mirroring its own
 /// `resolveStateDir` (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/state-dir.ts#L19-L29>):
-/// the
-/// `OPENCLAW_STATE_DIR` override wins; else `<effective-home>/.openclaw`, where
-/// the effective home is `OPENCLAW_HOME`, then [`os_home`] — HOME-FIRST, NOT
-/// pixtuoid's generic `USERPROFILE`-first `user_home_opt`. A Windows user who
-/// exports `HOME` (Git Bash / MSYS2 / Cygwin) has the gateway read
-/// `%HOME%\.openclaw\`, so writing to `%USERPROFILE%\.openclaw\` would leave our
-/// plugin where the gateway never loads it.
+/// the `OPENCLAW_STATE_DIR` override wins; else `<effective-home>/.openclaw`.
 fn openclaw_state_dir() -> Result<PathBuf> {
-    // OpenClaw `~`-expands both env vars against its OS home, so mirror that before
-    // the path logic.
-    let home = os_home();
+    let home = effective_home();
     resolve_openclaw_state_dir(
         pixtuoid_core::platform::path_env("OPENCLAW_STATE_DIR")
-            .map(|v| io::expand_tilde(&v, home.as_deref())),
-        pixtuoid_core::platform::path_env("OPENCLAW_HOME")
             .map(|v| io::expand_tilde(&v, home.as_deref())),
         home,
     )
@@ -74,19 +64,45 @@ fn openclaw_state_dir() -> Result<PathBuf> {
 /// unit-testable without env mutation.
 fn resolve_openclaw_state_dir(
     state_dir_env: Option<PathBuf>,
-    openclaw_home_env: Option<PathBuf>,
-    os_home: Option<PathBuf>,
+    effective_home: Option<PathBuf>,
 ) -> Result<PathBuf> {
     if let Some(d) = state_dir_env {
         return Ok(d);
     }
-    let home = openclaw_home_env.or(os_home).ok_or_else(|| {
+    let home = effective_home.ok_or_else(|| {
         io::home_unset(
             "OpenClaw's home",
             "OPENCLAW_STATE_DIR/OPENCLAW_HOME/HOME/USERPROFILE",
         )
     })?;
     Ok(home.join(STATE_DIR))
+}
+
+/// OpenClaw's effective home, its `resolveEffectiveHomeDir`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/home-dir.ts#L45-L62>):
+/// `OPENCLAW_HOME`, `~`-expanded against [`os_home`], else [`os_home`] —
+/// HOME-FIRST, NOT pixtuoid's generic `USERPROFILE`-first `user_home_opt`. A
+/// Windows user who exports `HOME` (Git Bash / MSYS2 / Cygwin) has the gateway
+/// read `%HOME%\.openclaw\`, so writing to `%USERPROFILE%\.openclaw\` would leave
+/// our plugin where the gateway never loads it. Every other `~` mirrored here
+/// expands against it (`resolveUserPath`,
+/// <https://github.com/openclaw/openclaw/blob/v2026.11.3/src/infra/home-dir.ts#L79-L114>).
+fn effective_home() -> Option<PathBuf> {
+    resolve_effective_home(
+        pixtuoid_core::platform::path_env("OPENCLAW_HOME"),
+        os_home(),
+    )
+}
+
+/// Pure core of [`effective_home`], the reads injected.
+fn resolve_effective_home(
+    openclaw_home_env: Option<PathBuf>,
+    os_home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    match openclaw_home_env {
+        Some(home) => Some(io::expand_tilde(&home, os_home.as_deref())),
+        None => os_home,
+    }
 }
 
 /// OpenClaw's OS home, its `resolveRawOsHomeDir`
@@ -121,7 +137,7 @@ fn resolve_os_home(
 /// FULL config-file path), else `<state-dir>/openclaw.json`.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     if let Some(p) = pixtuoid_core::platform::path_env("OPENCLAW_CONFIG_PATH") {
-        return Ok(io::expand_tilde(&p, os_home().as_deref()));
+        return Ok(io::expand_tilde(&p, effective_home().as_deref()));
     }
     Ok(openclaw_state_dir()?.join(CONFIG_FILE))
 }
@@ -192,12 +208,30 @@ const INCLUDE_KEY: &str = "$include";
 /// [`str::to_lowercase`] shares. `None` for a blank id, which upstream drops
 /// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L48-L55>).
 pub(super) fn policy_id(id: &str) -> Option<String> {
-    // JS trims Unicode's White_Space less U+0085, plus U+FEFF
-    // (<https://tc39.es/ecma262/2025/multipage/text-processing.html#sec-trimstring>,
-    // <https://tc39.es/ecma262/2025/multipage/ecmascript-language-lexical-grammar.html#sec-white-space>,
-    // <https://www.unicode.org/Public/UCD/latest/ucd/PropList.txt>).
-    let id = id.trim_matches(|c: char| c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}'));
+    let id = js_trim(id);
     (!id.is_empty()).then(|| id.to_lowercase())
+}
+
+/// JS's `trim()`: Unicode's White_Space less U+0085, plus U+FEFF
+/// (<https://tc39.es/ecma262/2025/multipage/text-processing.html#sec-trimstring>,
+/// <https://tc39.es/ecma262/2025/multipage/ecmascript-language-lexical-grammar.html#sec-white-space>,
+/// <https://www.unicode.org/Public/UCD/latest/ucd/PropList.txt>).
+fn js_trim(s: &str) -> &str {
+    s.trim_matches(|c: char| c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}'))
+}
+
+/// Does upstream's discovery read this `plugins.load.paths` entry as `dir`? It
+/// trims the entry, then resolves it, a leading `~` against the
+/// [`effective_home`]
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/discovery.ts#L917-L922>,
+/// <https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/discovery.ts#L856>),
+/// so a hand-written `~/.openclaw/plugins/pixtuoid` is ours. A relative entry
+/// resolves against the gateway's cwd, unknown here, so it names no absolute
+/// `dir`. Its realpath dedupe
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/discovery.ts#L937>)
+/// adds only a symlinked route to `dir`, never a spelling of the path we write.
+fn names_plugin_dir(entry: &str, dir: &Path) -> bool {
+    io::expand_tilde(Path::new(js_trim(entry)), effective_home().as_deref()) == dir
 }
 
 /// Does upstream read this id as OUR plugin?
@@ -304,7 +338,11 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
         let paths = paths
             .as_array_mut()
             .ok_or_else(|| anyhow!("openclaw.json: `plugins.load.paths` is not an array"))?;
-        if !paths.iter().any(|p| p.as_str() == Some(dir_str.as_str())) {
+        if !paths
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|p| names_plugin_dir(p, &dir))
+        {
             paths.push(json!(dir_str));
         }
 
@@ -350,7 +388,6 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
 /// foreign plugin's entries/paths survive.
 pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     let dir = plugin_dir()?;
-    let dir_str = dir.to_str().map(str::to_string);
     let mut root = parse_for_merge(content)?;
     let before = root.clone();
     // `has_hooks` asks whether a dry-run uninstall CHANGES the parsed doc, so
@@ -365,7 +402,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
             .and_then(Value::as_array_mut)
         {
             let was = paths.len();
-            paths.retain(|p| p.as_str().map(str::to_string) != dir_str);
+            paths.retain(|p| !p.as_str().is_some_and(|p| names_plugin_dir(p, &dir)));
             removed |= paths.len() != was;
         }
         if let Some(entries) = plugins.get_mut("entries").and_then(Value::as_object_mut) {
@@ -547,9 +584,9 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
              an included file, which pixtuoid does not read"
         ));
     }
-    // THIS state dir's plugin dir, compared as a `Path`: `verify_beside` stats only
-    // that dir, so a path a relocated state dir left behind would verify green
-    // while the gateway loads nothing (dsh's mount check, for the same reason).
+    // THIS state dir's plugin dir: `verify_beside` stats only that dir, so a path
+    // a relocated state dir left behind would verify green while the gateway
+    // loads nothing (dsh's mount check, for the same reason).
     let ours = plugin_dir();
     let registered = root["plugins"]["load"]["paths"]
         .as_array()
@@ -557,7 +594,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             paths
                 .iter()
                 .filter_map(Value::as_str)
-                .any(|s| ours.as_deref().is_ok_and(|d| Path::new(s) == d))
+                .any(|s| ours.as_deref().is_ok_and(|d| names_plugin_dir(s, d)))
         });
     if !registered {
         issues.push(format!(
@@ -613,27 +650,20 @@ mod tests {
 
     #[test]
     fn openclaw_state_dir_override_wins_outright() {
-        let p = resolve_openclaw_state_dir(
-            Some("/custom/state".into()),
-            Some("/ignored/home".into()),
-            Some(PathBuf::from("/ignored/oshome")),
-        )
-        .unwrap();
+        let p =
+            resolve_openclaw_state_dir(Some("/custom/state".into()), Some("/ignored/home".into()))
+                .unwrap();
         assert_eq!(p, PathBuf::from("/custom/state"));
     }
 
     #[test]
-    fn openclaw_state_dir_honors_openclaw_home_then_os_home() {
-        let p = resolve_openclaw_state_dir(
-            None,
-            Some(r"D:\claw".into()),
-            Some(PathBuf::from(r"C:\Users\me")),
-        )
-        .unwrap();
-        assert_eq!(p, PathBuf::from(r"D:\claw").join(".openclaw"));
-        let p =
-            resolve_openclaw_state_dir(None, None, Some(PathBuf::from(r"C:\Users\me"))).unwrap();
-        assert_eq!(p, PathBuf::from(r"C:\Users\me").join(".openclaw"));
+    fn effective_home_is_openclaw_home_then_os_home() {
+        let os_home = Some(PathBuf::from(r"C:\Users\me"));
+        assert_eq!(
+            resolve_effective_home(Some(r"D:\claw".into()), os_home.clone()),
+            Some(PathBuf::from(r"D:\claw"))
+        );
+        assert_eq!(resolve_effective_home(None, os_home.clone()), os_home);
     }
 
     #[test]
@@ -662,11 +692,92 @@ mod tests {
     }
 
     #[test]
+    fn only_openclaw_home_expands_against_the_os_home_and_the_rest_against_it() {
+        temp_env::with_vars(
+            [
+                ("HOME", Some("/home/u")),
+                ("USERPROFILE", None),
+                ("OPENCLAW_HOME", Some("~/claw")),
+                ("OPENCLAW_STATE_DIR", Some("~/state")),
+                ("OPENCLAW_CONFIG_PATH", Some("~/oc.json")),
+            ],
+            || {
+                let home = Path::new("/home/u").join("claw");
+                assert_eq!(openclaw_state_dir().unwrap(), home.join("state"));
+                assert_eq!(default_config_path().unwrap(), home.join("oc.json"));
+            },
+        );
+    }
+
+    #[test]
+    fn a_load_path_is_ours_at_every_site_exactly_when_upstream_resolves_it_to_our_dir() {
+        let os_home = Path::new("/home/u");
+        let claw_home = Path::new("/srv/claw");
+        let plugin_dir_in = |home: &Path| home.join(STATE_DIR).join("plugins").join(PLUGIN_ID);
+        let mut wrong = Vec::new();
+        for (openclaw_home, home, other) in [
+            (None, os_home, claw_home),
+            (Some(claw_home), claw_home, os_home),
+        ] {
+            let ours = plugin_dir_in(home);
+            let ours = ours.to_str().unwrap();
+            let rows = [
+                (ours.to_string(), true),
+                (format!("\u{FEFF} {ours}\t"), true),
+                (format!("{ours}/"), true),
+                ("~/.openclaw/plugins/pixtuoid".to_string(), true),
+                (".openclaw/plugins/pixtuoid".to_string(), false),
+                ("~u/.openclaw/plugins/pixtuoid".to_string(), false),
+                (plugin_dir_in(other).to_str().unwrap().to_string(), false),
+            ];
+            temp_env::with_vars(
+                [
+                    ("HOME", Some(os_home)),
+                    ("USERPROFILE", None),
+                    ("OPENCLAW_HOME", openclaw_home),
+                    ("OPENCLAW_STATE_DIR", None),
+                    ("OPENCLAW_CONFIG_PATH", None),
+                ],
+                || {
+                    for (entry, is_ours) in rows {
+                        let doc = json!({ "plugins": { "load": { "paths": [entry] } } });
+                        let installed = merge_install(&doc.to_string(), "").unwrap();
+                        let mut v: Value = serde_json::from_str(&installed.content).unwrap();
+                        let appended = if is_ours { vec![] } else { vec![ours] };
+                        if v["plugins"]["load"]["paths"]
+                            != json!([vec![entry.as_str()], appended].concat())
+                        {
+                            wrong.push(("install", entry.clone()));
+                        }
+
+                        v["plugins"]["load"]["paths"] = json!([entry]);
+                        let registered = !verify_schema(&v.to_string())
+                            .issues
+                            .iter()
+                            .any(|i| i.contains("`load.paths`"));
+                        if registered != is_ours {
+                            wrong.push(("doctor", entry.clone()));
+                        }
+
+                        let removed = merge_uninstall(&v.to_string()).unwrap();
+                        let v: Value = serde_json::from_str(&removed.content).unwrap();
+                        let kept = if is_ours { Value::Null } else { json!([entry]) };
+                        if v["plugins"]["load"]["paths"] != kept {
+                            wrong.push(("uninstall", entry));
+                        }
+                    }
+                },
+            );
+        }
+        assert!(wrong.is_empty(), "sites misreading an entry: {wrong:#?}");
+    }
+
+    #[test]
     fn openclaw_state_dir_is_the_modern_dir_whatever_else_exists_beside_it() {
         let home = tempfile::tempdir().expect("temp home");
         std::fs::create_dir(home.path().join(".clawdbot")).expect("a leftover pre-rename dir");
         assert_eq!(
-            resolve_openclaw_state_dir(None, None, Some(home.path().to_path_buf())).unwrap(),
+            resolve_openclaw_state_dir(None, Some(home.path().to_path_buf())).unwrap(),
             home.path().join(".openclaw"),
             "upstream's resolveStateDir never falls back to .clawdbot"
         );
@@ -724,7 +835,7 @@ mod tests {
 
     #[test]
     fn openclaw_state_dir_errors_when_nothing_resolves() {
-        let err = resolve_openclaw_state_dir(None, None, None).unwrap_err();
+        let err = resolve_openclaw_state_dir(None, None).unwrap_err();
         assert!(
             err.to_string().ends_with("unset); set one"),
             "unresolvable home must surface the actionable error: {err}"
