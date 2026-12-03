@@ -357,23 +357,29 @@ mod tests {
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]["SessionEnd"][0]["hooks"][0]["env"] = json!({});
-        assert!(
-            verify_schema(&doc.to_string())
-                .issues
-                .iter()
-                .any(|i| i.contains("PIXTUOID_SOURCE"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            [
+                "grok event SessionEnd's handler lost its PIXTUOID_SOURCE env \u{2014} events \
+              would attribute to claude-code and be dropped"
+            ]
         );
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]["SessionStart"][0]["matcher"] = json!("*");
-        assert!(
-            verify_schema(&doc.to_string())
-                .issues
-                .iter()
-                .any(|i| i.contains("matcher"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            [
+                "grok event SessionStart carries a matcher \u{2014} upstream rejects the group \
+              (that event's hook never fires)"
+            ]
         );
 
-        assert!(!verify_schema("not json").issues.is_empty());
+        // The connect rewrites the whole file it owns.
+        assert_eq!(
+            verify_schema("not json").issues,
+            ["the grok hooks file no longer parses as JSON"]
+        );
     }
 
     #[test]

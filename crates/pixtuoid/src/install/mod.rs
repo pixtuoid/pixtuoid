@@ -87,15 +87,21 @@ pub(crate) fn verify_target(
     let path = primary.0.as_path();
     let content = match io::read_config(path) {
         Ok(c) => c,
-        Err(_) => {
+        // A connect reads it the same way, so only the user can repair it.
+        Err(e) => {
             return verify::SchemaVerifyResult {
-                issues: vec![format!("config unreadable: {}", crate::display_path(path))],
+                by_hand: vec![format!(
+                    "config unreadable: {} ({}); fix it by hand",
+                    crate::display_path(path),
+                    crate::strip_control_chars(&e.root_cause().to_string())
+                )],
                 ..Default::default()
             };
         }
     };
     let parse = (t.primary.verify())(&content);
     let mut issues = parse.issues;
+    let by_hand = parse.by_hand;
     let mut notes = parse.notes;
     let mut shims = vec![parse.shim.clone()];
     match parse.shim {
@@ -134,10 +140,7 @@ pub(crate) fn verify_target(
                 .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
                 .map(|c| (c.stale)(path))
             {
-                Some(Ok(true)) => issues.push(format!(
-                    "{name} runs an older copy of the plugin (a launch re-copies it; the log \
-                     names a re-copy that failed)"
-                )),
+                Some(Ok(true)) => issues.push(format!("{name} runs an older copy of the plugin")),
                 Some(Err(e)) => notes.push(format!(
                     "could not compare {name}'s copy of the plugin with pixtuoid's: {e:#}"
                 )),
@@ -153,6 +156,7 @@ pub(crate) fn verify_target(
     }
     verify::SchemaVerifyResult {
         issues,
+        by_hand,
         notes,
         shims,
     }
@@ -259,8 +263,7 @@ fn verify_owned_drift(
             .collect();
         if !present.is_empty() {
             issues.push(format!(
-                "{} differs from the plugin this pixtuoid ships (a launch rewrites it; \
-                 the log names a rewrite that failed)",
+                "{} differs from the plugin this pixtuoid ships",
                 present.join(", ")
             ));
         }

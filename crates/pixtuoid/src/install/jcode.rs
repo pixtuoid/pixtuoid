@@ -180,7 +180,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = toml::from_str::<Table>(content) else {
-        return SchemaParse::broken("config.toml no longer parses as TOML");
+        return SchemaParse::broken_by_hand("config.toml no longer parses as TOML; fix it by hand");
     };
     let hooks = doc.get("hooks").and_then(Value::as_table);
     let mut missing = Vec::new();

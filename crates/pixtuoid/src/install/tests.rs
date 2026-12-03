@@ -795,14 +795,16 @@ fn verify_target_flags_a_missing_shim_binary() {
     let tmp = tempfile::TempDir::new().unwrap();
     let cfg = tmp.path().join("settings.json");
     let ghost = tmp.path().join("ghost-pixtuoid-hook");
-    install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(ghost)).unwrap();
+    install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(ghost.clone())).unwrap();
     let v = verify_installed(&CLAUDE_FILE, &cfg);
-    assert!(!v.is_sound());
-    assert!(
-        v.issues.iter().any(|i| i.contains("shim binary missing")),
-        "{:?}",
-        v.issues
+    assert_eq!(
+        v.issues,
+        [format!(
+            "shim binary missing: {}",
+            crate::display_path(&ghost)
+        )]
     );
+    assert!(v.by_hand.is_empty(), "{:?}", v.by_hand);
 }
 
 // A DIRECTORY exists, so read_config's missing-file early-Ok doesn't apply.
@@ -812,11 +814,15 @@ fn verify_target_flags_an_unreadable_config() {
     let dir = tmp.path().join("cfgdir");
     std::fs::create_dir_all(&dir).unwrap();
     let v = verify_installed(&CLAUDE_FILE, &dir);
-    assert!(!v.is_sound());
-    assert!(
-        v.issues.iter().any(|i| i.contains("config unreadable")),
-        "{:?}",
-        v.issues
+    assert!(v.issues.is_empty(), "{:?}", v.issues);
+    let why = std::fs::read_to_string(&dir).unwrap_err();
+    assert_eq!(
+        v.by_hand,
+        [format!(
+            "config unreadable: {} ({why}); fix it by hand",
+            crate::display_path(&dir)
+        )],
+        "a connect reads it the same way"
     );
 }
 
@@ -954,10 +960,12 @@ fn verify_target_flags_any_byte_drift_in_every_owned_file() {
                     let body = std::fs::read_to_string(&p).unwrap();
                     std::fs::write(&p, drift_edit(&p, &body)).unwrap();
                     let v = verify_installed(t, &cfg);
+                    let drifted = format!(
+                        "{} differs from the plugin this pixtuoid ships",
+                        crate::display_path(&p)
+                    );
                     assert!(
-                        v.issues.iter().any(|i| i
-                            .contains("differs from the plugin this pixtuoid ships")
-                            && i.contains("a launch rewrites it")),
+                        v.issues.contains(&drifted),
                         "{}: a drifted {} must be a HARD verify issue — got {:?}",
                         t.name,
                         p.display(),
@@ -1234,11 +1242,13 @@ fn verify_target_flags_codewhale_disabled() {
         .replace("enabled = true", "enabled = false");
     std::fs::write(&cfg, content).unwrap();
     let v = verify_installed(&target::CODEWHALE, &cfg);
-    assert!(!v.is_sound());
-    assert!(
-        v.issues.iter().any(|i| i.contains("enabled = false")),
-        "{:?}",
-        v.issues
+    assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
+    assert_eq!(
+        v.by_hand,
+        [
+            "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it to \
+          true by hand"
+        ]
     );
 }
 
@@ -1477,21 +1487,6 @@ pub(crate) fn fake_on_path(
         )),
     )
     .unwrap()
-}
-
-/// A HARD issue from each check a broken source's surfaces show, as the check
-/// mints it: a target's schema verify, then the shim stat.
-pub(crate) fn minted_issues() -> [String; 2] {
-    let mut hooks: serde_json::Value =
-        serde_json::from_str(&grok::render_hooks("/opt/bin/pixtuoid-hook").unwrap()).unwrap();
-    hooks["hooks"]
-        .as_object_mut()
-        .unwrap()
-        .remove("SubagentStart");
-    let mut issues = grok::verify_schema(&hooks.to_string()).issues;
-    let gone = tempfile::TempDir::new().unwrap();
-    check_shim_binary(&gone.path().join(io::HOOK_BIN), &mut issues);
-    issues.try_into().unwrap()
 }
 
 /// Each fake: its command, then its sh and cmd scripts.
@@ -3480,14 +3475,11 @@ fn verify_target_hard_flags_a_beside_entry_with_no_readable_shim() {
             let entry = render(io::HOOK_BIN).unwrap().remove(0).0;
             std::fs::write(&entry, "").unwrap();
             let v = verify_installed(t, &cfg);
-            assert!(
-                v.issues
-                    .iter()
-                    .any(|i| i.contains("could not read the baked shim path")),
-                "{}: {:?}",
-                t.name,
-                v.issues
+            let unread = format!(
+                "could not read the baked shim path from {}",
+                crate::display_path(&entry)
             );
+            assert!(v.issues.contains(&unread), "{}: {:?}", t.name, v.issues);
             covered += 1;
         }
         assert!(

@@ -67,32 +67,52 @@ pub(crate) fn sentinel_plugin_schema(
 /// INTENDED content the installer renders, never the file on disk.
 pub(crate) const BAKED_HOOK_MARKER: &str = "const HOOK_PATH";
 
-/// The PURE, config-content-only half of a verification. `issues` are HARD
-/// problems (definitely broken); `notes` are SOFT ones — real and actionable, but
-/// not proof of a break.
+/// What repairs a broken install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repair {
+    /// A connect, which rewrites everything wrong.
+    Reconnect,
+    /// The user's own edit, which each issue names: the merge refuses the file or
+    /// never edits what is wrong.
+    ByHand,
+}
+
+/// The PURE, config-content-only half of a verification. `issues` and `by_hand`
+/// are HARD problems (definitely broken), a connect repairing only `issues`;
+/// `notes` are SOFT ones — real and actionable, but not proof of a break.
 #[derive(Debug, Default)]
 pub struct SchemaParse {
     pub issues: Vec<String>,
+    pub by_hand: Vec<String>,
     pub notes: Vec<String>,
     pub shim: ShimRef,
 }
 
 impl SchemaParse {
-    /// A target whose config failed to parse / had no managed entries at all.
+    /// A target whose config a connect rewrites, broken by `issue` alone.
     pub fn broken(issue: impl Into<String>) -> Self {
         SchemaParse {
             issues: vec![issue.into()],
             ..Default::default()
         }
     }
+
+    /// A target whose config its merge refuses, so `issue` names the fix.
+    pub fn broken_by_hand(issue: impl Into<String>) -> Self {
+        SchemaParse {
+            by_hand: vec![issue.into()],
+            ..Default::default()
+        }
+    }
 }
 
-/// The full install-schema verdict for one target: config-level HARD `issues`
-/// plus the shim-on-disk check, and any SOFT `notes` — environment-dependent,
-/// never a "broken" verdict on their own.
+/// The full install-schema verdict for one target: config-level HARD `issues` and
+/// `by_hand` plus the shim-on-disk check, and any SOFT `notes` —
+/// environment-dependent, never a "broken" verdict on their own.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct SchemaVerifyResult {
     pub issues: Vec<String>,
+    pub by_hand: Vec<String>,
     /// Shown by `doctor`, never the boot warning.
     pub notes: Vec<String>,
     /// The shim each of this install's files names, for `doctor` to run.
@@ -102,7 +122,27 @@ pub(crate) struct SchemaVerifyResult {
 impl SchemaVerifyResult {
     /// Sound iff there are no HARD issues (soft notes don't count).
     pub(crate) fn is_sound(&self) -> bool {
-        self.issues.is_empty()
+        self.issues.is_empty() && self.by_hand.is_empty()
+    }
+
+    /// What repairs it: a connect only when it repairs every issue, so a by-hand
+    /// fix always comes first.
+    pub(crate) fn repair(&self) -> Repair {
+        if self.by_hand.is_empty() {
+            Repair::Reconnect
+        } else {
+            Repair::ByHand
+        }
+    }
+
+    /// Every HARD issue, in one line.
+    pub(crate) fn summary(&self) -> String {
+        self.issues
+            .iter()
+            .chain(&self.by_hand)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 }
 
@@ -139,7 +179,9 @@ pub(crate) fn assemble(
 /// `{_pixtuoid: true, command, …}` entries.
 pub(crate) fn flat_json_verify(content: &str, events: &[&str], sentinel: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<serde_json::Value>(content) else {
-        return SchemaParse::broken("hooks config no longer parses as JSON");
+        return SchemaParse::broken_by_hand(
+            "hooks config no longer parses as JSON; fix it by hand",
+        );
     };
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
     let mut missing = Vec::new();
@@ -367,12 +409,11 @@ mod tests {
     fn flat_json_verify_reports_broken_on_invalid_json() {
         let p = flat_json_verify("{not json", &["PreToolUse"], "_pixtuoid");
         assert_eq!(p.shim, ShimRef::Unknown);
-        assert!(
-            p.issues
-                .iter()
-                .any(|i| i.contains("no longer parses as JSON")),
-            "{:?}",
-            p.issues
+        assert!(p.issues.is_empty(), "{:?}", p.issues);
+        assert_eq!(
+            p.by_hand,
+            ["hooks config no longer parses as JSON; fix it by hand"],
+            "the merge refuses what doesn't parse"
         );
     }
 
@@ -388,12 +429,12 @@ mod tests {
         })
         .to_string();
         let p = flat_json_verify(&content, &["PreToolUse", "PostToolUse"], "_pixtuoid");
-        assert!(
-            p.issues
-                .iter()
-                .any(|i| i.contains("missing hook entries for") && i.contains("PostToolUse")),
-            "{:?}",
-            p.issues
+        assert_eq!(
+            p.issues,
+            [
+                "missing hook entries for: PostToolUse (an older pixtuoid install, or an upstream \
+              config-schema change, orphaned them)"
+            ]
         );
         assert_eq!(
             p.shim,

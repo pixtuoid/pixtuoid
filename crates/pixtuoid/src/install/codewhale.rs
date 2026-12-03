@@ -229,7 +229,7 @@ fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Tabl
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
     let Ok(doc) = toml::from_str::<toml::Value>(content) else {
-        return SchemaParse::broken("config.toml no longer parses as TOML");
+        return SchemaParse::broken_by_hand("config.toml no longer parses as TOML; fix it by hand");
     };
     let hooks = doc.get("hooks").and_then(|h| h.as_table());
     let entries: Vec<&toml::Value> = hooks
@@ -256,17 +256,20 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             None => missing.push(ev),
         }
     }
-    let mut extra = Vec::new();
+    let mut parse = assemble(&missing, !entries.is_empty(), shim, vec![]);
+    // The merge keeps the user's own switch (`merge_install`).
     if hooks
         .and_then(|h| h.get("enabled"))
         .and_then(|v| v.as_bool())
         == Some(false)
     {
-        extra.push(
-            "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire".to_string(),
+        parse.by_hand.push(
+            "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it \
+             to true by hand"
+                .to_string(),
         );
     }
-    assemble(&missing, !entries.is_empty(), shim, extra)
+    parse
 }
 
 #[cfg(test)]
@@ -665,12 +668,11 @@ command = "echo hi"
         use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
         assert_eq!(res.shim, ShimRef::Unknown);
-        assert!(
-            res.issues
-                .iter()
-                .any(|i| i.contains("no longer parses as TOML")),
-            "unparseable TOML must surface the parse-broken issue, got {:?}",
-            res.issues
+        assert!(res.issues.is_empty(), "{:?}", res.issues);
+        assert_eq!(
+            res.by_hand,
+            ["config.toml no longer parses as TOML; fix it by hand"],
+            "the merge refuses what doesn't parse"
         );
     }
 
@@ -679,20 +681,18 @@ command = "echo hi"
         use crate::install::verify::ShimRef;
         let cfg = "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n";
         let res = verify_schema(cfg);
-        let joined = res.issues.join(" | ");
-        assert!(
-            joined.contains("missing hook entries for"),
-            "a partial install must report missing events, got {:?}",
-            res.issues
-        );
-        assert!(
-            joined.contains("tool_call_before"),
-            "tool_call_before is a registered-but-absent event and must be listed, got {:?}",
-            res.issues
-        );
-        assert!(
-            !joined.contains("_pixtuoid` sentinel is absent"),
-            "a present sentinel entry must NOT trip the no-managed-entries issue"
+        let absent: Vec<&str> = CODEWHALE_EVENTS
+            .iter()
+            .map(|&(ev, _)| ev)
+            .filter(|ev| *ev != "session_start")
+            .collect();
+        assert_eq!(
+            res.issues,
+            [format!(
+                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
+                 config-schema change, orphaned them)",
+                absent.join(", ")
+            )]
         );
         assert_ne!(res.shim, ShimRef::Unknown);
     }
@@ -719,20 +719,14 @@ command = "echo hi"
             "the test fixture must actually flip the flag"
         );
         let res = verify_schema(&disabled);
-        let joined = res.issues.join(" | ");
-        assert!(
-            joined.contains("enabled = false"),
-            "enabled=false must be flagged, got {:?}",
-            res.issues
-        );
-        assert!(
-            joined.contains("none fire"),
-            "the enabled=false issue must explain that no hooks fire, got {:?}",
-            res.issues
-        );
-        assert!(
-            !joined.contains("missing hook entries for"),
-            "a complete-but-disabled install reports the gate, not missing events"
+        assert!(res.issues.is_empty(), "{:?}", res.issues);
+        assert_eq!(
+            res.by_hand,
+            [
+                "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it \
+              to true by hand"
+            ],
+            "the merge keeps the user's own switch"
         );
     }
 

@@ -86,7 +86,7 @@ fn resolve_windows_command(
          runner can't safely invoke, and no DOS 8.3 short form of it is free of {kept:?} \
          (the volume may keep no 8.3 names, or the component already fits 8.3). \
          Install pixtuoid to a path of ordinary characters (e.g. %USERPROFILE%\\.cargo\\bin \
-         or the npm global prefix) and reconnect the target in pixtuoid's Sources panel. \
+         or the npm global prefix) and reconnect. \
          (Tracking: #195.)"
     );
 }

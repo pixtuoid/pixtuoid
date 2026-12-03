@@ -15,6 +15,7 @@ use pixtuoid_core::source::manager::SourceDeath;
 use pixtuoid_core::source::registry;
 
 use crate::config;
+use crate::install::verify::Repair;
 use crate::install::{
     self, InstallOutcome, InstallReport, UninstallOutcome, UninstallReport,
     target::{
@@ -123,9 +124,9 @@ pub(crate) struct SourceStatus {
     pub display_name: String,
     pub connected: bool,
     pub cli_present: bool,
-    /// The source's worst issue as one line, then the remedy that repairs it, if any, or
-    /// `null` if none was found: a broken install or decode drift, set for a source
-    /// connected in config, its CLI present or not.
+    /// The source's worst issue as one line, then the command that repairs it where
+    /// one does, or `null` if none was found: a broken install or decode drift, set
+    /// for a source connected in config, its CLI present or not.
     // Generates `health?: string | null`. Do NOT add `schemars(required)` to force
     // it required: that STRIPS the `| null` → the WRONG `health: string`, and the
     // wire CAN be null. Optional is a harmless superset; nullable is load-bearing.
@@ -296,16 +297,16 @@ fn reload_failed(
 }
 
 /// The line a launch prints for a target [`converge_owned`] returned: its CLI now
-/// has a newer plugin to load.
-pub(crate) fn refreshed_notice(t: &Target) -> String {
+/// has a newer plugin to load, a reconnect worded as `reconnect`.
+pub(crate) fn refreshed_notice(t: &Target, reconnect: &str) -> String {
     let primary = (t.default_config_path)()
         .and_then(|path| install::io::read_config(&path))
         .unwrap_or_default();
-    refreshed_notice_over(t, &primary)
+    refreshed_notice_over(t, &primary, reconnect)
 }
 
 /// [`refreshed_notice`] over `primary`, the primary as the launch left it.
-fn refreshed_notice_over(t: &Target, primary: &str) -> String {
+fn refreshed_notice_over(t: &Target, primary: &str, reconnect: &str) -> String {
     let name = t.display_name();
     // A launch rewrites only pixtuoid's own files, never a merged config, so no merge
     // changed one.
@@ -316,7 +317,7 @@ fn refreshed_notice_over(t: &Target, primary: &str) -> String {
     let step = t.step_after(primary, false, refreshed).map_or_else(
         // A failed reload, which a connect runs again: `converge_owned` returns no
         // target that watches its files.
-        || format!("reconnect {name} to load it"),
+        || format!("{reconnect} to load it"),
         str::to_owned,
     );
     format!("pixtuoid: refreshed the {name} plugin to this build — {step}")
@@ -726,36 +727,64 @@ pub struct ConnectionRow {
     pub health: Option<Health>,
 }
 
-/// What [`row_health`] found wrong with a connected source, typed because only
-/// a broken install's row names the reconnect.
+/// What [`row_health`] found wrong with a connected source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
-    /// Its [`broken_summary`](crate::doctor::SourceDiagnostics::broken_summary).
-    Broken(String),
+    /// Its [`broken_summary`](crate::doctor::SourceDiagnostics::broken_summary),
+    /// and what repairs it.
+    Broken { summary: String, repair: Repair },
     /// Its decode drift events.
     Drift(u64),
 }
 
-impl ConnectionRow {
-    /// Its health as one line: the defect, then the remedy where one repairs it,
-    /// a broken install's worded as `reconnect`, the caller's own way to it.
-    pub(crate) fn health_line(&self, reconnect: &str) -> Option<String> {
-        let line = match (self.health.as_ref()?, self.state) {
-            (Health::Broken(summary), ConnState::Connected) => format!("⚠ {summary} — {reconnect}"),
-            // No key or device connects a CLI this machine lacks.
-            (Health::Broken(summary), _) => format!("⚠ {summary}"),
-            (Health::Drift(n), _) => format!("⚠ {n} decode drift — run `pixtuoid doctor`"),
+/// What a surface prescribes for a [`Health`], each in its own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Remedy {
+    Reconnect,
+    /// `pixtuoid doctor`, which reads what drifted from the log.
+    Doctor,
+}
+
+impl Health {
+    /// The one decision of what every surface prescribes for a source in `state`.
+    pub(crate) fn remedy(&self, state: ConnState) -> Option<Remedy> {
+        match self {
+            Self::Broken {
+                repair: Repair::Reconnect,
+                ..
+            } if state == ConnState::Connected => Some(Remedy::Reconnect),
+            // No key or device connects a CLI this machine lacks, and a by-hand
+            // issue names its own fix.
+            Self::Broken { .. } => None,
+            Self::Drift(_) => Some(Remedy::Doctor),
+        }
+    }
+
+    /// As one line: the defect, then its [`remedy`](Self::remedy), a reconnect
+    /// worded as `reconnect`, the surface's own way to it.
+    pub(crate) fn line(&self, state: ConnState, reconnect: &str) -> String {
+        let defect = match self {
+            Self::Broken { summary, .. } => format!("⚠ {summary}"),
+            Self::Drift(n) => format!("⚠ {n} decode drift"),
         };
-        Some(line)
+        match self.remedy(state) {
+            Some(Remedy::Reconnect) => format!("{defect} — {reconnect}"),
+            Some(Remedy::Doctor) => format!("{defect} — run `pixtuoid doctor`"),
+            None => defect,
+        }
     }
 }
 
-/// The Sources panel's reconnect, as a surface outside the panel names it.
-pub(crate) fn reconnect_step() -> String {
-    format!(
-        "reconnect in the Sources panel (press {})",
-        crate::panels::keys::SOURCES
-    )
+impl ConnectionRow {
+    /// Its health as one [`line`](Health::line).
+    pub(crate) fn health_line(&self, reconnect: &str) -> Option<String> {
+        Some(self.health.as_ref()?.line(self.state, reconnect))
+    }
+}
+
+/// The reconnect of `ids` as a CLI surface words it: [`connect`] reinstalls each.
+pub(crate) fn connect_command(ids: &[&str]) -> String {
+    format!("run `pixtuoid connect {}`", ids.join(" "))
 }
 
 /// Per-target filesystem facts, injected so `build_rows_from` is pure. `Some`
@@ -777,12 +806,12 @@ pub(crate) struct RowInput {
 
 /// Whether `target`'s CLI is on this machine, which a source with no install
 /// target has none to miss.
-fn cli_present(target: Option<&Target>) -> bool {
+pub(crate) fn cli_present(target: Option<&Target>) -> bool {
     target.is_none_or(|t| (t.presence_probe)())
 }
 
 /// A row's state: an absent CLI's before its connection.
-fn conn_state(no_cli: bool, connected: bool) -> ConnState {
+pub(crate) fn conn_state(no_cli: bool, connected: bool) -> ConnState {
     if no_cli {
         ConnState::NoCli { connected }
     } else if connected {
@@ -795,8 +824,11 @@ fn conn_state(no_cli: bool, connected: bool) -> ConnState {
 /// A source's worst diagnostic, as its Sources row shows it: install-broken
 /// (hooks can't fire) outranks decode drift.
 pub(crate) fn row_health(d: &crate::doctor::SourceDiagnostics) -> Option<Health> {
-    if let Some(broken) = d.broken_summary() {
-        return Some(Health::Broken(broken));
+    if let (Some(summary), Some(install)) = (d.broken_summary(), d.broken_install()) {
+        return Some(Health::Broken {
+            summary,
+            repair: install.repair(),
+        });
     }
     let n = d.drift.total();
     (n > 0).then_some(Health::Drift(n))
@@ -881,7 +913,7 @@ fn status_from_row(r: &ConnectionRow) -> SourceStatus {
         display_name: r.display_name.to_string(),
         connected: matches!(r.state, ConnState::Connected),
         cli_present: !matches!(r.state, ConnState::NoCli { .. }),
-        health: r.health_line(&reconnect_step()),
+        health: r.health_line(&connect_command(&[r.source_id])),
     }
 }
 
@@ -977,10 +1009,26 @@ mod tests {
         });
         assert_eq!(
             health(broken, drifted(2)),
-            Some(Health::Broken(
-                "install broken: shim binary missing: /x".into()
-            )),
+            Some(Health::Broken {
+                summary: "install broken: shim binary missing: /x".into(),
+                repair: Repair::Reconnect
+            }),
             "install-broken must win"
+        );
+        let refused = Some(SchemaVerifyResult {
+            issues: vec!["shim binary missing: /x".into()],
+            by_hand: vec!["config.toml no longer parses as TOML; fix it by hand".into()],
+            ..Default::default()
+        });
+        assert_eq!(
+            health(refused, LogScanResult::default()),
+            Some(Health::Broken {
+                summary: "install broken: shim binary missing: /x; config.toml no longer \
+                          parses as TOML; fix it by hand"
+                    .into(),
+                repair: Repair::ByHand
+            }),
+            "a by-hand fix comes before any connect"
         );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
@@ -1340,7 +1388,7 @@ mod tests {
         let [claude] = refreshed.as_slice() else {
             panic!("{:?}", refreshed.iter().map(|t| t.name).collect::<Vec<_>>());
         };
-        let notice = refreshed_notice_over(claude, "");
+        let notice = refreshed_notice_over(claude, "", "reconnect it");
         assert!(notice.ends_with(RESTART_STEP), "{notice}");
     }
 
@@ -1369,7 +1417,8 @@ mod tests {
     /// applied the config needs the reload that re-reads a plugin it has.
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
-        let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}");
+        const RECONNECT: &str = "reconnect it";
+        let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}", RECONNECT);
         let openclaw = notice("openclaw");
         let reload = format!(
             "openclaw plugins reload {}",
@@ -1380,7 +1429,10 @@ mod tests {
             "{openclaw}"
         );
         let hermes = notice("hermes");
-        assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
+        assert!(
+            hermes.contains("Hermes Agent") && hermes.ends_with(&format!("{RECONNECT} to load it")),
+            "{hermes}"
+        );
         let claude = notice("claude-code");
         assert!(
             claude.contains("Claude Code") && claude.ends_with(RESTART_STEP),
@@ -1403,7 +1455,7 @@ mod tests {
                 let openclaw = &crate::install::target::OPENCLAW;
                 let config = (openclaw.default_config_path)().expect("a state dir");
                 std::fs::write(&config, RELOAD_OFF).expect("write the config");
-                let notice = refreshed_notice(openclaw);
+                let notice = refreshed_notice(openclaw, "reconnect it");
                 assert!(notice.contains("openclaw gateway restart"), "{notice}");
             },
         );
@@ -1475,17 +1527,66 @@ mod tests {
         assert!(!nocli_intent_on.cli_present, "an absent CLI is not present");
     }
 
+    /// What each surface prescribes, by the one decision.
+    #[test]
+    fn a_health_prescribes_by_its_repair_and_its_row_state() {
+        let broken = |repair| Health::Broken {
+            summary: "install broken: x".into(),
+            repair,
+        };
+        let absent = ConnState::NoCli { connected: true };
+        for (health, state, remedy) in [
+            (
+                broken(Repair::Reconnect),
+                ConnState::Connected,
+                Some(Remedy::Reconnect),
+            ),
+            (broken(Repair::Reconnect), absent, None),
+            (broken(Repair::ByHand), ConnState::Connected, None),
+            (Health::Drift(3), ConnState::Connected, Some(Remedy::Doctor)),
+        ] {
+            assert_eq!(health.remedy(state), remedy, "{health:?} in {state:?}");
+        }
+    }
+
+    /// A remedy names a command the CLI runs as a connect of those ids.
+    #[test]
+    fn the_connect_command_parses_as_a_connect_of_its_ids() {
+        use clap::Parser;
+        let said = connect_command(&["grok", "openclaw"]);
+        let argv = said
+            .strip_prefix("run `")
+            .and_then(|s| s.strip_suffix('`'))
+            .expect("one quoted command");
+        let cli = crate::cli::Cli::try_parse_from(argv.split(' ')).expect("the CLI parses it");
+        assert!(
+            matches!(&cli.cmd, Some(crate::cli::Cmd::Connect { sources, .. }) if sources.ids == ["grok", "openclaw"]),
+            "{said}"
+        );
+    }
+
     /// The `--json` `health` a consumer shows is each health with the remedy that
     /// repairs it.
     #[test]
     fn status_from_row_publishes_each_health_with_its_remedy() {
-        let broken = || Health::Broken("install broken: shim binary missing: /x".into());
+        let broken = || Health::Broken {
+            summary: "install broken: shim binary missing: /x".into(),
+            repair: Repair::Reconnect,
+        };
         for (state, health, line) in [
             (
                 ConnState::Connected,
+                Health::Broken {
+                    summary: "install broken: x; fix it by hand".into(),
+                    repair: Repair::ByHand,
+                },
+                "\u{26a0} install broken: x; fix it by hand",
+            ),
+            (
+                ConnState::Connected,
                 broken(),
-                "\u{26a0} install broken: shim binary missing: /x \u{2014} reconnect in the \
-                 Sources panel (press s)",
+                "\u{26a0} install broken: shim binary missing: /x \u{2014} run `pixtuoid connect \
+                 codex`",
             ),
             (
                 ConnState::NoCli { connected: true },
@@ -1508,30 +1609,6 @@ mod tests {
                 health: Some(health),
             };
             assert_eq!(status_from_row(&row).health.as_deref(), Some(line));
-        }
-    }
-
-    /// `pixtuoid sources` prints a row's `health` as is, and Raycast shows it.
-    #[test]
-    fn a_broken_rows_status_names_its_remedy_once() {
-        for issue in crate::install::tests::minted_issues() {
-            let row = ConnectionRow {
-                source_id: "grok",
-                label_prefix: "gk",
-                display_name: "Grok Build",
-                state: ConnState::Connected,
-                config_path: None,
-                target: None,
-                health: row_health(&crate::doctor::SourceDiagnostics {
-                    install: Some(crate::install::verify::SchemaVerifyResult {
-                        issues: vec![issue],
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                }),
-            };
-            let health = status_from_row(&row).health.unwrap_or_default();
-            assert_eq!(health.matches("reconnect").count(), 1, "{health}");
         }
     }
 
@@ -1578,7 +1655,10 @@ mod tests {
         for (health, deaths, drifted, attention) in [
             (None, &[][..], &[][..], false),
             (
-                Some(Health::Broken("install broken".to_owned())),
+                Some(Health::Broken {
+                    summary: "install broken".to_owned(),
+                    repair: crate::install::verify::Repair::Reconnect,
+                }),
                 &[],
                 &[],
                 true,
@@ -1625,7 +1705,10 @@ mod tests {
         const SENTINEL: &str = "/Users/someone/.sentinel/settings.json";
         let row = ConnectionRow {
             config_path: Some(PathBuf::from(SENTINEL)),
-            health: Some(Health::Broken(format!("install broken: {SENTINEL}"))),
+            health: Some(Health::Broken {
+                summary: format!("install broken: {SENTINEL}"),
+                repair: crate::install::verify::Repair::Reconnect,
+            }),
             ..plain_row(ConnState::Connected)
         };
         let rows = vec![device_row(&row, &[], &[])];

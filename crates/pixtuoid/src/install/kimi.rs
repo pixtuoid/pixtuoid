@@ -159,7 +159,7 @@ fn managed_entry(event: &str, hook_cmd: &str) -> toml_edit::Table {
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
     let Ok(doc) = toml::from_str::<toml::Value>(content) else {
-        return SchemaParse::broken("config.toml no longer parses as TOML");
+        return SchemaParse::broken_by_hand("config.toml no longer parses as TOML; fix it by hand");
     };
     let entries: Vec<&toml::Value> = doc
         .get("hooks")
@@ -386,11 +386,18 @@ command = "terminal-notifier -message done"
 
         let partial = "[[hooks]]\nevent = \"SessionStart\"\ncommand = \"PIXTUOID_SOURCE=kimi '/x/pixtuoid-hook'\"\n";
         let p = verify_schema(partial);
-        let joined = p.issues.join(" | ");
-        assert!(
-            joined.contains("missing hook entries for") && joined.contains("PreToolUse"),
-            "a partial install must list missing events, got {:?}",
-            p.issues
+        let absent: Vec<&str> = KIMI_EVENTS
+            .iter()
+            .copied()
+            .filter(|ev| *ev != "SessionStart")
+            .collect();
+        assert_eq!(
+            p.issues,
+            [format!(
+                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
+                 config-schema change, orphaned them)",
+                absent.join(", ")
+            )]
         );
 
         let none = verify_schema("[[hooks]]\nevent = \"Notification\"\ncommand = \"echo hi\"\n");
@@ -406,10 +413,11 @@ command = "terminal-notifier -message done"
         use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
         assert_eq!(res.shim, ShimRef::Unknown);
-        assert!(
-            res.issues
-                .iter()
-                .any(|i| i.contains("no longer parses as TOML"))
+        assert!(res.issues.is_empty(), "{:?}", res.issues);
+        assert_eq!(
+            res.by_hand,
+            ["config.toml no longer parses as TOML; fix it by hand"],
+            "the merge refuses what doesn't parse"
         );
     }
 

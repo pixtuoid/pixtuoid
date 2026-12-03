@@ -262,7 +262,7 @@ impl SourceDiagnostics {
     /// behind its own glyph.
     pub(crate) fn broken_summary(&self) -> Option<String> {
         self.broken_install()
-            .map(|i| format!("install broken: {}", i.issues.join("; ")))
+            .map(|i| format!("install broken: {}", i.summary()))
     }
 
     pub(crate) fn is_broken(&self) -> bool {
@@ -294,12 +294,27 @@ pub(crate) struct DoctorSourceRow {
     /// `install::Target.name`.
     pub desc: &'static registry::SourceDescriptor,
     pub connected: bool,
+    /// [`cli_present`](crate::sources::cli_present).
+    pub cli_present: bool,
     pub has_target: bool,
     pub hooks_installed: bool,
     pub installed_version: InstalledVersion,
     /// The SAME [`SourceDiagnostics`] the Sources panel + boot preflight read,
     /// embedded whole so `is_broken`/`drift` stay the ONE authority.
     pub diag: SourceDiagnostics,
+}
+
+impl DoctorSourceRow {
+    /// Its state as its Sources row shows it.
+    pub(crate) fn state(&self) -> crate::sources::ConnState {
+        crate::sources::conn_state(!self.cli_present, self.connected)
+    }
+
+    /// Whether doctor prescribes its reconnect, by the decision every surface makes.
+    pub(crate) fn reconnects(&self) -> bool {
+        crate::sources::row_health(&self.diag).and_then(|h| h.remedy(self.state()))
+            == Some(crate::sources::Remedy::Reconnect)
+    }
 }
 
 /// A major at or above this is a CalVer year (openclaw, cursor), and a new
@@ -886,10 +901,12 @@ fn collect(
                 .map(|t| crate::install::has_hooks(t, None))
                 .unwrap_or(false);
             let is_connected = connected.contains(src);
-            let cli_detected = target.map(|t| (t.presence_probe)());
+            let cli_present = crate::sources::cli_present(target);
+            let cli_detected = target.map(|_| cli_present);
             let row = DoctorSourceRow {
                 desc,
                 connected: is_connected,
+                cli_present,
                 has_target: target.is_some(),
                 hooks_installed,
                 installed_version: InstalledVersion::Unasked,
@@ -1035,10 +1052,17 @@ fn sources_category(rows: &[DoctorSourceRow], ink: &Ink) -> Category {
             details,
         };
     }
-    details.push(ink.hint(&format!(
-        "{DETAIL_INDENT}→ fix: {}",
-        crate::sources::reconnect_step()
-    )));
+    let reconnect: Vec<&str> = rows
+        .iter()
+        .filter(|r| r.reconnects())
+        .map(|r| r.desc.name)
+        .collect();
+    if !reconnect.is_empty() {
+        details.push(ink.hint(&format!(
+            "{DETAIL_INDENT}→ fix: {}",
+            crate::sources::connect_command(&reconnect)
+        )));
+    }
     let verb = if broken == 1 { "needs" } else { "need" };
     Category {
         status: CategoryStatus::Broken,
@@ -1575,6 +1599,7 @@ mod tests {
         DoctorSourceRow {
             desc,
             connected: true,
+            cli_present: true,
             has_target: true,
             hooks_installed: true,
             installed_version: InstalledVersion::Read(desc.verified_version.into()),
@@ -1872,22 +1897,31 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("      → fix: reconnect in the Sources panel (press s)"),
+            out.contains("      → fix: run `pixtuoid connect codex`\n"),
             "{out}"
         );
         assert!(out.ends_with("! issues in 1 category\n"), "{out}");
     }
 
+    /// A moved shim breaks the install and fails the delivery probe: the sources
+    /// category alone names the reconnect, and none where the CLI is absent.
     #[test]
     fn report_names_a_broken_sources_remedy_once() {
-        for issue in crate::install::tests::minted_issues() {
+        let shim = "/old/pixtuoid-hook";
+        for (cli_present, connects) in [(true, 1), (false, 0)] {
             let mut broken = summary_row("grok");
+            broken.cli_present = cli_present;
             broken.diag.install = Some(crate::install::verify::SchemaVerifyResult {
-                issues: vec![issue],
+                issues: vec![format!("shim binary missing: {shim}")],
+                shims: vec![crate::install::verify::ShimRef::Absolute(shim.into())],
                 ..Default::default()
             });
-            let out = render(&summary_report(vec![broken]));
-            assert_eq!(out.matches("reconnect").count(), 1, "{out}");
+            let mut report = summary_report(vec![broken]);
+            report.delivery = delivery::Delivery::failing(shim, "grok");
+            let out = render(&report);
+            assert_eq!(out.matches("pixtuoid connect").count(), connects, "{out}");
+            assert_eq!(out.matches("reconnect").count(), 0, "{out}");
+            assert_eq!(out.matches("reinstall pixtuoid").count(), 1, "{out}");
         }
     }
 
@@ -2433,6 +2467,7 @@ mod tests {
         let clean = DoctorSourceRow {
             desc: registered("codex"),
             connected: true,
+            cli_present: true,
             has_target: true,
             hooks_installed: true,
             installed_version: InstalledVersion::Read("2.0.0".into()),
@@ -2458,6 +2493,7 @@ mod tests {
         let drifted = DoctorSourceRow {
             desc: registered("copilot"),
             connected: true,
+            cli_present: true,
             has_target: false, // transcript-only
             hooks_installed: false,
             installed_version: InstalledVersion::Read("1.1.0".into()),
@@ -2487,6 +2523,7 @@ mod tests {
         let broken = DoctorSourceRow {
             desc: registered("reasonix"),
             connected: true,
+            cli_present: true,
             has_target: true,
             hooks_installed: true,
             installed_version: InstalledVersion::Unasked,
@@ -2732,6 +2769,7 @@ mod tests {
         let row = DoctorSourceRow {
             desc: registered("copilot"),
             connected: true,
+            cli_present: true,
             has_target: false,
             hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
@@ -2754,6 +2792,7 @@ mod tests {
         let row = DoctorSourceRow {
             desc: registered("claude-code"),
             connected: false,
+            cli_present: true,
             has_target: true,
             hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
@@ -2780,6 +2819,7 @@ mod tests {
         let row = DoctorSourceRow {
             desc: registered("codewhale"),
             connected: true,
+            cli_present: true,
             has_target: true,
             hooks_installed: true,
             installed_version: InstalledVersion::Read("1.0.0".into()),
@@ -2812,6 +2852,7 @@ mod tests {
         let row = DoctorSourceRow {
             desc: registered("copilot"),
             connected: true,
+            cli_present: true,
             has_target: false,
             hooks_installed: false,
             installed_version: InstalledVersion::Unasked,

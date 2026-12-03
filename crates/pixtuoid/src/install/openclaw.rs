@@ -496,15 +496,13 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     use crate::install::verify::{SchemaParse, ShimRef};
     let Ok(root) = serde_json::from_str::<Value>(content) else {
         // NOT "broken": OpenClaw reads this as JSON5, so a document our strict parser
-        // rejects may be loading fine. Reporting a break told the user to reconnect —
-        // advice that cannot succeed, the merge refusing the same doc.
+        // rejects may be loading fine.
         return SchemaParse {
-            issues: vec![],
             notes: vec![format!(
                 "openclaw.json is not strict JSON (OpenClaw reads it as JSON5), so pixtuoid \
                  cannot verify the plugin registration — {OWNER_CLI_ADVICE}"
             )],
-            shim: ShimRef::Unknown,
+            ..Default::default()
         };
     };
     let our_entries: Vec<&Value> = root["plugins"]["entries"]
@@ -528,6 +526,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
         }
     };
     let mut issues = Vec::new();
+    let mut by_hand = Vec::new();
     let mut notes = Vec::new();
     if entry["enabled"] != json!(true) {
         issues.push("the pixtuoid openclaw plugin is installed but disabled".into());
@@ -570,13 +569,14 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .into(),
         );
     }
+    // The merge never edits the user's denylist.
     if root["plugins"]["deny"]
         .as_array()
         .is_some_and(|deny| lists_us(deny))
     {
-        issues.push(
+        by_hand.push(
             "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it never \
-             loads"
+             loads; remove pixtuoid from it by hand"
                 .into(),
         );
     }
@@ -606,6 +606,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     }
     SchemaParse {
         issues,
+        by_hand,
         notes,
         shim: ShimRef::Unknown,
     }
@@ -637,14 +638,13 @@ mod tests {
             assert!(verify_schema(&installed.content).issues.is_empty());
             let mut moved: Value = serde_json::from_str(&installed.content).unwrap();
             moved["plugins"]["load"]["paths"] = json!(["/old/state/plugins/pixtuoid"]);
-            let verdict = verify_schema(&moved.to_string());
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("`load.paths` does not register")),
-                "a path left by another state dir must not verify green: {:?}",
-                verdict.issues
+            assert_eq!(
+                verify_schema(&moved.to_string()).issues,
+                [
+                    "openclaw.json `load.paths` does not register this state dir's pixtuoid plugin \
+                  dir"
+                ],
+                "a path left by another state dir must not verify green"
             );
         });
     }
@@ -1220,23 +1220,25 @@ mod tests {
                 verify_schema(&v.to_string())
             };
 
+            // The merge never edits the denylist, so only the user can repair it.
             let verdict = with(&|v| v["plugins"]["deny"] = json!(["pixtuoid"]));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("`plugins.deny` lists pixtuoid")),
-                "a denylist naming us is a HARD break: {:?}",
-                verdict.issues
+            assert!(verdict.issues.is_empty(), "{:?}", verdict.issues);
+            assert_eq!(
+                verdict.by_hand,
+                [
+                    "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it \
+                  never loads; remove pixtuoid from it by hand"
+                ],
+                "a denylist naming us is a HARD break"
             );
             let verdict = with(&|v| v["plugins"]["deny"] = json!([" Pixtuoid"]));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("`plugins.deny` lists pixtuoid")),
-                "upstream trims and lowercases ids, so a variant in deny blocks us: {:?}",
-                verdict.issues
+            assert_eq!(
+                verdict.by_hand,
+                [
+                    "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it \
+                  never loads; remove pixtuoid from it by hand"
+                ],
+                "upstream trims and lowercases ids, so a variant in deny blocks us"
             );
 
             assert_eq!(
