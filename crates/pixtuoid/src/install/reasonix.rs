@@ -83,6 +83,7 @@ const CLI: io::HostCli = io::HostCli {
 
 const MANIFEST: &str = "reasonix-plugin.json";
 
+const HOME_ENV: &str = "REASONIX_HOME";
 const HOME_DIR: &str = ".reasonix";
 const CONFIG_SUBDIR: &str = "reasonix";
 
@@ -110,38 +111,27 @@ fn packages_path() -> Result<PathBuf> {
 /// Windows misses it. Erroring mirrors the sibling home-anchored targets instead of
 /// silently reading a CWD-relative file Reasonix never writes.
 fn home() -> Result<PathBuf> {
-    let config = if cfg!(windows) {
-        "APPDATA/"
-    } else if cfg!(target_os = "macos") {
-        ""
-    } else {
-        "XDG_CONFIG_HOME/"
-    };
-    let read = format!(
-        "REASONIX_HOME/{config}{}",
-        pixtuoid_core::platform::USER_HOME_VAR
-    );
-    reasonix_home().ok_or_else(|| io::home_unset("Reasonix's home", &read))
+    use pixtuoid_core::platform::{GO_USER_CONFIG_DIR_VAR, USER_HOME_VAR};
+    reasonix_home().ok_or_else(|| {
+        let read: Vec<&str> = [HOME_ENV]
+            .into_iter()
+            .chain(GO_USER_CONFIG_DIR_VAR)
+            .chain([USER_HOME_VAR])
+            .collect();
+        io::home_unset("Reasonix's home", &read.join("/"))
+    })
 }
 
 /// `REASONIX_HOME`, else upstream's `defaultHomeDir`
 /// (`internal/contract/config/storage_roots.go:252-270` @ v2.39.0, unchanged at
 /// v2.58.1), with Go's `os.UserHomeDir` as the home.
 fn reasonix_home() -> Option<PathBuf> {
-    use pixtuoid_core::platform::{go_user_home_dir, path_env, text_env};
+    use pixtuoid_core::platform::{go_user_config_dir, go_user_home_dir, path_env, text_env};
     let home = go_user_home_dir();
-    let config_dir = if cfg!(windows) {
-        path_env("APPDATA")
-    } else if cfg!(target_os = "macos") {
-        // Go's `os.UserConfigDir` there needs the `HOME` whose absence reached it.
-        None
-    } else {
-        path_env("XDG_CONFIG_HOME")
-    };
     resolve_reasonix_home(
-        path_env("REASONIX_HOME").map(|v| expand_dir_value(&v, home.as_deref(), text_env)),
+        path_env(HOME_ENV).map(|v| expand_dir_value(&v, home.as_deref(), text_env)),
         cfg!(windows),
-        config_dir,
+        go_user_config_dir(),
         home,
     )
 }
@@ -193,9 +183,8 @@ fn expand_vars(s: &str, var: impl Fn(&str) -> Option<String>) -> String {
 }
 
 /// Pure core for [`reasonix_home`] — everything is injected so BOTH platform arms
-/// unit-test on any host. `config_dir` is what Go's `os.UserConfigDir` reads:
-/// `%AppData%`, or a `$XDG_CONFIG_HOME` it refuses unless absolute
-/// (<https://github.com/golang/go/blob/be57ebb0f3c3ec056ccf39107a5d1380a51ff1c2/src/os/file.go#L557-L594>).
+/// unit-test on any host. `config_dir` is Go's `os.UserConfigDir`
+/// ([`go_user_config_dir`](pixtuoid_core::platform::go_user_config_dir)).
 /// `None` when upstream's is `""`, and the presence probe then misses and the
 /// registration probe errs, rather than read a CWD-relative file Reasonix never
 /// writes; the install's refusal covers writes only.
@@ -208,7 +197,6 @@ fn resolve_reasonix_home(
     if let Some(h) = reasonix_home_env {
         return Some(h);
     }
-    let config_dir = config_dir.filter(|d| windows || d.is_absolute());
     if windows {
         return config_dir
             .or_else(|| home.map(|h| h.join("AppData").join("Roaming")))
@@ -379,25 +367,16 @@ mod tests {
     }
 
     #[test]
-    fn reasonix_home_elsewhere_is_dot_reasonix_then_an_absolute_xdg_config_home() {
-        let xdg = if cfg!(windows) {
-            PathBuf::from(r"C:\xdg")
-        } else {
-            PathBuf::from("/xdg")
-        };
+    fn reasonix_home_elsewhere_is_dot_reasonix_then_the_user_config_dir() {
+        let config = PathBuf::from("/xdg");
         let home = PathBuf::from("/home/u");
         assert_eq!(
-            resolve_reasonix_home(None, false, Some(xdg.clone()), Some(home.clone())),
+            resolve_reasonix_home(None, false, Some(config.clone()), Some(home.clone())),
             Some(home.join(".reasonix"))
         );
         assert_eq!(
-            resolve_reasonix_home(None, false, Some(xdg.clone()), None),
-            Some(xdg.join("reasonix"))
-        );
-        assert_eq!(
-            resolve_reasonix_home(None, false, Some("rel/xdg".into()), None),
-            None,
-            "Go's os.UserConfigDir errors on a relative $XDG_CONFIG_HOME"
+            resolve_reasonix_home(None, false, Some(config.clone()), None),
+            Some(config.join("reasonix"))
         );
         assert_eq!(resolve_reasonix_home(None, false, None, None), None);
     }
