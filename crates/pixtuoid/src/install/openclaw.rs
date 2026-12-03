@@ -412,11 +412,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
 /// the gateway "reuses its current plugin inventory until startup or an
 /// explicit owner update"
 /// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303>).
-pub(crate) fn post_install_hint(
-    content: &str,
-    changed: bool,
-    plugin: PluginWrite,
-) -> Option<&'static str> {
+pub(crate) fn own_step(content: &str, changed: bool, plugin: PluginWrite) -> Option<&'static str> {
     // A config change hot-reloads `plugins` (`restart_step`'s cite), loading a
     // plugin it hasn't loaded yet
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442)

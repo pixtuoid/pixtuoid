@@ -47,7 +47,7 @@ static FAKE2: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::NextStart,
     registers: Vec::new,
     consumes: &[],
@@ -78,7 +78,7 @@ static FAKE_DIR: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::NextStart,
     registers: Vec::new,
     consumes: &[],
@@ -109,7 +109,7 @@ static FAKE_NO_HOME: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::NextStart,
     registers: Vec::new,
     consumes: &[],
@@ -661,16 +661,16 @@ fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
             let tmp = tempfile::TempDir::new().unwrap();
             let cfg = tmp.path().join("openclaw.json");
             std::fs::write(&cfg, config).unwrap();
-            let hint = install_target_from(&OPENCLAW, Some(cfg.clone()), Some(hook.to_path_buf()))
+            let step = install_target_from(&OPENCLAW, Some(cfg.clone()), Some(hook.to_path_buf()))
                 .unwrap()
                 .step;
-            (hint, verify_installed(&OPENCLAW, &cfg).notes)
+            (step, verify_installed(&OPENCLAW, &cfg).notes)
         };
         let off = r#"{"gateway":{"reload":{"mode":"off"}}}"#;
-        let (hint, notes) = connect(off, &exe);
-        let hint = hint.expect("`off` never applies the write to a running gateway");
-        assert!(hint.contains("openclaw gateway restart"), "{hint}");
-        assert!(notes.iter().any(|n| n == hint), "{hint} / {notes:?}");
+        let (step, notes) = connect(off, &exe);
+        let step = step.expect("`off` never applies the write to a running gateway");
+        assert!(step.contains("openclaw gateway restart"), "{step}");
+        assert!(notes.iter().any(|n| n == step), "{step} / {notes:?}");
         assert_eq!(
             connect("{}", &exe).0,
             None,
@@ -678,7 +678,7 @@ fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
         );
         assert_eq!(
             connect(off, std::path::Path::new("/b/pixtuoid-hook")).0,
-            Some(hint),
+            Some(step),
             "the plugin replaced under `off`"
         );
     });
@@ -703,17 +703,17 @@ fn an_openclaw_connect_that_replaces_the_plugin_names_its_reload() {
         let reload = format!("openclaw plugins reload {}", openclaw::PLUGIN_ID);
         assert_eq!(connect("/a/pixtuoid-hook"), None, "a first install");
         let config = std::fs::read_to_string(&cfg).unwrap();
-        let hint = connect("/b/pixtuoid-hook").expect("the plugin replaced");
+        let step = connect("/b/pixtuoid-hook").expect("the plugin replaced");
         assert_eq!(std::fs::read_to_string(&cfg).unwrap(), config);
-        assert!(hint.contains(&reload), "{hint}");
+        assert!(step.contains(&reload), "{step}");
         std::fs::write(&cfg, "{}").unwrap();
-        let hint = connect("/c/pixtuoid-hook").expect("replaced beside a config write");
-        assert!(hint.contains(&reload), "{hint}");
+        let step = connect("/c/pixtuoid-hook").expect("replaced beside a config write");
+        assert!(step.contains(&reload), "{step}");
         assert_eq!(connect("/c/pixtuoid-hook"), None, "nothing changed");
         let plugin_dir = oc_home.path().join("plugins").join(openclaw::PLUGIN_ID);
         std::fs::remove_file(plugin_dir.join("index.js")).unwrap();
-        let hint = connect("/c/pixtuoid-hook").expect("recreated under an unchanged config");
-        assert!(hint.contains(&reload), "{hint}");
+        let step = connect("/c/pixtuoid-hook").expect("recreated under an unchanged config");
+        assert!(step.contains(&reload), "{step}");
     });
 }
 

@@ -1372,6 +1372,29 @@ mod tests {
             claude.contains("Claude Code") && claude.ends_with(RESTART_STEP),
             "{claude}"
         );
+        let gateway = refreshed_notice_over(&crate::install::target::OPENCLAW, RELOAD_OFF);
+        assert!(gateway.contains("openclaw gateway restart"), "{gateway}");
+    }
+
+    /// An OpenClaw config whose gateway applies no change until restarted.
+    const RELOAD_OFF: &str = r#"{"gateway":{"reload":{"mode":"off"}}}"#;
+
+    #[test]
+    fn a_refreshed_notice_reads_the_primary_the_launch_left() {
+        let state = tempfile::tempdir().expect("tempdir");
+        temp_env::with_vars(
+            [
+                ("OPENCLAW_STATE_DIR", Some(state.path())),
+                ("OPENCLAW_CONFIG_PATH", None),
+            ],
+            || {
+                let openclaw = &crate::install::target::OPENCLAW;
+                let config = (openclaw.default_config_path)().expect("a state dir");
+                std::fs::write(&config, RELOAD_OFF).expect("write the config");
+                let notice = refreshed_notice(openclaw);
+                assert!(notice.contains("openclaw gateway restart"), "{notice}");
+            },
+        );
     }
 
     #[test]
@@ -1388,6 +1411,15 @@ mod tests {
             codex.contains("Hooks need review"),
             "untrusted hooks never run, so the step names Codex's own prompt — got {codex:?}"
         );
+        for t in install::TARGETS {
+            let name = t.display_name();
+            if let Some(own) = t.own_step.and_then(crate::install::target::OwnStep::always) {
+                assert!(
+                    !own.contains(name),
+                    "every line a step rides names {name} first, so it doesn't again — got {own:?}"
+                );
+            }
+        }
 
         // OpenClaw's reads the config a connect wrote, which
         // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads` pins.
@@ -1396,8 +1428,8 @@ mod tests {
                 continue;
             }
             assert!(
-                by_source(id).and_then(|t| t.post_install_hint).is_none(),
-                "{id} names a step of its own (`post_install_hint`) — if that is intended, \
+                by_source(id).and_then(|t| t.own_step).is_none(),
+                "{id} names a step of its own (`own_step`) — if that is intended, \
                  assert it here"
             );
         }
@@ -1572,12 +1604,12 @@ mod tests {
         let noted = line(InstallOutcome::Installed, true, None);
         let hook = crate::install::io::HOOK_BIN;
         assert!(noted.contains(&format!("{hook} not on PATH")), "{noted}");
-        let hinted = line(
+        let stepped = line(
             InstallOutcome::Installed,
             false,
             Some("restart the gateway"),
         );
-        assert_eq!(hinted, format!("{plain} \u{b7} restart the gateway"));
+        assert_eq!(stepped, format!("{plain} \u{b7} restart the gateway"));
         let flag = connected_change("copilot", ConnectOutcome::FlagOnly)
             .changed()
             .line("Copilot CLI");
@@ -1971,7 +2003,7 @@ mod tests {
         },
         binary_strategy: crate::install::target::BinaryStrategy::EmbedAbsolute,
         presence_probe: || false,
-        post_install_hint: None,
+        own_step: None,
         pickup: Pickup::NextStart,
         registers: Vec::new,
         consumes: &[],
