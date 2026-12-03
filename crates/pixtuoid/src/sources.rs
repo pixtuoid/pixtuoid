@@ -18,8 +18,7 @@ use crate::config;
 use crate::install::{
     self, InstallOutcome, InstallReport, UninstallOutcome, UninstallReport,
     target::{
-        HostRegistration, Pickup, PluginCopy, PluginReload, PostInstallHint, Refresh, Target,
-        by_source,
+        HostRegistration, Pickup, PluginCopy, PluginReload, PluginWrite, Refresh, Target, by_source,
     },
 };
 use crate::runtime::ConnectedSources;
@@ -164,11 +163,6 @@ pub(crate) enum DisconnectOutcome {
     Uninstalled(UninstallReport),
 }
 
-/// `id`'s target's [`Target::post_install_hint`], as [`PostInstallHint::always`] reads it.
-pub(crate) fn post_install_hint(id: &str) -> Option<&'static str> {
-    by_source(id)?.post_install_hint?.always()
-}
-
 /// Whether each registered source is connected, by [`is_on`].
 pub(crate) fn connected(app: &config::AppConfig) -> HashSet<String> {
     connected_with(app, installed_hooks)
@@ -303,16 +297,27 @@ fn reload_failed(
 /// The line a launch prints for a target [`converge_owned`] returned: its CLI now
 /// has a newer plugin to load.
 pub(crate) fn refreshed_notice(t: &Target) -> String {
+    let primary = (t.default_config_path)()
+        .and_then(|path| install::io::read_config(&path))
+        .unwrap_or_default();
+    refreshed_notice_over(t, &primary)
+}
+
+/// [`refreshed_notice`] over `primary`, the primary as the launch left it.
+fn refreshed_notice_over(t: &Target, primary: &str) -> String {
     let name = t.display_name();
-    let step = match (
-        t.post_install_hint.and_then(PostInstallHint::always),
-        t.host().map(|h| &h.refresh),
-    ) {
-        (Some(hint), _) => hint.to_string(),
-        // A connect runs the reload.
-        (None, Some(Refresh::Reload(_))) => format!("reconnect {name} to load it"),
-        (None, _) => format!("restart {name} to load it"),
+    // A launch rewrites only pixtuoid's own files, never a merged config, so no merge
+    // changed one.
+    let refreshed = PluginWrite {
+        written: true,
+        replaced: true,
     };
+    let step = t.step_after(primary, false, refreshed).map_or_else(
+        // A failed reload, which a connect runs again: `converge_owned` returns no
+        // target that watches its files.
+        || format!("reconnect {name} to load it"),
+        str::to_owned,
+    );
     format!("pixtuoid: refreshed the {name} plugin to this build — {step}")
 }
 
@@ -560,8 +565,8 @@ fn connected_change(sid: &'static str, done: ConnectOutcome) -> Made {
         ConnectOutcome::Installed(InstallReport {
             outcome: InstallOutcome::Installed | InstallOutcome::AlreadyUpToDate,
             path_warning,
-            post_install_hint,
-        }) => (path_warning, post_install_hint),
+            step,
+        }) => (path_warning, step),
         ConnectOutcome::FlagOnly => (false, None),
     };
     Made::new(sid, true, WireOutcome::Connected, hook_off_path, step, None)
@@ -938,6 +943,7 @@ pub(crate) fn detect() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::install::target::RESTART_STEP;
     use std::collections::HashSet;
 
     /// A Sources row shows its source's worst diagnostic: an install that can't
@@ -1321,11 +1327,8 @@ mod tests {
         let [claude] = refreshed.as_slice() else {
             panic!("{:?}", refreshed.iter().map(|t| t.name).collect::<Vec<_>>());
         };
-        assert!(
-            refreshed_notice(claude).ends_with("restart Claude Code to load it"),
-            "{}",
-            refreshed_notice(claude)
-        );
+        let notice = refreshed_notice_over(claude, "");
+        assert!(notice.ends_with(RESTART_STEP), "{notice}");
     }
 
     /// The heal's whole population is the disconnected: a stub is what a
@@ -1349,52 +1352,91 @@ mod tests {
         );
     }
 
+    /// A launch replaces OpenClaw's plugin files and leaves its config, so a gateway that
+    /// applied the config needs the reload that re-reads a plugin it has.
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
-        let openclaw = refreshed_notice(by_source("openclaw").unwrap());
-        assert!(openclaw.contains("restart OpenClaw"), "{openclaw}");
-        let hermes = refreshed_notice(by_source("hermes").unwrap());
+        let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}");
+        let openclaw = notice("openclaw");
+        let reload = format!(
+            "openclaw plugins reload {}",
+            crate::install::openclaw::PLUGIN_ID
+        );
+        assert!(
+            openclaw.contains("OpenClaw") && openclaw.contains(&reload),
+            "{openclaw}"
+        );
+        let hermes = notice("hermes");
         assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
-        let claude = refreshed_notice(by_source("claude-code").unwrap());
-        assert!(claude.contains("restart Claude Code"), "{claude}");
+        let claude = notice("claude-code");
+        assert!(
+            claude.contains("Claude Code") && claude.ends_with(RESTART_STEP),
+            "{claude}"
+        );
+    }
+
+    /// An OpenClaw config whose gateway applies no change until restarted.
+    const RELOAD_OFF: &str = r#"{"gateway":{"reload":{"mode":"off"}}}"#;
+
+    #[test]
+    fn a_refreshed_notice_reads_the_primary_the_launch_left() {
+        let state = tempfile::tempdir().expect("tempdir");
+        temp_env::with_vars(
+            [
+                ("OPENCLAW_STATE_DIR", Some(state.path())),
+                ("OPENCLAW_CONFIG_PATH", None),
+            ],
+            || {
+                let openclaw = &crate::install::target::OPENCLAW;
+                let config = (openclaw.default_config_path)().expect("a state dir");
+                std::fs::write(&config, RELOAD_OFF).expect("write the config");
+                let notice = refreshed_notice(openclaw);
+                assert!(notice.contains("openclaw gateway restart"), "{notice}");
+            },
+        );
     }
 
     #[test]
-    fn post_install_hint_names_a_real_step_only_for_targets_that_need_one() {
-        let hint = post_install_hint("omp").expect("omp needs a restart step");
+    fn only_codex_dsh_and_openclaw_name_a_step_of_their_own() {
+        let step = |id| by_source(id).and_then(Target::step);
+        let dsh = step("dsh").expect("dsh needs a restart step");
         assert!(
-            hint.contains("restart"),
-            "extensions load once at startup, so the step is a session restart — got {hint:?}"
+            dsh.contains("restart") && dsh.contains("web"),
+            "non-web profiles compose patches once at boot; web hot-reloads — got {dsh:?}"
         );
 
-        let hint = post_install_hint("dsh").expect("dsh needs a restart step");
+        let codex = step("codex").expect("codex needs a trust step");
         assert!(
-            hint.contains("restart") && hint.contains("web"),
-            "non-web profiles compose patches once at boot; web hot-reloads — got {hint:?}"
+            codex.contains("Hooks need review"),
+            "untrusted hooks never run, so the step names Codex's own prompt — got {codex:?}"
         );
-
-        let hint = post_install_hint("codex").expect("codex needs a trust step");
-        assert!(
-            hint.contains("Hooks need review"),
-            "untrusted hooks never run, so the step names Codex's own prompt — got {hint:?}"
-        );
-        assert!(
-            !hint.contains("Codex"),
-            "every line it rides names the CLI first, so it doesn't again — got {hint:?}"
-        );
+        for t in install::TARGETS {
+            let Some(own) = t.own_step.and_then(crate::install::target::OwnStep::always) else {
+                continue;
+            };
+            let own = own.to_lowercase();
+            for name in [t.name, t.display_name()] {
+                assert!(
+                    !own.contains(&name.to_lowercase()),
+                    "{}'s own step contains {name:?}, ignoring case — got {own:?}",
+                    t.name
+                );
+            }
+        }
 
         // OpenClaw's reads the config a connect wrote, which
         // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads` pins.
         for id in pixtuoid_core::source::registry::registered_source_names() {
-            if id == "codex" || id == "omp" || id == "dsh" || id == "openclaw" {
+            if id == "codex" || id == "dsh" || id == "openclaw" {
                 continue;
             }
             assert!(
-                by_source(id).and_then(|t| t.post_install_hint).is_none(),
-                "{id} declares a post-install step — if that is intended, assert it here"
+                by_source(id).and_then(|t| t.own_step).is_none(),
+                "{id} names a step of its own (`own_step`) — if that is intended, \
+                 assert it here"
             );
         }
-        assert!(post_install_hint("not-a-source").is_none());
+        assert!(step("not-a-source").is_none());
     }
 
     #[test]
@@ -1549,11 +1591,11 @@ mod tests {
     #[test]
     fn a_connects_report_rides_its_line() {
         use crate::install::{InstallOutcome, InstallReport};
-        let line = |outcome, path_warning, post_install_hint| {
+        let line = |outcome, path_warning, step| {
             let report = InstallReport {
                 outcome,
                 path_warning,
-                post_install_hint,
+                step,
             };
             connected_change("openclaw", ConnectOutcome::Installed(report))
                 .changed()
@@ -1565,12 +1607,12 @@ mod tests {
         let noted = line(InstallOutcome::Installed, true, None);
         let hook = crate::install::io::HOOK_BIN;
         assert!(noted.contains(&format!("{hook} not on PATH")), "{noted}");
-        let hinted = line(
+        let stepped = line(
             InstallOutcome::Installed,
             false,
             Some("restart the gateway"),
         );
-        assert_eq!(hinted, format!("{plain} \u{b7} restart the gateway"));
+        assert_eq!(stepped, format!("{plain} \u{b7} restart the gateway"));
         let flag = connected_change("copilot", ConnectOutcome::FlagOnly)
             .changed()
             .line("Copilot CLI");
@@ -1964,7 +2006,7 @@ mod tests {
         },
         binary_strategy: crate::install::target::BinaryStrategy::EmbedAbsolute,
         presence_probe: || false,
-        post_install_hint: None,
+        own_step: None,
         pickup: Pickup::NextStart,
         registers: Vec::new,
         consumes: &[],

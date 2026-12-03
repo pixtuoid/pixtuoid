@@ -517,8 +517,8 @@ pub(crate) struct InstallReport {
     /// True when the bare `pixtuoid-hook` isn't on PATH (Claude/Unix, no explicit
     /// hook).
     pub path_warning: bool,
-    /// The target's [`Target::post_install_hint`] after this connect.
-    pub post_install_hint: Option<&'static str>,
+    /// [`Target::step_after`] this connect.
+    pub step: Option<&'static str>,
 }
 
 /// The primary file `t` addresses: `config`, else the target's default.
@@ -643,9 +643,7 @@ fn install_target_from(
             InstallOutcome::AlreadyUpToDate
         },
         path_warning,
-        post_install_hint: t
-            .post_install_hint
-            .and_then(|h| h.after(&outcome.content, outcome.changed, plugin)),
+        step: t.step_after(&outcome.content, outcome.changed, plugin),
     })
 }
 
