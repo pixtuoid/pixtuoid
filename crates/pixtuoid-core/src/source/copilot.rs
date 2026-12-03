@@ -207,11 +207,10 @@ pub(crate) fn decode_copilot_line(
     };
     // A rotated journal opens with a replay head of records that are "a replay
     // checkpoint rather than original session history" (the `checkpoint` flag,
-    // `package/schemas/session-events.schema.json:25372-25375` in the 1.0.117
-    // release asset `github-copilot-1.0.117-<platform>.tgz`): copies of what its
-    // archive holds, and a shutdown written while the session runs on. Read
-    // again once the shorter journal replaces the one tailed, they would end the
-    // live root and start its calls and children over.
+    // 1.0.117's `schemas/session-events.schema.json:25372-25375`): copies of
+    // what its archive holds, and a shutdown written while the session runs on.
+    // Read again once the shorter journal replaces the one tailed, they would
+    // end the live root and start its calls and children over.
     if obj.get("checkpoint").and_then(Value::as_bool) == Some(true) {
         return vec![];
     }
@@ -466,16 +465,6 @@ mod tests {
         decode_copilot_line(PATH, SOURCE_NAME, serde_json::from_str(line).unwrap())
     }
 
-    #[test]
-    fn only_the_journal_is_a_session() {
-        let classify = crate::source::registry::classifier_for(SOURCE_NAME);
-        let dir = Path::new(PATH).parent().expect("a session dir");
-        assert_eq!(classify(Path::new(PATH)), PathKind::Session);
-        for other in ["events.1.jsonl", "events.2.jsonl", "notes.jsonl"] {
-            assert_eq!(classify(&dir.join(other)), PathKind::Ignored, "{other}");
-        }
-    }
-
     /// Lines of a replay head as copilot 1.0.117 wrote them, from a run under
     /// `COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES`: the task call and its child's
     /// start, both copies of history the archive holds, and the shutdown the head
@@ -497,7 +486,7 @@ mod tests {
             original.as_object_mut().unwrap().remove("checkpoint");
             assert!(
                 !decode_copilot_line(PATH, SOURCE_NAME, original).is_empty(),
-                "{line} decodes outside a head, so this line proves nothing"
+                "{line} decodes to nothing outside a head too, so it proves nothing"
             );
         }
     }

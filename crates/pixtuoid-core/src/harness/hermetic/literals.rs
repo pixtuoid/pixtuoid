@@ -945,8 +945,11 @@ mod tests {
         literal(
             "copilot.rs",
             "checkpoint",
-            "a replay head: copilot rotates its journal only under a variable it doesn't \
-             document (`COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES`), which no scenario sets",
+            "a replay head, which a journal gets only from a rotation threshold set by \
+             `COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES` (1.0.117's \
+             `package/prebuilds/<platform>/runtime.node`, beside \"Invalid session journal \
+             rotation threshold; rotation is disabled\"; neither `cli-main.js` nor \
+             `changelog.json` names it), which no scenario sets",
         ),
         item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
