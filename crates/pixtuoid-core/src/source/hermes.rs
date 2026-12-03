@@ -108,8 +108,8 @@ pub fn hermes_home() -> Option<PathBuf> {
     let from_env = raw.is_some();
     let dir = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
-    // from HOME/LOCALAPPDATA, and naming an unset var as the cause sends the
-    // reader chasing the wrong one (#881 review).
+    // from another of `hermes_home_vars`, and naming an unset var as the cause
+    // sends the reader chasing the wrong one (#881 review).
     Some(if from_env {
         crate::platform::warn_if_relative_override(HOME_ENV, dir)
     } else {
@@ -640,11 +640,12 @@ mod tests {
     }
 
     /// An UNSET `HERMES_HOME` must never be blamed for a relative default: the
-    /// default is derived from HOME/LOCALAPPDATA, so naming the wrong variable
-    /// sends the reader chasing a var they never set (#881 review).
+    /// default is derived from another of [`hermes_home_vars`], so naming the
+    /// wrong variable sends the reader chasing a var they never set (#881 review).
     #[test]
     fn an_unset_hermes_home_is_never_named_as_the_cause_of_a_relative_default() {
-        // A relative HOME makes the DERIVED default relative, with no override set.
+        // A relative `HOME` or `USERPROFILE` makes a DERIVED default relative,
+        // with no override set.
         let relative_home = [
             ("HOME", Some("relative-home")),
             ("USERPROFILE", Some("relative-home")),
@@ -692,7 +693,7 @@ mod tests {
         )
     }
 
-    /// hermes's `expanduser(expandvars(raw))`, in the host's flavour, so a
+    /// hermes's `expanduser(expandvars(raw))`, in either flavour, so a
     /// variable's leading `~` expands too.
     #[test]
     fn hermes_home_expands_its_variables_then_a_leading_tilde() {

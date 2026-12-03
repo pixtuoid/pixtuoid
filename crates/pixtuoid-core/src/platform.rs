@@ -7,8 +7,8 @@
 //! join onto — so no resolver here reads it on Windows, or the watcher watches a
 //! path no session ever writes to. On Unix, `HOME` stays authoritative.
 //!
-//! The generic reads ([`path_env`], [`path_env_trimmed`]) count an empty or
-//! whitespace-only value as unset; a runtime's mirror reads as that runtime
+//! The generic path reads ([`path_env`], [`path_env_trimmed`]) count an empty
+//! or whitespace-only value as unset; a runtime's mirror reads as that runtime
 //! does: std and Go drop only an empty value, CPython none.
 
 use std::ffi::OsStr;
