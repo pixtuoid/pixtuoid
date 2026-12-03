@@ -93,9 +93,9 @@ pub struct Target {
     /// Whether the CLI is installed, read from something the CLI itself creates: the
     /// file pixtuoid writes would mean auto-detection never fires before a connect.
     pub presence_probe: fn() -> bool,
-    /// A step of its own the user must still take after a SUCCESSFUL connect before
+    /// A step of its own the user must still take after a write of its files before
     /// the hooks fire, in place of the one its [`Self::pickup`] implies
-    /// ([`Self::step_after`]). Its target's row says why.
+    /// ([`Self::step_after`] says which writes). Its target's row says why.
     pub own_step: Option<OwnStep>,
     /// How the CLI picks up the files pixtuoid writes, a rewrite included.
     pub pickup: Pickup,
@@ -125,7 +125,8 @@ impl Target {
         }
     }
 
-    /// The one-line step the presenters append after a SUCCESSFUL connect, its facts
+    /// The one-line step the presenters append after a SUCCESSFUL write of its files: a
+    /// connect's, or a launch's refresh ([`crate::sources::refreshed_notice`]), its facts
     /// as [`OwnStep::Written`] reads them.
     pub(crate) fn step_after(
         &self,
@@ -163,15 +164,15 @@ impl Target {
 /// A [`Target::own_step`].
 #[derive(Debug, Clone, Copy)]
 pub enum OwnStep {
-    /// After every connect.
+    /// After every write.
     Always(&'static str),
-    /// After a connect whose primary, as written, is `content`, `changed` when the
-    /// connect changed it, and `plugin` what it did to the plugin files beside it.
+    /// After a write that left the primary as `content`, `changed` when the write
+    /// changed it, and `plugin` what it did to the plugin files beside it.
     Written(fn(content: &str, changed: bool, plugin: PluginWrite) -> Option<&'static str>),
 }
 
 impl OwnStep {
-    /// The step after a connect, its facts as [`Self::Written`] reads them.
+    /// The step after a write, its facts as [`Self::Written`] reads them.
     pub(crate) fn after(
         self,
         content: &str,
@@ -193,7 +194,7 @@ impl OwnStep {
     }
 }
 
-/// What a connect did to the plugin files beside its primary.
+/// What a write did to the plugin files beside its primary.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PluginWrite {
     /// It wrote one.
@@ -728,7 +729,7 @@ pub(crate) const DSH: Target = Target {
     // Profiles other than `web` compose patches once at boot (`web` watches
     // and hot-reloads both user patch files).
     own_step: Some(OwnStep::Always(
-        "running dsh sessions (except the web profile) must restart to load the plugin",
+        "running sessions must restart to load the plugin, except under the web profile",
     )),
     pickup: Pickup::NextStart,
     #[cfg(test)]

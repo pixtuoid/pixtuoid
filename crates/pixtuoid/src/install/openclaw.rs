@@ -406,7 +406,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     })
 }
 
-/// The step a connect that wrote `content` leaves a RUNNING gateway: its
+/// The step a write that left `content` leaves a RUNNING gateway: its
 /// [`restart_step`], else, when it wrote a plugin file that no config change
 /// loads as new, the reload upstream names for "source or manifest edits", as
 /// the gateway "reuses its current plugin inventory until startup or an

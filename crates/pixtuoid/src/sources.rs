@@ -306,7 +306,8 @@ pub(crate) fn refreshed_notice(t: &Target) -> String {
 /// [`refreshed_notice`] over `primary`, the primary as the launch left it.
 fn refreshed_notice_over(t: &Target, primary: &str) -> String {
     let name = t.display_name();
-    // A launch replaces plugin files and never changes the primary.
+    // A launch rewrites only pixtuoid's own files, never a merged config, so no merge
+    // changed one.
     let refreshed = PluginWrite {
         written: true,
         replaced: true,
@@ -1412,11 +1413,15 @@ mod tests {
             "untrusted hooks never run, so the step names Codex's own prompt — got {codex:?}"
         );
         for t in install::TARGETS {
-            let name = t.display_name();
-            if let Some(own) = t.own_step.and_then(crate::install::target::OwnStep::always) {
+            let Some(own) = t.own_step.and_then(crate::install::target::OwnStep::always) else {
+                continue;
+            };
+            let own = own.to_lowercase();
+            for name in [t.name, t.display_name()] {
                 assert!(
-                    !own.contains(name),
-                    "every line a step rides names {name} first, so it doesn't again — got {own:?}"
+                    !own.contains(&name.to_lowercase()),
+                    "{}'s own step contains {name:?}, ignoring case — got {own:?}",
+                    t.name
                 );
             }
         }
