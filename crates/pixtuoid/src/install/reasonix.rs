@@ -63,7 +63,8 @@ const REMOVE: &str = "remove";
 const PACKAGES: &str = "plugin-packages.json";
 
 /// Reasonix links the plugin dir in place, so a rewrite of the manifest reaches the
-/// next session.
+/// next session, and a running one only through its reload flow
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L368>).
 pub(crate) const HOST: HostRegistration = HostRegistration {
     cli: CLI,
     register,
