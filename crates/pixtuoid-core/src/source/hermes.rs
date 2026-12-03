@@ -27,6 +27,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::AgentId;
+use crate::platform::python;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
     DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_keyed_detail, non_empty,
@@ -48,7 +49,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     verified_version: "0.23.5",
     version_probe: Some(&["hermes", "--version"]),
     version_hyphen: Hyphen::Prerelease,
-    home_env: Some("HERMES_HOME"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: None,
         hook: Some(HookDecoding::ClaimsAll {
@@ -94,8 +95,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// The Hermes home dir (`config.yaml` lives directly in it), mirroring hermes's
 /// own `get_process_hermes_home` (`hermes_constants.py:237-246`, `:46-58` at
 /// v0.22.5): `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
-/// as `expand_home` does — even for a dir that does not exist, unlike Codex's
-/// exists-check — else the PLATFORM-NATIVE default, which is
+/// by Python's `expanduser(expandvars(..))` — even for a dir that does not
+/// exist, unlike Codex's exists-check — else the PLATFORM-NATIVE default, which is
 /// `%LOCALAPPDATA%\hermes` on Windows and only elsewhere `<user_home>/.hermes`,
 /// with `HERMES_DATA_DIR_SUFFIX` appended literally
 /// (`website/docs/reference/environment-variables.md:894`).
@@ -103,14 +104,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// Hermes PROFILES are applied out-of-band and are deliberately not mirrored:
 /// each CLI's resolver is mirrored on its OWN axes, never a generic union.
 pub fn hermes_home() -> Option<PathBuf> {
-    let raw = crate::platform::path_env_trimmed("HERMES_HOME");
+    let raw = crate::platform::path_env_trimmed(HOME_ENV);
     let from_env = raw.is_some();
     let dir = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
-    // from HOME/LOCALAPPDATA, and naming an unset var as the cause sends the
-    // reader chasing the wrong one (#881 review).
+    // from another of `hermes_home_inputs`, and naming an unset var as the cause
+    // sends the reader chasing the wrong one (#881 review).
     Some(if from_env {
-        crate::platform::warn_if_relative_override("HERMES_HOME", dir)
+        crate::platform::warn_if_relative_override(HOME_ENV, dir)
     } else {
         dir
     })
@@ -126,148 +127,40 @@ fn resolve_hermes_home(
 ) -> Option<PathBuf> {
     if let Some(h) = hermes_home_env {
         return Some(match h.to_str() {
-            Some(raw) => expand_home(raw, windows, var),
+            Some(raw) => python::expanduser(&python::expandvars(raw, windows, var), windows, var),
             None => h,
         });
     }
     let (base, mut leaf) = if windows {
-        let local = var("LOCALAPPDATA").and_then(crate::platform::trimmed_path);
+        let local = var(LOCAL_APP_DATA).and_then(crate::platform::trimmed_path);
         let base = match local {
             Some(l) => l,
-            None => python_home(true, var)?.join("AppData").join("Local"),
+            None => python::home(true, var)?.join("AppData").join("Local"),
         };
         (base, OsString::from("hermes"))
     } else {
-        (python_home(false, var)?, OsString::from(".hermes"))
+        (python::home(false, var)?, OsString::from(".hermes"))
     };
     leaf.push(var("HERMES_DATA_DIR_SUFFIX").unwrap_or_default());
     Some(base.join(leaf))
 }
 
-/// `os.path.expanduser(os.path.expandvars(raw))`, hermes's expansion of
-/// `HERMES_HOME` (`hermes_constants.py:46-48` at v0.22.5), in the host's flavour:
-/// CPython 3.14.8's `Lib/posixpath.py:229-334` or `Lib/ntpath.py:345-468`. On
-/// Unix, where Python asks the passwd database, which this mirror doesn't read,
-/// a `~user` and a `~` with no `HOME` stay as written. A variable whose value is
-/// not UTF-8 stays as its reference.
-fn expand_home(raw: &str, windows: bool, var: &dyn Fn(&str) -> Option<OsString>) -> PathBuf {
-    let text = |name: &str| {
-        var(name)
-            .filter(|_| !name.is_empty())
-            .and_then(|v| v.into_string().ok())
-    };
-    let expanded = expandvars(raw, windows, &text);
-    let Some(tail) = expanded.strip_prefix('~') else {
-        return expanded.into();
-    };
-    let (user, rest) = tail.split_at(
-        tail.find(|c| c == '/' || (windows && c == '\\'))
-            .unwrap_or(tail.len()),
-    );
-    let Some(home) = python_home(windows, var) else {
-        return expanded.into();
-    };
-    let home = match (user, windows) {
-        ("", _) => home.into_os_string(),
-        (_, true) => match nt_user_home(home, user, text("USERNAME").as_deref()) {
-            Some(home) => home,
-            None => return expanded.into(),
-        },
-        (_, false) => return expanded.into(),
-    };
-    let mut out = home;
-    out.push(rest);
-    out.into()
+const HOME_ENV: &str = "HERMES_HOME";
+const LOCAL_APP_DATA: &str = "LOCALAPPDATA";
+
+/// The variables [`hermes_home`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+pub fn hermes_home_inputs() -> Vec<&'static str> {
+    resolver_inputs(cfg!(windows))
 }
 
-/// `ntpath.expanduser`'s guess at `user`'s home (`Lib/ntpath.py:370-384` at
-/// v3.14.8): the `current` user's own `home`, else the profile beside it when
-/// `home` is named for `current`.
-fn nt_user_home(home: PathBuf, user: &str, current: Option<&str>) -> Option<OsString> {
-    if current == Some(user) {
-        return Some(home.into_os_string());
-    }
-    let home = home.to_str()?;
-    let is_sep = |c: char| c == '\\' || c == '/';
-    // The drive and root `dirname` keeps whole. A UNC share stays in `rest`, where
-    // the split lands as `ntpath`'s unless `home` is the share itself.
-    let root = match home.as_bytes() {
-        [_, b':', sep, ..] if is_sep(char::from(*sep)) => 3,
-        [_, b':', ..] => 2,
-        [sep, ..] if is_sep(char::from(*sep)) => 1,
-        _ => 0,
-    };
-    let (root, rest) = home.split_at(root);
-    let (head, name) = rest.split_at(rest.rfind(is_sep).map_or(0, |at| at + 1));
-    if Some(name) != current {
-        return None;
-    }
-    let head = head.trim_end_matches(is_sep);
-    let sep = if head.is_empty() { "" } else { "\\" };
-    Some(format!("{root}{head}{sep}{user}").into())
-}
-
-/// The `$NAME` and `${NAME}` references in `path` — and on Windows `%NAME%`,
-/// `%%`, `$$` and single-quoted runs — replaced as Python's `expandvars` replaces
-/// them: an unknown or unterminated reference stays as written.
-fn expandvars(path: &str, windows: bool, text: &dyn Fn(&str) -> Option<String>) -> String {
-    let specials: &[char] = if windows { &['$', '%', '\''] } else { &['$'] };
-    let mut out = String::with_capacity(path.len());
-    let mut rest = path;
-    while let Some(at) = rest.find(specials) {
-        out.push_str(&rest[..at]);
-        let here = &rest[at..];
-        let after = &here[1..];
-        // The reference's length, and what replaces it.
-        let (len, value) = match here.as_bytes()[0] {
-            b'\'' => (after.find('\'').map_or(here.len(), |c| c + 2), None),
-            b'%' => match after.find('%') {
-                Some(0) => (2, Some("%".to_owned())),
-                Some(c) => (c + 2, text(&after[..c])),
-                None => (here.len(), None),
-            },
-            _ if windows && after.starts_with('$') => (2, Some("$".to_owned())),
-            _ => match after.strip_prefix('{') {
-                Some(body) => match body.find('}') {
-                    Some(c) => (c + 3, text(&body[..c])),
-                    None => (here.len(), None),
-                },
-                None => {
-                    let name = after
-                        .bytes()
-                        .take_while(|&b| {
-                            b.is_ascii_alphanumeric() || b == b'_' || (windows && b == b'-')
-                        })
-                        .count();
-                    (name + 1, (name > 0).then(|| text(&after[..name])).flatten())
-                }
-            },
-        };
-        out.push_str(value.as_deref().unwrap_or(&here[..len]));
-        rest = &here[len..];
-    }
-    out.push_str(rest);
-    out
-}
-
-/// `Path.home()`, Python's `os.path.expanduser("~")`: `USERPROFILE`, else
-/// `HOMEDRIVE` + `HOMEPATH`, on Windows; `HOME` elsewhere, `/` when it is empty.
-fn python_home(windows: bool, var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    if windows {
-        if let Some(profile) = var("USERPROFILE") {
-            return Some(profile.into());
-        }
-        let path = var("HOMEPATH")?;
-        let mut home = var("HOMEDRIVE").unwrap_or_default();
-        home.push(path);
-        return Some(home.into());
-    }
-    let home = var("HOME")?;
-    Some(if home.is_empty() {
-        "/".into()
-    } else {
-        home.into()
-    })
+/// [`hermes_home_inputs`] for [`resolve_hermes_home`]'s `windows` flavour.
+fn resolver_inputs(windows: bool) -> Vec<&'static str> {
+    [HOME_ENV]
+        .into_iter()
+        .chain(windows.then_some(LOCAL_APP_DATA))
+        .chain(python::home_inputs(windows).iter().copied())
+        .collect()
 }
 
 const ON_SESSION_START: &str = "on_session_start";
@@ -747,21 +640,25 @@ mod tests {
     }
 
     /// An UNSET `HERMES_HOME` must never be blamed for a relative default: the
-    /// default is derived from HOME/LOCALAPPDATA, so naming the wrong variable
-    /// sends the reader chasing a var they never set (#881 review).
+    /// default is derived from another of [`hermes_home_inputs`], so naming the
+    /// wrong variable sends the reader chasing a var they never set (#881 review).
     #[test]
     fn an_unset_hermes_home_is_never_named_as_the_cause_of_a_relative_default() {
-        // A relative HOME makes the DERIVED default relative, with no override set.
-        let relative_home = [
-            ("HOME", Some("relative-home")),
-            ("USERPROFILE", Some("relative-home")),
-        ];
+        // Every home input but HERMES_HOME, relative.
+        let relative_home: Vec<_> = hermes_home_inputs()[1..]
+            .iter()
+            .map(|v| (*v, Some("relative-home")))
+            .collect();
         temp_env::with_vars(relative_home, || {
-            let quiet = temp_env::with_var_unset("HERMES_HOME", || {
-                crate::test_capture::capture_logs(|| {
-                    let _ = hermes_home();
-                })
+            let (quiet, got) = temp_env::with_var_unset("HERMES_HOME", || {
+                let mut got = None;
+                let logs = crate::test_capture::capture_logs(|| got = hermes_home());
+                (logs, got)
             });
+            assert!(
+                got.as_deref().is_some_and(std::path::Path::is_relative),
+                "the fixture must reach a relative derived default, else this proves nothing: {got:?}"
+            );
             assert!(
                 !quiet.contains("HERMES_HOME"),
                 "an unset HERMES_HOME must not be named as the cause:\n{quiet}"
@@ -791,136 +688,49 @@ mod tests {
         assert_eq!(got, Some(PathBuf::from("/custom/hm")));
     }
 
-    /// Each variable an env map names, as `std::env::var_os` would hand it over.
-    fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<OsString> + 'a {
-        move |name| {
-            pairs
-                .iter()
-                .find(|(k, _)| *k == name)
-                .map(|(_, v)| OsString::from(v))
-        }
-    }
-
     fn home(raw: Option<&str>, windows: bool, pairs: &[(&str, &str)]) -> Option<PathBuf> {
-        resolve_hermes_home(raw.map(PathBuf::from), windows, &env(pairs))
+        resolve_hermes_home(
+            raw.map(PathBuf::from),
+            windows,
+            &crate::platform::python::test_env(pairs),
+        )
     }
 
-    /// Each case's expected value is CPython 3.14.8's `posixpath.expanduser(
-    /// posixpath.expandvars(raw))` under the same environment.
+    /// hermes's `expanduser(expandvars(raw))`, in either flavour, so a
+    /// variable's leading `~` expands too.
     #[test]
-    fn hermes_home_expands_its_variables_as_posix_python_does() {
-        let vars = [("HOME", "/home/u"), ("A", "/srv/a")];
-        for (raw, want) in [
-            ("$A/h", "/srv/a/h"),
-            ("${A}/h", "/srv/a/h"),
-            ("$NOPE/h", "$NOPE/h"),
-            ("${A/h", "${A/h"),
-            ("${}/h", "${}/h"),
-            ("a$/h", "a$/h"),
-            ("$A-B/h", "/srv/a-B/h"),
-            ("%A%/h", "%A%/h"),
-        ] {
-            assert_eq!(
-                home(Some(raw), false, &vars),
-                Some(PathBuf::from(want)),
-                "{raw}"
-            );
-        }
-    }
-
-    /// As above, against CPython 3.14.8's `ntpath`, which also reads `%NAME%`,
-    /// takes `-` in a `$NAME`, escapes `%%` and `$$`, and expands nothing in quotes.
-    #[test]
-    fn hermes_home_expands_its_variables_as_windows_python_does() {
-        let vars = [
-            ("USERPROFILE", r"C:\Users\ada"),
-            ("A", r"D:\a"),
-            ("A-B", r"D:\ab"),
-        ];
-        for (raw, want) in [
-            (r"%A%\h", r"D:\a\h"),
-            (r"$A\h", r"D:\a\h"),
-            (r"${A}\h", r"D:\a\h"),
-            (r"%NOPE%\h", r"%NOPE%\h"),
-            (r"%NOPE\h", r"%NOPE\h"),
-            (r"100%%\h", r"100%\h"),
-            ("a$$b", "a$b"),
-            (r"'$A'\h", r"'$A'\h"),
-            (r"$A-B\h", r"D:\ab\h"),
-        ] {
-            assert_eq!(
-                home(Some(raw), true, &vars),
-                Some(PathBuf::from(want)),
-                "{raw}"
-            );
-        }
-    }
-
-    /// Only a leading `~` alone is the user's home; a `~user`, and a `~` with no
-    /// `HOME`, need the passwd database `expand_home` doesn't read, so they stay as written.
-    #[test]
-    fn hermes_home_expands_a_leading_tilde_as_posix_python_does() {
-        let with =
-            |home_var: &str, raw: &str| home(Some(raw), false, &[("HOME", home_var), ("X", "~/a")]);
-        assert_eq!(with("/home/u", "~/h"), Some(PathBuf::from("/home/u/h")));
-        assert_eq!(with("/home/u/", "~"), Some(PathBuf::from("/home/u")));
-        assert_eq!(with("", "~"), Some(PathBuf::from("/")));
-        assert_eq!(with("", "~/h"), Some(PathBuf::from("/h")));
+    fn hermes_home_expands_its_variables_then_a_leading_tilde() {
         assert_eq!(
-            with("/home/u", "$X/h"),
-            Some(PathBuf::from("/home/u/a/h")),
-            "a variable's leading `~` expands too: expandvars runs first"
-        );
-        assert_eq!(with("/home/u", "/x/~/h"), Some(PathBuf::from("/x/~/h")));
-        assert_eq!(with("/home/u", "~ada/h"), Some(PathBuf::from("~ada/h")));
-        assert_eq!(home(Some("~/h"), false, &[]), Some(PathBuf::from("~/h")));
-    }
-
-    #[test]
-    fn hermes_home_expands_a_leading_tilde_as_windows_python_does() {
-        let profile = [("USERPROFILE", r"C:\Users\ada"), ("USERNAME", "ada")];
-        assert_eq!(
-            home(Some(r"~\h"), true, &profile),
-            Some(PathBuf::from(r"C:\Users\ada\h"))
-        );
-        assert_eq!(
-            home(Some("~/h"), true, &profile),
-            Some(PathBuf::from(r"C:\Users\ada/h"))
+            home(Some("$X/h"), false, &[("HOME", "/home/u"), ("X", "~/a")]),
+            Some(PathBuf::from("/home/u/a/h"))
         );
         assert_eq!(
             home(
-                Some(r"~\h"),
+                Some(r"%X%\h"),
                 true,
-                &[("HOMEDRIVE", "C:"), ("HOMEPATH", r"\Users\ada")]
+                &[("USERPROFILE", r"C:\Users\ada"), ("X", "~")]
             ),
-            Some(PathBuf::from(r"C:\Users\ada\h")),
-            "with no USERPROFILE, HOMEDRIVE + HOMEPATH"
+            Some(PathBuf::from(r"C:\Users\ada\h"))
         );
-        assert_eq!(home(Some(r"~\h"), true, &[]), Some(PathBuf::from(r"~\h")));
-        for (raw, vars, want) in [
-            (r"~bob\h", &profile, r"C:\Users\bob\h"),
-            (r"~ada\h", &profile, r"C:\Users\ada\h"),
-            (
-                r"~bob\h",
-                &[("USERPROFILE", r"C:\ada"), ("USERNAME", "ada")],
-                r"C:\bob\h",
-            ),
-            (
-                r"~bob\h",
-                &[("USERPROFILE", r"\\srv\share\ada"), ("USERNAME", "ada")],
-                r"\\srv\share\bob\h",
-            ),
-            (
-                r"~bob\h",
-                &[("USERPROFILE", r"C:\Users\ada"), ("USERNAME", "zed")],
-                r"~bob\h",
-            ),
-        ] {
-            assert_eq!(
-                home(Some(raw), true, vars),
-                Some(PathBuf::from(want)),
-                "{raw} {vars:?}"
-            );
+    }
+
+    /// An unresolved home's error lists what the resolver read before giving
+    /// up, each enough alone; `HERMES_HOME` arrives as its argument.
+    #[test]
+    fn the_home_inputs_are_what_the_resolver_gives_up_after_each_enough_alone() {
+        for windows in [true, false] {
+            let read = std::cell::RefCell::new(Vec::new());
+            let resolved = resolve_hermes_home(None, windows, &|name: &str| {
+                read.borrow_mut().push(name.to_owned());
+                None
+            });
+            assert_eq!(resolved, None);
+            let inputs = resolver_inputs(windows);
+            assert_eq!(inputs.first(), Some(&HOME_ENV));
+            assert_eq!(inputs[1..], read.into_inner(), "windows: {windows}");
+            for var in &inputs[1..] {
+                assert!(home(None, windows, &[(var, "x")]).is_some(), "{var}");
+            }
         }
     }
 
