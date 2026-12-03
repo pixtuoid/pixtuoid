@@ -212,9 +212,7 @@ pub enum Pickup {
     Plugin(&'static HostRegistration),
 }
 
-/// What a running CLI must do to load files pixtuoid wrote, on a line that names the
-/// CLI first.
-pub(crate) const RESTART_STEP: &str = "restart it to load the hooks";
+pub(crate) const RESTART_STEP: &str = "running sessions must restart to load the hooks";
 
 impl Pickup {
     /// [`RESTART_STEP`] for a CLI whose running process keeps the files it loaded.
@@ -455,7 +453,7 @@ pub(crate) const CODEX: Target = Target {
     // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
     // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
     post_install_hint: Some(PostInstallHint::Always(
-        "restart it and trust pixtuoid's hooks at its \"Hooks need review\" prompt",
+        "running sessions must restart, then trust pixtuoid's hooks at the \"Hooks need review\" prompt",
     )),
     pickup: Pickup::Plugin(&crate::install::codex::HOST),
     #[cfg(test)]
@@ -674,8 +672,8 @@ pub(crate) const JCODE: Target = Target {
     presence_probe: crate::install::jcode::detect_installed,
     post_install_hint: None,
     // Each hook lookup reads a config it reloads once the file's mtime or length
-    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:386-392`
-    // @ v1.0.3).
+    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:323-343`,
+    // `:416-418` @ v1.0.3).
     pickup: Pickup::Watches,
     #[cfg(test)]
     consumes: &[],
@@ -701,8 +699,8 @@ pub(crate) const KIMI: Target = Target {
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
     post_install_hint: None,
-    // Its hooks runner indexes `[[hooks]]` once and again only on a plugin reload, whatever
-    // reloads config.toml (`externalHooksRunnerService.ts:42-46` under
+    // Its hooks runner indexes `[[hooks]]` once, and again only on a plugin reload, never
+    // when config.toml reloads (`externalHooksRunnerService.ts:42-46` under
     // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.8.1).
     pickup: Pickup::NextStart,
     #[cfg(test)]

@@ -485,6 +485,7 @@ fn install_target_round_trips_every_registered_target() {
         ],
         || {
             with_fake_hosts(|_| {
+                let mut steps = Vec::new();
                 for t in target::TARGETS {
                     let tmp = tempfile::TempDir::new().unwrap();
                     // The path production takes wherever a fake home redirects it:
@@ -502,6 +503,7 @@ fn install_target_round_trips_every_registered_target() {
                         t.name
                     );
                     assert!(cfg.exists(), "{}: install wrote a config", t.name);
+                    steps.push((t.name, r.step));
 
                     let r2 = install_target_from(t, Some(cfg.clone()), hook()).unwrap();
                     assert!(
@@ -523,45 +525,27 @@ fn install_target_round_trips_every_registered_target() {
                         t.name
                     );
                 }
-            });
-        },
-    );
-}
-
-/// A session already running when its CLI connects keeps the hooks it loaded, so a
-/// connect names the restart, unless the CLI watches its files, the connect reloads
-/// them, or the target names a step of its own.
-#[test]
-fn a_connect_names_the_step_a_running_session_needs() {
-    let oc_home = tempfile::TempDir::new().unwrap();
-    let dsh_home = tempfile::TempDir::new().unwrap();
-    temp_env::with_vars(
-        [
-            ("OPENCLAW_STATE_DIR", Some(oc_home.path())),
-            ("DSH_HOME", Some(dsh_home.path())),
-        ],
-        || {
-            with_fake_hosts(|_| {
-                let step = |t: &'static Target| {
-                    let tmp = tempfile::TempDir::new().unwrap();
-                    let cfg = (t.default_config_path)()
-                        .ok()
-                        .filter(|p| p.starts_with(std::env::temp_dir()))
-                        .unwrap_or_else(|| plugin_hooks_path(tmp.path()));
-                    let hook = Some(PathBuf::from("/fake/pixtuoid-hook"));
-                    install_target_from(t, Some(cfg), hook).unwrap().step
+                // A session already running when its CLI connects keeps the hooks it
+                // loaded, so a connect names the restart, unless the CLI watches its
+                // files, the connect reloads them, or the target names a step of its own.
+                let step = |name: &str| {
+                    steps
+                        .iter()
+                        .find(|(n, _)| *n == name)
+                        .unwrap_or_else(|| panic!("no {name} target"))
+                        .1
                 };
                 let restart = Some(target::RESTART_STEP);
-                assert_eq!(step(&target::KIMI), restart, "hook-only, loads at start");
-                assert_eq!(step(&CLAUDE), restart, "a plugin it loads at start");
-                assert_eq!(step(&target::JCODE), None, "re-reads a changed config");
-                assert_eq!(step(&target::OPENCODE), None, "watches its plugin dir");
-                assert_eq!(step(&HERMES), None, "the connect reloads it");
-                let codex = step(&CODEX).expect("its trust prompt");
+                assert_eq!(step("kimi"), restart, "hook-only, loads at start");
+                assert_eq!(step("claude"), restart, "a plugin it loads at start");
+                assert_eq!(step("jcode"), None, "re-reads a changed config");
+                assert_eq!(step("opencode"), None, "watches its plugin dir");
+                assert_eq!(step("hermes"), None, "the connect reloads it");
+                let codex = step("codex").expect("its trust prompt");
                 assert!(codex.contains("Hooks need review"), "{codex}");
-                let dsh = step(&target::DSH).expect("its web profile");
+                let dsh = step("dsh").expect("its web profile");
                 assert!(dsh.contains("web profile"), "{dsh}");
-                assert_eq!(step(&OPENCLAW), None, "its gateway applies the write");
+                assert_eq!(step("openclaw"), None, "its gateway applies the write");
             });
         },
     );

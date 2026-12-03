@@ -468,6 +468,27 @@ mod tests {
     }
 
     #[test]
+    fn a_silent_source_gets_the_restart_its_pickup_needs() {
+        let rows = [row("kimi", true, true), row("jcode", true, true)];
+        let (_, text) = category(live(&["kimi", "jcode"], &[]), &rows);
+        let line = |name: &str| {
+            text.lines()
+                .find(|l| l.trim_start().starts_with(name))
+                .unwrap_or_else(|| panic!("no {name} row: {text}"))
+                .to_owned()
+        };
+        let restart = crate::install::target::RESTART_STEP;
+        assert!(
+            line("kimi").ends_with(&format!("no hooks yet \u{2014} {restart}")),
+            "{text}"
+        );
+        assert!(
+            line("jcode").ends_with("no hooks yet"),
+            "a CLI that watches: {text}"
+        );
+    }
+
+    #[test]
     fn a_source_with_no_install_and_no_hook_stays_out_of_the_report() {
         let (_, text) = category(live(&[], &[]), &[row("cursor", false, false)]);
         assert!(!text.contains("cursor"), "{text}");

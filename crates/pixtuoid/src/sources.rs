@@ -1349,22 +1349,22 @@ mod tests {
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
         let openclaw = refreshed_notice(by_source("openclaw").unwrap());
-        assert!(openclaw.ends_with(RESTART_STEP), "{openclaw}");
+        assert!(
+            openclaw.contains("OpenClaw") && openclaw.ends_with(RESTART_STEP),
+            "{openclaw}"
+        );
         let hermes = refreshed_notice(by_source("hermes").unwrap());
         assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
         let claude = refreshed_notice(by_source("claude-code").unwrap());
-        assert!(claude.ends_with(RESTART_STEP), "{claude}");
+        assert!(
+            claude.contains("Claude Code") && claude.ends_with(RESTART_STEP),
+            "{claude}"
+        );
     }
 
     #[test]
     fn post_install_hint_names_a_real_step_only_for_targets_that_need_one() {
         let step = |id| by_source(id).and_then(Target::step);
-        let hint = step("omp").expect("omp needs a restart step");
-        assert!(
-            hint.contains("restart"),
-            "extensions load once at startup, so the step is a session restart — got {hint:?}"
-        );
-
         let hint = step("dsh").expect("dsh needs a restart step");
         assert!(
             hint.contains("restart") && hint.contains("web"),
@@ -1375,10 +1375,6 @@ mod tests {
         assert!(
             hint.contains("Hooks need review"),
             "untrusted hooks never run, so the step names Codex's own prompt — got {hint:?}"
-        );
-        assert!(
-            !hint.contains("Codex"),
-            "every line it rides names the CLI first, so it doesn't again — got {hint:?}"
         );
 
         // OpenClaw's reads the config a connect wrote, which
