@@ -4,8 +4,8 @@ extends: .github
 
 queue_rules:
   - name: default
-    # A PR's own ci-gate passes on the light tier, the full one running only on
-    # the queue's draft (.github/workflows/ci.yml `tier`), which these, differing
-    # from queue_conditions, open for every PR (docs/CONTRIBUTING.md#how-mergify-merges).
+    # merge_conditions differ from queue_conditions, so the queue opens a draft
+    # for every PR, and that draft runs the full tier (.github/workflows/ci.yml
+    # `tier`; docs/CONTRIBUTING.md#how-mergify-merges).
     merge_conditions:
       - check-success = ci-gate
