@@ -99,7 +99,7 @@ fn resolve_effective_home(
     openclaw_home_env: Option<PathBuf>,
     os_home: Option<PathBuf>,
 ) -> Option<PathBuf> {
-    match openclaw_home_env {
+    match openclaw_home_env.and_then(home_dir_value) {
         Some(home) => Some(io::expand_tilde(&home, os_home.as_deref())),
         None => os_home,
     }
@@ -107,9 +107,9 @@ fn resolve_effective_home(
 
 /// OpenClaw's OS home, its `resolveRawOsHomeDir`
 /// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/home-dir.ts#L28-L35>):
-/// `HOME`, then `USERPROFILE`, then Node's `os.homedir()`, each unset when it
-/// trims to nothing, `undefined` or `null` (its `normalizeHomeDirValue`). Not
-/// mirrored: its Termux rung, which needs Android's `ANDROID_DATA`.
+/// `HOME`, then `USERPROFILE`, then Node's `os.homedir()`, each through
+/// [`home_dir_value`]. Not mirrored: its Termux rung, which needs Android's
+/// `ANDROID_DATA`.
 fn os_home() -> Option<PathBuf> {
     use pixtuoid_core::platform::{path_env_trimmed, user_home_opt};
     resolve_os_home(
@@ -125,10 +125,20 @@ fn resolve_os_home(
     userprofile: Option<PathBuf>,
     os_homedir: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    let set = |p: &PathBuf| !matches!(p.to_str().map(str::trim), Some("" | "undefined" | "null"));
-    home.filter(set)
-        .or_else(|| userprofile.filter(set))
-        .or_else(|| os_homedir().filter(set))
+    home.and_then(home_dir_value)
+        .or_else(|| userprofile.and_then(home_dir_value))
+        .or_else(|| os_homedir().and_then(home_dir_value))
+}
+
+/// Upstream's `normalizeHomeDirValue`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/packages/normalization-core/src/home-dir.ts#L4-L7>):
+/// a home that trims to nothing, `undefined` or `null` is unset.
+fn home_dir_value(home: PathBuf) -> Option<PathBuf> {
+    let unset = matches!(
+        home.to_str().map(str::trim),
+        Some("" | "undefined" | "null")
+    );
+    (!unset).then_some(home)
 }
 
 /// The config file we merge into, mirroring OpenClaw's `resolveConfigPath`
@@ -229,7 +239,8 @@ fn js_trim(s: &str) -> &str {
 /// resolves against the gateway's cwd, unknown here, so it names no absolute
 /// `dir`. Its realpath dedupe
 /// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/discovery.ts#L937>)
-/// adds only a symlinked route to `dir`, never a spelling of the path we write.
+/// adds only a filesystem alias of `dir` (a symlink, or another letter case on a
+/// case-insensitive volume), never a spelling a text compare can see.
 fn names_plugin_dir(entry: &str, dir: &Path) -> bool {
     io::expand_tilde(Path::new(js_trim(entry)), effective_home().as_deref()) == dir
 }
@@ -663,7 +674,13 @@ mod tests {
             resolve_effective_home(Some(r"D:\claw".into()), os_home.clone()),
             Some(PathBuf::from(r"D:\claw"))
         );
-        assert_eq!(resolve_effective_home(None, os_home.clone()), os_home);
+        for unset in [None, Some("undefined".into()), Some(" null ".into())] {
+            assert_eq!(
+                resolve_effective_home(unset.clone(), os_home.clone()),
+                os_home,
+                "{unset:?}"
+            );
+        }
     }
 
     #[test]
