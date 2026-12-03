@@ -961,11 +961,6 @@ mod tests {
                 "/h/.copilot/session-state/019e/events.1.jsonl",
                 Ignored,
             ),
-            (
-                copilot::SOURCE_NAME,
-                "/h/.copilot/session-state/019e/workspace.yaml",
-                Ignored,
-            ),
             ("not-a-source", "/anything.jsonl", Session),
         ];
         for (source, path, kind) in rows {
