@@ -493,11 +493,11 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 /// are the two config-level facts only WE write: ONE enabled entry, under any key
 /// [`is_plugin_id`] accepts, + its `load.paths` dir registration.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef, reconnect};
+    use crate::install::verify::{SchemaParse, ShimRef};
     let Ok(root) = serde_json::from_str::<Value>(content) else {
         // NOT "broken": OpenClaw reads this as JSON5, so a document our strict parser
-        // rejects may be loading fine. Reporting a break told the user to "reconnect
-        // openclaw" — advice that cannot succeed, the merge refusing the same doc.
+        // rejects may be loading fine. Reporting a break told the user to reconnect —
+        // advice that cannot succeed, the merge refusing the same doc.
         return SchemaParse {
             issues: vec![],
             notes: vec![format!(
@@ -516,19 +516,15 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     let entry = match our_entries[..] {
         [entry] => entry,
         [] => {
-            return SchemaParse::broken(format!(
-                "the pixtuoid plugin entry is missing from openclaw.json — {}",
-                reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
-            ));
+            return SchemaParse::broken("the pixtuoid plugin entry is missing from openclaw.json");
         }
         // Upstream's loader folds them into one, a later key's fields winning
         // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L142-L162);
         // a reconnect folds them into the single entry this check reads.
         _ => {
-            return SchemaParse::broken(format!(
-                "openclaw.json `plugins.entries` names pixtuoid more than once — {}",
-                reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
-            ));
+            return SchemaParse::broken(
+                "openclaw.json `plugins.entries` names pixtuoid more than once",
+            );
         }
     };
     let mut issues = Vec::new();
@@ -603,11 +599,10 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .any(|s| ours.as_deref().is_ok_and(|d| names_plugin_dir(s, d)))
         });
     if !registered {
-        issues.push(format!(
-            "openclaw.json `load.paths` does not register this state dir's pixtuoid plugin \
-             dir — {}",
-            reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
-        ));
+        issues.push(
+            "openclaw.json `load.paths` does not register this state dir's pixtuoid plugin dir"
+                .into(),
+        );
     }
     SchemaParse {
         issues,
@@ -1175,14 +1170,10 @@ mod tests {
 
             let mut shadowed = v.clone();
             shadowed["plugins"]["entries"]["PIXTUOID"] = json!({ "enabled": false });
-            let verdict = verify_schema(&shadowed.to_string());
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("more than once") && i.ends_with("reconnect OpenClaw")),
-                "a second spelling overrides ours field by field upstream: {:?}",
-                verdict.issues
+            assert_eq!(
+                verify_schema(&shadowed.to_string()).issues,
+                ["openclaw.json `plugins.entries` names pixtuoid more than once"],
+                "a second spelling overrides ours field by field upstream"
             );
 
             let removed = merge_uninstall(&shadowed.to_string()).unwrap();
@@ -1248,14 +1239,9 @@ mod tests {
                 verdict.issues
             );
 
-            let verdict = with(&|v| v["plugins"]["entries"] = json!({}));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.ends_with("reconnect OpenClaw")),
-                "a missing entry names the Sources row to reconnect: {:?}",
-                verdict.issues
+            assert_eq!(
+                with(&|v| v["plugins"]["entries"] = json!({})).issues,
+                ["the pixtuoid plugin entry is missing from openclaw.json"]
             );
 
             let verdict = with(&|v| v["plugins"]["entries"]["pixtuoid"]["hooks"] = json!({}));

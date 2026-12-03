@@ -1036,8 +1036,8 @@ fn sources_category(rows: &[DoctorSourceRow], ink: &Ink) -> Category {
         };
     }
     details.push(ink.hint(&format!(
-        "{DETAIL_INDENT}→ fix: reconnect in the Sources panel (press {})",
-        crate::panels::keys::SOURCES
+        "{DETAIL_INDENT}→ fix: {}",
+        crate::sources::reconnect_step()
     )));
     let verb = if broken == 1 { "needs" } else { "need" };
     Category {
@@ -1876,6 +1876,19 @@ mod tests {
             "{out}"
         );
         assert!(out.ends_with("! issues in 1 category\n"), "{out}");
+    }
+
+    #[test]
+    fn report_names_a_broken_sources_remedy_once() {
+        for issue in crate::install::tests::minted_issues() {
+            let mut broken = summary_row("grok");
+            broken.diag.install = Some(crate::install::verify::SchemaVerifyResult {
+                issues: vec![issue],
+                ..Default::default()
+            });
+            let out = render(&summary_report(vec![broken]));
+            assert_eq!(out.matches("reconnect").count(), 1, "{out}");
+        }
     }
 
     #[test]

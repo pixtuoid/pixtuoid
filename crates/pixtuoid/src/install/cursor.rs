@@ -122,7 +122,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     {
         parse.issues.push(
             "hooks.json has no numeric top-level `version` key — Cursor requires it, \
-                 so no hooks load (reconnect via the Sources panel)"
+                 so no hooks load"
                 .to_string(),
         );
     }

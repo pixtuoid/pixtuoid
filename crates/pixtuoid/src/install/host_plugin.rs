@@ -158,10 +158,7 @@ pub(crate) fn verify_hooks(
     }
     // `assemble`'s own wording names a sentinel no plugin file carries.
     if !any {
-        return SchemaParse::broken(
-            "the plugin file holds no pixtuoid hooks (hand-edited) — reconnect via the \
-             Sources panel",
-        );
+        return SchemaParse::broken("the plugin file holds no pixtuoid hooks (hand-edited)");
     }
     assemble(&missing, any, shim, vec![])
 }

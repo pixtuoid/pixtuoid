@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use yaml_edit::{Document, Mapping, Sequence, YamlFile, YamlNode};
 
 use crate::install::target::MergeOutcome;
-use crate::install::verify::{SchemaParse, ShimRef, reconnect};
+use crate::install::verify::{SchemaParse, ShimRef};
 use crate::install::{io, merge};
 
 /// The mount entry's `id` — uninstall and the one-entry verify key on it.
@@ -349,10 +349,9 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                     {
                         parse.issues.push(format!(
                             "the mount entry points at {}, not this home's \
-                                 plugin ({}) — {} to re-mount",
+                                 plugin ({})",
                             crate::display_path(Path::new(&n)),
                             crate::display_path(&expected),
-                            reconnect(pixtuoid_core::source::dsh::SOURCE_NAME)
                         ));
                     }
                 }
@@ -366,10 +365,9 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                     .push("the pixtuoid mount entry carries no plugin path".to_string()),
             }
         }
-        n => parse.issues.push(format!(
-            "{n} pixtuoid mount entries — duplicates are ours; {} to collapse them",
-            reconnect(pixtuoid_core::source::dsh::SOURCE_NAME)
-        )),
+        n => parse
+            .issues
+            .push(format!("{n} pixtuoid mount entries — duplicates are ours")),
     }
     parse
 }
@@ -677,16 +675,14 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_our_entries_collapse_on_reconnect_as_the_doctor_line_says() {
+    fn duplicate_our_entries_collapse_on_reconnect() {
         let home = tempfile::tempdir().unwrap();
         temp_env::with_var("DSH_HOME", Some(home.path()), || {
             let one = merge_install("", "/unused").unwrap();
             let dup = format!("{}{}", one.content, one.content);
-            assert!(
-                verify_schema(&dup)
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("reconnect DeepSeek Harness to collapse"))
+            assert_eq!(
+                verify_schema(&dup).issues,
+                ["2 pixtuoid mount entries \u{2014} duplicates are ours"]
             );
             let collapsed = merge_install(&dup, "/unused").unwrap();
             assert!(collapsed.changed);

@@ -330,8 +330,8 @@ fn warn_broken_installs(connected: &std::collections::HashSet<String>) {
 fn broken_install_warning(source: &str, diag: &doctor::SourceDiagnostics) -> Option<String> {
     diag.broken_summary().map(|broken| {
         format!(
-            "⚠ pixtuoid: {source} {broken} — reconnect in the Sources panel (press {})",
-            crate::panels::keys::SOURCES
+            "⚠ pixtuoid: {source} {broken} — {}",
+            sources::reconnect_step()
         )
     })
 }
@@ -359,6 +359,21 @@ mod tests {
             broken_install_warning("hermes", &doctor::SourceDiagnostics::default()),
             None
         );
+    }
+
+    #[test]
+    fn a_broken_install_warning_names_its_remedy_once() {
+        for issue in crate::install::tests::minted_issues() {
+            let broken = doctor::SourceDiagnostics {
+                install: Some(install::verify::SchemaVerifyResult {
+                    issues: vec![issue],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            let line = broken_install_warning("grok", &broken).unwrap_or_default();
+            assert_eq!(line.matches("reconnect").count(), 1, "{line}");
+        }
     }
 
     #[test]

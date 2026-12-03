@@ -9,7 +9,7 @@ use super::{
 };
 
 use crate::panels::connection::{
-    ConnState, ConnectionFrame, ConnectionRow, Health, LiveFacet, LiveInfo, no_action_hint,
+    ConnState, ConnectionFrame, ConnectionRow, LiveFacet, LiveInfo, no_action_hint,
 };
 use crate::panels::keys;
 use pixtuoid_scene::theme::Theme;
@@ -116,36 +116,7 @@ pub(crate) fn paint_connection_panel(
             scroll(res)
         }
     } else if let Some((row, live)) = rows.get(selected) {
-        scroll(&if let Some(op) = live.in_flight {
-            format!("{} \u{2026}", op.progress_word())
-        } else if let Some(h) = &row.health {
-            // A reconnect repairs neither drift nor a CLI this machine lacks, so
-            // only a present CLI's broken install names its key.
-            match (h, row.state) {
-                (Health::Broken(_), ConnState::Connected) => format!(
-                    "{} \u{2014} press {} to reconnect",
-                    h.line(),
-                    keys::SOURCE_RECONNECT
-                ),
-                _ => h.line(),
-            }
-        } else {
-            // The install path is surfaced ONLY when Connected — otherwise it is a
-            // meaningless future destination.
-            match row.state {
-                ConnState::Connected => match &row.config_path {
-                    Some(p) => format!("installed at: {}", p.display()),
-                    None => "connected".to_string(),
-                },
-                ConnState::Disconnected => {
-                    format!(
-                        "disconnected \u{2014} press {} to connect",
-                        keys::SOURCE_TOGGLE
-                    )
-                }
-                ConnState::NoCli { .. } => no_action_hint(row),
-            }
-        })
+        scroll(&selection_detail(row, live))
     } else {
         scroll("")
     };
@@ -172,6 +143,34 @@ pub(crate) fn paint_connection_panel(
         },
     }
     .paint(f, bounds, theme);
+}
+
+/// What the panel says of the selected `row`, whole, which the painter scrolls in
+/// one row.
+fn selection_detail(row: &ConnectionRow, live: &LiveInfo) -> String {
+    if let Some(op) = live.in_flight {
+        format!("{} \u{2026}", op.progress_word())
+    } else if let Some(line) =
+        row.health_line(&format!("press {} to reconnect", keys::SOURCE_RECONNECT))
+    {
+        line
+    } else {
+        // The install path is surfaced ONLY when Connected — otherwise it is a
+        // meaningless future destination.
+        match row.state {
+            ConnState::Connected => match &row.config_path {
+                Some(p) => format!("installed at: {}", p.display()),
+                None => "connected".to_string(),
+            },
+            ConnState::Disconnected => {
+                format!(
+                    "disconnected \u{2014} press {} to connect",
+                    keys::SOURCE_TOGGLE
+                )
+            }
+            ConnState::NoCli { .. } => no_action_hint(row),
+        }
+    }
 }
 
 /// One CLI row: a colored badge, the name (tinted/reversed by selection), the
@@ -304,6 +303,7 @@ mod tests {
     }
     use super::*;
     use crate::panels::connection::DaemonRollup;
+    use crate::sources::Health;
     use pixtuoid_core::state::DaemonState;
     use pixtuoid_scene::theme::NORMAL;
 
@@ -724,5 +724,22 @@ mod tests {
         let screen = painted(&frame, 100, 30).concat();
         assert!(screen.contains("Codex CLI: connect failed"), "{screen}");
         assert!(!squash(&screen).contains(&squash(&detail)), "{screen}");
+    }
+
+    /// The painter scrolls a long detail, so it is read here whole.
+    #[test]
+    fn a_broken_rows_detail_names_its_remedy_once() {
+        for issue in crate::install::tests::minted_issues() {
+            let mut r = row("grok", "gk", ConnState::Connected);
+            r.health = crate::sources::row_health(&crate::doctor::SourceDiagnostics {
+                install: Some(crate::install::verify::SchemaVerifyResult {
+                    issues: vec![issue],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+            let detail = selection_detail(&r, &LiveInfo::default());
+            assert_eq!(detail.matches("reconnect").count(), 1, "{detail}");
+        }
     }
 }

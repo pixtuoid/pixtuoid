@@ -1479,6 +1479,21 @@ pub(crate) fn fake_on_path(
     .unwrap()
 }
 
+/// A HARD issue from each check a broken source's surfaces show, as the check
+/// mints it: a target's schema verify, then the shim stat.
+pub(crate) fn minted_issues() -> [String; 2] {
+    let mut hooks: serde_json::Value =
+        serde_json::from_str(&grok::render_hooks("/opt/bin/pixtuoid-hook").unwrap()).unwrap();
+    hooks["hooks"]
+        .as_object_mut()
+        .unwrap()
+        .remove("SubagentStart");
+    let mut issues = grok::verify_schema(&hooks.to_string()).issues;
+    let gone = tempfile::TempDir::new().unwrap();
+    check_shim_binary(&gone.path().join(io::HOOK_BIN), &mut issues);
+    issues.try_into().unwrap()
+}
+
 /// Each fake: its command, then its sh and cmd scripts.
 const FAKE_HOSTS: &[(&str, &str, &str)] = &[
     ("claude", FAKE_CLAUDE_SH, FAKE_CLAUDE_CMD),

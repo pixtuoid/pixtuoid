@@ -117,7 +117,7 @@ pub(crate) fn verify_target(
         ..
     } = t.primary
     {
-        verify_beside(render, name, &mut issues, &mut notes, &mut shims);
+        verify_beside(render, &mut issues, &mut notes, &mut shims);
     }
     // SOFT, not hard: a novel-but-valid command shape lands here, and the genuine
     // no-hooks case is already a HARD issue from the primary's verify. A beside
@@ -144,7 +144,7 @@ pub(crate) fn verify_target(
                 Some(Ok(false)) | None => {}
             },
             Ok(false) => issues.push(format!(
-                "the pixtuoid plugin is not installed and enabled in {name} — reconnect the source"
+                "the pixtuoid plugin is not installed and enabled in {name}"
             )),
             Err(e) => notes.push(format!(
                 "could not ask {name} which plugins are enabled: {e:#}"
@@ -165,7 +165,6 @@ pub(crate) fn verify_target(
 /// plugin and the omp bridge extension are that shape).
 fn verify_beside(
     render: target::RenderBeside,
-    display_name: &str,
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
     shims: &mut Vec<verify::ShimRef>,
@@ -190,13 +189,7 @@ fn verify_beside(
             notes.push(format!("could not read {}", crate::display_path(&p)));
             continue;
         };
-        shims.extend(check_beside_shim(
-            &p,
-            &installed,
-            &intended,
-            display_name,
-            issues,
-        ));
+        shims.extend(check_beside_shim(&p, &installed, &intended, issues));
     }
     issues.extend(missing_artifact_issue(&missing));
 }
@@ -207,7 +200,6 @@ fn check_beside_shim(
     p: &std::path::Path,
     installed: &str,
     intended: &str,
-    display_name: &str,
     issues: &mut Vec<String>,
 ) -> Option<verify::ShimRef> {
     if !intended.contains(verify::BAKED_HOOK_MARKER) {
@@ -217,7 +209,7 @@ fn check_beside_shim(
     // a launch cannot re-render it and the plugin forwards nothing.
     let Some(baked) = verify::baked_hook_path(installed) else {
         issues.push(format!(
-            "could not read the baked shim path from {} — reconnect {display_name}",
+            "could not read the baked shim path from {}",
             crate::display_path(p)
         ));
         return None;

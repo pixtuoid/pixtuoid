@@ -17,7 +17,7 @@
       "type": "boolean"
     },
     "health": {
-      "description": "The source's worst issue as one line, or `null` if none was found: a broken\ninstall or decode drift, set for a source connected in config, its CLI present or not.",
+      "description": "The source's worst issue as one line, then the remedy that repairs it, if any, or\n`null` if none was found: a broken install or decode drift, set for a source\nconnected in config, its CLI present or not.",
       "type": [
         "string",
         "null"

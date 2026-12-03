@@ -123,8 +123,9 @@ pub(crate) struct SourceStatus {
     pub display_name: String,
     pub connected: bool,
     pub cli_present: bool,
-    /// The source's worst issue as one line, or `null` if none was found: a broken
-    /// install or decode drift, set for a source connected in config, its CLI present or not.
+    /// The source's worst issue as one line, then the remedy that repairs it, if any, or
+    /// `null` if none was found: a broken install or decode drift, set for a source
+    /// connected in config, its CLI present or not.
     // Generates `health?: string | null`. Do NOT add `schemars(required)` to force
     // it required: that STRIPS the `| null` → the WRONG `health: string`, and the
     // wire CAN be null. Optional is a harmless superset; nullable is load-bearing.
@@ -735,14 +736,26 @@ pub enum Health {
     Drift(u64),
 }
 
-impl Health {
-    /// The line every surface shows it as.
-    pub(crate) fn line(&self) -> String {
-        match self {
-            Self::Broken(summary) => format!("⚠ {summary}"),
-            Self::Drift(n) => format!("⚠ {n} decode drift — run `pixtuoid doctor`"),
-        }
+impl ConnectionRow {
+    /// Its health as one line: the defect, then the remedy where one repairs it,
+    /// a broken install's worded as `reconnect`, the caller's own way to it.
+    pub(crate) fn health_line(&self, reconnect: &str) -> Option<String> {
+        let line = match (self.health.as_ref()?, self.state) {
+            (Health::Broken(summary), ConnState::Connected) => format!("⚠ {summary} — {reconnect}"),
+            // No key or device connects a CLI this machine lacks.
+            (Health::Broken(summary), _) => format!("⚠ {summary}"),
+            (Health::Drift(n), _) => format!("⚠ {n} decode drift — run `pixtuoid doctor`"),
+        };
+        Some(line)
     }
+}
+
+/// The Sources panel's reconnect, as a surface outside the panel names it.
+pub(crate) fn reconnect_step() -> String {
+    format!(
+        "reconnect in the Sources panel (press {})",
+        crate::panels::keys::SOURCES
+    )
 }
 
 /// Per-target filesystem facts, injected so `build_rows_from` is pure. `Some`
@@ -868,7 +881,7 @@ fn status_from_row(r: &ConnectionRow) -> SourceStatus {
         display_name: r.display_name.to_string(),
         connected: matches!(r.state, ConnState::Connected),
         cli_present: !matches!(r.state, ConnState::NoCli { .. }),
-        health: r.health.as_ref().map(Health::line),
+        health: r.health_line(&reconnect_step()),
     }
 }
 
@@ -1462,15 +1475,25 @@ mod tests {
         assert!(!nocli_intent_on.cli_present, "an absent CLI is not present");
     }
 
-    /// The `--json` `health` a consumer shows is each health's line.
+    /// The `--json` `health` a consumer shows is each health with the remedy that
+    /// repairs it.
     #[test]
-    fn status_from_row_publishes_each_health_as_its_line() {
-        for (health, line) in [
+    fn status_from_row_publishes_each_health_with_its_remedy() {
+        let broken = || Health::Broken("install broken: shim binary missing: /x".into());
+        for (state, health, line) in [
             (
-                Health::Broken("install broken: shim binary missing: /x".into()),
+                ConnState::Connected,
+                broken(),
+                "\u{26a0} install broken: shim binary missing: /x \u{2014} reconnect in the \
+                 Sources panel (press s)",
+            ),
+            (
+                ConnState::NoCli { connected: true },
+                broken(),
                 "\u{26a0} install broken: shim binary missing: /x",
             ),
             (
+                ConnState::Connected,
                 Health::Drift(3),
                 "\u{26a0} 3 decode drift \u{2014} run `pixtuoid doctor`",
             ),
@@ -1479,12 +1502,36 @@ mod tests {
                 source_id: "codex",
                 label_prefix: "cx",
                 display_name: "Codex CLI",
-                state: ConnState::Connected,
+                state,
                 config_path: None,
                 target: None,
                 health: Some(health),
             };
             assert_eq!(status_from_row(&row).health.as_deref(), Some(line));
+        }
+    }
+
+    /// `pixtuoid sources` prints a row's `health` as is, and Raycast shows it.
+    #[test]
+    fn a_broken_rows_status_names_its_remedy_once() {
+        for issue in crate::install::tests::minted_issues() {
+            let row = ConnectionRow {
+                source_id: "grok",
+                label_prefix: "gk",
+                display_name: "Grok Build",
+                state: ConnState::Connected,
+                config_path: None,
+                target: None,
+                health: row_health(&crate::doctor::SourceDiagnostics {
+                    install: Some(crate::install::verify::SchemaVerifyResult {
+                        issues: vec![issue],
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+            };
+            let health = status_from_row(&row).health.unwrap_or_default();
+            assert_eq!(health.matches("reconnect").count(), 1, "{health}");
         }
     }
 

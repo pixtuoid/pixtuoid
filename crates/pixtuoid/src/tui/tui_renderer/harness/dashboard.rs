@@ -1,7 +1,8 @@
 use super::*;
 
-use crate::panels::connection::{ConnState, ConnectionFrame, Health};
+use crate::panels::connection::{ConnState, ConnectionFrame};
 use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
+use crate::sources::Health;
 
 #[test]
 fn dashboard_popup_renders_labels_states_and_live_tool() {

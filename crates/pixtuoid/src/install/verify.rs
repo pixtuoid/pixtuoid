@@ -40,13 +40,6 @@ pub(crate) fn baked_shim(content: &str) -> ShimRef {
     baked_hook_path(content).map_or(ShimRef::Unknown, ShimRef::Absolute)
 }
 
-/// The remedy an issue names: reconnect `source`'s CLI, by the name its Sources
-/// row shows.
-pub(crate) fn reconnect(source: &'static str) -> String {
-    let cli = pixtuoid_core::source::display_name(source).unwrap_or(source);
-    format!("reconnect {cli}")
-}
-
 /// All there is to check of a code artifact
 /// [`installed_primary`](crate::install::installed_primary) found its sentinel in: a
 /// substituted placeholder, and the `shim` read back from its baked `HOOK_PATH`.
@@ -131,7 +124,7 @@ pub(crate) fn assemble(
     } else if !missing_events.is_empty() {
         issues.push(format!(
             "missing hook entries for: {} (an older pixtuoid install, or an upstream config-schema \
-             change, orphaned them — reconnect via the Sources panel)",
+             change, orphaned them)",
             missing_events.join(", ")
         ));
     }
