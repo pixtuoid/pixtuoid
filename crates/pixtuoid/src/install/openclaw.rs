@@ -237,10 +237,9 @@ fn js_trim(s: &str) -> &str {
 /// <https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/discovery.ts#L856>),
 /// so a hand-written `~/.openclaw/plugins/pixtuoid` is ours. A relative entry
 /// resolves against the gateway's cwd, unknown here, so it names no absolute
-/// `dir`. Its realpath dedupe
-/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/discovery.ts#L937>)
-/// adds only a filesystem alias of `dir` (a symlink, or another letter case on a
-/// case-insensitive volume), never a spelling a text compare can see.
+/// `dir`. An entry that names `dir` only through the filesystem (a symlink, or
+/// another letter case on a case-insensitive volume) loads it too, through
+/// discovery's stat; only a filesystem read can tell, so it reads as foreign here.
 fn names_plugin_dir(entry: &str, dir: &Path) -> bool {
     io::expand_tilde(Path::new(js_trim(entry)), effective_home().as_deref()) == dir
 }
