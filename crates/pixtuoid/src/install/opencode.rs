@@ -37,14 +37,11 @@ pub(crate) const V1_REMOVED_STUB: &str = "// pixtuoid opencode plugin removed by
 
 fn opencode_config_dir() -> Result<PathBuf> {
     config_dir_from(
-        pixtuoid_core::platform::path_env(CONFIG_DIR_ENV).as_deref(),
-        pixtuoid_core::platform::path_env(XDG_CONFIG_ENV).as_deref(),
+        pixtuoid_core::platform::path_env("OPENCODE_CONFIG_DIR").as_deref(),
+        pixtuoid_core::platform::path_env("XDG_CONFIG_HOME").as_deref(),
         pixtuoid_core::platform::user_home_opt().as_deref(),
     )
 }
-
-const CONFIG_DIR_ENV: &str = "OPENCODE_CONFIG_DIR";
-const XDG_CONFIG_ENV: &str = "XDG_CONFIG_HOME";
 
 /// Mirrors opencode's own precedence
 /// (<https://github.com/anomalyco/opencode/blob/v2.4.2/packages/util/src/global.ts#L79>,
@@ -53,6 +50,17 @@ const XDG_CONFIG_ENV: &str = "XDG_CONFIG_HOME";
 /// plugins: `OPENCODE_CONFIG_DIR`, then `$XDG_CONFIG_HOME/opencode`, then
 /// `<home>/.config/opencode`.
 fn config_dir_from(oc: Option<&Path>, xdg: Option<&Path>, home: Option<&Path>) -> Result<PathBuf> {
+    // opencode cannot start without a home, so no override places a plugin it
+    // loads: its CLI's first import reads `os.homedir()` at load, which throws
+    // there (`packages/cli/src/index.ts#L13` → `packages/util/src/global.ts#L13`
+    // → `global-roots.ts#L4` @ v2.4.3, Bun v1.4.4
+    // `src/runtime/node/node_os.rs:560-564`, `:621-644`).
+    let home = home.ok_or_else(|| {
+        io::home_unset(
+            "opencode's config dir",
+            pixtuoid_core::platform::USER_HOME_VAR,
+        )
+    })?;
     // Blank overrides were already filtered at the read (`platform::path_env`).
     if let Some(dir) = oc {
         return Ok(dir.to_path_buf());
@@ -60,15 +68,7 @@ fn config_dir_from(oc: Option<&Path>, xdg: Option<&Path>, home: Option<&Path>) -
     if let Some(xdg) = xdg {
         return Ok(xdg.join("opencode"));
     }
-    home.map(|h| h.join(".config").join("opencode"))
-        .ok_or_else(|| {
-            let inputs = [
-                CONFIG_DIR_ENV,
-                XDG_CONFIG_ENV,
-                pixtuoid_core::platform::USER_HOME_VAR,
-            ];
-            io::home_unset("opencode's config dir", &inputs.join("/"))
-        })
+    Ok(home.join(".config").join("opencode"))
 }
 
 /// opencode auto-discovers `<config>/{plugin,plugins}/*.{ts,js}`
@@ -280,13 +280,17 @@ mod tests {
 
     #[test]
     fn an_unresolved_home_names_exactly_what_this_platform_reads() {
-        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        let read = ["OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME", home];
+        let read = [if cfg!(windows) { "USERPROFILE" } else { "HOME" }];
+        let (oc, xdg) = (Path::new("/custom/oc"), Path::new("/xdg"));
         assert_eq!(
-            config_dir_from(None, None, None).unwrap_err().to_string(),
+            config_dir_from(Some(oc), Some(xdg), None)
+                .unwrap_err()
+                .to_string(),
             io::home_unset("opencode's config dir", &read.join("/")).to_string()
         );
-        io::assert_each_home_input_resolves_alone(&read, || opencode_config_dir().ok());
+        temp_env::with_vars_unset(["OPENCODE_CONFIG_DIR", "XDG_CONFIG_HOME"], || {
+            io::assert_each_home_input_resolves_alone(&read, || opencode_config_dir().ok());
+        });
     }
 
     #[test]
@@ -319,7 +323,7 @@ mod tests {
     #[test]
     fn default_path_is_the_plugin_file_under_the_plural_plugins_dir() {
         assert_eq!(
-            config_dir_from(None, Some(Path::new("/xdg")), None)
+            config_dir_from(None, Some(Path::new("/xdg")), Some(Path::new("/home/u")))
                 .unwrap()
                 .join("plugins")
                 .join("pixtuoid.ts"),

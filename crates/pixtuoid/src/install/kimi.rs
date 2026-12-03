@@ -50,19 +50,15 @@ pub(crate) const KIMI_EVENTS: &[&str] = &[
 /// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L49>).
 const KIMI_HOOK_TIMEOUT_SECS: i64 = 5;
 
-/// The data-root dir Kimi actually reads: `$KIMI_CODE_HOME` verbatim (the ONE
-/// documented override,
-/// <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/configuration/env-vars.md?plain=1#L15-L21>;
-/// no `KIMI_HOME`/`KIMI_CONFIG_DIR`), else `<home>/.kimi-code`. Env is taken verbatim
-/// (no `~`-expand): the documented value is already shell-expanded/absolute.
+/// The data-root dir Kimi actually reads, its `getDataDir`
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/apps/kimi-code/src/utils/paths.ts#L26-L32>):
+/// `$KIMI_CODE_HOME` verbatim, with no `~`-expand, else `<home>/.kimi-code`.
 fn kimi_config_dir() -> Result<PathBuf> {
     resolve_config_dir(
-        pixtuoid_core::platform::path_env(HOME_ENV),
+        pixtuoid_core::platform::path_env("KIMI_CODE_HOME"),
         pixtuoid_core::platform::user_home_opt(),
     )
 }
-
-const HOME_ENV: &str = "KIMI_CODE_HOME";
 
 /// Pure core for [`kimi_config_dir`], with the env override and home injected so
 /// both arms unit-test without env/FS mutation.
@@ -70,13 +66,15 @@ fn resolve_config_dir(
     kimi_code_home_env: Option<PathBuf>,
     home: Option<PathBuf>,
 ) -> Result<PathBuf> {
-    if let Some(h) = kimi_code_home_env {
-        return Ok(h);
-    }
-    home.map(|h| h.join(".kimi-code")).ok_or_else(|| {
-        let inputs = [HOME_ENV, pixtuoid_core::platform::USER_HOME_VAR];
-        io::home_unset("Kimi Code's home", &inputs.join("/"))
-    })
+    // Kimi cannot start without a home, so no override places hooks it reads:
+    // each session entry reads `os.homedir()`, override set or not (the shell's
+    // `apps/kimi-code/src/cli/run-shell.ts#L102`, the rest through `resolveKimiHome`'s
+    // default, `packages/agent-core-v2/src/app/bootstrap/bootstrap.ts#L168-L174`
+    // @ 2.8.1), and Node's throws there (v26.14.0 `lib/os.js:63-72`, `:81`).
+    let home = home.ok_or_else(|| {
+        io::home_unset("Kimi Code's home", pixtuoid_core::platform::USER_HOME_VAR)
+    })?;
+    Ok(kimi_code_home_env.unwrap_or_else(|| home.join(".kimi-code")))
 }
 
 pub(crate) fn default_config_path() -> Result<PathBuf> {
@@ -234,13 +232,16 @@ mod tests {
 
     #[test]
     fn an_unresolved_home_names_exactly_what_this_platform_reads() {
-        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        let read = ["KIMI_CODE_HOME", home];
+        let read = [if cfg!(windows) { "USERPROFILE" } else { "HOME" }];
         assert_eq!(
-            resolve_config_dir(None, None).unwrap_err().to_string(),
+            resolve_config_dir(Some("/custom/kimi".into()), None)
+                .unwrap_err()
+                .to_string(),
             io::home_unset("Kimi Code's home", &read.join("/")).to_string()
         );
-        io::assert_each_home_input_resolves_alone(&read, || kimi_config_dir().ok());
+        temp_env::with_var_unset("KIMI_CODE_HOME", || {
+            io::assert_each_home_input_resolves_alone(&read, || kimi_config_dir().ok());
+        });
     }
 
     #[test]
