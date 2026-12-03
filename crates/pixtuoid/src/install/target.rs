@@ -93,9 +93,9 @@ pub struct Target {
     /// Whether the CLI is installed, read from something the CLI itself creates: the
     /// file pixtuoid writes would mean auto-detection never fires before a connect.
     pub presence_probe: fn() -> bool,
-    /// A one-line note the presenters append after a SUCCESSFUL connect, naming a
-    /// step the user must still take before the hooks fire, in a session already
-    /// running or the next one. Its target's row says why.
+    /// A step of its own the user must still take after a SUCCESSFUL connect before
+    /// the hooks fire, in place of the one its [`Self::pickup`] implies
+    /// ([`Self::step_after`]). Its target's row says why.
     pub post_install_hint: Option<PostInstallHint>,
     /// How the CLI picks up the files pixtuoid writes, a rewrite included.
     pub pickup: Pickup,
@@ -122,6 +122,28 @@ impl Target {
         match self.pickup {
             Pickup::Plugin(host) => Some(host),
             Pickup::NextStart | Pickup::Watches => None,
+        }
+    }
+
+    /// The one-line step the presenters append after a SUCCESSFUL connect, its facts
+    /// as [`PostInstallHint::Written`] reads them.
+    pub(crate) fn step_after(
+        &self,
+        content: &str,
+        changed: bool,
+        plugin: PluginWrite,
+    ) -> Option<&'static str> {
+        match self.post_install_hint {
+            Some(hint) => hint.after(content, changed, plugin),
+            None => self.pickup.restart_step(),
+        }
+    }
+
+    /// The step a reader without the written primary can name.
+    pub(crate) fn step(&self) -> Option<&'static str> {
+        match self.post_install_hint {
+            Some(hint) => hint.always(),
+            None => self.pickup.restart_step(),
         }
     }
 
@@ -188,6 +210,25 @@ pub enum Pickup {
     /// the plugin file that carries the hooks (a hooks file, a manifest with the
     /// hooks inside, or code that registers them), which this registers.
     Plugin(&'static HostRegistration),
+}
+
+/// What a running CLI must do to load files pixtuoid wrote, on a line that names the
+/// CLI first.
+pub(crate) const RESTART_STEP: &str = "restart it to load the hooks";
+
+impl Pickup {
+    /// [`RESTART_STEP`] for a CLI whose running process keeps the files it loaded.
+    pub(crate) const fn restart_step(&self) -> Option<&'static str> {
+        match self {
+            Pickup::Watches => None,
+            Pickup::NextStart => Some(RESTART_STEP),
+            Pickup::Plugin(host) => match host.refresh {
+                // A connect runs the reload.
+                Refresh::Reload(_) => None,
+                Refresh::NextStart | Refresh::Recopy(_) => Some(RESTART_STEP),
+            },
+        }
+    }
 }
 
 /// Whose the primary file is: the user's, with pixtuoid's entries merged in, or
@@ -462,6 +503,9 @@ pub(crate) const CODEWHALE: Target = Target {
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
     post_install_hint: None,
+    // Hooks load at launch, and only an action in a session, such as a workspace switch,
+    // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
+    // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -518,6 +562,8 @@ pub(crate) const GROK: Target = Target {
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::grok::detect_installed,
     post_install_hint: None,
+    // Hooks reload mid-session only on the user's `r` in its Hooks tab
+    // (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:609-611` @ 2bdd1d6).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -627,7 +673,10 @@ pub(crate) const JCODE: Target = Target {
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
     post_install_hint: None,
-    pickup: Pickup::NextStart,
+    // Each hook lookup reads a config it reloads once the file's mtime or length
+    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:386-392`
+    // @ v1.0.3).
+    pickup: Pickup::Watches,
     #[cfg(test)]
     consumes: &[],
     #[cfg(test)]
@@ -652,6 +701,9 @@ pub(crate) const KIMI: Target = Target {
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
     post_install_hint: None,
+    // Its hooks runner indexes `[[hooks]]` once and again only on a plugin reload, whatever
+    // reloads config.toml (`externalHooksRunnerService.ts:42-46` under
+    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.8.1).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -704,10 +756,9 @@ pub(crate) const OMP: Target = Target {
     // A post-uninstall stub still exists, so detect on omp's own agent dir
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
-    // Extensions load once at startup (`discoverAndLoadExtensions`).
-    post_install_hint: Some(PostInstallHint::Always(
-        "already-running omp sessions must restart to load the bridge",
-    )),
+    post_install_hint: None,
+    // A session loads the extensions it discovers once, as it starts
+    // (`packages/coding-agent/src/sdk.ts:3204-3208` @ v19.3.0).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],

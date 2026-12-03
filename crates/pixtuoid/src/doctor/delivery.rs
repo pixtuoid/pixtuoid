@@ -21,6 +21,7 @@ use super::{
     SOURCE_W, ShownPath, sanitize,
 };
 use crate::install::io::HOOK_BIN;
+use crate::install::target::{Target, by_source};
 use crate::install::verify::ShimRef;
 use crate::panels::widgets::fmt_age;
 
@@ -281,8 +282,8 @@ fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bo
             ""
         };
         format!("last hook {age} ago{gate}")
-    } else if let Some(hint) = crate::sources::post_install_hint(name) {
-        format!("no hooks yet \u{2014} {hint}")
+    } else if let Some(step) = by_source(name).and_then(Target::step) {
+        format!("no hooks yet \u{2014} {step}")
     } else {
         "no hooks yet".to_string()
     };
@@ -461,7 +462,7 @@ mod tests {
         let (status, text) = category(live(&["codex"], &[]), &rows);
         assert_eq!(status, CategoryStatus::Ok, "an unused CLI is no fault");
         assert!(
-            text.contains(crate::sources::post_install_hint("codex").unwrap()),
+            text.contains(crate::install::target::CODEX.step().unwrap()),
             "{text}"
         );
     }

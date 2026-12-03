@@ -1430,7 +1430,7 @@ mod apply_key_action_tests {
                 h.apply(KeyAction::OnboardingConfirm);
                 h.settle();
                 assert!(h.connected.is_connected("dsh"));
-                let step = crate::sources::post_install_hint("dsh").expect("declared");
+                let step = crate::install::target::DSH.step().expect("declared");
                 let connected = format!("\u{2713} {} connected", name("dsh"));
                 assert_eq!(
                     h.ui.connection.last_result,

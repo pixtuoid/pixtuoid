@@ -164,11 +164,6 @@ pub(crate) enum DisconnectOutcome {
     Uninstalled(UninstallReport),
 }
 
-/// `id`'s target's [`Target::post_install_hint`], as [`PostInstallHint::always`] reads it.
-pub(crate) fn post_install_hint(id: &str) -> Option<&'static str> {
-    by_source(id)?.post_install_hint?.always()
-}
-
 /// Whether each registered source is connected, by [`is_on`].
 pub(crate) fn connected(app: &config::AppConfig) -> HashSet<String> {
     connected_with(app, installed_hooks)
@@ -304,15 +299,16 @@ fn reload_failed(
 /// has a newer plugin to load.
 pub(crate) fn refreshed_notice(t: &Target) -> String {
     let name = t.display_name();
-    let step = match (
-        t.post_install_hint.and_then(PostInstallHint::always),
-        t.host().map(|h| &h.refresh),
-    ) {
-        (Some(hint), _) => hint.to_string(),
-        // A connect runs the reload.
-        (None, Some(Refresh::Reload(_))) => format!("reconnect {name} to load it"),
-        (None, _) => format!("restart {name} to load it"),
-    };
+    let step = t
+        .post_install_hint
+        .and_then(PostInstallHint::always)
+        .or(t.pickup.restart_step())
+        .map_or_else(
+            // A failed reload, which a connect runs again: `converge_owned` returns no
+            // target that watches its files.
+            || format!("reconnect {name} to load it"),
+            str::to_owned,
+        );
     format!("pixtuoid: refreshed the {name} plugin to this build — {step}")
 }
 
@@ -560,8 +556,8 @@ fn connected_change(sid: &'static str, done: ConnectOutcome) -> Made {
         ConnectOutcome::Installed(InstallReport {
             outcome: InstallOutcome::Installed | InstallOutcome::AlreadyUpToDate,
             path_warning,
-            post_install_hint,
-        }) => (path_warning, post_install_hint),
+            step,
+        }) => (path_warning, step),
         ConnectOutcome::FlagOnly => (false, None),
     };
     Made::new(sid, true, WireOutcome::Connected, hook_off_path, step, None)
@@ -938,6 +934,7 @@ pub(crate) fn detect() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::install::target::RESTART_STEP;
     use std::collections::HashSet;
 
     /// A Sources row shows its source's worst diagnostic: an install that can't
@@ -1322,7 +1319,7 @@ mod tests {
             panic!("{:?}", refreshed.iter().map(|t| t.name).collect::<Vec<_>>());
         };
         assert!(
-            refreshed_notice(claude).ends_with("restart Claude Code to load it"),
+            refreshed_notice(claude).ends_with(RESTART_STEP),
             "{}",
             refreshed_notice(claude)
         );
@@ -1352,28 +1349,29 @@ mod tests {
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
         let openclaw = refreshed_notice(by_source("openclaw").unwrap());
-        assert!(openclaw.contains("restart OpenClaw"), "{openclaw}");
+        assert!(openclaw.ends_with(RESTART_STEP), "{openclaw}");
         let hermes = refreshed_notice(by_source("hermes").unwrap());
         assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
         let claude = refreshed_notice(by_source("claude-code").unwrap());
-        assert!(claude.contains("restart Claude Code"), "{claude}");
+        assert!(claude.ends_with(RESTART_STEP), "{claude}");
     }
 
     #[test]
     fn post_install_hint_names_a_real_step_only_for_targets_that_need_one() {
-        let hint = post_install_hint("omp").expect("omp needs a restart step");
+        let step = |id| by_source(id).and_then(Target::step);
+        let hint = step("omp").expect("omp needs a restart step");
         assert!(
             hint.contains("restart"),
             "extensions load once at startup, so the step is a session restart — got {hint:?}"
         );
 
-        let hint = post_install_hint("dsh").expect("dsh needs a restart step");
+        let hint = step("dsh").expect("dsh needs a restart step");
         assert!(
             hint.contains("restart") && hint.contains("web"),
             "non-web profiles compose patches once at boot; web hot-reloads — got {hint:?}"
         );
 
-        let hint = post_install_hint("codex").expect("codex needs a trust step");
+        let hint = step("codex").expect("codex needs a trust step");
         assert!(
             hint.contains("Hooks need review"),
             "untrusted hooks never run, so the step names Codex's own prompt — got {hint:?}"
@@ -1386,7 +1384,7 @@ mod tests {
         // OpenClaw's reads the config a connect wrote, which
         // `an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads` pins.
         for id in pixtuoid_core::source::registry::registered_source_names() {
-            if id == "codex" || id == "omp" || id == "dsh" || id == "openclaw" {
+            if id == "codex" || id == "dsh" || id == "openclaw" {
                 continue;
             }
             assert!(
@@ -1394,7 +1392,7 @@ mod tests {
                 "{id} declares a post-install step — if that is intended, assert it here"
             );
         }
-        assert!(post_install_hint("not-a-source").is_none());
+        assert!(step("not-a-source").is_none());
     }
 
     #[test]
@@ -1549,11 +1547,11 @@ mod tests {
     #[test]
     fn a_connects_report_rides_its_line() {
         use crate::install::{InstallOutcome, InstallReport};
-        let line = |outcome, path_warning, post_install_hint| {
+        let line = |outcome, path_warning, step| {
             let report = InstallReport {
                 outcome,
                 path_warning,
-                post_install_hint,
+                step,
             };
             connected_change("openclaw", ConnectOutcome::Installed(report))
                 .changed()

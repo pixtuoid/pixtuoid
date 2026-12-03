@@ -528,6 +528,45 @@ fn install_target_round_trips_every_registered_target() {
     );
 }
 
+/// A session already running when its CLI connects keeps the hooks it loaded, so a
+/// connect names the restart, unless the CLI watches its files, the connect reloads
+/// them, or the target names a step of its own.
+#[test]
+fn a_connect_names_the_step_a_running_session_needs() {
+    let oc_home = tempfile::TempDir::new().unwrap();
+    let dsh_home = tempfile::TempDir::new().unwrap();
+    temp_env::with_vars(
+        [
+            ("OPENCLAW_STATE_DIR", Some(oc_home.path())),
+            ("DSH_HOME", Some(dsh_home.path())),
+        ],
+        || {
+            with_fake_hosts(|_| {
+                let step = |t: &'static Target| {
+                    let tmp = tempfile::TempDir::new().unwrap();
+                    let cfg = (t.default_config_path)()
+                        .ok()
+                        .filter(|p| p.starts_with(std::env::temp_dir()))
+                        .unwrap_or_else(|| plugin_hooks_path(tmp.path()));
+                    let hook = Some(PathBuf::from("/fake/pixtuoid-hook"));
+                    install_target_from(t, Some(cfg), hook).unwrap().step
+                };
+                let restart = Some(target::RESTART_STEP);
+                assert_eq!(step(&target::KIMI), restart, "hook-only, loads at start");
+                assert_eq!(step(&CLAUDE), restart, "a plugin it loads at start");
+                assert_eq!(step(&target::JCODE), None, "re-reads a changed config");
+                assert_eq!(step(&target::OPENCODE), None, "watches its plugin dir");
+                assert_eq!(step(&HERMES), None, "the connect reloads it");
+                let codex = step(&CODEX).expect("its trust prompt");
+                assert!(codex.contains("Hooks need review"), "{codex}");
+                let dsh = step(&target::DSH).expect("its web profile");
+                assert!(dsh.contains("web profile"), "{dsh}");
+                assert_eq!(step(&OPENCLAW), None, "its gateway applies the write");
+            });
+        },
+    );
+}
+
 #[test]
 fn openclaw_is_present_is_false_before_then_true_after_install() {
     // OPENCLAW_STATE_DIR points at a NON-EXISTENT dir so the probe starts FALSE.
@@ -640,7 +679,7 @@ fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
             std::fs::write(&cfg, config).unwrap();
             let hint = install_target_from(&OPENCLAW, Some(cfg.clone()), Some(hook.to_path_buf()))
                 .unwrap()
-                .post_install_hint;
+                .step;
             (hint, verify_installed(&OPENCLAW, &cfg).notes)
         };
         let off = r#"{"gateway":{"reload":{"mode":"off"}}}"#;
@@ -675,7 +714,7 @@ fn an_openclaw_connect_that_replaces_the_plugin_names_its_reload() {
         let connect = |hook: &str| {
             install_target_from(&OPENCLAW, Some(cfg.clone()), Some(PathBuf::from(hook)))
                 .unwrap()
-                .post_install_hint
+                .step
         };
         let reload = format!("openclaw plugins reload {}", openclaw::PLUGIN_ID);
         assert_eq!(connect("/a/pixtuoid-hook"), None, "a first install");
