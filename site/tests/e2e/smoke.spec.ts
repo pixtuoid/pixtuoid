@@ -396,6 +396,23 @@ function keysToggle(page: Page): Locator {
   return page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
 }
 
+// Printable ASCII but Space, whose default action scrolls the page
+// (https://webaim.org/techniques/keyboard/).
+const PRINTABLE_KEYS = Array.from({ length: 0x7e - 0x20 }, (_, i) =>
+  String.fromCharCode(0x21 + i)
+).join('');
+
+/** Everything a character shortcut changes. */
+function shortcutState(page: Page) {
+  return page.evaluate(() => ({
+    theme: document.documentElement.dataset.theme,
+    style: document.documentElement.getAttribute('style'),
+    scrollY: window.scrollY,
+    hash: location.hash,
+    stages: Array.from(document.querySelectorAll<HTMLElement>('[data-stage]'), (s) => s.hidden),
+  }));
+}
+
 /** How it works at `query`, once its journey's hooks are ready, which it returns. */
 async function gotoJourney(page: Page, query = ''): Promise<Locator> {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
@@ -1307,17 +1324,6 @@ test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no character key fires
     localStorage.setItem('pix-keys', 'off');
   });
   await page.goto('./');
-  // Printable ASCII but Space, whose default action scrolls the page
-  // (https://webaim.org/techniques/keyboard/).
-  const keys = Array.from({ length: 0x7e - 0x20 }, (_, i) => String.fromCharCode(0x21 + i));
-  const state = () =>
-    page.evaluate(() => ({
-      theme: document.documentElement.dataset.theme,
-      style: document.documentElement.getAttribute('style'),
-      scrollY: window.scrollY,
-      hash: location.hash,
-      stages: Array.from(document.querySelectorAll<HTMLElement>('[data-stage]'), (s) => s.hidden),
-    }));
   const floors = await page.locator('[data-floor]').evaluateAll((els) => els.map((el) => el.id));
   const focuses: [string, () => Promise<void>][] = [
     ['body', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())],
@@ -1334,11 +1340,29 @@ test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no character key fires
   ];
   for (const [name, focus] of focuses) {
     await focus();
-    const before = await state();
-    await page.keyboard.type(keys.join(''));
-    expect.soft(await state(), `keys typed with focus on ${name}`).toEqual(before);
+    const before = await shortcutState(page);
+    await page.keyboard.type(PRINTABLE_KEYS);
+    expect.soft(await shortcutState(page), `keys typed with focus on ${name}`).toEqual(before);
   }
   await context.close();
+});
+
+test('WCAG 2.1.4: a page without the keyboard-shortcuts switch takes no character key shortcut', async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    localStorage.setItem('pix-keys', 'on');
+  });
+  // The two shells whose statusline renders no switch: a wing's page and the 404.
+  for (const route of ['config/', 'no-such-desk/']) {
+    await page.goto(`./${route}`);
+    await expect(page.locator('[data-keys-toggle]'), route).toHaveCount(0);
+    const before = await shortcutState(page);
+    await page.keyboard.type(`${PRINTABLE_KEYS}dracula`);
+    expect.soft(await shortcutState(page), route).toEqual(before);
+  }
 });
 
 test('crisp AA captions overlay the live office (name badges + neon board)', async ({ page }) => {

@@ -133,10 +133,17 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           );
         },
         // The gate every single-character shortcut passes, so the off-switch below turns
-        // each off (WCAG 2.1.4, https://www.w3.org/TR/WCAG22/#character-key-shortcuts).
+        // each off (WCAG 2.1.4, https://www.w3.org/TR/WCAG22/#character-key-shortcuts),
+        // and a page that doesn't render the switch offers no shortcut to turn off.
         charShortcut: function (e) {
           const K = window.__pixKeys;
-          return !!e.key && e.key.length === 1 && K.claimable(e) && K.enabled();
+          return (
+            !!e.key &&
+            e.key.length === 1 &&
+            K.claimable(e) &&
+            K.enabled() &&
+            !!document.querySelector('[data-keys-toggle]')
+          );
         },
         // Focus is on the page itself or where the site's own navigation leaves it
         // (a floor section, the statusline), so a key pressed while any other
