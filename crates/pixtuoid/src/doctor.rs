@@ -1912,15 +1912,21 @@ mod tests {
     }
 
     /// A moved shim breaks the install and fails the delivery probe: the sources
-    /// category alone names the reconnect, and none where the CLI is absent.
+    /// category alone names the reconnect, and none where the CLI is absent or the
+    /// fix is by hand; the hooks line points at a fix only where one is printed.
     #[test]
     fn report_names_a_broken_sources_remedy_once() {
         let shim = "/old/pixtuoid-hook";
         let refused =
             "a connect fails: not valid TOML \u{2014} refusing to overwrite; fix it by hand";
-        for (cli_present, by_hand, connects) in
-            [(true, None, 1), (false, None, 0), (true, Some(refused), 0)]
-        {
+        let after = "if it still fails after the fix above, reinstall pixtuoid, which ships \
+                     pixtuoid-hook";
+        let alone = "reinstall pixtuoid, which ships pixtuoid-hook";
+        for (cli_present, by_hand, connects, hooks_fix) in [
+            (true, None, 1, after),
+            (false, None, 0, alone),
+            (true, Some(refused), 0, after),
+        ] {
             let mut broken = summary_row("grok");
             broken.cli_present = cli_present;
             broken.diag.install = Some(crate::install::verify::SchemaVerifyResult {
@@ -1934,7 +1940,15 @@ mod tests {
             let out = render(&report);
             assert_eq!(out.matches("pixtuoid connect").count(), connects, "{out}");
             assert_eq!(out.matches("reconnect").count(), 0, "{out}");
-            assert_eq!(out.matches("reinstall pixtuoid").count(), 1, "{out}");
+            assert!(
+                out.contains(&format!("\n      \u{2192} fix: {hooks_fix}\n")),
+                "{out}"
+            );
+            assert_eq!(
+                out.contains("\n          \u{21b3} Grok Build not detected on this machine\n"),
+                !cli_present,
+                "{out}"
+            );
         }
     }
 

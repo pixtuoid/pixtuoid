@@ -73,8 +73,8 @@ pub enum Repair {
     /// A connect: it runs on the config as it stands, and rewrites everything
     /// wrong.
     Reconnect,
-    /// The user's own edit, which each issue names: a connect fails, or never
-    /// edits what is wrong.
+    /// The user's own edit, which each by-hand issue names: a connect fails, or
+    /// never edits what is wrong.
     ByHand,
 }
 

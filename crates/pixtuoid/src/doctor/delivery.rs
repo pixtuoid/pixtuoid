@@ -339,9 +339,9 @@ fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bo
 }
 
 /// What repairs `failing`: a connect re-points a sound install that names one at
-/// this install's shim; a broken one's fix is the sources category's; then a
-/// reinstall, which ships the shim. A bare-named shim is PATH's, which no connect
-/// moves.
+/// this install's shim; a broken one's fix is the one the sources category prints
+/// for it, its connect or its by-hand issue; then a reinstall, which ships the
+/// shim. A bare-named shim is PATH's, which no connect moves.
 fn failed_shim_fix(failing: &[&ProbedShim], rows: &[DoctorSourceRow]) -> String {
     let reinstall = format!("reinstall pixtuoid, which ships {HOOK_BIN}");
     let naming: Vec<&DoctorSourceRow> = rows
@@ -362,7 +362,13 @@ fn failed_shim_fix(failing: &[&ProbedShim], rows: &[DoctorSourceRow]) -> String 
             "{}; if it still fails, {reinstall}",
             crate::sources::connect_command(&reconnect)
         )
-    } else if naming.iter().any(|row| row.diag.is_broken()) {
+    } else if naming.iter().any(|row| {
+        row.reconnects()
+            || row
+                .diag
+                .broken_install()
+                .is_some_and(|install| install.repair() == crate::install::verify::Repair::ByHand)
+    }) {
         format!("if it still fails after the fix above, {reinstall}")
     } else {
         reinstall

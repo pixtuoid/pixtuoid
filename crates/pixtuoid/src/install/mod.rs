@@ -91,17 +91,16 @@ pub(crate) fn verify_target(
         // A connect reads it the same way, so only the user can repair it.
         Err(e) => {
             return verify::SchemaVerifyResult {
-                by_hand: vec![format!(
-                    "config unreadable: {} ({}); fix it by hand",
-                    crate::display_path(path),
-                    crate::strip_control_chars(&e.root_cause().to_string())
-                )],
+                by_hand: vec![unreadable(path, &e)],
                 ..Default::default()
             };
         }
     };
     let parse = (t.primary.verify())(&content);
-    let mut issues = parse.issues;
+    // The content's own, apart from what this layer adds: a merge refusing the
+    // content explains every one of them.
+    let mut content_issues = parse.issues;
+    let mut issues = Vec::new();
     let mut by_hand = parse.by_hand;
     let mut notes = parse.notes;
     let mut shims = vec![parse.shim.clone()];
@@ -156,41 +155,77 @@ pub(crate) fn verify_target(
         }
     }
     // A connect repairs only where it runs, so the connect itself says where it
-    // wouldn't.
-    if !issues.is_empty()
-        && let Err(e) = connect_accepts(t, &content)
-    {
-        by_hand.push(format!(
-            "a connect fails: {}",
-            crate::strip_control_chars(&e.to_string())
-        ));
+    // wouldn't: every check it makes before it writes, then, for a config it
+    // merges into, the merge, which only reads. An owned file it writes whole.
+    if !(content_issues.is_empty() && issues.is_empty()) {
+        let env_hook = pixtuoid_core::platform::path_env(io::HOOK_OVERRIDE_ENV);
+        let refused = match connect_preflight(t, Some(path.to_path_buf()), env_hook) {
+            Err(e) => Some(e),
+            Ok(pre) => match t.primary {
+                Primary::Config { merge_install, .. } => merge_install(&content, &pre.hook_cmd)
+                    .err()
+                    .inspect(|_| content_issues.clear()),
+                Primary::Owned { .. } => None,
+            },
+        };
+        if let Some(e) = refused {
+            by_hand.push(format!(
+                "a connect fails: {}",
+                crate::strip_control_chars(&e.to_string())
+            ));
+        }
     }
+    content_issues.extend(issues);
     verify::SchemaVerifyResult {
-        issues,
+        issues: content_issues,
         by_hand,
         notes,
         shims,
     }
 }
 
-/// Whether a connect of `t` would run over `content`, its config: the checks it makes
-/// before it writes, then, for a config it merges into, the merge, which only reads.
-/// An owned file it writes whole, so no content refuses it.
-fn connect_accepts(t: &Target, content: &str) -> Result<()> {
-    let (hook_cmd, _) =
-        connect_preflight(t, pixtuoid_core::platform::path_env(io::HOOK_OVERRIDE_ENV))?;
-    if let Primary::Config { merge_install, .. } = t.primary {
-        merge_install(content, &hook_cmd)?;
-    }
-    Ok(())
+/// `path` read failing, as one line: a connect reads it the same way, so only the
+/// user repairs it.
+fn unreadable(path: &std::path::Path, e: &anyhow::Error) -> String {
+    format!(
+        "config unreadable: {} ({}); fix it by hand",
+        crate::display_path(path),
+        crate::strip_control_chars(&e.root_cause().to_string())
+    )
 }
 
-/// What a connect of `t` checks before it writes anything: the hook command it would
-/// write, and whether `env_hook` chose its shim, and a plugin host's CLI and its own
-/// config.
-fn connect_preflight(t: &Target, env_hook: Option<PathBuf>) -> Result<(String, bool)> {
-    let (binary, explicit_hook) = resolve_hook_binary_from(t, env_hook, io::default_hook_binary)?;
+/// What a connect of `t` writes, once every check it makes before it writes passes.
+struct Preflight {
+    /// Its primary.
+    path: PathBuf,
+    hook_cmd: String,
+    /// Whether the [`io::HOOK_OVERRIDE_ENV`] override chose its shim.
+    explicit_hook: bool,
+    /// A config primary's files beside it, rendered.
+    beside: Vec<(PathBuf, String)>,
+}
+
+/// Every check a connect of `t` at `config` makes before it writes, in one place
+/// so verify asks what the connect asks.
+fn connect_preflight(
+    t: &Target,
+    config: Option<PathBuf>,
+    env_hook: Option<PathBuf>,
+) -> Result<Preflight> {
+    let path = write_path(t, config)?;
+    let (binary, explicit_hook) =
+        resolve_hook_binary_from(t.binary_strategy, env_hook, io::default_hook_binary)?;
     let hook_cmd = (t.hook_command)(&binary, explicit_hook)?;
+    let beside = match t.primary {
+        Primary::Config {
+            beside: Some(render),
+            ..
+        } => render(&hook_cmd)?,
+        Primary::Config { beside: None, .. } | Primary::Owned { .. } => Vec::new(),
+    };
+    for (p, _) in &beside {
+        refuse_relative(p)?;
+    }
     // Before the lock creates the first file: failing after it leaves a plugin root
     // no manifest names, which no disconnect removes.
     if let Some(host) = t.host() {
@@ -199,7 +234,12 @@ fn connect_preflight(t: &Target, env_hook: Option<PathBuf>) -> Result<(String, b
         // before the CLI registers anything and before any file lands.
         check_cli_config(host.shim_hooks.as_ref())?;
     }
-    Ok((hook_cmd, explicit_hook))
+    Ok(Preflight {
+        path,
+        hook_cmd,
+        explicit_hook,
+        beside,
+    })
 }
 
 /// The silent-dead class `verify_schema` is blind to — the config merge reads clean while
@@ -262,10 +302,15 @@ fn check_beside_shim(
     Some(verify::ShimRef::Absolute(baked))
 }
 
-/// The shim an install would write here, by the installer's own order.
+/// The shim a connect that embeds its path would bake here
+/// ([`resolve_hook_binary_from`]).
 pub(crate) fn located_shim() -> Result<PathBuf> {
-    pixtuoid_core::platform::path_env(io::HOOK_OVERRIDE_ENV)
-        .map_or_else(io::default_hook_binary, absolute_hook_override)
+    resolve_hook_binary_from(
+        BinaryStrategy::EmbedAbsolute,
+        pixtuoid_core::platform::path_env(io::HOOK_OVERRIDE_ENV),
+        io::default_hook_binary,
+    )
+    .map(|(shim, _)| shim)
 }
 
 /// `shim`, about to run as `source`'s hook.
@@ -515,7 +560,7 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
 /// path (`BinaryStrategy::EmbedAbsolute`); the bare-name/PATH ones fall back to it so a
 /// fresh-machine install still succeeds.
 fn resolve_hook_binary_from(
-    t: &Target,
+    strategy: BinaryStrategy,
     env_hook: Option<PathBuf>,
     locate: impl FnOnce() -> Result<PathBuf>,
 ) -> Result<(PathBuf, bool)> {
@@ -535,7 +580,7 @@ fn resolve_hook_binary_from(
     }
     match locate() {
         Ok(p) => Ok((p, false)),
-        Err(e) if t.binary_strategy == BinaryStrategy::EmbedAbsolute => Err(e),
+        Err(e) if strategy == BinaryStrategy::EmbedAbsolute => Err(e),
         Err(_) => Ok((PathBuf::from(io::HOOK_BIN), false)),
     }
 }
@@ -604,35 +649,30 @@ fn install_target_from(
     config: Option<PathBuf>,
     env_hook: Option<PathBuf>,
 ) -> Result<InstallReport> {
-    let path = write_path(t, config)?;
-    let (hook_cmd, explicit_hook) = connect_preflight(t, env_hook)?;
+    let Preflight {
+        path,
+        hook_cmd,
+        explicit_hook,
+        beside,
+    } = connect_preflight(t, config, env_hook)?;
     // Lost-update TOCTOU: two concurrent pixtuoid runs would otherwise interleave
     // read(A)→write(B)→write(A), and A's rename clobbers B's change.
     let lock = io::lock_config(&path)?;
     let content = lock.read()?;
     let prior = target::config_present(&path).then(|| content.clone());
-    let (outcome, beside) = match t.primary {
-        Primary::Config {
-            merge_install,
-            beside,
-            ..
-        } => {
-            // Merge FIRST so a present-but-malformed config bails BEFORE we touch the
-            // filesystem — else the owned files land on disk as orphans registered
-            // nowhere (partial install).
-            let outcome = merge_install(&content, &hook_cmd)
-                .with_context(|| format!("processing {}", path.display()))?;
-            let files = beside.map(|r| r(&hook_cmd)).transpose()?;
-            (outcome, files.unwrap_or_default())
-        }
+    let outcome = match t.primary {
+        // Merge FIRST so a present-but-malformed config bails BEFORE we touch the
+        // filesystem — else the owned files land on disk as orphans registered
+        // nowhere (partial install).
+        Primary::Config { merge_install, .. } => merge_install(&content, &hook_cmd)
+            .with_context(|| format!("processing {}", path.display()))?,
         Primary::Owned { render, .. } => {
             let rendered =
                 render(&hook_cmd).with_context(|| format!("processing {}", path.display()))?;
-            let outcome = target::MergeOutcome {
+            target::MergeOutcome {
                 changed: content != rendered,
                 content: rendered,
-            };
-            (outcome, Vec::new())
+            }
         }
     };
     let plugin = write_beside(&beside)?;
@@ -726,7 +766,8 @@ fn strip_needed(
     if !target::config_present(path) {
         return Ok(false);
     }
-    Ok(strip_outcome(uninstall, path, &io::read_config(path)?)?.changed)
+    let content = io::read_config(path).map_err(|e| anyhow::anyhow!(unreadable(path, &e)))?;
+    Ok(strip_outcome(uninstall, path, &content)?.changed)
 }
 
 /// `uninstall` over `content`, read from `path`. Its `changed` is semantic: a byte
@@ -736,7 +777,7 @@ fn strip_outcome(
     path: &std::path::Path,
     content: &str,
 ) -> Result<target::MergeOutcome> {
-    uninstall(content).with_context(|| format!("processing {}", path.display()))
+    uninstall(content).map_err(|e| anyhow::anyhow!("{}: {e}", crate::display_path(path)))
 }
 
 /// Write each of `files` that differs on disk. Called before the primary's
@@ -773,6 +814,7 @@ pub(crate) fn heal_retired_stub(t: &Target, config: Option<PathBuf>) -> Result<b
     if io::read_config(&path)? != was {
         return Ok(false);
     }
+    refuse_relative(&path)?;
     write_owned_file(&path, || {
         (io::read_config(&path)? == was).then(removed).transpose()
     })
@@ -786,7 +828,6 @@ fn write_owned_file(
     p: &std::path::Path,
     want: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<Option<String>> {
-    refuse_relative(p)?;
     // A real write here would be invisible: CI has no such dir, and the shim exits
     // 0 by invariant #5, so nothing downstream would report it.
     #[cfg(test)]
