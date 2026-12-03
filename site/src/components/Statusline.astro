@@ -108,19 +108,16 @@ const FEED_ROTATE_MS = 6000;
   ) : (
     <>
       <nav class="sl__nav" aria-label="Floors">
-        <button
-          class="sl__floor"
-          data-floor-toggle
-          aria-expanded="false"
-          aria-controls="sl-floors"
-          aria-label="Jump to a floor"
-        >
+        <button class="sl__floor" data-floor-toggle aria-expanded="false" aria-controls="sl-floors">
           <span class="sl__digit" data-lift-digit>
             {FLOORS[0].fl}
           </span>
           <span class="sl__name" data-lift-name>
             {floorName(FLOORS[0])}
           </span>
+          {/* The name carries the action, which the nav's label gives only in context; the
+              visible floor leads it (https://www.w3.org/WAI/WCAG22/Understanding/label-in-name). */}
+          <span class="sr-only">— jump to a floor</span>
           <span class="sl__caret" aria-hidden="true"> ▴ </span>
         </button>
         <div id="sl-floors" class="sl__floors" hidden>
