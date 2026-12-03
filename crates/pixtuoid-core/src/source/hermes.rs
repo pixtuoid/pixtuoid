@@ -644,12 +644,12 @@ mod tests {
     /// wrong variable sends the reader chasing a var they never set (#881 review).
     #[test]
     fn an_unset_hermes_home_is_never_named_as_the_cause_of_a_relative_default() {
-        // A relative `HOME` or `USERPROFILE` makes a DERIVED default relative,
-        // with no override set.
-        let relative_home = [
-            ("HOME", Some("relative-home")),
-            ("USERPROFILE", Some("relative-home")),
-        ];
+        // Every home var but HERMES_HOME, relative, so each platform derives a
+        // relative default from the host-free env.
+        let relative_home: Vec<_> = hermes_home_vars()[1..]
+            .iter()
+            .map(|v| (*v, Some("relative-home")))
+            .collect();
         temp_env::with_vars(relative_home, || {
             let quiet = temp_env::with_var_unset("HERMES_HOME", || {
                 crate::test_capture::capture_logs(|| {
