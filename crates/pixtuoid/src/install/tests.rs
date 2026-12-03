@@ -796,7 +796,11 @@ fn verify_target_flags_a_missing_shim_binary() {
     let cfg = tmp.path().join("settings.json");
     let ghost = tmp.path().join("ghost-pixtuoid-hook");
     install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(ghost.clone())).unwrap();
-    let v = verify_installed(&CLAUDE_FILE, &cfg);
+    // A connect from here would bake the same shim, so it repairs nothing else.
+    let v = temp_env::with_var(io::HOOK_OVERRIDE_ENV, Some(&ghost), || {
+        verify_installed(&CLAUDE_FILE, &cfg)
+    });
+    assert!(!v.is_sound());
     assert_eq!(
         v.issues,
         [format!(
@@ -814,6 +818,7 @@ fn verify_target_flags_an_unreadable_config() {
     let dir = tmp.path().join("cfgdir");
     std::fs::create_dir_all(&dir).unwrap();
     let v = verify_installed(&CLAUDE_FILE, &dir);
+    assert!(!v.is_sound());
     assert!(v.issues.is_empty(), "{:?}", v.issues);
     let why = std::fs::read_to_string(&dir).unwrap_err();
     assert_eq!(
@@ -1242,6 +1247,7 @@ fn verify_target_flags_codewhale_disabled() {
         .replace("enabled = true", "enabled = false");
     std::fs::write(&cfg, content).unwrap();
     let v = verify_installed(&target::CODEWHALE, &cfg);
+    assert!(!v.is_sound());
     assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
     assert_eq!(
         v.by_hand,
@@ -1489,6 +1495,50 @@ pub(crate) fn fake_on_path(
     .unwrap()
 }
 
+/// Every config a target's merge refuses is a by-hand repair, the merge's own
+/// refusal naming the fix, whatever the install's other issues.
+#[test]
+fn a_config_its_merge_refuses_is_repaired_by_hand() {
+    let shim = std::env::current_exe().unwrap();
+    with_owned_homes(|| {
+        temp_env::with_var(io::HOOK_OVERRIDE_ENV, Some(&shim), || {
+            let by_toml = "a connect fails: not valid TOML \u{2014} refusing to overwrite; fix it \
+                           by hand";
+            for (t, content, refusal) in [
+                (&target::KIMI, "not = = toml # pixtuoid", by_toml),
+                (&target::JCODE, "not = = toml # pixtuoid", by_toml),
+                (&target::CODEWHALE, "not = = toml # pixtuoid", by_toml),
+                (
+                    &target::CURSOR,
+                    "{ pixtuoid",
+                    "a connect fails: not valid JSON \u{2014} refusing to overwrite; fix it by \
+                     hand",
+                ),
+                (
+                    &target::DSH,
+                    "pixtuoid: a mapping\n",
+                    "a connect fails: cordis.patch.yml's top level is not a patch list \
+                     \u{2014} refusing to overwrite; fix it by hand",
+                ),
+                (
+                    &target::DSH,
+                    "- insert:\n    id: pixtuoid\n    name: /old/pixtuoid-dsh.mjs\n",
+                    "a connect fails: cordis.patch.yml has an `insert:` that is not a list \
+                     \u{2014} dsh's patch apply spreads it into an array push, so neither dsh \
+                     nor pixtuoid can read the entries there; fix the row by hand first",
+                ),
+            ] {
+                let tmp = tempfile::TempDir::new().unwrap();
+                let cfg = tmp.path().join("config");
+                std::fs::write(&cfg, content).unwrap();
+                let v = verify_installed(t, &cfg);
+                assert_eq!(v.by_hand, [refusal], "{}: {v:?}", t.name);
+                assert_eq!(v.repair(), verify::Repair::ByHand, "{}", t.name);
+            }
+        })
+    });
+}
+
 /// Each fake: its command, then its sh and cmd scripts.
 const FAKE_HOSTS: &[(&str, &str, &str)] = &[
     ("claude", FAKE_CLAUDE_SH, FAKE_CLAUDE_CMD),
@@ -1726,13 +1776,11 @@ fn claude_verify_flags_an_unregistered_plugin() {
         // No `enabledPlugins` entry, as if the user disabled it.
         std::fs::write(cc_settings(), "{}").unwrap();
         let v = verify_installed(&CLAUDE, &hooks);
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            CLAUDE.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
     });
 }
 
@@ -1988,13 +2036,11 @@ fn codex_verify_flags_a_disabled_plugin() {
         )
         .unwrap();
         let v = verify_installed(&CODEX, &hooks);
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            CODEX.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
     });
 }
 
@@ -2018,11 +2064,8 @@ fn codex_doctor_names_a_stale_copy_until_it_is_re_copied() {
         std::fs::write(&cached, "{}\n").unwrap();
         assert!((copy.stale)(&hooks).unwrap());
         let v = verify_installed(&CODEX, &hooks);
-        assert!(
-            v.issues.iter().any(|i| i.contains("runs an older copy")),
-            "{:?}",
-            v.issues
-        );
+        let older = format!("{} runs an older copy of the plugin", CODEX.display_name());
+        assert!(v.issues.contains(&older), "{:?}", v.issues);
 
         (copy.recopy)().unwrap();
         assert!(!(copy.stale)(&hooks).unwrap());
@@ -2283,13 +2326,11 @@ fn a_half_done_hermes_reload_is_finished_by_the_next() {
         assert!(!(host.is_registered)().unwrap(), "the plugin is off");
         assert!((r.pending)().unwrap());
         let v = verify_installed(&HERMES, &(HERMES.default_config_path)().unwrap());
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            HERMES.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
         (r.reload)().unwrap();
         finished("a reload");
         half_done();
@@ -2472,13 +2513,11 @@ fn reasonix_verify_flags_a_disabled_plugin() {
         )
         .unwrap();
         let v = verify_installed(&REASONIX, &manifest);
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            REASONIX.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
     });
 }
 

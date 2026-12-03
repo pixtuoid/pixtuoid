@@ -70,16 +70,18 @@ pub(crate) const BAKED_HOOK_MARKER: &str = "const HOOK_PATH";
 /// What repairs a broken install.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Repair {
-    /// A connect, which rewrites everything wrong.
+    /// A connect: it runs on the config as it stands, and rewrites everything
+    /// wrong.
     Reconnect,
-    /// The user's own edit, which each issue names: the merge refuses the file or
-    /// never edits what is wrong.
+    /// The user's own edit, which each issue names: a connect fails, or never
+    /// edits what is wrong.
     ByHand,
 }
 
 /// The PURE, config-content-only half of a verification. `issues` and `by_hand`
-/// are HARD problems (definitely broken), a connect repairing only `issues`;
-/// `notes` are SOFT ones — real and actionable, but not proof of a break.
+/// are HARD problems (definitely broken), `by_hand` those a connect runs past
+/// without editing; `notes` are SOFT ones — real and actionable, but not proof of
+/// a break.
 #[derive(Debug, Default)]
 pub struct SchemaParse {
     pub issues: Vec<String>,
@@ -89,18 +91,10 @@ pub struct SchemaParse {
 }
 
 impl SchemaParse {
-    /// A target whose config a connect rewrites, broken by `issue` alone.
+    /// A target whose config is broken by `issue` alone.
     pub fn broken(issue: impl Into<String>) -> Self {
         SchemaParse {
             issues: vec![issue.into()],
-            ..Default::default()
-        }
-    }
-
-    /// A target whose config its merge refuses, so `issue` names the fix.
-    pub fn broken_by_hand(issue: impl Into<String>) -> Self {
-        SchemaParse {
-            by_hand: vec![issue.into()],
             ..Default::default()
         }
     }
@@ -179,9 +173,7 @@ pub(crate) fn assemble(
 /// `{_pixtuoid: true, command, …}` entries.
 pub(crate) fn flat_json_verify(content: &str, events: &[&str], sentinel: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<serde_json::Value>(content) else {
-        return SchemaParse::broken_by_hand(
-            "hooks config no longer parses as JSON; fix it by hand",
-        );
+        return SchemaParse::broken("hooks config no longer parses as JSON");
     };
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
     let mut missing = Vec::new();
@@ -409,12 +401,7 @@ mod tests {
     fn flat_json_verify_reports_broken_on_invalid_json() {
         let p = flat_json_verify("{not json", &["PreToolUse"], "_pixtuoid");
         assert_eq!(p.shim, ShimRef::Unknown);
-        assert!(p.issues.is_empty(), "{:?}", p.issues);
-        assert_eq!(
-            p.by_hand,
-            ["hooks config no longer parses as JSON; fix it by hand"],
-            "the merge refuses what doesn't parse"
-        );
+        assert_eq!(p.issues, ["hooks config no longer parses as JSON"]);
     }
 
     #[test]
@@ -470,5 +457,10 @@ mod tests {
             ..Default::default()
         };
         assert!(!hard.is_sound());
+        let by_hand = SchemaVerifyResult {
+            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            ..Default::default()
+        };
+        assert!(!by_hand.is_sound(), "a by-hand issue breaks it too");
     }
 }

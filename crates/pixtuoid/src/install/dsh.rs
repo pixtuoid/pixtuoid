@@ -106,8 +106,8 @@ fn rows(file: &YamlFile) -> Result<Option<Sequence>> {
 
 /// [`patch_file`] and [`rows`] for a rewrite, which a malformed `insert:` refuses too.
 fn rows_to_rewrite(content: &str) -> Result<(YamlFile, Option<Sequence>)> {
-    let file = patch_file(content).context("refusing to overwrite cordis.patch.yml")?;
-    let rows = rows(&file).context("refusing to overwrite cordis.patch.yml")?;
+    let file = patch_file(content).map_err(|e| anyhow::anyhow!(merge::refusal(e)))?;
+    let rows = rows(&file).map_err(|e| anyhow::anyhow!(merge::refusal(e)))?;
     if rows.as_ref().is_some_and(malformed_insert) {
         bail!(
             "cordis.patch.yml has an `insert:` that is not a list — dsh's patch \
@@ -311,7 +311,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let rows = match patch_file(content).and_then(|file| rows(&file)) {
         Ok(Some(rows)) => rows,
         Ok(None) => Sequence::new(),
-        Err(e) => return SchemaParse::broken_by_hand(format!("{e}; fix cordis.patch.yml by hand")),
+        Err(e) => return SchemaParse::broken(e.to_string()),
     };
     let ours = our_entries(&rows);
     let mut parse = SchemaParse {
@@ -323,9 +323,9 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     // falling through would report "no mount entry" about an entry that is
     // in the file.
     if malformed_insert(&rows) {
-        parse.by_hand.push(
+        parse.issues.push(
             "an `insert:` row is not a list — dsh cannot apply it and pixtuoid \
-             cannot read it; fix cordis.patch.yml by hand"
+             cannot read it"
                 .to_string(),
         );
         return parse;
@@ -736,13 +736,12 @@ mod tests {
                     two,
                     "more than one YAML document",
                     "cordis.patch.yml holds more than one YAML document, which its CLI refuses \
-                     to load; fix cordis.patch.yml by hand",
+                     to load",
                 ),
                 (
                     "just: a mapping\n",
                     "not a patch list",
-                    "cordis.patch.yml's top level is not a patch list; fix cordis.patch.yml by \
-                     hand",
+                    "cordis.patch.yml's top level is not a patch list",
                 ),
             ] {
                 for err in [
@@ -755,9 +754,7 @@ mod tests {
                         "{err}"
                     );
                 }
-                let v = verify_schema(content);
-                assert!(v.issues.is_empty(), "{v:?}");
-                assert_eq!(v.by_hand, [issue]);
+                assert_eq!(verify_schema(content).issues, [issue]);
             }
         });
     }
@@ -773,13 +770,11 @@ mod tests {
             assert!(err.to_string().contains("is not a list"), "{err}");
             let err = merge_uninstall(mapping).unwrap_err();
             assert!(err.to_string().contains("is not a list"), "{err}");
-            let v = verify_schema(mapping);
-            assert!(v.issues.is_empty(), "{v:?}");
             assert_eq!(
-                v.by_hand,
+                verify_schema(mapping).issues,
                 [
                     "an `insert:` row is not a list — dsh cannot apply it and pixtuoid cannot read \
-                  it; fix cordis.patch.yml by hand"
+                  it"
                 ]
             );
             // A JS-falsy insert is upstream's own no-op (a legitimate override

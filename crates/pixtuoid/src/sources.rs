@@ -124,9 +124,9 @@ pub(crate) struct SourceStatus {
     pub display_name: String,
     pub connected: bool,
     pub cli_present: bool,
-    /// The source's worst issue as one line, then the command that repairs it where
-    /// one does, or `null` if none was found: a broken install or decode drift, set
-    /// for a source connected in config, its CLI present or not.
+    /// The source's worst issue as one line, then the command to run next, where there
+    /// is one, or `null` if none was found: a broken install or decode drift, set for
+    /// a source connected in config, its CLI present or not.
     // Generates `health?: string | null`. Do NOT add `schemars(required)` to force
     // it required: that STRIPS the `| null` → the WRONG `health: string`, and the
     // wire CAN be null. Optional is a harmless superset; nullable is load-bearing.
@@ -468,40 +468,44 @@ mod made {
 }
 
 /// What wanting a source connected, or not, asks of it: a connected source whose
-/// install is broken is not the connection wanted, so wanting it connects it
-/// again, the repair. `broken` reads the install, so it is asked only of a
+/// install a connect repairs is not the connection wanted, so wanting it connects
+/// it again, the repair. `repairs` reads the install, so it is asked only of a
 /// wanted, connected source, the one case it decides.
-fn plan(want: bool, connected: bool, broken: impl FnOnce() -> bool) -> Action {
+fn plan(want: bool, connected: bool, repairs: impl FnOnce() -> bool) -> Action {
     match (want, connected) {
         (true, false) => Action::Connect,
-        (true, true) if broken() => Action::Connect,
+        (true, true) if repairs() => Action::Connect,
         (false, true) => Action::Disconnect,
         _ => Action::NoOp,
     }
 }
 
 /// [`plan`] of every source from the CURRENT connected-set to the DESIRED one,
-/// its only I/O `broken`'s — the declarative "connected set = exactly these"
+/// its only I/O `repairs`'s — the declarative "connected set = exactly these"
 /// semantics `sources set` needs. Ids outside the source registry are ignored
 /// here; the I/O wrapper validates them up front so an unknown id is a loud
 /// error, not a silent drop.
 pub(crate) fn plan_reconcile(
     current: &HashSet<String>,
     desired: &HashSet<String>,
-    broken: impl Fn(&str) -> bool,
+    repairs: impl Fn(&str) -> bool,
 ) -> Vec<(&'static str, Action)> {
     registry::registered_source_names()
         .map(|sid| {
-            let action = plan(desired.contains(sid), current.contains(sid), || broken(sid));
+            let action = plan(desired.contains(sid), current.contains(sid), || {
+                repairs(sid)
+            });
             (sid, action)
         })
         .collect()
 }
 
-/// Whether `sid`'s install is broken, by the verdict doctor and the Sources panel
-/// show.
-fn install_broken(sid: &str) -> bool {
-    crate::doctor::diagnose(sid, "", None).is_broken()
+/// Whether a connect repairs `sid`'s broken install, by the verdict doctor and the
+/// Sources panel show.
+fn reconnect_repairs(sid: &str) -> bool {
+    crate::doctor::diagnose(sid, "", None)
+        .broken_install()
+        .is_some_and(|install| install.repair() == Repair::Reconnect)
 }
 
 /// Declarative apply: make the connected set EXACTLY `desired`, reporting each
@@ -520,7 +524,7 @@ fn reconcile_from(
     current: &HashSet<String>,
     desired: &HashSet<String>,
 ) -> Vec<SourceChange> {
-    plan_reconcile(current, desired, install_broken)
+    plan_reconcile(current, desired, reconnect_repairs)
         .into_iter()
         .map(|(sid, action)| {
             let done = match action {
@@ -679,7 +683,7 @@ fn change_from(
     if on && !present() {
         return Made::no_cli(sid);
     }
-    let done = match plan(on, connected.is_connected(sid), || install_broken(sid)) {
+    let done = match plan(on, connected.is_connected(sid), || reconnect_repairs(sid)) {
         Action::Connect => connect_source(cfg, connected, sid),
         Action::Disconnect => disconnect_source(cfg, connected, sid),
         Action::NoOp => return unchanged(sid, on),
@@ -1030,6 +1034,17 @@ mod tests {
             }),
             "a by-hand fix comes before any connect"
         );
+        let by_hand = Some(SchemaVerifyResult {
+            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            ..Default::default()
+        });
+        assert_eq!(
+            health(by_hand, LogScanResult::default()),
+            Some(Health::Broken {
+                summary: "install broken: config unreadable: /x (denied); fix it by hand".into(),
+                repair: Repair::ByHand
+            })
+        );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
             notes: vec!["pixtuoid-hook not on PATH".into()],
@@ -1351,6 +1366,31 @@ mod tests {
             assert_eq!(outcomes[codex], WireOutcome::Connected);
             assert!(!broken(), "the reconnect repaired it");
         });
+    }
+
+    /// A connect can't repair what the user must fix by hand, so `sources set` and a
+    /// device leave it.
+    #[test]
+    fn a_by_hand_break_is_no_reconnect() {
+        let t = &crate::install::target::CODEWHALE;
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let hook = std::env::current_exe().unwrap();
+        temp_env::with_vars(
+            [
+                ("CODEWHALE_CONFIG_PATH", Some(config.as_path())),
+                (install::io::HOOK_OVERRIDE_ENV, Some(hook.as_path())),
+            ],
+            || {
+                install::install_target(t, None).unwrap();
+                let off = std::fs::read_to_string(&config)
+                    .unwrap()
+                    .replace("enabled = true", "enabled = false");
+                std::fs::write(&config, off).unwrap();
+                assert!(crate::doctor::diagnose(t.core_source, "", None).is_broken());
+                assert!(!reconnect_repairs(t.core_source));
+            },
+        );
     }
 
     /// A device that wants connected a source whose install is broken reconnects

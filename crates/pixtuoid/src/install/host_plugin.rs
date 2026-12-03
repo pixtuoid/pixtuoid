@@ -223,13 +223,10 @@ mod tests {
             r#"{"hooks":{"Stop":[]}}"#,
         ] {
             let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"], |_| ShimRef::Unknown);
-            assert_eq!(v.issues.len(), 1, "{content}: {:?}", v.issues);
-            assert!(
-                v.issues[0].contains("no pixtuoid hooks")
-                    && !v.issues[0].contains("sentinel")
-                    && !v.issues[0].contains("_pixtuoid"),
-                "{content}: {:?}",
-                v.issues
+            assert_eq!(
+                v.issues,
+                ["the plugin file holds no pixtuoid hooks (hand-edited)"],
+                "{content}"
             );
         }
     }

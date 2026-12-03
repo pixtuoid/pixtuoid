@@ -16,9 +16,9 @@ export interface SourceStatus {
   connected: boolean;
   cli_present: boolean;
   /**
-   * The source's worst issue as one line, then the command that repairs it where
-   * one does, or `null` if none was found: a broken install or decode drift, set
-   * for a source connected in config, its CLI present or not.
+   * The source's worst issue as one line, then the command to run next, where there
+   * is one, or `null` if none was found: a broken install or decode drift, set for
+   * a source connected in config, its CLI present or not.
    */
   health?: string | null;
 }

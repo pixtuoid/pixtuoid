@@ -229,7 +229,7 @@ fn managed_entry(event: &str, env_mode: bool, base_cmd: &str) -> toml_edit::Tabl
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
     let Ok(doc) = toml::from_str::<toml::Value>(content) else {
-        return SchemaParse::broken_by_hand("config.toml no longer parses as TOML; fix it by hand");
+        return SchemaParse::broken("config.toml no longer parses as TOML");
     };
     let hooks = doc.get("hooks").and_then(|h| h.as_table());
     let entries: Vec<&toml::Value> = hooks
@@ -668,12 +668,7 @@ command = "echo hi"
         use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
         assert_eq!(res.shim, ShimRef::Unknown);
-        assert!(res.issues.is_empty(), "{:?}", res.issues);
-        assert_eq!(
-            res.by_hand,
-            ["config.toml no longer parses as TOML; fix it by hand"],
-            "the merge refuses what doesn't parse"
-        );
+        assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
     }
 
     #[test]
@@ -703,9 +698,9 @@ command = "echo hi"
         let full = merge_install("", BASE).unwrap().content;
         let sound = verify_schema(&full);
         assert!(
-            sound.issues.is_empty(),
+            sound.issues.is_empty() && sound.by_hand.is_empty(),
             "a full install must be issue-free, got {:?}",
-            sound.issues
+            sound
         );
         assert_ne!(
             sound.shim,

@@ -419,11 +419,19 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
         state,
         version
     );
-    // Each of `issues` is stripped where it is minted (a target's
-    // `verify_schema`, or `install::verify_target`), so it prints as is; `notes`
-    // carry error chains that quote another CLI's files, so they are stripped here.
+    // Each HARD issue, `issues` and `by_hand`, is stripped where it is minted (a
+    // target's `verify_schema`, or `install::verify_target`), so it prints as is;
+    // `notes` carry error chains that quote another CLI's files, so they are
+    // stripped here.
     if let Some(broken) = row.diag.broken_summary() {
         out.push_str(&format!("\n{CONT_INDENT}\u{21b3} {broken}"));
+        // Why no connect is named for it, in the Sources panel's words.
+        if matches!(row.state(), crate::sources::ConnState::NoCli { .. }) {
+            out.push_str(&format!(
+                "\n{CONT_INDENT}\u{21b3} {}",
+                pixtuoid_core::remote::not_detected(row.desc.display_name)
+            ));
+        }
     } else if let Some(s) = &row.diag.install
         && !s.notes.is_empty()
     {
@@ -1908,11 +1916,16 @@ mod tests {
     #[test]
     fn report_names_a_broken_sources_remedy_once() {
         let shim = "/old/pixtuoid-hook";
-        for (cli_present, connects) in [(true, 1), (false, 0)] {
+        let refused =
+            "a connect fails: not valid TOML \u{2014} refusing to overwrite; fix it by hand";
+        for (cli_present, by_hand, connects) in
+            [(true, None, 1), (false, None, 0), (true, Some(refused), 0)]
+        {
             let mut broken = summary_row("grok");
             broken.cli_present = cli_present;
             broken.diag.install = Some(crate::install::verify::SchemaVerifyResult {
                 issues: vec![format!("shim binary missing: {shim}")],
+                by_hand: by_hand.map(String::from).into_iter().collect(),
                 shims: vec![crate::install::verify::ShimRef::Absolute(shim.into())],
                 ..Default::default()
             });

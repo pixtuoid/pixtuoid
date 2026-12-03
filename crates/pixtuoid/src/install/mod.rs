@@ -77,8 +77,9 @@ fn config_mentions_us(content: &str) -> bool {
 }
 
 /// Verify that `primary` is structurally SOUND (the silent-dead check) — read-only,
-/// false-positive-free. Returns the primary's per-source verify verdict PLUS the
-/// shim-on-disk checks this (the only I/O) layer adds.
+/// false-positive-free. Returns the primary's per-source verify verdict PLUS what
+/// this (the only I/O) layer adds: the shim-on-disk checks and, for a broken
+/// install, whether a connect would run.
 pub(crate) fn verify_target(
     t: &'static Target,
     primary: &InstalledPrimary,
@@ -101,7 +102,7 @@ pub(crate) fn verify_target(
     };
     let parse = (t.primary.verify())(&content);
     let mut issues = parse.issues;
-    let by_hand = parse.by_hand;
+    let mut by_hand = parse.by_hand;
     let mut notes = parse.notes;
     let mut shims = vec![parse.shim.clone()];
     match parse.shim {
@@ -154,12 +155,51 @@ pub(crate) fn verify_target(
             )),
         }
     }
+    // A connect repairs only where it runs, so the connect itself says where it
+    // wouldn't.
+    if !issues.is_empty()
+        && let Err(e) = connect_accepts(t, &content)
+    {
+        by_hand.push(format!(
+            "a connect fails: {}",
+            crate::strip_control_chars(&e.to_string())
+        ));
+    }
     verify::SchemaVerifyResult {
         issues,
         by_hand,
         notes,
         shims,
     }
+}
+
+/// Whether a connect of `t` would run over `content`, its config: the checks it makes
+/// before it writes, then, for a config it merges into, the merge, which only reads.
+/// An owned file it writes whole, so no content refuses it.
+fn connect_accepts(t: &Target, content: &str) -> Result<()> {
+    let (hook_cmd, _) =
+        connect_preflight(t, pixtuoid_core::platform::path_env(io::HOOK_OVERRIDE_ENV))?;
+    if let Primary::Config { merge_install, .. } = t.primary {
+        merge_install(content, &hook_cmd)?;
+    }
+    Ok(())
+}
+
+/// What a connect of `t` checks before it writes anything: the hook command it would
+/// write, and whether `env_hook` chose its shim, and a plugin host's CLI and its own
+/// config.
+fn connect_preflight(t: &Target, env_hook: Option<PathBuf>) -> Result<(String, bool)> {
+    let (binary, explicit_hook) = resolve_hook_binary_from(t, env_hook, io::default_hook_binary)?;
+    let hook_cmd = (t.hook_command)(&binary, explicit_hook)?;
+    // Before the lock creates the first file: failing after it leaves a plugin root
+    // no manifest names, which no disconnect removes.
+    if let Some(host) = t.host() {
+        host.cli.require()?;
+        // So a config of the CLI's own that the strip can't parse fails the connect
+        // before the CLI registers anything and before any file lands.
+        check_cli_config(host.shim_hooks.as_ref())?;
+    }
+    Ok((hook_cmd, explicit_hook))
 }
 
 /// The silent-dead class `verify_schema` is blind to — the config merge reads clean while
@@ -565,16 +605,7 @@ fn install_target_from(
     env_hook: Option<PathBuf>,
 ) -> Result<InstallReport> {
     let path = write_path(t, config)?;
-    let (binary, explicit_hook) = resolve_hook_binary_from(t, env_hook, io::default_hook_binary)?;
-    let hook_cmd = (t.hook_command)(&binary, explicit_hook)?;
-    // Before the lock creates the first file: failing after it leaves a plugin root
-    // no manifest names, which no disconnect removes.
-    if let Some(host) = t.host() {
-        host.cli.require()?;
-        // So a config of the CLI's own that the strip can't parse fails the connect
-        // before the CLI registers anything and before any file lands.
-        check_cli_config(host.shim_hooks.as_ref())?;
-    }
+    let (hook_cmd, explicit_hook) = connect_preflight(t, env_hook)?;
     // Lost-update TOCTOU: two concurrent pixtuoid runs would otherwise interleave
     // read(A)→write(B)→write(A), and A's rename clobbers B's change.
     let lock = io::lock_config(&path)?;

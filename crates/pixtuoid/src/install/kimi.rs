@@ -159,7 +159,7 @@ fn managed_entry(event: &str, hook_cmd: &str) -> toml_edit::Table {
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
     let Ok(doc) = toml::from_str::<toml::Value>(content) else {
-        return SchemaParse::broken_by_hand("config.toml no longer parses as TOML; fix it by hand");
+        return SchemaParse::broken("config.toml no longer parses as TOML");
     };
     let entries: Vec<&toml::Value> = doc
         .get("hooks")
@@ -413,12 +413,7 @@ command = "terminal-notifier -message done"
         use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
         assert_eq!(res.shim, ShimRef::Unknown);
-        assert!(res.issues.is_empty(), "{:?}", res.issues);
-        assert_eq!(
-            res.by_hand,
-            ["config.toml no longer parses as TOML; fix it by hand"],
-            "the merge refuses what doesn't parse"
-        );
+        assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
     }
 
     #[cfg(unix)]

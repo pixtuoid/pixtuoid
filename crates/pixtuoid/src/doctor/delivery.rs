@@ -48,8 +48,9 @@ enum ShimProbe {
 struct ProbedShim {
     path: ShownPath,
     probed: ShimProbe,
-    /// The sources whose installs run it.
-    run_by: BTreeSet<&'static str>,
+    /// The sources whose installs name it by its absolute path, so a connect can
+    /// re-point them.
+    named_by: BTreeSet<&'static str>,
 }
 
 pub(super) struct Delivery {
@@ -69,7 +70,7 @@ impl Delivery {
             shims: vec![ProbedShim {
                 path: ShownPath::new("/bin/pixtuoid-hook"),
                 probed: ShimProbe::Delivered,
-                run_by: BTreeSet::new(),
+                named_by: BTreeSet::new(),
             }],
             unlocated: None,
             bare_off_path: false,
@@ -78,14 +79,14 @@ impl Delivery {
         }
     }
 
-    /// The one shim `shim`, which `source` runs and which would not run.
+    /// The one shim `shim`, which `source` names and which would not run.
     #[cfg(test)]
     pub(super) fn failing(shim: &str, source: &'static str) -> Self {
         Self {
             shims: vec![ProbedShim {
                 path: ShownPath::new(shim),
                 probed: ShimProbe::Failed("it would not run".into()),
-                run_by: BTreeSet::from([source]),
+                named_by: BTreeSet::from([source]),
             }],
             ..Self::idle()
         }
@@ -98,12 +99,12 @@ impl Delivery {
                 ProbedShim {
                     path: ShownPath::new(evil),
                     probed: ShimProbe::Failed(evil.into()),
-                    run_by: BTreeSet::new(),
+                    named_by: BTreeSet::new(),
                 },
                 ProbedShim {
                     path: ShownPath::new(evil),
                     probed: ShimProbe::NotTested(evil.into()),
-                    run_by: BTreeSet::new(),
+                    named_by: BTreeSet::new(),
                 },
             ],
             unlocated: Some(evil.into()),
@@ -157,7 +158,7 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
         .then(crate::install::io::hook_on_path)
         .flatten();
     if let Some(path) = &on_path {
-        named.entry(path.clone()).or_default().extend(&bare);
+        named.entry(path.clone()).or_default();
     } else if !bare.is_empty() || named.is_empty() {
         match crate::install::located_shim() {
             Ok(path) => {
@@ -169,10 +170,10 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     let endpoint = ClaudeCodeSource::default_socket_path();
     let shims = named
         .into_iter()
-        .map(|(path, run_by)| ProbedShim {
+        .map(|(path, named_by)| ProbedShim {
             probed: runtime.block_on(probe(&path, &endpoint, EXIT_DEADLINE)),
             path: ShownPath::new(path),
-            run_by,
+            named_by,
         })
         .collect();
     Ok(Delivery {
@@ -337,22 +338,23 @@ fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bo
     Some((format!("{DETAIL_INDENT}{name:<SOURCE_W$} {state}"), lagging))
 }
 
-/// What repairs `failing`: a connect re-points each source that runs one at this
-/// install's shim, so it comes first where the sources category doesn't already
-/// prescribe it, then a reinstall, which ships the shim.
+/// What repairs `failing`: a connect re-points a sound install that names one at
+/// this install's shim; a broken one's fix is the sources category's; then a
+/// reinstall, which ships the shim. A bare-named shim is PATH's, which no connect
+/// moves.
 fn failed_shim_fix(failing: &[&ProbedShim], rows: &[DoctorSourceRow]) -> String {
     let reinstall = format!("reinstall pixtuoid, which ships {HOOK_BIN}");
-    let running: Vec<&DoctorSourceRow> = rows
+    let naming: Vec<&DoctorSourceRow> = rows
         .iter()
         .filter(|row| {
             failing
                 .iter()
-                .any(|shim| shim.run_by.contains(row.desc.name))
+                .any(|shim| shim.named_by.contains(row.desc.name))
         })
         .collect();
-    let reconnect: Vec<&str> = running
+    let reconnect: Vec<&str> = naming
         .iter()
-        .filter(|row| row.state() == crate::sources::ConnState::Connected && !row.reconnects())
+        .filter(|row| !row.diag.is_broken() && row.state() == crate::sources::ConnState::Connected)
         .map(|row| row.desc.name)
         .collect();
     if !reconnect.is_empty() {
@@ -360,7 +362,7 @@ fn failed_shim_fix(failing: &[&ProbedShim], rows: &[DoctorSourceRow]) -> String 
             "{}; if it still fails, {reinstall}",
             crate::sources::connect_command(&reconnect)
         )
-    } else if running.iter().any(|row| row.reconnects()) {
+    } else if naming.iter().any(|row| row.diag.is_broken()) {
         format!("if it still fails after the fix above, {reinstall}")
     } else {
         reinstall
@@ -620,14 +622,15 @@ mod tests {
 
     #[test]
     fn a_failed_shim_is_broken_and_an_untested_one_only_warns() {
-        let failed = Delivery {
+        let failing = |named_by: &[&'static str]| Delivery {
             shims: vec![ProbedShim {
                 path: ShownPath::new("/x/pixtuoid-hook"),
                 probed: ShimProbe::Failed("it ended with signal: 9".into()),
-                run_by: BTreeSet::new(),
+                named_by: named_by.iter().copied().collect(),
             }],
             ..Delivery::idle()
         };
+        let failed = failing(&[]);
         let c = hooks_category(&failed, &[], &INK);
         assert_eq!(c.status, CategoryStatus::Broken);
         assert!(c.summary.contains("shim cannot deliver"), "{}", c.summary);
@@ -641,19 +644,37 @@ mod tests {
             "no source runs it, so only a reinstall repairs it"
         );
         // A sound install whose shim fails: the sources category prescribes nothing.
-        let run_by_codex = Delivery {
-            shims: vec![ProbedShim {
-                run_by: BTreeSet::from(["codex"]),
-                ..failed.shims.into_iter().next().expect("one shim")
-            }],
-            ..Delivery::idle()
-        };
+        let named_by_codex = failing(&["codex"]);
         assert_eq!(
-            fix(&run_by_codex, &[row("codex", true, true)]).as_deref(),
+            fix(&named_by_codex, &[row("codex", true, true)]).as_deref(),
             Some(
                 "      \u{2192} fix: run `pixtuoid connect codex`; if it still fails, reinstall \
                  pixtuoid, which ships pixtuoid-hook"
             )
+        );
+        // A broken one's fix is the sources category's, by hand here, which a
+        // connect is not.
+        let mut by_hand = row("codex", true, true);
+        by_hand.diag.install = Some(crate::install::verify::SchemaVerifyResult {
+            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            ..Default::default()
+        });
+        assert_eq!(
+            fix(&named_by_codex, &[by_hand]).as_deref(),
+            Some(
+                "      \u{2192} fix: if it still fails after the fix above, reinstall pixtuoid, \
+                 which ships pixtuoid-hook"
+            )
+        );
+        // A hook naming the bare shim runs PATH's, which no connect re-points.
+        let mut bare = row("claude-code", true, true);
+        bare.diag.install = Some(crate::install::verify::SchemaVerifyResult {
+            shims: vec![ShimRef::BareName],
+            ..Default::default()
+        });
+        assert_eq!(
+            fix(&failed, &[bare]).as_deref(),
+            Some("      \u{2192} fix: reinstall pixtuoid, which ships pixtuoid-hook")
         );
 
         for d in [
@@ -661,7 +682,7 @@ mod tests {
                 shims: vec![ProbedShim {
                     path: ShownPath::new("/x/log-hook.sh"),
                     probed: ShimProbe::NotTested("it is not named pixtuoid-hook".into()),
-                    run_by: BTreeSet::new(),
+                    named_by: BTreeSet::new(),
                 }],
                 ..Delivery::idle()
             },
@@ -700,7 +721,8 @@ mod tests {
             (
                 BTreeMap::from([(PathBuf::from("/a/pixtuoid-hook"), BTreeSet::from(["codex"]))]),
                 BTreeSet::from(["claude-code"])
-            )
+            ),
+            "a bare name is PATH's shim, which no install names"
         );
     }
 
@@ -730,14 +752,17 @@ mod tests {
             ProbedShim {
                 path,
                 probed,
-                run_by,
+                named_by,
             },
         ] = d.shims.as_slice()
         else {
             panic!("one shim, got {}", d.shims.len());
         };
         assert_eq!(path.to_string(), ShownPath::new(&on_path).to_string());
-        assert_eq!(run_by, &BTreeSet::from(["claude-code"]));
+        assert!(
+            named_by.is_empty(),
+            "no install names PATH's shim: {named_by:?}"
+        );
         assert!(
             matches!(probed, ShimProbe::Failed(why) if why.contains('3')),
             "{probed:?}"

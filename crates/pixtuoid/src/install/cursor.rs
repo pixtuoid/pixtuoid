@@ -326,7 +326,10 @@ mod tests {
     fn verify_schema_flags_a_missing_version_and_passes_full_install() {
         let installed = install_into(json!({}), "PIXTUOID_SOURCE=cursor '/opt/pixtuoid-hook'");
         let sound = verify_schema(&installed.to_string());
-        assert!(sound.issues.is_empty(), "{:?}", sound.issues);
+        assert!(
+            sound.issues.is_empty() && sound.by_hand.is_empty(),
+            "{sound:?}"
+        );
 
         let mut versionless = installed.clone();
         versionless.as_object_mut().unwrap().remove("version");

@@ -19,7 +19,7 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
 use crate::install::io;
-use crate::install::merge::{emit_json, parse_json_or_empty, prune_empty, prune_empty_root};
+use crate::install::merge::{self, emit_json, parse_json_or_empty, prune_empty, prune_empty_root};
 use crate::install::target::{MergeOutcome, PluginWrite};
 
 pub(crate) const PLUGIN_ID: &str = "pixtuoid";
@@ -320,9 +320,11 @@ fn parse_for_merge(content: &str) -> Result<Value> {
 }
 
 fn obj_mut<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut serde_json::Map<String, Value>> {
-    let map = v
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("openclaw.json: `{key}` is not a JSON object"))?;
+    let map = v.as_object_mut().ok_or_else(|| {
+        anyhow!(merge::refusal(format_args!(
+            "openclaw.json: `{key}` is not a JSON object"
+        )))
+    })?;
     Ok(map)
 }
 
@@ -345,9 +347,11 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
         let load = plugins.entry("load").or_insert_with(|| json!({}));
         let load = obj_mut(load, "plugins.load")?;
         let paths = load.entry("paths").or_insert_with(|| json!([]));
-        let paths = paths
-            .as_array_mut()
-            .ok_or_else(|| anyhow!("openclaw.json: `plugins.load.paths` is not an array"))?;
+        let paths = paths.as_array_mut().ok_or_else(|| {
+            anyhow!(merge::refusal(
+                "openclaw.json: `plugins.load.paths` is not an array"
+            ))
+        })?;
         if !paths
             .iter()
             .filter_map(Value::as_str)
@@ -1016,9 +1020,9 @@ mod tests {
                 v.notes
             );
             assert!(
-                v.issues.is_empty(),
+                v.issues.is_empty() && v.by_hand.is_empty(),
                 "…but an include is not itself broken, so never a HARD issue — got {:?}",
-                v.issues
+                v
             );
         });
     }
@@ -1106,9 +1110,9 @@ mod tests {
                 );
                 let verdict = verify_schema(&empty.content);
                 assert!(
-                    verdict.issues.is_empty(),
+                    verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                     "an empty allowlist permits every plugin — not a break: {:?}",
-                    verdict.issues
+                    verdict
                 );
                 assert!(
                     !verdict.notes.iter().any(|n| n.contains("`plugins.allow`")),
@@ -1163,9 +1167,9 @@ mod tests {
             entries.insert("PixTuoid".into(), ours);
             let verdict = verify_schema(&cased.to_string());
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "a case-variant key IS our entry: {:?}",
-                verdict.issues
+                verdict
             );
 
             let mut shadowed = v.clone();
@@ -1207,6 +1211,31 @@ mod tests {
                 } }),
                 "every spelling's settings survive, ours winning, then our own fields"
             );
+        });
+    }
+
+    /// A JSON5 config is no break alone, but a connect can't repair the rest of a
+    /// broken install in it.
+    #[test]
+    fn a_broken_install_in_a_json5_config_is_repaired_through_openclaw() {
+        in_state_dir(|| {
+            let shim = std::env::current_exe().unwrap();
+            let tmp = tempfile::TempDir::new().unwrap();
+            let cfg = tmp.path().join("openclaw.json");
+            let json5 = "{\n  // pixtuoid\n  \"plugins\": {},\n}\n";
+            std::fs::write(&cfg, json5).unwrap();
+            let primary = crate::install::installed_primary(
+                &crate::install::target::OPENCLAW,
+                Some(cfg.clone()),
+            )
+            .expect("a config naming us reads installed");
+            let v = temp_env::with_var(crate::install::io::HOOK_OVERRIDE_ENV, Some(&shim), || {
+                crate::install::verify_target(&crate::install::target::OPENCLAW, &primary)
+            });
+            let refusal = merge_install(json5, "").unwrap_err();
+            assert_eq!(v.by_hand, [format!("a connect fails: {refusal}")]);
+            assert!(v.by_hand[0].ends_with(OWNER_CLI_ADVICE), "{v:?}");
+            assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
         });
     }
 
@@ -1258,9 +1287,9 @@ mod tests {
 
             let verdict = with(&|v| v["plugins"]["enabled"] = json!(false));
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "the user's global switch is not OUR break: {:?}",
-                verdict.issues
+                verdict
             );
             assert!(
                 verdict
@@ -1308,9 +1337,9 @@ mod tests {
             let json5 = "{\n  // the user's note\n  \"plugins\": {},\n}\n";
             let verdict = verify_schema(json5);
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "a JSON5 config is legal upstream — never a hard break: {:?}",
-                verdict.issues
+                verdict
             );
             assert!(
                 verdict.notes.iter().any(|n| n.contains("JSON5")),
@@ -1340,9 +1369,9 @@ mod tests {
             };
             let verdict = with_mode("off");
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "the user's own reload switch is not OUR break: {:?}",
-                verdict.issues
+                verdict
             );
             assert!(
                 verdict
