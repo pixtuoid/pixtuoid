@@ -1,12 +1,12 @@
 {
   "origin": "recorded",
   "cli": "grok",
-  "version": "grok 1.0.100 (a43f92cc35ed)",
-  "captured": "2026-12-03",
+  "version": "grok 1.0.104 (c886b8920efa)",
+  "captured": "2026-12-05",
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 272
+    "blanked": 274
   },
   "aimock": "1.48.1",
   "script": "tests/sources/grok/hermetic/background-subagent.json",
