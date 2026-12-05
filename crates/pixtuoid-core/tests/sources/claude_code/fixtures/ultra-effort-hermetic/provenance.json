@@ -1,12 +1,12 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.335 (Claude Code)",
-  "captured": "2026-12-03",
+  "version": "2.1.337 (Claude Code)",
+  "captured": "2026-12-05",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 317
+    "blanked": 325
   },
   "aimock": "1.48.1",
   "script": "tests/sources/claude_code/hermetic/ultra-effort.json",
@@ -31,6 +31,7 @@
       "/type": [
         "api-request",
         "api-request-blob",
+        "api-request-route",
         "api-request-shape",
         "atis-latch",
         "attachment",
@@ -44,7 +45,7 @@
     }
   },
   "sentinel_reads": {
-    "4c8070d6-55f7-4104-bd3e-2baab92f2242.jsonl": [
+    "bc55949a-3e50-4641-a100-db85ca54f9f6.jsonl": [
       "16:/message/usage/cache_creation_input_tokens",
       "19:/message/usage/cache_creation_input_tokens",
       "22:/message/usage/cache_creation_input_tokens"
