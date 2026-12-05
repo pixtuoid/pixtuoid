@@ -1,8 +1,0 @@
-{}
-{"timestamp":0,"timestamp_us":1796291357707528,"method":"","params":{"sessionId":"","update":{"sessionUpdate":"","content":{},"_meta":{"modelId":"grok-4.6","promptIndex":0}},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796291357718928,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call","toolCallId":"call_kgRCiIeseLx2NFZE","title":"read_file","rawInput":{},"_meta":{}},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796291357733224,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_kgRCiIeseLx2NFZE","status":"completed","content":[],"rawOutput":{}},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796291357781058,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call","toolCallId":"call_Bm3BCOqh41HKV5Od","title":"read_file","rawInput":{},"_meta":{}},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796291357794452,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_Bm3BCOqh41HKV5Od","status":"completed","content":[],"rawOutput":{}},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796291357851610,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"turn_completed","prompt_id":"01a23b4e-ebfe-7501-af43-66b8e80ff3e2","stop_reason":"","usage":{},"elapsed_ms":0},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796291357863095,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"hook_execution","event_name":"session_end","runs":[]},"_meta":{}}}
