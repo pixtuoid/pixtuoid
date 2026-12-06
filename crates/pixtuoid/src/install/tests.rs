@@ -1608,7 +1608,7 @@ fn a_connect_failing_before_it_writes_is_a_by_hand_repair() {
             ),
             [
                 "a connect fails: `claude` is not on PATH; pixtuoid installs its hooks as a \
-                 plugin through it \u{2014} put it on PATH and reconnect"
+                 plugin through it \u{2014} put it on PATH"
             ],
             "the host's CLI off PATH"
         );

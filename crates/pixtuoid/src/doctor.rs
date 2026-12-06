@@ -258,11 +258,11 @@ impl SourceDiagnostics {
         self.install.as_ref().filter(|i| !i.is_sound())
     }
 
-    /// What every surface says of a [`broken_install`](Self::broken_install), each
-    /// behind its own glyph.
+    /// Its [`broken_install`](Self::broken_install)'s
+    /// [`broken_summary`](crate::install::verify::SchemaVerifyResult::broken_summary).
     pub(crate) fn broken_summary(&self) -> Option<String> {
         self.broken_install()
-            .map(|i| format!("install broken: {}", i.summary()))
+            .map(crate::install::verify::SchemaVerifyResult::broken_summary)
     }
 
     pub(crate) fn is_broken(&self) -> bool {

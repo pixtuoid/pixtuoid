@@ -615,7 +615,7 @@ mod tests {
             crate::panels::connection::SourceOp::Connect,
             "Codex CLI",
             "`codex` is not on PATH; pixtuoid installs its hooks as a plugin \
-             through it \u{2014} put it on PATH and reconnect",
+             through it \u{2014} put it on PATH",
         )
     }
 

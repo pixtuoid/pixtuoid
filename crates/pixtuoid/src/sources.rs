@@ -483,7 +483,7 @@ fn plan(
         (true, false) => Action::Connect,
         (true, true) => broken().map_or(Action::NoOp, |install| match install.repair() {
             Repair::Reconnect => Action::Connect,
-            Repair::ByHand => Action::ByHand(install.summary()),
+            Repair::ByHand => Action::ByHand(install.broken_summary()),
         }),
         (false, true) => Action::Disconnect,
         (false, false) => Action::NoOp,
@@ -1398,8 +1398,7 @@ mod tests {
                     .replace("enabled = true", "enabled = false");
                 std::fs::write(&config, &off).unwrap();
                 let summary = crate::doctor::diagnose(t.core_source, "", None)
-                    .broken_install()
-                    .map(install::verify::SchemaVerifyResult::summary)
+                    .broken_summary()
                     .unwrap();
 
                 let wanted = set(&[t.core_source]);

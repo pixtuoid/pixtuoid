@@ -138,6 +138,12 @@ impl SchemaVerifyResult {
             .collect::<Vec<_>>()
             .join("; ")
     }
+
+    /// [`Self::summary`] as every surface says it of an install that isn't
+    /// [sound](Self::is_sound), each behind its own glyph.
+    pub(crate) fn broken_summary(&self) -> String {
+        format!("install broken: {}", self.summary())
+    }
 }
 
 /// Assemble a `SchemaParse` from a per-target scan, centralizing the issue
