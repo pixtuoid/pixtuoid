@@ -62,7 +62,10 @@ for port in "${PORTS[@]}"; do
     }
     # THE install cross-check: a config merge that writes keys upstream does not read
     # passes every unit test and still renders no lobster.
-    OPENCLAW_HOME="$home" openclaw plugins list | grep -q 'pixtuoid.*enabled' || {
+    {
+        listing="$(OPENCLAW_HOME="$home" openclaw plugins list)" &&
+            grep -q 'pixtuoid.*enabled' <<<"$listing"
+    } || {
         echo "FAIL: openclaw does not report the pixtuoid plugin enabled (port $port)" >&2
         exit 1
     }
