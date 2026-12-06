@@ -40,7 +40,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     verified_version: "0.172.0",
     version_probe: Some(&["codex", "--version"]),
     version_hyphen: Hyphen::Prerelease,
-    home_env: Some("CODEX_HOME"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_codex_line,
@@ -471,9 +471,21 @@ fn cell_tool(source: &str) -> Option<&str> {
 /// neither (`#L2`, `#L53-L58`).
 pub fn codex_home() -> std::result::Result<PathBuf, CodexHomeUnresolved> {
     resolve_codex_home(
-        crate::platform::path_env("CODEX_HOME"),
+        crate::platform::path_env(HOME_ENV),
         crate::platform::dirs_home_dir(),
     )
+}
+
+/// The variable that moves [`codex_home`], so the one its errors name.
+pub const HOME_ENV: &str = "CODEX_HOME";
+
+/// The variables [`codex_home`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+pub fn codex_home_inputs() -> Vec<&'static str> {
+    [HOME_ENV]
+        .into_iter()
+        .chain(crate::platform::DIRS_HOME_VAR)
+        .collect()
 }
 
 /// The directory under [`codex_home`] that holds Codex's rollouts.
@@ -492,9 +504,11 @@ pub enum CodexHomeUnresolved {
 impl CodexHomeUnresolved {
     /// Why a lookup under Codex's home names no path.
     pub(crate) fn reason(&self) -> &'static str {
+        static NOT_A_DIRECTORY: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("{HOME_ENV} is no directory"));
         match self {
             Self::NoHome => crate::platform::NO_HOME,
-            Self::NotADirectory(_) => "CODEX_HOME is no directory",
+            Self::NotADirectory(_) => &NOT_A_DIRECTORY,
         }
     }
 }

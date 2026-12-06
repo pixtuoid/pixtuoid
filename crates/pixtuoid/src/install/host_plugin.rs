@@ -41,12 +41,19 @@ pub(crate) fn plugin_id() -> String {
 
 /// `<pixtuoid config>/<root>/<plugin>/<file…>`.
 pub(crate) fn owned_path(root: &str, file: &[&str]) -> Result<PathBuf> {
-    let base = crate::config::config_base().context("no home directory resolves")?;
+    let base = crate::config::config_base().ok_or_else(config_base_unresolved)?;
     Ok(file
         .iter()
         .fold(base.join("pixtuoid").join(root).join(NAME), |p, c| {
             p.join(c)
         }))
+}
+
+fn config_base_unresolved() -> anyhow::Error {
+    io::home_unset(
+        "pixtuoid's config dir",
+        &crate::config::CONFIG_BASE_INPUTS.join("/"),
+    )
 }
 
 /// The plugin dir and the root of `<root>/<plugin>/<file…>`, `file` as [`owned_path`]
@@ -178,6 +185,17 @@ pub(crate) const REMOVED_HOOKS: &str = "{}\n";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["XDG_CONFIG_HOME", home];
+        assert_eq!(
+            config_base_unresolved().to_string(),
+            io::home_unset("pixtuoid's config dir", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(&read, crate::config::config_base);
+    }
 
     #[test]
     fn a_hooks_file_sits_two_levels_inside_its_plugin_root() {

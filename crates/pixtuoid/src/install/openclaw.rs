@@ -54,11 +54,16 @@ pub(crate) const OPENCLAW_VERDICT_EVENTS: &[&str] = &["model_call_ended"];
 fn openclaw_state_dir() -> Result<PathBuf> {
     let home = effective_home();
     resolve_openclaw_state_dir(
-        pixtuoid_core::platform::path_env("OPENCLAW_STATE_DIR")
+        pixtuoid_core::platform::path_env(STATE_DIR_ENV)
             .map(|v| io::expand_tilde(&v, home.as_deref())),
         home,
     )
 }
+
+const STATE_DIR_ENV: &str = "OPENCLAW_STATE_DIR";
+const HOME_ENV: &str = "OPENCLAW_HOME";
+const OS_HOME_ENV: &str = "HOME";
+const PROFILE_ENV: &str = "USERPROFILE";
 
 /// Pure core for [`openclaw_state_dir`] — inputs injected so the precedence is
 /// unit-testable without env mutation.
@@ -70,10 +75,8 @@ fn resolve_openclaw_state_dir(
         return Ok(d);
     }
     let home = effective_home.ok_or_else(|| {
-        io::home_unset(
-            "OpenClaw's home",
-            "OPENCLAW_STATE_DIR/OPENCLAW_HOME/HOME/USERPROFILE",
-        )
+        let inputs = [STATE_DIR_ENV, HOME_ENV, OS_HOME_ENV, PROFILE_ENV];
+        io::home_unset("OpenClaw's home", &inputs.join("/"))
     })?;
     Ok(home.join(STATE_DIR))
 }
@@ -88,10 +91,7 @@ fn resolve_openclaw_state_dir(
 /// expands against it (`resolveUserPath`,
 /// <https://github.com/openclaw/openclaw/blob/v2026.11.3/src/infra/home-dir.ts#L79-L114>).
 fn effective_home() -> Option<PathBuf> {
-    resolve_effective_home(
-        pixtuoid_core::platform::path_env("OPENCLAW_HOME"),
-        os_home(),
-    )
+    resolve_effective_home(pixtuoid_core::platform::path_env(HOME_ENV), os_home())
 }
 
 /// Pure core of [`effective_home`], the reads injected.
@@ -113,8 +113,8 @@ fn resolve_effective_home(
 fn os_home() -> Option<PathBuf> {
     use pixtuoid_core::platform::{path_env_trimmed, user_home_opt};
     resolve_os_home(
-        path_env_trimmed("HOME"),
-        path_env_trimmed("USERPROFILE"),
+        path_env_trimmed(OS_HOME_ENV),
+        path_env_trimmed(PROFILE_ENV),
         user_home_opt,
     )
 }
@@ -845,12 +845,15 @@ mod tests {
     }
 
     #[test]
-    fn openclaw_state_dir_errors_when_nothing_resolves() {
-        let err = resolve_openclaw_state_dir(None, None).unwrap_err();
-        assert!(
-            err.to_string().ends_with("unset); set one"),
-            "unresolvable home must surface the actionable error: {err}"
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let read = ["OPENCLAW_STATE_DIR", "OPENCLAW_HOME", "HOME", "USERPROFILE"];
+        assert_eq!(
+            resolve_openclaw_state_dir(None, None)
+                .unwrap_err()
+                .to_string(),
+            io::home_unset("OpenClaw's home", &read.join("/")).to_string()
         );
+        io::assert_each_home_input_resolves_alone(&read, || openclaw_state_dir().ok());
     }
 
     /// The plugin's selftest holds what it registers to these consts

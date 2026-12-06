@@ -3,39 +3,39 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - UserActionRequest:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     reason: asking permission
     tool_use_id: ag-2
 - ToolUseEnd:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     tool_use_id: ag-2
 - SessionStart:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     source: antigravity
-    session_id: d4a51cd0-fb17-4aa9-9c58-4631decac778
+    session_id: 31f61917-9095-48c2-ac60-6df61465dc6f
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     source: antigravity
-    session_id: d4a51cd0-fb17-4aa9-9c58-4631decac778
+    session_id: 31f61917-9095-48c2-ac60-6df61465dc6f
     cwd: /private/tmp/pixtuoid-capture/proj
 - Identity:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     source: antigravity
-    session_id: d4a51cd0-fb17-4aa9-9c58-4631decac778
+    session_id: 31f61917-9095-48c2-ac60-6df61465dc6f
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     reason: asking permission
     tool_use_id: ag-2
 - Identity:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     source: antigravity
-    session_id: d4a51cd0-fb17-4aa9-9c58-4631decac778
+    session_id: 31f61917-9095-48c2-ac60-6df61465dc6f
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
     tool_use_id: ag-2
 - TurnEnd:
-    agent_id: 12100472808986238466
+    agent_id: 6799746481068558009
