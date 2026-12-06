@@ -53,11 +53,17 @@ pub(crate) fn plugin_events() -> Vec<&'static str> {
 /// surface here.
 fn dsh_home() -> Result<PathBuf> {
     let home = pixtuoid_core::platform::user_home_opt();
-    if let Some(p) = pixtuoid_core::platform::path_env("DSH_HOME") {
+    if let Some(p) = pixtuoid_core::platform::path_env(HOME_ENV) {
         return Ok(io::expand_tilde(&p, home.as_deref()));
     }
-    home.map(|h| h.join(".dsh"))
-        .context("no home directory resolves — cannot locate ~/.dsh")
+    home.map(|h| h.join(".dsh")).ok_or_else(home_unresolved)
+}
+
+const HOME_ENV: &str = "DSH_HOME";
+
+fn home_unresolved() -> anyhow::Error {
+    let inputs = [HOME_ENV, pixtuoid_core::platform::USER_HOME_VAR];
+    io::home_unset("dsh's home", &inputs.join("/"))
 }
 
 /// The mergeable config: the home-level patch file every profile layers in.
@@ -398,6 +404,17 @@ mod tests {
         );
         // `.` exists wherever the probe runs, so only the probe's absolute-path check keeps it out.
         temp_env::with_var("DSH_HOME", Some("."), || assert!(!detect_installed()));
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["DSH_HOME", home];
+        assert_eq!(
+            home_unresolved().to_string(),
+            io::home_unset("dsh's home", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(&read, || dsh_home().ok());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use pixtuoid_core::source::claude_code::claude_config_dir;
+use pixtuoid_core::source::claude_code::{claude_config_dir, claude_config_dir_inputs};
 use serde_json::{Value, json};
 
 use crate::install::host_plugin::{self, NAME};
@@ -58,15 +58,14 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 }
 
 fn home() -> Result<PathBuf> {
-    claude_config_dir().ok_or_else(|| {
-        io::home_unset(
-            "Claude Code's config dir",
-            &format!(
-                "CLAUDE_CONFIG_DIR/{}",
-                pixtuoid_core::platform::USER_HOME_VAR
-            ),
-        )
-    })
+    claude_config_dir().ok_or_else(home_unresolved)
+}
+
+fn home_unresolved() -> anyhow::Error {
+    io::home_unset(
+        "Claude Code's config dir",
+        &claude_config_dir_inputs().join("/"),
+    )
 }
 
 /// Claude Code's user settings, where it records the plugin as enabled.
@@ -287,6 +286,17 @@ fn managed_entry(hook_command: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["CLAUDE_CONFIG_DIR", home];
+        assert_eq!(
+            home_unresolved().to_string(),
+            io::home_unset("Claude Code's config dir", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(&read, claude_config_dir);
+    }
 
     #[test]
     fn the_presence_probe_reads_claudes_config_dir() {
