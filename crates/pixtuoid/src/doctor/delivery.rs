@@ -115,16 +115,11 @@ impl Delivery {
     }
 }
 
-/// The absolute shim each install names, with the sources naming it, and the
-/// sources whose hook names the bare `pixtuoid-hook`.
-fn shims_of(
-    rows: &[DoctorSourceRow],
-) -> (
-    BTreeMap<PathBuf, BTreeSet<&'static str>>,
-    BTreeSet<&'static str>,
-) {
+/// The absolute shim each install names, with the sources naming it, and whether
+/// any names the bare `pixtuoid-hook`.
+fn shims_of(rows: &[DoctorSourceRow]) -> (BTreeMap<PathBuf, BTreeSet<&'static str>>, bool) {
     let mut named: BTreeMap<PathBuf, BTreeSet<&'static str>> = BTreeMap::new();
-    let mut bare = BTreeSet::new();
+    let mut bare = false;
     for row in rows {
         let Some(install) = &row.diag.install else {
             continue;
@@ -134,9 +129,7 @@ fn shims_of(
                 ShimRef::Absolute(path) => {
                     named.entry(path.clone()).or_default().insert(row.desc.name);
                 }
-                ShimRef::BareName => {
-                    bare.insert(row.desc.name);
-                }
+                ShimRef::BareName => bare = true,
                 ShimRef::Unknown => {}
             }
         }
@@ -154,12 +147,10 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     let (mut named, bare) = shims_of(rows);
     let mut unlocated = None;
     // A bare hook is whatever PATH finds, never the installer's override or sibling.
-    let on_path = (!bare.is_empty())
-        .then(crate::install::io::hook_on_path)
-        .flatten();
+    let on_path = bare.then(crate::install::io::hook_on_path).flatten();
     if let Some(path) = &on_path {
         named.entry(path.clone()).or_default();
-    } else if !bare.is_empty() || named.is_empty() {
+    } else if bare || named.is_empty() {
         match crate::install::located_shim() {
             Ok(path) => {
                 named.entry(path).or_default();
@@ -179,7 +170,7 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     Ok(Delivery {
         shims,
         unlocated,
-        bare_off_path: !bare.is_empty() && on_path.is_none(),
+        bare_off_path: bare && on_path.is_none(),
         status: runtime.block_on(hook::endpoint_status(&endpoint)),
         endpoint: ShownPath::new(endpoint),
     })
@@ -338,10 +329,11 @@ fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bo
     Some((format!("{DETAIL_INDENT}{name:<SOURCE_W$} {state}"), lagging))
 }
 
-/// What repairs `failing`: a connect re-points a sound install that names one at
-/// this install's shim; a broken one's fix is the one the sources category prints
-/// for it, its connect or its by-hand issue; then a reinstall, which ships the
-/// shim. A bare-named shim is PATH's, which no connect moves.
+/// What repairs `failing`: a connect re-points a source's sound install that names
+/// one at this pixtuoid's shim; a broken install's fix is the one the sources
+/// category prints for it, its connect or its by-hand issue; then reinstalling
+/// pixtuoid, which ships the shim. A bare-named shim is PATH's, which no connect
+/// moves.
 fn failed_shim_fix(failing: &[&ProbedShim], rows: &[DoctorSourceRow]) -> String {
     let reinstall = format!("reinstall pixtuoid, which ships {HOOK_BIN}");
     let naming: Vec<&DoctorSourceRow> = rows
@@ -726,7 +718,7 @@ mod tests {
             shims_of(&[one, two, row("cursor", false, false)]),
             (
                 BTreeMap::from([(PathBuf::from("/a/pixtuoid-hook"), BTreeSet::from(["codex"]))]),
-                BTreeSet::from(["claude-code"])
+                true
             ),
             "a bare name is PATH's shim, which no install names"
         );

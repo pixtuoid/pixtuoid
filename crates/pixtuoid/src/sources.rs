@@ -15,7 +15,7 @@ use pixtuoid_core::source::manager::SourceDeath;
 use pixtuoid_core::source::registry;
 
 use crate::config;
-use crate::install::verify::Repair;
+use crate::install::verify::{Repair, SchemaVerifyResult};
 use crate::install::{
     self, InstallOutcome, InstallReport, UninstallOutcome, UninstallReport,
     target::{
@@ -402,11 +402,14 @@ fn disconnect_target(
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {
     Connect,
     Disconnect,
     NoOp,
+    /// Wanted and connected, its install broken in a way a connect leaves: that
+    /// break, which only the user's edit repairs.
+    ByHand(String),
 }
 
 /// One source of a batch and its change: what it did, or why it failed.
@@ -468,44 +471,48 @@ mod made {
 }
 
 /// What wanting a source connected, or not, asks of it: a connected source whose
-/// install a connect repairs is not the connection wanted, so wanting it connects
-/// it again, the repair. `repairs` reads the install, so it is asked only of a
+/// install is broken is not the connection wanted, so wanting it connects it again
+/// when that repairs it. `broken` reads the install, so it is asked only of a
 /// wanted, connected source, the one case it decides.
-fn plan(want: bool, connected: bool, repairs: impl FnOnce() -> bool) -> Action {
+fn plan(
+    want: bool,
+    connected: bool,
+    broken: impl FnOnce() -> Option<SchemaVerifyResult>,
+) -> Action {
     match (want, connected) {
         (true, false) => Action::Connect,
-        (true, true) if repairs() => Action::Connect,
+        (true, true) => broken().map_or(Action::NoOp, |install| match install.repair() {
+            Repair::Reconnect => Action::Connect,
+            Repair::ByHand => Action::ByHand(install.summary()),
+        }),
         (false, true) => Action::Disconnect,
-        _ => Action::NoOp,
+        (false, false) => Action::NoOp,
     }
 }
 
 /// [`plan`] of every source from the CURRENT connected-set to the DESIRED one,
-/// its only I/O `repairs`'s — the declarative "connected set = exactly these"
+/// its only I/O `broken`'s — the declarative "connected set = exactly these"
 /// semantics `sources set` needs. Ids outside the source registry are ignored
 /// here; the I/O wrapper validates them up front so an unknown id is a loud
 /// error, not a silent drop.
 pub(crate) fn plan_reconcile(
     current: &HashSet<String>,
     desired: &HashSet<String>,
-    repairs: impl Fn(&str) -> bool,
+    broken: impl Fn(&str) -> Option<SchemaVerifyResult>,
 ) -> Vec<(&'static str, Action)> {
     registry::registered_source_names()
         .map(|sid| {
-            let action = plan(desired.contains(sid), current.contains(sid), || {
-                repairs(sid)
-            });
+            let action = plan(desired.contains(sid), current.contains(sid), || broken(sid));
             (sid, action)
         })
         .collect()
 }
 
-/// Whether a connect repairs `sid`'s broken install, by the verdict doctor and the
-/// Sources panel show.
-fn reconnect_repairs(sid: &str) -> bool {
-    crate::doctor::diagnose(sid, "", None)
-        .broken_install()
-        .is_some_and(|install| install.repair() == Repair::Reconnect)
+/// `sid`'s install, when broken, by the verdict doctor and the Sources panel show.
+fn broken_install(sid: &str) -> Option<SchemaVerifyResult> {
+    let diag = crate::doctor::diagnose(sid, "", None);
+    diag.broken_install()?;
+    diag.install
 }
 
 /// Declarative apply: make the connected set EXACTLY `desired`, reporting each
@@ -524,13 +531,14 @@ fn reconcile_from(
     current: &HashSet<String>,
     desired: &HashSet<String>,
 ) -> Vec<SourceChange> {
-    plan_reconcile(current, desired, reconnect_repairs)
+    plan_reconcile(current, desired, broken_install)
         .into_iter()
         .map(|(sid, action)| {
             let done = match action {
                 Action::Connect => connect(cfg, sid),
                 Action::Disconnect => disconnect(cfg, sid),
                 Action::NoOp => Ok(unchanged(sid, desired.contains(sid))),
+                Action::ByHand(why) => Err(anyhow::Error::msg(why)),
             };
             (sid, done)
         })
@@ -683,10 +691,11 @@ fn change_from(
     if on && !present() {
         return Made::no_cli(sid);
     }
-    let done = match plan(on, connected.is_connected(sid), || reconnect_repairs(sid)) {
+    let done = match plan(on, connected.is_connected(sid), || broken_install(sid)) {
         Action::Connect => connect_source(cfg, connected, sid),
         Action::Disconnect => disconnect_source(cfg, connected, sid),
         Action::NoOp => return unchanged(sid, on),
+        Action::ByHand(why) => Err(anyhow::Error::msg(why)),
     };
     done.unwrap_or_else(|e| {
         tracing::warn!(source = sid, error = ?e, "a device's change failed");
@@ -1369,12 +1378,13 @@ mod tests {
     }
 
     /// A connect can't repair what the user must fix by hand, so `sources set` and a
-    /// device leave it.
+    /// device run none and fail the change, `sources set` saying what to fix.
     #[test]
-    fn a_by_hand_break_is_no_reconnect() {
+    fn a_by_hand_break_fails_a_wanted_change_without_a_connect() {
         let t = &crate::install::target::CODEWHALE;
         let dir = tempfile::tempdir().unwrap();
         let config = dir.path().join("config.toml");
+        let cfg = dir.path().join("pixtuoid.toml");
         let hook = std::env::current_exe().unwrap();
         temp_env::with_vars(
             [
@@ -1386,9 +1396,24 @@ mod tests {
                 let off = std::fs::read_to_string(&config)
                     .unwrap()
                     .replace("enabled = true", "enabled = false");
-                std::fs::write(&config, off).unwrap();
-                assert!(crate::doctor::diagnose(t.core_source, "", None).is_broken());
-                assert!(!reconnect_repairs(t.core_source));
+                std::fs::write(&config, &off).unwrap();
+                let summary = crate::doctor::diagnose(t.core_source, "", None)
+                    .broken_install()
+                    .map(install::verify::SchemaVerifyResult::summary)
+                    .unwrap();
+
+                let wanted = set(&[t.core_source]);
+                let set_to: std::collections::HashMap<_, _> =
+                    reconcile_from(&cfg, &wanted, &wanted).into_iter().collect();
+                let e = set_to[t.core_source].as_ref().unwrap_err();
+                assert_eq!(e.to_string(), summary);
+                #[cfg(feature = "serve")]
+                {
+                    let live = ConnectedSources::new(wanted.clone());
+                    let made = change_from(&cfg, &live, t.core_source, true, || true);
+                    assert_eq!(made.outcome(), WireOutcome::Failed);
+                }
+                assert_eq!(std::fs::read_to_string(&config).unwrap(), off);
             },
         );
     }
@@ -2197,7 +2222,7 @@ mod tests {
     fn plan_reconcile_is_declarative_and_idempotent() {
         let current = set(&["claude-code", "codex"]);
         let desired = set(&["claude-code", "cursor"]);
-        let sound = |_: &str| false;
+        let sound = |_: &str| None;
         let plan: std::collections::HashMap<_, _> = plan_reconcile(&current, &desired, sound)
             .into_iter()
             .collect();
@@ -2222,7 +2247,10 @@ mod tests {
         let asked = std::cell::RefCell::new(Vec::new());
         let broken = |sid: &str| {
             asked.borrow_mut().push(sid.to_owned());
-            true
+            Some(SchemaVerifyResult {
+                issues: vec!["shim binary missing".into()],
+                ..Default::default()
+            })
         };
         let plan: std::collections::HashMap<_, _> = plan_reconcile(&current, &desired, broken)
             .into_iter()

@@ -1221,6 +1221,9 @@ mod tests {
         in_state_dir(|| {
             let shim = std::env::current_exe().unwrap();
             let tmp = tempfile::TempDir::new().unwrap();
+            // Absolute on every platform, unlike STATE on Windows: the preflight
+            // refuses a relative plugin dir before the merge this test is about.
+            let state = tempfile::TempDir::new().unwrap();
             let cfg = tmp.path().join("openclaw.json");
             let json5 = "{\n  // pixtuoid\n  \"plugins\": {},\n}\n";
             std::fs::write(&cfg, json5).unwrap();
@@ -1229,9 +1232,13 @@ mod tests {
                 Some(cfg.clone()),
             )
             .expect("a config naming us reads installed");
-            let v = temp_env::with_var(crate::install::io::HOOK_OVERRIDE_ENV, Some(&shim), || {
-                crate::install::verify_target(&crate::install::target::OPENCLAW, &primary)
-            });
+            let v = temp_env::with_vars(
+                [
+                    ("OPENCLAW_STATE_DIR", Some(state.path())),
+                    (crate::install::io::HOOK_OVERRIDE_ENV, Some(shim.as_path())),
+                ],
+                || crate::install::verify_target(&crate::install::target::OPENCLAW, &primary),
+            );
             let refusal = merge_install(json5, "").unwrap_err();
             assert_eq!(v.by_hand, [format!("a connect fails: {refusal}")]);
             assert!(v.by_hand[0].ends_with(OWNER_CLI_ADVICE), "{v:?}");

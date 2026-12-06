@@ -169,9 +169,12 @@ pub(crate) fn verify_target(
             },
         };
         if let Some(e) = refused {
+            // Its first line: a parser's own report can run on (toml's caret snippet).
+            let chain = format!("{e:#}");
+            let first = chain.lines().next().unwrap_or_default();
             by_hand.push(format!(
                 "a connect fails: {}",
-                crate::strip_control_chars(&e.to_string())
+                crate::strip_control_chars(first)
             ));
         }
     }
@@ -184,8 +187,7 @@ pub(crate) fn verify_target(
     }
 }
 
-/// `path` read failing, as one line: a connect reads it the same way, so only the
-/// user repairs it.
+/// `path` read failing, as one line.
 fn unreadable(path: &std::path::Path, e: &anyhow::Error) -> String {
     format!(
         "config unreadable: {} ({}); fix it by hand",
@@ -777,7 +779,7 @@ fn strip_outcome(
     path: &std::path::Path,
     content: &str,
 ) -> Result<target::MergeOutcome> {
-    uninstall(content).map_err(|e| anyhow::anyhow!("{}: {e}", crate::display_path(path)))
+    uninstall(content).with_context(|| crate::display_path(path))
 }
 
 /// Write each of `files` that differs on disk. Called before the primary's
@@ -814,7 +816,6 @@ pub(crate) fn heal_retired_stub(t: &Target, config: Option<PathBuf>) -> Result<b
     if io::read_config(&path)? != was {
         return Ok(false);
     }
-    refuse_relative(&path)?;
     write_owned_file(&path, || {
         (io::read_config(&path)? == was).then(removed).transpose()
     })
@@ -828,6 +829,7 @@ fn write_owned_file(
     p: &std::path::Path,
     want: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<Option<String>> {
+    refuse_relative(p)?;
     // A real write here would be invisible: CI has no such dir, and the shim exits
     // 0 by invariant #5, so nothing downstream would report it.
     #[cfg(test)]

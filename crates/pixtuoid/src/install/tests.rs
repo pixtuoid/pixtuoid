@@ -1507,21 +1507,23 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
         temp_env::with_var(io::HOOK_OVERRIDE_ENV, Some(&shim), || {
             let by_toml = "a connect fails: not valid TOML \u{2014} refusing to overwrite; fix it \
                            by hand";
-            for (t, content, refusal) in [
-                (&target::KIMI, "not = = toml # pixtuoid", by_toml),
-                (&target::JCODE, "not = = toml # pixtuoid", by_toml),
-                (&target::CODEWHALE, "not = = toml # pixtuoid", by_toml),
+            for (t, content, refusal, parsed) in [
+                (&target::KIMI, "not = = toml # pixtuoid", by_toml, true),
+                (&target::JCODE, "not = = toml # pixtuoid", by_toml, true),
+                (&target::CODEWHALE, "not = = toml # pixtuoid", by_toml, true),
                 (
                     &target::CURSOR,
                     "{ pixtuoid",
                     "a connect fails: not valid JSON \u{2014} refusing to overwrite; fix it by \
                      hand",
+                    true,
                 ),
                 (
                     &target::DSH,
                     "pixtuoid: a mapping\n",
                     "a connect fails: cordis.patch.yml's top level is not a patch list \
                      \u{2014} refusing to overwrite; fix it by hand",
+                    false,
                 ),
                 (
                     &target::DSH,
@@ -1529,16 +1531,29 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                     "a connect fails: cordis.patch.yml has an `insert:` that is not a list \
                      \u{2014} dsh's patch apply spreads it into an array push, so neither dsh \
                      nor pixtuoid can read the entries there; fix the row by hand first",
+                    false,
                 ),
             ] {
                 let v = verdict(t, content);
-                assert_eq!(v.by_hand, [refusal], "{}: {v:?}", t.name);
+                let [line] = &v.by_hand[..] else {
+                    panic!("{}: {v:?}", t.name)
+                };
+                let rest =
+                    (line.strip_prefix(refusal)).unwrap_or_else(|| panic!("{}: {line}", t.name));
+                // A parse refusal goes on with its parser's first line, which says where.
+                assert_eq!(rest.is_empty(), !parsed, "{}: {line}", t.name);
+                assert_eq!(
+                    rest.starts_with(": ") && rest.contains("at line 1"),
+                    parsed,
+                    "{}: {line}",
+                    t.name
+                );
                 assert_eq!(v.repair(), verify::Repair::ByHand, "{}", t.name);
             }
             // The refusal replaces the defects the content showed, which are its
             // symptoms; what this layer finds beside the content stays.
             let kimi = verdict(&target::KIMI, "not = = toml # pixtuoid");
-            assert_eq!(kimi.summary(), by_toml);
+            assert_eq!(kimi.summary(), kimi.by_hand[0]);
             let dsh = verdict(&target::DSH, "pixtuoid: a mapping\n");
             assert_eq!(
                 dsh.summary(),
@@ -1598,14 +1613,14 @@ fn a_connect_failing_before_it_writes_is_a_by_hand_repair() {
             "the host's CLI off PATH"
         );
         std::fs::write(cc_settings(), "{ not json").unwrap();
-        assert_eq!(
-            by_hand(&CLAUDE, &hooks, path.as_deref(), Some(&ghost)),
-            [format!(
-                "a connect fails: {}: not valid JSON \u{2014} refusing to overwrite; fix it by \
-                 hand",
-                crate::display_path(&cc_settings())
-            )],
-            "the host CLI's own config, which the strip refuses"
+        let strip = by_hand(&CLAUDE, &hooks, path.as_deref(), Some(&ghost));
+        let refusal = format!(
+            "a connect fails: {}: not valid JSON \u{2014} refusing to overwrite; fix it by hand: ",
+            crate::display_path(&cc_settings())
+        );
+        assert!(
+            matches!(&strip[..], [line] if line.strip_prefix(&refusal).is_some_and(|at| at.contains("at line 1"))),
+            "the host CLI's own config, which the strip refuses: {strip:?}"
         );
         let kimi = tmp.path().join("config.toml");
         let command = kimi::hook_command(&ghost, true).unwrap();
@@ -2518,6 +2533,15 @@ fn unparsable_cli_configs(
     ]
 }
 
+/// `e` names `own` and, in its parser's words, where in it the parse failed.
+fn refuses_naming_where(what: &str, own: &std::path::Path, e: anyhow::Error) {
+    let e = format!("{e:#}");
+    assert!(
+        e.contains(&crate::display_path(own)) && e.contains("at line 1"),
+        "{what}: {e}"
+    );
+}
+
 /// A CLI config the strip can't parse fails the connect before the CLI registers
 /// anything or pixtuoid writes a file, so no registration outlives the rolled-back
 /// hooks.
@@ -2530,10 +2554,10 @@ fn a_connect_over_an_unparsable_cli_config_errs_and_touches_nothing() {
             std::fs::create_dir_all(own.parent().unwrap()).unwrap();
             std::fs::write(&own, garbage).unwrap();
             let hook = Some(PathBuf::from("/fake/pixtuoid-hook"));
-            assert!(
-                install_target_from(t, primary.clone(), hook).is_err(),
-                "{}",
-                t.name
+            refuses_naming_where(
+                t.name,
+                &own,
+                install_target_from(t, primary.clone(), hook).unwrap_err(),
             );
             assert_eq!(
                 std::fs::read_to_string(&own).unwrap(),
@@ -2572,7 +2596,7 @@ fn a_disconnect_over_an_unparsable_cli_config_errs_and_touches_nothing() {
             let at = primary_path(t, primary.clone()).unwrap();
             let hooks = std::fs::read_to_string(&at).unwrap();
             let calls = calls_of(fake, cli);
-            assert!(uninstall_target(t, primary).is_err(), "{}", t.name);
+            refuses_naming_where(t.name, &own, uninstall_target(t, primary).unwrap_err());
             assert_eq!(std::fs::read_to_string(&at).unwrap(), hooks, "{}", t.name);
             assert_eq!(
                 std::fs::read_to_string(&own).unwrap(),
@@ -3465,6 +3489,41 @@ fn converge_skips_a_locked_file_and_still_reports_the_rest() {
             [&locked]
         );
         assert_eq!(io::read_config(&locked).unwrap(), stale);
+    });
+}
+
+/// A convergence refuses a relative plugin dir as a connect does, though the
+/// primary it re-renders from is absolute.
+#[cfg(unix)]
+#[test]
+fn converge_refuses_a_relative_plugin_dir() {
+    with_owned_homes(|| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cfg = tmp.path().join("openclaw.json");
+        install_target_from(
+            &OPENCLAW,
+            Some(cfg.clone()),
+            Some(PathBuf::from("/fake/pixtuoid-hook")),
+        )
+        .unwrap();
+        let entry = (OPENCLAW.primary.owned_files().unwrap())
+            .render(&cfg, io::HOOK_BIN)
+            .unwrap()[0]
+            .0
+            .clone();
+        let stale = format!("{}\n", io::read_config(&entry).unwrap());
+        std::fs::write(&entry, &stale).unwrap();
+        let state = PathBuf::from(std::env::var_os("OPENCLAW_STATE_DIR").unwrap());
+
+        temp_env::with_var("OPENCLAW_STATE_DIR", Some(relative_into(&state)), || {
+            let done = converge(&OPENCLAW, Some(cfg.clone())).unwrap().unwrap();
+            assert!(done.rewritten.is_empty());
+            let [(_, e)] = &done.failed[..] else {
+                panic!("{:?}", done.failed)
+            };
+            assert!(format!("{e:#}").contains("is relative"), "{e:#}");
+        });
+        assert_eq!(io::read_config(&entry).unwrap(), stale);
     });
 }
 
