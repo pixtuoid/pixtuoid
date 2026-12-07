@@ -732,14 +732,9 @@ fn kill_running_on_quit() {
 /// whose signal driver its handlers register with.
 #[cfg(unix)]
 fn arm_kill_running_on_quit() -> std::io::Result<()> {
-    // Leaked, as it lives as long as the process: a failed spawn below then
-    // drops no runtime, which inside doctor's async probe would panic (tokio
-    // 1.54.1 `src/runtime/blocking/shutdown.rs:52`).
-    let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?,
-    ));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
     let quit = {
         let _in = runtime.enter();
         crate::runtime::QuitArms::listener()
