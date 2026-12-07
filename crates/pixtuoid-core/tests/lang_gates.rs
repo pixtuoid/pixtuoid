@@ -125,6 +125,9 @@ fn the_scripts_python_floor_is_one_version() {
         if code.starts_with('#') && !code.starts_with("#!") {
             continue;
         }
+        // just strips a recipe line's sigils before the shell sees it
+        // (https://github.com/casey/just/blob/1.59.0/README.md#sigils).
+        let code = code.trim_start_matches(['-', '@', '?']);
         // Shell syntax glues a command to its neighbours: `$(python3`, `"python3"`,
         // `python3>out`.
         let mut start = 0;
@@ -134,7 +137,8 @@ fn the_scripts_python_floor_is_one_version() {
             }
             let (word_start, word) = (start, &code[start..end]);
             start = end + c.len_utf8();
-            // `python3.12`, not the census's `python[0-9.]*` pattern.
+            // Digits and dots only: `python3.12` counts, and lang-census's regex text
+            // `python[0-9.]*` doesn't.
             let interpreter = word.rsplit('/').next().is_some_and(|name| {
                 name.strip_prefix("python")
                     .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
