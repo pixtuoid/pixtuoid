@@ -169,7 +169,8 @@ pub(crate) fn verify_target(
             },
         };
         if let Some(e) = refused {
-            // Its first line: a parser's own report can run on (toml's caret snippet).
+            // Its first line: `SchemaVerifyResult::summary` joins every entry
+            // into one line, whatever a parser's own report spans.
             let chain = format!("{e:#}");
             let first = chain.lines().next().unwrap_or_default();
             by_hand.push(format!(

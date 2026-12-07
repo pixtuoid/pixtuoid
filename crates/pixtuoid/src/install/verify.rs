@@ -100,12 +100,16 @@ impl SchemaParse {
     }
 }
 
-/// The full install-schema verdict for one target: config-level HARD `issues` and
-/// `by_hand` plus the shim-on-disk check, and any SOFT `notes` —
-/// environment-dependent, never a "broken" verdict on their own.
+/// The full install-schema verdict for one target: its HARD issues, and any
+/// SOFT `notes` — environment-dependent, never a "broken" verdict on their own.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct SchemaVerifyResult {
+    /// The HARD issues a connect repairs ([`Repair::Reconnect`]): the config's
+    /// own, and what this layer found beside it on disk.
     pub issues: Vec<String>,
+    /// The HARD issues no connect repairs ([`Repair::ByHand`]): the content's
+    /// own a connect runs past, an unreadable config, and what refuses the
+    /// connect itself.
     pub by_hand: Vec<String>,
     /// Shown by `doctor`, never the boot warning.
     pub notes: Vec<String>,

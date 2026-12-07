@@ -90,7 +90,7 @@ impl Changed {
     /// with the machine that made the change.
     pub fn line(&self, display_name: &str) -> String {
         let Self {
-            source,
+            source: _,
             on,
             outcome,
             no_cli,
@@ -105,8 +105,12 @@ impl Changed {
             Outcome::NoOp => nothing_to_do(display_name),
             Outcome::Failed => {
                 let op = if *on { "connect" } else { "disconnect" };
+                // `doctor`, not a re-run of the op: `pixtuoid connect` rewrites
+                // its own keys and reports success on an install only a hand can
+                // fix. `doctor` runs the `diagnose` that refused this change, and
+                // it is not gated on the connected flag the op leaves either way.
                 return format!(
-                    "{display_name}: {op} failed \u{2014} `pixtuoid {op} {source}` on the server says why"
+                    "{display_name}: {op} failed \u{2014} `pixtuoid doctor` on the server says why"
                 );
             }
             Outcome::Unknown => format!("{display_name}: done"),
@@ -238,7 +242,7 @@ mod tests {
                     None,
                     None
                 )),
-                format!("Codex: {op} failed \u{2014} `pixtuoid {op} codex` on the server says why")
+                format!("Codex: {op} failed \u{2014} `pixtuoid doctor` on the server says why")
             );
         }
     }
