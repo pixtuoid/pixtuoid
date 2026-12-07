@@ -9,7 +9,7 @@ use super::{
 };
 
 use crate::panels::connection::{
-    ConnState, ConnectionFrame, ConnectionRow, Health, LiveFacet, LiveInfo, no_action_hint,
+    ConnState, ConnectionFrame, ConnectionRow, LiveFacet, LiveInfo, no_action_hint,
 };
 use crate::panels::keys;
 use pixtuoid_scene::theme::Theme;
@@ -118,17 +118,10 @@ pub(crate) fn paint_connection_panel(
     } else if let Some((row, live)) = rows.get(selected) {
         scroll(&if let Some(op) = live.in_flight {
             format!("{} \u{2026}", op.progress_word())
-        } else if let Some(h) = &row.health {
-            // A reconnect repairs neither drift nor a CLI this machine lacks, so
-            // only a present CLI's broken install names its key.
-            match (h, row.state) {
-                (Health::Broken(_), ConnState::Connected) => format!(
-                    "{} \u{2014} press {} to reconnect",
-                    h.line(),
-                    keys::SOURCE_RECONNECT
-                ),
-                _ => h.line(),
-            }
+        } else if let Some(line) =
+            row.health_line(&format!("press {} to reconnect", keys::SOURCE_RECONNECT))
+        {
+            line
         } else {
             // The install path is surfaced ONLY when Connected — otherwise it is a
             // meaningless future destination.
@@ -304,6 +297,7 @@ mod tests {
     }
     use super::*;
     use crate::panels::connection::DaemonRollup;
+    use crate::sources::Health;
     use pixtuoid_core::state::DaemonState;
     use pixtuoid_scene::theme::NORMAL;
 
@@ -346,7 +340,13 @@ mod tests {
         let header = column_header();
         let header_live_col = header.find("Live").expect("header has a Live column");
 
-        for health in [None, Some(Health::Broken("install broken".into()))] {
+        for health in [
+            None,
+            Some(Health::Broken {
+                summary: "install broken".into(),
+                repair: crate::install::verify::Repair::Reconnect,
+            }),
+        ] {
             let r = ConnectionRow {
                 source_id: "claude",
                 label_prefix: "cc",
@@ -615,7 +615,7 @@ mod tests {
             crate::panels::connection::SourceOp::Connect,
             "Codex CLI",
             "`codex` is not on PATH; pixtuoid installs its hooks as a plugin \
-             through it \u{2014} put it on PATH and reconnect",
+             through it \u{2014} put it on PATH",
         )
     }
 
@@ -715,7 +715,10 @@ mod tests {
     fn a_long_selection_detail_scrolls_in_one_row() {
         let detail = codex_off_path();
         let mut r = row("codex", "cx", ConnState::Connected);
-        r.health = Some(Health::Broken(detail.clone()));
+        r.health = Some(Health::Broken {
+            summary: detail.clone(),
+            repair: crate::install::verify::Repair::Reconnect,
+        });
         let frame = ConnectionFrame {
             open: true,
             rows: vec![(r, LiveInfo::default())],

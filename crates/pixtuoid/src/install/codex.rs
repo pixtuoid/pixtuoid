@@ -7,7 +7,7 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::target::{CliConfig, HostRegistration, PluginCopy, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef};
 use crate::install::{io, merge};
-use pixtuoid_core::source::codex::CodexHomeUnresolved;
+use pixtuoid_core::source::codex::{CodexHomeUnresolved, HOME_ENV};
 
 pub(crate) const CODEX_EVENTS: &[&str] = &[
     "SessionStart",
@@ -70,19 +70,23 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
     host_plugin::owned_path("codex-plugin", host_plugin::HOOKS_FILE)
 }
 
-/// Core's [`codex_home`](pixtuoid_core::source::codex::codex_home), the watcher's,
-/// with each unresolved cause worded as its remedy.
+/// Core's [`codex_home`](pixtuoid_core::source::codex::codex_home), the watcher's.
 fn home() -> Result<PathBuf> {
-    pixtuoid_core::source::codex::codex_home().map_err(|unresolved| match unresolved {
+    pixtuoid_core::source::codex::codex_home().map_err(remedy)
+}
+
+/// Each cause [`home`] resolves none for, worded as its remedy.
+fn remedy(unresolved: CodexHomeUnresolved) -> anyhow::Error {
+    match unresolved {
         CodexHomeUnresolved::NotADirectory(set) => anyhow!(
-            "CODEX_HOME is {}, which is no directory, so codex itself won't start; create it or unset CODEX_HOME",
+            "{HOME_ENV} is {}, which is no directory, so codex itself won't start; create it or unset {HOME_ENV}",
             crate::display_path(&set)
         ),
         CodexHomeUnresolved::NoHome => io::home_unset(
             "Codex's home",
-            &format!("CODEX_HOME/{}", pixtuoid_core::platform::USER_HOME_VAR),
+            &pixtuoid_core::source::codex::codex_home_inputs().join("/"),
         ),
-    })
+    }
 }
 
 /// Codex's own config, where it records the marketplace and the plugin's enablement.
@@ -322,6 +326,22 @@ _pixtuoid = true
         temp_env::with_var("CODEX_HOME", Some(&missing), || {
             let err = format!("{:#}", config_toml().unwrap_err());
             assert!(err.contains("which is no directory"), "{err}");
+        });
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let read: &[&str] = if cfg!(windows) {
+            &["CODEX_HOME"]
+        } else {
+            &["CODEX_HOME", "HOME"]
+        };
+        assert_eq!(
+            remedy(CodexHomeUnresolved::NoHome).to_string(),
+            io::home_unset("Codex's home", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(read, || {
+            pixtuoid_core::source::codex::codex_home().ok()
         });
     }
 

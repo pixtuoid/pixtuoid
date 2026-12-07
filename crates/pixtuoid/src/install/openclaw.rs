@@ -19,7 +19,7 @@ use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 
 use crate::install::io;
-use crate::install::merge::{emit_json, parse_json_or_empty, prune_empty, prune_empty_root};
+use crate::install::merge::{self, emit_json, parse_json_or_empty, prune_empty, prune_empty_root};
 use crate::install::target::{MergeOutcome, PluginWrite};
 
 pub(crate) const PLUGIN_ID: &str = "pixtuoid";
@@ -54,11 +54,16 @@ pub(crate) const OPENCLAW_VERDICT_EVENTS: &[&str] = &["model_call_ended"];
 fn openclaw_state_dir() -> Result<PathBuf> {
     let home = effective_home();
     resolve_openclaw_state_dir(
-        pixtuoid_core::platform::path_env("OPENCLAW_STATE_DIR")
+        pixtuoid_core::platform::path_env(STATE_DIR_ENV)
             .map(|v| io::expand_tilde(&v, home.as_deref())),
         home,
     )
 }
+
+const STATE_DIR_ENV: &str = "OPENCLAW_STATE_DIR";
+const HOME_ENV: &str = "OPENCLAW_HOME";
+const OS_HOME_ENV: &str = "HOME";
+const PROFILE_ENV: &str = "USERPROFILE";
 
 /// Pure core for [`openclaw_state_dir`] — inputs injected so the precedence is
 /// unit-testable without env mutation.
@@ -70,10 +75,8 @@ fn resolve_openclaw_state_dir(
         return Ok(d);
     }
     let home = effective_home.ok_or_else(|| {
-        io::home_unset(
-            "OpenClaw's home",
-            "OPENCLAW_STATE_DIR/OPENCLAW_HOME/HOME/USERPROFILE",
-        )
+        let inputs = [STATE_DIR_ENV, HOME_ENV, OS_HOME_ENV, PROFILE_ENV];
+        io::home_unset("OpenClaw's home", &inputs.join("/"))
     })?;
     Ok(home.join(STATE_DIR))
 }
@@ -88,10 +91,7 @@ fn resolve_openclaw_state_dir(
 /// expands against it (`resolveUserPath`,
 /// <https://github.com/openclaw/openclaw/blob/v2026.11.3/src/infra/home-dir.ts#L79-L114>).
 fn effective_home() -> Option<PathBuf> {
-    resolve_effective_home(
-        pixtuoid_core::platform::path_env("OPENCLAW_HOME"),
-        os_home(),
-    )
+    resolve_effective_home(pixtuoid_core::platform::path_env(HOME_ENV), os_home())
 }
 
 /// Pure core of [`effective_home`], the reads injected.
@@ -113,8 +113,8 @@ fn resolve_effective_home(
 fn os_home() -> Option<PathBuf> {
     use pixtuoid_core::platform::{path_env_trimmed, user_home_opt};
     resolve_os_home(
-        path_env_trimmed("HOME"),
-        path_env_trimmed("USERPROFILE"),
+        path_env_trimmed(OS_HOME_ENV),
+        path_env_trimmed(PROFILE_ENV),
         user_home_opt,
     )
 }
@@ -320,9 +320,11 @@ fn parse_for_merge(content: &str) -> Result<Value> {
 }
 
 fn obj_mut<'a>(v: &'a mut Value, key: &str) -> Result<&'a mut serde_json::Map<String, Value>> {
-    let map = v
-        .as_object_mut()
-        .ok_or_else(|| anyhow!("openclaw.json: `{key}` is not a JSON object"))?;
+    let map = v.as_object_mut().ok_or_else(|| {
+        anyhow!(merge::refusal(format_args!(
+            "openclaw.json: `{key}` is not a JSON object"
+        )))
+    })?;
     Ok(map)
 }
 
@@ -345,9 +347,11 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
         let load = plugins.entry("load").or_insert_with(|| json!({}));
         let load = obj_mut(load, "plugins.load")?;
         let paths = load.entry("paths").or_insert_with(|| json!([]));
-        let paths = paths
-            .as_array_mut()
-            .ok_or_else(|| anyhow!("openclaw.json: `plugins.load.paths` is not an array"))?;
+        let paths = paths.as_array_mut().ok_or_else(|| {
+            anyhow!(merge::refusal(
+                "openclaw.json: `plugins.load.paths` is not an array"
+            ))
+        })?;
         if !paths
             .iter()
             .filter_map(Value::as_str)
@@ -493,18 +497,16 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 /// are the two config-level facts only WE write: ONE enabled entry, under any key
 /// [`is_plugin_id`] accepts, + its `load.paths` dir registration.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    use crate::install::verify::{SchemaParse, ShimRef, reconnect};
+    use crate::install::verify::{SchemaParse, ShimRef};
     let Ok(root) = serde_json::from_str::<Value>(content) else {
         // NOT "broken": OpenClaw reads this as JSON5, so a document our strict parser
-        // rejects may be loading fine. Reporting a break told the user to "reconnect
-        // openclaw" — advice that cannot succeed, the merge refusing the same doc.
+        // rejects may be loading fine.
         return SchemaParse {
-            issues: vec![],
             notes: vec![format!(
                 "openclaw.json is not strict JSON (OpenClaw reads it as JSON5), so pixtuoid \
                  cannot verify the plugin registration — {OWNER_CLI_ADVICE}"
             )],
-            shim: ShimRef::Unknown,
+            ..Default::default()
         };
     };
     let our_entries: Vec<&Value> = root["plugins"]["entries"]
@@ -516,22 +518,19 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     let entry = match our_entries[..] {
         [entry] => entry,
         [] => {
-            return SchemaParse::broken(format!(
-                "the pixtuoid plugin entry is missing from openclaw.json — {}",
-                reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
-            ));
+            return SchemaParse::broken("the pixtuoid plugin entry is missing from openclaw.json");
         }
         // Upstream's loader folds them into one, a later key's fields winning
         // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-normalization-shared.ts#L142-L162);
         // a reconnect folds them into the single entry this check reads.
         _ => {
-            return SchemaParse::broken(format!(
-                "openclaw.json `plugins.entries` names pixtuoid more than once — {}",
-                reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
-            ));
+            return SchemaParse::broken(
+                "openclaw.json `plugins.entries` names pixtuoid more than once",
+            );
         }
     };
     let mut issues = Vec::new();
+    let mut by_hand = Vec::new();
     let mut notes = Vec::new();
     if entry["enabled"] != json!(true) {
         issues.push("the pixtuoid openclaw plugin is installed but disabled".into());
@@ -574,13 +573,14 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .into(),
         );
     }
+    // The merge never edits the user's denylist.
     if root["plugins"]["deny"]
         .as_array()
         .is_some_and(|deny| lists_us(deny))
     {
-        issues.push(
+        by_hand.push(
             "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it never \
-             loads"
+             loads; remove pixtuoid from it by hand"
                 .into(),
         );
     }
@@ -603,14 +603,14 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .any(|s| ours.as_deref().is_ok_and(|d| names_plugin_dir(s, d)))
         });
     if !registered {
-        issues.push(format!(
-            "openclaw.json `load.paths` does not register this state dir's pixtuoid plugin \
-             dir — {}",
-            reconnect(pixtuoid_core::source::openclaw::SOURCE_NAME)
-        ));
+        issues.push(
+            "openclaw.json `load.paths` does not register this state dir's pixtuoid plugin dir"
+                .into(),
+        );
     }
     SchemaParse {
         issues,
+        by_hand,
         notes,
         shim: ShimRef::Unknown,
     }
@@ -642,14 +642,13 @@ mod tests {
             assert!(verify_schema(&installed.content).issues.is_empty());
             let mut moved: Value = serde_json::from_str(&installed.content).unwrap();
             moved["plugins"]["load"]["paths"] = json!(["/old/state/plugins/pixtuoid"]);
-            let verdict = verify_schema(&moved.to_string());
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("`load.paths` does not register")),
-                "a path left by another state dir must not verify green: {:?}",
-                verdict.issues
+            assert_eq!(
+                verify_schema(&moved.to_string()).issues,
+                [
+                    "openclaw.json `load.paths` does not register this state dir's pixtuoid plugin \
+                  dir"
+                ],
+                "a path left by another state dir must not verify green"
             );
         });
     }
@@ -846,12 +845,15 @@ mod tests {
     }
 
     #[test]
-    fn openclaw_state_dir_errors_when_nothing_resolves() {
-        let err = resolve_openclaw_state_dir(None, None).unwrap_err();
-        assert!(
-            err.to_string().ends_with("unset); set one"),
-            "unresolvable home must surface the actionable error: {err}"
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let read = ["OPENCLAW_STATE_DIR", "OPENCLAW_HOME", "HOME", "USERPROFILE"];
+        assert_eq!(
+            resolve_openclaw_state_dir(None, None)
+                .unwrap_err()
+                .to_string(),
+            io::home_unset("OpenClaw's home", &read.join("/")).to_string()
         );
+        io::assert_each_home_input_resolves_alone(&read, || openclaw_state_dir().ok());
     }
 
     /// The plugin's selftest holds what it registers to these consts
@@ -1021,9 +1023,9 @@ mod tests {
                 v.notes
             );
             assert!(
-                v.issues.is_empty(),
+                v.issues.is_empty() && v.by_hand.is_empty(),
                 "…but an include is not itself broken, so never a HARD issue — got {:?}",
-                v.issues
+                v
             );
         });
     }
@@ -1111,9 +1113,9 @@ mod tests {
                 );
                 let verdict = verify_schema(&empty.content);
                 assert!(
-                    verdict.issues.is_empty(),
+                    verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                     "an empty allowlist permits every plugin — not a break: {:?}",
-                    verdict.issues
+                    verdict
                 );
                 assert!(
                     !verdict.notes.iter().any(|n| n.contains("`plugins.allow`")),
@@ -1168,21 +1170,17 @@ mod tests {
             entries.insert("PixTuoid".into(), ours);
             let verdict = verify_schema(&cased.to_string());
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "a case-variant key IS our entry: {:?}",
-                verdict.issues
+                verdict
             );
 
             let mut shadowed = v.clone();
             shadowed["plugins"]["entries"]["PIXTUOID"] = json!({ "enabled": false });
-            let verdict = verify_schema(&shadowed.to_string());
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("more than once") && i.ends_with("reconnect OpenClaw")),
-                "a second spelling overrides ours field by field upstream: {:?}",
-                verdict.issues
+            assert_eq!(
+                verify_schema(&shadowed.to_string()).issues,
+                ["openclaw.json `plugins.entries` names pixtuoid more than once"],
+                "a second spelling overrides ours field by field upstream"
             );
 
             let removed = merge_uninstall(&shadowed.to_string()).unwrap();
@@ -1219,6 +1217,38 @@ mod tests {
         });
     }
 
+    /// A JSON5 config is no break alone, but a connect can't repair the rest of a
+    /// broken install in it.
+    #[test]
+    fn a_broken_install_in_a_json5_config_is_repaired_through_openclaw() {
+        in_state_dir(|| {
+            let shim = std::env::current_exe().unwrap();
+            let tmp = tempfile::TempDir::new().unwrap();
+            // Absolute on every platform, unlike STATE on Windows: the preflight
+            // refuses a relative plugin dir before the merge this test is about.
+            let state = tempfile::TempDir::new().unwrap();
+            let cfg = tmp.path().join("openclaw.json");
+            let json5 = "{\n  // pixtuoid\n  \"plugins\": {},\n}\n";
+            std::fs::write(&cfg, json5).unwrap();
+            let primary = crate::install::installed_primary(
+                &crate::install::target::OPENCLAW,
+                Some(cfg.clone()),
+            )
+            .expect("a config naming us reads installed");
+            let v = temp_env::with_vars(
+                [
+                    ("OPENCLAW_STATE_DIR", Some(state.path())),
+                    (crate::install::io::HOOK_OVERRIDE_ENV, Some(shim.as_path())),
+                ],
+                || crate::install::verify_target(&crate::install::target::OPENCLAW, &primary),
+            );
+            let refusal = merge_install(json5, "").unwrap_err();
+            assert_eq!(v.by_hand, [format!("a connect fails: {refusal}")]);
+            assert!(v.by_hand[0].ends_with(OWNER_CLI_ADVICE), "{v:?}");
+            assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
+        });
+    }
+
     #[test]
     fn verify_flags_every_fail_closed_switch_that_silently_stops_the_plugin() {
         in_state_dir(|| {
@@ -1229,33 +1259,30 @@ mod tests {
                 verify_schema(&v.to_string())
             };
 
+            // The merge never edits the denylist, so only the user can repair it.
             let verdict = with(&|v| v["plugins"]["deny"] = json!(["pixtuoid"]));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("`plugins.deny` lists pixtuoid")),
-                "a denylist naming us is a HARD break: {:?}",
-                verdict.issues
+            assert!(verdict.issues.is_empty(), "{:?}", verdict.issues);
+            assert_eq!(
+                verdict.by_hand,
+                [
+                    "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it \
+                  never loads; remove pixtuoid from it by hand"
+                ],
+                "a denylist naming us is a HARD break"
             );
             let verdict = with(&|v| v["plugins"]["deny"] = json!([" Pixtuoid"]));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("`plugins.deny` lists pixtuoid")),
-                "upstream trims and lowercases ids, so a variant in deny blocks us: {:?}",
-                verdict.issues
+            assert_eq!(
+                verdict.by_hand,
+                [
+                    "openclaw.json `plugins.deny` lists pixtuoid — the plugin is denied, so it \
+                  never loads; remove pixtuoid from it by hand"
+                ],
+                "upstream trims and lowercases ids, so a variant in deny blocks us"
             );
 
-            let verdict = with(&|v| v["plugins"]["entries"] = json!({}));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.ends_with("reconnect OpenClaw")),
-                "a missing entry names the Sources row to reconnect: {:?}",
-                verdict.issues
+            assert_eq!(
+                with(&|v| v["plugins"]["entries"] = json!({})).issues,
+                ["the pixtuoid plugin entry is missing from openclaw.json"]
             );
 
             let verdict = with(&|v| v["plugins"]["entries"]["pixtuoid"]["hooks"] = json!({}));
@@ -1270,9 +1297,9 @@ mod tests {
 
             let verdict = with(&|v| v["plugins"]["enabled"] = json!(false));
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "the user's global switch is not OUR break: {:?}",
-                verdict.issues
+                verdict
             );
             assert!(
                 verdict
@@ -1320,9 +1347,9 @@ mod tests {
             let json5 = "{\n  // the user's note\n  \"plugins\": {},\n}\n";
             let verdict = verify_schema(json5);
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "a JSON5 config is legal upstream — never a hard break: {:?}",
-                verdict.issues
+                verdict
             );
             assert!(
                 verdict.notes.iter().any(|n| n.contains("JSON5")),
@@ -1352,9 +1379,9 @@ mod tests {
             };
             let verdict = with_mode("off");
             assert!(
-                verdict.issues.is_empty(),
+                verdict.issues.is_empty() && verdict.by_hand.is_empty(),
                 "the user's own reload switch is not OUR break: {:?}",
-                verdict.issues
+                verdict
             );
             assert!(
                 verdict
