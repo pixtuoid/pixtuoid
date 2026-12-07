@@ -23,6 +23,11 @@ pub struct Changed {
     outcome: Outcome,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     no_cli: bool,
+    /// A [`Outcome::Failed`] the server refused rather than attempted, so the
+    /// reason is a verdict it can re-derive and not an error only a re-run
+    /// reproduces. [`Self::line`] picks the surface from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_hand: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hook_off_path: bool,
     #[serde(
@@ -56,6 +61,7 @@ impl Changed {
             on,
             outcome,
             no_cli: false,
+            by_hand: false,
             hook_off_path,
             step: step.map(str::to_owned),
             plugin_left: plugin_left.map(str::to_owned),
@@ -67,6 +73,14 @@ impl Changed {
         Self {
             no_cli: true,
             ..Self::new(source, true, Outcome::NoOp, false, None, None)
+        }
+    }
+
+    /// A change of `source` that failed; `by_hand` is [`Self::by_hand`]'s.
+    pub fn failed(source: &'static str, on: bool, by_hand: bool) -> Self {
+        Self {
+            by_hand,
+            ..Self::new(source, on, Outcome::Failed, false, None, None)
         }
     }
 
@@ -90,10 +104,11 @@ impl Changed {
     /// with the machine that made the change.
     pub fn line(&self, display_name: &str) -> String {
         let Self {
-            source: _,
+            source,
             on,
             outcome,
             no_cli,
+            by_hand,
             hook_off_path: _,
             step: _,
             plugin_left: _,
@@ -105,13 +120,21 @@ impl Changed {
             Outcome::NoOp => nothing_to_do(display_name),
             Outcome::Failed => {
                 let op = if *on { "connect" } else { "disconnect" };
-                // `doctor`, not a re-run of the op: `pixtuoid connect` rewrites
-                // its own keys and reports success on an install only a hand can
-                // fix. `doctor` runs the `diagnose` that refused this change, and
-                // it is not gated on the connected flag the op leaves either way.
-                return format!(
-                    "{display_name}: {op} failed \u{2014} `pixtuoid doctor` on the server says why"
-                );
+                // Each command answers only its own half. A refused change is a
+                // verdict `doctor` re-derives, and re-running the op would
+                // rewrite its own keys and report success instead. An op that
+                // errored is the other way round: it reproduces its reason when
+                // it runs again, while `doctor` reads no install for a source
+                // the failure left unconnected.
+                return if *by_hand {
+                    format!(
+                        "{display_name}: {op} failed \u{2014} `pixtuoid doctor` on the server says why"
+                    )
+                } else {
+                    format!(
+                        "{display_name}: {op} failed \u{2014} `pixtuoid {op} {source}` on the server says why"
+                    )
+                };
             }
             Outcome::Unknown => format!("{display_name}: done"),
         };
@@ -130,6 +153,7 @@ impl Changed {
             on: _,
             outcome: _,
             no_cli: _,
+            by_hand: _,
             hook_off_path,
             step,
             plugin_left,
@@ -234,14 +258,11 @@ mod tests {
         // Exact: "disconnect failed" holds "connect failed".
         for (on, op) in [(true, "connect"), (false, "disconnect")] {
             assert_eq!(
-                line(Changed::new(
-                    "codex",
-                    on,
-                    Outcome::Failed,
-                    false,
-                    None,
-                    None
-                )),
+                line(Changed::failed("codex", on, false)),
+                format!("Codex: {op} failed \u{2014} `pixtuoid {op} codex` on the server says why")
+            );
+            assert_eq!(
+                line(Changed::failed("codex", on, true)),
                 format!("Codex: {op} failed \u{2014} `pixtuoid doctor` on the server says why")
             );
         }

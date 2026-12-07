@@ -105,7 +105,7 @@ impl SchemaParse {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct SchemaVerifyResult {
     /// The HARD issues a connect repairs ([`Repair::Reconnect`]): the config's
-    /// own, and what this layer found beside it on disk.
+    /// own, and this layer's.
     pub issues: Vec<String>,
     /// The HARD issues no connect repairs ([`Repair::ByHand`]): the content's
     /// own a connect runs past, an unreadable config, and what refuses the

@@ -455,6 +455,15 @@ mod made {
             }
         }
 
+        /// [`Changed::failed`], the one shape a failed device change takes.
+        #[cfg(feature = "serve")]
+        pub(super) fn failed(sid: &'static str, on: bool, by_hand: bool) -> Self {
+            Self {
+                outcome: WireOutcome::Failed,
+                changed: Changed::failed(sid, on, by_hand),
+            }
+        }
+
         pub(crate) fn outcome(&self) -> WireOutcome {
             self.outcome
         }
@@ -691,7 +700,10 @@ fn change_from(
     if on && !present() {
         return Made::no_cli(sid);
     }
-    let done = match plan(on, connected.is_connected(sid), || broken_install(sid)) {
+    let action = plan(on, connected.is_connected(sid), || broken_install(sid));
+    // What the device's line points at: this is where the two failures part.
+    let by_hand = matches!(action, Action::ByHand(_));
+    let done = match action {
         Action::Connect => connect_source(cfg, connected, sid),
         Action::Disconnect => disconnect_source(cfg, connected, sid),
         Action::NoOp => return unchanged(sid, on),
@@ -699,7 +711,7 @@ fn change_from(
     };
     done.unwrap_or_else(|e| {
         tracing::warn!(source = sid, error = ?e, "a device's change failed");
-        Made::new(sid, on, WireOutcome::Failed, false, None, None)
+        Made::failed(sid, on, by_hand)
     })
 }
 
@@ -1411,6 +1423,10 @@ mod tests {
                     let live = ConnectedSources::new(wanted.clone());
                     let made = change_from(&cfg, &live, t.core_source, true, || true);
                     assert_eq!(made.outcome(), WireOutcome::Failed);
+                    // A refused change, so the device is sent to the verdict
+                    // and not to a connect that would report success.
+                    let line = made.changed().line(t.display_name());
+                    assert!(line.contains("`pixtuoid doctor`"), "{line}");
                 }
                 assert_eq!(std::fs::read_to_string(&config).unwrap(), off);
             },

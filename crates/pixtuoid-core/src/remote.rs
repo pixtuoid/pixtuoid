@@ -1839,9 +1839,10 @@ mod tests {
                 Changed::new("kimi", true, Outcome::NoOp, false, None, None),
             ),
             changed("changed-no-cli", Changed::no_cli("kimi")),
+            changed("changed-failed", Changed::failed("kimi", false, false)),
             changed(
-                "changed-failed",
-                Changed::new("kimi", false, Outcome::Failed, false, None, None),
+                "changed-failed-by-hand",
+                Changed::failed("kimi", true, true),
             ),
             machine("machine-linux", Os::Linux),
             machine("machine-windows", Os::Windows),
