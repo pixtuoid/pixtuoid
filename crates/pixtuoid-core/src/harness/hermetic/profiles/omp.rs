@@ -69,7 +69,7 @@ const TUI_ASK: tui::Tui = tui::Tui {
 };
 
 /// The model both turns run, `models.yml`'s one.
-const MODEL: &str = "aimock/gpt-4.1";
+const MODEL: &str = "{provider}/gpt-4.1";
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::omp::SOURCE_NAME,
@@ -123,7 +123,7 @@ pub(crate) const PROFILE: Profile = Profile {
             home: "PI_CODING_AGENT_DIR",
             path: "models.yml",
             template: r#"providers:
-  aimock:
+  {provider}:
     baseUrl: http://127.0.0.1:{port}/v1
     apiKey: "{key}"
     api: openai-completions

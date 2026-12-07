@@ -30,6 +30,10 @@ pub mod verify;
 /// any, and a real provider must refuse it.
 pub const DUMMY_KEY: &str = "hermetic-dummy-key";
 
+/// What [`Placeholder::Provider`] fills: aimock's own name, one for every
+/// profile.
+pub const PROVIDER: &str = "aimock";
+
 /// The first line of [`Placeholder::Stream`]'s reply: on screen, the TUI
 /// driver's cue that the turn is mid-stream.
 pub(crate) const STREAM_CUE: &str = "HERMETIC-STREAM";
@@ -394,7 +398,7 @@ pub struct Scenario {
 /// A scenario's own part of its turn.
 #[derive(Debug)]
 pub struct Turn {
-    /// Appended to the profile's headless invocation.
+    /// Appended to the profile's headless invocation, as written.
     pub args: &'static [&'static str],
     /// Its prompt, in place of [`crate::harness::plan::DEFAULT_PROMPT`].
     pub prompt: Option<&'static str>,
@@ -452,12 +456,11 @@ impl Live {
 /// OS: one that outlives it is killed, and its capture fails.
 #[derive(Debug)]
 pub struct Daemon {
-    /// Its start, after the CLI's binary; [`Placeholder::Port`], [`Placeholder::Key`] and
-    /// [`Placeholder::DaemonPort`] expand in the runner, here and in [`Self::ready`].
+    /// Its start, after the CLI's binary.
     pub start: &'static [&'static str],
     /// What exits 0 once it serves, after the CLI's binary.
     pub ready: &'static [&'static str],
-    /// Environment it alone gets, beside the profile's.
+    /// Environment it alone gets, beside the profile's, as written.
     pub env: &'static [(&'static str, &'static str)],
 }
 
@@ -472,12 +475,15 @@ pub struct ConfigFile {
     pub home: &'static str,
     /// The file's path under that home.
     pub path: &'static str,
-    /// Its contents; [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::DaemonPort`],
-    /// [`Placeholder::Workspace`] and [`Placeholder::WorkspaceSlashed`] expand.
+    /// Its contents; [`Placeholder::Workspace`] and [`Placeholder::WorkspaceSlashed`]
+    /// expand too.
     pub template: &'static str,
 }
 
-/// One CLI's hermetic facts.
+/// One CLI's hermetic facts. The runner fills [`Placeholder::Port`],
+/// [`Placeholder::DaemonPort`], [`Placeholder::Key`] and [`Placeholder::Provider`] in
+/// every string it hands the CLI from here, its [`Daemon`] and its scenarios'
+/// [`tui::Tui`] rows, except in a field passed as written.
 #[derive(Debug)]
 pub struct Profile {
     /// The registered source id.
@@ -489,15 +495,13 @@ pub struct Profile {
     /// `verified_version`.
     pub plugin_types: &'static [&'static str],
     /// The headless invocation: [`Placeholder::Prompt`] expands to the
-    /// scenario's prompt in the runner, else to [`crate::harness::plan::DEFAULT_PROMPT`], and
-    /// [`Placeholder::Port`], [`Placeholder::Key`] and [`Placeholder::DaemonPort`] too.
+    /// scenario's prompt in the runner, else to [`crate::harness::plan::DEFAULT_PROMPT`].
     pub invocation: &'static [&'static str],
     /// The headless invocation of a second turn, as [`Turn::second`] runs it:
-    /// the runner expands [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::DaemonPort`] and a
-    /// [`Second::Prompt`]'s [`Placeholder::Prompt`], the recorder only [`Placeholder::Session`].
+    /// the runner expands a [`Second::Prompt`]'s [`Placeholder::Prompt`] too, the
+    /// recorder only [`Placeholder::Session`].
     pub second_turn: Option<&'static [&'static str]>,
-    /// Environment for the CLI: endpoint, dummy key and opt-outs; [`Placeholder::Port`],
-    /// [`Placeholder::Key`] and [`Placeholder::DaemonPort`] expand.
+    /// Environment for the CLI: endpoint, key, model and opt-outs.
     pub env: &'static [(&'static str, &'static str)],
     /// Homes the registry row does not name, each pointed into the sandbox.
     pub(crate) homes: &'static [&'static str],

@@ -1,7 +1,8 @@
 use super::*;
 
-use crate::panels::connection::{ConnState, ConnectionFrame, Health};
+use crate::panels::connection::{ConnState, ConnectionFrame};
 use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
+use crate::sources::Health;
 
 #[test]
 fn dashboard_popup_renders_labels_states_and_live_tool() {
@@ -156,7 +157,10 @@ fn health_panel(state: ConnState, health: Health) -> String {
 fn connection_panel_health_flag_and_detail_preempt_the_install_path() {
     let text = health_panel(
         ConnState::Connected,
-        Health::Broken("install broken: shim binary missing".into()),
+        Health::Broken {
+            summary: "install broken: shim binary missing".into(),
+            repair: crate::install::verify::Repair::Reconnect,
+        },
     );
     let row = text.lines().find(|l| l.contains("Reasonix")).unwrap_or("");
     assert!(
@@ -173,9 +177,11 @@ fn connection_panel_health_flag_and_detail_preempt_the_install_path() {
     );
 }
 
-/// A reconnect repairs neither drift nor a CLI this machine lacks.
+/// A reconnect repairs neither drift, a CLI this machine lacks, nor what the user
+/// must fix by hand.
 #[test]
 fn connection_panel_names_the_reconnect_only_where_it_repairs() {
+    use crate::install::verify::Repair;
     for (state, health, shown) in [
         (
             ConnState::Connected,
@@ -184,8 +190,19 @@ fn connection_panel_names_the_reconnect_only_where_it_repairs() {
         ),
         (
             ConnState::NoCli { connected: true },
-            Health::Broken("install broken: x".into()),
+            Health::Broken {
+                summary: "install broken: x".into(),
+                repair: Repair::Reconnect,
+            },
             "\u{26a0} install broken: x",
+        ),
+        (
+            ConnState::Connected,
+            Health::Broken {
+                summary: "install broken: x; fix it by hand".into(),
+                repair: Repair::ByHand,
+            },
+            "\u{26a0} install broken: x; fix it by hand",
         ),
     ] {
         let text = health_panel(state, health);

@@ -76,6 +76,29 @@ pub(crate) fn home_unset(what: &str, vars: &str) -> anyhow::Error {
     anyhow!("cannot resolve {what} ({vars} unset); set one")
 }
 
+/// Each of a target's home inputs, the [`home_unset`] list, set alone to a
+/// directory with the rest unset, is enough for `resolve` to resolve under it:
+/// none is a variable the resolver never reads or can't use alone.
+#[cfg(test)]
+pub(crate) fn assert_each_home_input_resolves_alone(
+    inputs: &[&str],
+    resolve: impl Fn() -> Option<PathBuf>,
+) {
+    let dir = tempfile::TempDir::new().unwrap();
+    for input in inputs {
+        let vars: Vec<_> = inputs
+            .iter()
+            .map(|v| (*v, (v == input).then_some(dir.path())))
+            .collect();
+        temp_env::with_vars(vars, || {
+            assert!(
+                resolve().is_some_and(|p| p.starts_with(dir.path())),
+                "{input} alone"
+            );
+        });
+    }
+}
+
 /// The remedy sentence for "the shim isn't where we looked", shared by every site
 /// that offers one. It names [`HOOK_OVERRIDE_ENV`]: the `--hook-path`
 /// flag these messages used to advertise no longer exists, so clap answers it with
@@ -453,7 +476,7 @@ impl HostCli {
         self.locate().with_context(|| {
             format!(
                 "`{command}` is not on PATH; pixtuoid installs its hooks as a plugin \
-                 through it — put it on PATH and reconnect"
+                 through it — put it on PATH"
             )
         })
     }

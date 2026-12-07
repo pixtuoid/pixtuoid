@@ -823,7 +823,7 @@ code {
   animation: retint-pulse 0.6s ease-out;
 }
 
-/* Dracula — hidden easter-egg theme (type "dracula"; Esc restores) */
+/* Dracula — hidden easter-egg theme (see site/README.md) */
 :root[data-theme='dracula'] {
   --coral: #bd93f9;
   --coral-deep: #caa6fb;
