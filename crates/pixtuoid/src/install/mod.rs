@@ -78,8 +78,8 @@ fn config_mentions_us(content: &str) -> bool {
 
 /// Verify that `primary` is structurally SOUND (the silent-dead check) — read-only,
 /// false-positive-free. Returns the primary's per-source verify verdict PLUS what
-/// this (the only I/O) layer adds: the shim-on-disk checks and, for a broken
-/// install, whether a connect would run.
+/// this (the only I/O) layer adds: the shim-on-disk checks and, for an install
+/// with an issue a connect repairs, whether that connect would run.
 pub(crate) fn verify_target(
     t: &'static Target,
     primary: &InstalledPrimary,
@@ -155,8 +155,9 @@ pub(crate) fn verify_target(
         }
     }
     // A connect repairs only where it runs, so the connect itself says where it
-    // wouldn't: every check it makes before it writes, then, for a config it
-    // merges into, the merge, which only reads. An owned file it writes whole.
+    // wouldn't: every check it makes before it locks the config, then, for a
+    // config it merges into, the merge, which only reads. An owned file it
+    // writes whole.
     if !(content_issues.is_empty() && issues.is_empty()) {
         let env_hook = pixtuoid_core::platform::path_env(io::HOOK_OVERRIDE_ENV);
         let refused = match connect_preflight(t, Some(path.to_path_buf()), env_hook) {
@@ -169,14 +170,9 @@ pub(crate) fn verify_target(
             },
         };
         if let Some(e) = refused {
-            // Its first line only: the rest would be glued on, not dropped,
-            // since `strip_control_chars` deletes a newline rather than
-            // breaking the line.
-            let chain = format!("{e:#}");
-            let first = chain.lines().next().unwrap_or_default();
             by_hand.push(format!(
                 "a connect fails: {}",
-                crate::strip_control_chars(first)
+                crate::strip_first_line(&format!("{e:#}"))
             ));
         }
     }
@@ -194,11 +190,12 @@ fn unreadable(path: &std::path::Path, e: &anyhow::Error) -> String {
     format!(
         "config unreadable: {} ({}); fix it by hand",
         crate::display_path(path),
-        crate::strip_control_chars(&e.root_cause().to_string())
+        crate::strip_first_line(&e.root_cause().to_string())
     )
 }
 
-/// What a connect of `t` writes, once every check it makes before it writes passes.
+/// What a connect of `t` writes, once every check it makes before it locks the
+/// config passes.
 struct Preflight {
     /// Its primary.
     path: PathBuf,
@@ -209,8 +206,10 @@ struct Preflight {
     beside: Vec<(PathBuf, String)>,
 }
 
-/// Every check a connect of `t` at `config` makes before it writes, in one place
-/// so verify asks what the connect asks.
+/// Every check a connect of `t` at `config` makes before it locks and reads the
+/// config, in one place so verify asks what the connect asks. A config primary's
+/// merge over that content is the one check after the lock, which verify runs
+/// itself.
 fn connect_preflight(
     t: &Target,
     config: Option<PathBuf>,
