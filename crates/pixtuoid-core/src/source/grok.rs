@@ -68,7 +68,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     verified_version: "1.0.100",
     version_probe: Some(&["grok", "--version"]),
     version_hyphen: Hyphen::Prerelease,
-    home_env: Some("GROK_HOME"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_grok_line,
@@ -602,9 +602,17 @@ pub fn grok_home() -> PathBuf {
 /// [`crate::platform::user_home_opt`]'s; none with neither.
 pub fn user_grok_home() -> Option<PathBuf> {
     resolve_user_grok_home(
-        crate::platform::path_env("GROK_HOME"),
+        crate::platform::path_env(HOME_ENV),
         crate::platform::user_home_opt(),
     )
+}
+
+const HOME_ENV: &str = "GROK_HOME";
+
+/// The variables [`user_grok_home`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+pub fn user_grok_home_inputs() -> Vec<&'static str> {
+    vec![HOME_ENV, crate::platform::USER_HOME_VAR]
 }
 
 /// Pure precedence core, separated so it's unit-testable without env mutation.

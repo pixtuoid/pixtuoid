@@ -1362,8 +1362,10 @@ mod apply_key_action_tests {
         fn sources_broken_on(&mut self, source_id: &str) {
             self.sources_on(source_id, &[source_id]);
             let selected = self.ui.connection.selected;
-            self.ui.connection.rows[selected].health =
-                Some(crate::sources::Health::Broken("install broken: x".into()));
+            self.ui.connection.rows[selected].health = Some(crate::sources::Health::Broken {
+                summary: "install broken: x".into(),
+                repair: crate::install::verify::Repair::Reconnect,
+            });
         }
 
         /// Onboarding open on `welcome`, as a first run shows it.
