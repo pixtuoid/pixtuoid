@@ -125,20 +125,25 @@ fn the_scripts_python_floor_is_one_version() {
         if code.starts_with('#') && !code.starts_with("#!") {
             continue;
         }
-        // Shell syntax glues a command to its neighbours: `$(python3`, `"python3"`.
-        let words: Vec<&str> = code
-            .split(|c: char| c.is_whitespace() || "$()`'\";|&,=".contains(c))
-            .filter(|w| !w.is_empty())
-            .collect();
-        for (i, word) in words.iter().enumerate() {
+        // Shell syntax glues a command to its neighbours: `$(python3`, `"python3"`,
+        // `python3>out`.
+        let mut start = 0;
+        for (end, c) in code.char_indices().chain([(code.len(), ' ')]) {
+            if !(c.is_whitespace() || "$()`'\";|&,=<>".contains(c)) {
+                continue;
+            }
+            let (word_start, word) = (start, &code[start..end]);
+            start = end + c.len_utf8();
             // `python3.12`, not the census's `python[0-9.]*` pattern.
             let interpreter = word.rsplit('/').next().is_some_and(|name| {
                 name.strip_prefix("python")
                     .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
             });
-            let under_uv = ["UV_DEV", "UV_STDLIB"]
+            // Blanks alone may sit between: a runner ahead of `&&` or a quote is
+            // another command's.
+            let under_uv = ["{{ UV_DEV }}", "{{ UV_STDLIB }}"]
                 .into_iter()
-                .any(|runner| words[..i].ends_with(&["{{", runner, "}}"]));
+                .any(|runner| code[..word_start].trim_end().ends_with(runner));
             if interpreter && !under_uv {
                 bare.push(format!("justfile:{}: {}", n + 1, line.trim()));
             }
