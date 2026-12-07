@@ -1540,7 +1540,9 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                 };
                 let rest =
                     (line.strip_prefix(refusal)).unwrap_or_else(|| panic!("{}: {line}", t.name));
-                // A parse refusal goes on with its parser's first line, which says where.
+                // A parse refusal goes on with its parser's first line, which
+                // says where, and only that line: a parser echoes the content
+                // under it.
                 assert_eq!(rest.is_empty(), !parsed, "{}: {line}", t.name);
                 assert_eq!(
                     rest.starts_with(": ") && rest.contains("at line 1"),
@@ -1548,6 +1550,7 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                     "{}: {line}",
                     t.name
                 );
+                assert!(!rest.contains(content), "{}: {line}", t.name);
                 assert_eq!(v.repair(), verify::Repair::ByHand, "{}", t.name);
             }
             // The refusal replaces the defects the content showed, which are its

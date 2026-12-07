@@ -169,8 +169,9 @@ pub(crate) fn verify_target(
             },
         };
         if let Some(e) = refused {
-            // Its first line: `SchemaVerifyResult::summary` joins every entry
-            // into one line, whatever a parser's own report spans.
+            // Its first line only: the rest would be glued on, not dropped,
+            // since `strip_control_chars` deletes a newline rather than
+            // breaking the line.
             let chain = format!("{e:#}");
             let first = chain.lines().next().unwrap_or_default();
             by_hand.push(format!(

@@ -73,10 +73,8 @@ impl Changed {
         }
     }
 
-    /// A change of `source` that failed. `by_hand` says the server refused it
-    /// rather than attempted it, so its reason is a verdict the server can
-    /// re-derive and not an error only a re-run reproduces, and [`Self::line`]
-    /// picks the command from it.
+    /// A change of `source` that failed; `by_hand` says the server refused it
+    /// rather than attempted it.
     pub fn failed(source: &'static str, on: bool, by_hand: bool) -> Self {
         Self {
             by_hand,
