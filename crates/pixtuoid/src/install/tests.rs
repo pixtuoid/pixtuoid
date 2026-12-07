@@ -1550,11 +1550,15 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                     t.name
                 );
                 // Against the refusal's own chain, so a cut dropped at the call
-                // site reds here whatever a parser renders past its first line.
+                // site reds here; on the toml rows that chain runs past its
+                // first line, which leaves the pin a cut to catch.
                 let Primary::Config { merge_install, .. } = t.primary else {
                     panic!("{}: a config primary", t.name)
                 };
                 let uncut = format!("{:#}", merge_install(content, "/unused").unwrap_err());
+                if refusal == by_toml {
+                    assert!(uncut.lines().count() > 1, "{}: {uncut}", t.name);
+                }
                 assert_eq!(
                     *line,
                     format!("a connect fails: {}", crate::strip_first_line(&uncut)),

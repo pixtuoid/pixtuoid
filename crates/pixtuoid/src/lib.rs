@@ -88,10 +88,9 @@ pub(crate) fn strip_lines(s: &str, sep: &str) -> String {
         .join(sep)
 }
 
-/// `s`'s first line, stripped: what a one-line summary holds of a message whose
-/// inner cause renders over several lines, as a parser's report does. The cut
-/// comes first because [`strip_control_chars`] deletes a newline rather than
-/// breaking the line, so stripping first would glue the rest on.
+/// `s`'s first line, stripped, for a one-line summary. The cut comes first
+/// because [`strip_control_chars`] deletes a newline rather than breaking the
+/// line, so stripping first would glue the rest on.
 pub(crate) fn strip_first_line(s: &str) -> String {
     strip_control_chars(s.lines().next().unwrap_or_default())
 }
