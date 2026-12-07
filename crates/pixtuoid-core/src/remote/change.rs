@@ -23,9 +23,6 @@ pub struct Changed {
     outcome: Outcome,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     no_cli: bool,
-    /// A [`Outcome::Failed`] the server refused rather than attempted, so the
-    /// reason is a verdict it can re-derive and not an error only a re-run
-    /// reproduces. [`Self::line`] picks the command from it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_hand: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -76,7 +73,10 @@ impl Changed {
         }
     }
 
-    /// A change of `source` that failed; `by_hand` is [`Self::by_hand`]'s.
+    /// A change of `source` that failed. `by_hand` says the server refused it
+    /// rather than attempted it, so its reason is a verdict the server can
+    /// re-derive and not an error only a re-run reproduces, and [`Self::line`]
+    /// picks the command from it.
     pub fn failed(source: &'static str, on: bool, by_hand: bool) -> Self {
         Self {
             by_hand,
