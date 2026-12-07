@@ -104,9 +104,10 @@ fn every_shipped_plugin_has_its_contract_row_and_its_selftest() {
     }
 }
 
-/// uv runs the scripts that import a third-party package (`UV_DEV`) on an
-/// interpreter `requires-python` admits, while pyright checks every script
-/// against its own `pythonVersion`, never derived from `requires-python`.
+/// uv runs every recipe's script (`UV_DEV`, `UV_STDLIB`) on an interpreter
+/// `requires-python` admits, while pyright checks every script against its own
+/// `pythonVersion`, never derived from `requires-python`. A recipe on a bare
+/// interpreter runs whatever PATH has, which no floor governs.
 #[test]
 fn the_scripts_python_floor_is_one_version() {
     let pyproject: toml::Table = read("pyproject.toml").parse().expect("pyproject.toml");
@@ -117,4 +118,32 @@ fn the_scripts_python_floor_is_one_version() {
         .as_str()
         .expect("[project] requires-python");
     assert_eq!(run, format!(">={checked}"), "pyproject.toml");
+    let mut bare = Vec::new();
+    for (n, line) in read("justfile").lines().enumerate() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        // Of the `#` lines, only a shebang names an interpreter.
+        if words
+            .first()
+            .is_some_and(|w| w.starts_with('#') && !w.starts_with("#!"))
+        {
+            continue;
+        }
+        for (i, word) in words.iter().enumerate() {
+            let interpreter = word
+                .rsplit('/')
+                .next()
+                .is_some_and(|name| name.starts_with("python"));
+            let under_uv = ["UV_DEV", "UV_STDLIB"]
+                .into_iter()
+                .any(|runner| words[..i].ends_with(&["{{", runner, "}}"]));
+            if interpreter && !under_uv {
+                bare.push(format!("justfile:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        bare.is_empty(),
+        "these run PATH's Python, not one requires-python admits; prefix {{{{ UV_DEV }}}} or \
+         {{{{ UV_STDLIB }}}}: {bare:#?}"
+    );
 }
