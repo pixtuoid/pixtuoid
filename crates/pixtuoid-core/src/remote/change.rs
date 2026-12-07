@@ -24,6 +24,8 @@ pub struct Changed {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     no_cli: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    by_hand: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     hook_off_path: bool,
     #[serde(
         default,
@@ -56,6 +58,7 @@ impl Changed {
             on,
             outcome,
             no_cli: false,
+            by_hand: false,
             hook_off_path,
             step: step.map(str::to_owned),
             plugin_left: plugin_left.map(str::to_owned),
@@ -67,6 +70,15 @@ impl Changed {
         Self {
             no_cli: true,
             ..Self::new(source, true, Outcome::NoOp, false, None, None)
+        }
+    }
+
+    /// A change of `source` that failed; `by_hand` says the server refused it
+    /// rather than attempted it.
+    pub fn failed(source: &'static str, on: bool, by_hand: bool) -> Self {
+        Self {
+            by_hand,
+            ..Self::new(source, on, Outcome::Failed, false, None, None)
         }
     }
 
@@ -94,6 +106,7 @@ impl Changed {
             on,
             outcome,
             no_cli,
+            by_hand,
             hook_off_path: _,
             step: _,
             plugin_left: _,
@@ -105,9 +118,21 @@ impl Changed {
             Outcome::NoOp => nothing_to_do(display_name),
             Outcome::Failed => {
                 let op = if *on { "connect" } else { "disconnect" };
-                return format!(
-                    "{display_name}: {op} failed \u{2014} `pixtuoid {op} {source}` on the server says why"
-                );
+                // Each command answers only its own half. `doctor` re-derives
+                // the verdict that refused the change, which a re-run of the op
+                // can instead run past and report success for; an op that
+                // errored reproduces its reason when it runs again, while
+                // `doctor` reads no install for a source the failure left
+                // unconnected.
+                return if *by_hand {
+                    format!(
+                        "{display_name}: {op} failed \u{2014} `pixtuoid doctor` on the server says why"
+                    )
+                } else {
+                    format!(
+                        "{display_name}: {op} failed \u{2014} `pixtuoid {op} {source}` on the server says why"
+                    )
+                };
             }
             Outcome::Unknown => format!("{display_name}: done"),
         };
@@ -126,6 +151,7 @@ impl Changed {
             on: _,
             outcome: _,
             no_cli: _,
+            by_hand: _,
             hook_off_path,
             step,
             plugin_left,
@@ -230,15 +256,12 @@ mod tests {
         // Exact: "disconnect failed" holds "connect failed".
         for (on, op) in [(true, "connect"), (false, "disconnect")] {
             assert_eq!(
-                line(Changed::new(
-                    "codex",
-                    on,
-                    Outcome::Failed,
-                    false,
-                    None,
-                    None
-                )),
+                line(Changed::failed("codex", on, false)),
                 format!("Codex: {op} failed \u{2014} `pixtuoid {op} codex` on the server says why")
+            );
+            assert_eq!(
+                line(Changed::failed("codex", on, true)),
+                format!("Codex: {op} failed \u{2014} `pixtuoid doctor` on the server says why")
             );
         }
     }

@@ -117,14 +117,21 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     let mut parse = crate::install::verify::flat_json_verify(content, CURSOR_EVENTS, SENTINEL_KEY);
     // Only reachable on parseable JSON — an unparseable file is already a HARD
     // "no longer parses" issue from `flat_json_verify`.
-    if let Ok(doc) = serde_json::from_str::<Value>(content)
-        && !doc.get("version").is_some_and(|v| v.is_number())
-    {
-        parse.issues.push(
-            "hooks.json has no numeric top-level `version` key — Cursor requires it, \
-                 so no hooks load (reconnect via the Sources panel)"
+    let Ok(doc) = serde_json::from_str::<Value>(content) else {
+        return parse;
+    };
+    match doc.get("version") {
+        Some(v) if v.is_number() => {}
+        None => parse.issues.push(
+            "hooks.json has no top-level `version` key — Cursor requires it, so no hooks load"
                 .to_string(),
-        );
+        ),
+        // The merge keeps a user's own value.
+        Some(_) => parse.by_hand.push(
+            "hooks.json's top-level `version` is not a number — Cursor requires one, so no \
+             hooks load; set it to a number by hand"
+                .to_string(),
+        ),
     }
     parse
 }
@@ -319,24 +326,32 @@ mod tests {
     fn verify_schema_flags_a_missing_version_and_passes_full_install() {
         let installed = install_into(json!({}), "PIXTUOID_SOURCE=cursor '/opt/pixtuoid-hook'");
         let sound = verify_schema(&installed.to_string());
-        assert!(sound.issues.is_empty(), "{:?}", sound.issues);
+        assert!(
+            sound.issues.is_empty() && sound.by_hand.is_empty(),
+            "{sound:?}"
+        );
 
         let mut versionless = installed.clone();
         versionless.as_object_mut().unwrap().remove("version");
         let p = verify_schema(&versionless.to_string());
-        assert!(
-            p.issues.iter().any(|i| i.contains("version")),
-            "a version-less hooks.json must be flagged: {:?}",
-            p.issues
+        assert_eq!(
+            p.issues,
+            ["hooks.json has no top-level `version` key — Cursor requires it, so no hooks load"],
+            "the merge sets a missing version"
         );
+        assert!(p.by_hand.is_empty(), "{:?}", p.by_hand);
 
         let mut stringly = installed;
         stringly["version"] = json!("1");
         let p = verify_schema(&stringly.to_string());
-        assert!(
-            p.issues.iter().any(|i| i.contains("version")),
-            "a non-numeric version must be flagged: {:?}",
-            p.issues
+        assert!(p.issues.is_empty(), "{:?}", p.issues);
+        assert_eq!(
+            p.by_hand,
+            [
+                "hooks.json's top-level `version` is not a number — Cursor requires one, so no \
+              hooks load; set it to a number by hand"
+            ],
+            "the merge keeps a user's own version"
         );
     }
 

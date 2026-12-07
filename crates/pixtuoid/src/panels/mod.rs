@@ -874,6 +874,11 @@ pub(crate) mod keys {
     pub(crate) const WALKABLE: KeyCode = KeyCode::Char('w');
 }
 
+/// The Sources panel's reconnect, as a line printed outside the panel names it.
+pub(crate) fn reconnect_pointer() -> String {
+    format!("reconnect in the Sources panel (press {})", keys::SOURCES)
+}
+
 /// The look after `look` in [`LookKind::ALL`](pixtuoid_scene::look::LookKind::ALL),
 /// or before it, round the ends: the picker's row cycles.
 fn step_look(
