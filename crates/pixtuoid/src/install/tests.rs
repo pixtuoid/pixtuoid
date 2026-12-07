@@ -1498,6 +1498,23 @@ pub(crate) fn fake_on_path(
     .unwrap()
 }
 
+/// The sh and cmd lines that leave a helper running `secs` past the fake's own
+/// exit, holding none of its pipes. On Windows, `ping` joins the fake's Job
+/// Object, as a process a member creates does
+/// (<https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects#managing-processes-in-jobs>);
+/// that `Start-Process`, starting it through the shell, hands it no pipe is
+/// opinion, unchecked on Windows.
+pub(crate) fn leave_running(secs: u64) -> (String, String) {
+    (
+        format!("sleep {secs} >/dev/null 2>&1 &"),
+        format!(
+            "powershell -NoProfile -Command \"Start-Process -WindowStyle Hidden ping \
+             -ArgumentList '-n','{}','127.0.0.1'\"",
+            secs + 1
+        ),
+    )
+}
+
 /// Every config a target's merge refuses is a by-hand repair, the merge's own
 /// refusal naming the fix, whatever the install's other issues.
 #[test]

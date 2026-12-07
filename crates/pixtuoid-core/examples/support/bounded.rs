@@ -14,12 +14,6 @@ use pixtuoid_core::harness::wait_until;
 #[cfg(unix)]
 static GROUP: AtomicI32 = AtomicI32::new(0);
 
-/// How long a killed child may take to be reaped: a Job Object's exit messages
-/// are "not guaranteed"
-/// (<https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port#remarks>),
-/// so the kill's own wait for one could block forever.
-const REAP: Duration = Duration::from_secs(10);
-
 /// How `cmd` ended within `budget`, or `None` once the budget ran out and it
 /// was killed. It reads nothing and runs in a process group (Unix) or a Job
 /// Object (Windows) of its own, which the kill takes whole.
@@ -45,16 +39,18 @@ fn wait_or_kill(
     child: &mut dyn process_wrap::std::ChildWrapper,
     budget: Duration,
 ) -> std::io::Result<Option<ExitStatus>> {
+    // The child's own exit, not its Job Object's, which waits on every process
+    // the child left behind
+    // (<https://github.com/watchexec/process-wrap/blob/v11.0.0/src/std/job_object.rs#L212-L231>).
+    let mut exited = || child.inner_mut().try_wait();
     // An Err is the budget running out or a poll's error, which the poll
     // below meets again.
-    let _ = wait_until("its exit", budget, || Ok(child.try_wait()?.is_some()));
-    // A poll's status, never `wait`'s: a Job Object's waits on every process
-    // the child left behind.
-    if let Some(status) = child.try_wait()? {
+    let _ = wait_until("its exit", budget, || Ok(exited()?.is_some()));
+    if let Some(status) = exited()? {
         return Ok(Some(status));
     }
     child.start_kill()?;
-    let _ = wait_until("its reaping", REAP, || Ok(child.try_wait()?.is_some()));
+    child.wait()?;
     Ok(None)
 }
 
@@ -74,4 +70,36 @@ pub(crate) fn kill_child_on_signal() -> std::io::Result<()> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A child that leaves a helper running has ended when it exits: the
+    /// helper is not the turn's to wait out.
+    #[test]
+    fn a_child_ends_when_it_exits_whatever_it_leaves_running() {
+        const HANG: Duration = Duration::from_secs(10);
+        let secs = HANG.as_secs();
+        #[cfg(unix)]
+        let mut cmd = {
+            let mut sh = Command::new("sh");
+            sh.args(["-c", &format!("sleep {secs} &")]);
+            sh
+        };
+        // `ping` joins the Job Object, as a process its member `cmd` creates does
+        // (<https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects#managing-processes-in-jobs>).
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut cmd = Command::new("cmd");
+            let pings = (secs + 1).to_string();
+            cmd.args(["/c", "start", "", "/b", "ping", "-n", &pings, "127.0.0.1"]);
+            cmd
+        };
+        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        // Half the helper's hang, so a wait that waits it out is killed.
+        let status = run(cmd, HANG / 2).unwrap();
+        assert!(status.is_some_and(|status| status.success()), "{status:?}");
+    }
 }
