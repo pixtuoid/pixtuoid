@@ -120,19 +120,22 @@ fn the_scripts_python_floor_is_one_version() {
     assert_eq!(run, format!(">={checked}"), "pyproject.toml");
     let mut bare = Vec::new();
     for (n, line) in read("justfile").lines().enumerate() {
-        let words: Vec<&str> = line.split_whitespace().collect();
         // Of the `#` lines, only a shebang names an interpreter.
-        if words
-            .first()
-            .is_some_and(|w| w.starts_with('#') && !w.starts_with("#!"))
-        {
+        let code = line.trim_start();
+        if code.starts_with('#') && !code.starts_with("#!") {
             continue;
         }
+        // Shell syntax glues a command to its neighbours: `$(python3`, `"python3"`.
+        let words: Vec<&str> = code
+            .split(|c: char| c.is_whitespace() || "$()`'\";|&,=".contains(c))
+            .filter(|w| !w.is_empty())
+            .collect();
         for (i, word) in words.iter().enumerate() {
-            let interpreter = word
-                .rsplit('/')
-                .next()
-                .is_some_and(|name| name.starts_with("python"));
+            // `python3.12`, not the census's `python[0-9.]*` pattern.
+            let interpreter = word.rsplit('/').next().is_some_and(|name| {
+                name.strip_prefix("python")
+                    .is_some_and(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.'))
+            });
             let under_uv = ["UV_DEV", "UV_STDLIB"]
                 .into_iter()
                 .any(|runner| words[..i].ends_with(&["{{", runner, "}}"]));

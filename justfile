@@ -96,7 +96,7 @@ UV_DEV := "uv run --locked --"
 # A fresh env with none of uv.lock's packages, for a script whose consumer has
 # none of them either (a workflow's bare python3, hermes's own env): importing
 # one fails here, not there.
-UV_STDLIB := "uv run --locked --isolated --no-dev --"
+UV_STDLIB := "uv run --locked --isolated --no-default-groups --"
 
 # The zone a test run reads the clock in, so a test anchored to its writer's
 # zone fails on their machine, not first in CI (#1377). Its offset is neither
