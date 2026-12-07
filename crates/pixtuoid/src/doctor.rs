@@ -556,7 +556,8 @@ async fn probe_version(argv: &[&str], deadline: std::time::Duration) -> Installe
     let (stdout, stderr) = (child.stdout().take(), child.stderr().take());
     let ran = tokio::time::timeout(deadline, async {
         // The CLI's own exit, not its Job Object's, which waits on every helper
-        // it leaves running (process-wrap's `JobObjectChild::wait`).
+        // it leaves running
+        // (<https://github.com/watchexec/process-wrap/blob/v11.0.0/src/tokio/job_object.rs#L198-L218>).
         let exited = child.inner_mut().wait();
         tokio::join!(exited, read_all(stdout), read_all(stderr))
     })
@@ -2269,9 +2270,9 @@ mod tests {
     /// helper is not the probe's to wait out.
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
-        const HELPER: Duration = Duration::from_secs(10);
+        const HANG: Duration = Duration::from_secs(10);
         let dir = tempfile::tempdir().unwrap();
-        let (unix, windows) = crate::install::tests::leave_running(HELPER.as_secs());
+        let (unix, windows) = crate::install::tests::leave_running(HANG.as_secs());
         let (unix, windows) = (
             format!("#!/bin/sh\n{unix}\necho 1.2.3\n"),
             format!("@echo off\r\n{windows}\r\necho 1.2.3\r\n"),
@@ -2283,7 +2284,7 @@ mod tests {
         let cli = dir.path().join("leaver.cmd");
         let cli = cli.display().to_string();
         // Half the helper's hang, so a probe that waits it out runs out of time.
-        let got = probe_versions(&[Some([cli.as_str()])], HELPER / 2).unwrap();
+        let got = probe_versions(&[Some([cli.as_str()])], HANG / 2).unwrap();
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 

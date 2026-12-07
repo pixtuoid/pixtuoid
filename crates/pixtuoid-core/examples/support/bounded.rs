@@ -40,7 +40,8 @@ fn wait_or_kill(
     budget: Duration,
 ) -> std::io::Result<Option<ExitStatus>> {
     // The child's own exit, not its Job Object's, which waits on every process
-    // the child left behind (process-wrap's `JobObjectChild::try_wait`).
+    // the child left behind
+    // (<https://github.com/watchexec/process-wrap/blob/v11.0.0/src/std/job_object.rs#L212-L231>).
     let mut exited = || child.inner_mut().try_wait();
     // An Err is the budget running out or a poll's error, which the poll
     // below meets again.
@@ -79,15 +80,16 @@ mod tests {
     /// helper is not the turn's to wait out.
     #[test]
     fn a_child_ends_when_it_exits_whatever_it_leaves_running() {
-        const HELPER: Duration = Duration::from_secs(10);
-        let secs = HELPER.as_secs();
+        const HANG: Duration = Duration::from_secs(10);
+        let secs = HANG.as_secs();
         #[cfg(unix)]
         let mut cmd = {
             let mut sh = Command::new("sh");
             sh.args(["-c", &format!("sleep {secs} &")]);
             sh
         };
-        // `start /b` has `cmd` create `ping` itself, so it runs in the Job Object.
+        // `ping` joins the Job Object, as a process its member `cmd` creates does
+        // (<https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects#managing-processes-in-jobs>).
         #[cfg(windows)]
         let mut cmd = {
             let mut cmd = Command::new("cmd");
@@ -97,7 +99,7 @@ mod tests {
         };
         cmd.stdout(Stdio::null()).stderr(Stdio::null());
         // Half the helper's hang, so a wait that waits it out is killed.
-        let status = run(cmd, HELPER / 2).unwrap();
+        let status = run(cmd, HANG / 2).unwrap();
         assert!(status.is_some_and(|status| status.success()), "{status:?}");
     }
 }

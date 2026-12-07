@@ -576,15 +576,15 @@ fn wait_out(
     };
     let status = loop {
         // The CLI's own exit, not its Job Object's, which waits on every helper
-        // it leaves running (process-wrap's `JobObjectChild::try_wait`).
+        // it leaves running
+        // (<https://github.com/watchexec/process-wrap/blob/v11.0.0/src/std/job_object.rs#L212-L231>).
         if let Some(status) = locked(child).inner_mut().try_wait()? {
             break status;
         }
         if std::time::Instant::now() >= deadline {
             let mut child = locked(child);
             child.start_kill()?;
-            // Reaped, so no zombie outlives the run; Windows keeps none.
-            #[cfg(unix)]
+            // Reaped, so no zombie outlives the run.
             child.wait()?;
             return Ok(None);
         }
