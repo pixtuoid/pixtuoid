@@ -584,8 +584,8 @@ fn wait_out(
         if std::time::Instant::now() >= deadline {
             let mut child = locked(child);
             child.start_kill()?;
-            // Reaped, so no zombie outlives the run. Not on Windows, which keeps
-            // no zombie and where `kill_running` shares this lock (`locked`).
+            // Reaped, so no zombie outlives the run. Not on Windows, where
+            // `kill_running` shares this lock (`locked`).
             #[cfg(unix)]
             child.wait()?;
             return Ok(None);
