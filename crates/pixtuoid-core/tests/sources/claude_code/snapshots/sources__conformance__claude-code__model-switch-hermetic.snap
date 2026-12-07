@@ -3,17 +3,17 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 1227942416567019173
+    agent_id: 10126508299181602970
     source: claude-code
-    session_id: c69694cc-1880-48d0-9799-f5edf6b6459a
+    session_id: 2cf283de-9638-48d8-8002-9b12656e9ec0
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 1227942416567019173
+    agent_id: 10126508299181602970
     model: claude-sonnet-5-5
 - ModelHint:
-    agent_id: 1227942416567019173
+    agent_id: 10126508299181602970
     model: claude-haiku-5-5
 - SessionEnd:
-    agent_id: 1227942416567019173
+    agent_id: 10126508299181602970
     as_child: false

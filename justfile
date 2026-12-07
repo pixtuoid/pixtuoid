@@ -87,10 +87,16 @@ HAWK_INSTALLER_SHA256 := "90a1876f18ded618e96210c9a3097019af37bf5c229ade6cae3f9b
 # it builds C (`cargo doc` still runs build scripts).
 DOC_TARGETS := "x86_64-pc-windows-msvc aarch64-apple-darwin"
 
-# Every Python recipe that imports a third-party package runs in uv's project
-# env, installed from uv.lock with its hashes checked (CI runs the same recipes);
-# `--locked` fails on a lock pyproject.toml has outgrown instead of re-resolving.
+# Every Python recipe runs through uv, on an interpreter requires-python admits,
+# here in the project env with uv.lock's packages hash-checked (CI runs the same
+# recipes); `--locked` fails on a lock pyproject.toml has outgrown instead of
+# re-resolving.
 UV_DEV := "uv run --locked --"
+
+# A fresh env with none of uv.lock's packages, for a script whose consumer has
+# none of them either (a workflow's bare python3, hermes's own env): importing
+# one fails here, not there.
+UV_STDLIB := "uv run --locked --isolated --no-default-groups --"
 
 # The zone a test run reads the clock in, so a test anchored to its writer's
 # zone fails on their machine, not first in CI (#1377). Its offset is neither
@@ -429,7 +435,7 @@ bench-pacing:
 [group('rust')]
 pace-check *args:
     cargo build --release -p pixtuoid --bins --example pacing
-    python3 scripts/pace-check.py "$@"
+    {{ UV_DEV }} python3 scripts/pace-check.py "$@"
 
 # Catches code that silently only builds, or is only used, with `native` or
 # `audio` on. `--no-dev-deps` builds no test, so scene's no-default tests
@@ -863,28 +869,27 @@ gen: gen-art gen-banner gen-icons gen-readme gen-cutaway-golden
 [doc("Regenerate the bundled pack's generated sprites (every @Nx variant + the 1x pieces it owns) from scripts/gen-art.py")]
 [group('gen')]
 gen-art:
-    python3 scripts/gen-art.py crates/pixtuoid-scene/sprites/default
+    {{ UV_DEV }} python3 scripts/gen-art.py crates/pixtuoid-scene/sprites/default
 
-# Stdlib-only, so `lint` runs it without the UV_DEV env `gen-check` needs.
 [doc('Fail if a committed generated sprite differs from what scripts/gen-art.py draws')]
 [group('gen')]
 gen-art-check:
-    python3 scripts/gen-art.py --selftest
-    python3 scripts/gen-art.py --check crates/pixtuoid-scene/sprites/default
+    {{ UV_DEV }} python3 scripts/gen-art.py --selftest
+    {{ UV_DEV }} python3 scripts/gen-art.py --check crates/pixtuoid-scene/sprites/default
 
 # After gen-art: the golden is the pack's art as the office draws it.
 [doc("Regenerate the README's banner: its art golden from the pack, then docs/images/banner/ from scripts/gen-banner.py")]
 [group('gen')]
 gen-banner:
     SNAPSHOTS=overwrite just test -p pixtuoid-scene --lib the_readme_banner_art_is_the_office_s_own
-    python3 scripts/gen-banner.py docs/images/banner
+    {{ UV_DEV }} python3 scripts/gen-banner.py docs/images/banner
 
-# Stdlib-only, so `lint` runs it too; the golden's own drift is a test.
+# The golden's own drift is a test.
 [doc('Fail if the committed README banner differs from what scripts/gen-banner.py draws')]
 [group('gen')]
 gen-banner-check:
-    python3 scripts/gen-banner.py --selftest
-    python3 scripts/gen-banner.py --check docs/images/banner
+    {{ UV_DEV }} python3 scripts/gen-banner.py --selftest
+    {{ UV_DEV }} python3 scripts/gen-banner.py --check docs/images/banner
 
 # Not in `gen`: it downloads its pinned fonts.
 [doc("Regenerate Fusion Pixel 8px + its licenses for the scene (crates/pixtuoid-scene/fonts/) and the site (site/src/assets/fonts/) from scripts/gen-fonts.py")]
@@ -1106,20 +1111,20 @@ hook-scrub-selftest:
 [doc("Self-test the README star-chart renderer")]
 [group('meta')]
 star-history-selftest:
-    python3 scripts/star-history.py --selftest
+    {{ UV_STDLIB }} python3 scripts/star-history.py --selftest
 
 # The README's Buy Me a Coffee button: count parsing, pack sprites, layout.
 [doc("Self-test the README Buy Me a Coffee button renderer")]
 [group('meta')]
 bmc-button-selftest:
-    python3 scripts/bmc-button.py --selftest
+    {{ UV_STDLIB }} python3 scripts/bmc-button.py --selftest
 
 # The bundled Hermes plugin, driven as hermes's loader drives it and held to
 # `plugin-contract.json`, like the JS plugins' selftests in `npm-check`.
 [doc("Self-test the Hermes plugin's runtime contract")]
 [group('meta')]
 hermes-plugin-selftest:
-    python3 scripts/hermes-plugin.test.py
+    {{ UV_STDLIB }} python3 scripts/hermes-plugin.test.py
 
 # The recorder refuses a capture carrying its own identity, but that check runs
 # ONCE, on the capturer's terminal. This re-scans what is actually COMMITTED, so
