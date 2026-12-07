@@ -666,6 +666,9 @@ pub(crate) fn spawn_listed<C>(
     spawn: impl FnOnce() -> std::io::Result<C>,
     handle: impl FnOnce(&C) -> Option<KillHandle>,
 ) -> std::io::Result<(C, Listed)> {
+    // Not on Windows, where the console's Ctrl-C reaches every process
+    // attached to it, the CLI's included
+    // (<https://learn.microsoft.com/en-us/windows/console/ctrl-c-and-ctrl-break-signals>).
     #[cfg(unix)]
     kill_running_on_quit();
     let mut running = running();
