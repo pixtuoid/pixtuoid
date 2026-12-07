@@ -28,9 +28,11 @@ git_tag_name = "v{{ version }}"
 # PR, or a hand-made branch for a bot-less release) may tag. A hand-made branch with ONE commit squashes to
 # that commit's title, so title it like `pr_name` below or the changelog lists it.
 release_always = false
-# release-plz's own default, declared because four mechanisms key on it: the
-# tag gate above, the recovery path in CONTRIBUTING.md#releasing, the merge
-# queue's exclusion (pixtuoid/.github), and release-plz.yml's release-merge job.
+# release-plz's own default
+# (https://release-plz.dev/docs/config#the-pr_branch_prefix-field), declared
+# because four mechanisms key on it: the tag gate above, the recovery path in
+# CONTRIBUTING.md#releasing, the merge queue's exclusion (pixtuoid/.github), and
+# release-plz.yml's release-merge job.
 pr_branch_prefix = "release-plz-"
 # The squash-merge title is the PR title, and the `^chore\(release\)` skip parser
 # below keeps it out of the changelog it is announcing. Never `{{ package }}`:
@@ -39,7 +41,8 @@ pr_name = "chore(release): v{{ version }}"
 
 # THE changelog format, for both CHANGELOG.md and the GitHub release body.
 # `changelog_config` (a git-cliff file) is deprecated upstream in favour of this
-# section, which is why cliff.toml is gone.
+# section (https://release-plz.dev/docs/config#the-changelog_config-field), which
+# is why cliff.toml is gone.
 [changelog]
 protect_breaking_commits = true
 commit_parsers = [

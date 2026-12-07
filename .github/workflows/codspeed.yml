@@ -1,26 +1,39 @@
 name: codspeed
 
 # Instrumented benchmark trend on Rust-touching PRs + main pushes, in TWO
-# modes: `simulation` counts weighted instructions (not wall-clock; ruff runs
-# it too) and `memory` counts heap allocations. Ruff's step:
+# modes: `simulation` estimates CPU cycles from weighted instructions and cache
+# misses, not wall-clock
+# (https://codspeed.io/docs/instruments/cpu#estimating-cycles), and `memory`
+# measures heap allocations and peak memory
+# (https://codspeed.io/docs/instruments/memory#what-does-it-measure). Ruff runs
+# both:
 # https://github.com/astral-sh/ruff/blob/6dc81766a78f8d16a1020330417b46c3bfa26768/.github/workflows/ci.yaml#L1271-L1274
 # ADVISORY by construction like
 # bench.yml: nothing `needs:` it, it is not a required check, and
 # both action steps are `continue-on-error` — trend evidence, never a gate.
-# Reports need the CodSpeed GitHub App installed on the repo; auth is OIDC
-# (`id-token: write`, job-scoped per this repo's convention), no token secret.
-# Steps follow CodSpeed's documented criterion workflow; moonrepo/setup-rust
-# installs cargo-codspeed via binstall (revisit if taiki-e/install-action adds
-# it).
+# Reports need the CodSpeed GitHub App installed on the repo
+# (https://codspeed.io/docs/integrations/providers/github#account-permissions);
+# auth is OIDC (`id-token: write`, job-scoped per this repo's convention), no
+# token secret (https://codspeed.io/docs/integrations/ci/github-actions#1-create-the-benchmarks-workflow).
+# Steps follow CodSpeed's documented criterion workflow
+# (https://codspeed.io/docs/benchmarks/rust/criterion#running-the-benchmarks-in-your-ci);
+# moonrepo/setup-rust installs cargo-codspeed via binstall
+# (https://github.com/moonrepo/setup-rust/blob/v1.3.0/dist/index.js#L51251-L51254;
+# revisit if taiki-e/install-action adds it, which
+# https://github.com/taiki-e/install-action/blob/v2.90.5/TOOLS.md does not list).
 #
 # TWO action steps rather than one `mode: simulation,memory`: the runner uploads
-# only after EVERY mode's run part completes, so a single process drops an
-# already-good simulation result whenever the newer memory instrument fails.
-# The build takes no mode — both instruments consume the same build today.
+# only after EVERY mode's run part completes
+# (https://github.com/CodSpeedHQ/runner/blob/v5.6.3/src/executor/orchestrator.rs#L143-L172),
+# so a single process drops an already-good simulation result whenever the newer
+# memory instrument fails. The build names no mode: both instruments run the
+# analysis build, its default
+# (https://github.com/CodSpeedHQ/codspeed-rust/blob/v6.0.0/crates/cargo-codspeed/src/measurement_mode.rs#L5-L8,
+# `#L35-L41`).
 on:
   # A PR compares against the latest base-branch commit that has a run
-  # (codspeed.io/docs/features/understanding-the-metrics), so a main push that
-  # touches no Rust needs none.
+  # (https://codspeed.io/docs/features/understanding-the-metrics#pull-request),
+  # so a main push that touches no Rust needs none.
   push:
     branches: [main]
     paths: &rust-paths
@@ -50,7 +63,7 @@ jobs:
     if: ${{ !github.event.pull_request.draft }}
     # One Ubuntu release for a PR's run and the main run it is diffed against,
     # else `-latest` moving to the next shows up as a regression
-    # (codspeed.io/docs/instruments/cpu/regression-causes).
+    # (https://codspeed.io/docs/instruments/cpu/regression-causes#toolchain-updates).
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -84,20 +97,22 @@ jobs:
           cargo codspeed build -p pixtuoid --no-default-features
       # Non-required is not enough: a red step still reaches mergeStateStatus
       # (#964 sat gated on a red simulation while memory was already forgiven).
-      - uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5.6.3
+      - uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
         continue-on-error: true
         with:
           mode: simulation
           run: cargo codspeed run
-      - uses: CodSpeedHQ/action@af75f77f17a054769abefaa42fe8dc2975469b5f # v5.6.3
+      - uses: CodSpeedHQ/action@b1f28b5eccf7cb5bfe6a2a89cb3053eb67f1150c # v5.8.0
         continue-on-error: true
         with:
           mode: memory
           # One CPU makes `pixtuoid_scene::par::cores` one, so no frame splits
           # across threads, whose allocations interleave in the scheduler's
           # order and move the counts and peak with no code change
-          # (codspeed.io/docs/instruments/memory).
+          # (https://codspeed.io/docs/instruments/memory#limitations).
           run: taskset -c 0 cargo codspeed run
           # Resident memory also follows the allocator's retention and the
-          # kernel's lazy paging (same page), not just what the code asks for.
+          # kernel's lazy paging
+          # (https://codspeed.io/docs/instruments/memory#allocated-vs-physical-memory),
+          # not just what the code asks for.
           disable-memory-track-physical: true

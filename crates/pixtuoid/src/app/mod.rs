@@ -1,7 +1,7 @@
 //! The program behind `main`: parse the command line, set up the terminal,
 //! logging and crash hook, and dispatch the subcommand. The binary is only
 //! `main.rs`'s call into [`run`] and its error report
-//! (<https://doc.rust-lang.org/book/ch12-03-improving-error-handling-and-modularity.html>).
+//! (<https://doc.rust-lang.org/1.100.0/book/ch12-03-improving-error-handling-and-modularity.html#separation-of-concerns-for-binary-projects>).
 
 mod crash;
 pub(crate) mod logging;
@@ -305,7 +305,8 @@ fn refresh_plugins(
         return;
     }
     for t in refreshed {
-        let _ = writeln!(out, "{}", sources::refreshed_notice(t));
+        let notice = sources::refreshed_notice(t, &crate::panels::reconnect_pointer());
+        let _ = writeln!(out, "{notice}");
     }
 }
 
@@ -318,21 +319,30 @@ fn warn_broken_installs(connected: &std::collections::HashSet<String>) {
         if !connected.contains(t.core_source) {
             continue;
         }
-        if let Some(line) =
-            broken_install_warning(t.core_source, &doctor::diagnose(t.core_source, "", None))
-        {
+        let diag = doctor::diagnose(t.core_source, "", None);
+        if let Some(line) = broken_install_warning(t.core_source, &diag, (t.presence_probe)()) {
             let _ = writeln!(std::io::stderr(), "{line}");
         }
     }
 }
 
-/// [`warn_broken_installs`]'s line for `source`, when its install is broken.
-fn broken_install_warning(source: &str, diag: &doctor::SourceDiagnostics) -> Option<String> {
-    diag.broken_summary().map(|broken| {
-        format!(
-            "⚠ pixtuoid: {source} {broken} — reconnect in the Sources panel (press {})",
-            crate::panels::keys::SOURCES
-        )
+/// [`warn_broken_installs`]'s line for connected `source`, whose CLI `present`
+/// says this machine has, when its install is broken.
+fn broken_install_warning(
+    source: &str,
+    diag: &doctor::SourceDiagnostics,
+    present: bool,
+) -> Option<String> {
+    let health = sources::row_health(diag)?;
+    let sources::Health::Broken { summary, .. } = &health else {
+        return None;
+    };
+    let line = format!("⚠ pixtuoid: {source} {summary}");
+    Some(match health.remedy(sources::conn_state(!present, true)) {
+        Some(sources::Remedy::Reconnect) => {
+            format!("{line} — {}", crate::panels::reconnect_pointer())
+        }
+        _ => line,
     })
 }
 
@@ -350,13 +360,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            broken_install_warning("hermes", &broken).as_deref(),
+            broken_install_warning("hermes", &broken, true).as_deref(),
             Some(
                 "⚠ pixtuoid: hermes install broken: shim binary missing: /x — reconnect in the Sources panel (press s)"
             )
         );
         assert_eq!(
-            broken_install_warning("hermes", &doctor::SourceDiagnostics::default()),
+            broken_install_warning("hermes", &broken, false).as_deref(),
+            Some("⚠ pixtuoid: hermes install broken: shim binary missing: /x"),
+            "a CLI this machine lacks takes no reconnect"
+        );
+        assert_eq!(
+            broken_install_warning("hermes", &doctor::SourceDiagnostics::default(), true),
             None
         );
     }

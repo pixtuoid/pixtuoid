@@ -1,2 +1,3 @@
-# The org's queue, pixtuoid/.github's .mergify.yml (docs.mergify.com/configuration/sharing).
+# The org's queue, pixtuoid/.github's .mergify.yml
+# (https://docs.mergify.com/configuration/sharing/#extending-configuration-files).
 extends: .github

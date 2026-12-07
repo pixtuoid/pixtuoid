@@ -4,13 +4,16 @@ name: fuzz
 # main's long run grows. ADVISORY by construction: nothing
 # `needs:` it and no queue condition reads it, because a run's red can't convict
 # the PR it ran on. With no build of the base commits, which `cflite_build.yml`
-# would upload on every main push, a reproducible crash "was newly introduced"
-# (oss-fuzz infra/cifuzz/fuzz_target.py, `is_crash_novel`).
+# would upload on every main push
+# (https://github.com/google/clusterfuzzlite/blob/884713a6c30a92e5e8544c39945cd7cb630abcd1/docs/running-clusterfuzzlite/github_actions.md#continuous-builds),
+# a reproducible crash "was newly introduced"
+# (https://github.com/google/oss-fuzz/blob/ad04878a77986daa718570b0f7c277d98be76b8d/infra/cifuzz/fuzz_target.py#L52-L54,
+# https://github.com/google/oss-fuzz/blob/ad04878a77986daa718570b0f7c277d98be76b8d/infra/cifuzz/fuzz_target.py#L387-L397).
 #
 # A crash reads the same on either trigger: the run goes red and its
 # `crashes-<target>` artifact holds the input and stack, which `just fuzz` replays.
 # Nothing files an issue: GitHub notifies whoever last set the cron
-# (docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).
+# (https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs).
 on:
   pull_request:
     # As ci.yml's.

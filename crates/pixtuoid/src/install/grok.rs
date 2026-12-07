@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::install::hook_cmd::SOURCE_ENV;
 use crate::install::io;
-use crate::install::verify::{SchemaParse, ShimRef, reconnect};
+use crate::install::verify::{SchemaParse, ShimRef};
 
 /// The KEY is the detection signal; the value is only a human note for anyone
 /// who opens the file.
@@ -50,8 +50,8 @@ pub(crate) const GROK_EVENTS: &[&str] = &[
     // the two child rounds of `grok/fixtures/subagent-stop-hook-hermetic`), whatever
     // `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:467-469`'s "fires once"
     // says. `Stop` fires at session end too (`stop_gate.rs:95-111`); the `.rs` files are
-    // under `crates/codegen/xai-grok-shell/src/session/acp_session_impl/` at
-    // `xai-org/grok-build` `2bdd1d6a63`.
+    // under `crates/codegen/xai-grok-shell/src/session/acp_session_impl/`, and every
+    // cite here is at `xai-org/grok-build` `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`.
     "SubagentStart",
     "SessionEnd",
 ];
@@ -61,13 +61,15 @@ pub(crate) const GROK_EVENTS: &[&str] = &[
 /// NOTHING, and writing into `grok_home()`'s cwd fallback would land hooks grok
 /// never reads.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
-    let home = pixtuoid_core::source::grok::user_grok_home().ok_or_else(|| {
-        io::home_unset(
-            "grok's home",
-            &format!("GROK_HOME/{}", pixtuoid_core::platform::USER_HOME_VAR),
-        )
-    })?;
+    let home = pixtuoid_core::source::grok::user_grok_home().ok_or_else(home_unresolved)?;
     Ok(home.join("hooks").join("pixtuoid.json"))
+}
+
+fn home_unresolved() -> anyhow::Error {
+    io::home_unset(
+        "grok's home",
+        &pixtuoid_core::source::grok::user_grok_home_inputs().join("/"),
+    )
 }
 
 /// Presence probe for auto-detect: grok's OWN root or its canonical binary path,
@@ -104,9 +106,10 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     let path = crate::install::merge::hook_path_str(resolved)?;
     if path.contains('$') {
         anyhow::bail!(
-            "the hook binary path {path:?} contains '$' — grok env-expands hook command \
+            "the hook binary path {} contains '$' — grok env-expands hook command \
              strings at load time, so this path cannot be installed faithfully; move the \
              shim, or point {} at a '$'-free absolute path",
+            crate::display_path(resolved),
             crate::install::io::HOOK_OVERRIDE_ENV
         );
     }
@@ -172,14 +175,13 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content.trim()) else {
         return SchemaParse::broken("the grok hooks file no longer parses as JSON");
     };
-    let reconnect = reconnect(pixtuoid_core::source::grok::SOURCE_NAME);
     let mut issues = Vec::new();
     let mut shim = ShimRef::Unknown;
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
     for event in GROK_EVENTS {
         let Some(groups) = hooks.and_then(|h| h.get(*event)).and_then(|g| g.as_array()) else {
             issues.push(format!(
-                "registered grok event {event} has no hook entry — an older install; {reconnect}"
+                "registered grok event {event} has no hook entry — an older install"
             ));
             continue;
         };
@@ -187,7 +189,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             if group.get("matcher").is_some() {
                 issues.push(format!(
                     "grok event {event} carries a matcher — upstream rejects the group \
-                     (that event's hook never fires); {reconnect}"
+                     (that event's hook never fires)"
                 ));
             }
             for handler in group
@@ -203,7 +205,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                 {
                     issues.push(format!(
                         "grok event {event}'s handler lost its {SOURCE_ENV} env — events \
-                         would attribute to claude-code and be dropped; {reconnect}"
+                         would attribute to claude-code and be dropped"
                     ));
                 }
                 if let Some(cmd) = handler.get("command").and_then(|c| c.as_str())
@@ -245,6 +247,20 @@ fn extract_shim_path(cmd: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["GROK_HOME", home];
+        assert_eq!(
+            home_unresolved().to_string(),
+            io::home_unset("grok's home", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(
+            &read,
+            pixtuoid_core::source::grok::user_grok_home,
+        );
+    }
 
     #[test]
     fn the_presence_probe_reads_groks_sessions_root() {
@@ -314,9 +330,15 @@ mod tests {
 
     #[test]
     fn hook_command_rejects_a_dollar_path_loudly() {
-        let err = hook_command(Path::new("/opt/$weird/pixtuoid-hook"), false)
+        let err = hook_command(Path::new("/opt/$weird\x1b[2J/pixtuoid-hook"), false)
             .expect_err("a $-carrying path must be refused");
         let msg = format!("{err:#}");
+        assert!(msg.contains("/opt/$weird[2J/pixtuoid-hook"), "{msg:?}");
+        assert!(
+            !msg.chars()
+                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+            "{msg:?}"
+        );
         // `--hook-path` no longer exists — clap rejects it, so the remedy the
         // bail names must be one the user can actually take.
         assert!(
@@ -344,33 +366,36 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("SubagentStart");
-        let half_dead = verify_schema(&doc.to_string());
-        assert!(
-            half_dead
-                .issues
-                .iter()
-                .any(|i| i.contains("SubagentStart") && i.ends_with("reconnect Grok Build"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            ["registered grok event SubagentStart has no hook entry \u{2014} an older install"]
         );
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]["SessionEnd"][0]["hooks"][0]["env"] = json!({});
-        assert!(
-            verify_schema(&doc.to_string())
-                .issues
-                .iter()
-                .any(|i| i.contains("PIXTUOID_SOURCE"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            [
+                "grok event SessionEnd's handler lost its PIXTUOID_SOURCE env \u{2014} events \
+              would attribute to claude-code and be dropped"
+            ]
         );
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]["SessionStart"][0]["matcher"] = json!("*");
-        assert!(
-            verify_schema(&doc.to_string())
-                .issues
-                .iter()
-                .any(|i| i.contains("matcher"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            [
+                "grok event SessionStart carries a matcher \u{2014} upstream rejects the group \
+              (that event's hook never fires)"
+            ]
         );
 
-        assert!(!verify_schema("not json").issues.is_empty());
+        // The connect rewrites the whole file it owns.
+        assert_eq!(
+            verify_schema("not json").issues,
+            ["the grok hooks file no longer parses as JSON"]
+        );
     }
 
     #[test]

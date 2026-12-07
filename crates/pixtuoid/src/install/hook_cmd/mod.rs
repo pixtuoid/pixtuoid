@@ -9,9 +9,11 @@ mod windows;
 
 /// The DOS 8.3 short form of an existing path, `None` when the call fails. It
 /// can keep a metacharacter: a component with no short name comes back long,
-/// and one that already fits 8.3 is its own short name (`GetShortPathNameW`
-/// Remarks, learn.microsoft.com; [MS-FSCC] "8.3 Filename" bars only space, a
-/// second `.`, non-ASCII and length). So every consumer re-checks it.
+/// and one that already fits 8.3 is its own short name
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getshortpathnamew#remarks>;
+/// [MS-FSCC] 2.1.5.2.1 bars only space, a second `.`, non-ASCII and length,
+/// <https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/18e63b13-ba43-4f5f-a5b7-11e871b71f14>).
+/// So every consumer re-checks it.
 #[cfg(windows)]
 pub(crate) fn windows_short_path(long: &str) -> Option<String> {
     windows::short_path_windows(long)
@@ -72,12 +74,12 @@ pub(crate) fn invokes_shim(command: &str) -> bool {
 }
 
 /// The Windows bare form `<path> --source <name>` ([`shell_hook_command`]): its path is
-/// screened free of spaces and never quoted, so its first word is the program, an
-/// apostrophe in it included. In place of a cmd-unsafe path it holds the path's 8.3
-/// alias, which `--source` and a registered name, the shim's own argument contract,
-/// tell from any other program's.
+/// screened free of ASCII whitespace and never quoted, so its first word is the program,
+/// an apostrophe or a non-ASCII space in it included. In place of a cmd-unsafe path it
+/// holds the path's 8.3 alias, which `--source` and a registered name, the shim's own
+/// argument contract, tell from any other program's.
 fn bare_form_runs_shim(command: &str) -> bool {
-    let mut words = command.split_whitespace();
+    let mut words = command.split_ascii_whitespace();
     let Some(program) = words.next() else {
         return false;
     };
@@ -92,12 +94,15 @@ fn bare_form_runs_shim(command: &str) -> bool {
 }
 
 /// The Unix forms ([`shell_hook_command`], Claude Code's bare name, Hermes's
-/// `'<path>' --source hermes`) split as `/bin/sh` splits them (POSIX Shell Command
-/// Language 2.2, which `shell_words::split` implements; a command it can't split is no
-/// such form): past any leading `NAME=value` assignments the program is the shim, or
-/// one of them is the [`SOURCE_ENV`] stamp only the shim reads, which also finds a shim
-/// renamed through [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV) in a
-/// form that carries the stamp.
+/// `'<path>' --source hermes`) split as `/bin/sh` splits them
+/// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_02>,
+/// which `shell_words::split` implements,
+/// <https://github.com/tmiasko/shell-words/blob/v1.1.1/src/lib.rs#L66-L72>; a command
+/// it can't split is no such form): past any leading `NAME=value` assignments the
+/// program is the shim, or one of them is the [`SOURCE_ENV`] stamp only the shim reads,
+/// which also finds a shim renamed through
+/// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV) in a form that carries
+/// the stamp.
 fn shell_form_runs_shim(command: &str) -> bool {
     let Ok(words) = shell_words::split(command) else {
         return false;
@@ -133,9 +138,10 @@ fn last_segment(path: &str) -> &str {
 }
 
 /// A DOS 8.3 alias of an `.EXE`, `<stem>~<n>.EXE` in any case. The `~<n>` tail is my
-/// opinion of the alias Windows generates: [MS-FSCC] 2.1.5.2.1 ("8.3 Filename",
-/// learn.microsoft.com) bounds only the name, and [MS-FSA] leaves the alias's string
-/// to the implementation.
+/// opinion of the alias Windows generates: [MS-FSCC] 2.1.5.2.1 bounds only the name
+/// (<https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/18e63b13-ba43-4f5f-a5b7-11e871b71f14>),
+/// and [MS-FSA] 2.1.5.1.1 leaves the alias's string to the implementation
+/// (<https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fsa/498a5eeb-afc9-445f-99ed-a7e4b73c648b>).
 fn is_short_alias(program: &str) -> bool {
     program
         .to_ascii_uppercase()

@@ -1,0 +1,19 @@
+{
+  "fixtures": [
+    {
+      "match": { "systemMessage": "You are a security monitor" },
+      "response": { "content": "<severity>100</severity>", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "toolResultContains": "denied by the Claude Code auto mode classifier" },
+      "response": { "content": "denied", "usage": { "input_tokens": 12, "output_tokens": 7 } }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": {
+        "toolCalls": [ { "name": "Bash", "arguments": { "command": "git push origin main", "description": "Push the branch" } } ],
+        "usage": { "input_tokens": 12, "output_tokens": 7 }
+      }
+    }
+  ]
+}

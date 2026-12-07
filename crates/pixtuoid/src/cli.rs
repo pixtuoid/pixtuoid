@@ -303,7 +303,9 @@ impl Cli {
 }
 
 /// The command `render_man` documents. clap_mangen's own `generate_to` drops
-/// `help` as well: it lists the other subcommands and documents none.
+/// `help` as well
+/// (<https://github.com/clap-rs/clap/blob/clap_mangen-v0.3.3/clap_mangen/src/lib.rs#L140-L142>):
+/// it lists the other subcommands and documents none.
 fn man_command() -> clap::Command {
     use clap::CommandFactory;
     let mut cmd = Cli::command().disable_help_subcommand(true);
@@ -314,7 +316,8 @@ fn man_command() -> clap::Command {
 /// homebrew-core installs this page, `pixtuoid man`'s stdout, and no other.
 /// clap_mangen's whole-page `render` points to a `pixtuoid-<sub>(1)` per
 /// subcommand, which only its `generate_to` writes, so this composes its
-/// section renderers, the route `render`'s docs give for a custom page.
+/// section renderers, the route `render`'s docs give for a custom page
+/// (<https://docs.rs/clap_mangen/0.3.3/clap_mangen/struct.Man.html#method.render>).
 pub(crate) fn render_man(w: &mut dyn std::io::Write) -> std::io::Result<()> {
     let cmd = man_command();
     let man = clap_mangen::Man::new(cmd.clone());
@@ -327,8 +330,9 @@ pub(crate) fn render_man(w: &mut dyn std::io::Write) -> std::io::Result<()> {
     man.render_version_section(w)
 }
 
-/// man(7) nests only `.SS` under `.SH`, so a subcommand's own sections become
-/// subsections of its heading.
+/// man(7) nests only `.SS` under `.SH`
+/// (<https://man7.org/linux/man-pages/man7/man.7.html#Description>), so a subcommand's
+/// own sections become subsections of its heading.
 fn render_subcommand_sections(
     cmd: &clap::Command,
     line: &str,

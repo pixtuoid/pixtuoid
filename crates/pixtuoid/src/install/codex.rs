@@ -7,7 +7,7 @@ use crate::install::host_plugin::{self, NAME};
 use crate::install::target::{CliConfig, HostRegistration, PluginCopy, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef};
 use crate::install::{io, merge};
-use pixtuoid_core::source::codex::CodexHomeUnresolved;
+use pixtuoid_core::source::codex::{CodexHomeUnresolved, HOME_ENV};
 
 pub(crate) const CODEX_EVENTS: &[&str] = &[
     "SessionStart",
@@ -70,19 +70,23 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
     host_plugin::owned_path("codex-plugin", host_plugin::HOOKS_FILE)
 }
 
-/// Core's [`codex_home`](pixtuoid_core::source::codex::codex_home), the watcher's,
-/// with each unresolved cause worded as its remedy.
+/// Core's [`codex_home`](pixtuoid_core::source::codex::codex_home), the watcher's.
 fn home() -> Result<PathBuf> {
-    pixtuoid_core::source::codex::codex_home().map_err(|unresolved| match unresolved {
+    pixtuoid_core::source::codex::codex_home().map_err(remedy)
+}
+
+/// Each cause [`home`] resolves none for, worded as its remedy.
+fn remedy(unresolved: CodexHomeUnresolved) -> anyhow::Error {
+    match unresolved {
         CodexHomeUnresolved::NotADirectory(set) => anyhow!(
-            "CODEX_HOME is {}, which is no directory, so codex itself won't start; create it or unset CODEX_HOME",
+            "{HOME_ENV} is {}, which is no directory, so codex itself won't start; create it or unset {HOME_ENV}",
             crate::display_path(&set)
         ),
         CodexHomeUnresolved::NoHome => io::home_unset(
             "Codex's home",
-            &format!("CODEX_HOME/{}", pixtuoid_core::platform::USER_HOME_VAR),
+            &pixtuoid_core::source::codex::codex_home_inputs().join("/"),
         ),
-    })
+    }
 }
 
 /// Codex's own config, where it records the marketplace and the plugin's enablement.
@@ -156,8 +160,8 @@ fn register(config: &Path) -> Result<()> {
         (
             plugin.join(".codex-plugin").join("plugin.json"),
             // No `version`: Codex then copies the plugin to a `local` dir
-            // (`codex-rs/core-plugin-common/src/installed.rs` @ rust-v0.162.1), so no
-            // release moves what it runs.
+            // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core-plugins/src/store.rs#L429-L436),
+            // so no release moves what it runs.
             json!({
                 "name": NAME,
                 "description": "Sends Codex's session events to the pixtuoid office",
@@ -165,7 +169,7 @@ fn register(config: &Path) -> Result<()> {
         ),
     ])?;
     // A repeat add of the same local source is a no-op, and of another source an
-    // error (`codex-rs/core-plugins/src/marketplace_add.rs` @ rust-v0.162.1).
+    // error (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core-plugins/src/marketplace_add.rs#L119-L145).
     if marketplace_moved_from(root)? {
         remove_marketplace()?;
     }
@@ -208,7 +212,7 @@ fn remove_marketplace() -> Result<()> {
 }
 
 /// Copy the plugin into Codex's cache, replacing an older copy, and enable it
-/// (`codex-rs/core-plugins/src/manager.rs` @ rust-v0.162.1).
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core-plugins/src/manager.rs#L2572-L2605>).
 fn add_plugin() -> Result<()> {
     CLI.run(&[
         "plugin".as_ref(),
@@ -219,8 +223,9 @@ fn add_plugin() -> Result<()> {
 }
 
 /// Whether the hooks file Codex runs, under [`PLUGINS_CACHE`]`/<marketplace>/
-/// <plugin>/`[`LOCAL_VERSION`] (`codex-rs/core-plugins/src/store.rs`
-/// @ rust-v0.162.1), differs from ours at `config`. A missing copy differs.
+/// <plugin>/`[`LOCAL_VERSION`]
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core-plugins/src/store.rs#L112-L120>),
+/// differs from ours at `config`. A missing copy differs.
 fn copy_is_stale(config: &Path) -> Result<bool> {
     let copy = PLUGINS_CACHE
         .split('/')
@@ -269,7 +274,7 @@ fn is_registered() -> Result<bool> {
 }
 
 /// Where `codex plugin add` records the plugin and whether it is enabled
-/// (`codex-rs/config/src/plugin_edit.rs` @ rust-v0.162.1).
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/plugin_edit.rs#L90-L103>).
 fn plugin_entry(doc: &toml::Value) -> Option<&toml::Value> {
     doc.get(PLUGINS)?.get(host_plugin::plugin_id().as_str())
 }
@@ -321,6 +326,22 @@ _pixtuoid = true
         temp_env::with_var("CODEX_HOME", Some(&missing), || {
             let err = format!("{:#}", config_toml().unwrap_err());
             assert!(err.contains("which is no directory"), "{err}");
+        });
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let read: &[&str] = if cfg!(windows) {
+            &["CODEX_HOME"]
+        } else {
+            &["CODEX_HOME", "HOME"]
+        };
+        assert_eq!(
+            remedy(CodexHomeUnresolved::NoHome).to_string(),
+            io::home_unset("Codex's home", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(read, || {
+            pixtuoid_core::source::codex::codex_home().ok()
         });
     }
 

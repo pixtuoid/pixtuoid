@@ -7,8 +7,8 @@ use anyhow::{Context, Result, anyhow};
 
 /// [`pixtuoid_core::platform::path_env`] that ALSO requires an ABSOLUTE path — for XDG base-dir reads
 /// (`XDG_CONFIG_HOME`/`XDG_STATE_HOME`): the XDG spec says a relative path
-/// should be considered invalid and ignored (<https://specifications.freedesktop.org/basedir/latest/#basics>), and an empty
-/// variable takes its default (<https://specifications.freedesktop.org/basedir/latest/#variables>); else config/log/pack
+/// should be considered invalid and ignored (<https://specifications.freedesktop.org/basedir/0.8/#basics>), and an empty
+/// variable takes its default (<https://specifications.freedesktop.org/basedir/0.8/#variables>); else config/log/pack
 /// land CWD-relative, silently bypassing `~/.config`. NOT for user-chosen paths like `PIXTUOID_LOG`, which
 /// may legitimately be relative.
 pub(crate) fn nonempty_abs_env(name: &str) -> Option<PathBuf> {
@@ -76,6 +76,29 @@ pub(crate) fn home_unset(what: &str, vars: &str) -> anyhow::Error {
     anyhow!("cannot resolve {what} ({vars} unset); set one")
 }
 
+/// Each of a target's home inputs, the [`home_unset`] list, set alone to a
+/// directory with the rest unset, is enough for `resolve` to resolve under it:
+/// none is a variable the resolver never reads or can't use alone.
+#[cfg(test)]
+pub(crate) fn assert_each_home_input_resolves_alone(
+    inputs: &[&str],
+    resolve: impl Fn() -> Option<PathBuf>,
+) {
+    let dir = tempfile::TempDir::new().unwrap();
+    for input in inputs {
+        let vars: Vec<_> = inputs
+            .iter()
+            .map(|v| (*v, (v == input).then_some(dir.path())))
+            .collect();
+        temp_env::with_vars(vars, || {
+            assert!(
+                resolve().is_some_and(|p| p.starts_with(dir.path())),
+                "{input} alone"
+            );
+        });
+    }
+}
+
 /// The remedy sentence for "the shim isn't where we looked", shared by every site
 /// that offers one. It names [`HOOK_OVERRIDE_ENV`]: the `--hook-path`
 /// flag these messages used to advertise no longer exists, so clap answers it with
@@ -122,7 +145,7 @@ fn default_hook_binary_from(
     Err(anyhow!(
         "could not locate pixtuoid-hook (not on PATH, and not beside the pixtuoid \
          binary at {}); {SHIM_LOCATE_REMEDY}",
-        dir.display()
+        crate::display_path(&dir)
     ))
 }
 
@@ -342,7 +365,8 @@ fn create_parent(target: &Path) -> Result<()> {
 /// pre-planted at `<target>.lock` fails the open rather than making us flock an
 /// arbitrary file, and an owner-only CREATE mode so a co-located user can't
 /// open+flock it and wedge every install/uninstall AND every config save
-/// (`flock(2)` grants an exclusive lock through a read-only descriptor, so a
+/// (`flock(2)` grants an exclusive lock through a read-only descriptor,
+/// <https://man7.org/linux/man-pages/man2/flock.2.html#DESCRIPTION>, so a
 /// umask-default 0644 sidecar would be enough for them).
 fn open_lock_sidecar(lock_path: &Path) -> std::io::Result<File> {
     let mut opts = OpenOptions::new();
@@ -452,7 +476,7 @@ impl HostCli {
         self.locate().with_context(|| {
             format!(
                 "`{command}` is not on PATH; pixtuoid installs its hooks as a plugin \
-                 through it — put it on PATH and reconnect"
+                 through it — put it on PATH"
             )
         })
     }
@@ -605,7 +629,8 @@ fn locked(child: &Shared) -> std::sync::MutexGuard<'_, Box<dyn process_wrap::std
 
 /// How [`kill_running`] reaches a running CLI: its process group, which it
 /// leads, and which a terminal's Ctrl-C never reaches, since INTR signals the
-/// foreground group only (POSIX Base Definitions 11.1.9).
+/// foreground group only
+/// (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap11.html#tag_11_01_09>).
 #[cfg(unix)]
 pub(crate) type KillHandle = u32;
 
@@ -843,6 +868,20 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains(HOOK_OVERRIDE_ENV), "got: {e}");
+    }
+
+    #[test]
+    fn the_locate_refusal_quotes_the_exe_dir_without_terminal_unsafe_chars() {
+        let dir = PathBuf::from("/no/such\x1b[2J\u{202E}dir");
+        let e = default_hook_binary_from(|| None, "", || Ok(dir))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !e.chars()
+                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+            "{e:?}"
+        );
+        assert!(e.contains("/no/such[2Jdir"), "{e:?}");
     }
 
     #[cfg(unix)]

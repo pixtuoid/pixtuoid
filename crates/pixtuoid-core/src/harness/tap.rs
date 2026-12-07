@@ -66,7 +66,7 @@ impl Endpoint {
 
 /// `WaitNamedPipeW` "returns immediately" when no instance exists, and is
 /// nonzero when "at least one instance of the pipe [is] available", connecting
-/// none (learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-waitnamedpipew).
+/// none (<https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-waitnamedpipew#remarks>).
 #[cfg(windows)]
 fn pipe_accepting(name: &Path) -> bool {
     /// Long enough to find a free instance, short enough to poll with.
@@ -176,12 +176,13 @@ impl Tap {
         }
     }
 
-    /// Every payload so far.
-    pub fn payloads(&self) -> Vec<String> {
-        self.lines
-            .lock()
+    /// Every payload so far, as the shim sent it.
+    pub fn payloads(&self) -> Vec<super::WireLine> {
+        (self.lines.lock())
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
+            .iter()
+            .map(|line| super::WireLine::unchecked(line.clone()))
+            .collect()
     }
 
     /// Why the listener stopped accepting, if it has.
@@ -252,7 +253,9 @@ mod tests {
         while tap.len() < n && started.elapsed() < PATIENCE {
             std::thread::sleep(POLL);
         }
-        tap.payloads()
+        (tap.payloads().iter())
+            .map(|line| line.as_str().to_owned())
+            .collect()
     }
 
     #[test]

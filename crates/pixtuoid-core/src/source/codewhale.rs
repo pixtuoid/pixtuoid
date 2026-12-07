@@ -94,13 +94,17 @@ pub(crate) const SUBAGENT_TOOL: &str = "agent";
 
 /// The [`SUBAGENT_TOOL`] actions that hand the turn to a child, so the PARENT
 /// reads "Delegating": upstream's `Start` aliases dispatch one and its `Wait`
-/// aliases block on it, while the other actions only read or steer one.
+/// aliases block on it
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/tools/subagent/mod.rs#L14611-L14626>),
+/// while the other actions only read or steer one.
 pub(crate) const DELEGATING_ACTIONS: &[&str] =
     &["start", "spawn", "run", "wait", "join", "await", "block"];
 
 /// Whether an [`SUBAGENT_TOOL`] call is one of the [`DELEGATING_ACTIONS`].
 /// Mirrors upstream's resolver: the first non-null, non-blank `action`/`op`,
-/// case-folded, and start when absent.
+/// case-folded, and start when absent
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/tools/subagent/mod.rs#L14607-L14611>,
+/// `#L19218-L19242`).
 fn agent_call_delegates(args: Option<&Value>) -> bool {
     let action = ["action", "op"]
         .into_iter()

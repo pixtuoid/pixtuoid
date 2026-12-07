@@ -3,60 +3,60 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ModelInfo:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     model: grok-4.6
     effort: ~
 - ToolUseStart:
-    agent_id: 9036986911203002559
-    tool_use_id: call_ASvcHr5cwolPqBGq
+    agent_id: 18159550041528111243
+    tool_use_id: call_lvrVBdoiZbqb80zu
     detail:
       Generic:
         display: read_file
 - ToolUseEnd:
-    agent_id: 9036986911203002559
-    tool_use_id: call_ASvcHr5cwolPqBGq
+    agent_id: 18159550041528111243
+    tool_use_id: call_lvrVBdoiZbqb80zu
 - TurnEnd:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     turn:
-      Id: f913533e-0e8c-443f-9940-710ea4b01701
+      Id: 02979531-ea82-4554-ae37-a92b23ec6d8d
 - SessionEnd:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     as_child: false
 - SessionStart:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     source: grok
-    session_id: 01a2082a-a541-7542-90d5-9b382ebcd4e7
+    session_id: 01a23b4d-67c9-73e1-951d-c2a4590241c7
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     source: grok
-    session_id: 01a2082a-a541-7542-90d5-9b382ebcd4e7
+    session_id: 01a23b4d-67c9-73e1-951d-c2a4590241c7
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     turn:
-      Id: f913533e-0e8c-443f-9940-710ea4b01701
+      Id: 02979531-ea82-4554-ae37-a92b23ec6d8d
 - Identity:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     source: grok
-    session_id: 01a2082a-a541-7542-90d5-9b382ebcd4e7
+    session_id: 01a23b4d-67c9-73e1-951d-c2a4590241c7
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 9036986911203002559
-    tool_use_id: call_ASvcHr5cwolPqBGq
+    agent_id: 18159550041528111243
+    tool_use_id: call_lvrVBdoiZbqb80zu
     detail:
       Generic:
         display: read_file
 - Identity:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     source: grok
-    session_id: 01a2082a-a541-7542-90d5-9b382ebcd4e7
+    session_id: 01a23b4d-67c9-73e1-951d-c2a4590241c7
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 9036986911203002559
-    tool_use_id: call_ASvcHr5cwolPqBGq
+    agent_id: 18159550041528111243
+    tool_use_id: call_lvrVBdoiZbqb80zu
 - SessionEnd:
-    agent_id: 9036986911203002559
+    agent_id: 18159550041528111243
     as_child: false

@@ -193,9 +193,9 @@ fn fold_migrates_a_rebound_id_and_keeps_the_old_pids_sibling() {
     assert_eq!(ladder.pid_died(1), vec!["b".to_string()]);
 }
 
-/// A CC session resumed in a second terminal: two live processes each
-/// register it under their own pid ("messages from both interleave",
-/// code.claude.com/docs/en/sessions), so either one's death alone leaves it running.
+/// A CC session resumed in a second terminal, both writing to one transcript
+/// (<https://code.claude.com/docs/en/sessions#branch-a-session>): two live processes
+/// each register it under their own pid, so either one's death alone leaves it running.
 #[cfg(unix)]
 #[test]
 fn a_session_two_live_registry_entries_hold_outlives_either_exit() {
@@ -2699,6 +2699,55 @@ async fn a_meta_file_written_after_the_transcripts_last_line_is_read() {
     assert_eq!(links(&second), 1, "{second:?}");
 }
 
+/// A meta file Claude Code's agent listing still reads, one of 1 MiB (`JRe` in
+/// the 2.1.332 bundle), is read, though its adopt check refuses one past
+/// 64 KiB; one whose value ends a byte past the cap is not.
+#[tokio::test]
+async fn a_meta_file_is_read_to_the_cap_claude_codes_agent_listing_reads_one_to() {
+    fn meta_file(_t: &str, s: &str, _v: &serde_json::Value) -> Vec<AgentEvent> {
+        vec![AgentEvent::ParentLink {
+            agent_id: AgentId::from_parts(s, "agent-a1"),
+            parent_id: AgentId::from_parts(s, "p"),
+            background: false,
+        }]
+    }
+    let decoders = SourceDecoders {
+        decode_line: t_decode_lifecycle,
+        meta_file: Some(crate::source::decoder::MetaFile {
+            suffix: ".meta.json",
+            has_one: |_| true,
+            decode: meta_file,
+        }),
+        ..t_decoders()
+    };
+    let cap = crate::source::decoder::MetaFile::MAX_BYTES;
+    assert_eq!(
+        cap,
+        1 << 20,
+        "Claude Code's agent listing (`JRe`) caps one at 1 MiB"
+    );
+    for (len, read) in [(cap, true), (cap + 1, false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("agent-a1.jsonl");
+        tokio::fs::write(&path, "{\"type\":\"tool_use\"}\n")
+            .await
+            .unwrap();
+        let (open, close) = ("{\"pad\":\"", "\"}");
+        let pad = "x".repeat(len - open.len() - close.len());
+        tokio::fs::write(
+            dir.path().join("agent-a1.meta.json"),
+            format!("{open}{pad}{close}"),
+        )
+        .await
+        .unwrap();
+        let (cursors, seen) = Default::default();
+        let events =
+            walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+        let linked = (events.iter()).any(|(_, e)| matches!(e, AgentEvent::ParentLink { .. }));
+        assert_eq!(linked, read, "{len} bytes");
+    }
+}
+
 /// A Workflow journal over the pending cap claims no slot of its own, and the
 /// rescan of its tail sends the agent ends it holds.
 #[tokio::test]
@@ -3634,7 +3683,7 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
 }
 
 #[tokio::test]
-async fn an_unterminated_last_record_is_held_back_by_the_watcher_and_the_census_alike() {
+async fn an_unterminated_last_record_is_held_back_by_the_watcher() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("held-back.jsonl");
     let body = task_dispatch_line("tu_done") + task_dispatch_line("tu_pending").trim_end();
@@ -3650,22 +3699,7 @@ async fn an_unterminated_last_record_is_held_back_by_the_watcher_and_the_census_
         &seen,
     )
     .await;
-    let censused = crate::harness::Drive::transcript_at(crate::source::omp::SOURCE_NAME, &path)
-        .expect("omp is transcript-bearing")
-        .body(body.as_bytes());
-    let census_tuids: Vec<String> = censused
-        .events
-        .iter()
-        .filter_map(|e| match e {
-            AgentEvent::ToolUseStart {
-                tool_use_id: Some(t),
-                ..
-            } => Some(t.clone()),
-            _ => None,
-        })
-        .collect();
     assert_eq!(task_start_tuids(&watched), ["tu_done"]);
-    assert_eq!(census_tuids, task_start_tuids(&watched));
 }
 
 #[tokio::test]

@@ -3,6 +3,7 @@ use crate::harness::hermetic::{
     ConfigFile, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn,
     TurnExit, tui,
 };
+use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
 
 /// codex's TUI flags, its cites at `rust-v0.163.0`. On-request lets the model
@@ -30,7 +31,7 @@ const TUI: tui::Tui = tui::Tui {
 
 /// The exec approval dialog, answered "No, and tell Codex what to do
 /// differently", which aborts the turn
-/// (`tui/src/bottom_pane/approval_overlay.rs:911-915`).
+/// (`tui/src/bottom_pane/approval_overlay.rs:952-956` at `rust-v0.172.0`).
 const GATE: tui::Gate = tui::Gate {
     shows: "Would you like to run the following command?",
     keys: &[tui::Key::Esc],
@@ -57,9 +58,9 @@ const TUI_POLICY: tui::Tui = tui::Tui { gates: &[], ..TUI };
 
 /// Code mode: the model's `exec` cell runs JavaScript whose tools are nested
 /// calls (`code-mode-protocol/src/description.rs:23-48` at `rust-v0.164.0`),
-/// off by default for the profile's model (`features/src/lib.rs:1198-1201`,
-/// `core/src/tools/mod.rs:65-75`; `models-manager/models.json` gives
-/// `gpt-5.5` no `tool_mode`).
+/// off by default for the profile's model (at `rust-v0.172.0`:
+/// `features/src/lib.rs:1356-1359`, `core/src/tools/mod.rs:69-79`, and
+/// `models-manager/models.json:1877` giving `gpt-5.5` no `tool_mode`).
 const CODE_MODE: [&str; 2] = ["-c", "features.code_mode=true"];
 
 /// [`TUI`] in code mode.
@@ -84,10 +85,10 @@ pub(crate) const PROFILE: Profile = Profile {
     package: Package::Npm("@openai/codex"),
     plugin_types: &[],
     // A hook runs only once trusted, and trust is a hash of codex's own
-    // normalized hook identity (`codex-rs/hooks/src/engine/discovery.rs:775`)
+    // normalized hook identity (`codex-rs/hooks/src/engine/discovery.rs:992-1008`)
     // that seeding would have to re-implement; this flag is upstream's path
     // for "automation that already vets hook sources"
-    // (`codex-rs/utils/cli/src/shared_options.rs:62-64`).
+    // (`codex-rs/utils/cli/src/shared_options.rs:62-64`), both at rust-v0.172.0.
     invocation: &[
         "codex",
         "exec",
@@ -97,39 +98,49 @@ pub(crate) const PROFILE: Profile = Profile {
     second_turn: None,
     env: &[("HERMETIC_API_KEY", "{key}")],
     homes: &[],
-    // System config, requirements and managed config; `CODEX_HOME` never
-    // reaches them (`codex-rs/config/src/loader/mod.rs:69`, `:102-107`,
-    // `layer_io.rs:222-227`). On Windows they live in the known
-    // ProgramData (`:72`, `:823-885`), and skills come from the known
-    // profile, which no variable moves (`ext/skills/src/host_roots.rs:18-36`).
+    // System config and requirements, and on Unix the managed config; `CODEX_HOME`
+    // never reaches them (`codex-rs/config/src/loader/mod.rs:83`, `:116-120`,
+    // `layer_io.rs:223-228`). On Windows the first two default to the known
+    // ProgramData (`mod.rs:86`, `:849-880`, `:883-934`) unless HKLM's policy key
+    // moves requirements (`mod.rs:861-874`), a managed config is never read
+    // (`layer_io.rs:65-66`, `:106-107`), and skills come from the known profile,
+    // which no variable moves (`ext/skills/src/host_roots.rs:71-72`, `:160-166`,
+    // through `dirs` 6.0.0 per `codex-rs/Cargo.lock:7100-7101`, whose `home_dir` asks
+    // SHGetKnownFolderPath: https://docs.rs/dirs/6.0.0/dirs/fn.home_dir.html); all
+    // at rust-v0.172.0.
     system_config: PerOs {
         unix: &[HostConfig::Path("/etc/codex")],
         windows: &[
             HostConfig::Path(r"{FOLDERID_ProgramData}\OpenAI\Codex"),
+            HostConfig::Registry {
+                hive: Hive::Hklm,
+                sub: r"SOFTWARE\Policies\OpenAI\Codex",
+            },
             HostConfig::Path(r"{FOLDERID_Profile}\.agents\skills"),
         ],
     },
     // Its project config and AGENTS.md stop at the project root
-    // (`codex-rs/config/src/loader/mod.rs:1662`, `core/src/agents_md.rs:8-12`),
-    // which the recorder's `git init` makes the workspace.
+    // (`codex-rs/config/src/loader/mod.rs:1829-1834`, `core/src/agents_md.rs:7-13`
+    // at rust-v0.172.0), which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
     // `[windows]` is what codex's own setup writes for its non-admin
-    // sandbox (`codex-rs/tui/src/config_update.rs:111-126`), without which
-    // read-only exec is Forbidden (`core/src/exec_policy.rs:799-806`);
-    // only Windows reads it (`sandboxing/src/manager.rs:67-81`).
+    // sandbox (`codex-rs/core/src/windows_sandbox.rs:400-404`, `:500-505`),
+    // without which read-only exec is Forbidden (`core/src/exec_policy.rs:887-904`);
+    // only Windows reads it (`sandboxing/src/manager.rs:46-60`); all at
+    // rust-v0.172.0.
     config: &[ConfigFile {
         home: "CODEX_HOME",
         path: "config.toml",
         template: r#"# Cites at codex `rust-v0.163.0`.
 model = "gpt-5.5"
-model_provider = "aimock"
+model_provider = "{provider}"
 model_reasoning_effort = "high"
 # A trust decision would make the sandbox workspace-write
 # (`codex-rs/config/src/config_toml.rs:855-861`).
 sandbox_mode = "read-only"
 
-[model_providers.aimock]
-name = "aimock"
+[model_providers.{provider}]
+name = "{provider}"
 base_url = "http://127.0.0.1:{port}/v1"
 env_key = "HERMETIC_API_KEY"
 wire_api = "responses"
@@ -289,8 +300,9 @@ trust_level = "trusted"
             },
         },
         // The one way an exec is denied and its turn goes on: a policy hook's
-        // deny (`protocol/src/approvals.rs:377-410` offers the user no such
-        // choice), so its request clears through the rollout's output alone.
+        // deny (`protocol/src/approvals.rs:379-412` at `rust-v0.172.0` offers the
+        // user no such choice), so its request clears through the rollout's output
+        // alone.
         Scenario {
             name: "policy-deny",
             shape: Shape::Permission,

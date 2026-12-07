@@ -174,7 +174,7 @@ struct Held {
 }
 
 /// Begin and end synchronized update
-/// (<https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md>).
+/// (<https://github.com/contour-terminal/vt-extensions/blob/05050a11e793c8f4362bf4e34a59ed3f7e5105fe/synchronized-output.md#semantics>).
 const BEGIN_SYNC: &[u8] = b"\x1b[?2026h";
 const END_SYNC: &[u8] = b"\x1b[?2026l";
 
@@ -1362,8 +1362,10 @@ mod apply_key_action_tests {
         fn sources_broken_on(&mut self, source_id: &str) {
             self.sources_on(source_id, &[source_id]);
             let selected = self.ui.connection.selected;
-            self.ui.connection.rows[selected].health =
-                Some(crate::sources::Health::Broken("install broken: x".into()));
+            self.ui.connection.rows[selected].health = Some(crate::sources::Health::Broken {
+                summary: "install broken: x".into(),
+                repair: crate::install::verify::Repair::Reconnect,
+            });
         }
 
         /// Onboarding open on `welcome`, as a first run shows it.
@@ -1412,33 +1414,33 @@ mod apply_key_action_tests {
         assert_eq!(cfg.sources, [("copilot".to_string(), true)].into());
     }
 
-    /// A connect that still asks a step opens the Sources panel on it: OpenClaw's
-    /// running gateway loads the plugin only once it restarts.
+    /// A connect that still asks a step opens the Sources panel on it: running
+    /// dsh sessions load the plugin only once they restart.
     #[test]
     fn confirming_onboarding_shows_the_step_a_connect_still_asks() {
-        let state = tempfile::tempdir().expect("tempdir");
+        let home = tempfile::tempdir().expect("tempdir");
         let hook = std::env::current_exe().expect("an existing file to embed");
         temp_env::with_vars(
             [
-                ("OPENCLAW_STATE_DIR", Some(state.path().as_os_str())),
-                ("OPENCLAW_CONFIG_PATH", None),
+                ("DSH_HOME", Some(home.path().as_os_str())),
                 ("PIXTUOID_HOOK", Some(hook.as_os_str())),
             ],
             || {
                 let mut h =
-                    Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["openclaw"]));
+                    Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["dsh"]));
                 h.run_job = crate::panels::run_job;
                 h.apply(KeyAction::OnboardingConfirm);
                 h.settle();
-                assert!(h.connected.is_connected("openclaw"));
-                let step = crate::sources::post_install_hint("openclaw").expect("declared");
+                assert!(h.connected.is_connected("dsh"));
+                let step = crate::install::target::DSH.step().expect("declared");
+                let connected = format!("\u{2713} {} connected", name("dsh"));
                 assert_eq!(
                     h.ui.connection.last_result,
-                    Some(format!("\u{2713} OpenClaw connected \u{b7} {step}"))
+                    Some(format!("{connected} \u{b7} {step}"))
                 );
                 let frame = h.frame();
                 assert!(frame.contains("Sources"), "{frame}");
-                assert!(frame.contains("\u{2713} OpenClaw connected"), "{frame}");
+                assert!(frame.contains(&connected), "{frame}");
             },
         );
     }

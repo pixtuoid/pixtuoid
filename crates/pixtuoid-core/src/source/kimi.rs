@@ -1,12 +1,17 @@
 //! Kimi Code CLI (`kimi`, MoonshotAI) source — HOOK-ONLY (no transcript watcher).
 //!
 //! Session transcripts DO exist (`<KIMI_CODE_HOME>/sessions/<workDirKey>/
-//! <sessionId>/agents/main/wire.jsonl`, default home `~/.kimi-code`) but the wire
-//! format is EXPLICITLY unstable: a `WIRE_PROTOCOL_VERSION` in a first-line
-//! `metadata` record, a `wire/migration/` module, docs saying *"do not manually
-//! edit files inside `sessions/`"*, and undocumented version-specific op `type`
-//! strings. So pixtuoid does NOT tail it. The seam is **hooks**
-//! (`<KIMI_CODE_HOME>/config.toml` `[[hooks]]`), whose payload is
+//! <sessionId>/agents/main/wire.jsonl`, default home `~/.kimi-code`:
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L21>)
+//! but the wire format is EXPLICITLY unstable: a `WIRE_PROTOCOL_VERSION` in a first-line
+//! `metadata` record from a `wire/migration/` module
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/wire/record.ts#L6-L10>,
+//! `#L60-L67`, `#L80-L87`), docs saying *"do not manually edit files inside
+//! `sessions/`"*
+//! (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/guides/sessions.md?plain=1#L7-L28>),
+//! and undocumented version-specific op `type` strings. So pixtuoid does NOT
+//! tail it. The seam is **hooks** (`<KIMI_CODE_HOME>/config.toml` `[[hooks]]`:
+//! <https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L42>), whose payload is
 //! CLAUDE-CODE-SHAPED: snake_case
 //! `hook_event_name`/`session_id`/`cwd`/`tool_name`/`tool_input` with PascalCase
 //! event VALUES — **except the per-call id, which Kimi spells `tool_call_id`**
@@ -64,10 +69,12 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `-p` can dispose its agent before `Stop` (`kimi/fixtures/tool-run-hermetic`
             // has none), so a tool-less `-p` turn can re-register nothing.
             re_registers_each_turn: false,
-            // Consumed via the `Agent` tool: 0.36.1's `AgentToolInputSchema` injects
-            // `subagent_type: "coder"` when the model omits it, so `make_tool_detail`
-            // mints Task. `AgentSwarm` has NO such injection, so an omitting swarm
-            // call mints Generic instead; `true` can only over-retain a dead slot.
+            // Consumed via the `Agent` tool, which `make_tool_detail` mints Task by
+            // name. `AgentSwarm`'s `subagent_type` is optional and defaulted only
+            // as it runs
+            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/packages/agent-core-v2/src/features/swarm/tools/agent-swarm/agent-swarm.ts#L16-L23),
+            // so a swarm call omitting it mints Generic instead; `true` can only
+            // over-retain a dead slot.
             delegations_are_hook_silent: true,
             child_end_inference: ChildEndInference::TaskDrain,
             // A subagent's tool hooks carry the session's id alone
@@ -78,7 +85,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         // kimi-code 2.2.0 spawns every hook with `shell: true`, which Node runs as
         // `/bin/sh -c` on Unix and `%ComSpec%` on Windows
         // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:66-67`,
-        // https://nodejs.org/api/child_process.html): re-check both if either changes.
+        // https://nodejs.org/docs/v26.14.0/api/child_process.html#child_processspawncommand-args-options):
+        // re-check both if either changes.
         focus: FocusChannel::ShimStamp(Corroboration::OnceViaShell),
     },
     #[cfg(feature = "native")]

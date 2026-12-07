@@ -44,9 +44,9 @@ mod run {
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
         self, DUMMY_KEY, Fallback, Feed, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
-        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, Package, PerOs,
-        Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG,
-        installer_build,
+        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, PROVIDER, Package,
+        PerOs, Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface,
+        TUI_LOG, installer_build,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
@@ -92,7 +92,8 @@ mod run {
     ];
     /// npm's and uv's homes, whose caches are `~/.npm` and `~/.cache/uv`, or
     /// `%LocalAppData%\npm-cache` and `%LOCALAPPDATA%\uv\cache` on Windows
-    /// (docs.npmjs.com/cli/v11/using-npm/config, docs.astral.sh/uv/reference/storage).
+    /// (<https://docs.npmjs.com/cli/v11/using-npm/config#cache>,
+    /// <https://docs.astral.sh/uv/reference/storage/#cache-directory>).
     const PLATFORM_TOOL_INHERITED: PerOs<&[&str]> = PerOs {
         unix: &["HOME"],
         windows: &["USERPROFILE", "APPDATA", "LOCALAPPDATA"],
@@ -963,11 +964,11 @@ mod run {
 
     /// What curl writes to stdout after a transfer, "independently of if the
     /// file transfer was successful or not": the last response's code
-    /// (curl.se/docs/manpage.html, `--write-out`).
+    /// (<https://curl.se/docs/manpage.html#--write-out>).
     const RESPONSE_CODE: &str = "%{response_code}";
 
     /// The lowest HTTP status `--fail` takes as an error
-    /// (curl.se/docs/manpage.html, `--fail`).
+    /// (<https://curl.se/docs/manpage.html#--fail>).
     const HTTP_ERROR: u16 = 400;
 
     /// What [`RESPONSE_CODE`] reads when no response arrived: the code "is zero
@@ -989,8 +990,8 @@ mod run {
 
     /// `url`'s `part` written to the file `to`, never stdout: before it
     /// retries, curl removes the body the failed attempt wrote to an output
-    /// file, and none it wrote to stdout (curl.se/docs/manpage.html,
-    /// `--retry`).
+    /// file, and none it wrote to stdout
+    /// (<https://curl.se/docs/manpage.html#--retry>).
     fn curl(url: &str, part: Curl, to: &Path) -> std::io::Result<()> {
         let out = tool(CURL)
             .arg(part.flags())
@@ -1004,7 +1005,8 @@ mod run {
 
     /// Why a curl run of `url` that wrote out `stdout` ([`RESPONSE_CODE`])
     /// failed, if it did: an HTTP error or no response is a failure though
-    /// curl exited 0, as curl 8.14 does under `--retry` (curl/curl#17554).
+    /// curl exited 0, as curl 8.14 does under `--retry`
+    /// (<https://github.com/curl/curl/issues/17554>).
     fn curl_answer(
         url: &str,
         status: ExitStatus,
@@ -1045,7 +1047,7 @@ mod run {
     /// `npm install <spec>` into `dir`. An install script writes where its
     /// CLI's home variables point: grok's extracts the binary into
     /// `$GROK_HOME/bin` and repoints the `grok` there
-    /// (`crates/codegen/xai-grok-pager/npm/grok/bin/postinstall.js:26-27`), so
+    /// (`@xai-official/grok@1.0.92` `bin/postinstall.js:26-27`), so
     /// each points into the install, never at the operator's.
     fn npm_install(p: &Profile, dir: &Path, spec: &str) -> Command {
         let mut c = npm(dir, &["install", spec]);
@@ -1284,7 +1286,7 @@ mod run {
 
     /// The release GitHub marks `repo`'s latest, which `releases/latest`
     /// redirects to
-    /// (docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases).
+    /// (<https://docs.github.com/en/repositories/releasing-projects-on-github/linking-to-releases#linking-to-the-latest-release>).
     fn marked_latest(repo: &str) -> Result<Version, String> {
         let url = format!("https://github.com/{repo}/releases/latest");
         let headers = curl_get(&url, Curl::Headers).map_err(|e| e.to_string())?;
@@ -1334,7 +1336,7 @@ mod run {
     }
 
     /// As many releases as a page of GitHub's listing holds
-    /// (docs.github.com/en/rest/releases/releases#list-releases), as both of
+    /// (<https://docs.github.com/en/rest/releases/releases#list-releases--parameters>), as both of
     /// jcode's installers read a page (`scripts/install.sh:393`,
     /// `scripts/install.ps1:173` at v1.1.2).
     const RELEASES_PER_PAGE: usize = 100;
@@ -1387,13 +1389,13 @@ mod run {
             let page = page?;
             let mut stable: Vec<Version> = page.iter().filter_map(ListedRelease::stable).collect();
             let reads_on = match fallback {
-                // `scripts/install.sh:398-399`.
+                // `scripts/install.sh:398-399` at v1.1.2.
                 Fallback::Newest if stable.is_empty() => break,
                 Fallback::Newest => {
                     stable.sort_unstable_by(|a, b| b.cmp(a));
                     true
                 }
-                // `scripts/install.ps1:198`.
+                // `scripts/install.ps1:198` at v1.1.2.
                 Fallback::First => page.len() == RELEASES_PER_PAGE,
             };
             if let Some(v) = stable.into_iter().find(|v| v != marked && carries(v)) {
@@ -1512,8 +1514,10 @@ mod run {
         let name = p.invocation[0];
         match p.package {
             // Its own install scripts run, since they link the binary: npm 12
-            // blocks a dependency's unless the project's `allowScripts` names it
-            // (`npm help install-scripts`), and older npm ignores the field.
+            // blocks a dependency's unless the project's `allowScripts` allows it
+            // (https://docs.npmjs.com/cli/v12/commands/npm-install-scripts#description),
+            // and npm 11 only one the field denies
+            // (https://github.com/npm/cli/blob/v11.21.3/workspaces/arborist/lib/arborist/rebuild.js#L206-L208).
             Package::Npm(package) => {
                 let spec = format!("{package}@{version}");
                 install_once(&prefix, |dir| {
@@ -1560,8 +1564,10 @@ mod run {
                     // A workspace's members, a Python of uv's own at the tag's pin and
                     // no operator's uv config, as hermes's installer syncs
                     // (`pm/environment.py:406-409`, `scripts/install.sh:21` at v0.22.2);
-                    // `UV_NO_CONFIG` is `--no-config`, which disables `.python-version`
-                    // discovery too (docs.astral.sh/uv/concepts/python-versions).
+                    // `UV_NO_CONFIG` is `--no-config`
+                    // (https://docs.astral.sh/uv/reference/environment/#uv_no_config),
+                    // which disables `.python-version` discovery too
+                    // (https://docs.astral.sh/uv/concepts/python-versions/#python-version-files).
                     let python = std::fs::read_to_string(src.join(".python-version"))?;
                     let mut sync = tool(UV);
                     sync.args(["sync", "--frozen", "--all-packages", "--managed-python"])
@@ -1584,7 +1590,7 @@ mod run {
             }
             // As agy's own installer does: the build's SHA-512 against the
             // manifest's, then its tarball's binary installed under the CLI's
-            // name (antigravity.google/cli/install.sh, `:54`, `:191-196`, `:210`).
+            // name (https://antigravity.google/cli/install.sh, `:54`, `:191-196`, `:210`).
             Package::UpdaterManifest {
                 manifest,
                 platforms,
@@ -1630,10 +1636,13 @@ mod run {
     /// How to start an installed command; on Windows not the `.cmd` npm
     /// writes. std runs a batch file's arguments through `cmd.exe` escaping,
     /// refuses at spawn any it "might not be possible to safely escape", and
-    /// says not to rely on it (std::process, "Batch file special handling"):
-    /// a CLI's free-text prompt is one. And std's `kill` is `TerminateProcess`,
-    /// which ends only "the specified process" (learn.microsoft.com), so
-    /// aimock's node would outlive a killed npm shim.
+    /// says not to rely on it
+    /// (<https://doc.rust-lang.org/1.100.0/std/process/index.html#batch-file-special-handling>):
+    /// a CLI's free-text prompt is one. And std's `kill` is `TerminateProcess`
+    /// (<https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sys/process/windows.rs#L725-L726>),
+    /// which ends only "the specified process"
+    /// (<https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess>),
+    /// so aimock's node would outlive a killed npm shim.
     #[derive(Debug, PartialEq, Eq)]
     struct Launch {
         program: PathBuf,
@@ -2383,12 +2392,21 @@ mod run {
             .replace(Placeholder::Workspace.as_str(), workspace)
     }
 
-    /// A profile string with its run's ports and the dummy key in it.
+    /// A profile string with its run's ports, the dummy key and the provider
+    /// name in it.
     fn expanded(template: &str, ports: Ports) -> String {
+        // A literal copy can drift from the word that selects it, as jcode's
+        // `--provider-profile` selects its config's `[providers.*]` table.
+        debug_assert!(
+            !template.contains(PROVIDER),
+            "{template:?} spells {PROVIDER}: write {}",
+            Placeholder::Provider.as_str()
+        );
         template
             .replace(Placeholder::Port.as_str(), &ports.model.to_string())
             .replace(Placeholder::DaemonPort.as_str(), &ports.daemon.to_string())
             .replace(Placeholder::Key.as_str(), DUMMY_KEY)
+            .replace(Placeholder::Provider.as_str(), PROVIDER)
     }
 
     /// `workspace` as a CLI's `getcwd` reports it: Unix's realpath (macOS's
@@ -2619,6 +2637,7 @@ mod run {
                     "\nNot run here: opencode/cancel (its TUI was never run under ConPTY) \
                      grok/permission (its TUI paints nothing under ConPTY) \
                      grok/two-turn (its TUI paints nothing under ConPTY) \
+                     copilot/esc-refusal (its TUI was never run under ConPTY) \
                      openclaw/live (its tier waits on a Unix socket)\n"
                 ),
                 "{r}"
@@ -3317,7 +3336,34 @@ mod run {
         }
 
         #[test]
-        fn every_child_of_a_run_gets_the_profiles_env_expanded() {
+        fn expanded_fills_each_placeholder_with_its_runs_value() {
+            let spelled = [
+                Placeholder::Port,
+                Placeholder::DaemonPort,
+                Placeholder::Key,
+                Placeholder::Provider,
+            ]
+            .map(Placeholder::as_str)
+            .join(" ");
+            let want = [
+                TEST_PORTS.model.to_string(),
+                TEST_PORTS.daemon.to_string(),
+                DUMMY_KEY.to_owned(),
+                PROVIDER.to_owned(),
+            ]
+            .join(" ");
+            assert_eq!(expanded(&spelled, TEST_PORTS), want);
+        }
+
+        #[cfg(debug_assertions)]
+        #[test]
+        #[should_panic(expected = "spells aimock")]
+        fn expanded_refuses_a_template_that_spells_the_provider() {
+            expanded(&format!("--provider-profile {PROVIDER}"), TEST_PORTS);
+        }
+
+        #[test]
+        fn every_child_of_a_run_gets_the_profiles_env_and_config_expanded() {
             // What a shebang's `env -S VAR=value` sets.
             let launch = Launch {
                 program: PathBuf::from("node"),
@@ -3347,25 +3393,31 @@ mod run {
                     p.source
                 );
                 for (k, v) in p.env {
-                    let want = v
-                        .replace(Placeholder::Port.as_str(), &TEST_PORTS.model.to_string())
-                        .replace(
-                            Placeholder::DaemonPort.as_str(),
-                            &TEST_PORTS.daemon.to_string(),
-                        )
-                        .replace(Placeholder::Key.as_str(), DUMMY_KEY);
+                    let want = expanded(v, TEST_PORTS);
                     assert_eq!(
                         sandbox.var_os(k),
                         Some(&OsString::from(&want)),
                         "{}: {k} misses `connect`'s children",
                         p.source
                     );
+                    // `want` is `expanded`'s own answer, so only this sees a placeholder
+                    // it leaves.
+                    if let Err(e) = Resolved::try_from(want.as_str()) {
+                        panic!("{}: {k}: {e}", p.source);
+                    }
                     // The only path past the recorder's `CLAUDE_CODE_*` scrub.
                     assert!(
                         cli_env.get(*k) == Some(&want),
                         "{}: {k} misses the CLI's `cli_env`",
                         p.source
                     );
+                }
+                for c in p.config {
+                    let file = sandbox.var(c.home).expect("a sandboxed home").join(c.path);
+                    let text = std::fs::read_to_string(&file).expect("written");
+                    if let Err(e) = Resolved::try_from(text) {
+                        panic!("{}: {}: {e}", p.source, c.path);
+                    }
                 }
                 for (var, _) in SANDBOX_HOMES {
                     let home = sandbox.var(var).expect("set");
@@ -3790,7 +3842,10 @@ mod run {
             use std::os::unix::process::ExitStatusExt;
             #[cfg(windows)]
             use std::os::windows::process::ExitStatusExt;
-            // A Unix raw status is a wait(2) word, exit code in its high byte; a
+            // A Unix raw status is a `wait` status, exit code in its high byte
+            // (libc's `WEXITSTATUS`:
+            // https://github.com/rust-lang/libc/blob/0.2.191/src/unix/linux_like/mod.rs#L1857-L1858,
+            // https://github.com/rust-lang/libc/blob/0.2.191/src/unix/bsd/mod.rs#L568-L569); a
             // Windows one is the exit code itself.
             let exit_1 = if cfg!(unix) { 1 << 8 } else { 1 };
             (ExitStatus::from_raw(0), ExitStatus::from_raw(exit_1))

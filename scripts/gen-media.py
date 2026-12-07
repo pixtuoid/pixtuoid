@@ -246,17 +246,26 @@ def run_gif(job, out_dirs, work, intermediates):
         )
 
 
-# H.264 and VP9 both require even width/height. `neighbor` keeps the art's hard
-# pixel edges, where swscale's default is bicubic. Set in `flags`, which
-# ffmpeg-scaler deprecates for `scaler`: that option exists only from FFmpeg
-# 9.0 (3503b19711), and the apt ffmpeg a CI runner has is older.
+# x264 rejects an odd width or height at 4:2:0
+# (https://code.videolan.org/videolan/x264/-/blob/b35605ace3ddf7c1a5d67a2eb553f034aef41d55/encoder/encoder.c#L514-532).
+# `neighbor` keeps the art's hard pixel edges, where swscale's default is
+# bicubic; it is set in `flags`, which ffmpeg-scaler deprecates for `scaler`
+# (https://github.com/FFmpeg/FFmpeg/blob/n9.0/doc/scaler.texi#L55-L58): that
+# option exists only from FFmpeg 9.0
+# (https://github.com/FFmpeg/FFmpeg/commit/3503b19711cc6c0494ee5272a3fe28cc5bbb2889),
+# and the apt ffmpeg a CI runner has is older: 8.0.1 on `ubuntu-latest`, Ubuntu 26.04
+# (https://github.com/actions/runner-images/blob/019926a6599fc2a2d86d8a85b0ab85e507b1923f/README.md?plain=1#L23,
+# https://launchpad.net/ubuntu/resolute/+source/ffmpeg).
 SCALE_EVEN = "scale=trunc(iw/2)*2:trunc(ih/2)*2:flags=neighbor"
 # VP9 constant-quality knob (with `-b:v 0`, no target bitrate).
 VP9_CRF = "36"
 # Without it the muxers stamp every file with ffmpeg's version (MP4's `©too`
 # atom, Matroska's MuxingApp/WritingApp) and Matroska gives each track a random
-# TrackUID (libavformat movenc.c, matroskaenc.c), so a regen whose frames did not
-# change still re-commits every clip.
+# TrackUID
+# (https://github.com/FFmpeg/FFmpeg/blob/n9.0/libavformat/movenc.c#L4854-L4857,
+# https://github.com/FFmpeg/FFmpeg/blob/n9.0/libavformat/matroskaenc.c#L2617-L2629,
+# https://github.com/FFmpeg/FFmpeg/blob/n9.0/libavformat/matroskaenc.c#L3597-L3600),
+# so a regen whose frames did not change still re-commits every clip.
 BITEXACT = ("-fflags", "+bitexact")
 
 

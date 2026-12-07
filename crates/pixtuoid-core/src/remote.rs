@@ -457,7 +457,8 @@ const PIN_BYTES: usize = 32;
 /// ([universal links](https://developer.apple.com/documentation/xcode/allowing-apps-and-websites-to-link-to-your-content));
 /// until then, or with no App installed, it opens the site's page. The fields ride
 /// the fragment, which a browser keeps: "the fragment identifier is separated from
-/// the rest of the URI prior to a dereference" (RFC 3986 §3.5).
+/// the rest of the URI prior to a dereference"
+/// (<https://www.rfc-editor.org/rfc/rfc3986#section-3.5>).
 const PAIR_LINK_PREFIX: &str = concat!(env!("CARGO_PKG_HOMEPAGE"), "/pair/#");
 
 const VERSION_KEY: &str = "v";
@@ -467,9 +468,10 @@ const PORT: &str = "port";
 /// TXT record [`SERVICE_TYPE`] announces it with.
 pub const SPKI_KEY: &str = "spki";
 
-/// The DNS-SD service type a server announces itself as (RFC 6763 §7), and a
-/// device browses for: the instance it finds is one it already holds the pin of
-/// from a QR, matched by the TXT record's [`SPKI_KEY`] and checked again by TLS.
+/// The DNS-SD service type a server announces itself as
+/// (<https://www.rfc-editor.org/rfc/rfc6763#section-7>), and a device browses
+/// for: the instance it finds is one it already holds the pin of from a QR,
+/// matched by the TXT record's [`SPKI_KEY`] and checked again by TLS.
 pub const SERVICE_TYPE: &str = "_pixtuoid._tcp";
 const CODE: &str = "code";
 const EXPIRES: &str = "expires";
@@ -1837,9 +1839,10 @@ mod tests {
                 Changed::new("kimi", true, Outcome::NoOp, false, None, None),
             ),
             changed("changed-no-cli", Changed::no_cli("kimi")),
+            changed("changed-failed", Changed::failed("kimi", false, false)),
             changed(
-                "changed-failed",
-                Changed::new("kimi", false, Outcome::Failed, false, None, None),
+                "changed-failed-by-hand",
+                Changed::failed("kimi", true, true),
             ),
             machine("machine-linux", Os::Linux),
             machine("machine-windows", Os::Windows),

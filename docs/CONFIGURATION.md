@@ -140,7 +140,7 @@ uninvited.
   and cpal can't load it later yet
   ([cpal#1421](https://github.com/RustAudio/cpal/issues/1421)). Homebrew's
   Linux bottle brings `alsa-lib`
-  ([formula](https://github.com/Homebrew/homebrew-core/blob/main/Formula/p/pixtuoid.rb)).
+  ([formula](https://github.com/Homebrew/homebrew-core/blob/0ce7fa3412710debd67d6bb1a0a124b155af1e7c/Formula/p/pixtuoid.rb#L21-L23)).
   `cargo install` needs `pkg-config` and the ALSA headers, `libasound2-dev`
   on Debian and Ubuntu or `alsa-lib-devel` on Fedora
   ([alsa-sys](https://github.com/diwic/alsa-sys/blob/v0.4.0/build.rs#L7-L11)),
@@ -217,7 +217,7 @@ you can't read, `pixtuoid run` refuses to start the office and says why:
   *empty* `$NO_COLOR` doesn't turn color off, and is ignored.
 - **`$TERM=dumb`** means the terminal can't show escape sequences or color at
   all: ncurses' `dumb` entry has no such capability
-  ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html)).
+  ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html#tic-dumb)).
 
 Use a graphical terminal, or `pixtuoid run --headless` for a plain-text
 summary, which works without color. `pixtuoid doctor` shows the color status.

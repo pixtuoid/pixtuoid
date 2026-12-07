@@ -161,8 +161,9 @@ fn module_dir(file: &Path) -> PathBuf {
 
 /// Whether a written `c` reaches a glyph: one that takes no cell (a control,
 /// a bidi mark) draws nothing, and a private-use code point means nothing
-/// outside a private agreement (Unicode §23.5), here a painter's in-band
-/// marker.
+/// outside a private agreement
+/// (<https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-23/#G19184>),
+/// here a painter's in-band marker.
 fn drawn(c: char) -> bool {
     let private_use = matches!(c, '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..='\u{10ffff}');
     pixtuoid_scene::display::text::cells(c.encode_utf8(&mut [0; 4])) > 0 && !private_use

@@ -1,22 +1,25 @@
 //! CodeWhale hook install target.
 //!
 //! The `[hooks]` table holds a single `hooks` ARRAY of `{event, command}`
-//! entries — NOT Codex's per-event group keys, NOT Claude's nested
-//! `{matcher, hooks}`.
+//! entries (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L355-L358>, `#L244-L251`) — NOT Codex's
+//! per-event group keys, NOT Claude's nested `{matcher, hooks}`.
 //!
-//! - **Per-event command.** CodeWhale sets no event env var, so the event name
+//! - **Per-event command.** CodeWhale sets no event env var
+//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/hooks/executor.rs#L366-L451>), so the event name
 //!   is BAKED into each entry's command as ` --event <name>`; `hook_command`
 //!   returns the BASE command and `merge_install` appends the suffix.
-//! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`
-//!   (absent defaults true).
+//! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`, absent
+//!   defaulting true (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L361-L362>, `#L383-L385`, `#L497-L500`).
 //! - **`_pixtuoid` sentinel.** CodeWhale's `Hook` serde has no
-//!   `deny_unknown_fields`, so the marker round-trips; managed-entry detection
-//!   keys on it (the per-event command's last token is the event name, not the
-//!   binary, so a Codex-style command-basename fallback wouldn't apply).
+//!   `deny_unknown_fields`
+//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L242-L244>),
+//!   so the marker round-trips; managed-entry detection keys on it (the per-event
+//!   command's last token is the event name, not the binary, so a Codex-style
+//!   command-basename fallback wouldn't apply).
 
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::install::SENTINEL_KEY;
 use crate::install::target::MergeOutcome;
@@ -58,37 +61,59 @@ pub(crate) const CODEWHALE_EVENTS: &[(&str, bool)] = &[
 /// If no home resolves.
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     let home = cw_home();
+    let tilde_home = home.as_deref().ok();
     resolve_config_path(
-        cw_env("CODEWHALE_CONFIG_PATH", home.as_deref()),
-        cw_env("DEEPSEEK_CONFIG_PATH", home.as_deref()),
-        cw_env("CODEWHALE_HOME", home.as_deref()),
-        home.clone(),
+        cw_env(CONFIG_PATH_ENV, tilde_home),
+        cw_env(LEGACY_CONFIG_PATH_ENV, tilde_home),
+        cw_env(HOME_ENV, tilde_home),
+        home,
         |p| p.exists(),
     )
 }
 
-/// The OS home as CodeWhale resolves it (`crates/paths/src/lib.rs` `user_home`):
+const CONFIG_PATH_ENV: &str = "CODEWHALE_CONFIG_PATH";
+const LEGACY_CONFIG_PATH_ENV: &str = "DEEPSEEK_CONFIG_PATH";
+const HOME_ENV: &str = "CODEWHALE_HOME";
+const OS_HOME_ENV: &str = "HOME";
+const PROFILE_ENV: &str = "USERPROFILE";
+
+/// The OS home as CodeWhale resolves it
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L106-L117>):
 /// a set `HOME` decides alone and must be absolute, else `USERPROFILE`, else
 /// Windows' `HOMEDRIVE` + `HOMEPATH`, each absolute. Not mirrored: its last
 /// `dirs::home_dir` passwd lookup.
-fn cw_home() -> Option<PathBuf> {
+fn cw_home() -> Result<PathBuf, CwHomeUnresolved> {
     use pixtuoid_core::platform::path_env_trimmed;
-    if let Some(home) = path_env_trimmed("HOME") {
-        return home.is_absolute().then_some(home);
+    if let Some(home) = path_env_trimmed(OS_HOME_ENV) {
+        return if home.is_absolute() {
+            Ok(home)
+        } else {
+            Err(CwHomeUnresolved::RelativeHome(home))
+        };
     }
-    path_env_trimmed("USERPROFILE")
+    path_env_trimmed(PROFILE_ENV)
         .filter(|p| p.is_absolute())
         .or_else(|| {
             let mut p = path_env_trimmed("HOMEDRIVE").filter(|_| cfg!(windows))?;
             p.push(path_env_trimmed("HOMEPATH")?);
             Some(p).filter(|p| p.is_absolute())
         })
+        .ok_or(CwHomeUnresolved::NoHome)
 }
 
-/// A CodeWhale path variable as CodeWhale reads it (`crates/paths/src/lib.rs`
-/// `absolute_path_env`): blank is unset, text is trimmed, and a leading `~`
-/// expands against the OS home. One still relative CodeWhale refuses, as the
-/// install's refusal does.
+/// Why [`cw_home`] names none.
+#[derive(Debug, PartialEq, Eq)]
+enum CwHomeUnresolved {
+    /// No variable it reads names an absolute home.
+    NoHome,
+    /// The set `HOME`, which decides alone and is relative.
+    RelativeHome(PathBuf),
+}
+
+/// A CodeWhale path variable as CodeWhale reads it
+/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L165-L174>):
+/// blank is unset, text is trimmed, and a leading `~` expands against the OS home.
+/// One still relative CodeWhale refuses, as the install's refusal does.
 fn cw_env(name: &str, home: Option<&Path>) -> Option<PathBuf> {
     let raw = pixtuoid_core::platform::path_env_trimmed(name)?;
     // Upstream expands only text; other bytes stay verbatim, and so relative.
@@ -106,7 +131,7 @@ fn resolve_config_path(
     codewhale_config_env: Option<PathBuf>,
     deepseek_config_env: Option<PathBuf>,
     codewhale_home_env: Option<PathBuf>,
-    os_home: Option<PathBuf>,
+    os_home: Result<PathBuf, CwHomeUnresolved>,
     exists: impl Fn(&Path) -> bool,
 ) -> Result<PathBuf> {
     if let Some(p) = codewhale_config_env {
@@ -115,16 +140,29 @@ fn resolve_config_path(
     if let Some(p) = deepseek_config_env {
         return Ok(p);
     }
-    // An explicit CODEWHALE_HOME is final (`crates/config/src/lib.rs`
-    // `default_config_path`, `codewhale_home_is_explicit`).
+    // An explicit CODEWHALE_HOME is final
+    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/config_migration.rs#L12-L15).
     if let Some(h) = codewhale_home_env {
         return Ok(h.join("config.toml"));
     }
-    let Some(home) = os_home else {
-        return Err(io::home_unset(
-            "CodeWhale's home",
-            "CODEWHALE_CONFIG_PATH/DEEPSEEK_CONFIG_PATH/CODEWHALE_HOME/HOME/USERPROFILE",
-        ));
+    let home = match os_home {
+        Ok(home) => home,
+        // CodeWhale's own error for it (`crates/paths/src/lib.rs:142-150`, its
+        // text `:59-64` @ v0.10.4).
+        Err(CwHomeUnresolved::RelativeHome(home)) => bail!(
+            "cannot resolve CodeWhale's home: {OS_HOME_ENV} must be an absolute path, got {}",
+            crate::display_path(&home)
+        ),
+        Err(CwHomeUnresolved::NoHome) => {
+            let inputs = [
+                CONFIG_PATH_ENV,
+                LEGACY_CONFIG_PATH_ENV,
+                HOME_ENV,
+                OS_HOME_ENV,
+                PROFILE_ENV,
+            ];
+            return Err(io::home_unset("CodeWhale's home", &inputs.join("/")));
+        }
     };
     let modern = home.join(".codewhale").join("config.toml");
     let legacy = home.join(".deepseek").join("config.toml");
@@ -140,9 +178,9 @@ fn resolve_config_path(
 /// layout puts config elsewhere — so probe the state dirs (created by CodeWhale on
 /// first launch) rather than the file we write.
 pub(crate) fn detect_installed() -> bool {
-    let home = cw_home();
+    let home = cw_home().ok();
     // An explicit CODEWHALE_HOME suppresses the legacy dir (`legacy_deepseek_home`).
-    match cw_env("CODEWHALE_HOME", home.as_deref()) {
+    match cw_env(HOME_ENV, home.as_deref()) {
         // CodeWhale refuses a relative override (`validate_absolute_path`), so it
         // is no install; the install's refusal covers writes only.
         Some(h) => h.is_absolute() && h.exists(),
@@ -252,17 +290,20 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             None => missing.push(ev),
         }
     }
-    let mut extra = Vec::new();
+    let mut parse = assemble(&missing, !entries.is_empty(), shim, vec![]);
+    // The merge keeps the user's own switch (`merge_install`).
     if hooks
         .and_then(|h| h.get("enabled"))
         .and_then(|v| v.as_bool())
         == Some(false)
     {
-        extra.push(
-            "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire".to_string(),
+        parse.by_hand.push(
+            "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it \
+             to true by hand"
+                .to_string(),
         );
     }
-    assemble(&missing, !entries.is_empty(), shim, extra)
+    parse
 }
 
 #[cfg(test)]
@@ -359,11 +400,15 @@ mod tests {
                 ("USERPROFILE", Some(profile.path().to_str().unwrap())),
             ],
             || {
-                assert!(
-                    cw_home().is_none(),
+                assert_eq!(
+                    cw_home(),
+                    Err(CwHomeUnresolved::RelativeHome("rel/home".into())),
                     "a relative HOME is no home, not a fallback"
                 );
-                assert!(default_config_path().is_err());
+                assert_eq!(
+                    default_config_path().unwrap_err().to_string(),
+                    "cannot resolve CodeWhale's home: HOME must be an absolute path, got rel/home"
+                );
             },
         );
     }
@@ -397,14 +442,18 @@ mod tests {
             Some("/custom/cw.toml".into()),
             Some("/custom/ds.toml".into()),
             Some("/ignored/home".into()),
-            Some(PathBuf::from("/home/u")),
+            Ok(PathBuf::from("/home/u")),
             |_| panic!("exists() must not be consulted when an env override is set"),
         )
         .unwrap();
         assert_eq!(p, PathBuf::from("/custom/cw.toml"));
-        let p = resolve_config_path(None, Some("/custom/ds.toml".into()), None, None, |_| {
-            panic!("exists() must not be consulted when an env override is set")
-        })
+        let p = resolve_config_path(
+            None,
+            Some("/custom/ds.toml".into()),
+            None,
+            Err(CwHomeUnresolved::NoHome),
+            |_| panic!("exists() must not be consulted when an env override is set"),
+        )
         .unwrap();
         assert_eq!(p, PathBuf::from("/custom/ds.toml"));
     }
@@ -415,28 +464,27 @@ mod tests {
         let os_home = PathBuf::from("/home/u");
         let modern = PathBuf::from(cw_home).join("config.toml");
         let legacy = os_home.join(".deepseek").join("config.toml");
-        let p = resolve_config_path(
-            None,
-            None,
-            Some(cw_home.into()),
-            Some(os_home.clone()),
-            |q| q == modern,
-        )
+        let p = resolve_config_path(None, None, Some(cw_home.into()), Ok(os_home.clone()), |q| {
+            q == modern
+        })
         .unwrap();
         assert_eq!(p, modern);
-        let p = resolve_config_path(
-            None,
-            None,
-            Some(cw_home.into()),
-            Some(os_home.clone()),
-            |q| q == legacy,
-        )
+        let p = resolve_config_path(None, None, Some(cw_home.into()), Ok(os_home.clone()), |q| {
+            q == legacy
+        })
         .unwrap();
         assert_eq!(
             p, modern,
             "an explicit CODEWHALE_HOME never falls back to .deepseek"
         );
-        let p = resolve_config_path(None, None, Some(cw_home.into()), None, |_| false).unwrap();
+        let p = resolve_config_path(
+            None,
+            None,
+            Some(cw_home.into()),
+            Err(CwHomeUnresolved::NoHome),
+            |_| false,
+        )
+        .unwrap();
         assert_eq!(p, modern);
     }
 
@@ -445,21 +493,34 @@ mod tests {
         let home = PathBuf::from("/home/u");
         let modern = home.join(".codewhale").join("config.toml");
         let legacy = home.join(".deepseek").join("config.toml");
-        let p = resolve_config_path(None, None, None, Some(home.clone()), |q| q == modern).unwrap();
+        let p = resolve_config_path(None, None, None, Ok(home.clone()), |q| q == modern).unwrap();
         assert_eq!(p, modern);
-        let p = resolve_config_path(None, None, None, Some(home.clone()), |q| q == legacy).unwrap();
+        let p = resolve_config_path(None, None, None, Ok(home.clone()), |q| q == legacy).unwrap();
         assert_eq!(p, legacy);
-        let p = resolve_config_path(None, None, None, Some(home), |_| false).unwrap();
+        let p = resolve_config_path(None, None, None, Ok(home), |_| false).unwrap();
         assert_eq!(p, modern);
     }
 
     #[test]
-    fn config_path_errors_when_no_home_and_no_override() {
-        let err = resolve_config_path(None, None, None, None, |_| false).unwrap_err();
-        assert!(
-            err.to_string().ends_with("unset); set one"),
-            "no home + no override must surface the actionable error: {err}"
-        );
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let read = [
+            "CODEWHALE_CONFIG_PATH",
+            "DEEPSEEK_CONFIG_PATH",
+            "CODEWHALE_HOME",
+            "HOME",
+            "USERPROFILE",
+        ];
+        // Read too, but only as a pair, so neither is enough alone.
+        let pair = ["HOMEDRIVE", "HOMEPATH"];
+        temp_env::with_vars_unset([read.as_slice(), &pair].concat(), || {
+            assert_eq!(
+                default_config_path().unwrap_err().to_string(),
+                io::home_unset("CodeWhale's home", &read.join("/")).to_string()
+            );
+        });
+        temp_env::with_vars_unset(pair, || {
+            io::assert_each_home_input_resolves_alone(&read, || default_config_path().ok());
+        });
     }
 
     #[test]
@@ -661,13 +722,7 @@ command = "echo hi"
         use crate::install::verify::ShimRef;
         let res = verify_schema("not = = toml");
         assert_eq!(res.shim, ShimRef::Unknown);
-        assert!(
-            res.issues
-                .iter()
-                .any(|i| i.contains("no longer parses as TOML")),
-            "unparseable TOML must surface the parse-broken issue, got {:?}",
-            res.issues
-        );
+        assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
     }
 
     #[test]
@@ -675,20 +730,18 @@ command = "echo hi"
         use crate::install::verify::ShimRef;
         let cfg = "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"x\"\n_pixtuoid = true\n";
         let res = verify_schema(cfg);
-        let joined = res.issues.join(" | ");
-        assert!(
-            joined.contains("missing hook entries for"),
-            "a partial install must report missing events, got {:?}",
-            res.issues
-        );
-        assert!(
-            joined.contains("tool_call_before"),
-            "tool_call_before is a registered-but-absent event and must be listed, got {:?}",
-            res.issues
-        );
-        assert!(
-            !joined.contains("_pixtuoid` sentinel is absent"),
-            "a present sentinel entry must NOT trip the no-managed-entries issue"
+        let absent: Vec<&str> = CODEWHALE_EVENTS
+            .iter()
+            .map(|&(ev, _)| ev)
+            .filter(|ev| *ev != "session_start")
+            .collect();
+        assert_eq!(
+            res.issues,
+            [format!(
+                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
+                 config-schema change, orphaned them)",
+                absent.join(", ")
+            )]
         );
         assert_ne!(res.shim, ShimRef::Unknown);
     }
@@ -699,9 +752,9 @@ command = "echo hi"
         let full = merge_install("", BASE).unwrap().content;
         let sound = verify_schema(&full);
         assert!(
-            sound.issues.is_empty(),
+            sound.issues.is_empty() && sound.by_hand.is_empty(),
             "a full install must be issue-free, got {:?}",
-            sound.issues
+            sound
         );
         assert_ne!(
             sound.shim,
@@ -715,20 +768,14 @@ command = "echo hi"
             "the test fixture must actually flip the flag"
         );
         let res = verify_schema(&disabled);
-        let joined = res.issues.join(" | ");
-        assert!(
-            joined.contains("enabled = false"),
-            "enabled=false must be flagged, got {:?}",
-            res.issues
-        );
-        assert!(
-            joined.contains("none fire"),
-            "the enabled=false issue must explain that no hooks fire, got {:?}",
-            res.issues
-        );
-        assert!(
-            !joined.contains("missing hook entries for"),
-            "a complete-but-disabled install reports the gate, not missing events"
+        assert!(res.issues.is_empty(), "{:?}", res.issues);
+        assert_eq!(
+            res.by_hand,
+            [
+                "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it \
+              to true by hand"
+            ],
+            "the merge keeps the user's own switch"
         );
     }
 

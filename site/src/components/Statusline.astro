@@ -108,19 +108,16 @@ const FEED_ROTATE_MS = 6000;
   ) : (
     <>
       <nav class="sl__nav" aria-label="Floors">
-        <button
-          class="sl__floor"
-          data-floor-toggle
-          aria-expanded="false"
-          aria-controls="sl-floors"
-          aria-label="Jump to a floor"
-        >
+        <button class="sl__floor" data-floor-toggle aria-expanded="false" aria-controls="sl-floors">
           <span class="sl__digit" data-lift-digit>
             {FLOORS[0].fl}
           </span>
           <span class="sl__name" data-lift-name>
             {floorName(FLOORS[0])}
           </span>
+          {/* The name carries the action, which the nav's label gives only in context; the
+              visible floor leads it (https://www.w3.org/WAI/WCAG22/Understanding/label-in-name). */}
+          <span class="sr-only">— jump to a floor</span>
           <span class="sl__caret" aria-hidden="true"> ▴ </span>
         </button>
         <div id="sl-floors" class="sl__floors" hidden>
@@ -134,14 +131,15 @@ const FEED_ROTATE_MS = 6000;
             {f.fl} <span class="sl__floorname">{floorName(f)}</span>
           </button>)}
           <div class="sl__keysrow">
-            <span class="sl__keyslabel">keys 1–{FLOORS.length}</span>
+            <label for="sl-keystoggle">keyboard shortcuts</label>
             <button
+              id="sl-keystoggle"
               class="sl__keystoggle"
               type="button"
               data-keys-toggle
               role="switch"
               aria-checked="true"
-              aria-label="Keyboard shortcuts"
+              aria-describedby="sl-keys"
             >
               <span data-keys-state>on</span>
             </button>
@@ -193,7 +191,7 @@ const FEED_ROTATE_MS = 6000;
   {
     /* deliberately AFTER #sl-install: bundling this into the index fragment
       above silently swaps the two rightmost items */
-    index && <span class="sl__keys" aria-hidden="true"> keys 1–{FLOORS.length} </span>
+    index && <span id="sl-keys" class="sl__keys" aria-hidden="true"> keys 1–{FLOORS.length} </span>
   }
 </div>
 
@@ -535,7 +533,8 @@ const FEED_ROTATE_MS = 6000;
       document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || list.hidden) return;
         // closing the popup is display:none, which would drop focus to <body>
-        // (WCAG 2.4.3)
+        // (https://html.spec.whatwg.org/multipage/webappapis.html#focus-fixup-rule;
+        // WCAG 2.4.3, https://www.w3.org/TR/WCAG22/#focus-order)
         const inside = list.contains(document.activeElement);
         closeList();
         if (inside) toggle.focus();
@@ -546,21 +545,24 @@ const FEED_ROTATE_MS = 6000;
         go(b);
       });
     });
-    // Keyboard-shortcuts off-switch (WCAG 2.1.4). The FLAG lives in
+    // Keyboard-shortcuts off-switch (WCAG 2.1.4,
+    // https://www.w3.org/TR/WCAG22/#character-key-shortcuts). The FLAG lives in
     // window.__pixKeys (Base.astro, parse-first); here we only reflect + toggle.
     const keysToggle = bar.querySelector('[data-keys-toggle]');
     const keysState = bar.querySelector('[data-keys-state]');
-    function renderKeys(on) {
+    function renderKeys() {
+      const on = window.__pixKeys.enabled();
       keysToggle.setAttribute('aria-checked', on ? 'true' : 'false');
       keysState.textContent = on ? 'on' : 'off';
     }
-    if (keysToggle && window.__pixKeys) {
-      renderKeys(window.__pixKeys.enabled());
+    if (keysToggle) {
+      renderKeys();
       keysToggle.addEventListener('click', function () {
-        const next = !window.__pixKeys.enabled();
-        window.__pixKeys.setEnabled(next);
-        renderKeys(next);
+        window.__pixKeys.setEnabled(!window.__pixKeys.enabled());
+        renderKeys();
       });
+      // Another tab's toggle (https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event).
+      window.addEventListener('storage', renderKeys);
     }
     if ('IntersectionObserver' in window) {
       const io = new IntersectionObserver(
@@ -586,12 +588,14 @@ const FEED_ROTATE_MS = 6000;
         document.documentElement.scrollHeight - bottomClampEpsilonPx;
       if (atBottom) setActive(btns[btns.length - 1].dataset.floorBtn);
     }
-    // straight from the scroll event: it already fires at the frame rate (MDN scroll_event)
+    // straight from the scroll event: it already fires at the frame rate
+    // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
     window.addEventListener('scroll', clampToLastFloorAtBottom, { passive: true });
     clampToLastFloorAtBottom(); // a hash-anchored load can already start at the bottom
 
-    // The office pause switch (WCAG 2.2.2) governs every >5s auto-motion, so it
-    // holds the feed ticker too; reduced motion drives the same stop path.
+    // The office pause switch (WCAG 2.2.2, https://www.w3.org/TR/WCAG22/#pause-stop-hide)
+    // governs every >5s auto-motion, so it holds the feed ticker too; reduced motion
+    // drives the same stop path.
     let userPaused = false;
 
     // The feed items are absolutely stacked, so the fade-out → fade-in must be

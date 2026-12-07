@@ -1,8 +1,10 @@
 //! Process → open-file-descriptor enumeration, the OS half of the Codex
 //! liveness probe. A live `codex` process holds its rollout `.jsonl` open in
-//! append mode for the whole session (upstream `RolloutRecorder` owns the
-//! handle), so "which rollout files does a running `codex` hold open" is a
-//! first-party liveness signal.
+//! append mode for the whole session (upstream `RolloutRecorder`'s writer owns
+//! the handle it opens:
+//! <https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/rollout/src/recorder.rs#L1750-L1754>),
+//! so "which rollout files does a running `codex` hold open" is a first-party
+//! liveness signal.
 //!
 //! Contract: never panic, never block. Every failure path (process exited
 //! mid-probe, EPERM, short read) skips the entry or returns empty; the probe
@@ -34,7 +36,12 @@ mod imp {
     use std::path::PathBuf;
 
     // libc lacks ONLY the per-fd vnode-path flavor — the constant and the two
-    // structs below, from <sys/proc_info.h> (ABI-stable since 10.5).
+    // structs below, from <sys/proc_info.h>
+    // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/proc_info.h#L783,
+    // `#L251-L257`, `#L329-L332`);
+    // `proc_pidfdinfo`, which reads them, is among libproc's interfaces Apple
+    // calls private and "subject to change in future releases"
+    // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/libsyscall/wrappers/libproc/libproc.h#L42-L43).
     const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
 
     #[repr(C)]
@@ -54,7 +61,8 @@ mod imp {
 
     pub(super) fn pids_by_name(name: &str) -> Option<Vec<i32>> {
         // SAFETY: a null buffer is the sizing call — xnu's `proc_listpids`
-        // returns a count without writing (`bsd/kern/proc_info.c`).
+        // returns a count without writing
+        // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/proc_info.c#L379-L383).
         let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
         if count <= 0 {
             tracing::debug!(
@@ -145,9 +153,10 @@ mod imp {
             // plain-old-data struct (integers + byte arrays only).
             let mut info: vnode_fdinfowithpath = unsafe { std::mem::zeroed() };
             let size = std::mem::size_of::<vnode_fdinfowithpath>() as libc::c_int;
-            // SAFETY: the buffer is exactly `size` bytes of a repr(C) struct
-            // matching the macOS SDK's vnode_fdinfowithpath layout (proc_info.h,
-            // ABI-stable since 10.5), so the kernel fills only memory we own.
+            // SAFETY: the buffer is exactly `size` bytes, and the kernel refuses
+            // one shorter than its vnode_fdinfowithpath
+            // (https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/proc_info.c#L2890-L2892),
+            // so it fills only memory we own.
             let n = unsafe {
                 libc::proc_pidfdinfo(
                     pid,
@@ -162,8 +171,10 @@ mod imp {
                 // vnode has no resolvable path — skip this fd.
                 continue;
             }
-            // vip_path is [[c_char; 32]; 32] (libc's old-rustc stand-in for a
-            // flat 1024 array), hence the flatten.
+            // vip_path is [[c_char; 32]; 32], libc's old-rustc stand-in for a
+            // flat 1024 array
+            // (https://github.com/rust-lang/libc/blob/0.2.191/src/unix/bsd/apple/mod.rs#L1052-L1054),
+            // hence the flatten.
             let path_bytes: Vec<u8> = info
                 .pvip
                 .vip_path

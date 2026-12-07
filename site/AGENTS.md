@@ -64,8 +64,9 @@ fails the build:
   figure, in process with no browser (`config/rehype-beautiful-mermaid.mjs`).
   Playwright's Chromium is installed only for `site.yml`'s e2e step.
 - `npm run build` passes `--force` because Astro's content store outlives an
-  edit to a rehype plugin: its `content/content-layer.js`, at `package.json`'s
-  version, clears the store only on a config or version change.
+  edit to a rehype plugin: it clears the store only on a config or version
+  change
+  ([`content-layer.ts`](https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/content/content-layer.ts#L251-L270)).
 - `config/assert-docs-rendered.mjs` (`check:docs`) gates the empty-render
   class; its header owns the mechanism, and `pages.yml`'s pins carry their
   own.

@@ -341,15 +341,18 @@ pub(crate) fn fingerprint(kind: &PieceKind) -> u64 {
     h.finish()
 }
 
-/// The hasher every display fingerprint is taken with, seeded alike on every
-/// call so one frame built twice hashes alike (`one_frame_builds_one_list`).
-/// foldhash's quality hasher, not std's SipHash: a fingerprint only tells this
-/// frame's piece from the last frame's in one process, so HashDoS resistance
-/// buys it nothing (perf-book "Hashing"); and not foldhash's `fast`, since a
-/// collision is a missed repaint.
-pub(crate) fn fingerprint_hasher() -> impl std::hash::Hasher {
+/// The hasher every fingerprint of what a frame shows is taken with, seeded
+/// alike on every call so one frame built twice hashes alike
+/// (`one_frame_builds_one_list`). foldhash, not std's SipHash: a fingerprint
+/// only tells this frame's from the last frame's in one process, so HashDoS
+/// resistance buys it nothing
+/// (<https://nnethercote.github.io/perf-book/hashing.html#alternative-hashers>). Its `fast`
+/// variant: a fingerprint is only ever compared whole, and `fast` is strong on
+/// its full 64 bits, where `quality` adds only per-bit avalanche
+/// (<https://github.com/orlp/foldhash/blob/v0.2.0/README.md?plain=1#L176-L191>).
+pub fn fingerprint_hasher() -> impl std::hash::Hasher {
     use std::hash::BuildHasher;
-    foldhash::quality::FixedState::with_seed(0).build_hasher()
+    foldhash::fast::FixedState::with_seed(0).build_hasher()
 }
 
 /// How a piece takes the room's light, which the cutaway's emission pass

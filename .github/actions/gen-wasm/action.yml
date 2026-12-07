@@ -26,7 +26,7 @@ runs:
     # (https://github.com/taiki-e/install-action/blob/v2.90.5/README.md#supported-tools)
     # in a job whose artifact is deployed.
     - if: steps.versions.outputs.bindgen_restored != 'true'
-      uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
       with:
         tool: wasm-bindgen@${{ steps.versions.outputs.bindgen }}
         fallback: cargo-install
@@ -37,7 +37,7 @@ runs:
       with:
         path: ${{ steps.versions.outputs.tarball }}
         key: binaryen-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.binaryen }}
-    # Not via taiki-e/install-action: binaryen is not in github.com/taiki-e/install-action/blob/main/TOOLS.md.
+    # Not via taiki-e/install-action: binaryen is not in https://github.com/taiki-e/install-action/blob/v2.90.5/TOOLS.md.
     - name: Install wasm-opt
       shell: bash
       env:

@@ -19,12 +19,14 @@ export const asset = (p: string): string => withBase(BASE, p);
 // A floor's anchor on the home page, from any page.
 export const floorHref = (id: string): string => `${asset('')}#${floorById(id).id}`;
 
-// Seeded parse-first into window.__pixTheme (Base.astro head) via define:vars.
-// THEME_BG is the mobile browser-chrome tint; its hexes MIRROR global.css's
-// per-theme --bg, a CSS↔JS pairing that can't share a literal — retune both
-// together (config/theme-bg.test.mjs asserts they agree).
 export const THEME_STORAGE_KEY = 'pix-theme';
+export const KEYS_STORAGE_KEY = 'pix-keys';
+// A sessionStorage key: the boot splash plays once per tab.
+export const BOOT_STORAGE_KEY = 'pix-booted';
 export type ThemeId = (typeof VALID_THEMES)[number];
+// The mobile browser-chrome tint; its hexes MIRROR global.css's per-theme --bg, a
+// CSS↔JS pairing that can't share a literal — retune both together
+// (config/theme-bg.test.mjs asserts they agree).
 export const THEME_BG: Record<ThemeId, string> = {
   day: '#f4eee2',
   night: '#1d1813',

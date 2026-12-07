@@ -253,7 +253,8 @@ echo $n >"$APT_LOG.n"
 ((n > APT_FAILS))
 STUB
 chmod +x "$apt_dir/bin/"*
-# The runner image's list (actions/runner-images configure-apt-sources.sh).
+# The runner image's list
+# (https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/scripts/build/configure-apt-sources.sh#L18-L25).
 printf 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\nhttps://archive.ubuntu.com/ubuntu/\tpriority:2\nhttps://security.ubuntu.com/ubuntu/\tpriority:3\n' >"$apt_dir/mirrors.image"
 run_apt() {
     rm -f "$apt_dir/log" "$apt_dir/log.n"

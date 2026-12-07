@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use pixtuoid_core::source::claude_code::claude_config_dir;
+use pixtuoid_core::source::claude_code::{claude_config_dir, claude_config_dir_inputs};
 use serde_json::{Value, json};
 
 use crate::install::host_plugin::{self, NAME};
@@ -15,13 +15,14 @@ pub(crate) const EVENTS: &[&str] = &[
     "PreToolUse",
     "PostToolUse",
     "PostToolUseFailure",
+    "PermissionDenied",
     "Notification",
     // A tool gate arrives as `PermissionRequest`. The decoder has read this
     // event since Codex needed it — unregistered, the bytes never came.
     "PermissionRequest",
     // A subagent's registration ahead of its transcript, and a resumed one's
     // return. Its `SubagentStop` is a gate a hook can veto
-    // (code.claude.com/docs/en/hooks#subagentstop), which ends nothing: a run
+    // (https://code.claude.com/docs/en/hooks#subagentstop), which ends nothing: a run
     // ends on CC's own record of it (`claude_code::DESCRIPTOR`).
     "SubagentStart",
     // A session with no transcript names its model nowhere else after a switch.
@@ -34,9 +35,9 @@ const ENABLED_PLUGINS: &str = "enabledPlugins";
 /// The `claude plugin` subcommand that installs one.
 const INSTALL: &str = "install";
 
-/// Claude Code loads the hooks through its plugin system
-/// (code.claude.com/docs/en/plugins): a local marketplace whose one plugin loads
-/// in place, so a rewrite of the file reaches the next session.
+/// Claude Code loads the hooks through its plugin system: a local marketplace whose
+/// one plugin loads in place, so a rewrite of the file reaches the next session
+/// (<https://code.claude.com/docs/en/plugins/loading#in-place-and-copied-plugins>).
 pub(crate) const HOST: HostRegistration = HostRegistration {
     cli: CLI,
     register,
@@ -57,15 +58,14 @@ pub(crate) fn default_config_path() -> Result<PathBuf> {
 }
 
 fn home() -> Result<PathBuf> {
-    claude_config_dir().ok_or_else(|| {
-        io::home_unset(
-            "Claude Code's config dir",
-            &format!(
-                "CLAUDE_CONFIG_DIR/{}",
-                pixtuoid_core::platform::USER_HOME_VAR
-            ),
-        )
-    })
+    claude_config_dir().ok_or_else(home_unresolved)
+}
+
+fn home_unresolved() -> anyhow::Error {
+    io::home_unset(
+        "Claude Code's config dir",
+        &claude_config_dir_inputs().join("/"),
+    )
 }
 
 /// Claude Code's user settings, where it records the plugin as enabled.
@@ -165,7 +165,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 }
 
 /// Read where Claude Code records a user-scope install as enabled
-/// (code.claude.com/docs/en/plugins/install#choose-an-install-scope) — the settings
+/// (<https://code.claude.com/docs/en/plugins/install#choose-an-install-scope>) — the settings
 /// file, not `claude plugin list`, which costs a CLI start per check.
 fn is_registered() -> Result<bool> {
     Ok(plugin_entry()? == Some(true))
@@ -199,9 +199,11 @@ fn marketplace_listed(json_out: &str) -> Result<bool> {
 /// the binary is off-PATH — and is single-quoted, since CC runs shell-form
 /// commands through a shell.
 ///
-/// Windows: exec form requires the absolute PE path (shell form goes through Git
-/// Bash, or PowerShell without it, per the hooks reference). The orchestrator hard-errors if
-/// resolution failed, so `resolved` is guaranteed absolute here.
+/// Windows: exec form with the absolute PE path. Exec form's `command` must resolve
+/// to a real executable, and shell form goes through Git Bash, or PowerShell without
+/// it (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>). The
+/// orchestrator hard-errors if resolution failed, so `resolved` is guaranteed absolute
+/// here.
 pub(crate) fn hook_command(resolved: &Path, explicit: bool) -> Result<String> {
     #[cfg(not(windows))]
     {
@@ -227,7 +229,7 @@ pub(crate) fn hook_command(resolved: &Path, explicit: bool) -> Result<String> {
 /// The inner hook object of a hooks.json entry; `matcher` lives on the OUTER entry,
 /// not here. `exec_form` adds `args`, with which "`command` is resolved as an
 /// executable and spawned directly with `args` as the argument vector, with no shell
-/// involved" (code.claude.com/docs/en/hooks.md, Command hook fields), so the source
+/// involved" (<https://code.claude.com/docs/en/hooks#command-hook-fields>), so the source
 /// rides the shim's `--source` flag where no env prefix can.
 pub(crate) fn hook_entry(cmd: &str, exec_form: bool) -> Value {
     if exec_form {
@@ -284,6 +286,17 @@ fn managed_entry(hook_command: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["CLAUDE_CONFIG_DIR", home];
+        assert_eq!(
+            home_unresolved().to_string(),
+            io::home_unset("Claude Code's config dir", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(&read, claude_config_dir);
+    }
 
     #[test]
     fn the_presence_probe_reads_claudes_config_dir() {
@@ -504,6 +517,7 @@ mod tests {
                 "PreToolUse",
                 "PostToolUse",
                 "PostToolUseFailure",
+                "PermissionDenied",
                 "Notification",
                 "PermissionRequest",
                 "SubagentStart",

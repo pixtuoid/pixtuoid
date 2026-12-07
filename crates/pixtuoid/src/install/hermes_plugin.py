@@ -4,9 +4,10 @@
 # read (`ctx.session_cwd()`; why: `source/hermes.rs`'s module doc). It pipes an
 # allowlisted copy of each event into the `pixtuoid-hook` shim on stdin.
 # A raise or a hang in `pre_tool_call` blocks the user's tool
-# (hermes_cli/plugins_dispatch.py:60, :277-293), so every error is swallowed and
-# the one wait is the shim's exit, which its write-timeout watchdog bounds
-# (`transport::WRITE_TIMEOUT`, invariant #5).
+# (https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins_dispatch.py#L59-L60,
+# https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins_dispatch.py#L311-L323),
+# so every error is swallowed and the one wait is the shim's exit, which its
+# write-timeout watchdog bounds (`transport::WRITE_TIMEOUT`, invariant #5).
 #
 # HOOK_PATH is baked in at install time (a JSON-encoded absolute path). The
 # host types are a stub only the type check imports (`hermes_host.pyi`).

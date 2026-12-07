@@ -1,3 +1,7 @@
+//! Claude Code source: the decode of its JSONL transcripts and hook payloads.
+//! Bundle cites are `@anthropic-ai/claude-code-darwin-arm64@2.1.332`'s: a minified
+//! name is that build's alone.
+
 use std::path::{Path, PathBuf};
 
 use crate::source::decoder::DecodeResult as Result;
@@ -30,10 +34,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Claude Code",
     label_prefix: "cc",
-    verified_version: "2.1.332",
+    verified_version: "2.1.335",
     version_probe: Some(&["claude", "--version"]),
     version_hyphen: Hyphen::Prerelease,
-    home_env: Some("CLAUDE_CONFIG_DIR"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_cc_line,
@@ -65,12 +69,13 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
-            // (code.claude.com/docs/en/hooks#subagentstop), so
+            // (https://code.claude.com/docs/en/hooks#subagentstop), so
             // its end is CC's record of its run: its delivered notice, its
             // journal's result, or the end of the call that ran it in the
             // foreground (`AgentEvent::Dispatched`). Not `TaskDrain`: a drain ends
             // a parent's children only once its last call returns, past a grace, so
-            // a child of a parallel batch (code.claude.com/docs/en/sub-agents) would
+            // a child of a parallel batch
+            // (https://code.claude.com/docs/en/sub-agents#run-parallel-research) would
             // wait for its slowest sibling, and a subagent's own child, whose path
             // names only the root (`decode_meta`), for the root's.
             child_end_inference: ChildEndInference::None,
@@ -108,7 +113,7 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// subagent's AgentId where the shared session-keyed arms cannot:
 /// `SubagentStart`, and any other event a subagent fires, which names it in
 /// `agent_id` beside the ROOT's `session_id`
-/// (<https://code.claude.com/docs/en/hooks>: the `agent_id` and `agent_type`
+/// (<https://code.claude.com/docs/en/hooks#hook-locations>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
 /// (`Ok(None)`), all but its `PostToolUse`, whose dispatch's child may run on
 /// past it.
@@ -144,8 +149,8 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
 
 /// The Agent tool's status for a run that goes on past its call: a background
 /// launch's, and a foreground run's the user moved to the background with
-/// Ctrl+B (code.claude.com/docs/en/sub-agents); both return it (the 2.1.332
-/// bundle's Agent tool).
+/// Ctrl+B (<https://code.claude.com/docs/en/sub-agents#let-claude-wait-for-a-subagent>);
+/// both return it (the 2.1.332 bundle's Agent tool).
 const RUNS_ON: &str = "async_launched";
 
 /// The child a dispatch's result, as the CLI writes it on the call's post or
@@ -158,9 +163,10 @@ fn runs_on(source: &str, result: &serde_json::Map<String, Value>) -> Option<Agen
     Some(AgentId::from_parts(source, &subagent_session(child)))
 }
 
-/// A subagent's session id from the wire's `agent_id`: BARE hex, while the
-/// watcher's id space is `agent-<id>`; the CC docs' example shows one already
-/// prefixed.
+/// A subagent's session id from the wire's `agent_id`: BARE hex
+/// (`claude_code/fixtures/subagent-hermetic`), while the watcher's id space is
+/// `agent-<id>`; the example in
+/// <https://code.claude.com/docs/en/hooks#subagentstart-input> shows one already prefixed.
 fn subagent_session(wire_agent_id: &str) -> String {
     if wire_agent_id.starts_with(SUBAGENT_STEM) {
         wire_agent_id.to_string()
@@ -169,8 +175,7 @@ fn subagent_session(wire_agent_id: &str) -> String {
     }
 }
 
-/// Claude Code's config dir. Upstream (read out of the 2.1.226 binary, and the
-/// 2.1.322 one's `Be`) is
+/// Claude Code's config dir. Upstream (the 2.1.332 bundle's `nt`) is
 /// `(env.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude")).normalize("NFC")` —
 /// nothing else layers on, no XDG / `%APPDATA%` / profile / legacy dir — and
 /// none with neither, where Bun's `os.homedir()` throws (Bun v1.4.4
@@ -180,10 +185,19 @@ fn subagent_session(wire_agent_id: &str) -> String {
 #[doc(hidden)]
 pub fn claude_config_dir() -> Option<PathBuf> {
     resolve_claude_config_dir(
-        crate::platform::path_env("CLAUDE_CONFIG_DIR")
-            .map(|d| crate::platform::warn_if_relative_override("CLAUDE_CONFIG_DIR", d)),
+        crate::platform::path_env(HOME_ENV)
+            .map(|d| crate::platform::warn_if_relative_override(HOME_ENV, d)),
         crate::platform::user_home_opt(),
     )
+}
+
+const HOME_ENV: &str = "CLAUDE_CONFIG_DIR";
+
+/// The variables [`claude_config_dir`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+#[doc(hidden)]
+pub fn claude_config_dir_inputs() -> Vec<&'static str> {
+    vec![HOME_ENV, crate::platform::USER_HOME_VAR]
 }
 
 /// Pure precedence core, separated so it's unit-testable without env mutation.
@@ -231,10 +245,11 @@ fn attribution_label(obj: &serde_json::Map<String, Value>) -> Option<String> {
 }
 
 /// Whether an `attachment` line turns ultracode on or off: CC stamps a
-/// reminder while it is on and a marker on leaving it. Its `ultrathink_effort`
+/// reminder while it is on and a marker on leaving it
+/// (`claude_code/fixtures/ultra-effort-hermetic`). Its `ultrathink_effort`
 /// reminder says nothing of its own: the raise it asks for is the turn's level
-/// (code.claude.com/docs/en/model-config, "Use ultrathink for one-off deep
-/// reasoning"), which [`turn_effort`] reads.
+/// (<https://code.claude.com/docs/en/model-config#use-ultrathink-for-one-off-deep-reasoning>),
+/// which [`turn_effort`] reads.
 fn attachment_ultracode(obj: &serde_json::Map<String, Value>) -> Option<bool> {
     match obj
         .get("attachment")
@@ -249,7 +264,7 @@ fn attachment_ultracode(obj: &serde_json::Map<String, Value>) -> Option<bool> {
 
 /// The effort level an assistant line's turn was sent at, read as CC reads it
 /// back: its per-turn level, else its request's (`perTurnEffort ?? effort`,
-/// the "sent" effort of `$.model.fork` in the 2.1.330 bundle).
+/// the "sent" effort of `$.model.fork` in the 2.1.332 bundle).
 fn turn_effort(obj: &serde_json::Map<String, Value>) -> Option<&str> {
     non_empty(obj, "perTurnEffort").or_else(|| non_empty(obj, "effort"))
 }
@@ -648,7 +663,8 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
 /// CC label: subagent paths → "subagent", else "cc·" + cwd basename. With `cwd`
 /// unknown, the bare prefix, which never replaces a label a hook gave: the
 /// project dir writes the cwd's '/', '.' and '_' alike as '-' (observed;
-/// anthropics/claude-code#19972), so no basename reads back from it.
+/// <https://github.com/anthropics/claude-code/issues/19972>), so no basename reads
+/// back from it.
 pub fn cc_derive_label(path: &Path, source: &str, cwd: &Path) -> String {
     // Slash-bounded, and shared with `detect_parent_id`: a loose `"subagents"`
     // substring mislabels a `subagents-paper` repo's parent transcript.
@@ -702,7 +718,7 @@ mod tests {
     }
 
     /// A subagent's tool hook names it in `agent_id`
-    /// (code.claude.com/docs/en/hooks#common-input-fields;
+    /// (<https://code.claude.com/docs/en/hooks#common-input-fields>;
     /// `claude_code/fixtures/subagent-hermetic`): every event it decodes to lands on
     /// the subagent, Identity's session too, whatever `session_id` says.
     #[test]
@@ -714,6 +730,7 @@ mod tests {
             "PreToolUse",
             "PostToolUse",
             "PostToolUseFailure",
+            "PermissionDenied",
             "Notification",
             "PermissionRequest",
         ] {

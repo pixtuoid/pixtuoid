@@ -133,9 +133,12 @@ pub(crate) struct MetaFile {
 
 #[cfg(any(feature = "native", feature = "harness"))]
 impl MetaFile {
-    /// How much of one is read: Claude Code's own cap on reading its
-    /// `agent-<id>.meta.json` (`cz(g,65536)` in the 2.1.332 bundle).
-    pub(crate) const MAX_BYTES: usize = 64 * 1024;
+    /// How much of one is read: the cap Claude Code's agent listing, which
+    /// places each agent under its parent as this read does, puts on an
+    /// `agent-<id>.meta.json` (`JRe` in `XRe`,
+    /// `@anthropic-ai/claude-code-darwin-arm64@2.1.332`), not the 64 KiB of
+    /// its adopt check (`se`), which gates linking one into another session.
+    pub(crate) const MAX_BYTES: usize = 1024 * 1024;
 
     /// Where the transcript at `transcript` keeps its meta file, if it has one.
     pub(crate) fn path_for(self, transcript: &Path) -> Option<PathBuf> {
@@ -373,7 +376,8 @@ pub(crate) fn rfc3339_to_epoch(s: &str) -> Option<std::time::Duration> {
     ))
 }
 
-/// `s` for jiff's parser when it has RFC 3339's `date-time` shape: that parser
+/// `s` for jiff's parser when it has RFC 3339's `date-time` shape
+/// (<https://www.rfc-editor.org/rfc/rfc3339#section-5.6>): that parser
 /// reads Temporal's wider grammar (jiff 1.0.2 `src/fmt/temporal/mod.rs:1-56`)
 /// (no seconds, a comma fraction, a `[zone]` annotation, `+0200`, `+02:00:30`),
 /// so the shape is held here and jiff checks the ranges.
@@ -405,8 +409,9 @@ fn rfc3339_date_time(s: &str) -> Option<std::borrow::Cow<'_, str>> {
         }
         None => (0, rest),
     };
-    /// RFC 3339's `time-hour` ends at 23, where jiff's offset hours run to 25
-    /// (jiff-core 1.0.1 `src/bounds.rs:277`).
+    /// RFC 3339's `time-hour` ends at 23
+    /// (<https://www.rfc-editor.org/rfc/rfc3339#section-5.6>), where jiff's offset
+    /// hours run to 25 (jiff-core 1.0.1 `src/bounds.rs:277`).
     const OFFSET_HOUR_END: [u8; 2] = *b"24";
     let offset_fits = match *offset.as_bytes() {
         [b'Z' | b'z'] => true,
@@ -772,8 +777,10 @@ pub(crate) fn shared_hook_arms(
         // A failed call fires PostToolUseFailure in PostToolUse's place
         // (<https://code.claude.com/docs/en/hooks#posttoolusefailure>;
         // `packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:347-361`
-        // at `@moonshot-ai/kimi-code@2.8.0`).
-        "PostToolUse" | "PostToolUseFailure" => {
+        // at `@moonshot-ai/kimi-code@2.8.0`), and a call auto mode denies,
+        // which never runs, PermissionDenied
+        // (<https://code.claude.com/docs/en/hooks#permissiondenied>).
+        "PostToolUse" | "PostToolUseFailure" | "PermissionDenied" => {
             let tool_use_id = non_empty(obj, tool_id_key).map(String::from);
             vec![
                 hook_identity(agent_id, source, session_id, obj),
@@ -809,7 +816,7 @@ pub(crate) fn shared_hook_arms(
             ),
         ],
         // Stop ends a turn, not the session: it fires per turn
-        // (<https://code.claude.com/docs/en/hooks>'s lifecycle), kimi's on each
+        // (https://code.claude.com/docs/en/hooks#hook-lifecycle), kimi's on each
         // completed turn's end
         // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:419-432`
         // at `@moonshot-ai/kimi-code@2.8.0`).
@@ -1447,26 +1454,30 @@ mod tests {
         );
     }
 
-    /// A failed call's hook ends it as a successful one's does, under the
-    /// call-id key each source spells.
+    /// A failed or denied call's hook ends it as a successful one's does, under
+    /// the call-id key each source spells.
     #[test]
-    fn a_post_tool_use_failure_ends_its_call() {
-        for (source, key) in [("claude-code", "tool_use_id"), ("kimi", "tool_call_id")] {
-            let decode = |event: &str| {
+    fn a_failed_or_denied_calls_hook_ends_it() {
+        for (source, key, event) in [
+            ("claude-code", "tool_use_id", "PostToolUseFailure"),
+            ("claude-code", "tool_use_id", "PermissionDenied"),
+            ("kimi", "tool_call_id", "PostToolUseFailure"),
+        ] {
+            let decode = |name: &str| {
                 let mut v = json!({
-                    "_pixtuoid_source": source, "hook_event_name": event,
+                    "_pixtuoid_source": source, "hook_event_name": name,
                     "session_id": "s", "cwd": "/repo", "tool_name": "Bash",
                 });
                 v[key] = json!("t1");
                 decode_hook_payload(v).expect("decodes")
             };
-            let failed = decode("PostToolUseFailure");
+            let ended = decode(event);
             assert!(
-                failed.iter().any(|e| matches!(e,
+                ended.iter().any(|e| matches!(e,
                     AgentEvent::ToolUseEnd { tool_use_id: Some(id), .. } if id == "t1")),
-                "{source}: {failed:?}"
+                "{source} {event}: {ended:?}"
             );
-            assert_eq!(failed, decode("PostToolUse"), "{source}");
+            assert_eq!(ended, decode("PostToolUse"), "{source} {event}");
         }
     }
 
@@ -2439,8 +2450,8 @@ mod tests {
                 "session_id",
             ),
             // A real payload always carries its cwd and workspace root:
-            // neither is an `Option` (`crates/codegen/xai-grok-hooks/src/event.rs:362-363`
-            // at `xai-org/grok-build` `2bdd1d6a63`).
+            // neither is an `Option`
+            // (https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-hooks/src/event.rs#L362-L363).
             (
                 grok::SOURCE_NAME,
                 json!({

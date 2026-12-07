@@ -1,6 +1,6 @@
 //! A tile as a kitty image, shown through Unicode placeholders: the image is
 //! then ordinary text in cells, which a host like tmux stores and redraws
-//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/>, "Unicode placeholders").
+//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
 use std::hash::BuildHasher;
 use std::ops::RangeInclusive;
 use std::sync::OnceLock;
@@ -15,9 +15,9 @@ use super::wire::Passthrough;
 
 pub(crate) const PLACEHOLDER: char = '\u{10EEEE}';
 
-/// The numbers 0.. as row/column diacritics: all of kitty's
-/// `gen/rowcolumn-diacritics.txt` (kovidgoyal/kitty@24f7369bb638), so a tile
-/// an image budget coarsens is still numbered cell by cell.
+/// The numbers 0.. as row/column diacritics: all of kitty's table
+/// (<https://github.com/kovidgoyal/kitty/blob/24f7369bb6385e06c44c35702a1478b51611510d/gen/rowcolumn-diacritics.txt#L14-L310>),
+/// so a tile an image budget coarsens is still numbered cell by cell.
 const DIACRITICS: [char; 297] = [
     '\u{305}',
     '\u{30D}',
@@ -325,7 +325,8 @@ const ID_LIMIT: u32 = 1 << 24;
 /// The ids one process holds: a grid of more tiles shows only these.
 const SPAN: u32 = 1 << 16;
 
-/// Base64 bytes per escape ("Remote client").
+/// Base64 bytes per escape
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#remote-client>).
 const CHUNK: usize = 4096;
 
 /// A placeholder cell, in cells from the image's top-left.
@@ -342,8 +343,8 @@ pub(crate) struct Placeholder {
 }
 
 /// `tile`'s image id in the block from `base`, the same every frame so a
-/// re-send replaces it in place ("Display images on screen": re-sent data
-/// replaces the id's image); `None` past the block.
+/// re-send replaces it in place (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#display-images-on-screen>: re-sent
+/// data replaces the id's image); `None` past the block.
 pub(crate) fn image_id(base: u32, tile: Tile) -> Option<u32> {
     (tile.index < SPAN).then(|| base + tile.index)
 }
@@ -367,10 +368,11 @@ fn base_for(seed: u64) -> u32 {
 
 /// The escapes that (re)transmit `image` as image `id` through `medium` and
 /// make its virtual placement over the tile's cells, each wrapped for tmux's
-/// passthrough (tmux(1), `allow-passthrough`) when `tmux`. Shared memory that
+/// passthrough (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>) when `tmux`. Shared memory that
 /// can't be had falls back to the escapes.
 ///
-/// `q=2` on every chunk: a reply would arrive as input mid-frame.
+/// `q=2` on every chunk: a reply would arrive as input mid-frame
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#suppressing-responses-from-the-terminal>).
 pub(crate) fn transmit(id: u32, image: &TileImage, tmux: bool, medium: Medium) -> Vec<u8> {
     match medium {
         #[cfg(unix)]
@@ -387,7 +389,9 @@ pub(crate) fn transmit(id: u32, image: &TileImage, tmux: bool, medium: Medium) -
     }
 }
 
-/// `image` zlib-compressed ("Compression") in the escapes.
+/// `image` zlib-compressed
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#compression>) in the
+/// escapes.
 fn direct(id: u32, image: &TileImage, tmux: bool) -> Vec<u8> {
     let zlib = tracing::trace_span!("tile.zlib")
         .in_scope(|| compress_to_vec_zlib(&image.rgb, CompressionLevel::BestSpeed as u8));
@@ -477,8 +481,8 @@ pub(crate) fn unwind_for(ids: RangeInclusive<u32>, tmux: bool) -> Vec<u8> {
     [super::ST, &delete(ids, tmux)].concat()
 }
 
-/// Deletes the images `ids` names and frees their data ("Deleting images":
-/// `d=R` takes ids from `x` to `y`, both included).
+/// Deletes the images `ids` names and frees their data
+/// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#deleting-images>: `d=R` takes ids from `x` to `y`, both included).
 fn delete(ids: RangeInclusive<u32>, tmux: bool) -> Vec<u8> {
     let Passthrough { open, esc, close } = Passthrough::new(tmux);
     format!(
@@ -683,7 +687,8 @@ mod tests {
         assert_eq!(transmit(1, &tile, true, Medium::Direct), wrapped);
     }
 
-    /// The spec's own 2x2 example, for image 42.
+    /// The spec's own 2x2 example, for image 42
+    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
     #[test]
     fn placeholders_carry_the_id_and_each_cells_row_and_column() {
         let at = Tile {
@@ -707,8 +712,9 @@ mod tests {
         );
     }
 
-    /// Against `gen/rowcolumn-diacritics.txt` (kitty@24f7369bb638): its 297
-    /// rows, first and last.
+    /// Against kitty's table
+    /// (<https://github.com/kovidgoyal/kitty/blob/24f7369bb6385e06c44c35702a1478b51611510d/gen/rowcolumn-diacritics.txt#L14-L310>):
+    /// its 297 rows, first and last.
     #[test]
     fn the_diacritics_number_every_cell_of_a_kitty_tile() {
         assert_eq!(DIACRITICS.len(), 297);

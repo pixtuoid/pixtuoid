@@ -9,8 +9,10 @@ import { DISCORD } from '../../config/discord.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import { JOURNEY_STOPS } from '../../config/rehype-figures.mjs';
 import { workspacePackageField } from '../../config/workspace-package.mjs';
+import { SYNC_MOTION } from './motion';
 
-// WCAG 2.2's AA floors: text (SC 1.4.3) and non-text (SC 1.4.11).
+// WCAG 2.2's AA floors: text (SC 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum) and non-text
+// (SC 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
 const AA_TEXT = 4.5;
 const AA_NON_TEXT = 3;
 
@@ -278,7 +280,8 @@ async function paintedContrast(
   return worst;
 }
 /**
- * That `selector`'s first match shows a focus ring that clears WCAG 1.4.11 against what it lies on. `label`
+ * That `selector`'s first match shows a focus ring that clears WCAG 1.4.11
+ * (https://www.w3.org/TR/WCAG22/#non-text-contrast) against what it lies on. `label`
  * prefixes each failure message: give it the theme, the moment and the place, so a failure names its case.
  */
 async function ringClears(page: Page, selector: string, label: string): Promise<void> {
@@ -389,6 +392,28 @@ async function gotoLive(page: Page): Promise<void> {
   await expect(page.locator('.backdrop.is-live')).toBeAttached({ timeout: 15_000 });
 }
 
+function keysToggle(page: Page): Locator {
+  return page.getByRole('switch', { name: 'keyboard shortcuts', exact: true });
+}
+
+// Printable ASCII but Space, whose default action scrolls the page
+// (https://webaim.org/techniques/keyboard/).
+const PRINTABLE_KEYS = Array.from({ length: 0x7e - 0x20 }, (_, i) =>
+  String.fromCharCode(0x21 + i)
+).join('');
+
+/** Everything a character shortcut changes. */
+function shortcutState(page: Page) {
+  return page.evaluate(() => ({
+    theme: document.documentElement.dataset.theme,
+    style: document.documentElement.getAttribute('style'),
+    scrollY: window.scrollY,
+    hash: location.hash,
+    stages: Array.from(document.querySelectorAll<HTMLElement>('[data-stage]'), (s) => s.hidden),
+    focus: document.activeElement && (document.activeElement.id || document.activeElement.tagName),
+  }));
+}
+
 /** How it works at `query`, once its journey's hooks are ready, which it returns. */
 async function gotoJourney(page: Page, query = ''): Promise<Locator> {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
@@ -433,7 +458,10 @@ async function officeBox(page: Page) {
   });
 }
 
-/** The grain a CSS box reports, in CSS px: `LayoutUnit = FixedPoint<6, int32_t>` (blink's layout_unit.h:473). */
+/**
+ * The grain a CSS box reports, in CSS px: `LayoutUnit = FixedPoint<6, int32_t>`
+ * (https://chromium.googlesource.com/chromium/src/+/refs/tags/159.0.8154.6/third_party/blink/renderer/platform/geometry/layout_unit.h#473).
+ */
 const LAYOUT_UNIT_CSS_PX = 1 / 64;
 
 /**
@@ -714,14 +742,12 @@ test('digit keys ride between floors (scrollspy round-trip)', async ({ page }) =
 test('the statusline names the digit keys the floors have, and the next digit rides nowhere', async ({
   browser,
 }) => {
-  // Reduced motion: a ride is then one synchronous scroll, so a digit that leaked would have moved the page.
-  const context = await browser.newContext({ reducedMotion: 'reduce' });
+  const context = await browser.newContext(SYNC_MOTION);
   const page = await context.newPage();
   const errors = watchErrors(page);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await expect(page.locator('.sl__keys')).toHaveText(`keys 1–${FLOORS.length}`);
-  await expect(page.locator('.sl__keyslabel')).toHaveText(`keys 1–${FLOORS.length}`);
   await page.keyboard.press('1');
   await expect(page.locator('[data-lift-digit]')).toHaveText('1F');
   const before = await page.evaluate(() => window.scrollY);
@@ -894,7 +920,7 @@ test('the ♩ bus holds an over-full sum under the native ceiling and passes a q
     const { audio } = await host.open(0, document.createElement('canvas'));
     const rate = 48_000;
     // Each tone starts at `startS`; the peak is read from `fromS` on, since the spec starts the compressor's detector
-    // average at 0.
+    // average at 0 (https://www.w3.org/TR/webaudio-1.1/#dom-dynamicscompressornode-detector-average-slot).
     async function peak(amplitudes: number[], startS: number, fromS: number): Promise<number> {
       const ctx = new OfflineAudioContext(1, rate * 2, rate);
       const bus = drv.audioBus(ctx, audio);
@@ -1256,21 +1282,88 @@ test('a remembered ♩ choice waits for a gesture that grants activation, not an
   expect(errors()).toEqual([]);
 });
 
-test('the dracula sequence honours the keyboard-shortcut off-switch (WCAG 2.1.4)', async ({
+test('t, the dracula sequence and the channel digits honour the keyboard-shortcuts switch (WCAG 2.1.4)', async ({
   page,
 }) => {
+  const coral = () =>
+    page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'));
+  const channel = page.locator('[data-stage="openclaw"]');
+  await page.emulateMedia(SYNC_MOTION);
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await page.evaluate(() => localStorage.setItem('pix-keys', 'off'));
   await page.reload();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('t');
+  expect(await coral()).toBe('');
   await page.keyboard.type('dracula');
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dracula');
+  await page.locator('button.dial__ch').first().focus();
+  await page.keyboard.press('2');
+  await expect(channel).toBeHidden();
   await page.evaluate(() => localStorage.setItem('pix-keys', 'on'));
   await page.reload();
   await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await expect(page.locator('body')).toBeFocused();
+  await page.keyboard.press('t');
+  expect(await coral()).not.toBe('');
   await page.keyboard.type('dracula');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dracula');
+  await page.locator('button.dial__ch').first().focus();
+  await page.keyboard.press('2');
+  await expect(channel).toBeVisible();
+});
+
+test('WCAG 2.1.4: with the keyboard-shortcuts switch off, no character key fires a shortcut from any focus a shortcut reads', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    localStorage.setItem('pix-keys', 'off');
+  });
+  await page.goto('./');
+  const floors = await page.locator('[data-floor]').evaluateAll((els) => els.map((el) => el.id));
+  const focuses: [string, () => Promise<void>][] = [
+    ['body', () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())],
+    ...floors.map((id): [string, () => Promise<void>] => [
+      `#${id}`,
+      () =>
+        page.evaluate((id) => {
+          const sec = document.getElementById(id)!;
+          sec.setAttribute('tabindex', '-1');
+          sec.focus({ preventScroll: true });
+        }, id),
+    ]),
+    ['the statusline', () => page.locator('[data-floor-toggle]').focus()],
+  ];
+  for (const [name, focus] of focuses) {
+    await focus();
+    const before = await shortcutState(page);
+    await page.keyboard.type(PRINTABLE_KEYS);
+    expect.soft(await shortcutState(page), `keys typed with focus on ${name}`).toEqual(before);
+  }
+  await context.close();
+});
+
+test('WCAG 2.1.4: a page without the keyboard-shortcuts switch takes no character key shortcut', async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    localStorage.setItem('pix-keys', 'on');
+  });
+  // The two shells whose statusline renders no switch: a wing's page and the 404.
+  for (const route of ['config/', 'no-such-desk/']) {
+    await page.goto(`./${route}`);
+    await expect(page.locator('[data-keys-toggle]'), route).toHaveCount(0);
+    const before = await shortcutState(page);
+    await page.keyboard.type(`${PRINTABLE_KEYS}dracula`);
+    expect.soft(await shortcutState(page), route).toEqual(before);
+  }
 });
 
 test('crisp AA captions overlay the live office (name badges + neon board)', async ({ page }) => {
@@ -1802,7 +1895,8 @@ test('at the narrowest width that lays the nav out as a wide bar, its items sit 
     ['./config/', 600],
   ] as const) {
     await page.goto(path);
-    // Nav.astro's breakpoint comment says why a default font size (CDP's "Set default font sizes")
+    // Nav.astro's breakpoint comment says why a default font size (CDP's "Set default font sizes",
+    // https://github.com/ChromeDevTools/devtools-protocol/blob/59b37a05c46c7675ce407249dbc94ce696e88e40/json/browser_protocol.json#L24717-L24718)
     // moves only part of the bar: 12px and 20px sit either side of 16px, where its px and em halves
     // meet.
     for (const fontSize of [12, 16, 20]) {
@@ -1996,21 +2090,22 @@ test('key vocabulary: digits ride globally, typing surfaces stay guarded, t keep
   await page.locator('#office-pause').focus();
   await page.keyboard.press('1');
   await expect(page.locator('[data-lift-digit]')).toHaveText('1F', { timeout: 10_000 });
-  await page.evaluate(() => {
-    const inp = document.createElement('input');
-    inp.id = 'e2e-typing-probe';
-    document.body.appendChild(inp);
-    inp.focus();
-  });
-  await page.keyboard.press('3');
-  await expect(page.locator('[data-lift-digit]')).toHaveText('1F');
-  await page.evaluate(() => document.getElementById('e2e-typing-probe')!.remove());
   await page.locator('#office-pause').focus();
   await page.evaluate(() => document.documentElement.style.removeProperty('--coral'));
   await page.keyboard.press('t');
   expect(
     await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'))
   ).toBe('');
+  // Last, since reduced motion hides #office-pause, which the steps above focus.
+  await page.emulateMedia(SYNC_MOTION);
+  await page.evaluate(() => {
+    const inp = document.createElement('input');
+    document.body.appendChild(inp);
+    inp.focus();
+  });
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('3');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
 });
 
 test('statusline install chip is a link that jumps to Install (href, scroll, keyboard)', async ({
@@ -2120,23 +2215,76 @@ test('statusline install chip: the ★ star segment renders the pinned count, ne
   await expect(stars).toHaveText(/^\s*★\s*\d+\s*$/);
 });
 
-test('WCAG 2.1.4: the statusline keys toggle turns the digit shortcuts off, then back on', async ({
+test('WCAG 2.1.4: the keyboard-shortcuts switch turns the digit shortcuts off, then back on', async ({
   page,
 }) => {
-  await gotoLive(page);
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
   await page.keyboard.press('2');
   await expect(page.locator('[data-lift-digit]')).toHaveText('2F', { timeout: 10_000 });
   await page.locator('[data-floor-toggle]').click();
-  const keysToggle = page.locator('[data-keys-toggle]');
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'false');
+  await expect(keysToggle(page)).toHaveAccessibleDescription(`keys 1–${FLOORS.length}`);
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'false');
+  const before = await page.evaluate(() => window.scrollY);
   await page.keyboard.press('3');
-  await expect(page.locator('[data-lift-digit]')).toHaveText('2F');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
   expect(await page.evaluate(() => localStorage.getItem('pix-keys'))).toBe('off');
-  await keysToggle.click();
-  await expect(keysToggle).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('3');
   await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+});
+
+test('WCAG 2.1.4: with site data blocked, the keyboard-shortcuts switch still turns the shortcuts off and shows their state', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    const blocked = () => {
+      throw new DOMException('persistence blocked', 'SecurityError');
+    };
+    Storage.prototype.getItem = blocked;
+    Storage.prototype.setItem = blocked;
+  });
+  await page.goto('./');
+  await page.locator('[data-floor-toggle]').click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'false');
+  const before = await page.evaluate(() => window.scrollY);
+  await page.keyboard.press('3');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  await keysToggle(page).click();
+  await expect(keysToggle(page)).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('3');
+  await expect(page.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+  await context.close();
+});
+
+test('WCAG 2.1.4: the keyboard-shortcuts switch follows a toggle made in another tab', async ({
+  browser,
+}) => {
+  const context = await browser.newContext(SYNC_MOTION);
+  await context.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  const [mine, other] = [await context.newPage(), await context.newPage()];
+  await mine.goto('./');
+  await other.goto('./');
+  await mine.locator('[data-floor-toggle]').click();
+  await other.locator('[data-floor-toggle]').click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'true');
+  await keysToggle(other).click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'false');
+  const before = await mine.evaluate(() => window.scrollY);
+  await mine.keyboard.press('3');
+  expect(await mine.evaluate(() => window.scrollY)).toBe(before);
+  await keysToggle(other).click();
+  await expect(keysToggle(mine)).toHaveAttribute('aria-checked', 'true');
+  await mine.keyboard.press('3');
+  await expect(mine.locator('[data-lift-digit]')).toHaveText('3F', { timeout: 10_000 });
+  await context.close();
 });
 
 test('the clock forces night after hours and clears on an explicit theme act', async ({ page }) => {
@@ -3050,8 +3198,10 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
   page,
 }) => {
   // The diagram's ink is SVG `fill`, which axe's color-contrast, Lighthouse's
-  // too, never reads (axe-core's axe.js reads `color`, at package-lock's
-  // version), and its plate is the last <rect> before the <text> in its own <g>
+  // too (https://github.com/GoogleChrome/lighthouse/blob/v13.6.0/core/audits/accessibility/color-contrast.js#L29),
+  // never reads (axe-core reads `-webkit-text-fill-color` or `color`:
+  // https://github.com/dequelabs/axe-core/blob/v4.14.0/lib/commons/color/get-foreground-color.js#L76-L81),
+  // and its plate is the last <rect> before the <text> in its own <g>
   // (node fill, subgraph header, edge-label backing) — never a CSS background.
   // A <path> shape (diamond, stadium) would fall back to the frame and grade vacuously.
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
@@ -3104,7 +3254,8 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
           shapes
         );
         for (const { label, fill, stroke } of boxes) {
-          // A box a reader must parse needs a boundary (WCAG 1.4.11).
+          // A box a reader must parse needs a boundary
+          // (WCAG 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
           const interior = parseRgb(fill).slice(0, 3) as [number, number, number];
           const [r, g, b, a] = parseRgb(stroke);
           const ratio = contrastRatio(compositeOver([r, g, b, a], interior), interior);
@@ -3128,7 +3279,7 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
         }
         // The diagram's body is a tab stop on every diagram (rehype-beautiful-mermaid.mjs),
         // so its focus ring is a state of the page, graded against the screen inside it
-        // and the page outside it (WCAG 1.4.11).
+        // and the page outside it (WCAG 1.4.11, https://www.w3.org/TR/WCAG22/#non-text-contrast).
         expect(focus.style, `${theme} ${route}: the diagram body shows no focus ring`).not.toBe(
           'none'
         );
@@ -4133,9 +4284,8 @@ for (const device of ['Galaxy Z Flip 6 Cover', 'Pixel 5 landscape']) {
   });
 }
 
-// The office is a fixed layer over the viewport alone, so what shows past the viewport's edge (an
-// overscroll, and under Safari 26's top bar: bugs.webkit.org/show_bug.cgi?id=301756, comment 2)
-// is the page's own ground.
+// The office is a fixed layer over the viewport alone, so what an overscroll shows past the
+// viewport's edge is the page's own ground (opinion).
 test("past the viewport's edge the landing page shows the theme's ground", async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   for (const theme of VALID_THEMES) {
@@ -4152,7 +4302,7 @@ test("past the viewport's edge the landing page shows the theme's ground", async
         ? null
         : `${backgroundImage} ${backgroundColor}`;
     // The canvas takes the root's background, or the body's where the root has none (CSS
-    // Backgrounds 3, 2.11.1-2, www.w3.org/TR/css-backgrounds-3/#special-backgrounds).
+    // Backgrounds 3, 2.11.1-2, https://www.w3.org/TR/css-backgrounds-3/#special-backgrounds).
     const canvasBackground = painted(root) ?? painted(body);
     const ground = `none ${await resolvedColor(page, 'backgroundColor', '--bg')}`;
     expect(canvasBackground, theme).toBe(ground);

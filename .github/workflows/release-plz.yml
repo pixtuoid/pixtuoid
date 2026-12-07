@@ -17,20 +17,32 @@ on:
 
 # `release-pr` and `release` write through the GitHub API with RELEASE_PLZ_TOKEN,
 # a fine-grained PAT (this repository; Contents + Pull requests read/write):
-# GitHub never starts a workflow off GITHUB_TOKEN, so a tag created with the
-# workflow's own token would leave release.yml silent — the job token itself
-# needs no write.
-# The action's git-config step fails loudly on an empty token.
+# GitHub starts no workflow off a push made with GITHUB_TOKEN
+# (https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs),
+# so a tag created with the workflow's own token would leave release.yml silent —
+# the job token itself needs no write.
+# The action's git-config step fails loudly on an empty token
+# (https://github.com/release-plz/git-config/blob/59144859caf016f8b817a2ac9b051578729173c4/action.yml#L26-L29).
 #
 # ACCEPTED RISK: both jobs COMPILE inside the step that holds this token —
-# `cargo-semver-checks` on the release PR, `cargo publish` on the tag — so every
-# dependency build script runs with a repository-scoped write credential in its
-# environment, and in `release` with the OIDC claim crates.io trades for a
-# publish token. `release-plz.toml` turned both on deliberately. A GitHub App
-# installation token (~1 h, `actions/create-github-app-token`) would bound the
-# PAT, not the claim. The `release` environment's required reviewer bounds
-# which `release` runs get them; `release-pr` holds the PAT behind its
-# dispatch-from-main `if` alone, and nothing bounds what runs inside either.
+# `cargo-semver-checks` runs `cargo doc` on the release PR
+# (https://github.com/obi1kenobi/cargo-semver-checks/blob/v0.51.0/src/data_generation/generate.rs#L543-L559),
+# and `cargo publish` verifies by building on the tag
+# (https://doc.rust-lang.org/1.100.0/cargo/commands/cargo-publish.html#option-cargo-publish---no-verify)
+# — so every dependency build script runs with a repository-scoped write
+# credential in its environment, and in `release` with the OIDC claim crates.io
+# trades for a publish token
+# (https://release-plz.dev/docs/github/quickstart#2-set-the-cargo_registry_token-secret).
+# Both are release-plz's defaults, kept deliberately
+# (https://release-plz.dev/docs/config#the-semver_check-field,
+# https://release-plz.dev/docs/config#the-publish_no_verify-field). A GitHub App
+# installation token (1 h,
+# https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app;
+# `actions/create-github-app-token`) would bound the PAT, not the claim. The
+# `release` environment's required reviewer bounds which `release` runs get them
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers);
+# `release-pr` holds the PAT behind its dispatch-from-main `if` alone, and nothing
+# bounds what runs inside either.
 permissions: {}
 
 # A restored cache is written by any main run, so it would reach a build that
@@ -90,9 +102,11 @@ jobs:
           if ! drift="$(diff -u --label homebrew-core --label "$COMMITTED" <(printf '%s\n' "$theirs") "$COMMITTED")"; then
             report "homebrew-core's formula differs from $COMMITTED" "$(printf '~~~diff\n%s\n~~~' "$drift")"
           fi
-      # SHA-pinned: the step sees the PAT (release-plz.dev/docs/github/security), and the
-      # SHA also pins the release-plz binary the action installs. Dependabot
-      # moves the pin.
+      # SHA-pinned: the step sees the PAT
+      # (https://release-plz.dev/docs/github/security#-solution-pin-the-action-version),
+      # and the SHA also pins the release-plz binary the action installs
+      # (https://github.com/release-plz/action/blob/66b324fd6c72d05d2a08568492ecdd62bfb8a62b/action.yml#L28-L30).
+      # Dependabot moves the pin.
       - id: release-plz
         uses: release-plz/action@66b324fd6c72d05d2a08568492ecdd62bfb8a62b # v0.5.148
         with:
@@ -115,8 +129,10 @@ jobs:
 
   # release-plz's own test with `release_always = false`: the pushed commit's
   # associated PRs include one whose head branch carries `pr_branch_prefix`
-  # (release_plz_core command/release.rs `should_release`). Every other push
-  # is a no-op for `release`, so nothing after this holds a runner for it.
+  # (`should_release`,
+  # https://github.com/release-plz/release-plz/blob/release-plz-v0.4.3/crates/release_plz_core/src/command/release.rs#L749-L789).
+  # Every other push is a no-op for `release`, so nothing after this holds a
+  # runner for it.
   release-merge:
     name: is this push a merged release PR
     if: github.event_name == 'push' && github.repository_id == '1245333424'
@@ -158,8 +174,14 @@ jobs:
           echo "a merged release PR at ${SHA::7}: $release"
 
   # A push trigger, not workflow_run, so the OIDC claim and GITHUB_SHA stay the
-  # merge push's own; release-plz's documented gate is a check before
-  # `release` in the publishing workflow (release-plz.dev/docs/github/advanced).
+  # merge push's own: under workflow_run, the OIDC claim's `event_name` names
+  # that event
+  # (https://docs.github.com/en/actions/reference/security/oidc#oidc-token-claims),
+  # and GITHUB_SHA is the default branch's last commit
+  # (https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run);
+  # release-plz's documented gate is a check before `release` in the publishing
+  # workflow
+  # (https://release-plz.dev/docs/github/advanced#add-additional-checks-before-releasing).
   ci-passed:
     needs: release-merge
     if: needs.release-merge.outputs.release == 'true'

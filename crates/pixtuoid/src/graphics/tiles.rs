@@ -1,7 +1,7 @@
 //! The cutaway image cut into a grid of cell-aligned tiles, and which of them a
 //! frame changed: an encoder re-sends only those.
 use std::collections::BTreeSet;
-use std::hash::{BuildHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use crossterm::{Command, cursor::MoveTo};
@@ -115,7 +115,7 @@ pub(crate) struct Changed {
     pub(crate) tile: Tile,
     /// The cells left to text, which its image leaves alone.
     pub(crate) carve: Carve,
-    hash: u64,
+    fingerprint: u64,
     /// The buffer size the tile was cut from.
     size: (u16, u16),
 }
@@ -123,11 +123,11 @@ pub(crate) struct Changed {
 /// What a tile was last sent with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Sent {
-    hash: u64,
+    fingerprint: u64,
     carve: Carve,
 }
 
-/// The tile grid over one image and the hash each tile was last sent with.
+/// The tile grid over one image and the fingerprint each tile was last sent with.
 #[derive(Debug)]
 pub(crate) struct Tiles {
     protocol: ImageProtocol,
@@ -174,14 +174,14 @@ impl Tiles {
         let mut changed = Vec::new();
         owed.retain(|&index| {
             let tile = self.tile(index);
-            let hash = self.hash(buf, tile);
+            let fingerprint = self.fingerprint(buf, tile);
             let sent = self.sent[index as usize];
-            let differs = sent.map(|s| s.hash) != Some(hash);
+            let differs = sent.map(|s| s.fingerprint) != Some(fingerprint);
             if differs {
                 changed.push(Changed {
                     tile,
                     carve: sent.map_or(0, |s| s.carve),
-                    hash,
+                    fingerprint,
                     size,
                 });
             }
@@ -208,7 +208,7 @@ impl Tiles {
     pub(crate) fn sent(&mut self, tiles: &[Changed]) {
         for c in tiles.iter().filter(|c| c.size == self.size) {
             self.sent[c.tile.index as usize] = Some(Sent {
-                hash: c.hash,
+                fingerprint: c.fingerprint,
                 carve: c.carve,
             });
             self.owed.remove(&c.tile.index);
@@ -226,7 +226,7 @@ impl Tiles {
             (moved && !changed.iter().any(|c| c.tile.index == index)).then(|| Changed {
                 tile: self.tile(index),
                 carve: carve(index),
-                hash: sent.hash,
+                fingerprint: sent.fingerprint,
                 size: self.size,
             })
         });
@@ -381,13 +381,11 @@ impl Tiles {
         (a / self.upscale) as usize..b.div_ceil(self.upscale) as usize
     }
 
-    fn hash(&self, buf: &RgbBuffer, tile: Tile) -> u64 {
+    fn fingerprint(&self, buf: &RgbBuffer, tile: Tile) -> u64 {
         let (iw, ih) = self.image_px();
         let xs = self.source(tile.col, tile.cols, self.cell.w, iw);
         let pixels = buf.as_slice();
-        // A collision would hold a changed tile back: the display list's
-        // fingerprints take the quality hasher for the same reason.
-        let mut h = foldhash::quality::FixedState::with_seed(0).build_hasher();
+        let mut h = pixtuoid_scene::display::fingerprint_hasher();
         for y in self.source(tile.row, tile.rows, self.cell.h, ih) {
             let row = y * usize::from(buf.width());
             Hash::hash_slice(&pixels[row + xs.start..row + xs.end], &mut h);
@@ -647,11 +645,11 @@ mod tests {
         assert_eq!(t.changed(&buffer(14, 7), &Dirty::Unchanged), new);
     }
 
-    /// The hash reads art pixels, before the upscale, which is k² fewer: it is
+    /// The fingerprint reads art pixels, before the upscale, which is k² fewer: it is
     /// exact because a tile changes on screen precisely when an art pixel it
     /// samples does.
     #[test]
-    fn hashing_before_the_upscale_misses_no_change_on_screen() {
+    fn fingerprinting_before_the_upscale_misses_no_change_on_screen() {
         let base = buffer(13, 7);
         for (x, y) in (0..13).flat_map(|x| (0..7).map(move |y| (x, y))) {
             let (mut t, mut buf) = (misaligned(), base.clone());

@@ -93,10 +93,10 @@ pub struct Target {
     /// Whether the CLI is installed, read from something the CLI itself creates: the
     /// file pixtuoid writes would mean auto-detection never fires before a connect.
     pub presence_probe: fn() -> bool,
-    /// A one-line note the presenters append after a SUCCESSFUL connect, when
-    /// installing is not the last step the user must take. `None` for every target
-    /// whose hooks take effect on the CLI's next run.
-    pub post_install_hint: Option<&'static str>,
+    /// A step of its own the user must still take after a write of its files before
+    /// the hooks fire, in place of the one its [`Self::pickup`] implies
+    /// ([`Self::step_after`] says which writes). Its target's row says why.
+    pub own_step: Option<OwnStep>,
     /// How the CLI picks up the files pixtuoid writes, a rewrite included.
     pub pickup: Pickup,
     /// The hook names the installed artifact subscribes to: a profiled CLI's
@@ -125,6 +125,31 @@ impl Target {
         }
     }
 
+    /// The one-line step the presenters append after a SUCCESSFUL write of its files: a
+    /// connect's, or a launch's refresh ([`crate::sources::refreshed_notice`]), its facts
+    /// as [`OwnStep::Written`] reads them.
+    pub(crate) fn step_after(
+        &self,
+        content: &str,
+        changed: bool,
+        plugin: PluginWrite,
+    ) -> Option<&'static str> {
+        self.step_by(|own| own.after(content, changed, plugin))
+    }
+
+    /// The step a reader without the written primary can name.
+    pub(crate) fn step(&self) -> Option<&'static str> {
+        self.step_by(OwnStep::always)
+    }
+
+    /// `own` read off its [`Self::own_step`], else the restart its pickup needs.
+    fn step_by(&self, own: impl FnOnce(OwnStep) -> Option<&'static str>) -> Option<&'static str> {
+        match self.own_step {
+            Some(step) => own(step),
+            None => self.pickup.restart_step(),
+        }
+    }
+
     /// What a disconnect writes to its owned primary, so a test checks the wiring
     /// rather than a module constant.
     #[cfg(test)]
@@ -134,6 +159,48 @@ impl Target {
         };
         removed().expect("renders")
     }
+}
+
+/// A [`Target::own_step`].
+#[derive(Debug, Clone, Copy)]
+pub enum OwnStep {
+    /// After every write.
+    Always(&'static str),
+    /// After a write that left the primary as `content`, `changed` when the write
+    /// changed it, and `plugin` what it did to the plugin files beside it.
+    Written(fn(content: &str, changed: bool, plugin: PluginWrite) -> Option<&'static str>),
+}
+
+impl OwnStep {
+    /// The step after a write, its facts as [`Self::Written`] reads them.
+    pub(crate) fn after(
+        self,
+        content: &str,
+        changed: bool,
+        plugin: PluginWrite,
+    ) -> Option<&'static str> {
+        match self {
+            Self::Always(step) => Some(step),
+            Self::Written(step) => step(content, changed, plugin),
+        }
+    }
+
+    /// The step a reader without the written primary can name.
+    pub(crate) fn always(self) -> Option<&'static str> {
+        match self {
+            Self::Always(step) => Some(step),
+            Self::Written(_) => None,
+        }
+    }
+}
+
+/// What a write did to the plugin files beside its primary.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PluginWrite {
+    /// It wrote one.
+    pub written: bool,
+    /// A write replaced content a file held.
+    pub replaced: bool,
 }
 
 #[derive(Debug)]
@@ -146,6 +213,23 @@ pub enum Pickup {
     /// the plugin file that carries the hooks (a hooks file, a manifest with the
     /// hooks inside, or code that registers them), which this registers.
     Plugin(&'static HostRegistration),
+}
+
+pub(crate) const RESTART_STEP: &str = "running sessions load the hooks once restarted";
+
+impl Pickup {
+    /// [`RESTART_STEP`] for a CLI whose running process keeps the files it loaded.
+    pub(crate) const fn restart_step(&self) -> Option<&'static str> {
+        match self {
+            Pickup::Watches => None,
+            Pickup::NextStart => Some(RESTART_STEP),
+            Pickup::Plugin(host) => match host.refresh {
+                // A connect runs the reload.
+                Refresh::Reload(_) => None,
+                Refresh::NextStart | Refresh::Recopy(_) => Some(RESTART_STEP),
+            },
+        }
+    }
 }
 
 /// Whose the primary file is: the user's, with pixtuoid's entries merged in, or
@@ -343,7 +427,7 @@ pub(crate) const CLAUDE: Target = Target {
         BinaryStrategy::BareNameOnPath
     },
     presence_probe: crate::install::claude::detect_installed,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::Plugin(&crate::install::claude::HOST),
     #[cfg(test)]
     consumes: &[],
@@ -368,11 +452,12 @@ pub(crate) const CODEX: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codex::detect_installed,
-    // Untrusted hooks never run (`codex-rs/tui/src/startup_hooks_review.rs`
-    // @ rust-v0.162.1), and a changed hook asks again.
-    post_install_hint: Some(
-        "restart it and trust pixtuoid's hooks at its \"Hooks need review\" prompt",
-    ),
+    // Untrusted hooks never run, and a changed hook asks again
+    // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
+    // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
+    own_step: Some(OwnStep::Always(
+        "running sessions must restart, then trust pixtuoid's hooks at the \"Hooks need review\" prompt",
+    )),
     pickup: Pickup::Plugin(&crate::install::codex::HOST),
     #[cfg(test)]
     consumes: &[],
@@ -395,7 +480,7 @@ pub(crate) const REASONIX: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::reasonix::detect_installed,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::Plugin(&crate::install::reasonix::HOST),
     #[cfg(test)]
     consumes: &[],
@@ -418,7 +503,10 @@ pub(crate) const CODEWHALE: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
-    post_install_hint: None,
+    own_step: None,
+    // Hooks load at launch, and only an action in a session, such as a workspace switch,
+    // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
+    // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -450,7 +538,7 @@ pub(crate) const OPENCODE: Target = Target {
     // A post-uninstall stub still exists, so detect on opencode's own dirs
     // rather than our plugin file.
     presence_probe: crate::install::opencode::detect_installed,
-    post_install_hint: None,
+    own_step: None,
     // `packages/core/src/plugin/supervisor.ts:219` watches `plugins/`.
     pickup: Pickup::Watches,
     #[cfg(test)]
@@ -474,7 +562,9 @@ pub(crate) const GROK: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::grok::detect_installed,
-    post_install_hint: None,
+    own_step: None,
+    // Hooks reload mid-session only on the user's `r` in its Hooks tab
+    // (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:609-611` @ 2bdd1d6).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -497,7 +587,7 @@ pub(crate) const CURSOR: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::cursor::detect_installed,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -521,7 +611,7 @@ pub(crate) const HERMES: Target = Target {
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // The plugin is ours, so probe Hermes's own home dir instead.
     presence_probe: crate::install::hermes::detect_installed,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::Plugin(&crate::install::hermes::HOST),
     #[cfg(test)]
     consumes: &[],
@@ -540,15 +630,19 @@ pub(crate) const OPENCLAW: Target = Target {
         verify_schema: crate::install::openclaw::verify_schema,
         beside: Some(crate::install::openclaw::plugin_artifacts),
         #[cfg(test)]
-        no_owned_route: "the conversation-hook grant is `plugins.entries.<id>.hooks.allowConversationAccess` in the user's config (`docs/plugins/hooks.md:126` @ v2026.10.9)",
+        no_owned_route: "the conversation-hook grant is `plugins.entries.<id>.hooks.allowConversationAccess` in the user's config (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L126)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // openclaw.json is created by OpenClaw itself; probe its own dir so
     // auto-detect fires whether or not we've installed.
     presence_probe: crate::install::openclaw::detect_installed,
-    // `plugins.load` is `kind: "restart"` upstream, so a RUNNING gateway does not
-    // hot-load the plugin — the lobster appears on its next restart.
-    post_install_hint: Some("restart the gateway to load it (openclaw gateway restart)"),
+    // A running gateway applies a config write unless reload mode is `off`, and a plugin
+    // file only as a first install's (`openclaw::own_step`).
+    own_step: Some(OwnStep::Written(crate::install::openclaw::own_step)),
+    // A launch's refresh (`sources::converge_owned`) rewrites only the plugin dir, which
+    // the gateway never watches: it loads edited plugin files at its next start or on
+    // `openclaw plugins reload`
+    // (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || {
@@ -577,8 +671,11 @@ pub(crate) const JCODE: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
-    post_install_hint: None,
-    pickup: Pickup::NextStart,
+    own_step: None,
+    // Each hook lookup reads a config it reloads once the file's mtime or length
+    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:323-343`,
+    // `:416-418` @ v1.0.3).
+    pickup: Pickup::Watches,
     #[cfg(test)]
     consumes: &[],
     #[cfg(test)]
@@ -602,7 +699,10 @@ pub(crate) const KIMI: Target = Target {
     // Kimi may not create config.toml until a provider is configured, so probe the
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
-    post_install_hint: None,
+    own_step: None,
+    // Its hooks runner indexes `[[hooks]]` once, and again only on a plugin reload, never
+    // when config.toml reloads (`externalHooksRunnerService.ts:42-46` under
+    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.8.1).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -626,11 +726,12 @@ pub(crate) const DSH: Target = Target {
     // The plugin spawns the shim under Node by embedded path — no PATH.
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::dsh::detect_installed,
-    // Profiles other than `web` compose patches once at boot (`web` watches
-    // and hot-reloads both user patch files).
-    post_install_hint: Some(
-        "running dsh sessions (except the web profile) must restart to load the plugin",
-    ),
+    // Of the official profiles only `web` keeps `hmr`, which watches both user patch files
+    // (`packages/boot/hmr/src/index.ts:385,406`); `acp-app`, `headless` and `sdk-app` disable
+    // it in their `cordis.patch.yml`, and `sdk-minimal` lacks `base` (@ dsh-v0.2.2-rc.5).
+    own_step: Some(OwnStep::Always(
+        "running sessions must restart to load the plugin, except under the web profile",
+    )),
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -655,8 +756,9 @@ pub(crate) const OMP: Target = Target {
     // A post-uninstall stub still exists, so detect on omp's own agent dir
     // rather than our file.
     presence_probe: crate::install::omp::detect_installed,
-    // Extensions load once at startup (`discoverAndLoadExtensions`).
-    post_install_hint: Some("already-running omp sessions must restart to load the bridge"),
+    own_step: None,
+    // A session loads the extensions it discovers once, as it starts
+    // (`packages/coding-agent/src/sdk.ts:3204-3208` @ v19.3.0).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],
@@ -679,7 +781,7 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::antigravity::detect_installed,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::Plugin(&crate::install::antigravity::HOST),
     #[cfg(test)]
     consumes: &[],

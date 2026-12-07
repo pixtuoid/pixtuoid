@@ -40,10 +40,10 @@ mod recorder {
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
         DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
-        ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base, capture_files_under,
-        capture_root, capture_workspace, capture_workspace_tail, files_under, meta_file_of,
-        new_copy_of, outlived, replaced, required_version_probe, slashed_under, sources_root,
-        version_answer, wait_until, wire_units,
+        ProcessExit, SecondTurn, ServerStop, WireLine, canonical_capture, capture_base,
+        capture_files_under, capture_root, capture_workspace, capture_workspace_tail, files_under,
+        meta_file_of, new_copy_of, outlived, replaced, required_version_probe, slashed_under,
+        sources_root, version_answer, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -377,7 +377,7 @@ mod recorder {
     /// An operator's capture, run in a sandbox as a hermetic one is
     /// ([`SandboxEnv`]): it holds only pixtuoid's own hook for the source, so
     /// no hook the operator installed reaches the tap; Cursor also runs Claude
-    /// Code's user hooks (cursor.com/docs/reference/third-party-hooks). The CLI
+    /// Code's user hooks (`source/cursor.rs`'s module doc). The CLI
     /// authenticates from the operator's keychain, which alone of their home it
     /// reaches.
     fn isolated(plan: &CapturePlan, operator: Operator) -> std::io::Result<()> {
@@ -441,10 +441,10 @@ mod recorder {
     /// Why `payloads` are not all `source`'s own, if they are not: a hook outside
     /// pixtuoid's install for it ran the shim, so its bytes are another wire. A
     /// line that is not JSON is the strip's to name, not this.
-    fn foreign_hooks(source: &str, payloads: &[String]) -> Option<String> {
+    fn foreign_hooks(source: &str, payloads: &[impl AsRef<str>]) -> Option<String> {
         let foreign: BTreeSet<String> = payloads
             .iter()
-            .filter_map(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+            .filter_map(|p| serde_json::from_str::<serde_json::Value>(p.as_ref()).ok())
             .filter_map(|v| {
                 let tag = v.get(SOURCE_STAMP).and_then(|s| s.as_str());
                 (tag != Some(source)).then(|| tag.unwrap_or("untagged").to_owned())
@@ -460,7 +460,11 @@ mod recorder {
 
     /// [`foreign_hooks`] for a `sink` that commits: a raw capture is evidence
     /// of whatever ran.
-    fn committed_foreign_hooks(sink: &Sink, source: &str, payloads: &[String]) -> Option<String> {
+    fn committed_foreign_hooks(
+        sink: &Sink,
+        source: &str,
+        payloads: &[impl AsRef<str>],
+    ) -> Option<String> {
         matches!(sink, Sink::Committed { .. })
             .then(|| foreign_hooks(source, payloads))
             .flatten()
@@ -742,15 +746,13 @@ mod recorder {
         let scenario = hermetic::profile(&manifest.source)
             .and_then(|p| p.scenario(&manifest.scenario))
             .ok_or_else(|| std::io::Error::other(format!("{named}: no profiled scenario")))?;
-        let payloads: Vec<String> = match std::fs::read_to_string(run.join(HOOK_PAYLOADS)) {
-            Ok(text) => text
-                .lines()
-                .filter(|l| !l.trim().is_empty())
-                .map(str::to_owned)
-                .collect(),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        let hooks = run.join(HOOK_PAYLOADS);
+        let text = match std::fs::read_to_string(&hooks) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e),
         };
+        let payloads = wire_units(&manifest.source, &hooks, &text);
         if let Some(why) = foreign_hooks(&manifest.source, &payloads) {
             return Err(std::io::Error::other(format!("{named}: {why}")));
         }
@@ -938,7 +940,7 @@ mod recorder {
     /// The root session the first turn's own wire names: the first its hook
     /// payloads decode to, else the one its source derives from the path of the
     /// first session transcript it harvested, as the watcher keys it.
-    fn first_session(source: &str, payloads: &[String], harvest: &[PathBuf]) -> Option<String> {
+    fn first_session(source: &str, payloads: &[WireLine], harvest: &[PathBuf]) -> Option<String> {
         Drive::hooks()
             .lines(payloads)
             .events
@@ -1072,7 +1074,8 @@ mod recorder {
 
     /// One git step, reading none of the operator's config: their hooks,
     /// templates or signing would otherwise decide whether the workspace is made
-    /// (git(1): `GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` set to `/dev/null`).
+    /// (`GIT_CONFIG_GLOBAL`/`GIT_CONFIG_SYSTEM` set to `/dev/null`,
+    /// <https://git-scm.com/docs/git/2.56.0#Documentation/git.txt-GITCONFIGGLOBAL>).
     fn git_in(ws: &Path, args: &[&str]) -> std::io::Result<()> {
         let status = std::process::Command::new("git")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -1294,10 +1297,10 @@ mod recorder {
         (!whys.is_empty()).then(|| std::io::Error::other(whys.join("; ")))
     }
 
-    fn write_payloads(payloads: &[String], dest: &Path) -> std::io::Result<PathBuf> {
+    fn write_payloads(payloads: &[impl AsRef<str>], dest: &Path) -> std::io::Result<PathBuf> {
         let out = no_clobber(dest.join(HOOK_PAYLOADS));
         let mut f = std::fs::File::create(&out)?;
-        for p in payloads {
+        for p in payloads.iter().map(AsRef::as_ref) {
             // The shim already stamped `_pixtuoid_source`.
             let v: serde_json::Value = serde_json::from_str(p.trim()).map_err(|e| {
                 std::io::Error::other(format!("a captured payload is not JSON: {e}: {p:?}"))
@@ -2456,11 +2459,7 @@ mod recorder {
         #[test]
         fn the_second_turns_session_is_the_one_the_first_turns_wire_names() {
             let cc = sources_root().join("claude_code/fixtures/ultra-effort-hermetic");
-            let payloads: Vec<String> = std::fs::read_to_string(cc.join(HOOK_PAYLOADS))
-                .expect("payloads")
-                .lines()
-                .map(str::to_owned)
-                .collect();
+            let payloads = WireLine::read_recorded(&cc.join(HOOK_PAYLOADS)).expect("payloads");
             let transcript = pixtuoid_core::harness::transcript_in("claude-code", &cc)
                 .expect("the one transcript");
             let named = first_session("claude-code", &payloads, &[]).expect("a hook-named session");
@@ -2666,9 +2665,10 @@ mod recorder {
         /// A file `stem` names in `dir`, written once one is born past
         /// `after`, and its birth time. On Linux a file written just after an
         /// instant can be born before it: ext4 copies a new inode's mtime into
-        /// its birth (`fs/ext4/ialloc.c`'s `i_crtime`), and the kernel stamps
-        /// inodes from "coarse time values"
-        /// (<https://docs.kernel.org/filesystems/multigrain-ts.html>).
+        /// its birth
+        /// (<https://github.com/torvalds/linux/blob/v7.3/fs/ext4/ialloc.c#L1263-L1264>),
+        /// and the kernel stamps inodes from "coarse time values"
+        /// (<https://www.kernel.org/doc/html/v7.3/filesystems/multigrain-ts.html>).
         /// Each try takes a fresh name: Windows hands a name created again
         /// "shortly afterward" its deleted file's creation time
         /// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew>).
@@ -3778,8 +3778,7 @@ mod recorder {
         /// since Windows' list is long: ASCII letters and digits hold none of its
         /// reserved characters, control characters, or a trailing dot or space; and
         /// the reserved device names are checked by name, with or without a digit
-        /// (learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file, "Naming
-        /// conventions", fetched this session).
+        /// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>).
         #[test]
         fn the_redaction_marker_is_a_file_name_on_every_os() {
             assert!(!REDACTED.is_empty());

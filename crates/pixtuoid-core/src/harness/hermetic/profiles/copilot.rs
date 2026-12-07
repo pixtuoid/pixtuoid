@@ -1,20 +1,39 @@
-//! copilot is closed source: its cites are docs.github.com,
-//! `github/copilot-cli` and the `@github/copilot-<platform>@1.0.98` binaries.
+//! copilot is closed source: its cites are its docs.github.com pages and
+//! `github/copilot-cli` issues, live pages with no versioned form, and the
+//! `@github/copilot-<platform>` binaries, at the version each binary cite names.
 
-use super::AIMOCK_V1;
 use crate::harness::hermetic::{
-    HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn,
+    ConfigFile, HostConfig, Package, PerOs, Profile, Scenario, Second, Shape, Surface, Turn, tui,
 };
 use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
+
+/// copilot's TUI, which asks before a shell call
+/// (`crates/pixtuoid-core/tests/sources/copilot/screens/gate.txt`).
+const TUI: tui::Tui = tui::Tui {
+    args: &[],
+    composer: tui::Composer {
+        marker: "❯",
+        border: tui::Border::Rules { glyph: '─' },
+    },
+    gates: &[tui::Gate {
+        shows: "Do you want to run this command?",
+        // "No, and tell Copilot what to do differently (Esc to stop)".
+        keys: &[tui::Key::Esc],
+        dwell: std::time::Duration::ZERO,
+    }],
+    cancel: &[],
+    quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
+    conpty: tui::ConPty::Unverified,
+};
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::copilot::SOURCE_NAME,
     package: Package::Npm("@github/copilot"),
     plugin_types: &[],
     invocation: &["copilot", "-p", Placeholder::Prompt.as_str()],
-    // `-r, --resume [<value>]`: "optionally specify existing session ID"
-    // (`copilot --help` at 1.0.98).
+    // `--resume` takes a session ID
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#command-line-options).
     second_turn: Some(&[
         "copilot",
         "--resume",
@@ -22,13 +41,14 @@ pub(crate) const PROFILE: Profile = Profile {
         "-p",
         Placeholder::Prompt.as_str(),
     ]),
-    // The BYOK provider, with GitHub's servers kept out
-    // (`/en/copilot/how-tos/copilot-cli/customize-copilot/use-byok-models`).
     env: &[
+        // GitHub's servers kept out
+        // (https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-llm-models#running-in-offline-mode).
         ("COPILOT_OFFLINE", "true"),
-        ("COPILOT_PROVIDER_BASE_URL", AIMOCK_V1),
-        ("COPILOT_PROVIDER_API_KEY", "{key}"),
-        ("COPILOT_MODEL", "gpt-4.1"),
+        // The model `providers.json` declares, spelled as `--model` takes it
+        // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson,
+        // https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#supported-models).
+        ("COPILOT_MODEL", "{provider}/gpt-4.1"),
     ],
     homes: &[],
     // Managed settings and the policy directory, and on Windows the
@@ -52,10 +72,31 @@ pub(crate) const PROFILE: Profile = Profile {
         ],
     },
     // Instructions stop at the repository root
-    // (`/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions`),
+    // (https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions#types-of-custom-instructions),
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
-    config: &[],
+    config: &[
+        // The TUI asks to trust its folder at boot unless the Copilot home's
+        // `config.json` lists it in `trustedFolders`
+        // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#configjson).
+        ConfigFile {
+            home: "COPILOT_HOME",
+            path: "config.json",
+            template: "{\"trustedFolders\": [\"{workspace_slashed}\"]}\n",
+        },
+        // The scripted model as a BYOK provider, in the file upstream documents;
+        // it calls the `COPILOT_PROVIDER_*` variables legacy
+        // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson).
+        ConfigFile {
+            home: "COPILOT_HOME",
+            path: "providers.json",
+            template: r#"{
+  "providers": [{ "name": "{provider}", "baseUrl": "http://127.0.0.1:{port}/v1", "apiKey": "{key}" }],
+  "models": [{ "id": "gpt-4.1", "provider": "{provider}" }]
+}
+"#,
+        },
+    ],
     scenarios: &[
         Scenario {
             name: "tool-run",
@@ -75,12 +116,25 @@ pub(crate) const PROFILE: Profile = Profile {
             },
         },
         Scenario {
+            name: "effort",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[],
+            // The level each of its calls runs at
+            // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#command-line-options).
+            turn: Turn {
+                args: &["--reasoning-effort", "high"],
+                ..Turn::PROFILE
+            },
+        },
+        Scenario {
             name: "autopilot",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
             expects: &[],
-            // `--autopilot`: "Start in autopilot mode" (`copilot --help` at
-            // 1.0.98), which offers the `task_complete` tool plain `-p` does not.
+            // `--autopilot` works until the `task_complete` tool is called
+            // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#command-line-options),
+            // a tool plain `-p` does not offer.
             turn: Turn {
                 args: &["--autopilot"],
                 ..Turn::PROFILE
@@ -90,6 +144,13 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "permission",
             shape: Shape::Permission,
             surface: Surface::Headless,
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "esc-refusal",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI },
             expects: &[],
             turn: Turn::PROFILE,
         },
@@ -109,8 +170,9 @@ pub(crate) const PROFILE: Profile = Profile {
         },
     ],
     // The shell tool is `bash` or `powershell`
-    // (`/en/copilot/reference/copilot-cli-reference/cli-command-reference`),
-    // `powershell` on Windows (`github/copilot-cli#4594`, `#4719`).
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#shell-tools),
+    // `powershell` on Windows (https://github.com/github/copilot-cli/issues/4594,
+    // https://github.com/github/copilot-cli/issues/4719).
     script_vars: &[(
         Placeholder::ShellTool.as_str(),
         PerOs {
@@ -131,3 +193,39 @@ pub(crate) const PROFILE: Profile = Profile {
     server_stop: None,
     turn_exits: &[],
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn copilots_model_names_a_model_its_providers_json_declares() {
+        let model = PROFILE
+            .env
+            .iter()
+            .find_map(|(k, v)| (*k == "COPILOT_MODEL").then_some(*v))
+            .expect("a COPILOT_MODEL");
+        let (provider, id) = model.split_once('/').expect("provider/model");
+        let file = PROFILE
+            .config
+            .iter()
+            .find(|c| c.path == "providers.json")
+            .expect("a providers.json");
+        let config: serde_json::Value = serde_json::from_str(file.template).expect("plain JSON");
+        let any = |key: &str, want: &dyn Fn(&serde_json::Value) -> bool| {
+            config[key]
+                .as_array()
+                .unwrap_or_else(|| panic!("no {key} array"))
+                .iter()
+                .any(want)
+        };
+        assert!(
+            any("providers", &|p| p["name"] == provider),
+            "no provider named {provider}"
+        );
+        assert!(
+            any("models", &|m| m["id"] == id && m["provider"] == provider),
+            "{model} is not among the models"
+        );
+    }
+}

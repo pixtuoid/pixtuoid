@@ -182,12 +182,16 @@ pub(crate) fn color_status_row(pf: ColorPreflight) -> Option<&'static str> {
 fn parse_decrqss_truecolor(reply: &[u8]) -> Option<bool> {
     let s = String::from_utf8_lossy(reply);
     // A valid request's reply is `DCS 1 $ r Pt ST`, an invalid one's `DCS 0 $ r
-    // ST` (xterm's ctlseqs, DECRQSS); `Pt` stops at the ST (`ESC \`; some
-    // terminals send BEL instead), so the DA1 reply after it is never read as SGR.
+    // ST` (DECRQSS,
+    // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions);
+    // `Pt` stops at the ST (`ESC \`), or at a BEL, which some terminals send
+    // instead (opinion), so the DA1 reply after it is never read as SGR.
     let (_, rest) = s.split_once("1$r")?;
     let sgr = rest.find(['\x1b', '\x07']).map_or(rest, |st| &rest[..st]);
     // Tolerate `:` / `;` separators and an optional empty colorspace-id field
-    // (`48:2::1:2:3`) — both are spec-legal ways to echo our triple back.
+    // (`48:2::1:2:3`) — both are spec-legal ways to echo our triple back
+    // (`CSI Pm m`,
+    // https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_).
     let normalized = sgr.replace(';', ":");
     Some(normalized.contains("48:2:1:2:3") || normalized.contains("48:2::1:2:3"))
 }
@@ -265,8 +269,7 @@ pub(crate) fn query_truecolor() -> Truecolor {
 /// DECRQM for synchronized output (mode 2026), which a terminal answers 0 (not
 /// recognized) when it doesn't know the mode, or leaves unanswered without
 /// DECRQM
-/// (<https://github.com/contour-terminal/vt-extensions/blob/master/synchronized-output.md>,
-/// "Feature detection").
+/// (<https://github.com/contour-terminal/vt-extensions/blob/05050a11e793c8f4362bf4e34a59ed3f7e5105fe/synchronized-output.md#feature-detection>).
 #[cfg(unix)]
 const SYNC_OUTPUT_PROBE: &[u8] = b"\x1b[?2026$p";
 

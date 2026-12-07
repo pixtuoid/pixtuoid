@@ -6,8 +6,8 @@
 use super::CellSize;
 
 /// How an escape reaches the terminal: as written, or inside tmux's
-/// passthrough (tmux(1), `allow-passthrough`), which takes the escape's own
-/// ESCs doubled.
+/// passthrough (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>), which takes the
+/// escape's own ESCs doubled (<https://github.com/tmux/tmux/blob/3.8/input.c#L683-L699>).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Passthrough {
     pub(crate) open: &'static str,
@@ -44,19 +44,21 @@ pub(crate) const PIXEL: [u8; 3] = [0; 3];
 pub(crate) enum Question<'a> {
     /// kitty's query action: load [`PIXEL`] as image `id` without storing it,
     /// from the escape, or with `shm` from this host's shared-memory object of
-    /// that name (kitty's graphics protocol, "Querying support and available
-    /// transmission mediums").
+    /// that name
+    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
     Kitty { id: u32, shm: Option<&'a str> },
-    /// The primary device attributes, which list SIXEL as `4` (xterm's
-    /// ctlseqs, `CSI Ps c`).
+    /// The primary device attributes, which list SIXEL as `4` (`CSI Ps c`,
+    /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
     Attributes,
-    /// The cell's size in pixels (xterm's ctlseqs, `CSI 16 t`).
+    /// The cell's size in pixels (`CSI 16 t`,
+    /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
     CellSize,
 }
 
 /// The bytes asking `questions` inside `passthrough`, then the device-status
-/// request every terminal answers (xterm's ctlseqs, `CSI 5 n`), whose reply
-/// ends the answer.
+/// request every terminal answers (`CSI 5 n`,
+/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>),
+/// whose reply ends the answer.
 #[cfg(unix)]
 pub(crate) fn ask(questions: &[Question<'_>], passthrough: Passthrough) -> String {
     use std::fmt::Write as _;
@@ -100,7 +102,7 @@ pub(crate) struct Answer {
 }
 
 /// Where the [`Reader`] is in an escape sequence: the DEC parser's states
-/// (vt100.net/emu/dec_ansi_parser), except that an APC's text is kept, since
+/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC's text is kept, since
 /// kitty answers in one.
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

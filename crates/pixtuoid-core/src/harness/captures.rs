@@ -67,15 +67,15 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
 
 /// Every session transcript of `source`'s under `root`: what [`watched_under`]
 /// takes but its records.
-pub fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
+pub(crate) fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
     let classifier = registry::classifier_for(source);
     (watched_under(source, root).into_iter())
         .filter(|p| classifier(p) == crate::source::decoder::PathKind::Session)
         .collect()
 }
 
-/// Every transcript of `source`'s under a capture `dir`, sorted: what
-/// [`transcripts_under`] admits but for the recorder's own hook payloads.
+/// Every transcript of `source`'s under a capture `dir`, sorted: the sessions
+/// [`watched_under`] takes, but for the recorder's own hook payloads.
 pub fn transcripts_in(source: &str, dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = transcripts_under(source, dir)
         .into_iter()
@@ -142,8 +142,8 @@ pub fn capture_root() -> std::io::Result<PathBuf> {
 /// If `root` cannot be resolved.
 pub fn capture_sandbox(root: &Path) -> std::io::Result<PathBuf> {
     // Unix only: std's Windows form is an extended-length `\\?\` path
-    // (doc.rust-lang.org/std/fs/fn.canonicalize.html), and no Windows run
-    // records the corpus (`CORPUS_REFUSAL`).
+    // (https://doc.rust-lang.org/1.100.0/std/fs/fn.canonicalize.html#platform-specific-behavior),
+    // and no Windows run records the corpus (`CORPUS_REFUSAL`).
     #[cfg(unix)]
     let root = std::fs::canonicalize(root)?;
     Ok(root.join(CAPTURE_SANDBOX))
@@ -300,11 +300,11 @@ pub struct ServerStop {
 /// The pids the hook `payloads` stamped that still run once `grace` ran out,
 /// waiting no longer than the last of them takes to exit.
 #[cfg(feature = "native")]
-pub fn outlived(payloads: &[String], grace: Duration) -> Vec<i32> {
+pub fn outlived(payloads: &[impl AsRef<str>], grace: Duration) -> Vec<i32> {
     use crate::source::decoder::{PID_STAMP, checked_pid};
     let pids: std::collections::BTreeSet<i32> = payloads
         .iter()
-        .filter_map(|p| serde_json::from_str::<serde_json::Value>(p).ok())
+        .filter_map(|p| serde_json::from_str::<serde_json::Value>(p.as_ref()).ok())
         .filter_map(|v| v.get(PID_STAMP)?.as_i64().and_then(checked_pid))
         .collect();
     let running = || {
@@ -555,7 +555,9 @@ pub fn capture_files_under(source: &str, dir: &Path) -> Vec<PathBuf> {
         .collect();
     let meta_files: Vec<PathBuf> = (files.iter())
         .filter_map(|t| meta_file_of(source, t))
-        // Through a link, as the watcher's own open(2) of a meta file follows one.
+        // Through a link, as the watcher's own open of a meta file, with no
+        // `O_NOFOLLOW`, follows one
+        // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03).
         .filter(|s| s.is_file())
         .collect();
     files.extend(meta_files);
@@ -1402,7 +1404,10 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         #[cfg(windows)]
         use std::os::windows::process::ExitStatusExt;
-        // A Unix raw status is a wait(2) word, exit code in its high byte; a
+        // A Unix raw status is a `wait` status, exit code in its high byte
+        // (libc's `WEXITSTATUS`:
+        // https://github.com/rust-lang/libc/blob/0.2.191/src/unix/linux_like/mod.rs#L1857-L1858,
+        // https://github.com/rust-lang/libc/blob/0.2.191/src/unix/bsd/mod.rs#L568-L569); a
         // Windows one is the exit code itself.
         std::process::ExitStatus::from_raw(if cfg!(unix) { 1 << 8 } else { 1 })
     }

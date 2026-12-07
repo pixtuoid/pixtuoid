@@ -59,7 +59,8 @@ const TUI_NESTED: tui::Tui = tui::Tui {
 const TUI_ASK: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
         // The row the form always draws (`:158`, `:1830-1835`), which no
-        // startup tip holds (`packages/tui/src/prompt/tips.txt`).
+        // startup tip holds (`packages/coding-agent/src/ui/welcome/tips.txt` at
+        // `v19.3.0`).
         shows: "Submit",
         keys: &[tui::Key::Enter],
         dwell: std::time::Duration::ZERO,
@@ -68,7 +69,7 @@ const TUI_ASK: tui::Tui = tui::Tui {
 };
 
 /// The model both turns run, `models.yml`'s one.
-const MODEL: &str = "aimock/gpt-4.1";
+const MODEL: &str = "{provider}/gpt-4.1";
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::omp::SOURCE_NAME,
@@ -122,7 +123,7 @@ pub(crate) const PROFILE: Profile = Profile {
             home: "PI_CODING_AGENT_DIR",
             path: "models.yml",
             template: r#"providers:
-  aimock:
+  {provider}:
     baseUrl: http://127.0.0.1:{port}/v1
     apiKey: "{key}"
     api: openai-completions
@@ -212,7 +213,7 @@ startup:
             turn: Turn::PROFILE,
         },
         // omp's question is a tool the model calls, which only a UI answers
-        // (`docs/tools/ask.md` at `v18.18.8`).
+        // (`docs/tools/ask.md:39-40` at `v19.3.0`).
         Scenario {
             name: "ask",
             shape: Shape::Permission,

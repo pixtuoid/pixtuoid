@@ -88,6 +88,13 @@ pub(crate) fn strip_lines(s: &str, sep: &str) -> String {
         .join(sep)
 }
 
+/// `s`'s first line, stripped, for a one-line summary. The cut comes first
+/// because [`strip_control_chars`] deletes a newline rather than breaking the
+/// line, so stripping first would glue the rest on.
+pub(crate) fn strip_first_line(s: &str) -> String {
+    strip_control_chars(s.lines().next().unwrap_or_default())
+}
+
 /// A path as a terminal shows it, stripped. A path from config, env or a
 /// hand-editable hook command is stripped where it enters the text that
 /// quotes it; per-output-site stripping already missed the `doctor` stdout
@@ -169,7 +176,7 @@ fn fatal_error_text(e: &anyhow::Error) -> String {
 /// [`EXIT_WAIT`]: a failed run must still end with stderr into a paused pipe,
 /// where a quit signal no longer kills it once a run has armed its own (tokio
 /// never unregisters a signal handler:
-/// <https://docs.rs/tokio/latest/tokio/signal/unix/fn.signal.html>).
+/// <https://docs.rs/tokio/1.54.1/tokio/signal/unix/fn.signal.html>).
 /// Mechanism for `main`, not contract.
 #[doc(hidden)]
 pub fn report_fatal(e: &anyhow::Error) {
@@ -207,7 +214,7 @@ pub(crate) fn within(
     let (done, finished) = std::sync::mpsc::channel();
     // `Builder::spawn`: running out of threads is then an `Err` the caller
     // answers (`report_fatal` writes inline), where `thread::spawn` panics
-    // (<https://doc.rust-lang.org/std/thread/struct.Builder.html#method.spawn>).
+    // (https://doc.rust-lang.org/1.100.0/std/thread/struct.Builder.html#method.spawn).
     let started = std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
@@ -671,5 +678,18 @@ mod tests {
     fn keeps_ordinary_text_and_non_bidi_unicode() {
         let s = "hello wörld café 日本語 🦞";
         assert_eq!(strip_control_chars(s), s);
+    }
+
+    #[test]
+    fn a_first_line_drops_the_rest_instead_of_gluing_it_on() {
+        let report = "parse error at line 1, column 7\n  |\n1 | not = =\n  |       ^";
+        assert_eq!(strip_first_line(report), "parse error at line 1, column 7");
+        // What stripping before the cut would leave in its place.
+        assert_eq!(
+            strip_control_chars(report),
+            "parse error at line 1, column 7  |1 | not = =  |       ^"
+        );
+        assert_eq!(strip_first_line("one line\u{202e}"), "one line");
+        assert_eq!(strip_first_line(""), "");
     }
 }

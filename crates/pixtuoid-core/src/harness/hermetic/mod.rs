@@ -30,6 +30,10 @@ pub mod verify;
 /// any, and a real provider must refuse it.
 pub const DUMMY_KEY: &str = "hermetic-dummy-key";
 
+/// What [`Placeholder::Provider`] fills: aimock's own name, one for every
+/// profile.
+pub const PROVIDER: &str = "aimock";
+
 /// The first line of [`Placeholder::Stream`]'s reply: on screen, the TUI
 /// driver's cue that the turn is mid-stream.
 pub(crate) const STREAM_CUE: &str = "HERMETIC-STREAM";
@@ -99,7 +103,7 @@ pub enum Package {
     GithubRelease {
         /// Its repository's `owner/name` as GitHub spells it now: an old name
         /// redirects only until it is reused
-        /// (docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository).
+        /// (<https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository>).
         repo: &'static str,
         /// Each platform's executable or `.tar.gz` containing one named as
         /// the asset without that suffix, as `(OS, ARCH, asset)` in
@@ -259,7 +263,7 @@ pub fn installer_build<'a>(script: &'a str, build_at: &str) -> Result<&'a str, S
 /// `result_unseen` and its source's `ChildEndInference` owe.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// A turn that runs one tool: the session registers in the workspace, a
+    /// A turn that calls one tool: the session registers in the workspace, a
     /// tool starts with a detail naming it, and it ends.
     ToolRun,
     /// A turn whose tool call waits on an approval: the slot waits on it, then
@@ -394,7 +398,7 @@ pub struct Scenario {
 /// A scenario's own part of its turn.
 #[derive(Debug)]
 pub struct Turn {
-    /// Appended to the profile's headless invocation.
+    /// Appended to the profile's headless invocation, as written.
     pub args: &'static [&'static str],
     /// Its prompt, in place of [`crate::harness::plan::DEFAULT_PROMPT`].
     pub prompt: Option<&'static str>,
@@ -452,12 +456,11 @@ impl Live {
 /// OS: one that outlives it is killed, and its capture fails.
 #[derive(Debug)]
 pub struct Daemon {
-    /// Its start, after the CLI's binary; [`Placeholder::Port`], [`Placeholder::Key`] and
-    /// [`Placeholder::DaemonPort`] expand in the runner, here and in [`Self::ready`].
+    /// Its start, after the CLI's binary.
     pub start: &'static [&'static str],
     /// What exits 0 once it serves, after the CLI's binary.
     pub ready: &'static [&'static str],
-    /// Environment it alone gets, beside the profile's.
+    /// Environment it alone gets, beside the profile's, as written.
     pub env: &'static [(&'static str, &'static str)],
 }
 
@@ -472,12 +475,15 @@ pub struct ConfigFile {
     pub home: &'static str,
     /// The file's path under that home.
     pub path: &'static str,
-    /// Its contents; [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::DaemonPort`],
-    /// [`Placeholder::Workspace`] and [`Placeholder::WorkspaceSlashed`] expand.
+    /// Its contents; [`Placeholder::Workspace`] and [`Placeholder::WorkspaceSlashed`]
+    /// expand too.
     pub template: &'static str,
 }
 
-/// One CLI's hermetic facts.
+/// One CLI's hermetic facts. The runner fills [`Placeholder::Port`],
+/// [`Placeholder::DaemonPort`], [`Placeholder::Key`] and [`Placeholder::Provider`] in
+/// every string it hands the CLI from here, its [`Daemon`] and its scenarios'
+/// [`tui::Tui`] rows, except in a field passed as written.
 #[derive(Debug)]
 pub struct Profile {
     /// The registered source id.
@@ -489,15 +495,13 @@ pub struct Profile {
     /// `verified_version`.
     pub plugin_types: &'static [&'static str],
     /// The headless invocation: [`Placeholder::Prompt`] expands to the
-    /// scenario's prompt in the runner, else to [`crate::harness::plan::DEFAULT_PROMPT`], and
-    /// [`Placeholder::Port`], [`Placeholder::Key`] and [`Placeholder::DaemonPort`] too.
+    /// scenario's prompt in the runner, else to [`crate::harness::plan::DEFAULT_PROMPT`].
     pub invocation: &'static [&'static str],
     /// The headless invocation of a second turn, as [`Turn::second`] runs it:
-    /// the runner expands [`Placeholder::Port`], [`Placeholder::Key`], [`Placeholder::DaemonPort`] and a
-    /// [`Second::Prompt`]'s [`Placeholder::Prompt`], the recorder only [`Placeholder::Session`].
+    /// the runner expands a [`Second::Prompt`]'s [`Placeholder::Prompt`] too, the
+    /// recorder only [`Placeholder::Session`].
     pub second_turn: Option<&'static [&'static str]>,
-    /// Environment for the CLI: endpoint, dummy key and opt-outs; [`Placeholder::Port`],
-    /// [`Placeholder::Key`] and [`Placeholder::DaemonPort`] expand.
+    /// Environment for the CLI: endpoint, key, model and opt-outs.
     pub env: &'static [(&'static str, &'static str)],
     /// Homes the registry row does not name, each pointed into the sandbox.
     pub(crate) homes: &'static [&'static str],
@@ -744,7 +748,8 @@ pub const NOT_HERMETIC: &[Unprofiled] = &[Unprofiled {
     // Owner, 2026-10-13: no custom model endpoint. `--endpoint` re-points
     // Cursor's own backend (default `https://api2.cursor.sh`, `cursor-agent
     // --help` at 2026.11.22-e9042b2), which "all requests are routed through"
-    // (<https://cursor.com/help/models-and-usage/api-keys>), not a model API.
+    // (https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys#will-my-api-key-be-stored-or-leave-my-device),
+    // not a model API.
     absence: Absence::NoModelEndpoint,
     // `DOWNLOAD_URL="https://downloads.cursor.com/lab/<build>/${OS}/${ARCH}/…"`
     // (the script at 2026.10.22-27dcf5f, `:85`).
@@ -1255,8 +1260,8 @@ mod tests {
                     panic!("{}: {} replies stream", p.source, streams.len());
                 };
                 // Any other key may pace or cut the stream (aimock's
-                // `dist/sse-writer.js` `calculateDelay`, `dist/interruption.js`
-                // at v1.47.0).
+                // `dist/sse-writer.js:20-47`, `dist/interruption.js:2-35` at
+                // v1.48.0).
                 for key in stream.as_object().expect("a reply").keys() {
                     assert!(
                         ["match", "response", "latency", "chunkSize"].contains(&key.as_str()),
@@ -1275,7 +1280,7 @@ mod tests {
 
     /// The least time aimock holds `fixture`'s `reply`: it delays its first
     /// frame by `streamingProfile.ttft`, else `latency`, and each later frame
-    /// by `latency` (`dist/sse-writer.js` `calculateDelay` at v1.48.0; no
+    /// by `latency` (`dist/sse-writer.js:20-47` at v1.48.0; no
     /// script sets `tps`), and a reply streams at least one frame per content
     /// chunk.
     fn held(fixture: &Value, reply: &str) -> Duration {
@@ -1927,11 +1932,12 @@ mod tests {
     fn captured_events(source: &str, dir: &Path) -> Vec<crate::AgentEvent> {
         let mut events = Vec::new();
         for file in crate::harness::jsonl_files_under(dir) {
-            let bytes = std::fs::read(&file).expect("a committed capture reads");
+            let body =
+                crate::harness::WireBody::read_recorded(&file).expect("a committed capture reads");
             let driven = if crate::harness::reads::is_hook_payloads(&file) {
-                crate::harness::Drive::hooks().body(&bytes)
+                crate::harness::Drive::hooks().body(&body)
             } else if let Some(drive) = crate::harness::Drive::transcript_at(source, &file) {
-                drive.seeded().body(&bytes)
+                drive.seeded().body(&body)
             } else {
                 continue;
             };

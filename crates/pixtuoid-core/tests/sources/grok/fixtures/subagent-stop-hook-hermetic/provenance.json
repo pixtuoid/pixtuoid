@@ -1,15 +1,15 @@
 {
   "origin": "recorded",
   "cli": "grok",
-  "version": "grok 1.0.92 (b06756fd6256)",
-  "captured": "2026-11-27",
+  "version": "grok 1.0.100 (a43f92cc35ed)",
+  "captured": "2026-12-03",
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 245
+    "blanked": 241
   },
   "seed": "tests/sources/grok/hermetic/subagent-stop-hook",
-  "aimock": "1.48.0",
+  "aimock": "1.48.1",
   "script": "tests/sources/grok/hermetic/subagent-stop-hook.json",
   "dropped": {
     "os": "macos",

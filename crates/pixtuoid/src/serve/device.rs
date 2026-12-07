@@ -295,7 +295,7 @@ impl Devices {
 
 /// Read on toward the end of a device's line, appending to `line`: `true` once
 /// it holds a whole one, `false` at the stream's end. Cancel safe, as
-/// [`read_until`](https://docs.rs/tokio/latest/tokio/io/trait.AsyncBufReadExt.html#method.read_until)
+/// [`read_until`](https://docs.rs/tokio/1.54.1/tokio/io/trait.AsyncBufReadExt.html#method.read_until)
 /// is and `read_line` is not, so a hello and an ask are framed alike.
 ///
 /// # Errors
@@ -426,7 +426,8 @@ mod tests {
     /// A pause that waits on `release`, and rows behind it, to show what goes on
     /// during an ask. A test over it keeps the real clock: its pause runs in a
     /// `spawn_blocking`, which holds a paused clock's auto-advance until it ends
-    /// (tokio's `runtime/blocking/schedule.rs`), and the frame gap with it.
+    /// (<https://github.com/tokio-rs/tokio/blob/tokio-1.54.1/tokio/src/runtime/blocking/schedule.rs#L19-L51>),
+    /// and the frame gap with it.
     struct Held {
         pause: Pause,
         rows: ReadRows,
@@ -1046,7 +1047,7 @@ mod tests {
         peer.say(&format!("{ask}\n{UNNAMED_ASK}")).await;
         // The first waits on the shut gate, not on blocking work, so the paused
         // clock moves only once no task can run
-        // (https://docs.rs/tokio/latest/tokio/time/fn.pause.html): past the
+        // (https://docs.rs/tokio/1.54.1/tokio/time/fn.pause.html): past the
         // stream's frame gap, a stream that read on has ended.
         sleep(MIN_FRAME_GAP * 2).await;
         let past = read.load(Ordering::Relaxed);
@@ -1092,7 +1093,7 @@ mod tests {
         let asked = tokio::spawn(ask);
         held.started.recv().await.expect("it starts");
         // A connection's end aborts its ask; the handle returns once the task's
-        // locals are dropped (https://docs.rs/tokio/latest/tokio/task/index.html#cancellation).
+        // locals are dropped (https://docs.rs/tokio/1.54.1/tokio/task/index.html#cancellation).
         asked.abort();
         assert!(asked.await.expect_err("aborted mid-ask").is_cancelled());
         assert_eq!(gate.available_permits(), 0, "the gate left with the ask");
@@ -1189,8 +1190,9 @@ mod tests {
 
     /// `first`'s answer, once a write asked as soon as it came has run within
     /// `EDGE` of the gap's end, on either side. The clock pauses, and a
-    /// `spawn_blocking` holds its auto-advance until it ends (tokio's
-    /// `runtime/blocking/schedule.rs`), so the first write began as it answered.
+    /// `spawn_blocking` holds its auto-advance until it ends
+    /// (<https://github.com/tokio-rs/tokio/blob/tokio-1.54.1/tokio/src/runtime/blocking/schedule.rs#L19-L51>),
+    /// so the first write began as it answered.
     async fn a_second_write_waits_after(first: &Ask) -> Answer {
         const EDGE: Duration = Duration::from_millis(1);
         let fixture = fixture();
@@ -1244,7 +1246,7 @@ mod tests {
             .expect("an idle gate");
         let write = tokio::spawn(fixture.devices.change(device, "copilot".into(), true));
         // Any length: a paused clock moves only once no task can run and no
-        // blocking work runs (https://docs.rs/tokio/latest/tokio/time/fn.pause.html),
+        // blocking work runs (https://docs.rs/tokio/1.54.1/tokio/time/fn.pause.html),
         // so a write past the gate has been made by then.
         sleep(Duration::from_millis(1)).await;
         assert!(

@@ -20,6 +20,8 @@ pub use compose::{BADGE_INSETS, Office, PlateInsets, Showing};
 pub(crate) use compose::{compose, desk_span, face_rows, line_start, ring_insets, run_rect};
 pub(crate) use hover::{Hover, Hovers};
 pub use icon::{BADGE_MARKER, Icon};
+#[doc(hidden)]
+pub use list::fingerprint_hasher;
 pub(crate) use list::{
     Art, DisplayList, Emits, Figure, Flip, LightPiece, Piece, PieceKind, Recolours, Screen,
     StoodProp, fingerprint,

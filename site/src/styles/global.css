@@ -31,7 +31,7 @@
   --grad: linear-gradient(100deg, var(--coral-deep), var(--grad-2));
   /* Focus ring — kept a LITERAL (not `var(--coral-deep)`) and theme-aware, so no
      retint / theme override can drag the focus affordance below WCAG 1.4.11's
-     3:1 on the cream bg. */
+     3:1 on the cream bg (https://www.w3.org/TR/WCAG22/#non-text-contrast). */
   --focus-ring: #a8431f;
 
   /* Hardware tokens — the office's own screens/LEDs (promoted from the
@@ -285,15 +285,17 @@ a {
   color: var(--coral);
 }
 
-/* Visible keyboard focus on every interactive control (WCAG 2.4.7) — the design
-   defined :hover but had no focus affordance. */
+/* Visible keyboard focus on every interactive control (WCAG 2.4.7,
+   https://www.w3.org/TR/WCAG22/#focus-visible) — the design defined :hover but had no
+   focus affordance. */
 :focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 3px;
 }
 
-/* skip-to-content: off-screen until focused (WCAG 2.4.1 Bypass Blocks) */
+/* skip-to-content: off-screen until focused (WCAG 2.4.1 Bypass Blocks,
+   https://www.w3.org/TR/WCAG22/#bypass-blocks) */
 .skip-link {
   position: fixed;
   top: 0.6rem;
@@ -821,7 +823,7 @@ code {
   animation: retint-pulse 0.6s ease-out;
 }
 
-/* Dracula — hidden easter-egg theme (type "dracula"; Esc restores) */
+/* Dracula — hidden easter-egg theme (see site/README.md) */
 :root[data-theme='dracula'] {
   --coral: #bd93f9;
   --coral-deep: #caa6fb;
@@ -836,7 +838,8 @@ code {
   --surface-2: #44475a;
   --fg: #f8f8f2;
   /* Dracula's own palette steps much further from --bg (#282a36) to --surface-2
-     (#44475a, upstream "Current Line") than day/night do, so the muted ink has
+     (#44475a, upstream "Selection": https://draculatheme.com/spec#color-palette)
+     than day/night do, so the muted ink has
      to climb to match: the old #8b92bd measured 3.03:1 on the terminal bar and
      3.90:1 on --surface (the OSD chips, the stage caption, the sky ticks, the
      docs pager). Lightening the INK, not darkening the plate — no ink clears
@@ -902,7 +905,8 @@ code {
   font-size: 0.72rem;
   /* the sole "press any key to skip" instruction — it must stay readable, so the
      de-emphasis comes from size alone (opacity:0.55 dropped it to ~2.2:1 in day,
-     below WCAG 1.4.3); inherited --fg-muted clears AA in every theme. */
+     below WCAG 1.4.3, https://www.w3.org/TR/WCAG22/#contrast-minimum); inherited
+     --fg-muted clears AA in every theme. */
 }
 /* mobile: the whole viewport is the tap target (the overlay's click handler);
    say so instead of naming a keyboard */
@@ -964,7 +968,8 @@ code {
 }
 /* An inline code chip inside a prose LINK wears the link's accent hue on the
    chip's --surface-2 plate. Dracula's accent is upstream Dracula Purple
-   (#bd93f9) and its --surface-2 is upstream Current Line (#44475a) — a pairing
+   (#bd93f9) and its --surface-2 is upstream Selection (#44475a,
+   https://draculatheme.com/spec#color-palette) — a pairing
    that measures 3.79:1, and both hexes are palette fidelity, not ours to
    retune. Dropping this one chip to the calmer --surface plate buys 4.89:1.
    Day (4.65:1) and night (5.30:1) already clear the floor on --surface-2, so

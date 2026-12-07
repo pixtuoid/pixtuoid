@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::harness::HOOK_PAYLOADS;
-use pixtuoid_core::harness::{Drive, Fold, Reach};
+use pixtuoid_core::harness::{Drive, Fold, Reach, WireLine};
 use pixtuoid_core::id::normalize_path_key;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::omp::omp_id_from_path;
@@ -44,7 +44,7 @@ fn folded_key(raw: &str) -> String {
 }
 
 /// The hook payloads of the capture at `capture`, under `tests/sources`.
-fn lines_at(capture: &str) -> Vec<String> {
+fn lines_at(capture: &str) -> Vec<WireLine> {
     super::captures::fixture_lines(
         &super::captures::sources_root()
             .join(capture)
@@ -52,7 +52,7 @@ fn lines_at(capture: &str) -> Vec<String> {
     )
 }
 
-fn lines(scenario: &str) -> Vec<String> {
+fn lines(scenario: &str) -> Vec<WireLine> {
     lines_at(&format!("omp/fixtures/{scenario}"))
 }
 
@@ -71,7 +71,7 @@ fn events(scenario: &str) -> Vec<AgentEvent> {
 fn switched(key: &str) -> AgentId {
     let raw: Vec<serde_json::Value> = lines("new-session-hermetic")
         .iter()
-        .map(|l| parsed(l))
+        .map(|l| parsed(l.as_str()))
         .collect();
     let switch = raw
         .iter()
@@ -114,7 +114,7 @@ fn a_resumed_session_re_registers_after_its_earlier_end() {
     let lines = lines("resume-hermetic");
     let resumed = lines
         .iter()
-        .rposition(|l| parsed(l)["type"] == "session_start")
+        .rposition(|l| parsed(l.as_str())["type"] == "session_start")
         .filter(|&at| at > 0)
         .expect("the resume fires its own session_start");
     let (hooks, mut fold) = (Drive::hooks(), Fold::default());
@@ -174,7 +174,7 @@ fn a_task_round_is_two_linked_lifecycles_under_one_pid() {
         panic!("expected a parentless start then a linked child start: {starts:?}");
     };
     assert_eq!(linked, parent, "the child links to the parent by path");
-    let raw: Vec<serde_json::Value> = lines_at(TASK).iter().map(|l| parsed(l)).collect();
+    let raw: Vec<serde_json::Value> = lines_at(TASK).iter().map(|l| parsed(l.as_str())).collect();
     let files: Vec<&str> = raw
         .iter()
         .filter(|v| v["type"] == "session_start")
@@ -269,7 +269,7 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
         let approval = scenario != "tool-run-hermetic";
         let outcome = jsonl_lines
             .iter()
-            .position(|l| parsed(l)["customType"] == "tool_approval_resolved")
+            .position(|l| parsed(l.as_str())["customType"] == "tool_approval_resolved")
             .map_or(0, |at| at + 1);
         assert_eq!(outcome > 0, approval, "{scenario}: its approval outcome");
         let tail = hook_lines.len().saturating_sub(1);
@@ -307,7 +307,7 @@ pub(super) fn each_bridge_round_coalesces_both_transports_onto_one_id() {
 
 /// The transcript `scenario` recorded, as the watcher reads it: its drive,
 /// seeded as first sight is, and its lines.
-fn transcript_of(scenario: &str) -> (Drive, Vec<String>) {
+fn transcript_of(scenario: &str) -> (Drive, Vec<WireLine>) {
     let t = transcript(scenario);
     let drive = Drive::transcript_at("omp", &t)
         .expect("omp has a line decoder")
@@ -333,7 +333,7 @@ fn a_re_asked_call_waits_twice() {
     let (drive, lines) = transcript_of(SCENARIO);
     let requested: std::collections::BTreeSet<String> = lines
         .iter()
-        .map(|l| parsed(l))
+        .map(|l| parsed(l.as_str()))
         .filter(|v| v["customType"] == "tool_approval_requested")
         .map(|v| v["data"]["toolCallId"].as_str().expect("named").to_owned())
         .collect();
@@ -342,7 +342,7 @@ fn a_re_asked_call_waits_twice() {
     for line in &lines {
         // Each approval lands before the call's toolResult, which would end
         // the wait too.
-        let approval = parsed(line)["customType"] == "tool_approval_resolved";
+        let approval = parsed(line.as_str())["customType"] == "tool_approval_resolved";
         assert!(!approval || waiting, "an approval answers a standing wait");
         fold.feed(&drive, std::slice::from_ref(line), t0());
         let now = waits(&fold);
@@ -363,7 +363,7 @@ fn a_re_asked_call_waits_twice() {
 fn a_nested_approval_leaves_its_parent_shown() {
     const SCENARIO: &str = "nested-approve-hermetic";
     let (drive, lines) = transcript_of(SCENARIO);
-    let raw: Vec<serde_json::Value> = lines.iter().map(|l| parsed(l)).collect();
+    let raw: Vec<serde_json::Value> = lines.iter().map(|l| parsed(l.as_str())).collect();
     let asked = raw
         .iter()
         .position(|v| {
@@ -462,7 +462,7 @@ fn a_rewritten_sessions_re_read_counts_no_reading_twice() {
         let t = transcript(scenario);
         let lines = super::captures::fixture_lines(&t);
         let mut expected = 0;
-        for v in lines.iter().map(|l| parsed(l)) {
+        for v in lines.iter().map(|l| parsed(l.as_str())) {
             let usage = match v["type"].as_str() {
                 Some("message") if v["message"]["role"] == "assistant" => &v["message"]["usage"],
                 Some("model_usage") => {

@@ -21,9 +21,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, every_path_a_session, non_empty, required,
-};
+use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required};
 use crate::source::registry::{
     ChildEndInference, FocusChannel, Hyphen, SourceCaps, SourceDescriptor, SourceKind, Transcript,
 };
@@ -49,7 +47,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         transcript: Some(Transcript {
             line_decoder: decode_copilot_line,
             id_from_path: copilot_id_from_path,
-            classifier: every_path_a_session,
+            classifier: classify_path,
             head_filter: None,
             meta_file: None,
             cwd_extractor: extract_copilot_cwd,
@@ -123,6 +121,19 @@ pub(crate) fn copilot_id_from_path(path: &Path) -> String {
         .to_string()
 }
 
+/// Only a session's journal is its transcript. A rotation keeps the journal it
+/// replaces under the `previousFile` its successor's `session.journal_link`
+/// names, a "Numbered predecessor filename in the same session directory"
+/// (1.0.117's `schemas/session-events.schema.json:12828-12831`), and walking
+/// that archive would replay the session's history under its own id.
+pub(crate) fn classify_path(path: &Path) -> PathKind {
+    if path.file_name().and_then(|s| s.to_str()) == Some("events.jsonl") {
+        PathKind::Session
+    } else {
+        PathKind::Ignored
+    }
+}
+
 /// The root's `SessionStart`, at the cwd its event's `context` names.
 fn root_start(root: AgentId, source: &str, session_id: &str, data: Option<&Value>) -> AgentEvent {
     let cwd = data
@@ -182,7 +193,9 @@ const TOOL_CALL_ID: &str = "toolCallId";
 
 /// Decode one `events.jsonl` line into zero or more `AgentEvent`s. Unknown,
 /// ephemeral, or malformed shapes return `vec![]` and never panic — real files
-/// carry embedded-newline / U+2028 corruption (upstream copilot-cli #2649/#2012).
+/// carry embedded-newline / U+2028 corruption
+/// (<https://github.com/github/copilot-cli/issues/2649>,
+/// <https://github.com/github/copilot-cli/issues/2012>).
 pub(crate) fn decode_copilot_line(
     transcript_path: &str,
     source: &str,
@@ -192,6 +205,15 @@ pub(crate) fn decode_copilot_line(
     let Some(obj) = v.as_object() else {
         return vec![];
     };
+    // A rotated journal opens with a replay head of records that are "a replay
+    // checkpoint rather than original session history" (the `checkpoint` flag,
+    // 1.0.117's `schemas/session-events.schema.json:25372-25375`): copies of
+    // what its archive holds, and a shutdown written while the session runs on.
+    // Read again once the shorter journal replaces the one tailed, they would
+    // end the live root and start its calls and children over.
+    if obj.get("checkpoint").and_then(Value::as_bool) == Some(true) {
+        return vec![];
+    }
     let kind = obj.get("type").and_then(|s| s.as_str()).unwrap_or("");
     let data = obj.get(DATA);
 
@@ -326,22 +348,26 @@ pub(crate) fn decode_copilot_line(
         // bundled `cli-main.js` (:2122, :3100) passes `includeSubAgents`, without
         // which `SessionClient._dispatchEvent` (:1536) skips one with an `agentId`.
         SESSION_TASK_COMPLETE if acting == root => vec![AgentEvent::turn_end(root)],
-        // Each call's own usage record (1.0.115's `schemas/session-events.schema.json`,
-        // `UsageAccountingRecordData`), since a shutdown's `modelMetrics` totals
-        // every lifetime of a resumed session. Its required `usage.model` is the
-        // "Model identifier used for this API call" (`AssistantUsageData`), so a
-        // child's calls and a resumed lifetime's name theirs. `inputTokens`
-        // counts cache reads.
+        // Each call's own usage record (`UsageAccountingRecordData`, 1.0.117's
+        // `schemas/session-events.schema.json:30518-30536`), since a shutdown's
+        // `modelMetrics` totals every lifetime of a resumed session. Its required
+        // `usage.model` is the "Model identifier used for this API call"
+        // (`:2097-2100`, `:2478-2480`) and its `reasoningEffort` that call's level
+        // (`:2376-2379`), so a child's calls and a resumed lifetime's name theirs.
+        // `inputTokens` counts cache reads (`:2113-2127`).
         SESSION_USAGE_RECORD => {
             let Some(usage) = required(source, SESSION_USAGE_RECORD, "usage", |k| {
                 data.and_then(|d| d.get(k))
             }) else {
                 return vec![];
             };
-            let mut out: Vec<AgentEvent> =
-                AgentEvent::model_info(acting, str_at(usage, "model"), None)
-                    .into_iter()
-                    .collect();
+            let mut out: Vec<AgentEvent> = AgentEvent::model_info(
+                acting,
+                str_at(usage, "model"),
+                str_at(usage, "reasoningEffort"),
+            )
+            .into_iter()
+            .collect();
             let count = |k: &str| usage.get(k).and_then(Value::as_u64).unwrap_or(0);
             let fresh = count("inputTokens")
                 .saturating_sub(count("cacheReadTokens"))
@@ -439,6 +465,30 @@ mod tests {
         decode_copilot_line(PATH, SOURCE_NAME, serde_json::from_str(line).unwrap())
     }
 
+    /// Lines of a replay head as copilot 1.0.117 wrote them, from a run under
+    /// `COPILOT_SESSION_EVENT_LOG_ROTATION_BYTES`: the task call and its child's
+    /// start, both copies of history the archive holds, and the shutdown the head
+    /// adds while the session runs on.
+    const REPLAY_HEAD: [&str; 3] = [
+        r#"{"type":"tool.execution_start","data":{"toolCallId":"call__C6hpQRt9EEbMwG8","toolName":"task","arguments":{"name":"reader","description":"Read the note","agent_type":"explore","prompt":"CHILD-TASK: read NOTE.txt and report its text."},"turnId":"0","model":"gpt-4.1"},"id":"ba78a336-79e6-4ea3-9fe4-d16e97f60f58","timestamp":"2026-12-03T09:07:29.030Z","parentId":"71cf3564-26c3-4d9b-b5d1-e6b18e7b4e98","checkpoint":true}"#,
+        r#"{"type":"subagent.started","data":{"toolCallId":"call__C6hpQRt9EEbMwG8","agentName":"explore","agentDisplayName":"reader","agentDescription":"Read the note","model":"aimock/gpt-4.1","interactionId":"32222bb9-51f4-4c45-9fd3-cfc6ae563350","taskModelSource":"unset","modelSelectionSource":"agent_definition_default","resumable":false,"agentType":"explore","executionMode":"sync"},"agentId":"fd07073e-40df-460d-bafa-428b7438069c","id":"e99a6ee6-3f67-4da8-848d-8f565492d439","timestamp":"2026-12-03T09:07:29.033Z","parentId":"ba78a336-79e6-4ea3-9fe4-d16e97f60f58","checkpoint":true}"#,
+        r#"{"type":"session.shutdown","data":{"accountingSnapshot":{"totalPremiumRequestCost":0.0,"totalUserRequests":1,"totalNanoAiu":0.0,"aiCreditsStatus":"unavailable","totalApiDurationMs":2569,"sessionStartTime":"2026-12-03T09:07:27.897Z","codeChanges":{"linesAdded":0,"linesRemoved":0,"filesModifiedCount":0,"filesModified":[]},"modelMetrics":{"gpt-4.1":{"requests":{"count":3,"cost":0.0},"usage":{"inputTokens":9985,"outputTokens":76,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0.0,"aiCreditsStatus":"unavailable"}},"agentMetrics":{"main":{"totalApiDurationMs":1036,"totalNanoAiu":0.0,"modelMetrics":{"gpt-4.1":{"requests":{"count":1,"cost":0.0},"usage":{"inputTokens":5678,"outputTokens":33,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0.0}}},"explore":{"agentName":"explore","modelMetrics":{"gpt-4.1":{"requests":{"count":2,"cost":0.0},"usage":{"inputTokens":4307,"outputTokens":43,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0.0}},"totalApiDurationMs":1533,"totalNanoAiu":0.0}},"providerModelMetrics":[{"provider":null,"modelId":"gpt-4.1","metrics":{"requests":{"count":3,"cost":0.0},"usage":{"inputTokens":9985,"outputTokens":76,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0.0,"aiCreditsStatus":"unavailable"},"modelDisplayName":"aimock/gpt-4.1"}],"currentModel":"gpt-4.1","lastCallInputTokens":5678,"lastCallOutputTokens":33},"agentInvocationCounts":{"explore":1},"providerModelMetrics":[{"provider":null,"modelId":"gpt-4.1","metrics":{"requests":{"count":3,"cost":0.0},"usage":{"inputTokens":9985,"outputTokens":76,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0.0,"aiCreditsStatus":"unavailable"},"modelDisplayName":"aimock/gpt-4.1"}],"usageAccountingWatermarks":{"95aa7ca8-7448-458d-98e2-93cfeb9eeb38":1,"395f33e6-d01c-4a82-a30d-3b28415935c4":2},"shutdownType":"routine","totalPremiumRequests":0,"totalNanoAiu":0,"totalApiDurationMs":2569,"sessionStartTime":1796288847897,"codeChanges":{"linesAdded":0,"linesRemoved":0,"filesModified":[]},"modelMetrics":{"gpt-4.1":{"requests":{"count":3,"cost":0},"usage":{"inputTokens":9985,"outputTokens":76,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0}},"agentMetrics":{"main":{"totalApiDurationMs":1036,"totalNanoAiu":0.0,"modelMetrics":{"gpt-4.1":{"requests":{"count":1,"cost":0.0},"usage":{"inputTokens":5678,"outputTokens":33,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0.0}}},"explore":{"agentName":"explore","invocationCount":1,"totalApiDurationMs":1533,"totalNanoAiu":0.0,"modelMetrics":{"gpt-4.1":{"requests":{"count":2,"cost":0.0},"usage":{"inputTokens":4307,"outputTokens":43,"cacheReadTokens":0,"cacheWriteTokens":0},"totalNanoAiu":0.0}}}},"currentModel":"gpt-4.1"},"id":"43789c12-d5b0-4ea0-8570-480169d490b9","timestamp":"2026-12-03T09:07:31.018Z","parentId":null,"checkpoint":true}"#,
+    ];
+
+    /// Each line is silenced by its `checkpoint` flag alone: without it, it still decodes.
+    #[test]
+    fn a_replay_head_decodes_to_nothing() {
+        for line in REPLAY_HEAD {
+            assert!(decode(line).is_empty(), "{line}");
+            let mut original: Value = serde_json::from_str(line).unwrap();
+            original.as_object_mut().unwrap().remove("checkpoint");
+            assert!(
+                !decode_copilot_line(PATH, SOURCE_NAME, original).is_empty(),
+                "{line} decodes to nothing outside a head too, so it proves nothing"
+            );
+        }
+    }
+
     #[test]
     fn id_from_path_uses_the_parent_dir_not_the_stem() {
         assert_eq!(
@@ -491,8 +541,10 @@ mod tests {
     }
 
     /// A `--resume` keeps the sessionId and appends to the same events.jsonl
-    /// past its `session.shutdown`, so its structural marker is what revives
-    /// the session; the schema's `ResumeData` carries no sessionId.
+    /// past its `session.shutdown` (`copilot/fixtures/resume-hermetic`), so its
+    /// structural marker is what revives
+    /// the session; the schema's `ResumeData` carries no sessionId (1.0.117's
+    /// `schemas/session-events.schema.json:22002-22128`).
     #[test]
     fn session_resume_revives_the_root_with_its_cwd() {
         let line = r#"{"type":"session.resume","data":{"resumeTime":"2026-05-22T06:20:00.000Z","eventCount":42,"context":{"cwd":"d:\\contentforge-fullstack (1)"}},"id":"r1","timestamp":"2026-05-22T06:20:00.010Z","parentId":"220c4131"}"#;
@@ -770,9 +822,10 @@ mod tests {
         }
     }
 
-    /// Copilot persists tool `arguments` and results verbatim, so its end's
-    /// marker in them is content, and its event schema names no `session_end`
-    /// (the release asset's `schemas/session-events.schema.json`).
+    /// Copilot persists a tool's `arguments` as passed and its result as the
+    /// text sent to the model, so its end's marker in them is content, and its
+    /// event schema names no `session_end` (the 1.0.117 release asset's
+    /// `schemas/session-events.schema.json`, `:29346-29349`, `:28916-28919`).
     #[test]
     fn an_end_marker_in_content_ends_nothing() {
         for line in [

@@ -1,10 +1,12 @@
 //! Pixels handed to a terminal on this host through POSIX shared memory, the
 //! kitty graphics protocol's `t=s` medium
-//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/>, "The transmission
-//! medium"): the terminal "must read the data from the memory object and then
-//! unlink and close it on POSIX". An object the terminal never reads — its
-//! escape dropped, or this process gone first — outlives the process, so the
-//! [`Ledger`] holds every name until it is unlinked, by the terminal or by us.
+//! (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#the-transmission-medium>):
+//! the terminal "must read the data from the memory object and then unlink and close
+//! it on POSIX". An object the terminal never reads — its escape dropped, or this
+//! process gone first — outlives the process
+//! (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/shm_open.html#tag_17_536_03>),
+//! so the [`Ledger`] holds every name
+//! until it is unlinked, by the terminal or by us.
 
 use std::collections::VecDeque;
 use std::io;
@@ -124,8 +126,10 @@ fn create(bytes: &[u8]) -> io::Result<String> {
     Ok(name)
 }
 
-/// Size the object to `bytes` and copy them in. An object takes no
-/// `write(2)` on macOS, so through a mapping.
+/// Size the object to `bytes` and copy them in. An object takes no `write` on
+/// macOS
+/// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/kern/posix_shm.c#L201>),
+/// so through a mapping.
 fn fill(fd: &OwnedFd, bytes: &[u8]) -> io::Result<()> {
     use rustix::mm::{MapFlags, ProtFlags};
     rustix::fs::ftruncate(fd, u64::try_from(bytes.len()).map_err(io::Error::other)?)?;

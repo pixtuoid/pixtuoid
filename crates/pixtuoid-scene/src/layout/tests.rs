@@ -1433,8 +1433,9 @@ struct FittedSurface {
 /// Each surface the App fits an office to, upright and turned, and one that
 /// brackets `FITTED_MAX_H`, with its least device pixels a frame pixel, and
 /// the office and upscale `Viewport::fitted` gives it on 4-pixel art. The iPhone 18 Pro's 402×874 pt at 3× and the
-/// 13-inch iPad Pro's 1032×1376 pt at 2× are the App's (`OfficeModelTests.swift`,
-/// `OfficeFitTests.swift`); the iPhone SE's 1334×750 px is Apple's
+/// 13-inch iPad Pro's 1032×1376 pt at 2× are the App's
+/// (<https://github.com/pixtuoid/apple/blob/bfbc396af4446901138f267bdb39258819cb366c/App/PixtuoidTests/OfficeFitTests.swift#L21-L37>);
+/// the iPhone SE's 1334×750 px is Apple's
 /// (<https://support.apple.com/kb/SP867>) at the 4.7-inch display's 2×
 /// (Table 2-1's iPhone 8,
 /// <https://developer.apple.com/library/archive/documentation/DeviceInformation/Reference/iOSDeviceCompatibility/Displays/Displays.html>).

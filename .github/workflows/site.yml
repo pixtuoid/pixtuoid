@@ -40,8 +40,8 @@ jobs:
         run: npm run audit
 
   # A PR that changes the page, a doc it renders or its web crates runs `check`
-  # on the light tier too: the queue can merge it on that tier alone, which is
-  # how #1978 reached main past the landing page's Lighthouse budget.
+  # on the light tier too, so a page that fails it reds the PR before it
+  # queues rather than failing a batch.
   scope:
     name: site runtime in scope
     runs-on: ubuntu-latest
@@ -97,12 +97,14 @@ jobs:
       # collapsed doc render is caught pre-merge (#680).
       - run: npm run check:docs
       # Only e2e needs Playwright's Chromium (lighthouse rides chrome-launcher's
-      # system Chrome) and the diagram renders in-process, so Chromium lands here,
+      # system Chrome,
+      # https://github.com/GoogleChrome/chrome-launcher/blob/v0.13.4/README.md?plain=1#L111)
+      # and the diagram renders in-process, so Chromium lands here,
       # not in the composite pages.yml also runs.
-      # --with-deps would run its own apt-get update and install
-      # (playwright-core's lib/coreBundle.js, at site/package-lock.json's version), outside apt-install's bound
-      # and mirror rotation; its dry run only names what is missing, which
-      # apt-install then fetches.
+      # --with-deps would run its own apt-get update and install, outside
+      # apt-install's bound and mirror rotation; its dry run only names what is
+      # missing, which apt-install then fetches
+      # (https://github.com/microsoft/playwright/blob/v1.65.1/packages/playwright-core/src/server/registry/dependencies.ts#L106-L115).
       - name: Find Chromium's missing system packages
         id: pw-deps
         run: |

@@ -20,8 +20,8 @@ pub fn glyph_cell(scale: u16) -> CellPx {
 }
 
 /// The whole-number scale glyphs draw at to fit `cell`, at least 1: pixel
-/// art scales by whole numbers only (Godot, "Multiple resolutions": stretch
-/// scale mode `integer`).
+/// art scales by whole numbers only (Godot's stretch scale mode `integer`,
+/// <https://docs.godotengine.org/en/4.7/tutorials/rendering/multiple_resolutions.html#stretch-scale-mode>).
 fn scale(cell: CellPx) -> u16 {
     (cell.w / ADVANCE).min(cell.h / LINE_H).max(1)
 }
@@ -101,7 +101,8 @@ pub struct GridInk {
 /// stretched to the whole cell for box-drawing lines and block elements so
 /// they join; a bold one struck twice a pixel apart, as a terminal without a
 /// bold face does (xterm(1): "the bold font will be produced by
-/// overstriking").
+/// overstriking",
+/// <https://invisible-island.net/xterm/manpage/xterm.html#VT100-Widget-Resources:boldFont>).
 pub fn paint_grid(
     canvas: &mut impl Canvas,
     grid: &CellGrid,

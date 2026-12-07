@@ -1,17 +1,24 @@
 //! Reasonix hook install target: a plugin `reasonix plugin install --link` loads in
 //! place from pixtuoid's config dir, through its native `reasonix-plugin.json`
-//! (`docs/PLUGIN_PACKAGES.md` @ v2.39.0). A global plugin's hooks need no
-//! `/hooks trust`, which project-scope hooks do.
+//! (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L86-L87>,
+//! <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L319>).
+//! A global plugin's hooks need no `reasonix trust`, which project-scope hooks do
+//! (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L248-L258>,
+//! <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/assembly/boot/hook_notice.go#L51>).
 //!
 //! - `match` is OMITTED: empty = every tool. Any other value is an ANCHORED
-//!   regex, and a malformed one never fires.
+//!   regex, and a malformed one never runs, blocking the gating PreToolUse
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1076-L1077>,
+//!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/unevaluable.go#L62-L88>).
 //! - `timeout` is in MILLISECONDS, and on the gating PreToolUse a TIMEOUT BLOCKS
-//!   the user's tool call.
+//!   the user's tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L146-L147>, `#L958-L971`).
 //! - EXEC form (`args` present): a command with neither `args` nor `shellCommand`
 //!   that is not an absolute path resolves inside the plugin root
-//!   (`internal/ext/hook/windows_posix_script.go` @ v2.39.0), so a shell-form
-//!   `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
-//! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields.
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L403-L411>,
+//!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_posix_script.go#L26-L30>),
+//!   so a shell-form `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
+//! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L446-L447>).
 
 use std::path::{Path, PathBuf};
 
@@ -56,7 +63,8 @@ const REMOVE: &str = "remove";
 const PACKAGES: &str = "plugin-packages.json";
 
 /// Reasonix links the plugin dir in place, so a rewrite of the manifest reaches the
-/// next session.
+/// next session, and a running one only through its reload flow
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L368>).
 pub(crate) const HOST: HostRegistration = HostRegistration {
     cli: CLI,
     register,
@@ -76,6 +84,7 @@ const CLI: io::HostCli = io::HostCli {
 
 const MANIFEST: &str = "reasonix-plugin.json";
 
+const HOME_ENV: &str = "REASONIX_HOME";
 const HOME_DIR: &str = ".reasonix";
 const CONFIG_SUBDIR: &str = "reasonix";
 
@@ -94,7 +103,7 @@ fn settings_path() -> Result<PathBuf> {
 }
 
 /// Where Reasonix records its installed plugins and whether each is enabled
-/// (`internal/ext/pluginpkg/pluginpkg.go` @ v2.39.0).
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/pluginpkg/pluginpkg.go#L253-L266>).
 fn packages_path() -> Result<PathBuf> {
     Ok(home()?.join(PACKAGES))
 }
@@ -103,38 +112,27 @@ fn packages_path() -> Result<PathBuf> {
 /// Windows misses it. Erroring mirrors the sibling home-anchored targets instead of
 /// silently reading a CWD-relative file Reasonix never writes.
 fn home() -> Result<PathBuf> {
-    let config = if cfg!(windows) {
-        "APPDATA/"
-    } else if cfg!(target_os = "macos") {
-        ""
-    } else {
-        "XDG_CONFIG_HOME/"
-    };
-    let read = format!(
-        "REASONIX_HOME/{config}{}",
-        pixtuoid_core::platform::USER_HOME_VAR
-    );
-    reasonix_home().ok_or_else(|| io::home_unset("Reasonix's home", &read))
+    use pixtuoid_core::platform::{GO_USER_CONFIG_DIR_VAR, USER_HOME_VAR};
+    reasonix_home().ok_or_else(|| {
+        let read: Vec<&str> = [HOME_ENV]
+            .into_iter()
+            .chain(GO_USER_CONFIG_DIR_VAR)
+            .chain([USER_HOME_VAR])
+            .collect();
+        io::home_unset("Reasonix's home", &read.join("/"))
+    })
 }
 
 /// `REASONIX_HOME`, else upstream's `defaultHomeDir`
 /// (`internal/contract/config/storage_roots.go:252-270` @ v2.39.0, unchanged at
 /// v2.58.1), with Go's `os.UserHomeDir` as the home.
 fn reasonix_home() -> Option<PathBuf> {
-    use pixtuoid_core::platform::{go_user_home_dir, path_env, text_env};
+    use pixtuoid_core::platform::{go_user_config_dir, go_user_home_dir, path_env, text_env};
     let home = go_user_home_dir();
-    let config_dir = if cfg!(windows) {
-        path_env("APPDATA")
-    } else if cfg!(target_os = "macos") {
-        // Go's `os.UserConfigDir` there needs the `HOME` whose absence reached it.
-        None
-    } else {
-        path_env("XDG_CONFIG_HOME")
-    };
     resolve_reasonix_home(
-        path_env("REASONIX_HOME").map(|v| expand_dir_value(&v, home.as_deref(), text_env)),
+        path_env(HOME_ENV).map(|v| expand_dir_value(&v, home.as_deref(), text_env)),
         cfg!(windows),
-        config_dir,
+        go_user_config_dir(),
         home,
     )
 }
@@ -186,12 +184,11 @@ fn expand_vars(s: &str, var: impl Fn(&str) -> Option<String>) -> String {
 }
 
 /// Pure core for [`reasonix_home`] — everything is injected so BOTH platform arms
-/// unit-test on any host. `config_dir` is what Go's `os.UserConfigDir` reads:
-/// `%AppData%`, or a `$XDG_CONFIG_HOME` it refuses unless absolute (golang/go
-/// `src/os/file.go:557-594` @ be57ebb0f3). `None` when upstream's is `""`, and
-/// the presence probe then misses and the registration probe errs, rather than
-/// read a CWD-relative file Reasonix never writes; the install's refusal covers
-/// writes only.
+/// unit-test on any host. `config_dir` is Go's `os.UserConfigDir`
+/// ([`go_user_config_dir`](pixtuoid_core::platform::go_user_config_dir)).
+/// `None` when upstream's is `""`, and the presence probe then misses and the
+/// registration probe errs, rather than read a CWD-relative file Reasonix never
+/// writes; the install's refusal covers writes only.
 fn resolve_reasonix_home(
     reasonix_home_env: Option<PathBuf>,
     windows: bool,
@@ -201,7 +198,6 @@ fn resolve_reasonix_home(
     if let Some(h) = reasonix_home_env {
         return Some(h);
     }
-    let config_dir = config_dir.filter(|d| windows || d.is_absolute());
     if windows {
         return config_dir
             .or_else(|| home.map(|h| h.join("AppData").join("Roaming")))
@@ -272,7 +268,8 @@ pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
 }
 
 /// `--yes` is the CLI's consent to write, not a trust step; `--replace` makes a
-/// repeat connect re-link (`docs/PLUGIN_PACKAGES.md` @ v2.39.0).
+/// repeat connect re-link
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L81-L83>).
 fn register(config: &Path) -> Result<()> {
     let (plugin, _) = host_plugin::layout(config, &[MANIFEST])?;
     CLI.run(&[
@@ -287,8 +284,9 @@ fn register(config: &Path) -> Result<()> {
 }
 
 /// Reads Reasonix's state first, so a disconnect with nothing registered starts no
-/// CLI. Removing a linked plugin leaves its dir (`docs/PLUGIN_PACKAGES.md`
-/// @ v2.39.0), so this deletes it.
+/// CLI. Removing a linked plugin leaves its dir
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L205-L207>),
+/// so this deletes it.
 fn unregister(config: &Path) -> Result<Unregistered> {
     let (_, root) = host_plugin::layout(config, &[MANIFEST])?;
     let installed = plugin_entry()?.is_some();
@@ -370,25 +368,16 @@ mod tests {
     }
 
     #[test]
-    fn reasonix_home_elsewhere_is_dot_reasonix_then_an_absolute_xdg_config_home() {
-        let xdg = if cfg!(windows) {
-            PathBuf::from(r"C:\xdg")
-        } else {
-            PathBuf::from("/xdg")
-        };
+    fn reasonix_home_elsewhere_is_dot_reasonix_then_the_user_config_dir() {
+        let config = PathBuf::from("/xdg");
         let home = PathBuf::from("/home/u");
         assert_eq!(
-            resolve_reasonix_home(None, false, Some(xdg.clone()), Some(home.clone())),
+            resolve_reasonix_home(None, false, Some(config.clone()), Some(home.clone())),
             Some(home.join(".reasonix"))
         );
         assert_eq!(
-            resolve_reasonix_home(None, false, Some(xdg.clone()), None),
-            Some(xdg.join("reasonix"))
-        );
-        assert_eq!(
-            resolve_reasonix_home(None, false, Some("rel/xdg".into()), None),
-            None,
-            "Go's os.UserConfigDir errors on a relative $XDG_CONFIG_HOME"
+            resolve_reasonix_home(None, false, Some(config.clone()), None),
+            Some(config.join("reasonix"))
         );
         assert_eq!(resolve_reasonix_home(None, false, None, None), None);
     }

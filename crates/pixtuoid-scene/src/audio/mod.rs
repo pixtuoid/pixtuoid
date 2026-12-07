@@ -89,8 +89,8 @@ impl Tier {
         }
     }
 
-    /// lofi's intensity at this tier: 0 is its empty room, 1 its busy one,
-    /// and its default the Moderate anchor.
+    /// lofi's [`intensity`](pixtuoid_lofi::Controls::intensity) at this tier: 0
+    /// is its empty room, 1 its busy one, and its default the Moderate anchor.
     fn intensity(self) -> f32 {
         match self {
             Tier::Empty => 0.0,

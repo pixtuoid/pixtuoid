@@ -135,7 +135,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     let inView = false;
 
     // Retints the page's DECORATIVE hues only. Deliberately NOT --coral-deep:
-    // that's the AA text color, and a raw chip accent drops it below WCAG 1.4.3.
+    // that's the AA text color, and a raw chip accent drops it below WCAG 1.4.3
+    // (https://www.w3.org/TR/WCAG22/#contrast-minimum).
     function retintPage(accent, accent2) {
       const root = document.documentElement;
       root.style.setProperty('--coral', accent);
@@ -207,8 +208,9 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         syncVideos();
         syncCanvas();
       });
-    // WCAG 2.2.2: the clips carry no visible controls in normal motion, so the
-    // page-wide #office-pause button IS their pause affordance.
+    // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide): the clips carry no visible
+    // controls in normal motion, so the page-wide #office-pause button IS their pause
+    // affordance.
     document.addEventListener('pix:paused', function (e) {
       userPaused = !!(e.detail && e.detail.paused);
       syncVideos();
@@ -400,7 +402,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       else swap();
       if (!silent) history.replaceState(null, '', '#showcase-' + id);
     }
-    // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select.
+    // WAI-ARIA APG tabs: one tab stop, arrows (and Home/End) move and select
+    // (https://www.w3.org/WAI/ARIA/apg/patterns/tabs/#keyboardinteraction).
     monitors.forEach(function (m, i) {
       m.addEventListener('click', function () {
         tune(m.dataset.ch);
@@ -425,7 +428,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       m.addEventListener('focus', warm);
     });
 
-    // While focus is inside the studio, digits 1–N pick a demo instead of riding the
+    // While focus is anywhere in this section, digits 1–N pick a demo instead of riding the
     // building's floor elevator: the section's data-keys-scope="channels" makes
     // Base.astro's document-level floor handler yield these digits to us. The
     // digit → demo map is read from the rendered dial's own labels, so it can't
@@ -434,9 +437,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     if (scope) {
       const dialButtons = Array.prototype.slice.call(scope.querySelectorAll('button.dial__ch'));
       scope.addEventListener('keydown', function (e) {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
-        if (window.__pixKeys && window.__pixKeys.typing(e)) return;
-        if (!/^[1-9]$/.test(e.key)) return;
+        if (!/^[1-9]$/.test(e.key) || !window.__pixKeys.charShortcut(e)) return;
         const num = e.key.padStart(2, '0');
         const btn = dialButtons.find(function (b) {
           const n = b.querySelector('.dial__num');

@@ -40,7 +40,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     verified_version: "0.173.0",
     version_probe: Some(&["codex", "--version"]),
     version_hyphen: Hyphen::Prerelease,
-    home_env: Some("CODEX_HOME"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_codex_line,
@@ -350,10 +350,10 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         // `last_token_usage` is the reading; the cumulative twin
         // `total_token_usage` only names it, since the reducer accumulates
         // deltas and summing a running total would double-count. codex's
-        // `input_tokens` INCLUDES the cached share (verified), so fresh input
+        // `input_tokens` INCLUDES the cached share, so fresh input
         // = input − cached, saturating because upstream reporting quirks must
-        // not wrap. `output_tokens` already holds `reasoning_output_tokens`
-        // (codex-rs/codex-api/src/sse/responses.rs `parses_cache_write_token_usage`).
+        // not wrap. `output_tokens` already holds `reasoning_output_tokens` (both:
+        // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/codex-api/src/sse/responses.rs#L905-L931).
         (EVENT_MSG, i) if EM_TOKENS.contains(&i) => {
             let last = payload
                 .and_then(|p| p.get("info"))
@@ -453,27 +453,39 @@ fn cell_tool(source: &str) -> Option<&str> {
     None
 }
 
-/// The Codex home dir, matching codex's own precedence (`codex-rs`
-/// `find_codex_home` @ rust-v0.167.2): `CODEX_HOME` when set, else
-/// `<home>/.codex`, the home being `dirs::home_dir`'s, so
+/// The Codex home dir, matching codex's own precedence, `find_codex_home`
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/utils/home-dir/src/lib.rs#L13-L63>):
+/// `CODEX_HOME` when set, else `<home>/.codex`, the home being `dirs::home_dir`'s, so
 /// [`dirs_home_dir`](crate::platform::dirs_home_dir).
 /// The installer reads Codex's `config.toml` through here too, so the watched
 /// sessions root and the plugin state it reads can never disagree.
 ///
-/// Not mirrored: upstream `canonicalize`s the ENV value (the default branch it
-/// leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s, and
-/// unobservable for the same reason.
+/// Not mirrored: upstream `canonicalize`s the ENV value (`#L43-L49`; the default
+/// branch it leaves alone) — the inverse scoping of [`super::grok::grok_home`]'s,
+/// and unobservable for the same reason.
 ///
 /// # Errors
 ///
 /// Upstream's own: [`CodexHomeUnresolved::NotADirectory`] for a set `CODEX_HOME`
-/// that is no directory (`utils/home-dir/src/lib.rs:24-51`), and
-/// [`CodexHomeUnresolved::NoHome`] with neither (`:2,53-58`).
+/// that is no directory (`#L24-L51`), and [`CodexHomeUnresolved::NoHome`] with
+/// neither (`#L2`, `#L53-L58`).
 pub fn codex_home() -> std::result::Result<PathBuf, CodexHomeUnresolved> {
     resolve_codex_home(
-        crate::platform::path_env("CODEX_HOME"),
+        crate::platform::path_env(HOME_ENV),
         crate::platform::dirs_home_dir(),
     )
+}
+
+/// The variable that moves [`codex_home`], so the one its errors name.
+pub const HOME_ENV: &str = "CODEX_HOME";
+
+/// The variables [`codex_home`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+pub fn codex_home_inputs() -> Vec<&'static str> {
+    [HOME_ENV]
+        .into_iter()
+        .chain(crate::platform::DIRS_HOME_VAR)
+        .collect()
 }
 
 /// The directory under [`codex_home`] that holds Codex's rollouts.
@@ -492,9 +504,11 @@ pub enum CodexHomeUnresolved {
 impl CodexHomeUnresolved {
     /// Why a lookup under Codex's home names no path.
     pub(crate) fn reason(&self) -> &'static str {
+        static NOT_A_DIRECTORY: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| format!("{HOME_ENV} is no directory"));
         match self {
             Self::NoHome => crate::platform::NO_HOME,
-            Self::NotADirectory(_) => "CODEX_HOME is no directory",
+            Self::NotADirectory(_) => &NOT_A_DIRECTORY,
         }
     }
 }
@@ -1022,9 +1036,9 @@ mod tests {
         );
     }
 
-    /// codex's serde aliases are read-only (`codex-rs/protocol/src/protocol.rs`
-    /// at rust-v0.161.0: `rename = "task_started", alias = "turn_started"`), so
-    /// a rollout never carries them.
+    /// codex's serde aliases are read-only
+    /// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/protocol/src/protocol.rs#L1623-L1633>),
+    /// so a rollout never carries them.
     #[test]
     fn a_turn_alias_codex_never_writes_decodes_to_nothing() {
         for t in ["turn_started", "turn_complete"] {

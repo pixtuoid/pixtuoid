@@ -14,8 +14,9 @@ use crate::install::verify::{SchemaParse, ShimRef, assemble};
 /// `pixtuoid@pixtuoid`.
 pub(crate) const NAME: &str = "pixtuoid";
 
-/// A hooks file's place in its plugin dir: Claude Code's default, and Codex's
-/// (`DEFAULT_HOOKS_CONFIG_FILE` in `codex-rs/core-plugins/src/loader.rs` @ rust-v0.162.1).
+/// A hooks file's place in its plugin dir: Claude Code's default
+/// (<https://code.claude.com/docs/en/plugins/components#hooks>), and Codex's
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core-plugins/src/loader.rs#L75>).
 pub(crate) const HOOKS_FILE: &[&str] = &["hooks", "hooks.json"];
 
 /// Where a plugin file keeps its per-event hooks, and where an event's first entry
@@ -27,7 +28,8 @@ pub(crate) struct HooksAt {
 }
 
 /// Claude Code's plugin shape, `{"hooks": {<event>: [{"hooks": [{"command": …}]}]}}`,
-/// which Codex's plugins read too (`codex-rs/config/src/hook_config.rs` @ rust-v0.162.1).
+/// which Codex's plugins read too
+/// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/hook_config.rs#L12-L19>).
 pub(crate) const CLAUDE_SHAPE: HooksAt = HooksAt {
     hooks: "/hooks",
     command: "/hooks/0/command",
@@ -39,12 +41,19 @@ pub(crate) fn plugin_id() -> String {
 
 /// `<pixtuoid config>/<root>/<plugin>/<file…>`.
 pub(crate) fn owned_path(root: &str, file: &[&str]) -> Result<PathBuf> {
-    let base = crate::config::config_base().context("no home directory resolves")?;
+    let base = crate::config::config_base().ok_or_else(config_base_unresolved)?;
     Ok(file
         .iter()
         .fold(base.join("pixtuoid").join(root).join(NAME), |p, c| {
             p.join(c)
         }))
+}
+
+fn config_base_unresolved() -> anyhow::Error {
+    io::home_unset(
+        "pixtuoid's config dir",
+        &crate::config::CONFIG_BASE_INPUTS.join("/"),
+    )
 }
 
 /// The plugin dir and the root of `<root>/<plugin>/<file…>`, `file` as [`owned_path`]
@@ -156,10 +165,7 @@ pub(crate) fn verify_hooks(
     }
     // `assemble`'s own wording names a sentinel no plugin file carries.
     if !any {
-        return SchemaParse::broken(
-            "the plugin file holds no pixtuoid hooks (hand-edited) — reconnect via the \
-             Sources panel",
-        );
+        return SchemaParse::broken("the plugin file holds no pixtuoid hooks (hand-edited)");
     }
     assemble(&missing, any, shim, vec![])
 }
@@ -179,6 +185,17 @@ pub(crate) const REMOVED_HOOKS: &str = "{}\n";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let read = ["XDG_CONFIG_HOME", home];
+        assert_eq!(
+            config_base_unresolved().to_string(),
+            io::home_unset("pixtuoid's config dir", &read.join("/")).to_string()
+        );
+        io::assert_each_home_input_resolves_alone(&read, crate::config::config_base);
+    }
 
     #[test]
     fn a_hooks_file_sits_two_levels_inside_its_plugin_root() {
@@ -224,13 +241,10 @@ mod tests {
             r#"{"hooks":{"Stop":[]}}"#,
         ] {
             let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"], |_| ShimRef::Unknown);
-            assert_eq!(v.issues.len(), 1, "{content}: {:?}", v.issues);
-            assert!(
-                v.issues[0].contains("no pixtuoid hooks")
-                    && !v.issues[0].contains("sentinel")
-                    && !v.issues[0].contains("_pixtuoid"),
-                "{content}: {:?}",
-                v.issues
+            assert_eq!(
+                v.issues,
+                ["the plugin file holds no pixtuoid hooks (hand-edited)"],
+                "{content}"
             );
         }
     }

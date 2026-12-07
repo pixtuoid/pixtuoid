@@ -2,7 +2,7 @@ name: scorecard
 
 # OpenSSF Scorecard, published to api.scorecard.dev for the README badge, on
 # the triggers of scorecard-action's own example
-# (https://github.com/ossf/scorecard-action/blob/main/examples/scorecard.yml).
+# (https://github.com/ossf/scorecard-action/blob/v2.6.0/examples/scorecard.yml#L8-L18).
 # None is a PR's, so no PR push waits on it for a runner.
 on:
   # Re-scores Branch-Protection when a rule changes.
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 # Publishing holds this workflow to scorecard-action's restrictions
-# (https://github.com/ossf/scorecard-action#workflow-restrictions).
+# (https://github.com/ossf/scorecard-action/blob/v2.5.0/README.md#workflow-restrictions).
 permissions: {}
 # Nothing here restores a cache; this keeps the third-party steps from saving
 # one into main's scope, which every ref restores.
@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e # v2.5.0
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
         with:
           results_file: results.json
           results_format: json
@@ -44,7 +44,7 @@ jobs:
   # A rejected publish only warns (scorecard-action v2.5.0
   # signing/signing.go:166-171), leaving the badge stale on a green run. Its
   # own job: the API rejects a `run:` step in the scorecard job
-  # (ossf/scorecard-infra api/app/server/verify_workflow.go, errEmptyStepUses).
+  # (https://github.com/ossf/scorecard-infra/blob/0e16c8657af5577c38257f90eabafc49ddeeb9e1/api/app/server/verify_workflow.go#L166-L171).
   published:
     needs: analysis
     runs-on: ubuntu-latest

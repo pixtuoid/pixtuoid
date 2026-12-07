@@ -1,5 +1,5 @@
 // `<!-- figure: <kind> -->` above a GFM table marks a figure: GitHub hides the comment
-// (docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#hiding-content-with-comments)
+// (https://docs.github.com/en/get-started/writing-on-github/getting-started-with-writing-and-formatting-on-github/basic-writing-and-formatting-syntax#hiding-content-with-comments)
 // and shows the table, and this build turns the same table into the figure, so a
 // doc holds one copy of its data. Wing.astro styles the markup.
 import { toText } from 'hast-util-to-text';
@@ -8,8 +8,7 @@ import { h, s } from 'hastscript';
 
 // The marker is still a `raw` node here: remark-rehype keeps HTML raw
 // (`allowDangerousHtml`), and Astro runs rehype-raw only after the site's
-// rehypePlugins (@astrojs/markdown-remark's dist/index.js:55-80, at
-// package-lock's version).
+// rehypePlugins (https://github.com/withastro/astro/blob/@astrojs/markdown-remark@7.3.9/packages/markdown/remark/src/index.ts#L134-L170).
 const MARKER = /^<!--\s*figure:\s*([\w-]+)\s*-->$/;
 
 const isElement = (node, tagName) => node?.type === 'element' && node.tagName === tagName;

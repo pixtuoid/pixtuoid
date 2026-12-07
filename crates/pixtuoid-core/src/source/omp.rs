@@ -1,4 +1,4 @@
-//! Oh My Pi (`omp`, omp.sh) source. HYBRID: the durable authority is the
+//! Oh My Pi (`omp`, <https://omp.sh/>) source. HYBRID: the durable authority is the
 //! session transcript (`<sessions-root>/<encoded-cwd>/<ts>_<uuid>.jsonl`), read
 //! by one `JsonlWatcher` per root: `omp_sessions_dir` owns every axis of the
 //! primary root, `omp_profile_sessions_dirs` adds every other profile's.
@@ -12,16 +12,19 @@
 //! transports key on the sessionFile stem chain
 //! ([`omp_id_from_path`]), so they mint ONE AgentId per session, as grok's do;
 //! under `omp --no-extensions`, or with the bridge broken, the transcript alone
-//! carries the session. Wire shape: upstream `packages/coding-agent/src/session/`
-//! (transcript) and `src/extensibility/` (extension events).
+//! carries the session. Wire shape: upstream
+//! [`session/`](https://github.com/can1357/oh-my-pi/tree/v19.3.0/packages/coding-agent/src/session)
+//! (transcript) and
+//! [`extensibility/`](https://github.com/can1357/oh-my-pi/tree/v19.3.0/packages/coding-agent/src/extensibility)
+//! (extension events).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::source::decoder::DecodeResult as Result;
 use serde_json::Value;
 
 use crate::AgentId;
+use crate::platform::bun_dotenv::{self, EnvNameCase};
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
     HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, extract_top_level_cwd,
@@ -124,8 +127,9 @@ pub(crate) fn classify_path(path: &Path) -> PathKind {
 /// with a string `id` (`parseSessionContent` and `isValidSessionHeader`,
 /// `session/session-loader.ts:147-181` at v18.20.2); its sub-session scan drops
 /// any other (`session/sub-sessions.ts:111-131`). The change journal beside each
-/// session's subagents opens with a tool call (`commit/selective/journal.ts`), so
-/// it is refused (#2087), as is a later sidecar with no session header; one omp
+/// session's subagents holds only edit and commit records
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/commit/selective/journal.ts#L2-L8>),
+/// so it is refused (#2087), as is a later sidecar with no session header; one omp
 /// writes as a session and leaves out by name, as the advisor's, needs a name
 /// rule. A prefix with no parseable record decides nothing: the record that does
 /// may lie past it.
@@ -149,12 +153,14 @@ pub(crate) fn omp_head(head: &[u8]) -> HeadVerdict {
     }
 }
 
-/// omp's SESSIONS root, mirroring `dirs.ts` — deliberately NOT
+/// omp's SESSIONS root — deliberately NOT
 /// `omp_agent_dir().join("sessions")`, because the XDG redirect FLATTENS the
-/// `agent/` segment away (`$XDG_DATA_HOME/omp/sessions`). Every directory var is
-/// read through the `.env` overlay first (`with_omp_dotenv`): upstream applies
-/// those files and then REBUILDS this resolver, so a var set only in `~/.env`
-/// moves the sessions dir and process env alone would watch an empty directory.
+/// `agent/` segment away (`$XDG_DATA_HOME/omp/sessions`,
+/// <https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L442-L447>).
+/// Every directory var is read through the `.env` overlay first
+/// (`with_omp_dotenv`): upstream applies those files and then REBUILDS this
+/// resolver, so a var set only in `~/.env` moves the sessions dir and process env
+/// alone would watch an empty directory.
 #[cfg(feature = "native")]
 pub(crate) fn omp_sessions_dir() -> Option<PathBuf> {
     let env = overlaid_env();
@@ -168,9 +174,11 @@ pub(crate) fn omp_sessions_dir() -> Option<PathBuf> {
 /// omp's ACTIVE agent directory, the root its extension loader scans (its
 /// `EXTENSIONS_SUBDIR` child). Same `.env` overlay as
 /// `omp_sessions_dir`, same profile/override precedence, but NO XDG
-/// flatten: upstream's `getAgentDir()` returns `dirs.agentDir` un-redirected
-/// (`dirs.ts` applies XDG only per-category via `agentSubdir`), so a
-/// migrated-XDG user's extensions still load from here. Exported for the
+/// flatten: upstream's
+/// [`getAgentDir()`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L652-L655)
+/// returns `dirs.agentDir` un-redirected (XDG applies only per category, in
+/// [`agentSubdir`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L471-L482)),
+/// so a migrated-XDG user's extensions still load from here. Exported for the
 /// install target — a second resolver copy is the #880 drift class.
 pub fn omp_agent_dir() -> Option<PathBuf> {
     let env = overlaid_env();
@@ -178,7 +186,8 @@ pub fn omp_agent_dir() -> Option<PathBuf> {
 }
 
 /// The subdirectory omp's loader scans for extension modules: upstream joins
-/// it onto each config dir.
+/// it onto each config dir
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/discovery/builtin.ts#L510-L513>).
 pub(crate) const EXTENSIONS_SUBDIR: &str = "extensions";
 
 /// Where the bridge extension installs: [`omp_agent_dir`] +
@@ -190,11 +199,22 @@ pub fn omp_extensions_dir() -> Option<PathBuf> {
 
 /// The process env under the `.env` overlay. The read is deliberately
 /// UNBOUNDED, unlike `source/`'s per-refresh probe reads: a cap could truncate
-/// a key upstream's own `parseEnvFile` honors.
+/// a key upstream's own
+/// [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L267-L270)
+/// honors.
 fn overlaid_env() -> OmpEnv {
-    with_omp_dotenv(&OmpEnv::from_process(), &|p| {
-        std::fs::read_to_string(p).ok()
-    })
+    with_omp_dotenv(
+        &OmpEnv::from_process(),
+        &|p| {
+            // Lossy, as upstream's `readFileSync(…, "utf-8")` decodes under Bun
+            // (https://github.com/oven-sh/bun/blob/bun-v1.4.4/src/bun_core/string/immutable.rs#L2674-L2692),
+            // so a stray non-UTF-8 byte hides none of the file's keys.
+            std::fs::read(p)
+                .ok()
+                .map(|b| String::from_utf8_lossy(&b).into_owned())
+        },
+        EnvNameCase::HOST,
+    )
 }
 
 /// The process environment omp's resolver reads, injected so every arm — the
@@ -206,9 +226,12 @@ struct OmpEnv {
     omp_profile: Option<String>,
     pi_profile: Option<String>,
     /// `PI_PROFILE` as the OVERRIDE resolver sees it, which is not always what
-    /// profile SELECTION sees: upstream freezes `activeProfile` at module load,
-    /// but `resolveActiveAgentDirOverride` re-reads `PI_PROFILE` LIVE — after
-    /// the `.env` overlay. Equal to `pi_profile` until `with_omp_dotenv` runs.
+    /// profile SELECTION sees: upstream freezes
+    /// [`activeProfile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L503)
+    /// at module load, but
+    /// [`resolveActiveAgentDirOverride`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L512-L516)
+    /// re-reads `PI_PROFILE` LIVE — after the `.env` overlay. Equal to `pi_profile` until
+    /// `with_omp_dotenv` runs.
     pi_profile_live: Option<String>,
     /// PATH-valued, so `PathBuf` — a `String` here would drop a legal non-UTF-8
     /// override at the read. The four above are NAMES, not paths.
@@ -222,7 +245,9 @@ impl OmpEnv {
         Self {
             home: crate::platform::user_home_opt(),
             config_dir_name: var("PI_CONFIG_DIR"),
-            omp_profile: var("OMP_PROFILE"),
+            // Not `text_env`: `resolve_profile` takes any PRESENT value, empty
+            // or invalid, over `PI_PROFILE`.
+            omp_profile: std::env::var_os("OMP_PROFILE").map(|v| v.to_string_lossy().into_owned()),
             pi_profile: var("PI_PROFILE"),
             pi_profile_live: var("PI_PROFILE"),
             agent_dir: crate::platform::path_env("PI_CODING_AGENT_DIR"),
@@ -231,25 +256,13 @@ impl OmpEnv {
     }
 }
 
-/// Node's `path.join` for the ONE place the difference bites: a ROOTED second
-/// segment, which Node appends while Rust's `Path::join` lets it REPLACE the base
-/// — and omp joins `PI_CONFIG_DIR` under a home it never escapes upstream. The
-/// PREFIX matters as much, and only on Windows: `C:\srv\omp` stays bound to
-/// `<home>\srv\omp`, not Node's literal, uncreatable `<home>\C:\srv\omp`.
-fn node_join(base: &Path, segment: &str) -> PathBuf {
-    let mut out = base.to_path_buf();
-    for c in Path::new(segment).components() {
-        match c {
-            std::path::Component::Prefix(_) | std::path::Component::RootDir => {}
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
-}
-
-/// `normalizeProfileName`: trimmed; empty or `"default"` is the implicit default
-/// profile. An invalid name THROWS upstream, but every path we observe catches
-/// it and proceeds with the default — so an invalid name is `None` here too.
+/// [`normalizeProfileName`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L56-L81):
+/// trimmed; empty or `"default"` is the implicit default profile. An invalid name
+/// THROWS upstream: the module-load resolver catches it and keeps the default
+/// ([`readProfileFromEnvSafe`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L99-L113)),
+/// then the CLI exits on it
+/// ([`runCli`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L466-L506)),
+/// so no omp writes under one, and it is `None` here.
 fn normalize_profile_name(raw: Option<&str>) -> Option<String> {
     let n = raw?.trim();
     if n.is_empty() || n == "default" {
@@ -275,8 +288,9 @@ fn normalize_profile_name(raw: Option<&str>) -> Option<String> {
     (!reserved).then(|| n.to_string())
 }
 
-/// `resolveProfileEnv`: `OMP_PROFILE` wins whenever PRESENT — an empty value
-/// selects the default profile rather than falling through to `PI_PROFILE`.
+/// [`resolveProfileEnv`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L83-L93):
+/// `OMP_PROFILE` wins whenever PRESENT — an empty value selects the default profile
+/// rather than falling through to `PI_PROFILE`.
 fn resolve_profile(env: &OmpEnv) -> Option<String> {
     match env.omp_profile.as_deref() {
         Some(omp) => normalize_profile_name(Some(omp)),
@@ -284,14 +298,19 @@ fn resolve_profile(env: &OmpEnv) -> Option<String> {
     }
 }
 
-/// The fixed path segments of a profile's tree, named once — `dirs.ts` joins
-/// these literals, and a silent rename upstream is the drift class
+/// The fixed path segments of a profile's tree, named once —
+/// [`dirs.ts`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L120-L135)
+/// joins these literals, and a silent rename upstream is the drift class
 /// `EXTENSIONS_SUBDIR` already guards its own segment against.
 const PROFILES_SUBDIR: &str = "profiles";
 /// The agent-dir segment under a config root (flattened away by the XDG arm).
 const AGENT_SUBDIR: &str = "agent";
+/// The sessions segment under an agent dir or XDG app root, also the boundary
+/// the subagent-chain climb stops at.
+const SESSIONS_SUBDIR: &str = "sessions";
 
-/// `getProfileConfigRoot` — `<home>/<PI_CONFIG_DIR|.omp>[/profiles/<profile>]`.
+/// [`getProfileConfigRoot`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L115-L123)
+/// — `<home>/<PI_CONFIG_DIR|.omp>[/profiles/<profile>]`.
 fn omp_config_root(env: &OmpEnv, profile: Option<&str>) -> Option<PathBuf> {
     let name = env
         .config_dir_name
@@ -301,18 +320,21 @@ fn omp_config_root(env: &OmpEnv, profile: Option<&str>) -> Option<PathBuf> {
     // omp cannot start without a home: it reads `os.homedir()` at load, which
     // throws there (`packages/utils/src/dirs.ts:527` @ v18.19.0, Bun v1.4.4
     // `src/runtime/node/node_os.rs:637-645`).
-    let root = node_join(env.home.as_deref()?, name);
+    let root = crate::platform::node_path_join(env.home.as_deref()?, name);
     Some(match profile {
         Some(p) => root.join(PROFILES_SUBDIR).join(p),
         None => root,
     })
 }
 
-/// `DirResolver`'s `agentDir`, plus the `isDefault` flag the XDG arm gates on.
+/// [`DirResolver`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L376-L383)'s
+/// `agentDir`, plus the `isDefault` flag the XDG arm gates on.
 /// Precedence: a named profile derives its own agent dir and IGNORES the override;
 /// otherwise `PI_CODING_AGENT_DIR` wins, except when it equals the
-/// `PI_PROFILE`-derived dir — `resolvePreProfileAgentDir` drops that value, since a
-/// parent's `setProfile` exported it rather than the user choosing it.
+/// `PI_PROFILE`-derived dir —
+/// [`resolvePreProfileAgentDir`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L485-L501)
+/// drops that value, since a parent's `setProfile` exported it rather than the user
+/// choosing it.
 fn resolve_omp_agent_dir_parts(env: &OmpEnv) -> Option<(PathBuf, bool, Option<String>)> {
     let profile = resolve_profile(env);
     let default_agent = omp_config_root(env, profile.as_deref())?.join(AGENT_SUBDIR);
@@ -339,7 +361,8 @@ fn resolve_omp_agent_dir(env: &OmpEnv) -> Option<PathBuf> {
     resolve_omp_agent_dir_parts(env).map(|(d, _, _)| d)
 }
 
-/// `getSessionsDir()` = `agentSubdir(undefined, "sessions", "data")`.
+/// [`getSessionsDir()`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L1069-L1071)
+/// = `agentSubdir(undefined, "sessions", "data")`.
 #[cfg(feature = "native")]
 fn resolve_omp_sessions_dir(
     env: &OmpEnv,
@@ -352,7 +375,7 @@ fn resolve_omp_sessions_dir(
         .flatten();
     // The flatten lives here: with XDG the base REPLACES `<…>/agent`, it does
     // not sit under it.
-    Some(xdg.unwrap_or(agent_dir).join("sessions"))
+    Some(xdg.unwrap_or(agent_dir).join(SESSIONS_SUBDIR))
 }
 
 /// Sessions dirs of every OTHER profile — the roots the primary
@@ -362,8 +385,9 @@ fn resolve_omp_sessions_dir(
 /// flattens `agent/` away where its candidate exists). The env-selected
 /// profile is excluded: its dir IS the primary root. Sorted so the watcher
 /// set is deterministic. Only the SELECTED profile's `.env` files overlay the
-/// env (upstream freezes the resolver per process the same way), so another
-/// profile's own `.env` relocations are unseen here.
+/// env (upstream freezes the resolver per process the same way:
+/// <https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L289-L293>),
+/// so another profile's own `.env` relocations are unseen here.
 #[cfg(feature = "native")]
 pub(crate) fn omp_profile_sessions_dirs() -> Vec<PathBuf> {
     let env = overlaid_env();
@@ -425,24 +449,26 @@ fn omp_profile_sessions_dirs_resolved(
             let xdg = xdg_platform
                 .then(|| xdg_app_root(env.xdg_data_home.as_deref(), Some(p), exists))
                 .flatten();
-            Some(xdg.unwrap_or(agent).join("sessions"))
+            Some(xdg.unwrap_or(agent).join(SESSIONS_SUBDIR))
         })
         .filter(|d| *d != primary)
         .collect()
 }
 
-/// `resolveIf`: `$XDG_DATA_HOME/omp` (or its `profiles/<name>` child) when that
+/// [`resolveIf`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L400-L419):
+/// `$XDG_DATA_HOME/omp` (or its `profiles/<name>` child) when that
 /// directory EXISTS — the existence gate is what keeps a not-yet-migrated user on
 /// the home-rooted layout. Linux and macOS only, and only for a DEFAULT agent dir.
-/// The file's own header claims there is no existence check; its code calls
-/// `fs.existsSync`.
+/// The file's own
+/// [header](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L7-L11)
+/// claims there is no existence check; its code calls `fs.existsSync`.
 #[cfg(feature = "native")]
 fn xdg_app_root(
     xdg_data_home: Option<&Path>,
     profile: Option<&str>,
     exists: &dyn Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    let app_root = node_join(xdg_data_home?, "omp");
+    let app_root = crate::platform::node_path_join(xdg_data_home?, "omp");
     let candidate = match profile {
         Some(p) => app_root.join(PROFILES_SUBDIR).join(p),
         None => app_root,
@@ -450,16 +476,26 @@ fn xdg_app_root(
     exists(&candidate).then_some(candidate)
 }
 
-/// Overlay omp's `.env` files onto `env`, mirroring `env.ts`: located with the
-/// resolver frozen at module load (hence the PRE-overlay `env`), then the resolver
-/// is REBUILT from the merged env. Shell wins over every file, the first file to
-/// define a key wins, and profile SELECTION is deliberately NOT overlaid — upstream
-/// reuses the frozen profile. Upstream's `$CWD/.env` is the FIRST and
-/// strongest of its four files (`env.ts` iterates project→agent→config→home,
-/// first-wins, and Bun autoloads the cwd dotenv before the resolver freezes),
+/// Overlay omp's `.env` files onto `env` as upstream does: located with the
+/// resolver frozen at module load (hence the PRE-overlay `env`,
+/// <https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L289-L293>),
+/// then the resolver is REBUILT from the merged env
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L394-L399>).
+/// Shell wins over every file, the first file to define a key wins
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L383-L392>),
+/// and profile SELECTION is deliberately NOT overlaid — upstream reuses the frozen
+/// profile (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L544-L559>).
+/// Upstream's `$CWD/.env` is the FIRST and strongest of its four files (that
+/// first-wins loop iterates project→agent→config→home, and Bun autoloads the cwd
+/// dotenv before the resolver freezes:
+/// <https://bun.com/docs/runtime/environment-variables#setting-environment-variables>),
 /// unreachable out-of-process because pixtuoid never knows which directory
 /// omp was launched from.
-fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpEnv {
+fn with_omp_dotenv(
+    env: &OmpEnv,
+    read: &dyn Fn(&Path) -> Option<String>,
+    name_case: EnvNameCase,
+) -> OmpEnv {
     let agent_dir = resolve_omp_agent_dir_parts(env).map(|(dir, _, _)| dir);
     let config_root = omp_config_root(env, resolve_profile(env).as_deref());
     let files = [
@@ -473,11 +509,11 @@ fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpE
         .into_iter()
         .flatten()
         .filter_map(|p| read(&p))
-        .flat_map(parse_omp_env_file)
+        .flat_map(|text| parse_omp_env_file(&text, name_case))
     {
         // The falsy fill test (`!Bun.env[key]`) splits by kind: a NAME keeps whatever
         // the shell had, while `path_env` already resolved a blank PATH to `None`.
-        match key.as_str() {
+        match &*name_case.fold(&key) {
             "PI_CONFIG_DIR" => fill_name(&mut out.config_dir_name, value),
             "PI_PROFILE" => fill_name(&mut out.pi_profile_live, value),
             "PI_CODING_AGENT_DIR" => fill_path(&mut out.agent_dir, value),
@@ -488,79 +524,57 @@ fn with_omp_dotenv(env: &OmpEnv, read: &dyn Fn(&Path) -> Option<String>) -> OmpE
     out
 }
 
-/// Fill a NAME slot the shell left unset or blank (upstream's falsy test).
+/// Fill a NAME slot left unset, or emptied by an earlier file (upstream's
+/// [falsy test](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L387),
+/// for which a whitespace-only value is set).
 fn fill_name(slot: &mut Option<String>, value: String) {
-    if slot.as_deref().is_none_or(|s| s.trim().is_empty()) {
+    if slot.as_deref().is_none_or(str::is_empty) {
         *slot = Some(value);
     }
 }
 
 /// Fill a PATH slot the shell left unset. `platform::path_env` already mapped a
-/// blank value to `None`, so absence IS the falsy test here.
+/// blank value to `None`: a whitespace-only one is truthy upstream, but it
+/// [resolves](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L382)
+/// against omp's cwd, which pixtuoid never knows.
 fn fill_path(slot: &mut Option<PathBuf>, value: String) {
     if slot.is_none() && !value.trim().is_empty() {
         *slot = Some(PathBuf::from(value));
     }
 }
 
-/// Upstream `parseEnvFile`. The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole
-/// file is read because upstream lets it OVERRIDE an explicit `PI_` key.
-fn parse_omp_env_file(text: String) -> BTreeMap<String, String> {
-    let mut out: BTreeMap<String, String> = text
-        .lines()
-        .filter_map(|l| parse_omp_env_line(l).map(|(k, v)| (k.to_owned(), v)))
+/// Upstream [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L262-L287):
+/// `node:util`'s `parseEnv`, which under the Bun its
+/// [`engines`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/package.json#L57-L59)
+/// requires is [`bun_dotenv::parse`], then only names [`is_valid_env_name`]
+/// admits and NUL-free values
+/// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
+/// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
+/// upstream lets it OVERRIDE an explicit `PI_` key. The pairs keep the object's
+/// order: on Windows two of its keys can name one var, and the overlay's first
+/// fill wins.
+fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = bun_dotenv::parse(text, name_case)
+        .into_iter()
+        .filter(|(k, v)| is_valid_env_name(k) && !v.contains('\0'))
         .collect();
     let aliases: Vec<_> = out
         .iter()
         .filter_map(|(k, v)| Some((format!("PI_{}", k.strip_prefix("OMP_")?), v.clone())))
         .collect();
-    out.extend(aliases);
+    // A JS property write: exact-case on every host, in place or appended.
+    for (key, value) in aliases {
+        match out.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => *v = value,
+            None => out.push((key, value)),
+        }
+    }
     out
 }
 
-/// Upstream `parseEnvLine`: an optional `export` prefix, `#` comments (full-line
-/// and inline after whitespace), and single/double/backtick quoting inside which a
-/// `#` stays literal. A NUL-bearing value is dropped (`isSafeEnvValue`).
-fn parse_omp_env_line(line: &str) -> Option<(&str, String)> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() || trimmed.starts_with('#') {
-        return None;
-    }
-    let (head, rest) = trimmed.split_once('=')?;
-    let head = head.trim();
-    let key = match head.strip_prefix("export") {
-        Some(tail) if tail.starts_with([' ', '\t']) => tail.trim(),
-        _ => head,
-    };
-    if !is_valid_env_name(key) {
-        return None;
-    }
-
-    let raw = rest.trim_start_matches([' ', '\t']);
-    let value = match raw.chars().next() {
-        Some(quote @ ('"' | '\'' | '`')) => {
-            let body = &raw[quote.len_utf8()..];
-            // The first quote NOT escaped by a preceding `\` closes the value; an
-            // unterminated one runs to end of line, as upstream's does.
-            let close = body
-                .match_indices(quote)
-                .find(|&(at, _)| body.as_bytes()[..at].last() != Some(&b'\\'))
-                .map(|(at, _)| at);
-            close.map_or(body, |at| &body[..at]).to_owned()
-        }
-        // Unquoted: an inline comment starts at the whitespace preceding its `#`.
-        _ => raw
-            .char_indices()
-            .find(|&(i, c)| matches!(c, ' ' | '\t') && raw[i + 1..].starts_with('#'))
-            .map_or(raw, |(i, _)| &raw[..i])
-            .trim_end()
-            .to_owned(),
-    };
-    (!value.contains('\0')).then_some((key, value))
-}
-
-/// Upstream `isValidEnvName`: the strict POSIX shell-identifier shape, so a dotenv
-/// key that no shell could export never reaches the resolver.
+/// Upstream [`isValidEnvName`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L11-L20):
+/// the strict POSIX shell-identifier shape, so a dotenv key that no shell could
+/// export never reaches the resolver.
 fn is_valid_env_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars
@@ -570,7 +584,8 @@ fn is_valid_env_name(name: &str) -> bool {
 }
 
 /// Does a path component look like a ROOT session file stem
-/// (`${fileSafeTimestamp}_${uuid}`)? Subagent stems are task ids (`Alpha`,
+/// ([`${fileSafeTimestamp}_${uuid}`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-manager.ts#L2277-L2279))?
+/// Subagent stems are task ids (`Alpha`,
 /// `GoodWolf`) and never date-shaped. The `T` check is case-insensitive: on
 /// Windows the per-line decoder receives the `normalize_path_key`'d path
 /// (LOWERCASED), so requiring an upper-case `T` breaks the whole stem chain.
@@ -609,7 +624,7 @@ fn stem_chain(path: &Path) -> Vec<String> {
         }
         // Bound the climb at omp's layout boundaries: above the watched root a
         // date-shaped dir (`~/backups/2026-…_snap/`) would fake a subagent chain.
-        if name == "sessions" || name.starts_with('-') {
+        if name == SESSIONS_SUBDIR || name.starts_with('-') {
             break;
         }
         // A task-id dir is indistinguishable from a foreign one until the root stem
@@ -643,15 +658,20 @@ pub(crate) fn omp_parent_key_from_path(path: &Path) -> Option<String> {
     (chain.len() > 1).then(|| chain[..chain.len() - 1].join("/"))
 }
 
-/// The header entry (line 2; line 1 is a fixed-width `title` slot that omp
-/// rewrites IN PLACE at offset 0, which the tail cursor sits past, so it is never
-/// re-read). omp appends, but some writes rewrite the file whole at its path, e.g.
-/// a tool-output prune (`rewriteEntries`) or the next write after a load migration
-/// (`#rewriteRequired`); the path-keyed cursor re-reads such a file from the top
-/// only when it ends before the cursor. A fork or a move (`fork`, `moveTo`) writes
-/// a new path, a new transcript whose copies [`entry_copy`] counts once. All at
-/// v18.16.0: `session-title-slot.ts` `serializeTitleSlot`, `session-storage.ts`
-/// `updateSessionTitle`, `session-manager.ts` `#fileIsCurrent`.
+/// The header entry (line 2; line 1 is a fixed-width `title` slot
+/// ([`serializeTitleSlot`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-title-slot.ts#L111-L122))
+/// that omp rewrites IN PLACE at offset 0
+/// ([`updateSessionTitle`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-storage.ts#L1069-L1086)),
+/// which the tail cursor sits past, so it is never re-read). omp appends, but some
+/// writes rewrite the file whole at its path, e.g. a tool-output prune
+/// ([`rewriteEntries`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-manager.ts#L3931-L3939))
+/// or the next write after a load migration
+/// ([`#rewriteRequired`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-manager.ts#L1119-L1122));
+/// the path-keyed cursor re-reads such a file from the top only when it ends before
+/// the cursor. A fork or a move
+/// ([`fork`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-manager.ts#L2683-L2699),
+/// [`moveTo`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-manager.ts#L2732-L2744))
+/// writes a new path, a new transcript whose copies [`entry_copy`] counts once.
 const SESSION: &str = "session";
 
 /// A turn entry. `role:"assistant"` content carries `toolCall` blocks
@@ -666,7 +686,7 @@ const MESSAGE: &str = "message";
 /// totals count it beside the turns, and none appears as a turn too
 /// (`docs/session.md:214-220`,
 /// `packages/coding-agent/src/session/session-stats.ts:72-93` at v18.18.8;
-/// can1357/oh-my-pi#18491).
+/// <https://github.com/can1357/oh-my-pi/pull/18491>).
 const MODEL_USAGE: &str = "model_usage";
 
 /// The `custom` entry. Its `customType:"tool_execution_start"` duplicates
@@ -815,9 +835,9 @@ fn omp_usage(
     (fresh > 0).then(|| AgentEvent::Usage {
         agent_id: acting,
         fresh_tokens: fresh,
-        // A prune or compaction rewrites the file whole with each entry's own
-        // id (v18.15.0 `session-manager.ts` `#serializeBody`), so an entry read
-        // twice counts once.
+        // A prune or compaction rewrites the file whole with each entry's own id
+        // (https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-manager.ts#L1792-L1817),
+        // so an entry read twice counts once.
         reading_id: non_empty(entry, "id").map(str::to_owned),
         copy_id: entry_copy(entry, "").map(CopyId::new),
     })
@@ -825,7 +845,8 @@ fn omp_usage(
 
 /// Decode one omp session JSONL line into zero or more `AgentEvent`s.
 /// Unknown entry types / roles and malformed shapes return `vec![]` — the
-/// upstream loader is itself lenient (`parseJsonlLenient`).
+/// upstream loader is itself lenient
+/// ([`parseJsonlLenient`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-loader.ts#L165-L173)).
 pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<AgentEvent> {
     let path = Path::new(transcript_path);
     let acting = AgentId::from_parts(source, &omp_id_from_path(path));
@@ -1047,8 +1068,9 @@ fn omp_approval_reason(data: &serde_json::Map<String, Value>, tool: &str) -> Str
 // --- extension-bridge hook payloads (#951) ---------------------------------
 
 /// The bridge extension's lifecycle event names, verbatim from omp's
-/// extension API (`extensibility/shared-events.ts`), forwarded by
-/// `install/omp_extension.ts`.
+/// extension API
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/shared-events.ts#L29-L119>),
+/// forwarded by `install/omp_extension.ts`.
 const HOOK_SESSION_START: &str = "session_start";
 const HOOK_SESSION_SWITCH: &str = "session_switch";
 const HOOK_SESSION_BRANCH: &str = "session_branch";
@@ -1081,7 +1103,7 @@ const ENVELOPE: Envelope = Envelope {
 };
 
 /// The file a session persists to, `None` before omp allocates one
-/// (`getSessionFile(): string | undefined`, `session-manager.ts:3357`).
+/// ([`getSessionFile(): string | undefined`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/session/session-manager.ts#L3418-L3420)).
 const SESSION_FILE: &str = "sessionFile";
 
 /// Decode one bridge-extension payload (already routed here by
@@ -2246,30 +2268,6 @@ mod tests {
         }
     }
 
-    /// `PI_CONFIG_DIR` is user-controlled, so the invariant is that NO value escapes
-    /// home. Its TEETH are Windows-CI-only, and deliberately so: the drive-letter
-    /// escape exists only there (`C:\\srv` parses as Prefix+RootDir and replaces the
-    /// base), while on Unix that string is one ordinary component that never could —
-    /// so a green macOS run does NOT prove this (the `windows-test` class).
-    #[test]
-    fn node_join_never_lets_a_rooted_segment_escape_the_base() {
-        let base = Path::new("/home/u");
-        for hostile in [
-            "/srv/omp",
-            r"C:\srv\omp",
-            r"C:srv",
-            r"\srv",
-            r"\\?\C:\srv",
-            "plain",
-        ] {
-            let got = node_join(base, hostile);
-            assert!(
-                got.starts_with(base),
-                "{hostile:?} escaped the base: {got:?}"
-            );
-        }
-    }
-
     /// Every arm injected, so the XDG and Windows-reserved-name branches run on
     /// any host.
     #[test]
@@ -2306,7 +2304,8 @@ mod tests {
             PathBuf::from("/home/u/.myomp/agent/sessions")
         );
         // ...and an ABSOLUTE value does NOT escape home, because upstream joins
-        // it Node-style. Rust's own `Path::join` would return `/srv/omp/...`.
+        // it Node-style (`node_path_join`). Rust's own `Path::join` would return
+        // `/srv/omp/...`.
         assert_eq!(
             sessions(&base(&|e| e.config_dir_name = Some("/srv/omp".into()))),
             PathBuf::from("/home/u/srv/omp/agent/sessions"),
@@ -2560,10 +2559,20 @@ mod tests {
         );
     }
 
+    /// [`dotenv_sessions_as`] with POSIX's exact-case env names.
+    fn dotenv_sessions(
+        vars: &[(&str, &str)],
+        files: &[(&str, &str)],
+        existing_xdg: Option<&str>,
+    ) -> PathBuf {
+        dotenv_sessions_as(EnvNameCase::Exact, vars, files, existing_xdg)
+    }
+
     /// [`resolve_omp_sessions_dir`] with omp's `.env` overlay applied first.
     /// `files` maps an absolute `.env` path to its contents; a path absent from
     /// it does not exist, so the empty table is the no-files baseline.
-    fn dotenv_sessions(
+    fn dotenv_sessions_as(
+        name_case: EnvNameCase,
         vars: &[(&str, &str)],
         files: &[(&str, &str)],
         existing_xdg: Option<&str>,
@@ -2573,24 +2582,30 @@ mod tests {
                 .find(|(n, _)| *n == k)
                 .map(|(_, v)| (*v).to_owned())
         };
-        // Production reads PATH slots through `platform::path_env`, which maps a
-        // blank to `None` — collapse here too, or the yields case tests a fiction.
+        // Collapse what `OmpEnv::from_process` reads as unset, or a case tests a
+        // state production never builds: an empty NAME (`text_env`), a blank
+        // PATH (`path_env`).
+        let get_name = |k: &str| get(k).filter(|v| !v.is_empty());
         let get_path = |k: &str| get(k).filter(|v| !v.trim().is_empty()).map(PathBuf::from);
         let env = OmpEnv {
             home: Some("/home/u".into()),
-            config_dir_name: get("PI_CONFIG_DIR"),
+            config_dir_name: get_name("PI_CONFIG_DIR"),
             omp_profile: get("OMP_PROFILE"),
-            pi_profile: get("PI_PROFILE"),
-            pi_profile_live: get("PI_PROFILE"),
+            pi_profile: get_name("PI_PROFILE"),
+            pi_profile_live: get_name("PI_PROFILE"),
             agent_dir: get_path("PI_CODING_AGENT_DIR"),
             xdg_data_home: get_path("XDG_DATA_HOME"),
         };
-        let overlaid = with_omp_dotenv(&env, &|p| {
-            files
-                .iter()
-                .find(|(n, _)| Path::new(n) == p)
-                .map(|(_, c)| (*c).to_owned())
-        });
+        let overlaid = with_omp_dotenv(
+            &env,
+            &|p| {
+                files
+                    .iter()
+                    .find(|(n, _)| Path::new(n) == p)
+                    .map(|(_, c)| (*c).to_owned())
+            },
+            name_case,
+        );
         resolve_omp_sessions_dir(&overlaid, true, &|p| {
             existing_xdg.is_some_and(|x| p == Path::new(x))
         })
@@ -2617,7 +2632,8 @@ mod tests {
             dotenv_sessions(&[], &[(HOME_ENV, "PI_CODING_AGENT_DIR=/data/omp")], None),
             Path::new("/data/omp/sessions")
         );
-        // The shell wins over every file — upstream fills only an unset key…
+        // The shell wins over every file — upstream fills only an unset key
+        // (`with_omp_dotenv`)…
         assert_eq!(
             dotenv_sessions(
                 &[("PI_CODING_AGENT_DIR", "/shell/agent")],
@@ -2626,16 +2642,28 @@ mod tests {
             ),
             Path::new("/shell/agent/sessions")
         );
-        // …and its test is FALSY. A NAME var reaches the overlay with the blank
-        // still on it, so an exported `PI_CONFIG_DIR=` must still yield here.
+        // …and its test is FALSY.
         assert_eq!(
             dotenv_sessions(
-                &[("PI_CONFIG_DIR", "")],
-                &[(HOME_ENV, "PI_CONFIG_DIR=.pi")],
+                &[],
+                &[
+                    (CONFIG_ENV, "PI_CONFIG_DIR="),
+                    (HOME_ENV, "PI_CONFIG_DIR=.pi")
+                ],
                 None
             ),
             Path::new("/home/u/.pi/agent/sessions"),
-            "a set-but-blank NAME yields to a file, as upstream's falsy test does"
+            "an empty value from an earlier file is falsy, so a later file fills it"
+        );
+        // Only `""` is falsy, so a whitespace-only NAME is set and keeps its value.
+        assert_eq!(
+            dotenv_sessions(
+                &[("PI_CONFIG_DIR", " ")],
+                &[(HOME_ENV, "PI_CONFIG_DIR=.pi")],
+                None
+            ),
+            Path::new("/home/u/ /agent/sessions"),
+            "a whitespace-only NAME is truthy upstream, so no file overrides it"
         );
         // The other direction: a blank value IN a file is not a definition, so it
         // never claims the first-to-define slot from a later file.
@@ -2682,7 +2710,8 @@ mod tests {
             Path::new("/home/u/.local/share/omp/sessions")
         );
         // Files are located with the PRE-overlay dirs, so a named profile's own
-        // tree is where omp looks — upstream reads them before its rebuild too.
+        // tree is where omp looks — upstream reads them before its rebuild too
+        // (`with_omp_dotenv`).
         assert_eq!(
             dotenv_sessions(
                 &[("OMP_PROFILE", "work")],
@@ -2696,9 +2725,10 @@ mod tests {
         );
     }
 
-    /// The overlay is DIRECTORY vars only: upstream's rebuild reuses the profile
-    /// frozen at module load, so a file-borne profile moves nothing there and
-    /// honoring one here would invent a tree omp never selected.
+    /// The overlay is DIRECTORY vars only: upstream's
+    /// [rebuild](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L544-L559)
+    /// reuses the profile frozen at module load, so a file-borne profile moves
+    /// nothing there and honoring one here would invent a tree omp never selected.
     #[test]
     fn a_dotenv_profile_is_ignored_because_upstream_freezes_the_profile() {
         assert_eq!(
@@ -2712,8 +2742,11 @@ mod tests {
     }
 
     /// The files are located from the PRE-overlay env, because upstream reads
-    /// them with the resolver `dirs.ts` froze at module load and only THEN calls
-    /// `refreshDirsFromEnv()`. Recomputing the search from the merged env would
+    /// them with the resolver
+    /// [`dirs.ts`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L518-L521)
+    /// froze at module load and only THEN calls
+    /// [`refreshDirsFromEnv()`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L394-L399).
+    /// Recomputing the search from the merged env would
     /// read a `.env` omp never opened — so a home file that moves `PI_CONFIG_DIR`
     /// must NOT move where the config-root file is looked for.
     #[test]
@@ -2733,9 +2766,11 @@ mod tests {
         );
     }
 
-    /// …but `PI_PROFILE` still reaches the agent-dir DROP check, because
-    /// upstream's `resolveActiveAgentDirOverride` re-reads it LIVE while
-    /// `activeProfile` stays frozen. A `.env` carrying a parent's leftovers
+    /// …but `PI_PROFILE` still reaches the agent-dir DROP check, because upstream's
+    /// [`resolveActiveAgentDirOverride`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L512-L516)
+    /// re-reads it LIVE while
+    /// [`activeProfile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/dirs.ts#L503)
+    /// stays frozen. A `.env` carrying a parent's leftovers
     /// must therefore drop the override without moving the profile path.
     #[test]
     fn a_dotenv_pi_profile_still_drops_a_profile_derived_agent_dir() {
@@ -2772,8 +2807,10 @@ mod tests {
         );
     }
 
-    /// Upstream's `OMP_<X>` → `PI_<X>` alias, which OVERRIDES an explicit `PI_`
-    /// key in the same file — hence the pass over the WHOLE file, not per line.
+    /// Upstream's
+    /// [`OMP_<X>` → `PI_<X>` alias](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L279-L284),
+    /// which OVERRIDES an explicit `PI_` key in the same file — hence the pass over
+    /// the WHOLE file, not per line.
     #[test]
     fn a_dotenv_omp_prefixed_key_aliases_and_overrides_its_pi_twin() {
         assert_eq!(
@@ -2797,43 +2834,71 @@ mod tests {
         );
     }
 
-    /// Upstream `parseEnvLine`, whose semantics a naive `split('=')` gets wrong
-    /// in both directions: each case is a value omp itself would read.
+    /// The [`EnvNameCase::AsciiCaseInsensitive`] arm, Windows', on any host.
     #[test]
-    fn dotenv_line_parsing_matches_upstream_bun_semantics() {
-        let got = |line: &str| parse_omp_env_line(line).map(|(k, v)| (k.to_owned(), v));
-        let kv = |k: &str, v: &str| Some((k.to_owned(), v.to_owned()));
+    fn a_dotenv_key_names_its_var_in_any_case_on_windows() {
+        use EnvNameCase::{AsciiCaseInsensitive as Windows, Exact as Posix};
+        const HOME_ENV: &str = "/home/u/.env";
+        let default = Path::new("/home/u/.omp/agent/sessions");
+        let lower = [(HOME_ENV, "pi_coding_agent_dir=/data/omp")];
+        assert_eq!(
+            dotenv_sessions_as(Windows, &[], &lower, None),
+            Path::new("/data/omp/sessions")
+        );
+        assert_eq!(dotenv_sessions_as(Posix, &[], &lower, None), default);
+        // One file's two spellings are one var, which takes the later value.
+        assert_eq!(
+            dotenv_sessions_as(
+                Windows,
+                &[],
+                &[(HOME_ENV, "PI_CODING_AGENT_DIR=/a\npi_coding_agent_dir=/b")],
+                None
+            ),
+            Path::new("/b/sessions")
+        );
+        // The `OMP_` alias is an exact-case write: it replaces `PI_X` in place but
+        // lands after a differently-cased `pi_x`, which the overlay meets first…
+        assert_eq!(
+            dotenv_sessions_as(
+                Windows,
+                &[],
+                &[(
+                    HOME_ENV,
+                    "pi_coding_agent_dir=/explicit\nOMP_CODING_AGENT_DIR=/aliased"
+                )],
+                None
+            ),
+            Path::new("/explicit/sessions")
+        );
+        // …and only an upper-case `OMP_` prefix aliases.
+        assert_eq!(
+            dotenv_sessions_as(
+                Windows,
+                &[],
+                &[(HOME_ENV, "omp_coding_agent_dir=/aliased")],
+                None
+            ),
+            default
+        );
+    }
 
-        assert_eq!(got("A=1"), kv("A", "1"));
-        assert_eq!(got("  export  A = 1 "), kv("A", "1"));
-        assert_eq!(got("A="), kv("A", ""));
-        // `export` needs its separator, or it is simply part of the name.
-        assert_eq!(got("exportA=1"), kv("exportA", "1"));
-        for skipped in ["", "   ", "# A=1", "NOEQUALS", "1BAD=x", "A-B=x", "=x"] {
-            assert_eq!(got(skipped), None, "{skipped:?} is not a dotenv assignment");
+    /// omp's filter over [`bun_dotenv::parse`]: it runs on the parsed pairs,
+    /// never per line.
+    #[test]
+    fn a_pair_omp_refuses_is_dropped_after_the_whole_file_parses() {
+        let got = |text: &str| parse_omp_env_file(text, EnvNameCase::Exact);
+        let none: Vec<(String, String)> = Vec::new();
+        // Bun admits `1BAD`, `A-B` and `A.B` as keys, which `isValidEnvName`
+        // drops, and a NUL, which `isSafeEnvValue` drops: it would corrupt the C
+        // string of a real spawn.
+        for dropped in ["1BAD=x", "A-B=x", "A.B=x", "A=a\0b"] {
+            assert_eq!(got(dropped), none, "{dropped:?} sets nothing");
         }
-        assert_eq!(got("A=hello # trailing"), kv("A", "hello"));
-        assert_eq!(got("A=hello#nospace"), kv("A", "hello#nospace"));
-        // `trimEnd`: untrimmed, `.pi ` names a directory omp never created.
-        assert_eq!(got("A=.pi  # note"), kv("A", ".pi"));
-        assert_eq!(got("A=.pi   "), kv("A", ".pi"));
-        assert_eq!(got(r#"A="hello # keep""#), kv("A", "hello # keep"));
-        assert_eq!(got("A='hello # keep'"), kv("A", "hello # keep"));
-        assert_eq!(got("A=`hello # keep`"), kv("A", "hello # keep"));
-        // An ESCAPED quote does not close the value, and upstream keeps the slash.
-        assert_eq!(got(r#"A="esc\"aped""#), kv("A", r#"esc\"aped"#));
-        // An EMPTY quoted value closes at index 0 — nothing precedes it to inspect.
-        for empty in [r#"A="""#, "A=''", "A=``"] {
-            assert_eq!(got(empty), kv("A", ""), "{empty:?} is an empty value");
-        }
-        assert_eq!(got(r#"A="unterminated"#), kv("A", "unterminated"));
-        // Multi-byte either side of the escape pins the quote-scan index arithmetic.
-        assert_eq!(got(r#"A="café\"ﬁn" # x"#), kv("A", r#"café\"ﬁn"#));
-        assert_eq!(got("A=café # x"), kv("A", "café"));
-        // CRLF: upstream trims the `\r`, our `.lines()` strips it — same value.
-        assert_eq!(got("A=1\r"), kv("A", "1"));
-        // `isSafeEnvValue`: a NUL would corrupt the C string of a real spawn.
-        assert_eq!(got("A=a\0b"), None);
+        assert_eq!(
+            got("A-B=\"\nC=1\n\"\nD=2"),
+            [("D".to_owned(), "2".to_owned())],
+            "a dropped key's quoted value still swallows the lines it spans"
+        );
     }
 
     /// Live-env twin of the injected matrix: proves the PRODUCTION fn reads
@@ -2868,6 +2933,59 @@ mod tests {
                 assert_eq!(omp_sessions_dir(), fallback);
             });
         });
+    }
+
+    /// [`resolve_profile`]'s empty-`OMP_PROFILE` rule, through the production read.
+    #[test]
+    fn an_empty_omp_profile_in_the_process_env_selects_the_default_profile() {
+        let home = tempfile::tempdir().unwrap();
+        let pinned = [
+            ("OMP_PROFILE", Some(std::ffi::OsStr::new(""))),
+            ("PI_PROFILE", Some("work".as_ref())),
+            ("PI_CONFIG_DIR", None),
+            ("PI_CODING_AGENT_DIR", None),
+            ("XDG_DATA_HOME", None),
+            ("HOME", Some(home.path().as_os_str())),
+            ("USERPROFILE", Some(home.path().as_os_str())),
+        ];
+        assert_eq!(
+            temp_env::with_vars(pinned, omp_sessions_dir),
+            Some(home.path().join(".omp").join("agent").join("sessions"))
+        );
+    }
+
+    /// The PRODUCTION [`omp_sessions_dir`] under a temp home whose only `.env`
+    /// holds `dotenv`, every var it reads unset; and that home's default root.
+    fn live_sessions_dir(dotenv: &[u8]) -> (Option<PathBuf>, PathBuf) {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join(".env"), dotenv).unwrap();
+        let pinned = [
+            ("OMP_PROFILE", None),
+            ("PI_PROFILE", None),
+            ("PI_CONFIG_DIR", None),
+            ("PI_CODING_AGENT_DIR", None),
+            ("XDG_DATA_HOME", None),
+            ("HOME", Some(home.path().as_os_str())),
+            ("USERPROFILE", Some(home.path().as_os_str())),
+        ];
+        let got = temp_env::with_vars(pinned, omp_sessions_dir);
+        (got, home.path().join(".omp").join("agent").join("sessions"))
+    }
+
+    /// A byte that is not UTF-8 costs only its own text, as in upstream's read
+    /// (`overlaid_env`), never the file's other keys.
+    #[test]
+    fn a_dotenv_that_is_not_utf8_still_moves_the_sessions_dir() {
+        let (got, _) = live_sessions_dir(b"# caf\xe9\nPI_CODING_AGENT_DIR=/from/dotenv\n");
+        assert_eq!(got, Some(PathBuf::from("/from/dotenv").join("sessions")));
+    }
+
+    /// Production compares names as its host does ([`EnvNameCase::HOST`]).
+    #[test]
+    fn a_lowercase_dotenv_key_moves_the_sessions_dir_only_on_windows() {
+        let (got, default) = live_sessions_dir(b"pi_coding_agent_dir=/from/dotenv\n");
+        let folded = PathBuf::from("/from/dotenv").join("sessions");
+        assert_eq!(got, Some(if cfg!(windows) { folded } else { default }));
     }
 
     // -- extension-bridge hook payloads (#951) ------------------------------

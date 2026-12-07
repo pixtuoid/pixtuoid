@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::provenance::{Deidentified, Provenance};
-use super::{Capture, Drive, FileKind, LineFailure, captures};
+use super::{Capture, Drive, FileKind, LineFailure, WireLine, captures};
 use crate::source::daemon::DecodedPresence;
 use crate::source::registry;
 
@@ -324,7 +324,7 @@ type Decoded = (
 fn events_of(source: &str, drive: &Drive, units: &[Value]) -> Decoded {
     let transcript = drive.kind() == FileKind::Session;
     let units: Vec<&Value> = units.iter().filter(|u| !is_gone(u)).collect();
-    let d = drive.lines(units.iter().map(|u| u.to_string()));
+    let d = drive.lines(units.iter().map(|u| WireLine::unchecked(u.to_string())));
     let parent = registry::parent_extractor_for(source);
     let mut first_sight: Vec<String> = units
         .iter()
@@ -347,7 +347,7 @@ fn events_of(source: &str, drive: &Drive, units: &[Value]) -> Decoded {
     if let Some(&first) = units.first().filter(|_| transcript) {
         first_sight.push(format!(
             "{:?} {:?} {:?}",
-            drive.lines([first.to_string()]).events,
+            drive.lines([WireLine::unchecked(first.to_string())]).events,
             registry::cwd_extractor_for(source)(first),
             parent.and_then(|f| f(first))
         ));
@@ -397,7 +397,8 @@ fn neutral_of(kind: FileKind, at: &str, node: &Value) -> Option<Value> {
     }
 }
 
-/// The JSON pointer to `key` under `at`, escaped (RFC 6901).
+/// The JSON pointer to `key` under `at`, escaped
+/// (<https://www.rfc-editor.org/rfc/rfc6901.html#section-3>).
 pub(crate) fn child_pointer(at: &str, key: &str) -> String {
     format!("{at}/{}", key.replace('~', "~0").replace('/', "~1"))
 }
@@ -796,8 +797,9 @@ mod tests {
         )
         .expect("write");
         let rendered = |p: &Path| -> Vec<String> {
+            let text = std::fs::read_to_string(p).expect("read");
             Drive::hooks()
-                .lines(std::fs::read_to_string(p).expect("read").lines())
+                .lines(text.lines().map(|l| WireLine::unchecked(l.to_owned())))
                 .events
                 .iter()
                 .map(|e| format!("{e:?}"))

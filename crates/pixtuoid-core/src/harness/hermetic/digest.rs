@@ -40,7 +40,8 @@ pub fn vouches(sums: &str, name: &str, bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    /// FIPS 180-2's "abc" vector, whose bytes below 0x10 catch a dropped pad.
+    /// FIPS 180-2's "abc" vector, whose bytes below 0x10 catch a dropped pad
+    /// (B.1 of <https://csrc.nist.gov/files/pubs/fips/180-2/final/docs/fips180-2.pdf>).
     #[test]
     fn a_digest_reads_as_a_sums_file_lists_it() {
         assert_eq!(

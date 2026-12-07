@@ -10,7 +10,7 @@ use serde_json::json;
 
 use crate::{
     DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, UNNAMED_CHILD_HOOKS, cc_notice, delegating_pair,
-    delegating_pair_on, start, start_as, tool_use_end, tool_use_start, turn_end,
+    delegating_pair_on, start_as_at, start_at, tool_use_end, tool_use_start, turn_end,
     user_action_request, user_action_request_for,
 };
 
@@ -31,9 +31,8 @@ fn hook_activity_during_a_task_in_flight_is_suppressed() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let parent = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "parent");
-    start_as(&mut r, &mut scene, parent, UNNAMED_CHILD_HOOKS);
-
-    let t0 = SystemTime::now();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, parent, UNNAMED_CHILD_HOOKS, t0);
 
     tool_use_start(
         &mut r,
@@ -99,8 +98,8 @@ fn a_hook_turn_end_during_a_task_is_suppressed() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let parent = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "parent");
-    start_as(&mut r, &mut scene, parent, UNNAMED_CHILD_HOOKS);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, parent, UNNAMED_CHILD_HOOKS, t0);
 
     tool_use_start(
         &mut r,
@@ -143,8 +142,8 @@ fn a_transcript_echo_of_an_ended_call_never_reopens_it() {
         let mut scene = SceneState::uniform(2);
         let mut r = Reducer::new();
         let id = AgentId::from_transcript_path("/p/echo.jsonl");
-        start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
         tool_use_start(
             &mut r,
             &mut scene,
@@ -1421,8 +1420,8 @@ fn a_task_that_outlived_its_turn_binds_no_later_request() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let parent = AgentId::from_transcript_path("/p/outlived.jsonl");
-    start(&mut r, &mut scene, parent);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, parent, t0);
     let at = |s| t0 + Duration::from_secs(s);
     tool_use_start(
         &mut r,
@@ -1526,7 +1525,7 @@ fn a_drain_of_the_shown_task_shows_one_still_in_flight() {
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
     let parent = AgentId::from_transcript_path("/p/shown.jsonl");
-    start(&mut r, &mut scene, parent);
+    start_at(&mut r, &mut scene, parent, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -1574,8 +1573,8 @@ fn a_task_dispatch_over_a_prompt_holding_another_call_keeps_requires_action() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/dispatch-held.jsonl");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -1627,8 +1626,8 @@ fn a_task_dispatch_answers_a_prompt_holding_no_call() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/dispatch-bare.jsonl");
-    start(&mut r, &mut scene, id);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
     user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
     tool_use_start(
         &mut r,
@@ -1647,8 +1646,8 @@ fn late_batched_jsonl_pair_after_delivered_hook_end_is_fully_dropped() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/batched.jsonl");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
 
     tool_use_start(
         &mut r,
@@ -1759,8 +1758,8 @@ fn jsonl_ordinary_tool_end_drains_when_hook_end_drops() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/fastdrop.jsonl");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
 
     tool_use_start(
         &mut r,
@@ -2064,7 +2063,7 @@ fn task_drain_while_parent_requires_action_keeps_requires_action() {
     let mut r = Reducer::new();
     let id = AgentId::from_transcript_path("/p/wait.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start(&mut r, &mut scene, id);
+    start_at(&mut r, &mut scene, id, t0);
 
     r.apply(
         &mut scene,
@@ -2112,7 +2111,7 @@ fn ending_one_of_two_parallel_tasks_does_not_restart_the_parents_delegating_cloc
     let mut scene = SceneState::uniform(4);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
     let parent = AgentId::from_transcript_path("/p/parallel.jsonl");
-    start(&mut r, &mut scene, parent);
+    start_at(&mut r, &mut scene, parent, t0);
 
     tool_use_start(
         &mut r,
@@ -2157,7 +2156,7 @@ fn ending_one_of_two_parallel_tasks_does_not_restart_the_parents_delegating_cloc
 }
 
 /// A claude-code background launch: the Agent call returns at launch
-/// (code.claude.com/docs/en/hooks#pretooluse-input: `async_launched`), its PostToolUse beside the
+/// (<https://code.claude.com/docs/en/hooks#pretooluse-input>: `async_launched`), its PostToolUse beside the
 /// child's SubagentStart in either order, so its drain says nothing about the child:
 /// still standing past the b1 grace, gone only on its run's notice (#1701).
 #[test]
@@ -2323,8 +2322,8 @@ fn a_named_childs_parent_shows_its_own_tool_during_a_task() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let parent = AgentId::from_parts("claude-code", "parent");
-    start(&mut r, &mut scene, parent);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, parent, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -2359,8 +2358,8 @@ fn a_raised_task_wait() -> (Reducer, SceneState, AgentId, SystemTime) {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts(HOOK_AND_TRANSCRIPT, "gated-task");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
     tool_use_start(
         &mut r,
         &mut scene,
@@ -2434,8 +2433,8 @@ fn a_replayed_task_start_answers_no_prompt_that_did_not_name_it() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts(HOOK_AND_TRANSCRIPT, "keyless-wait");
-    start_as(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_as_at(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
     let task = |r: &mut Reducer, scene: &mut SceneState, at| {
         tool_use_start(r, scene, id, Some("T"), Some("Agent"), at, Transport::Jsonl);
     };

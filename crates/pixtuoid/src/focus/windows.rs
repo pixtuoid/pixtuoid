@@ -110,16 +110,12 @@ pub(crate) fn activate_os(pid: i32) -> bool {
     raise(hwnd)
 }
 
-/// One attempt, judged by OBSERVATION: MSDN says nothing about the flash-only
-/// outcome and the call sets no error, so only the foreground window afterwards
-/// separates a raise from a flash. A wrong `false` costs one extra attempt.
+/// One attempt. `SetForegroundWindow`'s return value separates a raise from a
+/// flash: zero for a window not brought to the foreground
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow#return-value>).
 fn raise(hwnd: HWND) -> bool {
-    // SAFETY: hwnd is a live window handle from the enumeration above;
-    // GetForegroundWindow takes no arguments.
-    unsafe {
-        SetForegroundWindow(hwnd);
-        GetForegroundWindow() == hwnd
-    }
+    // SAFETY: hwnd is a live window handle from the enumeration above.
+    unsafe { SetForegroundWindow(hwnd) != 0 }
 }
 
 /// The thread owning the foreground window. `None` when there is none (nothing
@@ -163,7 +159,11 @@ impl Drop for AttachedInput {
 
 /// `AttachThreadInput` fails outright without a message queue, and a console
 /// thread may never have minted one. MSDN disagrees with itself on which calls
-/// mint it, so prime it rather than trust the `EnumWindows` above.
+/// mint it ("no GUI function calls",
+/// <https://learn.microsoft.com/en-us/windows/win32/winmsg/about-messages-and-message-queues#queued-messages>;
+/// "USER or GDI functions",
+/// <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-attachthreadinput#remarks>),
+/// so prime it rather than trust the `EnumWindows` above.
 fn ensure_message_queue() {
     // SAFETY: all-zero bytes are a valid MSG and PeekMessage writes only that
     // buffer; PM_NOREMOVE leaves any posted message queued.

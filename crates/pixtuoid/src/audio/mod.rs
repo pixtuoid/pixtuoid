@@ -888,16 +888,19 @@ pub(crate) fn respawn(handle: &AudioHandle, volume: f32) {
 }
 
 /// Raise the calling thread to user-initiated QoS, Chromium's `kDefault`
-/// (`base/threading/platform_thread_apple.mm`). A new thread reads back
-/// default QoS (measured on an M1 Max), which "falls between user-initiated
-/// and utility"
+/// (<https://chromium.googlesource.com/chromium/src/+/refs/tags/161.0.8196.1/base/threading/platform_thread_apple.mm#311>).
+/// A new thread reads back default QoS (measured on an M1 Max), which "falls between
+/// user-initiated and utility"
 /// (<https://developer.apple.com/library/archive/documentation/Performance/Conceptual/EnergyGuide-iOS/PrioritizeWorkWithQoS.html>).
 /// Elsewhere `kDefault` is no raise: Windows' is `THREAD_PRIORITY_NORMAL`
-/// (`platform_thread_win.cc`), which "All threads are created using"
+/// (<https://chromium.googlesource.com/chromium/src/+/refs/tags/161.0.8196.1/base/threading/platform_thread_win.cc#383>),
+/// which "All threads are created using"
 /// (<https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities>),
-/// and Linux's is nice 0 (`platform_thread_linux.cc`), which an unprivileged
-/// thread lowers its nice to only under a suitable `RLIMIT_NICE`
-/// (setpriority(2)). Best effort: a refusal leaves the thread as it was.
+/// and Linux's is nice 0
+/// (<https://chromium.googlesource.com/chromium/src/+/refs/tags/161.0.8196.1/base/threading/platform_thread_linux.cc#294>),
+/// which an unprivileged thread lowers its nice to only under a suitable `RLIMIT_NICE`
+/// (<https://man7.org/linux/man-pages/man2/setpriority.2.html#DESCRIPTION>). Best
+/// effort: a refusal leaves the thread as it was.
 #[cfg(target_os = "macos")]
 pub fn promote_to_user_initiated() {
     // SAFETY: sets the calling thread's own QoS class; nothing is borrowed.

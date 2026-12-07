@@ -31,8 +31,9 @@ pub(crate) const PROFILE: Profile = Profile {
     ancestor_config: &[],
     // A local gateway on the run's daemon port, which every command dials
     // (`docs/help/faq/gateway-ports-and-remote-mode.md:16`) and `gateway run`
-    // refuses without `gateway.mode`; a provider on the scripted model
-    // (`docs/gateway/config-tools/custom-providers.md`), its model the agents' default, and no separate utility model to title
+    // refuses without `gateway.mode` (`docs/cli/gateway/running.md:22`); a provider on
+    // the scripted model (`docs/gateway/config-tools/custom-providers.md:14-43`),
+    // its model the agents' default, and no separate utility model to title
     // the session (`docs/gateway/config-agents/models.md:63-66`). The agent works
     // in the run's workspace, not its state dir's, and writes no bootstrap
     // files there (`docs/gateway/config-agents/workspace-and-bootstrap.md:12-22`, `:81-83`).
@@ -41,14 +42,14 @@ pub(crate) const PROFILE: Profile = Profile {
         path: ".openclaw/openclaw.json",
         template: r#"{
   "gateway": { "mode": "local", "bind": "loopback", "port": {daemon_port} },
-  "models": { "providers": { "hermetic": {
+  "models": { "providers": { "{provider}": {
     "baseUrl": "http://127.0.0.1:{port}/v1",
     "api": "openai-completions",
     "apiKey": "{key}",
     "models": [{ "id": "hermetic", "name": "hermetic" }]
   } } },
   "agents": { "defaults": {
-    "model": "hermetic/hermetic",
+    "model": "{provider}/hermetic",
     "utilityModel": "",
     "workspace": "{workspace_slashed}",
     "skipBootstrap": true

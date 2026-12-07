@@ -66,7 +66,8 @@ deploys.
   cream and night is after hours. Until the visitor picks one, the site
   follows their local time by `window.__pixNight()`, and a system that
   prefers dark keeps night at noon too. `dracula` is a hidden easter egg:
-  type it, or open `?theme=dracula`.
+  type it on a page with the keyboard-shortcuts switch, or open
+  `?theme=dracula` on any page.
 - **The building (OPEN FLOOR).** The home page is one continuous camera hold
   on the real office.
   `OfficeBackdrop.astro` runs the `pixtuoid-web` wasm engine on a fixed
@@ -80,9 +81,10 @@ deploys.
   - The floor digits ride to their floors from anywhere on the page, except
     where something claims them: a typing surface, a modifier, the boot
     splash, or a focused `[data-keys-scope]` region. The appearance key
-    retints only while focus is on the page, a floor or the statusline, so
-    dictation into a control can't fire it (WCAG 2.1.4). The statusline's
-    popover holds the saved off-switch for the keys.
+    retints only while focus is on the page, a floor or the statusline, so a
+    key pressed while any other control has focus is left to that control. The statusline's
+    popover holds the saved off-switch for every character key shortcut,
+    `dracula` included, and a page without that switch takes none.
   - The 404 page is the office at 3 a.m.
 - **Cross-component seams.**
   - A new section wires `data-lit`, for the dimmer, and a row in
@@ -95,7 +97,7 @@ deploys.
     in (capped), then `pix:hired` flashes the statusline's receipt.
   - `Base.astro`'s head defines `window.__pixNight()`, `__pixTheme` and
     `__pixKeys`. Never derive the night window, the theme's background map
-    or the typing guard again inline.
+    or a key shortcut's guard again inline.
   - At boot, `pix:revealed` (the splash lifting) releases the office's floor
     roll, and `__pixEngineReady` lets the splash lift straight into it.
 - **Effects.** The CRT power-on, the hero's pixel dust and the dimmer, all
@@ -115,7 +117,7 @@ the look. Both run `scripts/gen-media.py` over `scripts/media.json`, through
 the real TuiRenderer; a clip is encoded to `.mp4` and `.webm` with a poster.
 
 Pixel art lives in `public/`, which Astro leaves unprocessed
-([Images](https://docs.astro.build/en/guides/images/)), not in `src/assets/`,
+([Images](https://docs.astro.build/en/guides/images/#src-vs-public)), not in `src/assets/`,
 whose optimizer would resize and blur it.
 
 ## The showcase (Studio Wall)
@@ -142,7 +144,7 @@ workspace's `homepage` in `Cargo.toml`).
 
 - The domain is set in the repository's **Settings → Pages**. A deploy from
   Actions needs no `CNAME` file
-  ([GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site)).
+  ([GitHub Pages](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site#configuring-an-apex-domain)).
 - DNS: the apex's A and AAAA records point at GitHub Pages, and `www` is a
   CNAME to `pixtuoid.github.io`.
 - `robots.txt` and the sitemap derive from the config.

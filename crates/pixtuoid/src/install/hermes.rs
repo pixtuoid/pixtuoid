@@ -47,7 +47,7 @@ const HOOK_DECL: &str = "HOOK_PATH =";
 const PLUGIN_TEMPLATE: &str = include_str!("hermes_plugin.py");
 
 /// A directory plugin is a manifest and an `__init__.py` exposing `register(ctx)`
-/// (`hermes_cli/plugins.py:6-7`).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins.py#L6-L7>).
 const MANIFEST: &str = "plugin.yaml";
 const PLUGIN_FILE: &str = "__init__.py";
 
@@ -68,11 +68,12 @@ const PLUGIN: SentinelPlugin = SentinelPlugin {
 };
 
 fn home() -> Result<PathBuf> {
-    pixtuoid_core::source::hermes::hermes_home()
-        .ok_or_else(|| io::home_unset("the Hermes home", "HERMES_HOME/HOME"))
+    use pixtuoid_core::source::hermes::{hermes_home, hermes_home_inputs};
+    hermes_home().ok_or_else(|| io::home_unset("the Hermes home", &hermes_home_inputs().join("/")))
 }
 
-/// Where hermes discovers a user plugin (`hermes_cli/plugins.py:3-4`).
+/// Where hermes discovers a user plugin
+/// (<https://github.com/NousResearch/hermes-agent/blob/v0.23.5/hermes_cli/plugins.py#L3-L4>).
 pub(crate) fn default_config_path() -> Result<PathBuf> {
     Ok(home()?.join(PLUGINS).join(NAME).join(PLUGIN_FILE))
 }
@@ -276,6 +277,29 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let bad = Path::new(std::ffi::OsStr::from_bytes(b"/x/\xff/pixtuoid-hook"));
         assert!(hook_command(bad, false).is_err());
+    }
+
+    #[test]
+    fn an_unresolved_home_names_exactly_what_this_platform_reads() {
+        let vars = [
+            "HERMES_HOME",
+            "LOCALAPPDATA",
+            "USERPROFILE",
+            "HOMEDRIVE",
+            "HOMEPATH",
+            "HOME",
+        ];
+        let read: &[&str] = if cfg!(windows) {
+            &["HERMES_HOME", "LOCALAPPDATA", "USERPROFILE", "HOMEPATH"]
+        } else {
+            &["HERMES_HOME", "HOME"]
+        };
+        temp_env::with_vars_unset(vars, || {
+            assert_eq!(
+                home().unwrap_err().to_string(),
+                io::home_unset("the Hermes home", &read.join("/")).to_string()
+            );
+        });
     }
 
     #[test]

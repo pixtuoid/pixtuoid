@@ -12,7 +12,14 @@ import loraLatinWoff2 from '@fontsource/lora/files/lora-latin-400-normal.woff2?u
 import '../styles/fonts.css';
 import 'prismjs/themes/prism-tomorrow.css';
 import '../styles/global.css';
-import { asset, THEMES, THEME_BG, THEME_STORAGE_KEY } from '../consts';
+import {
+  asset,
+  BOOT_STORAGE_KEY,
+  KEYS_STORAGE_KEY,
+  THEMES,
+  THEME_BG,
+  THEME_STORAGE_KEY,
+} from '../consts';
 import { BLOG_TITLE, FEED_ROUTE } from '../../config/blog.mjs';
 import { VALID_THEMES } from '../../config/page-themes.mjs';
 import sources from '../sources.json';
@@ -29,7 +36,7 @@ const TAGLINE = __PIXTUOID_TAGLINE__;
 const {
   title = `pixtuoid — ${TAGLINE.replace(/\.$/, '')}`,
   // Google may show this as the snippet under the title
-  // (developers.google.com/search/docs/appearance/snippet), so it says what the title doesn't.
+  // (https://developers.google.com/search/docs/appearance/snippet#meta-descriptions), so it says what the title doesn't.
   description = "pixtuoid shows every running AI coding agent (Claude Code, Codex, Cursor and more) as a pixel-art coworker, so you can see at a glance who's working, who's waiting for you, and who's done.",
   preloadImage,
 } = Astro.props;
@@ -83,6 +90,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       is:inline
       define:vars={{
         themeKey: THEME_STORAGE_KEY,
+        keysKey: KEYS_STORAGE_KEY,
         validThemes: VALID_THEMES,
         themeBG: THEME_BG,
       }}
@@ -107,16 +115,39 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             : 'day';
         },
       };
-      // shortcutContext gates a shortcut to a NEUTRAL surface — never a real
-      // interactive control, so dictation or stray focus can't fire it.
+      // What the switch holds when storage throws, as it does when the visitor blocks site
+      // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
+      let keysOn = true;
       window.__pixKeys = {
-        typing: function (e) {
-          const t = e && e.target;
-          return !!(
-            t &&
-            (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
+        // The page may claim this key: no modifier chord, boot-splash skip or typing surface.
+        claimable: function (e) {
+          const t = e.target;
+          return !(
+            e.ctrlKey ||
+            e.metaKey ||
+            e.altKey ||
+            // the boot splash's skip keypress: inert blocks focus and clicks, not document-level
+            // keydown (https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees)
+            document.documentElement.dataset.booting === '1' ||
+            (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable))
           );
         },
+        // The gate every single-character shortcut passes, so the off-switch below turns
+        // each off (WCAG 2.1.4, https://www.w3.org/TR/WCAG22/#character-key-shortcuts),
+        // and a page that doesn't render the switch offers no shortcut to turn off.
+        charShortcut: function (e) {
+          const K = window.__pixKeys;
+          return (
+            !!e.key &&
+            e.key.length === 1 &&
+            K.claimable(e) &&
+            K.enabled() &&
+            !!document.querySelector('[data-keys-toggle]')
+          );
+        },
+        // Focus is on the page itself or where the site's own navigation leaves it
+        // (a floor section, the statusline), so a key pressed while any other
+        // control has focus is left to that control.
         shortcutContext: function () {
           const a = document.activeElement;
           if (!a || a === document.body || a === document.documentElement) return true;
@@ -124,18 +155,17 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           const sl = document.getElementById('statusline');
           return !!(sl && sl.contains(a));
         },
-        // WCAG 2.1.4 off-switch: the digit vocabulary is single-character and NOT
-        // focus-scoped, so it needs a documented turn-off.
         enabled: function () {
           try {
-            return localStorage.getItem('pix-keys') !== 'off';
+            return localStorage.getItem(keysKey) !== 'off';
           } catch (e) {
-            return true;
+            return keysOn;
           }
         },
         setEnabled: function (on) {
+          keysOn = on;
           try {
-            localStorage.setItem('pix-keys', on ? 'on' : 'off');
+            localStorage.setItem(keysKey, on ? 'on' : 'off');
           } catch (e) {}
         },
       };
@@ -161,11 +191,11 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         }
       })();
     </script>
-    <script is:inline>
+    <script is:inline define:vars={{ bootKey: BOOT_STORAGE_KEY }}>
       try {
         if (
           !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
-          !sessionStorage.getItem('pix-booted')
+          !sessionStorage.getItem(bootKey)
         ) {
           document.documentElement.dataset.booting = '1';
         }
@@ -291,13 +321,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           document.dispatchEvent(new CustomEvent('pix:theme'));
         };
         document.addEventListener('keydown', function (e) {
-          if (e.ctrlKey || e.metaKey || e.altKey) return;
-          if (window.__pixKeys.typing(e)) return;
-          // Escape "skips the boot" — during boot it must NOT also run setTheme,
-          // which would clear clock-night and fire a spurious pix:theme.
-          if (document.documentElement.dataset.booting === '1') return;
           const T = window.__pixTheme;
           if (e.key === 'Escape') {
+            if (!window.__pixKeys.claimable(e)) return;
             clearRetint();
             let saved = null;
             try {
@@ -309,13 +335,13 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
             setTheme(T.ok(saved) ? saved : T.fallback());
             return;
           }
-          // WCAG 2.1.4 covers a typed sequence too: the digits' off-switch gates it
-          if (e.key && e.key.length === 1 && window.__pixKeys.enabled()) {
-            buf = (buf + e.key.toLowerCase()).slice(-7);
-            if (buf.indexOf('dracula') !== -1) {
-              clearRetint();
-              setTheme('dracula');
-            }
+          // WCAG 2.1.4 covers a typed sequence too
+          // (https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts#intent)
+          if (!window.__pixKeys.charShortcut(e)) return;
+          buf = (buf + e.key.toLowerCase()).slice(-7);
+          if (buf.indexOf('dracula') !== -1) {
+            clearRetint();
+            setTheme('dracula');
           }
         });
       })();
@@ -327,12 +353,8 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       (function () {
         let i = -1;
         document.addEventListener('keydown', function (e) {
-          if (e.key !== 't' || e.ctrlKey || e.metaKey || e.altKey) return;
-          // "press any key to skip" the boot must not also retint (inert blocks
-          // focus/clicks, not document-level keydown)
-          if (document.documentElement.dataset.booting === '1') return;
-          // WCAG 2.1.4: neutral focus context only, so dictation can't retint
-          if (window.__pixKeys.typing(e) || !window.__pixKeys.shortcutContext()) return;
+          const K = window.__pixKeys;
+          if (e.key !== 't' || !K.charShortcut(e) || !K.shortcutContext()) return;
           i = (i + 1) % accents.length;
           const s = document.documentElement.style;
           s.setProperty('--coral', accents[i].a);
@@ -342,20 +364,15 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       })();
     </script>
     <!-- Floor digits ride to their [data-floor] sections from ANY scroll depth, so unlike
-         the appearance key they are deliberately NOT focus-gated: WCAG 2.1.4 is
-         satisfied by the __pixKeys.enabled() off-switch instead. -->
+         the appearance key they are deliberately NOT gated on shortcutContext(). -->
     <script is:inline>
       (function () {
         document.addEventListener('keydown', function (e) {
-          if (e.ctrlKey || e.metaKey || e.altKey) return;
-          if (document.documentElement.dataset.booting === '1') return;
-          if (window.__pixKeys.typing(e)) return;
-          if (!window.__pixKeys.enabled()) return;
-          if (!/^[1-9]$/.test(e.key)) return;
+          if (!/^[1-9]$/.test(e.key) || !window.__pixKeys.charShortcut(e)) return;
           const a = document.activeElement;
           if (a && a.closest('[data-keys-scope]')) return;
           const sec = document.querySelector('[data-floor="' + e.key + 'F"]');
-          if (!sec) return; // only the index has floors — inert elsewhere, not an error
+          if (!sec) return; // a digit past the top floor: inert, not an error
           const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
           sec.scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
           sec.setAttribute('tabindex', '-1');
@@ -363,7 +380,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         });
       })();
     </script>
-    <script is:inline>
+    <script is:inline define:vars={{ bootKey: BOOT_STORAGE_KEY }}>
       (function () {
         const root = document.documentElement;
         const boot = document.getElementById('boot');
@@ -398,7 +415,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         function settle() {
           boot.classList.add('is-done');
           try {
-            sessionStorage.setItem('pix-booted', '1');
+            sessionStorage.setItem(bootKey, '1');
           } catch (e) {}
           bg.forEach(function (el) {
             el.removeAttribute('inert');
