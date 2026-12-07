@@ -66,7 +66,8 @@ deploys.
   cream and night is after hours. Until the visitor picks one, the site
   follows their local time by `window.__pixNight()`, and a system that
   prefers dark keeps night at noon too. `dracula` is a hidden easter egg:
-  type it, or open `?theme=dracula`.
+  type it on a page with the keyboard-shortcuts switch, or open
+  `?theme=dracula` on any page.
 - **The building (OPEN FLOOR).** The home page is one continuous camera hold
   on the real office.
   `OfficeBackdrop.astro` runs the `pixtuoid-web` wasm engine on a fixed
@@ -82,7 +83,8 @@ deploys.
     splash, or a focused `[data-keys-scope]` region. The appearance key
     retints only while focus is on the page, a floor or the statusline, so a
     key pressed while any other control has focus is left to that control. The statusline's
-    popover holds the saved off-switch for the keys.
+    popover holds the saved off-switch for every character key shortcut,
+    `dracula` included, and a page without that switch takes none.
   - The 404 page is the office at 3 a.m.
 - **Cross-component seams.**
   - A new section wires `data-lit`, for the dimmer, and a row in

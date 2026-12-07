@@ -34,10 +34,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Claude Code",
     label_prefix: "cc",
-    verified_version: "2.1.332",
+    verified_version: "2.1.335",
     version_probe: Some(&["claude", "--version"]),
     version_hyphen: Hyphen::Prerelease,
-    home_env: Some("CLAUDE_CONFIG_DIR"),
+    home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
             line_decoder: decode_cc_line,
@@ -185,10 +185,19 @@ fn subagent_session(wire_agent_id: &str) -> String {
 #[doc(hidden)]
 pub fn claude_config_dir() -> Option<PathBuf> {
     resolve_claude_config_dir(
-        crate::platform::path_env("CLAUDE_CONFIG_DIR")
-            .map(|d| crate::platform::warn_if_relative_override("CLAUDE_CONFIG_DIR", d)),
+        crate::platform::path_env(HOME_ENV)
+            .map(|d| crate::platform::warn_if_relative_override(HOME_ENV, d)),
         crate::platform::user_home_opt(),
     )
+}
+
+const HOME_ENV: &str = "CLAUDE_CONFIG_DIR";
+
+/// The variables [`claude_config_dir`] resolves from on this platform, any one
+/// enough, so the ones an unresolved-home error names.
+#[doc(hidden)]
+pub fn claude_config_dir_inputs() -> Vec<&'static str> {
+    vec![HOME_ENV, crate::platform::USER_HOME_VAR]
 }
 
 /// Pure precedence core, separated so it's unit-testable without env mutation.

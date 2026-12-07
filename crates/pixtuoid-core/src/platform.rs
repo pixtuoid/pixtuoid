@@ -1,18 +1,21 @@
-//! Cross-platform resolution, one mirror per runtime rule a CLI uses: home dirs,
-//! env reads, path joins, and Bun's `.env` files (`bun_dotenv`).
+//! Cross-platform resolution, one mirror per runtime rule a CLI uses: home and
+//! config dirs, env reads, path joins, CPython's path expansion (`python`), and
+//! Bun's `.env` files (`bun_dotenv`).
 //!
 //! On native Windows `HOME` is normally unset, and when Git Bash *does* export
 //! one it is a POSIX-form path (`/c/Users/me`) that native Rust code must not
 //! join onto — so no resolver here reads it on Windows, or the watcher watches a
 //! path no session ever writes to. On Unix, `HOME` stays authoritative.
 //!
-//! Every path env filter here is TRIM-based — empty or whitespace-only counts as
-//! unset. The home reads follow std and Go, which drop only an empty value.
+//! The generic path reads ([`path_env`], [`path_env_trimmed`]) count an empty
+//! or whitespace-only value as unset; a runtime's mirror reads as that runtime
+//! does: std and Go drop only an empty value, CPython none.
 
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) mod bun_dotenv;
+pub(crate) mod python;
 
 /// A PATH-valued env var, read as BYTES. `env::var` returns `Err` on a value
 /// that is not UTF-8 — and a filesystem path is not required to be, on any
@@ -83,7 +86,42 @@ pub const USER_HOME_VAR: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME"
 /// OS fallback, so `None` where Go errors
 /// (<https://github.com/golang/go/blob/be57ebb0f3c3ec056ccf39107a5d1380a51ff1c2/src/os/file.go#L605-L623>).
 pub fn go_user_home_dir() -> Option<PathBuf> {
-    std::env::var_os(USER_HOME_VAR)
+    go_env(USER_HOME_VAR)
+}
+
+/// The variable [`go_user_config_dir`] reads that [`go_user_home_dir`] does
+/// not, if any.
+pub const GO_USER_CONFIG_DIR_VAR: Option<&str> = if cfg!(windows) {
+    Some("APPDATA")
+} else if cfg!(any(target_os = "macos", target_os = "ios")) {
+    None
+} else {
+    Some("XDG_CONFIG_HOME")
+};
+
+/// A Go CLI's config root, Go's `os.UserConfigDir`, so `None` where Go errors
+/// (<https://github.com/golang/go/blob/be57ebb0f3c3ec056ccf39107a5d1380a51ff1c2/src/os/file.go#L557-L594>).
+pub fn go_user_config_dir() -> Option<PathBuf> {
+    let set = GO_USER_CONFIG_DIR_VAR.and_then(go_env);
+    if cfg!(windows) {
+        set
+    } else if cfg!(any(target_os = "macos", target_os = "ios")) {
+        Some(
+            go_user_home_dir()?
+                .join("Library")
+                .join("Application Support"),
+        )
+    } else {
+        match set {
+            Some(dir) => dir.is_absolute().then_some(dir),
+            None => Some(go_user_home_dir()?.join(".config")),
+        }
+    }
+}
+
+/// A variable as Go's `os.Getenv(name) != ""` takes it.
+fn go_env(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
@@ -102,6 +140,14 @@ pub fn dirs_home_dir() -> Option<PathBuf> {
     #[cfg(not(windows))]
     user_home_opt()
 }
+
+/// The variable [`dirs_home_dir`] reads, if any, so the one an unresolved-home
+/// error names.
+pub const DIRS_HOME_VAR: Option<&str> = if cfg!(windows) {
+    None
+} else {
+    Some(USER_HOME_VAR)
+};
 
 /// Node's [`path.join`](https://nodejs.org/docs/v26.14.0/api/path.html#pathjoinpaths)
 /// of `base` and one `segment` for a ROOTED segment, which Node appends and
@@ -310,6 +356,48 @@ mod tests {
             temp_env::with_var(USER_HOME_VAR, Some(value), || {
                 assert_eq!(go_user_home_dir(), want, "Go drops only an empty {value:?}");
             });
+        }
+    }
+
+    #[test]
+    fn go_user_config_dir_reads_its_platform_variables_as_go_does() {
+        let (home, dir) = if cfg!(windows) {
+            (r"C:\Users\u", r"C:\cfg")
+        } else {
+            ("/home/u", "/cfg")
+        };
+        let got = |config: Option<&str>, home: Option<&str>| {
+            let mut vars = vec![(USER_HOME_VAR, home)];
+            vars.extend(GO_USER_CONFIG_DIR_VAR.map(|var| (var, config)));
+            temp_env::with_vars(vars, go_user_config_dir)
+        };
+        if cfg!(windows) {
+            assert_eq!(got(Some(dir), Some(home)), s(dir));
+            assert_eq!(got(None, Some(home)), None, "Go reads no profile for it");
+            assert_eq!(got(Some(""), Some(home)), None);
+            assert_eq!(
+                got(Some("  "), None),
+                s("  "),
+                "Go drops only an empty value"
+            );
+        } else if cfg!(any(target_os = "macos", target_os = "ios")) {
+            assert_eq!(
+                got(None, Some(home)),
+                Some(Path::new(home).join("Library").join("Application Support"))
+            );
+            assert_eq!(got(None, Some("")), None);
+        } else {
+            assert_eq!(got(Some(dir), Some(home)), s(dir));
+            assert_eq!(
+                got(Some("rel/cfg"), Some(home)),
+                None,
+                "Go refuses a relative $XDG_CONFIG_HOME rather than fall back"
+            );
+            assert_eq!(
+                got(Some(""), Some(home)),
+                Some(Path::new(home).join(".config"))
+            );
+            assert_eq!(got(None, None), None);
         }
     }
 

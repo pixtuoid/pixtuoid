@@ -874,6 +874,11 @@ pub(crate) mod keys {
     pub(crate) const WALKABLE: KeyCode = KeyCode::Char('w');
 }
 
+/// The Sources panel's reconnect, as a line printed outside the panel names it.
+pub(crate) fn reconnect_pointer() -> String {
+    format!("reconnect in the Sources panel (press {})", keys::SOURCES)
+}
+
 /// The look after `look` in [`LookKind::ALL`](pixtuoid_scene::look::LookKind::ALL),
 /// or before it, round the ends: the picker's row cycles.
 fn step_look(
@@ -2179,13 +2184,13 @@ mod dispatch_tests {
     #[test]
     fn onboarding_reports_each_failure_and_each_step() {
         use crate::sources::{Made, WireOutcome};
-        let step = crate::sources::post_install_hint("openclaw").expect("openclaw declares one");
+        let step = "restart it";
         let reason = "settings is valid JSON but not an object";
         let outcomes = vec![
             (
-                "openclaw",
+                "dsh",
                 Ok(Made::new(
-                    "openclaw",
+                    "dsh",
                     true,
                     WireOutcome::Connected,
                     false,
@@ -2215,8 +2220,8 @@ mod dispatch_tests {
             notices,
             [
                 (
-                    "openclaw",
-                    format!("\u{2713} {} connected \u{b7} {step}", name("openclaw")),
+                    "dsh",
+                    format!("\u{2713} {} connected \u{b7} {step}", name("dsh")),
                     false
                 ),
                 (

@@ -47,7 +47,7 @@ static FAKE2: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::NextStart,
     registers: Vec::new,
     consumes: &[],
@@ -78,7 +78,7 @@ static FAKE_DIR: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::NextStart,
     registers: Vec::new,
     consumes: &[],
@@ -109,7 +109,7 @@ static FAKE_NO_HOME: Target = Target {
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: || false,
-    post_install_hint: None,
+    own_step: None,
     pickup: Pickup::NextStart,
     registers: Vec::new,
     consumes: &[],
@@ -142,7 +142,7 @@ fn abs_fixture(unix: &str, windows: &str) -> PathBuf {
 #[test]
 fn resolve_hook_binary_env_override_wins() {
     let p = abs_fixture("/x/hook", r"C:\x\hook");
-    let got = resolve_hook_binary_from(&CLAUDE_FILE, Some(p.clone()), || {
+    let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, Some(p.clone()), || {
         panic!("locate must not be called when PIXTUOID_HOOK is set")
     });
     assert_eq!(got.unwrap(), (p, true));
@@ -153,7 +153,7 @@ fn resolve_hook_binary_env_override_wins() {
 fn resolve_hook_binary_claude_falls_back_to_bare_name_when_unresolvable() {
     // Routed through the injected seam (env_hook: None) so an ambient
     // PIXTUOID_HOOK on the dev machine can't short-circuit the staged failure.
-    let got = resolve_hook_binary_from(&CLAUDE_FILE, None, || {
+    let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, None, || {
         Err(anyhow::anyhow!("could not locate"))
     });
     assert_eq!(got.unwrap(), (PathBuf::from("pixtuoid-hook"), false));
@@ -164,7 +164,7 @@ fn resolve_hook_binary_claude_falls_back_to_bare_name_when_unresolvable() {
 #[cfg(windows)]
 #[test]
 fn resolve_hook_binary_claude_errors_when_unresolvable_on_windows() {
-    let got = resolve_hook_binary_from(&CLAUDE_FILE, None, || {
+    let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, None, || {
         Err(anyhow::anyhow!("could not locate"))
     });
     assert!(got.is_err(), "exec form requires a real resolved .exe");
@@ -172,7 +172,9 @@ fn resolve_hook_binary_claude_errors_when_unresolvable_on_windows() {
 
 #[test]
 fn resolve_hook_binary_codex_errors_when_unresolvable() {
-    let got = resolve_hook_binary_from(&CODEX, None, || Err(anyhow::anyhow!("could not locate")));
+    let got = resolve_hook_binary_from(CODEX.binary_strategy, None, || {
+        Err(anyhow::anyhow!("could not locate"))
+    });
     assert!(got.is_err());
 }
 
@@ -181,7 +183,7 @@ fn resolve_hook_binary_absolutizes_a_relative_env_override() {
     // An embedded relative path would resolve against the CLI's cwd at hook time
     // and silently never fire from other dirs.
     let (got, explicit) = resolve_hook_binary_from(
-        &CODEX,
+        CODEX.binary_strategy,
         Some(PathBuf::from("target/debug/pixtuoid-hook")),
         || unreachable!("the env override must win over locate"),
     )
@@ -198,7 +200,7 @@ fn resolve_hook_binary_absolutizes_a_relative_env_override() {
 fn resolve_hook_binary_no_overrides_uses_locate() {
     let located = abs_fixture("/located/hook", r"C:\located\hook");
     let expect = located.clone();
-    let got = resolve_hook_binary_from(&CLAUDE_FILE, None, || Ok(located));
+    let got = resolve_hook_binary_from(CLAUDE_FILE.binary_strategy, None, || Ok(located));
     assert_eq!(got.unwrap(), (expect, false));
 }
 
@@ -240,7 +242,7 @@ fn is_drive_relative_only_matches_prefix_without_root() {
 #[test]
 fn resolve_hook_binary_rejects_a_drive_relative_env_override() {
     let override_path = PathBuf::from("C:rel\x1b[2J\u{202E}\\hook.exe");
-    let err = resolve_hook_binary_from(&CODEX, Some(override_path), || {
+    let err = resolve_hook_binary_from(CODEX.binary_strategy, Some(override_path), || {
         unreachable!("the env override must win")
     })
     .unwrap_err();
@@ -485,6 +487,7 @@ fn install_target_round_trips_every_registered_target() {
         ],
         || {
             with_fake_hosts(|_| {
+                let mut steps = Vec::new();
                 for t in target::TARGETS {
                     let tmp = tempfile::TempDir::new().unwrap();
                     // The path production takes wherever a fake home redirects it:
@@ -502,6 +505,7 @@ fn install_target_round_trips_every_registered_target() {
                         t.name
                     );
                     assert!(cfg.exists(), "{}: install wrote a config", t.name);
+                    steps.push((t.name, r.step));
 
                     let r2 = install_target_from(t, Some(cfg.clone()), hook()).unwrap();
                     assert!(
@@ -523,6 +527,27 @@ fn install_target_round_trips_every_registered_target() {
                         t.name
                     );
                 }
+                // A session already running when its CLI connects keeps the hooks it
+                // loaded, so a connect names the restart, unless the CLI watches its
+                // files, the connect reloads them, or the target names a step of its own.
+                let step = |name: &str| {
+                    steps
+                        .iter()
+                        .find(|(n, _)| *n == name)
+                        .unwrap_or_else(|| panic!("no {name} target"))
+                        .1
+                };
+                let restart = Some(target::RESTART_STEP);
+                assert_eq!(step("kimi"), restart, "hook-only, loads at start");
+                assert_eq!(step("claude"), restart, "a plugin it loads at start");
+                assert_eq!(step("jcode"), None, "re-reads a changed config");
+                assert_eq!(step("opencode"), None, "watches its plugin dir");
+                assert_eq!(step("hermes"), None, "the connect reloads it");
+                let codex = step("codex").expect("its trust prompt");
+                assert!(codex.contains("Hooks need review"), "{codex}");
+                let dsh = step("dsh").expect("its web profile");
+                assert!(dsh.contains("web profile"), "{dsh}");
+                assert_eq!(step("openclaw"), None, "its gateway applies the write");
             });
         },
     );
@@ -626,6 +651,74 @@ fn install_on_a_malformed_config_errors_without_rewriting() {
     }
 }
 
+/// A running gateway applies a config write unless `gateway.reload.mode` is `off`,
+/// so only then does a connect that changes it name the restart, as the note
+/// doctor shows, even when it replaces the plugin too: a restart loads that.
+#[test]
+fn an_openclaw_connect_names_the_restart_only_when_its_gateway_never_reloads() {
+    let oc_home = tempfile::TempDir::new().unwrap();
+    temp_env::with_var("OPENCLAW_STATE_DIR", Some(oc_home.path()), || {
+        let exe = std::env::current_exe().unwrap();
+        let connect = |config: &str, hook: &std::path::Path| {
+            let tmp = tempfile::TempDir::new().unwrap();
+            let cfg = tmp.path().join("openclaw.json");
+            std::fs::write(&cfg, config).unwrap();
+            let step = install_target_from(&OPENCLAW, Some(cfg.clone()), Some(hook.to_path_buf()))
+                .unwrap()
+                .step;
+            (step, verify_installed(&OPENCLAW, &cfg).notes)
+        };
+        let off = r#"{"gateway":{"reload":{"mode":"off"}}}"#;
+        let (step, notes) = connect(off, &exe);
+        let step = step.expect("`off` never applies the write to a running gateway");
+        assert!(step.contains("openclaw gateway restart"), "{step}");
+        assert!(notes.iter().any(|n| n == step), "{step} / {notes:?}");
+        assert_eq!(
+            connect("{}", &exe).0,
+            None,
+            "the default reloads the plugin itself"
+        );
+        assert_eq!(
+            connect(off, std::path::Path::new("/b/pixtuoid-hook")).0,
+            Some(step),
+            "the plugin replaced under `off`"
+        );
+    });
+}
+
+/// A hot reload loads a first install's plugin, never an overwritten one, so a
+/// connect that replaces the plugin, as a moved hook binary does, names its
+/// reload whether or not the config changed too, as does one that recreates it
+/// under a config left as it was.
+#[test]
+fn an_openclaw_connect_that_replaces_the_plugin_names_its_reload() {
+    let oc_home = tempfile::TempDir::new().unwrap();
+    temp_env::with_var("OPENCLAW_STATE_DIR", Some(oc_home.path()), || {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cfg = tmp.path().join("openclaw.json");
+        std::fs::write(&cfg, "{}").unwrap();
+        let connect = |hook: &str| {
+            install_target_from(&OPENCLAW, Some(cfg.clone()), Some(PathBuf::from(hook)))
+                .unwrap()
+                .step
+        };
+        let reload = format!("openclaw plugins reload {}", openclaw::PLUGIN_ID);
+        assert_eq!(connect("/a/pixtuoid-hook"), None, "a first install");
+        let config = std::fs::read_to_string(&cfg).unwrap();
+        let step = connect("/b/pixtuoid-hook").expect("the plugin replaced");
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), config);
+        assert!(step.contains(&reload), "{step}");
+        std::fs::write(&cfg, "{}").unwrap();
+        let step = connect("/c/pixtuoid-hook").expect("replaced beside a config write");
+        assert!(step.contains(&reload), "{step}");
+        assert_eq!(connect("/c/pixtuoid-hook"), None, "nothing changed");
+        let plugin_dir = oc_home.path().join("plugins").join(openclaw::PLUGIN_ID);
+        std::fs::remove_file(plugin_dir.join("index.js")).unwrap();
+        let step = connect("/c/pixtuoid-hook").expect("recreated under an unchanged config");
+        assert!(step.contains(&reload), "{step}");
+    });
+}
+
 #[test]
 fn install_on_a_malformed_config_leaves_no_orphan_beside_files() {
     // A present-but-malformed config must bail BEFORE the files beside it are
@@ -704,14 +797,21 @@ fn verify_target_flags_a_missing_shim_binary() {
     let tmp = tempfile::TempDir::new().unwrap();
     let cfg = tmp.path().join("settings.json");
     let ghost = tmp.path().join("ghost-pixtuoid-hook");
-    install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(ghost)).unwrap();
-    let v = verify_installed(&CLAUDE_FILE, &cfg);
+    install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(ghost.clone())).unwrap();
+    // Pin the shim the connect's preflight resolves, so the verdict doesn't depend
+    // on this machine's.
+    let v = temp_env::with_var(io::HOOK_OVERRIDE_ENV, Some(&ghost), || {
+        verify_installed(&CLAUDE_FILE, &cfg)
+    });
     assert!(!v.is_sound());
-    assert!(
-        v.issues.iter().any(|i| i.contains("shim binary missing")),
-        "{:?}",
-        v.issues
+    assert_eq!(
+        v.issues,
+        [format!(
+            "shim binary missing: {}",
+            crate::display_path(&ghost)
+        )]
     );
+    assert!(v.by_hand.is_empty(), "{:?}", v.by_hand);
 }
 
 // A DIRECTORY exists, so read_config's missing-file early-Ok doesn't apply.
@@ -722,10 +822,15 @@ fn verify_target_flags_an_unreadable_config() {
     std::fs::create_dir_all(&dir).unwrap();
     let v = verify_installed(&CLAUDE_FILE, &dir);
     assert!(!v.is_sound());
-    assert!(
-        v.issues.iter().any(|i| i.contains("config unreadable")),
-        "{:?}",
-        v.issues
+    assert!(v.issues.is_empty(), "{:?}", v.issues);
+    let why = std::fs::read_to_string(&dir).unwrap_err();
+    assert_eq!(
+        v.by_hand,
+        [format!(
+            "config unreadable: {} ({why}); fix it by hand",
+            crate::display_path(&dir)
+        )],
+        "a connect reads it the same way"
     );
 }
 
@@ -863,10 +968,12 @@ fn verify_target_flags_any_byte_drift_in_every_owned_file() {
                     let body = std::fs::read_to_string(&p).unwrap();
                     std::fs::write(&p, drift_edit(&p, &body)).unwrap();
                     let v = verify_installed(t, &cfg);
+                    let drifted = format!(
+                        "{} differs from the plugin this pixtuoid ships",
+                        crate::display_path(&p)
+                    );
                     assert!(
-                        v.issues.iter().any(|i| i
-                            .contains("differs from the plugin this pixtuoid ships")
-                            && i.contains("a launch rewrites it")),
+                        v.issues.contains(&drifted),
                         "{}: a drifted {} must be a HARD verify issue — got {:?}",
                         t.name,
                         p.display(),
@@ -1144,10 +1251,13 @@ fn verify_target_flags_codewhale_disabled() {
     std::fs::write(&cfg, content).unwrap();
     let v = verify_installed(&target::CODEWHALE, &cfg);
     assert!(!v.is_sound());
-    assert!(
-        v.issues.iter().any(|i| i.contains("enabled = false")),
-        "{:?}",
-        v.issues
+    assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
+    assert_eq!(
+        v.by_hand,
+        [
+            "[hooks].enabled = false — CodeWhale gates ALL hooks on it, so none fire; set it to \
+          true by hand"
+        ]
     );
 }
 
@@ -1388,6 +1498,228 @@ pub(crate) fn fake_on_path(
     .unwrap()
 }
 
+/// Every config a target's merge refuses is a by-hand repair, the merge's own
+/// refusal naming the fix, whatever the install's other issues.
+#[test]
+fn a_config_its_merge_refuses_is_repaired_by_hand() {
+    let shim = std::env::current_exe().unwrap();
+    with_owned_homes(|| {
+        temp_env::with_var(io::HOOK_OVERRIDE_ENV, Some(&shim), || {
+            let by_toml = "a connect fails: not valid TOML \u{2014} refusing to overwrite; fix it \
+                           by hand";
+            for (t, content, refusal, parsed) in [
+                (&target::KIMI, "not = = toml # pixtuoid", by_toml, true),
+                (&target::JCODE, "not = = toml # pixtuoid", by_toml, true),
+                (&target::CODEWHALE, "not = = toml # pixtuoid", by_toml, true),
+                (
+                    &target::CURSOR,
+                    "{ pixtuoid",
+                    "a connect fails: not valid JSON \u{2014} refusing to overwrite; fix it by \
+                     hand",
+                    true,
+                ),
+                (
+                    &target::DSH,
+                    "pixtuoid: a mapping\n",
+                    "a connect fails: cordis.patch.yml's top level is not a patch list \
+                     \u{2014} refusing to overwrite; fix it by hand",
+                    false,
+                ),
+                (
+                    &target::DSH,
+                    "- insert:\n    id: pixtuoid\n    name: /old/pixtuoid-dsh.mjs\n",
+                    "a connect fails: cordis.patch.yml has an `insert:` that is not a list \
+                     \u{2014} dsh's patch apply spreads it into an array push, so neither dsh \
+                     nor pixtuoid can read the entries there; fix the row by hand first",
+                    false,
+                ),
+            ] {
+                let v = verdict(t, content);
+                let [line] = &v.by_hand[..] else {
+                    panic!("{}: {v:?}", t.name)
+                };
+                let rest =
+                    (line.strip_prefix(refusal)).unwrap_or_else(|| panic!("{}: {line}", t.name));
+                // A parse refusal goes on with its parser's first line, which
+                // says where.
+                assert_eq!(rest.is_empty(), !parsed, "{}: {line}", t.name);
+                assert_eq!(
+                    rest.starts_with(": ") && rest.contains("at line 1"),
+                    parsed,
+                    "{}: {line}",
+                    t.name
+                );
+                // Against the refusal's own chain, so a cut dropped at the call
+                // site reds here; on the toml rows that chain runs past its
+                // first line, which leaves the pin a cut to catch.
+                let Primary::Config { merge_install, .. } = t.primary else {
+                    panic!("{}: a config primary", t.name)
+                };
+                let uncut = format!("{:#}", merge_install(content, "/unused").unwrap_err());
+                if refusal == by_toml {
+                    assert!(uncut.lines().count() > 1, "{}: {uncut}", t.name);
+                }
+                assert_eq!(
+                    *line,
+                    format!("a connect fails: {}", crate::strip_first_line(&uncut)),
+                    "{}",
+                    t.name
+                );
+                assert_eq!(v.repair(), verify::Repair::ByHand, "{}", t.name);
+            }
+            // The refusal replaces the defects the content showed, which are its
+            // symptoms; what this layer finds beside the content stays.
+            let kimi = verdict(&target::KIMI, "not = = toml # pixtuoid");
+            assert_eq!(kimi.summary(), kimi.by_hand[0]);
+            let dsh = verdict(&target::DSH, "pixtuoid: a mapping\n");
+            assert_eq!(
+                dsh.summary(),
+                format!(
+                    "plugin artifact missing: {}; a connect fails: cordis.patch.yml's top level \
+                     is not a patch list \u{2014} refusing to overwrite; fix it by hand",
+                    crate::display_path(&dsh::plugin_path().unwrap())
+                )
+            );
+        })
+    });
+}
+
+/// [`verify_installed`] over `content` written to a fresh config.
+fn verdict(t: &'static Target, content: &str) -> verify::SchemaVerifyResult {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cfg = tmp.path().join("config");
+    std::fs::write(&cfg, content).unwrap();
+    verify_installed(t, &cfg)
+}
+
+/// Every check a connect makes before it locks the config, failing, is a by-hand
+/// repair naming what the connect fails on.
+#[test]
+fn a_connect_failing_before_it_writes_is_a_by_hand_repair() {
+    with_fake_hosts(|_| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let ghost = tmp.path().join(io::HOOK_BIN);
+        let hooks = plugin_hooks_path(tmp.path());
+        install_target_from(&CLAUDE, Some(hooks.clone()), Some(ghost.clone())).unwrap();
+        let empty = tempfile::TempDir::new().unwrap();
+        let by_hand = |t: &'static Target, cfg: &std::path::Path, path, hook: Option<&PathBuf>| {
+            temp_env::with_vars(
+                [
+                    ("PATH", path),
+                    (io::HOOK_OVERRIDE_ENV, hook.map(|p| p.as_os_str())),
+                ],
+                || {
+                    let v = verify_installed(t, cfg);
+                    assert_eq!(v.repair(), verify::Repair::ByHand, "{v:?}");
+                    v.by_hand
+                },
+            )
+        };
+        let path = std::env::var_os("PATH");
+        assert_eq!(
+            by_hand(
+                &CLAUDE,
+                &hooks,
+                Some(empty.path().as_os_str()),
+                Some(&ghost)
+            ),
+            [
+                "a connect fails: `claude` is not on PATH; pixtuoid installs its hooks as a \
+                 plugin through it \u{2014} put it on PATH"
+            ],
+            "the host's CLI off PATH"
+        );
+        std::fs::write(cc_settings(), "{ not json").unwrap();
+        let strip = by_hand(&CLAUDE, &hooks, path.as_deref(), Some(&ghost));
+        let refusal = format!(
+            "a connect fails: {}: not valid JSON \u{2014} refusing to overwrite; fix it by hand: ",
+            crate::display_path(&cc_settings())
+        );
+        assert!(
+            matches!(&strip[..], [line] if line.strip_prefix(&refusal).is_some_and(|at| at.contains("at line 1"))),
+            "the host CLI's own config, which the strip refuses: {strip:?}"
+        );
+        let kimi = tmp.path().join("config.toml");
+        let command = kimi::hook_command(&ghost, true).unwrap();
+        std::fs::write(&kimi, kimi::merge_install("", &command).unwrap().content).unwrap();
+        let (got, why) = temp_env::with_vars(
+            [
+                ("PATH", Some(empty.path().as_os_str())),
+                (io::HOOK_OVERRIDE_ENV, None),
+            ],
+            || {
+                (
+                    by_hand(&target::KIMI, &kimi, Some(empty.path().as_os_str()), None),
+                    io::default_hook_binary().unwrap_err(),
+                )
+            },
+        );
+        assert_eq!(got, [format!("a connect fails: {why}")], "no shim to bake");
+    });
+}
+
+/// A relative home a connect refuses at its primary's host or its beside files is
+/// a by-hand repair too.
+#[cfg(unix)]
+#[test]
+fn a_relative_home_a_connect_refuses_is_a_by_hand_repair() {
+    with_fake_hosts(|_| {
+        let into = tempfile::TempDir::new().unwrap();
+        let rel = relative_into(into.path());
+        let tmp = tempfile::TempDir::new().unwrap();
+        let shim = std::env::current_exe().unwrap();
+        let config = tmp.path().join("openclaw.json");
+        temp_env::with_vars(
+            [
+                ("OPENCLAW_STATE_DIR", Some(rel.join("claw"))),
+                ("OPENCLAW_CONFIG_PATH", Some(config.clone())),
+                (io::HOOK_OVERRIDE_ENV, Some(shim.clone())),
+            ],
+            || {
+                std::fs::write(&config, openclaw::merge_install("{}", "").unwrap().content)
+                    .unwrap();
+                let first = beside_of(&OPENCLAW).unwrap()(io::HOOK_BIN)
+                    .unwrap()
+                    .remove(0)
+                    .0;
+                let v = verify_installed(&OPENCLAW, &config);
+                assert_eq!(
+                    v.by_hand,
+                    [format!(
+                        "a connect fails: {}",
+                        refuse_relative(&first).unwrap_err()
+                    )],
+                    "a beside file under a relative state dir"
+                );
+                assert_eq!(v.repair(), verify::Repair::ByHand);
+            },
+        );
+        let hooks = plugin_hooks_path(tmp.path());
+        std::fs::create_dir_all(hooks.parent().unwrap()).unwrap();
+        let command = claude::hook_command(&shim, true).unwrap();
+        std::fs::write(&hooks, claude::render_hooks(&command).unwrap()).unwrap();
+        temp_env::with_vars(
+            [
+                ("CLAUDE_CONFIG_DIR", Some(rel.join("claude"))),
+                (io::HOOK_OVERRIDE_ENV, Some(shim.clone())),
+            ],
+            || {
+                let home = (CLAUDE.host().unwrap().home)().unwrap();
+                let v = verify_installed(&CLAUDE, &hooks);
+                assert_eq!(
+                    v.by_hand,
+                    [format!(
+                        "a connect fails: {}",
+                        refuse_relative(&home).unwrap_err()
+                    )],
+                    "a host whose home is relative"
+                );
+                assert_eq!(v.repair(), verify::Repair::ByHand);
+            },
+        );
+    });
+}
+
 /// Each fake: its command, then its sh and cmd scripts.
 const FAKE_HOSTS: &[(&str, &str, &str)] = &[
     ("claude", FAKE_CLAUDE_SH, FAKE_CLAUDE_CMD),
@@ -1625,13 +1957,11 @@ fn claude_verify_flags_an_unregistered_plugin() {
         // No `enabledPlugins` entry, as if the user disabled it.
         std::fs::write(cc_settings(), "{}").unwrap();
         let v = verify_installed(&CLAUDE, &hooks);
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            CLAUDE.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
     });
 }
 
@@ -1887,13 +2217,11 @@ fn codex_verify_flags_a_disabled_plugin() {
         )
         .unwrap();
         let v = verify_installed(&CODEX, &hooks);
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            CODEX.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
     });
 }
 
@@ -1917,11 +2245,8 @@ fn codex_doctor_names_a_stale_copy_until_it_is_re_copied() {
         std::fs::write(&cached, "{}\n").unwrap();
         assert!((copy.stale)(&hooks).unwrap());
         let v = verify_installed(&CODEX, &hooks);
-        assert!(
-            v.issues.iter().any(|i| i.contains("runs an older copy")),
-            "{:?}",
-            v.issues
-        );
+        let older = format!("{} runs an older copy of the plugin", CODEX.display_name());
+        assert!(v.issues.contains(&older), "{:?}", v.issues);
 
         (copy.recopy)().unwrap();
         assert!(!(copy.stale)(&hooks).unwrap());
@@ -2182,13 +2507,11 @@ fn a_half_done_hermes_reload_is_finished_by_the_next() {
         assert!(!(host.is_registered)().unwrap(), "the plugin is off");
         assert!((r.pending)().unwrap());
         let v = verify_installed(&HERMES, &(HERMES.default_config_path)().unwrap());
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            HERMES.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
         (r.reload)().unwrap();
         finished("a reload");
         half_done();
@@ -2227,6 +2550,15 @@ fn unparsable_cli_configs(
     ]
 }
 
+/// `e` names `own` and, in its parser's words, where in it the parse failed.
+fn refuses_naming_where(what: &str, own: &std::path::Path, e: anyhow::Error) {
+    let e = format!("{e:#}");
+    assert!(
+        e.contains(&crate::display_path(own)) && e.contains("at line 1"),
+        "{what}: {e}"
+    );
+}
+
 /// A CLI config the strip can't parse fails the connect before the CLI registers
 /// anything or pixtuoid writes a file, so no registration outlives the rolled-back
 /// hooks.
@@ -2239,10 +2571,10 @@ fn a_connect_over_an_unparsable_cli_config_errs_and_touches_nothing() {
             std::fs::create_dir_all(own.parent().unwrap()).unwrap();
             std::fs::write(&own, garbage).unwrap();
             let hook = Some(PathBuf::from("/fake/pixtuoid-hook"));
-            assert!(
-                install_target_from(t, primary.clone(), hook).is_err(),
-                "{}",
-                t.name
+            refuses_naming_where(
+                t.name,
+                &own,
+                install_target_from(t, primary.clone(), hook).unwrap_err(),
             );
             assert_eq!(
                 std::fs::read_to_string(&own).unwrap(),
@@ -2281,7 +2613,7 @@ fn a_disconnect_over_an_unparsable_cli_config_errs_and_touches_nothing() {
             let at = primary_path(t, primary.clone()).unwrap();
             let hooks = std::fs::read_to_string(&at).unwrap();
             let calls = calls_of(fake, cli);
-            assert!(uninstall_target(t, primary).is_err(), "{}", t.name);
+            refuses_naming_where(t.name, &own, uninstall_target(t, primary).unwrap_err());
             assert_eq!(std::fs::read_to_string(&at).unwrap(), hooks, "{}", t.name);
             assert_eq!(
                 std::fs::read_to_string(&own).unwrap(),
@@ -2371,13 +2703,11 @@ fn reasonix_verify_flags_a_disabled_plugin() {
         )
         .unwrap();
         let v = verify_installed(&REASONIX, &manifest);
-        assert!(
-            v.issues
-                .iter()
-                .any(|i| i.contains("not installed and enabled")),
-            "{:?}",
-            v.issues
+        let off = format!(
+            "the pixtuoid plugin is not installed and enabled in {}",
+            REASONIX.display_name()
         );
+        assert!(v.issues.contains(&off), "{:?}", v.issues);
     });
 }
 
@@ -3179,6 +3509,41 @@ fn converge_skips_a_locked_file_and_still_reports_the_rest() {
     });
 }
 
+/// A convergence refuses a relative plugin dir as a connect does, though the
+/// primary it re-renders from is absolute.
+#[cfg(unix)]
+#[test]
+fn converge_refuses_a_relative_plugin_dir() {
+    with_owned_homes(|| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let cfg = tmp.path().join("openclaw.json");
+        install_target_from(
+            &OPENCLAW,
+            Some(cfg.clone()),
+            Some(PathBuf::from("/fake/pixtuoid-hook")),
+        )
+        .unwrap();
+        let entry = (OPENCLAW.primary.owned_files().unwrap())
+            .render(&cfg, io::HOOK_BIN)
+            .unwrap()[0]
+            .0
+            .clone();
+        let stale = format!("{}\n", io::read_config(&entry).unwrap());
+        std::fs::write(&entry, &stale).unwrap();
+        let state = PathBuf::from(std::env::var_os("OPENCLAW_STATE_DIR").unwrap());
+
+        temp_env::with_var("OPENCLAW_STATE_DIR", Some(relative_into(&state)), || {
+            let done = converge(&OPENCLAW, Some(cfg.clone())).unwrap().unwrap();
+            assert!(done.rewritten.is_empty());
+            let [(_, e)] = &done.failed[..] else {
+                panic!("{:?}", done.failed)
+            };
+            assert!(format!("{e:#}").contains("is relative"), "{e:#}");
+        });
+        assert_eq!(io::read_config(&entry).unwrap(), stale);
+    });
+}
+
 /// An older pixtuoid's hooks.json, two registrations short, is rewritten whole by a
 /// re-install: the owned primary is compared with this binary's render, not merged.
 #[test]
@@ -3374,14 +3739,11 @@ fn verify_target_hard_flags_a_beside_entry_with_no_readable_shim() {
             let entry = render(io::HOOK_BIN).unwrap().remove(0).0;
             std::fs::write(&entry, "").unwrap();
             let v = verify_installed(t, &cfg);
-            assert!(
-                v.issues
-                    .iter()
-                    .any(|i| i.contains("could not read the baked shim path")),
-                "{}: {:?}",
-                t.name,
-                v.issues
+            let unread = format!(
+                "could not read the baked shim path from {}",
+                crate::display_path(&entry)
             );
+            assert!(v.issues.contains(&unread), "{}: {:?}", t.name, v.issues);
             covered += 1;
         }
         assert!(

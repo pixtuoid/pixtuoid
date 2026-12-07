@@ -3,47 +3,47 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 8548315766300773476
+    agent_id: 12646002273053747206
     source: copilot
-    session_id: d04de985-e33d-423f-846c-0dcb9d8b94a4
+    session_id: 5d40c987-1e76-43b1-9615-0ea067caaac0
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 8548315766300773476
+    agent_id: 12646002273053747206
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 8548315766300773476
-    fresh_tokens: 7279
-    reading_id: 63787d67-fc57-4dd7-ab6d-9678fc0e0d59
+    agent_id: 12646002273053747206
+    fresh_tokens: 7277
+    reading_id: 8a38a444-e710-41be-b248-acef1b2e5a7a
 - ToolUseStart:
-    agent_id: 8548315766300773476
-    tool_use_id: call_hlxSzYDR555bblpZ
+    agent_id: 12646002273053747206
+    tool_use_id: call_8K7bYyxqzOl1IKr2
     detail:
       Generic:
         display: "view: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - ToolUseEnd:
-    agent_id: 8548315766300773476
-    tool_use_id: call_hlxSzYDR555bblpZ
+    agent_id: 12646002273053747206
+    tool_use_id: call_8K7bYyxqzOl1IKr2
 - ModelInfo:
-    agent_id: 8548315766300773476
+    agent_id: 12646002273053747206
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 8548315766300773476
-    fresh_tokens: 7273
-    reading_id: 02c1e951-caa7-46d7-a2b9-4f442906bdb7
+    agent_id: 12646002273053747206
+    fresh_tokens: 7271
+    reading_id: 99302703-bd71-4d86-87e8-a0370bae4d5b
 - ToolUseStart:
-    agent_id: 8548315766300773476
-    tool_use_id: call_vfFagV4UnmTZtpzE
+    agent_id: 12646002273053747206
+    tool_use_id: call_7EUO5usq7keXQpms
     detail:
       Generic:
         display: task_complete
 - ToolUseEnd:
-    agent_id: 8548315766300773476
-    tool_use_id: call_vfFagV4UnmTZtpzE
+    agent_id: 12646002273053747206
+    tool_use_id: call_7EUO5usq7keXQpms
 - TurnEnd:
-    agent_id: 8548315766300773476
+    agent_id: 12646002273053747206
 - SessionEnd:
-    agent_id: 8548315766300773476
+    agent_id: 12646002273053747206
     as_child: false

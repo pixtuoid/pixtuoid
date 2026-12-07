@@ -40,13 +40,6 @@ pub(crate) fn baked_shim(content: &str) -> ShimRef {
     baked_hook_path(content).map_or(ShimRef::Unknown, ShimRef::Absolute)
 }
 
-/// The remedy an issue names: reconnect `source`'s CLI, by the name its Sources
-/// row shows.
-pub(crate) fn reconnect(source: &'static str) -> String {
-    let cli = pixtuoid_core::source::display_name(source).unwrap_or(source);
-    format!("reconnect {cli}")
-}
-
 /// All there is to check of a code artifact
 /// [`installed_primary`](crate::install::installed_primary) found its sentinel in: a
 /// substituted placeholder, and the `shim` read back from its baked `HOOK_PATH`.
@@ -74,18 +67,31 @@ pub(crate) fn sentinel_plugin_schema(
 /// INTENDED content the installer renders, never the file on disk.
 pub(crate) const BAKED_HOOK_MARKER: &str = "const HOOK_PATH";
 
-/// The PURE, config-content-only half of a verification. `issues` are HARD
-/// problems (definitely broken); `notes` are SOFT ones — real and actionable, but
-/// not proof of a break.
+/// What repairs a broken install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repair {
+    /// A connect: it runs on the config as it stands, and rewrites everything
+    /// wrong.
+    Reconnect,
+    /// The user's own edit, which each by-hand issue names: a connect fails, or
+    /// never edits what is wrong.
+    ByHand,
+}
+
+/// The PURE, config-content-only half of a verification. `issues` and `by_hand`
+/// are HARD problems (definitely broken), `by_hand` those a connect runs past
+/// without editing; `notes` are SOFT ones — real and actionable, but not proof of
+/// a break.
 #[derive(Debug, Default)]
 pub struct SchemaParse {
     pub issues: Vec<String>,
+    pub by_hand: Vec<String>,
     pub notes: Vec<String>,
     pub shim: ShimRef,
 }
 
 impl SchemaParse {
-    /// A target whose config failed to parse / had no managed entries at all.
+    /// A target whose config is broken by `issue` alone.
     pub fn broken(issue: impl Into<String>) -> Self {
         SchemaParse {
             issues: vec![issue.into()],
@@ -94,12 +100,17 @@ impl SchemaParse {
     }
 }
 
-/// The full install-schema verdict for one target: config-level HARD `issues`
-/// plus the shim-on-disk check, and any SOFT `notes` — environment-dependent,
-/// never a "broken" verdict on their own.
+/// The full install-schema verdict for one target: its HARD issues, and any
+/// SOFT `notes` — environment-dependent, never a "broken" verdict on their own.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct SchemaVerifyResult {
+    /// The HARD issues a connect repairs ([`Repair::Reconnect`]): the config's
+    /// own, and this layer's.
     pub issues: Vec<String>,
+    /// The HARD issues no connect repairs ([`Repair::ByHand`]): the content's
+    /// own a connect runs past, an unreadable config, and what refuses the
+    /// connect itself.
+    pub by_hand: Vec<String>,
     /// Shown by `doctor`, never the boot warning.
     pub notes: Vec<String>,
     /// The shim each of this install's files names, for `doctor` to run.
@@ -109,7 +120,33 @@ pub(crate) struct SchemaVerifyResult {
 impl SchemaVerifyResult {
     /// Sound iff there are no HARD issues (soft notes don't count).
     pub(crate) fn is_sound(&self) -> bool {
-        self.issues.is_empty()
+        self.issues.is_empty() && self.by_hand.is_empty()
+    }
+
+    /// What repairs it: a connect only when it repairs every issue, so a by-hand
+    /// fix always comes first.
+    pub(crate) fn repair(&self) -> Repair {
+        if self.by_hand.is_empty() {
+            Repair::Reconnect
+        } else {
+            Repair::ByHand
+        }
+    }
+
+    /// Every HARD issue, in one line.
+    pub(crate) fn summary(&self) -> String {
+        self.issues
+            .iter()
+            .chain(&self.by_hand)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// [`Self::summary`] as every surface says it of an install that isn't
+    /// [sound](Self::is_sound), each behind its own glyph.
+    pub(crate) fn broken_summary(&self) -> String {
+        format!("install broken: {}", self.summary())
     }
 }
 
@@ -131,7 +168,7 @@ pub(crate) fn assemble(
     } else if !missing_events.is_empty() {
         issues.push(format!(
             "missing hook entries for: {} (an older pixtuoid install, or an upstream config-schema \
-             change, orphaned them — reconnect via the Sources panel)",
+             change, orphaned them)",
             missing_events.join(", ")
         ));
     }
@@ -374,13 +411,7 @@ mod tests {
     fn flat_json_verify_reports_broken_on_invalid_json() {
         let p = flat_json_verify("{not json", &["PreToolUse"], "_pixtuoid");
         assert_eq!(p.shim, ShimRef::Unknown);
-        assert!(
-            p.issues
-                .iter()
-                .any(|i| i.contains("no longer parses as JSON")),
-            "{:?}",
-            p.issues
-        );
+        assert_eq!(p.issues, ["hooks config no longer parses as JSON"]);
     }
 
     #[test]
@@ -395,12 +426,12 @@ mod tests {
         })
         .to_string();
         let p = flat_json_verify(&content, &["PreToolUse", "PostToolUse"], "_pixtuoid");
-        assert!(
-            p.issues
-                .iter()
-                .any(|i| i.contains("missing hook entries for") && i.contains("PostToolUse")),
-            "{:?}",
-            p.issues
+        assert_eq!(
+            p.issues,
+            [
+                "missing hook entries for: PostToolUse (an older pixtuoid install, or an upstream \
+              config-schema change, orphaned them)"
+            ]
         );
         assert_eq!(
             p.shim,
@@ -436,5 +467,10 @@ mod tests {
             ..Default::default()
         };
         assert!(!hard.is_sound());
+        let by_hand = SchemaVerifyResult {
+            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            ..Default::default()
+        };
+        assert!(!by_hand.is_sound(), "a by-hand issue breaks it too");
     }
 }

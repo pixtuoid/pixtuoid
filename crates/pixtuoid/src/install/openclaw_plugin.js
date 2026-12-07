@@ -24,9 +24,11 @@
 // authoritative source — a `--port` override reaches NEITHER
 // `api.config.gateway.port` NOR `OPENCLAW_GATEWAY_PORT` — so it is adopted from
 // any hook that carries one. The registration-time resolution below is only the
-// fallback for a plugin hot reload, which re-runs `register` WITHOUT replaying
-// `gateway_start`; after one of those on a `--port`-overridden gateway the hover
-// permanently misidentifies which gateway it is. Accepted residual.
+// fallback until then: a reload that first loads or replaces this plugin replays
+// `gateway_start` for it too
+// (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
+// https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L210-L219,
+// https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L370-L383).
 //
 // Deliberately NO `import { resolveGatewayPort } from "openclaw/plugin-sdk/core"`:
 // this file is dropped into OpenClaw's state dir, whose path chain contains no

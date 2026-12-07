@@ -48,7 +48,7 @@ pub(crate) const PROFILE: Profile = Profile {
         // The model `providers.json` declares, spelled as `--model` takes it
         // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference#providersjson,
         // https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#supported-models).
-        ("COPILOT_MODEL", "hermetic/gpt-4.1"),
+        ("COPILOT_MODEL", "{provider}/gpt-4.1"),
     ],
     homes: &[],
     // Managed settings and the policy directory, and on Windows the
@@ -91,8 +91,8 @@ pub(crate) const PROFILE: Profile = Profile {
             home: "COPILOT_HOME",
             path: "providers.json",
             template: r#"{
-  "providers": [{ "name": "hermetic", "baseUrl": "http://127.0.0.1:{port}/v1", "apiKey": "{key}" }],
-  "models": [{ "id": "gpt-4.1", "provider": "hermetic" }]
+  "providers": [{ "name": "{provider}", "baseUrl": "http://127.0.0.1:{port}/v1", "apiKey": "{key}" }],
+  "models": [{ "id": "gpt-4.1", "provider": "{provider}" }]
 }
 "#,
         },
@@ -112,6 +112,18 @@ pub(crate) const PROFILE: Profile = Profile {
             expects: &[],
             turn: Turn {
                 second: Some(Second::Prompt("Say done.")),
+                ..Turn::PROFILE
+            },
+        },
+        Scenario {
+            name: "effort",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[],
+            // The level each of its calls runs at
+            // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#command-line-options).
+            turn: Turn {
+                args: &["--reasoning-effort", "high"],
                 ..Turn::PROFILE
             },
         },

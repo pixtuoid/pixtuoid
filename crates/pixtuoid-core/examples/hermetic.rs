@@ -44,9 +44,9 @@ mod run {
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
         self, DUMMY_KEY, Fallback, Feed, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
-        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, Package, PerOs,
-        Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG,
-        installer_build,
+        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, PROVIDER, Package,
+        PerOs, Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface,
+        TUI_LOG, installer_build,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
@@ -2392,12 +2392,21 @@ mod run {
             .replace(Placeholder::Workspace.as_str(), workspace)
     }
 
-    /// A profile string with its run's ports and the dummy key in it.
+    /// A profile string with its run's ports, the dummy key and the provider
+    /// name in it.
     fn expanded(template: &str, ports: Ports) -> String {
+        // A literal copy can drift from the word that selects it, as jcode's
+        // `--provider-profile` selects its config's `[providers.*]` table.
+        debug_assert!(
+            !template.contains(PROVIDER),
+            "{template:?} spells {PROVIDER}: write {}",
+            Placeholder::Provider.as_str()
+        );
         template
             .replace(Placeholder::Port.as_str(), &ports.model.to_string())
             .replace(Placeholder::DaemonPort.as_str(), &ports.daemon.to_string())
             .replace(Placeholder::Key.as_str(), DUMMY_KEY)
+            .replace(Placeholder::Provider.as_str(), PROVIDER)
     }
 
     /// `workspace` as a CLI's `getcwd` reports it: Unix's realpath (macOS's
@@ -3327,7 +3336,34 @@ mod run {
         }
 
         #[test]
-        fn every_child_of_a_run_gets_the_profiles_env_expanded() {
+        fn expanded_fills_each_placeholder_with_its_runs_value() {
+            let spelled = [
+                Placeholder::Port,
+                Placeholder::DaemonPort,
+                Placeholder::Key,
+                Placeholder::Provider,
+            ]
+            .map(Placeholder::as_str)
+            .join(" ");
+            let want = [
+                TEST_PORTS.model.to_string(),
+                TEST_PORTS.daemon.to_string(),
+                DUMMY_KEY.to_owned(),
+                PROVIDER.to_owned(),
+            ]
+            .join(" ");
+            assert_eq!(expanded(&spelled, TEST_PORTS), want);
+        }
+
+        #[cfg(debug_assertions)]
+        #[test]
+        #[should_panic(expected = "spells aimock")]
+        fn expanded_refuses_a_template_that_spells_the_provider() {
+            expanded(&format!("--provider-profile {PROVIDER}"), TEST_PORTS);
+        }
+
+        #[test]
+        fn every_child_of_a_run_gets_the_profiles_env_and_config_expanded() {
             // What a shebang's `env -S VAR=value` sets.
             let launch = Launch {
                 program: PathBuf::from("node"),
@@ -3357,25 +3393,31 @@ mod run {
                     p.source
                 );
                 for (k, v) in p.env {
-                    let want = v
-                        .replace(Placeholder::Port.as_str(), &TEST_PORTS.model.to_string())
-                        .replace(
-                            Placeholder::DaemonPort.as_str(),
-                            &TEST_PORTS.daemon.to_string(),
-                        )
-                        .replace(Placeholder::Key.as_str(), DUMMY_KEY);
+                    let want = expanded(v, TEST_PORTS);
                     assert_eq!(
                         sandbox.var_os(k),
                         Some(&OsString::from(&want)),
                         "{}: {k} misses `connect`'s children",
                         p.source
                     );
+                    // `want` is `expanded`'s own answer, so only this sees a placeholder
+                    // it leaves.
+                    if let Err(e) = Resolved::try_from(want.as_str()) {
+                        panic!("{}: {k}: {e}", p.source);
+                    }
                     // The only path past the recorder's `CLAUDE_CODE_*` scrub.
                     assert!(
                         cli_env.get(*k) == Some(&want),
                         "{}: {k} misses the CLI's `cli_env`",
                         p.source
                     );
+                }
+                for c in p.config {
+                    let file = sandbox.var(c.home).expect("a sandboxed home").join(c.path);
+                    let text = std::fs::read_to_string(&file).expect("written");
+                    if let Err(e) = Resolved::try_from(text) {
+                        panic!("{}: {}: {e}", p.source, c.path);
+                    }
                 }
                 for (var, _) in SANDBOX_HOMES {
                     let home = sandbox.var(var).expect("set");
