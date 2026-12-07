@@ -141,6 +141,14 @@ pub fn dirs_home_dir() -> Option<PathBuf> {
     user_home_opt()
 }
 
+/// The variable [`dirs_home_dir`] reads, if any, so the one an unresolved-home
+/// error names.
+pub const DIRS_HOME_VAR: Option<&str> = if cfg!(windows) {
+    None
+} else {
+    Some(USER_HOME_VAR)
+};
+
 /// Node's [`path.join`](https://nodejs.org/docs/v26.14.0/api/path.html#pathjoinpaths)
 /// of `base` and one `segment` for a ROOTED segment, which Node appends and
 /// Rust's [`Path::join`] lets REPLACE the base; so does a Windows PREFIX

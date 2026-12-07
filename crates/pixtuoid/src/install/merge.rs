@@ -9,13 +9,19 @@ use anyhow::Context;
 use saphyr::{LoadableYamlNode, YamlOwned};
 use serde_json::{Map, Value, json};
 
+/// A merge's refusal of a document as it stands, `why` first: only its owner's
+/// edit repairs it, so a connect never does.
+pub(crate) fn refusal(why: impl std::fmt::Display) -> String {
+    format!("{why} — refusing to overwrite; fix it by hand")
+}
+
 /// Parse JSON config content, treating empty/whitespace-only as the empty
 /// document (`{}`) — the shared rule every JSON target's merge relies on.
 pub(crate) fn parse_json_or_empty(content: &str) -> anyhow::Result<Value> {
     if content.trim().is_empty() {
         return Ok(json!({}));
     }
-    serde_json::from_str(content).context("not valid JSON — refusing to overwrite")
+    serde_json::from_str(content).with_context(|| refusal("not valid JSON"))
 }
 
 /// Where a plugin template holds the shim's path until [`bake_hook_path`] bakes
@@ -65,7 +71,7 @@ pub(crate) fn hook_path_str(p: &std::path::Path) -> anyhow::Result<&str> {
 }
 
 fn parse_toml(content: &str) -> anyhow::Result<toml::Table> {
-    toml::from_str(content).context("not valid TOML — refusing to overwrite")
+    toml::from_str(content).with_context(|| refusal("not valid TOML"))
 }
 
 /// The one YAML document `content` holds, `None` when it holds none; `file` names
@@ -110,7 +116,7 @@ pub(crate) fn install_toml_table<'a>(
     key: &str,
 ) -> anyhow::Result<&'a mut toml_edit::Table> {
     open_toml_table(parent.entry(key).or_insert(toml_edit::table()))
-        .with_context(|| format!("`{key}` is not a table — refusing to overwrite"))
+        .with_context(|| refusal(format_args!("`{key}` is not a table")))
 }
 
 /// [`install_toml_table`] for an array of tables; an empty inline one has nothing to
@@ -125,7 +131,7 @@ pub(crate) fn install_toml_tables<'a>(
         *item = empty();
     }
     open_toml_tables(item)
-        .with_context(|| format!("`{key}` is not an array of tables — refusing to overwrite"))
+        .with_context(|| refusal(format_args!("`{key}` is not an array of tables")))
 }
 
 /// Merge managed hook entries into `root`: for each `event`, drop any prior
@@ -143,13 +149,13 @@ pub(crate) fn flat_json_merge_install(
         .entry("hooks")
         .or_insert_with(|| json!({}))
         .as_object_mut()
-        .context("`hooks` is not an object — refusing to overwrite")?;
+        .with_context(|| refusal("`hooks` is not an object"))?;
     for ev in events {
         let entries = hooks
             .entry(*ev)
             .or_insert_with(|| json!([]))
             .as_array_mut()
-            .with_context(|| format!("`hooks.{ev}` is not an array — refusing to overwrite"))?;
+            .with_context(|| refusal(format_args!("`hooks.{ev}` is not an array")))?;
         entries.retain(|entry| !is_flat_managed(entry, sentinel));
         entries.push(make_entry(hook_command));
     }
@@ -229,7 +235,9 @@ pub(crate) fn flat_json_merge_outcome_install(
     let root = match doc.clone() {
         Value::Object(m) => m,
         Value::Null => Map::new(),
-        _ => anyhow::bail!("{what} is valid JSON but not an object — refusing to overwrite"),
+        _ => anyhow::bail!(refusal(format_args!(
+            "{what} is valid JSON but not an object"
+        ))),
     };
     let merged = Value::Object(mutate(root)?);
     let changed = merged != doc;
@@ -364,7 +372,7 @@ pub(crate) fn strip_shim_yaml(content: &str, file: &str) -> anyhow::Result<Merge
         content: content.to_string(),
         changed: false,
     };
-    let yaml = yaml_file(content, file).context("refusing to overwrite")?;
+    let yaml = yaml_file(content, file).map_err(|e| anyhow::anyhow!(refusal(e)))?;
     let Some(doc) = yaml.documents().next() else {
         return Ok(unchanged());
     };

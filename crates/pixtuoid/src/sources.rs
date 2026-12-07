@@ -15,6 +15,7 @@ use pixtuoid_core::source::manager::SourceDeath;
 use pixtuoid_core::source::registry;
 
 use crate::config;
+use crate::install::verify::{Repair, SchemaVerifyResult};
 use crate::install::{
     self, InstallOutcome, InstallReport, UninstallOutcome, UninstallReport,
     target::{
@@ -123,8 +124,9 @@ pub(crate) struct SourceStatus {
     pub display_name: String,
     pub connected: bool,
     pub cli_present: bool,
-    /// The source's worst issue as one line, or `null` if none was found: a broken
-    /// install or decode drift, set for a source connected in config, its CLI present or not.
+    /// The source's worst issue as one line, then the command to run next, where there
+    /// is one, or `null` if none was found: a broken install or decode drift, set for
+    /// a source connected in config, its CLI present or not.
     // Generates `health?: string | null`. Do NOT add `schemars(required)` to force
     // it required: that STRIPS the `| null` → the WRONG `health: string`, and the
     // wire CAN be null. Optional is a harmless superset; nullable is load-bearing.
@@ -295,16 +297,16 @@ fn reload_failed(
 }
 
 /// The line a launch prints for a target [`converge_owned`] returned: its CLI now
-/// has a newer plugin to load.
-pub(crate) fn refreshed_notice(t: &Target) -> String {
+/// has a newer plugin to load, a reconnect worded as `reconnect`.
+pub(crate) fn refreshed_notice(t: &Target, reconnect: &str) -> String {
     let primary = (t.default_config_path)()
         .and_then(|path| install::io::read_config(&path))
         .unwrap_or_default();
-    refreshed_notice_over(t, &primary)
+    refreshed_notice_over(t, &primary, reconnect)
 }
 
 /// [`refreshed_notice`] over `primary`, the primary as the launch left it.
-fn refreshed_notice_over(t: &Target, primary: &str) -> String {
+fn refreshed_notice_over(t: &Target, primary: &str, reconnect: &str) -> String {
     let name = t.display_name();
     // A launch rewrites only pixtuoid's own files, never a merged config, so no merge
     // changed one.
@@ -315,7 +317,7 @@ fn refreshed_notice_over(t: &Target, primary: &str) -> String {
     let step = t.step_after(primary, false, refreshed).map_or_else(
         // A failed reload, which a connect runs again: `converge_owned` returns no
         // target that watches its files.
-        || format!("reconnect {name} to load it"),
+        || format!("{reconnect} to load it"),
         str::to_owned,
     );
     format!("pixtuoid: refreshed the {name} plugin to this build — {step}")
@@ -400,11 +402,14 @@ fn disconnect_target(
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Action {
     Connect,
     Disconnect,
     NoOp,
+    /// Wanted and connected, its install broken in a way a connect leaves: that
+    /// break, which only the user's edit repairs.
+    ByHand(String),
 }
 
 /// One source of a batch and its change: what it did, or why it failed.
@@ -419,8 +424,7 @@ mod made {
 
     /// A change this build made: the closed token it is reported under, held
     /// from where it is made, since [`Changed`]'s outcome is open to a newer
-    /// server's. A token and its [`Changed`] are paired only by [`Made::new`],
-    /// which derives one from the other, and `Made::no_cli`.
+    /// server's.
     #[derive(Debug, PartialEq, Eq)]
     pub(crate) struct Made {
         outcome: WireOutcome,
@@ -450,6 +454,15 @@ mod made {
             }
         }
 
+        /// [`Changed::failed`], the one shape a failed device change takes.
+        #[cfg(feature = "serve")]
+        pub(super) fn failed(sid: &'static str, on: bool, by_hand: bool) -> Self {
+            Self {
+                outcome: WireOutcome::Failed,
+                changed: Changed::failed(sid, on, by_hand),
+            }
+        }
+
         pub(crate) fn outcome(&self) -> WireOutcome {
             self.outcome
         }
@@ -466,15 +479,22 @@ mod made {
 }
 
 /// What wanting a source connected, or not, asks of it: a connected source whose
-/// install is broken is not the connection wanted, so wanting it connects it
-/// again, the repair. `broken` reads the install, so it is asked only of a
+/// install is broken is not the connection wanted, so wanting it connects it again
+/// when that repairs it. `broken` reads the install, so it is asked only of a
 /// wanted, connected source, the one case it decides.
-fn plan(want: bool, connected: bool, broken: impl FnOnce() -> bool) -> Action {
+fn plan(
+    want: bool,
+    connected: bool,
+    broken: impl FnOnce() -> Option<SchemaVerifyResult>,
+) -> Action {
     match (want, connected) {
         (true, false) => Action::Connect,
-        (true, true) if broken() => Action::Connect,
+        (true, true) => broken().map_or(Action::NoOp, |install| match install.repair() {
+            Repair::Reconnect => Action::Connect,
+            Repair::ByHand => Action::ByHand(install.broken_summary()),
+        }),
         (false, true) => Action::Disconnect,
-        _ => Action::NoOp,
+        (false, false) => Action::NoOp,
     }
 }
 
@@ -486,7 +506,7 @@ fn plan(want: bool, connected: bool, broken: impl FnOnce() -> bool) -> Action {
 pub(crate) fn plan_reconcile(
     current: &HashSet<String>,
     desired: &HashSet<String>,
-    broken: impl Fn(&str) -> bool,
+    broken: impl Fn(&str) -> Option<SchemaVerifyResult>,
 ) -> Vec<(&'static str, Action)> {
     registry::registered_source_names()
         .map(|sid| {
@@ -496,10 +516,11 @@ pub(crate) fn plan_reconcile(
         .collect()
 }
 
-/// Whether `sid`'s install is broken, by the verdict doctor and the Sources panel
-/// show.
-fn install_broken(sid: &str) -> bool {
-    crate::doctor::diagnose(sid, "", None).is_broken()
+/// `sid`'s install, when broken, by the verdict doctor and the Sources panel show.
+fn broken_install(sid: &str) -> Option<SchemaVerifyResult> {
+    let diag = crate::doctor::diagnose(sid, "", None);
+    diag.broken_install()?;
+    diag.install
 }
 
 /// Declarative apply: make the connected set EXACTLY `desired`, reporting each
@@ -518,13 +539,14 @@ fn reconcile_from(
     current: &HashSet<String>,
     desired: &HashSet<String>,
 ) -> Vec<SourceChange> {
-    plan_reconcile(current, desired, install_broken)
+    plan_reconcile(current, desired, broken_install)
         .into_iter()
         .map(|(sid, action)| {
             let done = match action {
                 Action::Connect => connect(cfg, sid),
                 Action::Disconnect => disconnect(cfg, sid),
                 Action::NoOp => Ok(unchanged(sid, desired.contains(sid))),
+                Action::ByHand(why) => Err(anyhow::Error::msg(why)),
             };
             (sid, done)
         })
@@ -677,14 +699,17 @@ fn change_from(
     if on && !present() {
         return Made::no_cli(sid);
     }
-    let done = match plan(on, connected.is_connected(sid), || install_broken(sid)) {
-        Action::Connect => connect_source(cfg, connected, sid),
-        Action::Disconnect => disconnect_source(cfg, connected, sid),
+    // Each arm decides what the device's line points at, so a later variant
+    // can't inherit the wrong half's command.
+    let (done, by_hand) = match plan(on, connected.is_connected(sid), || broken_install(sid)) {
+        Action::Connect => (connect_source(cfg, connected, sid), false),
+        Action::Disconnect => (disconnect_source(cfg, connected, sid), false),
         Action::NoOp => return unchanged(sid, on),
+        Action::ByHand(why) => (Err(anyhow::Error::msg(why)), true),
     };
     done.unwrap_or_else(|e| {
         tracing::warn!(source = sid, error = ?e, "a device's change failed");
-        Made::new(sid, on, WireOutcome::Failed, false, None, None)
+        Made::failed(sid, on, by_hand)
     })
 }
 
@@ -725,24 +750,64 @@ pub struct ConnectionRow {
     pub health: Option<Health>,
 }
 
-/// What [`row_health`] found wrong with a connected source, typed because only
-/// a broken install's row names the reconnect.
+/// What [`row_health`] found wrong with a connected source.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Health {
-    /// Its [`broken_summary`](crate::doctor::SourceDiagnostics::broken_summary).
-    Broken(String),
+    /// Its [`broken_summary`](crate::doctor::SourceDiagnostics::broken_summary),
+    /// and what repairs it.
+    Broken { summary: String, repair: Repair },
     /// Its decode drift events.
     Drift(u64),
 }
 
+/// What a surface prescribes for a [`Health`], each in its own words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Remedy {
+    Reconnect,
+    /// `pixtuoid doctor`, which reads what drifted from the log.
+    Doctor,
+}
+
 impl Health {
-    /// The line every surface shows it as.
-    pub(crate) fn line(&self) -> String {
+    /// The one decision of what every surface prescribes for a source in `state`.
+    pub(crate) fn remedy(&self, state: ConnState) -> Option<Remedy> {
         match self {
-            Self::Broken(summary) => format!("⚠ {summary}"),
-            Self::Drift(n) => format!("⚠ {n} decode drift — run `pixtuoid doctor`"),
+            Self::Broken {
+                repair: Repair::Reconnect,
+                ..
+            } if state == ConnState::Connected => Some(Remedy::Reconnect),
+            // No key or device connects a CLI this machine lacks, and a by-hand
+            // issue names its own fix.
+            Self::Broken { .. } => None,
+            Self::Drift(_) => Some(Remedy::Doctor),
         }
     }
+
+    /// As one line: the defect, then its [`remedy`](Self::remedy), a reconnect
+    /// worded as `reconnect`, the surface's own way to it.
+    pub(crate) fn line(&self, state: ConnState, reconnect: &str) -> String {
+        let defect = match self {
+            Self::Broken { summary, .. } => format!("⚠ {summary}"),
+            Self::Drift(n) => format!("⚠ {n} decode drift"),
+        };
+        match self.remedy(state) {
+            Some(Remedy::Reconnect) => format!("{defect} — {reconnect}"),
+            Some(Remedy::Doctor) => format!("{defect} — run `pixtuoid doctor`"),
+            None => defect,
+        }
+    }
+}
+
+impl ConnectionRow {
+    /// Its health as one [`line`](Health::line).
+    pub(crate) fn health_line(&self, reconnect: &str) -> Option<String> {
+        Some(self.health.as_ref()?.line(self.state, reconnect))
+    }
+}
+
+/// The reconnect of `ids` as a CLI surface words it: [`connect`] reinstalls each.
+pub(crate) fn connect_command(ids: &[&str]) -> String {
+    format!("run `pixtuoid connect {}`", ids.join(" "))
 }
 
 /// Per-target filesystem facts, injected so `build_rows_from` is pure. `Some`
@@ -764,12 +829,12 @@ pub(crate) struct RowInput {
 
 /// Whether `target`'s CLI is on this machine, which a source with no install
 /// target has none to miss.
-fn cli_present(target: Option<&Target>) -> bool {
+pub(crate) fn cli_present(target: Option<&Target>) -> bool {
     target.is_none_or(|t| (t.presence_probe)())
 }
 
 /// A row's state: an absent CLI's before its connection.
-fn conn_state(no_cli: bool, connected: bool) -> ConnState {
+pub(crate) fn conn_state(no_cli: bool, connected: bool) -> ConnState {
     if no_cli {
         ConnState::NoCli { connected }
     } else if connected {
@@ -782,8 +847,11 @@ fn conn_state(no_cli: bool, connected: bool) -> ConnState {
 /// A source's worst diagnostic, as its Sources row shows it: install-broken
 /// (hooks can't fire) outranks decode drift.
 pub(crate) fn row_health(d: &crate::doctor::SourceDiagnostics) -> Option<Health> {
-    if let Some(broken) = d.broken_summary() {
-        return Some(Health::Broken(broken));
+    if let (Some(summary), Some(install)) = (d.broken_summary(), d.broken_install()) {
+        return Some(Health::Broken {
+            summary,
+            repair: install.repair(),
+        });
     }
     let n = d.drift.total();
     (n > 0).then_some(Health::Drift(n))
@@ -868,7 +936,7 @@ fn status_from_row(r: &ConnectionRow) -> SourceStatus {
         display_name: r.display_name.to_string(),
         connected: matches!(r.state, ConnState::Connected),
         cli_present: !matches!(r.state, ConnState::NoCli { .. }),
-        health: r.health.as_ref().map(Health::line),
+        health: r.health_line(&connect_command(&[r.source_id])),
     }
 }
 
@@ -964,10 +1032,37 @@ mod tests {
         });
         assert_eq!(
             health(broken, drifted(2)),
-            Some(Health::Broken(
-                "install broken: shim binary missing: /x".into()
-            )),
+            Some(Health::Broken {
+                summary: "install broken: shim binary missing: /x".into(),
+                repair: Repair::Reconnect
+            }),
             "install-broken must win"
+        );
+        let refused = Some(SchemaVerifyResult {
+            issues: vec!["shim binary missing: /x".into()],
+            by_hand: vec!["config.toml no longer parses as TOML; fix it by hand".into()],
+            ..Default::default()
+        });
+        assert_eq!(
+            health(refused, LogScanResult::default()),
+            Some(Health::Broken {
+                summary: "install broken: shim binary missing: /x; config.toml no longer \
+                          parses as TOML; fix it by hand"
+                    .into(),
+                repair: Repair::ByHand
+            }),
+            "a by-hand fix comes before any connect"
+        );
+        let by_hand = Some(SchemaVerifyResult {
+            by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
+            ..Default::default()
+        });
+        assert_eq!(
+            health(by_hand, LogScanResult::default()),
+            Some(Health::Broken {
+                summary: "install broken: config unreadable: /x (denied); fix it by hand".into(),
+                repair: Repair::ByHand
+            })
         );
         assert_eq!(health(sound(), drifted(3)), Some(Health::Drift(3)));
         let noted = Some(SchemaVerifyResult {
@@ -1292,6 +1387,50 @@ mod tests {
         });
     }
 
+    /// A connect can't repair what the user must fix by hand, so `sources set` and a
+    /// device run none and fail the change, `sources set` saying what to fix.
+    #[test]
+    fn a_by_hand_break_fails_a_wanted_change_without_a_connect() {
+        let t = &crate::install::target::CODEWHALE;
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("config.toml");
+        let cfg = dir.path().join("pixtuoid.toml");
+        let hook = std::env::current_exe().unwrap();
+        temp_env::with_vars(
+            [
+                ("CODEWHALE_CONFIG_PATH", Some(config.as_path())),
+                (install::io::HOOK_OVERRIDE_ENV, Some(hook.as_path())),
+            ],
+            || {
+                install::install_target(t, None).unwrap();
+                let off = std::fs::read_to_string(&config)
+                    .unwrap()
+                    .replace("enabled = true", "enabled = false");
+                std::fs::write(&config, &off).unwrap();
+                let summary = crate::doctor::diagnose(t.core_source, "", None)
+                    .broken_summary()
+                    .unwrap();
+
+                let wanted = set(&[t.core_source]);
+                let set_to: std::collections::HashMap<_, _> =
+                    reconcile_from(&cfg, &wanted, &wanted).into_iter().collect();
+                let e = set_to[t.core_source].as_ref().unwrap_err();
+                assert_eq!(e.to_string(), summary);
+                #[cfg(feature = "serve")]
+                {
+                    let live = ConnectedSources::new(wanted.clone());
+                    let made = change_from(&cfg, &live, t.core_source, true, || true);
+                    assert_eq!(made.outcome(), WireOutcome::Failed);
+                    // A refused change, so the device is sent to the verdict
+                    // and not to a connect that would report success.
+                    let line = made.changed().line(t.display_name());
+                    assert!(line.contains("`pixtuoid doctor`"), "{line}");
+                }
+                assert_eq!(std::fs::read_to_string(&config).unwrap(), off);
+            },
+        );
+    }
+
     /// A device that wants connected a source whose install is broken reconnects
     /// it, and once repaired, a retry changes nothing more.
     #[cfg(feature = "serve")]
@@ -1327,7 +1466,7 @@ mod tests {
         let [claude] = refreshed.as_slice() else {
             panic!("{:?}", refreshed.iter().map(|t| t.name).collect::<Vec<_>>());
         };
-        let notice = refreshed_notice_over(claude, "");
+        let notice = refreshed_notice_over(claude, "", "reconnect it");
         assert!(notice.ends_with(RESTART_STEP), "{notice}");
     }
 
@@ -1356,7 +1495,8 @@ mod tests {
     /// applied the config needs the reload that re-reads a plugin it has.
     #[test]
     fn a_refreshed_notice_names_the_step_that_loads_the_plugin() {
-        let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}");
+        const RECONNECT: &str = "reconnect it";
+        let notice = |id| refreshed_notice_over(by_source(id).unwrap(), "{}", RECONNECT);
         let openclaw = notice("openclaw");
         let reload = format!(
             "openclaw plugins reload {}",
@@ -1367,7 +1507,10 @@ mod tests {
             "{openclaw}"
         );
         let hermes = notice("hermes");
-        assert!(hermes.contains("reconnect Hermes Agent"), "{hermes}");
+        assert!(
+            hermes.contains("Hermes Agent") && hermes.ends_with(&format!("{RECONNECT} to load it")),
+            "{hermes}"
+        );
         let claude = notice("claude-code");
         assert!(
             claude.contains("Claude Code") && claude.ends_with(RESTART_STEP),
@@ -1390,7 +1533,7 @@ mod tests {
                 let openclaw = &crate::install::target::OPENCLAW;
                 let config = (openclaw.default_config_path)().expect("a state dir");
                 std::fs::write(&config, RELOAD_OFF).expect("write the config");
-                let notice = refreshed_notice(openclaw);
+                let notice = refreshed_notice(openclaw, "reconnect it");
                 assert!(notice.contains("openclaw gateway restart"), "{notice}");
             },
         );
@@ -1462,15 +1605,74 @@ mod tests {
         assert!(!nocli_intent_on.cli_present, "an absent CLI is not present");
     }
 
-    /// The `--json` `health` a consumer shows is each health's line.
+    /// What each surface prescribes, by the one decision.
     #[test]
-    fn status_from_row_publishes_each_health_as_its_line() {
-        for (health, line) in [
+    fn a_health_prescribes_by_its_repair_and_its_row_state() {
+        let broken = |repair| Health::Broken {
+            summary: "install broken: x".into(),
+            repair,
+        };
+        let absent = ConnState::NoCli { connected: true };
+        for (health, state, remedy) in [
             (
-                Health::Broken("install broken: shim binary missing: /x".into()),
+                broken(Repair::Reconnect),
+                ConnState::Connected,
+                Some(Remedy::Reconnect),
+            ),
+            (broken(Repair::Reconnect), absent, None),
+            (broken(Repair::ByHand), ConnState::Connected, None),
+            (Health::Drift(3), ConnState::Connected, Some(Remedy::Doctor)),
+        ] {
+            assert_eq!(health.remedy(state), remedy, "{health:?} in {state:?}");
+        }
+    }
+
+    /// A remedy names a command the CLI runs as a connect of those ids.
+    #[test]
+    fn the_connect_command_parses_as_a_connect_of_its_ids() {
+        use clap::Parser;
+        let said = connect_command(&["grok", "openclaw"]);
+        let argv = said
+            .strip_prefix("run `")
+            .and_then(|s| s.strip_suffix('`'))
+            .expect("one quoted command");
+        let cli = crate::cli::Cli::try_parse_from(argv.split(' ')).expect("the CLI parses it");
+        assert!(
+            matches!(&cli.cmd, Some(crate::cli::Cmd::Connect { sources, .. }) if sources.ids == ["grok", "openclaw"]),
+            "{said}"
+        );
+    }
+
+    /// The `--json` `health` a consumer shows is each health with the remedy that
+    /// repairs it.
+    #[test]
+    fn status_from_row_publishes_each_health_with_its_remedy() {
+        let broken = || Health::Broken {
+            summary: "install broken: shim binary missing: /x".into(),
+            repair: Repair::Reconnect,
+        };
+        for (state, health, line) in [
+            (
+                ConnState::Connected,
+                Health::Broken {
+                    summary: "install broken: x; fix it by hand".into(),
+                    repair: Repair::ByHand,
+                },
+                "\u{26a0} install broken: x; fix it by hand",
+            ),
+            (
+                ConnState::Connected,
+                broken(),
+                "\u{26a0} install broken: shim binary missing: /x \u{2014} run `pixtuoid connect \
+                 codex`",
+            ),
+            (
+                ConnState::NoCli { connected: true },
+                broken(),
                 "\u{26a0} install broken: shim binary missing: /x",
             ),
             (
+                ConnState::Connected,
                 Health::Drift(3),
                 "\u{26a0} 3 decode drift \u{2014} run `pixtuoid doctor`",
             ),
@@ -1479,7 +1681,7 @@ mod tests {
                 source_id: "codex",
                 label_prefix: "cx",
                 display_name: "Codex CLI",
-                state: ConnState::Connected,
+                state,
                 config_path: None,
                 target: None,
                 health: Some(health),
@@ -1531,7 +1733,10 @@ mod tests {
         for (health, deaths, drifted, attention) in [
             (None, &[][..], &[][..], false),
             (
-                Some(Health::Broken("install broken".to_owned())),
+                Some(Health::Broken {
+                    summary: "install broken".to_owned(),
+                    repair: crate::install::verify::Repair::Reconnect,
+                }),
                 &[],
                 &[],
                 true,
@@ -1578,7 +1783,10 @@ mod tests {
         const SENTINEL: &str = "/Users/someone/.sentinel/settings.json";
         let row = ConnectionRow {
             config_path: Some(PathBuf::from(SENTINEL)),
-            health: Some(Health::Broken(format!("install broken: {SENTINEL}"))),
+            health: Some(Health::Broken {
+                summary: format!("install broken: {SENTINEL}"),
+                repair: crate::install::verify::Repair::Reconnect,
+            }),
             ..plain_row(ConnState::Connected)
         };
         let rows = vec![device_row(&row, &[], &[])];
@@ -1741,7 +1949,8 @@ mod tests {
         assert!(!is_connected(&cfg, "copilot"));
     }
 
-    /// A failure's reason can quote a path or another CLI's config.
+    /// A failure's reason can quote a path or another CLI's config, so the line
+    /// names the command that reproduces it instead.
     #[cfg(feature = "serve")]
     #[test]
     fn a_failed_changes_reason_never_reaches_the_wire() {
@@ -1757,6 +1966,8 @@ mod tests {
 
         let failed = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
         assert_eq!(failed.outcome(), Outcome::Failed);
+        let said = failed.line("Copilot CLI");
+        assert!(said.contains("`pixtuoid connect copilot`"), "{said}");
         let line = serde_json::to_string(&Answer::Changed(failed)).unwrap();
         assert!(!line.contains("sentinel"), "{line}");
     }
@@ -2027,7 +2238,7 @@ mod tests {
     fn plan_reconcile_is_declarative_and_idempotent() {
         let current = set(&["claude-code", "codex"]);
         let desired = set(&["claude-code", "cursor"]);
-        let sound = |_: &str| false;
+        let sound = |_: &str| None;
         let plan: std::collections::HashMap<_, _> = plan_reconcile(&current, &desired, sound)
             .into_iter()
             .collect();
@@ -2052,7 +2263,10 @@ mod tests {
         let asked = std::cell::RefCell::new(Vec::new());
         let broken = |sid: &str| {
             asked.borrow_mut().push(sid.to_owned());
-            true
+            Some(SchemaVerifyResult {
+                issues: vec!["shim binary missing".into()],
+                ..Default::default()
+            })
         };
         let plan: std::collections::HashMap<_, _> = plan_reconcile(&current, &desired, broken)
             .into_iter()
