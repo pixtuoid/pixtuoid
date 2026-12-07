@@ -17,7 +17,7 @@ use anyhow::{Context, Result, bail};
 use yaml_edit::{Document, Mapping, Sequence, YamlFile, YamlNode};
 
 use crate::install::target::MergeOutcome;
-use crate::install::verify::{SchemaParse, ShimRef, reconnect};
+use crate::install::verify::{SchemaParse, ShimRef};
 use crate::install::{io, merge};
 
 /// The mount entry's `id` — uninstall and the one-entry verify key on it.
@@ -112,8 +112,8 @@ fn rows(file: &YamlFile) -> Result<Option<Sequence>> {
 
 /// [`patch_file`] and [`rows`] for a rewrite, which a malformed `insert:` refuses too.
 fn rows_to_rewrite(content: &str) -> Result<(YamlFile, Option<Sequence>)> {
-    let file = patch_file(content).context("refusing to overwrite cordis.patch.yml")?;
-    let rows = rows(&file).context("refusing to overwrite cordis.patch.yml")?;
+    let file = patch_file(content).map_err(|e| anyhow::anyhow!(merge::refusal(e)))?;
+    let rows = rows(&file).map_err(|e| anyhow::anyhow!(merge::refusal(e)))?;
     if rows.as_ref().is_some_and(malformed_insert) {
         bail!(
             "cordis.patch.yml has an `insert:` that is not a list — dsh's patch \
@@ -331,7 +331,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     if malformed_insert(&rows) {
         parse.issues.push(
             "an `insert:` row is not a list — dsh cannot apply it and pixtuoid \
-             cannot read it; fix cordis.patch.yml by hand"
+             cannot read it"
                 .to_string(),
         );
         return parse;
@@ -355,10 +355,9 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                     {
                         parse.issues.push(format!(
                             "the mount entry points at {}, not this home's \
-                                 plugin ({}) — {} to re-mount",
+                                 plugin ({})",
                             crate::display_path(Path::new(&n)),
                             crate::display_path(&expected),
-                            reconnect(pixtuoid_core::source::dsh::SOURCE_NAME)
                         ));
                     }
                 }
@@ -372,10 +371,9 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                     .push("the pixtuoid mount entry carries no plugin path".to_string()),
             }
         }
-        n => parse.issues.push(format!(
-            "{n} pixtuoid mount entries — duplicates are ours; {} to collapse them",
-            reconnect(pixtuoid_core::source::dsh::SOURCE_NAME)
-        )),
+        n => parse
+            .issues
+            .push(format!("{n} pixtuoid mount entries — duplicates are ours")),
     }
     parse
 }
@@ -694,16 +692,14 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_our_entries_collapse_on_reconnect_as_the_doctor_line_says() {
+    fn duplicate_our_entries_collapse_on_reconnect() {
         let home = tempfile::tempdir().unwrap();
         temp_env::with_var("DSH_HOME", Some(home.path()), || {
             let one = merge_install("", "/unused").unwrap();
             let dup = format!("{}{}", one.content, one.content);
-            assert!(
-                verify_schema(&dup)
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("reconnect DeepSeek Harness to collapse"))
+            assert_eq!(
+                verify_schema(&dup).issues,
+                ["2 pixtuoid mount entries \u{2014} duplicates are ours"]
             );
             let collapsed = merge_install(&dup, "/unused").unwrap();
             assert!(collapsed.changed);
@@ -752,9 +748,18 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         temp_env::with_var("DSH_HOME", Some(home.path()), || {
             let two = "- insert:\n    - id: pixtuoid\n      name: /old/pixtuoid-dsh.mjs\n---\n- id: timer\n  enabled: false\n";
-            for (content, why) in [
-                (two, "more than one YAML document"),
-                ("just: a mapping\n", "not a patch list"),
+            for (content, why, issue) in [
+                (
+                    two,
+                    "more than one YAML document",
+                    "cordis.patch.yml holds more than one YAML document, which its CLI refuses \
+                     to load",
+                ),
+                (
+                    "just: a mapping\n",
+                    "not a patch list",
+                    "cordis.patch.yml's top level is not a patch list",
+                ),
             ] {
                 for err in [
                     merge_install(content, "/unused").unwrap_err(),
@@ -766,13 +771,7 @@ mod tests {
                         "{err}"
                     );
                 }
-                let v = verify_schema(content);
-                assert!(
-                    v.issues
-                        .iter()
-                        .any(|i| i.contains(why) && !i.contains("refusing")),
-                    "{v:?}"
-                );
+                assert_eq!(verify_schema(content).issues, [issue]);
             }
         });
     }
@@ -788,10 +787,12 @@ mod tests {
             assert!(err.to_string().contains("is not a list"), "{err}");
             let err = merge_uninstall(mapping).unwrap_err();
             assert!(err.to_string().contains("is not a list"), "{err}");
-            let v = verify_schema(mapping);
-            assert!(
-                v.issues.iter().any(|i| i.contains("is not a list")),
-                "{v:?}"
+            assert_eq!(
+                verify_schema(mapping).issues,
+                [
+                    "an `insert:` row is not a list — dsh cannot apply it and pixtuoid cannot read \
+                  it"
+                ]
             );
             // A JS-falsy insert is upstream's own no-op (a legitimate override
             // row carries a null one) and no scalar can hide an entry — falsy
@@ -831,18 +832,19 @@ mod tests {
             let merged = merge_install("", "/unused").unwrap();
             let ok = verify_schema(&merged.content);
             assert!(ok.issues.is_empty(), "{ok:?}");
+            let mounted = plugin_path().unwrap();
 
             // A row carried over from a relocated home: the artifact loop stats
             // only the CURRENT home's derived path, so the schema owns this.
             let other = tempfile::tempdir().unwrap();
             temp_env::with_var("DSH_HOME", Some(other.path()), || {
-                let stale = verify_schema(&merged.content);
-                assert!(
-                    stale
-                        .issues
-                        .iter()
-                        .any(|i| i.contains("not this home's plugin")),
-                    "{stale:?}"
+                assert_eq!(
+                    verify_schema(&merged.content).issues,
+                    [format!(
+                        "the mount entry points at {}, not this home's plugin ({})",
+                        crate::display_path(&mounted),
+                        crate::display_path(&plugin_path().unwrap())
+                    )]
                 );
             });
 
@@ -866,21 +868,38 @@ mod tests {
         };
         // Absolute on each platform: Windows needs the drive prefix.
         let abs = if cfg!(windows) { "C:/abs" } else { "/abs" };
-        let issues: Vec<String> = temp_env::with_var("DSH_HOME", Some(&home), || {
-            [abs, "rel"]
-                .iter()
-                .map(|root| {
-                    format!(
-                        "- insert:\n    - id: pixtuoid\n      name: \"{root}\\e]0;pwned\\a\\u202E/p.mjs\"\n"
-                    )
-                })
-                .flat_map(|content| verify_schema(&content).issues)
-                .collect()
-        });
-        assert!(
-            issues.iter().any(|i| i.contains("not this home's plugin"))
-                && issues.iter().any(|i| i.contains("not absolute")),
-            "both arms must fire: {issues:?}"
+        let named = |root: &str| PathBuf::from(format!("{root}\u{1b}]0;pwned\u{7}\u{202e}/p.mjs"));
+        let (issues, plugin): (Vec<String>, PathBuf) = temp_env::with_var(
+            "DSH_HOME",
+            Some(&home),
+            || {
+                let issues = [abs, "rel"]
+                    .iter()
+                    .map(|root| {
+                        format!(
+                            "- insert:\n    - id: pixtuoid\n      name: \"{root}\\e]0;pwned\\a\\u202E/p.mjs\"\n"
+                        )
+                    })
+                    .flat_map(|content| verify_schema(&content).issues)
+                    .collect();
+                (issues, plugin_path().unwrap())
+            },
+        );
+        assert_eq!(
+            issues,
+            [
+                format!(
+                    "the mount entry points at {}, not this home's plugin ({})",
+                    crate::display_path(&named(abs)),
+                    crate::display_path(&plugin)
+                ),
+                format!(
+                    "the mount entry's plugin path {} is not absolute — dsh's loader only \
+                     imports bare absolute paths",
+                    crate::display_path(&named("rel"))
+                ),
+            ],
+            "both arms must fire"
         );
         for issue in &issues {
             assert_eq!(&crate::strip_control_chars(issue), issue);

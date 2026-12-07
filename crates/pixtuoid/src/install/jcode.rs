@@ -6,7 +6,7 @@ use anyhow::{Result, ensure};
 use toml::{Table, Value};
 
 use super::hook_cmd::{SOURCE_FLAG, shell_single_quote};
-use super::merge::{hook_path_str, install_toml_table, open_toml_table, toml_merge_outcome};
+use super::merge::{self, hook_path_str, install_toml_table, open_toml_table, toml_merge_outcome};
 use super::target::MergeOutcome;
 use super::verify::{SchemaParse, ShimRef, assemble};
 use pixtuoid_core::source::jcode::SOURCE_NAME;
@@ -84,7 +84,9 @@ fn refuse_foreign_commands(hooks: &toml_edit::Table) -> Result<()> {
         });
         ensure!(
             valid,
-            "`hooks.{event}` is neither a command nor an array of them — refusing to overwrite"
+            merge::refusal(format_args!(
+                "`hooks.{event}` is neither a command nor an array of them"
+            ))
         );
     }
     Ok(())
@@ -223,6 +225,14 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verify_schema_reports_broken_on_unparseable_toml() {
+        let res = verify_schema("not = = toml");
+        assert_eq!(res.shim, ShimRef::Unknown);
+        assert_eq!(res.issues, ["config.toml no longer parses as TOML"]);
+        assert!(res.by_hand.is_empty(), "{:?}", res.by_hand);
+    }
 
     fn command() -> String {
         hook_command(

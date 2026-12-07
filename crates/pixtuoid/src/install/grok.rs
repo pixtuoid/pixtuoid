@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 use crate::install::hook_cmd::SOURCE_ENV;
 use crate::install::io;
-use crate::install::verify::{SchemaParse, ShimRef, reconnect};
+use crate::install::verify::{SchemaParse, ShimRef};
 
 /// The KEY is the detection signal; the value is only a human note for anyone
 /// who opens the file.
@@ -175,14 +175,13 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content.trim()) else {
         return SchemaParse::broken("the grok hooks file no longer parses as JSON");
     };
-    let reconnect = reconnect(pixtuoid_core::source::grok::SOURCE_NAME);
     let mut issues = Vec::new();
     let mut shim = ShimRef::Unknown;
     let hooks = doc.get("hooks").and_then(|h| h.as_object());
     for event in GROK_EVENTS {
         let Some(groups) = hooks.and_then(|h| h.get(*event)).and_then(|g| g.as_array()) else {
             issues.push(format!(
-                "registered grok event {event} has no hook entry — an older install; {reconnect}"
+                "registered grok event {event} has no hook entry — an older install"
             ));
             continue;
         };
@@ -190,7 +189,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             if group.get("matcher").is_some() {
                 issues.push(format!(
                     "grok event {event} carries a matcher — upstream rejects the group \
-                     (that event's hook never fires); {reconnect}"
+                     (that event's hook never fires)"
                 ));
             }
             for handler in group
@@ -206,7 +205,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                 {
                     issues.push(format!(
                         "grok event {event}'s handler lost its {SOURCE_ENV} env — events \
-                         would attribute to claude-code and be dropped; {reconnect}"
+                         would attribute to claude-code and be dropped"
                     ));
                 }
                 if let Some(cmd) = handler.get("command").and_then(|c| c.as_str())
@@ -367,33 +366,36 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("SubagentStart");
-        let half_dead = verify_schema(&doc.to_string());
-        assert!(
-            half_dead
-                .issues
-                .iter()
-                .any(|i| i.contains("SubagentStart") && i.ends_with("reconnect Grok Build"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            ["registered grok event SubagentStart has no hook entry \u{2014} an older install"]
         );
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]["SessionEnd"][0]["hooks"][0]["env"] = json!({});
-        assert!(
-            verify_schema(&doc.to_string())
-                .issues
-                .iter()
-                .any(|i| i.contains("PIXTUOID_SOURCE"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            [
+                "grok event SessionEnd's handler lost its PIXTUOID_SOURCE env \u{2014} events \
+              would attribute to claude-code and be dropped"
+            ]
         );
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
         doc["hooks"]["SessionStart"][0]["matcher"] = json!("*");
-        assert!(
-            verify_schema(&doc.to_string())
-                .issues
-                .iter()
-                .any(|i| i.contains("matcher"))
+        assert_eq!(
+            verify_schema(&doc.to_string()).issues,
+            [
+                "grok event SessionStart carries a matcher \u{2014} upstream rejects the group \
+              (that event's hook never fires)"
+            ]
         );
 
-        assert!(!verify_schema("not json").issues.is_empty());
+        // The connect rewrites the whole file it owns.
+        assert_eq!(
+            verify_schema("not json").issues,
+            ["the grok hooks file no longer parses as JSON"]
+        );
     }
 
     #[test]

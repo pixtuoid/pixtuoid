@@ -476,7 +476,7 @@ impl HostCli {
         self.locate().with_context(|| {
             format!(
                 "`{command}` is not on PATH; pixtuoid installs its hooks as a plugin \
-                 through it — put it on PATH and reconnect"
+                 through it — put it on PATH"
             )
         })
     }
