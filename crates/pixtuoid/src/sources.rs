@@ -424,8 +424,7 @@ mod made {
 
     /// A change this build made: the closed token it is reported under, held
     /// from where it is made, since [`Changed`]'s outcome is open to a newer
-    /// server's. A token and its [`Changed`] are paired only by [`Made::new`],
-    /// which derives one from the other, and `Made::no_cli`.
+    /// server's.
     #[derive(Debug, PartialEq, Eq)]
     pub(crate) struct Made {
         outcome: WireOutcome,
@@ -700,14 +699,13 @@ fn change_from(
     if on && !present() {
         return Made::no_cli(sid);
     }
-    let action = plan(on, connected.is_connected(sid), || broken_install(sid));
-    // What the device's line points at: this is where the two failures part.
-    let by_hand = matches!(action, Action::ByHand(_));
-    let done = match action {
-        Action::Connect => connect_source(cfg, connected, sid),
-        Action::Disconnect => disconnect_source(cfg, connected, sid),
+    // Each arm decides what the device's line points at, so a later variant
+    // can't inherit the wrong half's command.
+    let (done, by_hand) = match plan(on, connected.is_connected(sid), || broken_install(sid)) {
+        Action::Connect => (connect_source(cfg, connected, sid), false),
+        Action::Disconnect => (disconnect_source(cfg, connected, sid), false),
         Action::NoOp => return unchanged(sid, on),
-        Action::ByHand(why) => Err(anyhow::Error::msg(why)),
+        Action::ByHand(why) => (Err(anyhow::Error::msg(why)), true),
     };
     done.unwrap_or_else(|e| {
         tracing::warn!(source = sid, error = ?e, "a device's change failed");
@@ -1951,7 +1949,8 @@ mod tests {
         assert!(!is_connected(&cfg, "copilot"));
     }
 
-    /// A failure's reason can quote a path or another CLI's config.
+    /// A failure's reason can quote a path or another CLI's config, so the line
+    /// names the command that reproduces it instead.
     #[cfg(feature = "serve")]
     #[test]
     fn a_failed_changes_reason_never_reaches_the_wire() {
@@ -1967,6 +1966,8 @@ mod tests {
 
         let failed = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
         assert_eq!(failed.outcome(), Outcome::Failed);
+        let said = failed.line("Copilot CLI");
+        assert!(said.contains("`pixtuoid connect copilot`"), "{said}");
         let line = serde_json::to_string(&Answer::Changed(failed)).unwrap();
         assert!(!line.contains("sentinel"), "{line}");
     }

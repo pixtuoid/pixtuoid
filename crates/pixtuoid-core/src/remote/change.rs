@@ -25,7 +25,7 @@ pub struct Changed {
     no_cli: bool,
     /// A [`Outcome::Failed`] the server refused rather than attempted, so the
     /// reason is a verdict it can re-derive and not an error only a re-run
-    /// reproduces. [`Self::line`] picks the surface from it.
+    /// reproduces. [`Self::line`] picks the command from it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     by_hand: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -120,12 +120,12 @@ impl Changed {
             Outcome::NoOp => nothing_to_do(display_name),
             Outcome::Failed => {
                 let op = if *on { "connect" } else { "disconnect" };
-                // Each command answers only its own half. A refused change is a
-                // verdict `doctor` re-derives, and re-running the op would
-                // rewrite its own keys and report success instead. An op that
-                // errored is the other way round: it reproduces its reason when
-                // it runs again, while `doctor` reads no install for a source
-                // the failure left unconnected.
+                // Each command answers only its own half. `doctor` re-derives
+                // the verdict that refused the change, which a re-run of the op
+                // can instead run past and report success for; an op that
+                // errored reproduces its reason when it runs again, while
+                // `doctor` reads no install for a source the failure left
+                // unconnected.
                 return if *by_hand {
                     format!(
                         "{display_name}: {op} failed \u{2014} `pixtuoid doctor` on the server says why"
