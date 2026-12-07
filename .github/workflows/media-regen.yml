@@ -36,12 +36,7 @@ jobs:
       - uses: ./.github/actions/setup-alsa
       - uses: ./.github/actions/setup-cargo-just
         with:
-          tools: just uv
-      # The `demo` gif's optimizer; the runner image doesn't ship it.
-      - uses: ./.github/actions/apt-install
-        with:
-          packages: gifsicle
-          recommends: 'false'
+          tools: just uv conda:gifsicle
       - run: just gen-media --only docs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

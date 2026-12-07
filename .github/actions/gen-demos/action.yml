@@ -15,6 +15,8 @@ runs:
 
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-alsa
+    # Not mise.toml's conda ffmpeg: the job's setup-tools runs before the cache
+    # check above, so it would restore that prefix, hundreds of MB, every run.
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/apt-install
       with:
