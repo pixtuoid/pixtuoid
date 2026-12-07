@@ -575,16 +575,15 @@ fn wait_out(
         (drain(child.stdout().take())?, drain(child.stderr().take())?)
     };
     let status = loop {
-        if let Some(status) = locked(child).try_wait()? {
+        // The CLI's own exit, not its Job Object's, which waits on every helper
+        // it leaves running (process-wrap's `JobObjectChild::try_wait`).
+        if let Some(status) = locked(child).inner_mut().try_wait()? {
             break status;
         }
         if std::time::Instant::now() >= deadline {
             let mut child = locked(child);
             child.start_kill()?;
-            // Reaped, so no zombie outlives the run. Not on Windows:
-            // process-wrap's wait there waits out every process in the job,
-            // whose exit message is "not guaranteed"
-            // (<https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_associate_completion_port>).
+            // Reaped, so no zombie outlives the run; Windows keeps none.
             #[cfg(unix)]
             child.wait()?;
             return Ok(None);
@@ -1518,6 +1517,21 @@ mod tests {
             let pid = std::fs::read_to_string(&sleeper).unwrap();
             assert!(gone(pid.trim()), "{then}: the sleeper outlived the run");
         }
+    }
+
+    /// A CLI that leaves a helper running, the pipes not held, is done when it
+    /// exits: the helper is not the run's to wait out.
+    #[test]
+    fn a_cli_is_done_when_it_exits_whatever_it_leaves_running() {
+        let (unix, windows) = crate::install::tests::leave_running(HANG.as_secs());
+        // Half the helper's hang, so a run that waits it out fails.
+        let out = with_fake(
+            &format!("{unix}\necho done"),
+            &format!("{windows}\r\necho done"),
+            || FAKE.run_within(&[], HANG / 2),
+        )
+        .unwrap();
+        assert!(out.contains("done"), "{out}");
     }
 
     /// A quit's kill takes a running CLI's whole group or Job Object: the run

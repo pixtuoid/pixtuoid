@@ -523,10 +523,7 @@ fn probe_versions<'a, A: AsRef<[&'a str]>>(
 /// A source's `<cli> --version` (argv from the static registry, never user
 /// input), killed with its whole process group (Unix) or Job Object (Windows)
 /// once `deadline` passes: a launcher can leave the hung work to a child of its
-/// own. A NONZERO exit's text never shows as a version. On process-wrap's tokio
-/// side: 10.0.1's std Job Object has no kill on close (`src/std/job_object.rs:106`)
-/// until 11.0.0 (<https://github.com/watchexec/process-wrap/pull/69>), and the
-/// tokio side's `KillOnDrop` has one (`src/tokio/job_object.rs:86`).
+/// own. A NONZERO exit's text never shows as a version.
 async fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersion {
     use std::process::Stdio;
     let Some((cmd, args)) = argv.split_first() else {
@@ -558,7 +555,10 @@ async fn probe_version(argv: &[&str], deadline: std::time::Duration) -> Installe
     };
     let (stdout, stderr) = (child.stdout().take(), child.stderr().take());
     let ran = tokio::time::timeout(deadline, async {
-        tokio::join!(child.wait(), read_all(stdout), read_all(stderr))
+        // The CLI's own exit, not its Job Object's, which waits on every helper
+        // it leaves running (process-wrap's `JobObjectChild::wait`).
+        let exited = child.inner_mut().wait();
+        tokio::join!(exited, read_all(stdout), read_all(stderr))
     })
     .await;
     let (status, stdout, stderr) = match ran {
@@ -1424,7 +1424,6 @@ mod tests {
     use super::*;
     use crate::run_log::LogLocation;
     use crate::test_capture::capture;
-    #[cfg(unix)]
     use std::time::Duration;
 
     /// The plain-text plumbing: `Ink { on: false }` must be a byte-for-byte
@@ -2264,6 +2263,28 @@ mod tests {
             "the launcher's child {} outlived the probe",
             pid.trim()
         );
+    }
+
+    /// A CLI that leaves a helper running has answered when it exits: the
+    /// helper is not the probe's to wait out.
+    #[test]
+    fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
+        const HELPER: Duration = Duration::from_secs(10);
+        let dir = tempfile::tempdir().unwrap();
+        let (unix, windows) = crate::install::tests::leave_running(HELPER.as_secs());
+        let (unix, windows) = (
+            format!("#!/bin/sh\n{unix}\necho 1.2.3\n"),
+            format!("@echo off\r\n{windows}\r\necho 1.2.3\r\n"),
+        );
+        crate::install::tests::fake_on_path(dir.path(), &[("leaver", &unix, &windows)]);
+        #[cfg(unix)]
+        let cli = dir.path().join("leaver");
+        #[cfg(windows)]
+        let cli = dir.path().join("leaver.cmd");
+        let cli = cli.display().to_string();
+        // Half the helper's hang, so a probe that waits it out runs out of time.
+        let got = probe_versions(&[Some([cli.as_str()])], HELPER / 2).unwrap();
+        assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 
     /// Two CLIs that each answer only once the other has started: probed one
