@@ -555,10 +555,8 @@ pub(crate) fn output_within(
     command.wrap(process_wrap::std::ProcessGroup::leader());
     #[cfg(windows)]
     command.wrap(process_wrap::std::JobObject);
-    let (child, _listed) = spawn_listed(
-        || Ok(std::sync::Arc::new(std::sync::Mutex::new(command.spawn()?))),
-        handle_of,
-    )?;
+    let (child, _listed) =
+        spawn_listed(|| Ok(std::sync::Arc::new(std::sync::Mutex::new(command.spawn()?))))?;
     // Killed before `_listed` drops, so no error unlists a running group.
     wait_out(&child, deadline).inspect_err(|_| {
         let _ = locked(&child).start_kill();
@@ -613,12 +611,15 @@ type Shared = std::sync::Arc<std::sync::Mutex<Box<dyn process_wrap::std::ChildWr
 
 /// How [`kill_running`] reaches `child`, which leads its group (Unix) or sits
 /// in its Job Object (Windows).
-fn handle_of(child: &Shared) -> Option<KillHandle> {
+fn handle_of(child: &Shared) -> KillHandle {
     #[cfg(unix)]
-    let handle = locked(child).id();
+    {
+        locked(child).id()
+    }
     #[cfg(windows)]
-    let handle = std::sync::Arc::clone(child);
-    Some(handle)
+    {
+        std::sync::Arc::clone(child)
+    }
 }
 
 /// `child`, locked: [`kill_running`] takes it on Windows too, where no holder may block.
@@ -633,12 +634,12 @@ fn locked(child: &Shared) -> std::sync::MutexGuard<'_, Box<dyn process_wrap::std
 /// foreground group only
 /// (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/V1_chap11.html#tag_11_01_09>).
 #[cfg(unix)]
-pub(crate) type KillHandle = u32;
+type KillHandle = u32;
 
 /// How [`kill_running`] reaches a running CLI: its child, whose kill
 /// terminates its Job Object.
 #[cfg(windows)]
-pub(crate) type KillHandle = Shared;
+type KillHandle = Shared;
 
 /// The CLIs this process runs through [`spawn_listed`].
 struct Running {
@@ -659,13 +660,12 @@ fn running() -> std::sync::MutexGuard<'static, Running> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The CLI `spawn` starts, with its `handle` listed in [`RUNNING`] for as long
-/// as the guard lives; refused once [`kill_running`] has closed the list.
-/// Spawned under its lock, so no CLI starts between the kill and the close.
-pub(crate) fn spawn_listed<C>(
-    spawn: impl FnOnce() -> std::io::Result<C>,
-    handle: impl FnOnce(&C) -> Option<KillHandle>,
-) -> std::io::Result<(C, Listed)> {
+/// The CLI `spawn` starts, listed in [`RUNNING`] for as long as the guard
+/// lives; refused once [`kill_running`] has closed the list. Spawned under its
+/// lock, so no CLI starts between the kill and the close.
+fn spawn_listed(
+    spawn: impl FnOnce() -> std::io::Result<Shared>,
+) -> std::io::Result<(Shared, Listed)> {
     // Not on Windows, where the console's Ctrl-C reaches every process
     // attached to it, the CLI's included
     // (<https://learn.microsoft.com/en-us/windows/console/ctrl-c-and-ctrl-break-signals>).
@@ -676,24 +676,25 @@ pub(crate) fn spawn_listed<C>(
         return Err(std::io::Error::other("pixtuoid is quitting"));
     }
     let child = spawn()?;
-    let handle = handle(&child);
-    running.handles.extend(handle.iter().cloned());
+    let handle = handle_of(&child);
+    #[cfg(unix)]
+    running.handles.push(handle);
+    #[cfg(windows)]
+    running.handles.push(std::sync::Arc::clone(&handle));
     Ok((child, Listed(handle)))
 }
 
 /// A CLI's place in [`RUNNING`].
-pub(crate) struct Listed(Option<KillHandle>);
+struct Listed(KillHandle);
 
 impl Drop for Listed {
     fn drop(&mut self) {
-        if let Some(listed) = &self.0 {
-            #[cfg(unix)]
-            running().handles.retain(|group| group != listed);
-            #[cfg(windows)]
-            running()
-                .handles
-                .retain(|child| !std::sync::Arc::ptr_eq(child, listed));
-        }
+        #[cfg(unix)]
+        running().handles.retain(|&group| group != self.0);
+        #[cfg(windows)]
+        running()
+            .handles
+            .retain(|child| !std::sync::Arc::ptr_eq(child, &self.0));
     }
 }
 
@@ -1623,32 +1624,29 @@ mod tests {
         let (started, spawning) = std::sync::mpsc::channel();
         let (release, held) = std::sync::mpsc::channel::<()>();
         let spawner = std::thread::spawn(move || {
-            spawn_listed(
-                || {
-                    let _ = started.send(());
-                    let _ = held.recv();
-                    #[cfg(unix)]
-                    let hangs = {
-                        let mut sleep = std::process::Command::new("sleep");
-                        sleep.arg(HANG.as_secs().to_string());
-                        sleep
-                    };
-                    #[cfg(windows)]
-                    let hangs = {
-                        let mut ping = std::process::Command::new("ping");
-                        ping.args(["-n", &HANG.as_secs().to_string(), "127.0.0.1"]);
-                        ping
-                    };
-                    let mut command = process_wrap::std::CommandWrap::from(hangs);
-                    command.command_mut().stdout(std::process::Stdio::null());
-                    #[cfg(unix)]
-                    command.wrap(process_wrap::std::ProcessGroup::leader());
-                    #[cfg(windows)]
-                    command.wrap(process_wrap::std::JobObject);
-                    Ok(std::sync::Arc::new(std::sync::Mutex::new(command.spawn()?)))
-                },
-                handle_of,
-            )
+            spawn_listed(|| {
+                let _ = started.send(());
+                let _ = held.recv();
+                #[cfg(unix)]
+                let hangs = {
+                    let mut sleep = std::process::Command::new("sleep");
+                    sleep.arg(HANG.as_secs().to_string());
+                    sleep
+                };
+                #[cfg(windows)]
+                let hangs = {
+                    let mut ping = std::process::Command::new("ping");
+                    ping.args(["-n", &HANG.as_secs().to_string(), "127.0.0.1"]);
+                    ping
+                };
+                let mut command = process_wrap::std::CommandWrap::from(hangs);
+                command.command_mut().stdout(std::process::Stdio::null());
+                #[cfg(unix)]
+                command.wrap(process_wrap::std::ProcessGroup::leader());
+                #[cfg(windows)]
+                command.wrap(process_wrap::std::JobObject);
+                Ok(std::sync::Arc::new(std::sync::Mutex::new(command.spawn()?)))
+            })
         });
         spawning.recv().expect("the spawn begins");
         let killer = std::thread::spawn(kill_running);
@@ -1672,13 +1670,10 @@ mod tests {
     fn no_cli_starts_once_a_quit_has_killed_the_running() {
         kill_running();
         let mut spawned = false;
-        let refused = spawn_listed(
-            || {
-                spawned = true;
-                Ok(())
-            },
-            |_: &()| None,
-        );
+        let refused = spawn_listed(|| {
+            spawned = true;
+            Err(std::io::Error::other("no CLI to spawn"))
+        });
         assert!(
             refused.is_err() && !spawned,
             "a CLI was spawned past the quit"
