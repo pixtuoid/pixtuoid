@@ -539,7 +539,7 @@ const EXIT_POLL: Duration = Duration::from_millis(20);
 /// `command`'s output with stdin null, or `None` past `limit`. Past it, or on an
 /// error, its process group (Unix) or Job Object (Windows) is killed: a launcher
 /// can leave the hung work to a child of its own.
-fn output_within(
+pub(crate) fn output_within(
     command: std::process::Command,
     limit: Duration,
 ) -> std::io::Result<Option<std::process::Output>> {
