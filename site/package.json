@@ -38,7 +38,7 @@
     "@astrojs/rss": "4.0.19",
     "@eslint/js": "^10.0.1",
     "@lhci/cli": "0.16.1",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.65.2",
     "@types/node": "^26.6.11",
     "astro": "^7.4.13",
     "beautiful-mermaid": "^1.1.3",
