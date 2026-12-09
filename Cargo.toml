@@ -156,7 +156,7 @@ vec1               = { version = "1.12", features = ["serde"] }
 semver             = "1"
 # 0.61 to match the major tokio already pulls (via mio) on Windows — a second
 # windows-sys major would double-compile the bindings.
-windows-sys        = "0.61"
+windows-sys        = "0.101"
 # Already in the tree through notify's walkdir: a Windows file id.
 winapi-util        = "0.1"
 # CodSpeed's compat crate, plain criterion when CodSpeed is inactive
