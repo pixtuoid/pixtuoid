@@ -1075,13 +1075,14 @@ setup-tools:
     # skip it. CI runs every gate itself, so a skipped local hook still meets
     # them at merge.
     git config core.hooksPath .githooks
-    mise install
     # The rust-analyzer component powers the editor / AI-agent LSP (go-to-def,
     # find-references — the tool the "change all N keying sites in lockstep"
     # invariants depend on). rust-toolchain.toml pins only rustfmt+clippy, so
     # without this the `~/.cargo/bin/rust-analyzer` rustup shim errors with
-    # "Unknown binary" and the LSP silently degrades to grep. Idempotent.
+    # "Unknown binary" and the LSP silently degrades to grep. Idempotent, and
+    # ahead of the install for the hook path's reason.
     rustup component add rust-analyzer
+    mise install
 
 # The pixel comparator is the primitive under `gen-check` and
 # `gen-media-check`; an always-green comparator reports success for any render
