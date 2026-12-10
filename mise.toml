@@ -31,5 +31,14 @@ cargo-insta = "latest"
 "cargo:cargo-fuzz" = "latest"
 # `cargo set-version --workspace` (docs/CONTRIBUTING.md#releasing).
 "cargo:cargo-edit" = "latest"
+# The version the api/ goldens are reproducible against, tool-exact: another one
+# rewrites them all.
+"cargo:cargo-public-api" = "0.52.0"
 # The version gen-wasm's sha256 check covers.
 "aqua:WebAssembly/binaryen" = "133"
+# gen-media's encoders. The backend is named: past conda, ffmpeg's registry entry
+# falls back to an archived source build
+# (https://github.com/jdx/mise/blob/v2026.12.4/registry/ffmpeg.toml), and
+# gifsicle has no entry.
+"conda:ffmpeg" = "latest"
+"conda:gifsicle" = "latest"

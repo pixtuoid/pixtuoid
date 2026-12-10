@@ -67,10 +67,6 @@ SELF_GATED := "':!:site/' ':!:integrations/'"
 # build.sh installs it itself, unchecked.
 API_NIGHTLY := "nightly-2026-10-22"
 
-# The cargo-public-api the api/ goldens are reproducible against — tool-exact:
-# a different version rewrites them all.
-API_PUBLIC_API := "0.52.0"
-
 # The rustdoc JSON `format_version` API_NIGHTLY writes, whose shape the
 # api-surface leak check reads: it moves with API_NIGHTLY.
 API_JSON_FORMAT := "61"
@@ -528,14 +524,16 @@ api-surface mode="": _api-toolchain
 api-surface-check: (api-surface "check")
 
 # Both halves of the goldens' reproducibility contract: the pinned nightly, and
-# refuse a mismatched cargo-public-api.
+# refuse a cargo-public-api other than mise.toml's: until `mise install` provides
+# a new pin, PATH's next copy (a stale `$CARGO_HOME/bin` one) runs instead.
 [private]
 _api-toolchain: _nightly
     #!/usr/bin/env bash
     set -euo pipefail
     have="$(cargo public-api --version | awk '{print $NF}')"
-    if [ "$have" != "{{ API_PUBLIC_API }}" ]; then
-        echo "error: cargo-public-api $have installed, goldens need {{ API_PUBLIC_API }} (just setup-tools)" >&2
+    want="$(yq -e -p toml -oy '.tools["cargo:cargo-public-api"]' mise.toml)"
+    if [ "$have" != "$want" ]; then
+        echo "error: cargo-public-api $have on PATH, goldens need mise.toml's $want (mise install)" >&2
         exit 1
     fi
 
@@ -551,10 +549,6 @@ _nightly:
         rustup toolchain install {{ API_NIGHTLY }} --profile minimal
     }
     just _toolchain-covers "$(rustup run {{ API_NIGHTLY }} rustc --version | cut -d' ' -f2)" API_NIGHTLY
-
-[private]
-_install-public-api:
-    cargo binstall -y cargo-public-api@{{ API_PUBLIC_API }}
 
 # The web crates' `pub` surface is the wasm exports the site's JS calls,
 # outside the workspace: hawk's `--exclude-crate` case.
@@ -1071,8 +1065,6 @@ preflight mode="":
     *) echo "usage: just preflight [full]" >&2; exit 2 ;;
     esac
 
-# Install the dev tools every check + recipe relies on (idempotent): mise.toml's
-# through mise, then cargo-public-api at API_PUBLIC_API's tool-exact pin.
 [doc('Install the dev tools the checks + recipes need (idempotent)')]
 [group('meta')]
 setup-tools:
@@ -1083,14 +1075,14 @@ setup-tools:
     # skip it. CI runs every gate itself, so a skipped local hook still meets
     # them at merge.
     git config core.hooksPath .githooks
-    mise install
     # The rust-analyzer component powers the editor / AI-agent LSP (go-to-def,
     # find-references — the tool the "change all N keying sites in lockstep"
     # invariants depend on). rust-toolchain.toml pins only rustfmt+clippy, so
     # without this the `~/.cargo/bin/rust-analyzer` rustup shim errors with
-    # "Unknown binary" and the LSP silently degrades to grep. Idempotent.
+    # "Unknown binary" and the LSP silently degrades to grep. Idempotent, and
+    # ahead of the install for the hook path's reason.
     rustup component add rust-analyzer
-    just _install-public-api
+    mise install
 
 # The pixel comparator is the primitive under `gen-check` and
 # `gen-media-check`; an always-green comparator reports success for any render
