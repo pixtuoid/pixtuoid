@@ -1385,6 +1385,7 @@ mod tests {
     use super::*;
     use crate::run_log::LogLocation;
     use crate::test_capture::capture;
+    #[cfg(unix)]
     use std::time::Duration;
 
     /// The plain-text plumbing: `Ink { on: false }` must be a byte-for-byte
@@ -2230,9 +2231,9 @@ mod tests {
     /// helper is not the probe's to wait out.
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
-        const HANG: Duration = Duration::from_secs(10);
+        use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
         let dir = tempfile::tempdir().unwrap();
-        let (unix, windows) = crate::install::tests::leave_running(HANG.as_secs());
+        let (unix, windows) = leave_running();
         let (unix, windows) = (
             format!("#!/bin/sh\n{unix}\necho 1.2.3\n"),
             format!("@echo off\r\n{windows}\r\necho 1.2.3\r\n"),
@@ -2243,8 +2244,7 @@ mod tests {
         #[cfg(windows)]
         let cli = dir.path().join("leaver.cmd");
         let cli = cli.display().to_string();
-        // Half the helper's hang, so a probe that waits it out runs out of time.
-        let got = probe_versions(&[Some([cli.as_str()])], HANG / 2);
+        let got = probe_versions(&[Some([cli.as_str()])], LEAVE_RUNNING_DEADLINE);
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 
