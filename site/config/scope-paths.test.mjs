@@ -1,5 +1,5 @@
-// A rendered doc is a site build input, yet whether a PR runs that build is
-// decided by site.yml's `scope` path list, which no build reads.
+// Rendered docs and demo inputs are site build inputs, yet whether a PR runs
+// that build is decided by site.yml's `scope` path list, which no build reads.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,6 +8,16 @@ import { visit } from 'unist-util-visit';
 import { BLOG_DIR, postFile, postIds } from './blog.mjs';
 import { DOC_DIR } from './docs.mjs';
 import docs from '../src/docs.json' with { type: 'json' };
+
+const repoFile = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+
+const scopePaths = () => {
+  const scope = /id: scope\n\s+with:(?:\n\s+#.*)*\n\s+paths: (.+)/.exec(
+    repoFile('.github/workflows/site.yml')
+  );
+  assert.ok(scope, "site.yml's `id: scope` step has no single-line `paths:` under `with:`");
+  return scope[1].split(' ');
+};
 
 // What a post shows from the repo's docs directory: an image whose path climbs out of site/ to it.
 const shown = (id) => {
@@ -26,15 +36,30 @@ const shown = (id) => {
 };
 
 test("site.yml's scope paths name exactly the docs the site renders and what its posts show", () => {
-  const scope = /id: scope\n\s+with:(?:\n\s+#.*)*\n\s+paths: (.+)/.exec(
-    readFileSync(new URL('../../.github/workflows/site.yml', import.meta.url), 'utf8')
-  );
-  assert.ok(scope, "site.yml's `id: scope` step has no single-line `paths:` under `with:`");
-  const listed = scope[1].split(' ').filter((p) => p.startsWith(`${DOC_DIR}/`));
+  const listed = scopePaths().filter((p) => p.startsWith(`${DOC_DIR}/`));
   // Equality, not a subset: path-changed fails every later PR on a listed path
   // that no longer exists, so a renamed doc's old path must not outlive its roster entry.
   assert.deepEqual(
     listed.sort(),
     [...new Set([...docs.map((d) => `${DOC_DIR}/${d.file}`), ...postIds().flatMap(shown)])].sort()
+  );
+});
+
+// gen-demos' cache key is the list of what the demos are a function of, and no
+// light-tier job but `check` runs gen-demos.
+test("site.yml's scope paths cover every gen-demos input but the engine", () => {
+  const key = /key: site-demos-\$\{\{ hashFiles\((.+)\) \}\}/.exec(
+    repoFile('.github/actions/gen-demos/action.yml')
+  );
+  assert.ok(key, "gen-demos' cache key is no single-line `site-demos-${{ hashFiles(...) }}`");
+  // site.yml's scope leaves the engine to the full tier's `check`.
+  const engine = new Set(['crates/**', 'Cargo.lock']);
+  const listed = scopePaths();
+  const covered = (input) => listed.some((p) => input === p || input.startsWith(`${p}/`));
+  assert.deepEqual(
+    [...key[1].matchAll(/'([^']+)'/g)]
+      .map((m) => m[1])
+      .filter((input) => !engine.has(input) && !covered(input)),
+    []
   );
 });

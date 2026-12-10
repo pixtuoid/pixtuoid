@@ -39,9 +39,9 @@ jobs:
       - if: steps.lockfile.outputs.changed == 'true'
         run: npm run audit
 
-  # A PR that changes the page, a doc it renders or its web crates runs `check`
-  # on the light tier too, so a page that fails it reds the PR before it
-  # queues rather than failing a batch.
+  # A PR that changes the page, a doc it renders, its web crates or a demo
+  # input outside the engine runs `check` on the light tier too, so a page that
+  # fails it reds the PR before it queues rather than failing a batch.
   scope:
     name: site runtime in scope
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
       - uses: ./.github/actions/path-changed
         id: scope
         with:
-          paths: site docs/CONFIGURATION.md docs/ARCHITECTURE.md docs/CONTRIBUTING.md docs/HOW-WE-BUILD.md docs/images/looks-composite.png crates/pixtuoid-web crates/pixtuoid-web-music crates/pixtuoid-core/tests/sources/claude_code/fixtures/tool-run-hermetic .github/workflows/site.yml
+          paths: site docs/CONFIGURATION.md docs/ARCHITECTURE.md docs/CONTRIBUTING.md docs/HOW-WE-BUILD.md docs/images/looks-composite.png crates/pixtuoid-web crates/pixtuoid-web-music crates/pixtuoid-core/tests/sources/claude_code/fixtures/tool-run-hermetic scripts/gen-media.py scripts/media.json uv.lock .github/actions/gen-demos .github/workflows/site.yml
 
   check:
     name: demos · build · e2e
