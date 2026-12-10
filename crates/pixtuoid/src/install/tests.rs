@@ -1498,13 +1498,19 @@ pub(crate) fn fake_on_path(
     .unwrap()
 }
 
-/// The sh and cmd lines that leave a helper running `secs` past the fake's own
-/// exit, holding none of its pipes. On Windows, `ping` joins the fake's Job
-/// Object, as a process a member creates does
+/// The deadline a run of a [`leave_running`] fake gets: room for its Windows
+/// line's PowerShell start, which can stall for seconds, and half the helper's
+/// life, so a run that waits the helper out fails.
+pub(crate) const LEAVE_RUNNING_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The sh and cmd lines that leave a helper running past the fake's own exit,
+/// holding none of its pipes. On Windows, `ping` joins the fake's Job Object,
+/// as a process a member creates does
 /// (<https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects#managing-processes-in-jobs>);
-/// that `Start-Process`, starting it through the shell, hands it no pipe is
-/// opinion, unchecked on Windows.
-pub(crate) fn leave_running(secs: u64) -> (String, String) {
+/// `Start-Process`, starting it through the shell, hands it no pipe, or every
+/// Windows run of its callers would fail.
+pub(crate) fn leave_running() -> (String, String) {
+    let secs = (2 * LEAVE_RUNNING_DEADLINE).as_secs();
     (
         format!("sleep {secs} >/dev/null 2>&1 &"),
         format!(
