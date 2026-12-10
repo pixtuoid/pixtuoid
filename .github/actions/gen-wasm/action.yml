@@ -4,24 +4,24 @@ description: 'Runs `just gen-wasm` into site/public/wasm/, on the Rust toolchain
 runs:
   using: 'composite'
   steps:
-    - id: versions
+    - id: binaryen
       shell: bash
       run: |
         set -euo pipefail
-        binaryen="$(yq -e -p toml -oy '.tools["aqua:WebAssembly/binaryen"]' mise.toml)"
-        printf 'binaryen=%s\ntarball=%s\n' "$binaryen" /tmp/binaryen.tar.gz >>"$GITHUB_OUTPUT"
+        version="$(yq -e -p toml -oy '.tools["aqua:WebAssembly/binaryen"]' mise.toml)"
+        printf 'version=%s\ntarball=%s\n' "$version" /tmp/binaryen.tar.gz >>"$GITHUB_OUTPUT"
 
     # The tarball, not wasm-opt, so a restored copy still meets its sha256 check.
     - id: cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ steps.versions.outputs.tarball }}
-        key: binaryen-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.binaryen }}
+        path: ${{ steps.binaryen.outputs.tarball }}
+        key: binaryen-${{ runner.os }}-${{ runner.arch }}-${{ steps.binaryen.outputs.version }}
     - name: Install wasm-opt
       shell: bash
       env:
-        VER: ${{ steps.versions.outputs.binaryen }}
-        TARBALL: ${{ steps.versions.outputs.tarball }}
+        VER: ${{ steps.binaryen.outputs.version }}
+        TARBALL: ${{ steps.binaryen.outputs.tarball }}
       run: |
         set -euo pipefail
         url="https://github.com/WebAssembly/binaryen/releases/download/version_$VER/binaryen-version_${VER}-x86_64-linux.tar.gz"
@@ -33,7 +33,7 @@ runs:
     - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: ${{ steps.versions.outputs.tarball }}
+        path: ${{ steps.binaryen.outputs.tarball }}
         key: ${{ steps.cache.outputs.cache-primary-key }}
 
     - shell: bash

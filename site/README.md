@@ -27,7 +27,7 @@ the e2e's preview server share one port.
 `npm` alone, run `just site-demos` first.
 
 The live office runs from `public/wasm/`, which `just gen-wasm` builds (it
-needs Rust) and git ignores. Without it, `dev` and `verify` still work, and
+needs Rust and mise) and git ignores. Without it, `dev` and `verify` still work, and
 the office shows its poster.
 
 ## Checks

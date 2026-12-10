@@ -939,13 +939,15 @@ gen-wasm: (_targets "wasm32-unknown-unknown")
     #!/usr/bin/env bash
     set -eu
     cargo build $(printf -- '-p %s ' {{ WASM_CRATES }}) --target wasm32-unknown-unknown --profile wasm-release
-    # The CLI must match the crate's version exactly, so mise runs Cargo.lock's.
+    # The CLI must share the crate's schema version
+    # (https://github.com/wasm-bindgen/wasm-bindgen/blob/0.2.129/crates/shared/src/lib.rs#L13-L16),
+    # so mise runs the CLI release of Cargo.lock's version.
     bindgen=github:wasm-bindgen/wasm-bindgen
-    version="$(awk '$0 == "name = \"wasm-bindgen\"" { getline; gsub(/"/, "", $3); print $3; found = 1 } END { exit !found }' Cargo.lock)"
+    version="$(yq -e -p toml -oy '.package[] | select(.name == "wasm-bindgen") | .version' Cargo.lock)"
     for lib in {{ replace(WASM_CRATES, "-", "_") }}; do
-        # CI's setup-tools sets mise's tool allowlist
-        # (https://github.com/jdx/mise/blob/v2026.12.6/settings.toml#L787-L794),
-        # which drops even a tool named on the command line.
+        # CI's setup-tools sets mise's tool allowlist, which drops even a tool
+        # named on the command line
+        # (https://github.com/jdx/mise/blob/v2026.12.6/src/toolset/tool_request_set.rs#L185-L207).
         MISE_ENABLE_TOOLS="$bindgen" mise exec "$bindgen@$version" -- \
             wasm-bindgen --target web --out-dir site/public/wasm \
             "target/wasm32-unknown-unknown/wasm-release/$lib.wasm"
