@@ -945,8 +945,9 @@ gen-wasm: (_targets "wasm32-unknown-unknown")
     bindgen=github:wasm-bindgen/wasm-bindgen
     version="$(yq -e -p toml -oy '.package[] | select(.name == "wasm-bindgen") | .version' Cargo.lock)"
     for lib in {{ replace(WASM_CRATES, "-", "_") }}; do
-        # CI's setup-tools sets mise's tool allowlist, which drops even a tool
-        # named on the command line
+        # CI's setup-tools action (pixtuoid/.github) writes mise's tool
+        # allowlist to the job's env, which drops even a tool named on the
+        # command line
         # (https://github.com/jdx/mise/blob/v2026.12.6/src/toolset/tool_request_set.rs#L185-L207).
         MISE_ENABLE_TOOLS="$bindgen" mise exec "$bindgen@$version" -- \
             wasm-bindgen --target web --out-dir site/public/wasm \
