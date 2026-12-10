@@ -1385,6 +1385,7 @@ mod tests {
     use super::*;
     use crate::run_log::LogLocation;
     use crate::test_capture::capture;
+    #[cfg(unix)]
     use std::time::Duration;
 
     /// The plain-text plumbing: `Ink { on: false }` must be a byte-for-byte
