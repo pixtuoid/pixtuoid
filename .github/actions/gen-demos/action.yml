@@ -1,5 +1,5 @@
 name: 'Generate the site demos'
-description: 'Renders site/public/demos/ (clips, posters, stills) from this checkout via gen-media.py --only site, on the Rust toolchain, cache and uv its job set up'
+description: 'Renders site/public/demos/ (clips, posters, stills) from this checkout via gen-media.py --only site, on the Rust toolchain and cache its job set up'
 
 runs:
   using: 'composite'
@@ -15,11 +15,12 @@ runs:
 
     - if: steps.cache.outputs.cache-hit != 'true'
       uses: ./.github/actions/setup-alsa
+    # Here, not in the job's setup-cargo-just: that runs before the cache check
+    # above, so its mise cache would restore ffmpeg's conda prefix on every run.
     - if: steps.cache.outputs.cache-hit != 'true'
-      uses: ./.github/actions/apt-install
+      uses: pixtuoid/.github/.github/actions/setup-tools@main
       with:
-        packages: ffmpeg
-        recommends: 'false'
+        tools: just uv conda:ffmpeg
     - name: Render the demos
       if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
