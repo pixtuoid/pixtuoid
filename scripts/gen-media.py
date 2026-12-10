@@ -17,8 +17,8 @@ selected targets (scripts/compare-screenshots.py); video clips (.mp4/.webm) and 
 demo.gif are presence-checked only, since ffmpeg/gifsicle output is not
 byte-stable across versions. Exits non-zero on any drift.
 
-Requires Pillow (`just gen-media` provisions it) + mise.toml's ffmpeg + gifsicle
-for a full run (`--check` needs neither).
+Requires Pillow (`just gen-media` provisions it) + ffmpeg + gifsicle (mise.toml
+declares both) for a full run (`--check` needs neither).
 """
 
 import argparse

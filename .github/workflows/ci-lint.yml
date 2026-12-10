@@ -197,7 +197,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: pixtuoid/.github/.github/actions/setup-tools@main
         with:
-          tools: just cargo-binstall cargo:cargo-public-api
+          tools: just yq cargo:cargo-public-api
       - run: just api-surface-check
 
   # rustdoc warnings and doctests are invisible to clippy and nextest.

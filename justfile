@@ -531,7 +531,7 @@ _api-toolchain: _nightly
     #!/usr/bin/env bash
     set -euo pipefail
     have="$(cargo public-api --version | awk '{print $NF}')"
-    want="$(mise current cargo:cargo-public-api)"
+    want="$(yq -e -p toml -oy '.tools["cargo:cargo-public-api"]' mise.toml)"
     if [ "$have" != "$want" ]; then
         echo "error: cargo-public-api $have on PATH, goldens need mise.toml's $want (mise install)" >&2
         exit 1
