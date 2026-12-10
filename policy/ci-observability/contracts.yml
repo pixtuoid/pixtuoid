@@ -562,9 +562,9 @@
     - .github/workflows/release-plz.yml
   why: >-
     These jobs build and publish with the release tokens in scope (see
-    release-workflows-restore-no-cache), and mise.toml's tools are unpinned
-    `latest`: past just, setup-cargo-just's default, nothing it downloads runs
-    here.
+    release-workflows-restore-no-cache), and most of mise.toml's tools are
+    unpinned `latest`: past just, setup-cargo-just's default, nothing it
+    downloads runs here.
   assert: |
     all(.jobs[].steps[]?;
         if (.uses // "") | test("/setup-tools@") then .with.tools == "just"
