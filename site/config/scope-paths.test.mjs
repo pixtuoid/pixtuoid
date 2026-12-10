@@ -47,19 +47,21 @@ test("site.yml's scope paths name exactly the docs the site renders and what its
 
 // gen-demos' cache key is the list of what the demos are a function of, and no
 // light-tier job but `check` runs gen-demos.
-test("site.yml's scope paths cover every gen-demos input but the engine", () => {
+test("site.yml's scope paths cover every gen-demos input but the Rust workspace", () => {
   const key = /key: site-demos-\$\{\{ hashFiles\((.+)\) \}\}/.exec(
     repoFile('.github/actions/gen-demos/action.yml')
   );
   assert.ok(key, "gen-demos' cache key is no single-line `site-demos-${{ hashFiles(...) }}`");
-  // site.yml's scope leaves the engine to the full tier's `check`.
-  const engine = new Set(['crates/**', 'Cargo.lock']);
+  // Beyond its web crates, site.yml's scope leaves the Rust workspace to the full tier's `check`.
+  const rustWorkspace = new Set(['crates/**', 'Cargo.lock']);
   const listed = scopePaths();
+  // path-changed's `git diff -- <paths>` matches a directory to everything under it
+  // (https://github.com/git/git/blob/effcdde351a5f37d13f21ce6d2af9c61f156cfe6/tree-walk.c#L947-L961).
   const covered = (input) => listed.some((p) => input === p || input.startsWith(`${p}/`));
   assert.deepEqual(
     [...key[1].matchAll(/'([^']+)'/g)]
       .map((m) => m[1])
-      .filter((input) => !engine.has(input) && !covered(input)),
+      .filter((input) => !rustWorkspace.has(input) && !covered(input)),
     []
   );
 });

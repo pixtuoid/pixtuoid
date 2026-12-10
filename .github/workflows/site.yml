@@ -40,8 +40,8 @@ jobs:
         run: npm run audit
 
   # A PR that changes the page, a doc it renders, its web crates or a demo
-  # input outside the engine runs `check` on the light tier too, so a page that
-  # fails it reds the PR before it queues rather than failing a batch.
+  # input outside the Rust workspace runs `check` on the light tier too, so a
+  # page that fails it reds the PR before it queues rather than failing a batch.
   scope:
     name: site runtime in scope
     runs-on: ubuntu-latest
