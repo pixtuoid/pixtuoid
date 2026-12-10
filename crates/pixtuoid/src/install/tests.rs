@@ -1507,8 +1507,8 @@ pub(crate) const LEAVE_RUNNING_DEADLINE: std::time::Duration = std::time::Durati
 /// holding none of its pipes. On Windows, `ping` joins the fake's Job Object,
 /// as a process a member creates does
 /// (<https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects#managing-processes-in-jobs>);
-/// `Start-Process`, starting it through the shell, hands it no pipe, or every
-/// Windows run of its callers would fail.
+/// `Start-Process` hands it no pipe, or every Windows run of its callers would
+/// fail.
 pub(crate) fn leave_running() -> (String, String) {
     let secs = (2 * LEAVE_RUNNING_DEADLINE).as_secs();
     (
