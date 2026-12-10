@@ -932,11 +932,6 @@ gen-media *args:
 gen-icons:
     {{ UV_DEV }} python3 scripts/gen-pix-icons.py
 
-# The wasm-bindgen CLI must match the crate's version exactly; CI installs Cargo.lock's.
-[private]
-_wasm-bindgen-version:
-    @awk '$0 == "name = \"wasm-bindgen\"" { getline; gsub(/"/, "", $3); print $3; found = 1 } END { exit !found }' Cargo.lock
-
 # The output is gitignored; CI builds it through .github/actions/gen-wasm.
 [doc("Build the site's wasm crates + JS glue into site/public/wasm/")]
 [group('site')]
@@ -944,8 +939,15 @@ gen-wasm: (_targets "wasm32-unknown-unknown")
     #!/usr/bin/env bash
     set -eu
     cargo build $(printf -- '-p %s ' {{ WASM_CRATES }}) --target wasm32-unknown-unknown --profile wasm-release
+    # The CLI must match the crate's version exactly, so mise runs Cargo.lock's.
+    bindgen=github:wasm-bindgen/wasm-bindgen
+    version="$(awk '$0 == "name = \"wasm-bindgen\"" { getline; gsub(/"/, "", $3); print $3; found = 1 } END { exit !found }' Cargo.lock)"
     for lib in {{ replace(WASM_CRATES, "-", "_") }}; do
-        wasm-bindgen --target web --out-dir site/public/wasm \
+        # CI's setup-tools sets mise's tool allowlist
+        # (https://github.com/jdx/mise/blob/v2026.12.6/settings.toml#L787-L794),
+        # which drops even a tool named on the command line.
+        MISE_ENABLE_TOOLS="$bindgen" mise exec "$bindgen@$version" -- \
+            wasm-bindgen --target web --out-dir site/public/wasm \
             "target/wasm32-unknown-unknown/wasm-release/$lib.wasm"
         wasm-opt -Oz -o "site/public/wasm/${lib}_bg.wasm" "site/public/wasm/${lib}_bg.wasm"
     done

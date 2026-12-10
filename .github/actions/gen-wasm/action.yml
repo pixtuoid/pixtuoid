@@ -1,5 +1,5 @@
 name: 'Generate the site wasm'
-description: 'Runs `just gen-wasm` into site/public/wasm/, on the Rust toolchain (with the wasm32 target) and cache its job set up'
+description: 'Runs `just gen-wasm` into site/public/wasm/, on the Rust toolchain (with the wasm32 target), cache and mise its job set up'
 
 runs:
   using: 'composite'
@@ -8,28 +8,8 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        bindgen="$(just _wasm-bindgen-version)"
         binaryen="$(yq -e -p toml -oy '.tools["aqua:WebAssembly/binaryen"]' mise.toml)"
-        printf 'bindgen=%s\nbinaryen=%s\ntarball=%s\n' "$bindgen" "$binaryen" /tmp/binaryen.tar.gz >>"$GITHUB_OUTPUT"
-        # The job's rust-cache restores ~/.cargo/bin, and install-action would
-        # download even a version already there.
-        if [[ "$(wasm-bindgen --version 2>/dev/null)" == "wasm-bindgen $bindgen" ]]; then
-          echo "bindgen_restored=true" >>"$GITHUB_OUTPUT"
-        fi
-    # The pinned install-action knows only the wasm-bindgen versions released
-    # by its own date, and Cargo.lock moves on its own lane: a fallback keeps a
-    # lock bump from reddening this step
-    # (https://github.com/taiki-e/install-action/blob/v2.90.5/main.sh#L1019-L1034). cargo-install, not the default
-    # cargo-binstall, which gets the job token
-    # (https://github.com/taiki-e/install-action/blob/v2.90.5/README.md#security)
-    # and runs prebuilt third-party binaries
-    # (https://github.com/taiki-e/install-action/blob/v2.90.5/README.md#supported-tools)
-    # in a job whose artifact is deployed.
-    - if: steps.versions.outputs.bindgen_restored != 'true'
-      uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
-      with:
-        tool: wasm-bindgen@${{ steps.versions.outputs.bindgen }}
-        fallback: cargo-install
+        printf 'binaryen=%s\ntarball=%s\n' "$binaryen" /tmp/binaryen.tar.gz >>"$GITHUB_OUTPUT"
 
     # The tarball, not wasm-opt, so a restored copy still meets its sha256 check.
     - id: cache
@@ -37,7 +17,6 @@ runs:
       with:
         path: ${{ steps.versions.outputs.tarball }}
         key: binaryen-${{ runner.os }}-${{ runner.arch }}-${{ steps.versions.outputs.binaryen }}
-    # Not via taiki-e/install-action: binaryen is not in https://github.com/taiki-e/install-action/blob/v2.90.5/TOOLS.md.
     - name: Install wasm-opt
       shell: bash
       env:
