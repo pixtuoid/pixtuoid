@@ -9,11 +9,12 @@ import { BLOG_DIR, postFile, postIds } from './blog.mjs';
 import { DOC_DIR } from './docs.mjs';
 import docs from '../src/docs.json' with { type: 'json' };
 
-const repoFile = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 const scopePaths = () => {
-  const scope = /id: scope\n\s+with:(?:\n\s+#.*)*\n\s+paths: (.+)/.exec(
-    repoFile('.github/workflows/site.yml')
+  // A block scalar's indicator fails the shape assert, not the tests below.
+  const scope = /id: scope\n\s+with:(?:\n\s+#.*)*\n\s+paths: ([^|>\s].*)/.exec(
+    read('../../.github/workflows/site.yml')
   );
   assert.ok(scope, "site.yml's `id: scope` step has no single-line `paths:` under `with:`");
   return scope[1].split(' ');
@@ -49,7 +50,7 @@ test("site.yml's scope paths name exactly the docs the site renders and what its
 // light-tier job but `check` runs gen-demos.
 test("site.yml's scope paths cover every gen-demos input but the Rust workspace", () => {
   const key = /key: site-demos-\$\{\{ hashFiles\((.+)\) \}\}/.exec(
-    repoFile('.github/actions/gen-demos/action.yml')
+    read('../../.github/actions/gen-demos/action.yml')
   );
   assert.ok(key, "gen-demos' cache key is no single-line `site-demos-${{ hashFiles(...) }}`");
   // Beyond its web crates, site.yml's scope leaves the Rust workspace to the full tier's `check`.
