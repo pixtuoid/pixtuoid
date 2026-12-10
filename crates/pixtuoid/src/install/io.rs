@@ -1524,12 +1524,12 @@ mod tests {
     /// exits: the helper is not the run's to wait out.
     #[test]
     fn a_cli_is_done_when_it_exits_whatever_it_leaves_running() {
-        let (unix, windows) = crate::install::tests::leave_running(HANG.as_secs());
-        // Half the helper's hang, so a run that waits it out fails.
+        use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
+        let (unix, windows) = leave_running();
         let out = with_fake(
             &format!("{unix}\necho done"),
             &format!("{windows}\r\necho done"),
-            || FAKE.run_within(&[], HANG / 2),
+            || FAKE.run_within(&[], LEAVE_RUNNING_DEADLINE),
         )
         .unwrap();
         assert!(out.contains("done"), "{out}");
