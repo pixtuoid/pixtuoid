@@ -3,57 +3,57 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     source: jcode
-    session_id: session_bug_1796292313866_540b966be795f6a6
+    session_id: session_poodle_1796950669365_881c244a7b7617c0
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Rename:
-    agent_id: 4827918957810605442
-    label: jc·bug
+    agent_id: 437892683614256895
+    label: jc·poodle
 - ModelInfo:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     source: jcode
-    session_id: session_bug_1796292313866_540b966be795f6a6
+    session_id: session_poodle_1796950669365_881c244a7b7617c0
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 4827918957810605442
-    label: jc·bug
+    agent_id: 437892683614256895
+    label: jc·poodle
 - ToolUseStart:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     tool_use_id: ~
     detail:
       Generic:
         display: read
 - Identity:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     source: jcode
-    session_id: session_bug_1796292313866_540b966be795f6a6
+    session_id: session_poodle_1796950669365_881c244a7b7617c0
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 4827918957810605442
-    label: jc·bug
+    agent_id: 437892683614256895
+    label: jc·poodle
 - ToolUseEnd:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     tool_use_id: ~
 - Identity:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     source: jcode
-    session_id: session_bug_1796292313866_540b966be795f6a6
+    session_id: session_poodle_1796950669365_881c244a7b7617c0
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 4827918957810605442
-    label: jc·bug
+    agent_id: 437892683614256895
+    label: jc·poodle
 - ModelInfo:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     model: hermetic
     effort: ~
 - TurnEnd:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
 - SessionEnd:
-    agent_id: 4827918957810605442
+    agent_id: 437892683614256895
     as_child: false

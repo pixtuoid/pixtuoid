@@ -1,5 +1,5 @@
-{"event":"turn_start","session_id":"session_bug_1796292313866_540b966be795f6a6","cwd":"/private/tmp/pixtuoid-capture/proj","model":"hermetic","_shim_ts_ms":1796292313941,"_pixtuoid_source":"jcode","_pid":9771}
-{"event":"pre_tool","session_id":"session_bug_1796292313866_540b966be795f6a6","cwd":"/private/tmp/pixtuoid-capture/proj","tool_name":"read","_shim_ts_ms":1796292313956,"_pixtuoid_source":"jcode","_pid":9771}
-{"event":"post_tool","session_id":"session_bug_1796292313866_540b966be795f6a6","cwd":"/private/tmp/pixtuoid-capture/proj","tool_name":"","_shim_ts_ms":1796292313961,"_pixtuoid_source":"jcode","_pid":9771}
-{"event":"turn_end","session_id":"session_bug_1796292313866_540b966be795f6a6","cwd":"/private/tmp/pixtuoid-capture/proj","model":"hermetic","_shim_ts_ms":1796292313967,"_pixtuoid_source":"jcode","_pid":9771}
-{"event":"session_end","session_id":"session_bug_1796292313866_540b966be795f6a6","cwd":"","model":"","_shim_ts_ms":1796292313969,"_pixtuoid_source":"jcode"}
+{"event":"turn_start","session_id":"session_poodle_1796950669365_881c244a7b7617c0","cwd":"/private/tmp/pixtuoid-capture/proj","model":"hermetic","_shim_ts_ms":1796950669441,"_pixtuoid_source":"jcode","_pid":8104}
+{"event":"pre_tool","session_id":"session_poodle_1796950669365_881c244a7b7617c0","cwd":"/private/tmp/pixtuoid-capture/proj","tool_name":"read","_shim_ts_ms":1796950669471,"_pixtuoid_source":"jcode","_pid":8104}
+{"event":"post_tool","session_id":"session_poodle_1796950669365_881c244a7b7617c0","cwd":"/private/tmp/pixtuoid-capture/proj","tool_name":"","_shim_ts_ms":1796950669481,"_pixtuoid_source":"jcode","_pid":8104}
+{"event":"turn_end","session_id":"session_poodle_1796950669365_881c244a7b7617c0","cwd":"/private/tmp/pixtuoid-capture/proj","model":"hermetic","_shim_ts_ms":1796950669495,"_pixtuoid_source":"jcode"}
+{"event":"session_end","session_id":"session_poodle_1796950669365_881c244a7b7617c0","cwd":"","model":"","_shim_ts_ms":1796950669497,"_pixtuoid_source":"jcode"}
