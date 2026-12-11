@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.337 (Claude Code)",
-  "captured": "2026-12-05",
+  "version": "2.1.341 (Claude Code)",
+  "captured": "2026-12-11",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 216
+    "blanked": 213
   },
-  "aimock": "1.48.1",
+  "aimock": "1.49.0",
   "script": "tests/sources/claude_code/hermetic/tool-error.json",
   "dropped": {
     "os": "macos",
@@ -32,7 +32,7 @@
     }
   },
   "sentinel_reads": {
-    "92ef0a98-9128-4212-9c0b-c58307b19a42.jsonl": [
+    "ae81ba22-2fc9-48b9-8af5-1b9a54e48da6.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "15:/message/usage/cache_creation_input_tokens"
     ]
