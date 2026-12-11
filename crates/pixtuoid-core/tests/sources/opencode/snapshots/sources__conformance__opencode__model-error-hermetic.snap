@@ -3,25 +3,25 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 14227350161640978991
+    agent_id: 457303403347368200
     source: opencode
-    session_id: ses_db8d2ec46ffeasx36QKk087Y1R
+    session_id: ses_d9d64b4dfffeYPoga1RT2dWZ8O
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 14227350161640978991
+    agent_id: 457303403347368200
     model: gpt-5.2
     effort: ~
 - TurnStart:
-    agent_id: 14227350161640978991
+    agent_id: 457303403347368200
     turn:
       Seq: 2
 - Identity:
-    agent_id: 14227350161640978991
+    agent_id: 457303403347368200
     source: opencode
-    session_id: ses_db8d2ec46ffeasx36QKk087Y1R
+    session_id: ses_d9d64b4dfffeYPoga1RT2dWZ8O
     cwd: ~
 - TurnEnd:
-    agent_id: 14227350161640978991
+    agent_id: 457303403347368200
     turn:
       Seq: 2
