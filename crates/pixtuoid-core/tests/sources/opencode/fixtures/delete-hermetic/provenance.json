@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "opencode",
-  "version": "opencode v2.4.5",
-  "captured": "2026-12-05",
+  "version": "opencode v2.5.1",
+  "captured": "2026-12-11",
   "command": "just hermetic --record opencode",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 1
   },
-  "aimock": "1.48.1",
+  "aimock": "1.49.0",
   "script": "tests/sources/opencode/hermetic/delete.json",
   "dropped": {
     "os": "macos",
