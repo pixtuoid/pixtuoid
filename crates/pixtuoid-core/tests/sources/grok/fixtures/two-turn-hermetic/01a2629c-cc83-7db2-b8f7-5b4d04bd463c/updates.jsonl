@@ -1,0 +1,10 @@
+{}
+{"timestamp":0,"timestamp_us":1796950773256276,"method":"","params":{"sessionId":"","update":{"sessionUpdate":"","content":{},"_meta":{"modelId":"grok-4.6","promptIndex":0}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950773273535,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call","toolCallId":"call_ck1tXRkQ2MNIbFNq","title":"read_file","rawInput":{},"_meta":{}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950773298291,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_ck1tXRkQ2MNIbFNq","status":"completed","content":[],"rawOutput":{}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950773318023,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"turn_completed","prompt_id":"9d1f62d0-96df-451a-aed8-309843a0fc18","stop_reason":"","usage":{},"elapsed_ms":0},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950776998730,"method":"","params":{"sessionId":"","update":{"sessionUpdate":"","content":{},"_meta":{"modelId":"grok-4.6","promptIndex":0}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950777007880,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call","toolCallId":"call_zFFRQpWhOIjDeoko","title":"read_file","rawInput":{},"_meta":{}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950777031212,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_zFFRQpWhOIjDeoko","status":"completed","content":[],"rawOutput":{}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950777050166,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"turn_completed","prompt_id":"236b85ac-b917-4749-b96c-78fbb33dad15","stop_reason":"","usage":{},"elapsed_ms":0},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950780623197,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"hook_execution","event_name":"session_end","runs":[]},"_meta":{}}}

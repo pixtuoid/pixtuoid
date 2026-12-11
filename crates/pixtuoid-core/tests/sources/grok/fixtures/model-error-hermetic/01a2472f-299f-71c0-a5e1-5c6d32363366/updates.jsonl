@@ -1,4 +1,0 @@
-{}
-{"timestamp":0,"timestamp_us":1796490602997870,"method":"","params":{"sessionId":"","update":{"sessionUpdate":"","content":{},"_meta":{"modelId":"grok-4.6","promptIndex":0}},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796490603042635,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"turn_completed","prompt_id":"d51d8177-6ae3-4a19-a4f6-4407c7208641","stop_reason":"","agent_result":"","error":{},"elapsed_ms":0},"_meta":{}}}
-{"timestamp":0,"timestamp_us":1796490603055152,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"hook_execution","event_name":"session_end","runs":[]},"_meta":{}}}
