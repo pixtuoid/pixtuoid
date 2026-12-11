@@ -1,0 +1,6 @@
+{}
+{"timestamp":0,"timestamp_us":1796950630593799,"method":"","params":{"sessionId":"","update":{"sessionUpdate":"","content":{},"_meta":{"modelId":"grok-4.6","promptIndex":0}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950630619519,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call","toolCallId":"call_64BLszTHC-J3UdaH","title":"read_file","rawInput":{},"_meta":{}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950630653810,"method":"session/update","params":{"sessionId":"","update":{"sessionUpdate":"tool_call_update","toolCallId":"call_64BLszTHC-J3UdaH","status":"completed","content":[],"rawOutput":{}},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950630684857,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"turn_completed","prompt_id":"ed3fb088-5a47-4b8e-a4d0-0cc029156aec","stop_reason":"","usage":{},"elapsed_ms":0},"_meta":{}}}
+{"timestamp":0,"timestamp_us":1796950630699593,"method":"_x.ai/session/update","params":{"sessionId":"","update":{"sessionUpdate":"hook_execution","event_name":"session_end","runs":[]},"_meta":{}}}

@@ -3,68 +3,68 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ModelInfo:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     model: grok-4.6
     effort: ~
 - ToolUseStart:
-    agent_id: 5589955102336425356
-    tool_use_id: call_hZdGKHxTKMN5qKhK
+    agent_id: 8971818517467640415
+    tool_use_id: call_6yD6cRh0SSbvb3kl
     detail:
       Generic:
         display: run_terminal_command
 - ToolUseEnd:
-    agent_id: 5589955102336425356
-    tool_use_id: call_hZdGKHxTKMN5qKhK
+    agent_id: 8971818517467640415
+    tool_use_id: call_6yD6cRh0SSbvb3kl
 - TurnEnd:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     turn:
-      Id: 1fa5098d-1ad9-4376-b217-f69cc18736e1
+      Id: c926ff80-05dc-40df-a3e1-d71470d77f5e
 - SessionEnd:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     as_child: false
 - SessionStart:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     source: grok
-    session_id: 01a2472e-f5ba-7720-ad9a-78459ba64e7f
+    session_id: 01a2629c-532d-7761-8113-8ddb2fe3ad49
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     source: grok
-    session_id: 01a2472e-f5ba-7720-ad9a-78459ba64e7f
+    session_id: 01a2629c-532d-7761-8113-8ddb2fe3ad49
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     turn:
-      Id: 1fa5098d-1ad9-4376-b217-f69cc18736e1
+      Id: c926ff80-05dc-40df-a3e1-d71470d77f5e
 - Identity:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     source: grok
-    session_id: 01a2472e-f5ba-7720-ad9a-78459ba64e7f
+    session_id: 01a2629c-532d-7761-8113-8ddb2fe3ad49
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 5589955102336425356
-    tool_use_id: call_hZdGKHxTKMN5qKhK
+    agent_id: 8971818517467640415
+    tool_use_id: call_6yD6cRh0SSbvb3kl
     detail:
       Generic:
         display: "run_terminal_command: rm NOTE.txt"
 - Identity:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     source: grok
-    session_id: 01a2472e-f5ba-7720-ad9a-78459ba64e7f
+    session_id: 01a2629c-532d-7761-8113-8ddb2fe3ad49
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     reason: Tool permission requested
 - Identity:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     source: grok
-    session_id: 01a2472e-f5ba-7720-ad9a-78459ba64e7f
+    session_id: 01a2629c-532d-7761-8113-8ddb2fe3ad49
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 5589955102336425356
-    tool_use_id: call_hZdGKHxTKMN5qKhK
+    agent_id: 8971818517467640415
+    tool_use_id: call_6yD6cRh0SSbvb3kl
 - SessionEnd:
-    agent_id: 5589955102336425356
+    agent_id: 8971818517467640415
     as_child: false
