@@ -3,62 +3,62 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ModelInfo:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     model: claude-opus-5-5
     effort: medium
 - Usage:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     fresh_tokens: 19
-    reading_id: msg_nMT6jo2NWx0TlJqX
-    copy_id: msg_nMT6jo2NWx0TlJqX
+    reading_id: msg_OulmbwSjQkBwkTyU
+    copy_id: msg_OulmbwSjQkBwkTyU
 - ToolUseStart:
-    agent_id: 15274697107867554708
-    tool_use_id: toolu_nwvjfjOcKiF6mIcU
+    agent_id: 3030358018691330857
+    tool_use_id: toolu_U1-PtMd7wkwN1msD
     detail:
       Generic:
         display: "Bash: cat MISSING.txt"
-    copy_id: toolu_nwvjfjOcKiF6mIcU
+    copy_id: toolu_U1-PtMd7wkwN1msD
 - ToolUseEnd:
-    agent_id: 15274697107867554708
-    tool_use_id: toolu_nwvjfjOcKiF6mIcU
+    agent_id: 3030358018691330857
+    tool_use_id: toolu_U1-PtMd7wkwN1msD
 - ModelInfo:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     model: claude-opus-5-5
     effort: medium
 - Usage:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     fresh_tokens: 19
-    reading_id: msg_kGc9bUtW_4hEx6Ev
-    copy_id: msg_kGc9bUtW_4hEx6Ev
+    reading_id: msg_B8hebtizNeWkybLG
+    copy_id: msg_B8hebtizNeWkybLG
 - SessionStart:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     source: claude-code
-    session_id: 92ef0a98-9128-4212-9c0b-c58307b19a42
+    session_id: ae81ba22-2fc9-48b9-8af5-1b9a54e48da6
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     source: claude-code
-    session_id: 92ef0a98-9128-4212-9c0b-c58307b19a42
+    session_id: ae81ba22-2fc9-48b9-8af5-1b9a54e48da6
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 15274697107867554708
-    tool_use_id: toolu_nwvjfjOcKiF6mIcU
+    agent_id: 3030358018691330857
+    tool_use_id: toolu_U1-PtMd7wkwN1msD
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 15274697107867554708
-    tool_use_id: toolu_nwvjfjOcKiF6mIcU
+    agent_id: 3030358018691330857
+    tool_use_id: toolu_U1-PtMd7wkwN1msD
     detail:
       Generic:
         display: "Bash: cat MISSING.txt"
 - Identity:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     source: claude-code
-    session_id: 92ef0a98-9128-4212-9c0b-c58307b19a42
+    session_id: ae81ba22-2fc9-48b9-8af5-1b9a54e48da6
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 15274697107867554708
-    tool_use_id: toolu_nwvjfjOcKiF6mIcU
+    agent_id: 3030358018691330857
+    tool_use_id: toolu_U1-PtMd7wkwN1msD
 - SessionEnd:
-    agent_id: 15274697107867554708
+    agent_id: 3030358018691330857
     as_child: false
