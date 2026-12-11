@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "kimi",
-  "version": "2.9.0",
-  "captured": "2026-12-05",
+  "version": "2.10.0",
+  "captured": "2026-12-11",
   "command": "just hermetic --record kimi",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 9
   },
-  "aimock": "1.48.1",
+  "aimock": "1.49.0",
   "script": "tests/sources/kimi/hermetic/tool-run.json",
   "dropped": {
     "os": "macos",
