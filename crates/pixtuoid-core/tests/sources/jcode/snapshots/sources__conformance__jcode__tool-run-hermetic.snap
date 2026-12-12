@@ -3,57 +3,57 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     source: jcode
-    session_id: session_poodle_1796950669365_881c244a7b7617c0
+    session_id: session_rose_1797038207649_dc289679e00ce245
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Rename:
-    agent_id: 437892683614256895
-    label: jc·poodle
+    agent_id: 16312810244888340440
+    label: jc·rose
 - ModelInfo:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     source: jcode
-    session_id: session_poodle_1796950669365_881c244a7b7617c0
+    session_id: session_rose_1797038207649_dc289679e00ce245
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 437892683614256895
-    label: jc·poodle
+    agent_id: 16312810244888340440
+    label: jc·rose
 - ToolUseStart:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     tool_use_id: ~
     detail:
       Generic:
         display: read
 - Identity:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     source: jcode
-    session_id: session_poodle_1796950669365_881c244a7b7617c0
+    session_id: session_rose_1797038207649_dc289679e00ce245
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 437892683614256895
-    label: jc·poodle
+    agent_id: 16312810244888340440
+    label: jc·rose
 - ToolUseEnd:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     tool_use_id: ~
 - Identity:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     source: jcode
-    session_id: session_poodle_1796950669365_881c244a7b7617c0
+    session_id: session_rose_1797038207649_dc289679e00ce245
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 437892683614256895
-    label: jc·poodle
+    agent_id: 16312810244888340440
+    label: jc·rose
 - ModelInfo:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     model: hermetic
     effort: ~
 - TurnEnd:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
 - SessionEnd:
-    agent_id: 437892683614256895
+    agent_id: 16312810244888340440
     as_child: false
