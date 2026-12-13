@@ -11,8 +11,13 @@
       "latency": 300
     },
     {
-      "match": {"toolResultContains": "{note}"},
+      "match": {"userMessage": "Background job Reader has completed"},
       "response": {"content": "pong"},
+      "latency": 300
+    },
+    {
+      "match": {"toolResultContains": "Spawned agent `Reader`"},
+      "response": {"content": "Waiting for Reader."},
       "latency": 300
     },
     {

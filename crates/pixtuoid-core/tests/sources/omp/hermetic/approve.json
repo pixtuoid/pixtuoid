@@ -1,7 +1,7 @@
 {
   "fixtures": [
     {
-      "match": {"systemMessage": "You name coding-agent sessions"},
+      "match": {"systemMessage": "You are a title function for a coding agent"},
       "response": {"content": "<title>Hermetic</title>"}
     },
     {

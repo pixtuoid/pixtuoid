@@ -229,6 +229,70 @@ fn a_task_round_is_two_linked_lifecycles_under_one_pid() {
     assert_eq!(pids.len(), 1, "extensions run in-process: one pid");
 }
 
+/// A task returns once its child is spawned, and the child works on past that
+/// return (`packages/coding-agent/src/task/index.ts:1238-1245` at v19.6.0). Fed
+/// in the order the round wrote its transcripts, every call the child makes
+/// after its dispatch returned lands on a live child.
+#[test]
+fn a_task_child_works_on_past_the_dispatch_that_spawned_it() {
+    let dir = super::captures::scenario_dir(SRC, "subagent-hermetic");
+    let files = pixtuoid_core::harness::transcripts_in(SRC, &dir);
+    let drives: Vec<Drive> = files
+        .iter()
+        .map(|t| {
+            Drive::transcript_at(SRC, t)
+                .expect("omp has a line decoder")
+                .seeded()
+        })
+        .collect();
+    // Each line by the stamp omp wrote it at; the stampless title slot heads
+    // its file.
+    let mut written: Vec<(String, usize, WireLine)> = Vec::new();
+    for (file, t) in files.iter().enumerate() {
+        for line in super::captures::fixture_lines(t) {
+            let stamp = parsed(line.as_str())["timestamp"]
+                .as_str()
+                .map(str::to_owned);
+            written.push((stamp.unwrap_or_default(), file, line));
+        }
+    }
+    written.sort_by(|a, b| a.0.cmp(&b.0));
+    let (mut fold, mut dispatch, mut returned, mut late_calls) = (Fold::default(), None, false, 0);
+    for (_, file, line) in &written {
+        let v = parsed(line.as_str());
+        let child_file = files[*file].parent() != Some(dir.as_path());
+        let calls: Vec<&serde_json::Value> = match v["message"]["role"].as_str() {
+            Some("assistant") => (v["message"]["content"].as_array().into_iter().flatten())
+                .filter(|b| b["type"] == "toolCall")
+                .collect(),
+            _ => Vec::new(),
+        };
+        if let Some(task) = calls.iter().find(|b| b["name"] == "task") {
+            dispatch = Some(task["id"].clone());
+        }
+        fold.feed(&drives[*file], std::slice::from_ref(line), t0());
+        returned |= v["message"]["role"] == "toolResult"
+            && dispatch.as_ref() == Some(&v["message"]["toolCallId"]);
+        if !(child_file && !calls.is_empty() && returned) {
+            continue;
+        }
+        late_calls += 1;
+        let (child, _) = fold.driven().linked_child().expect("the child linked");
+        let slot = fold.driven().scene.agents.get(&child);
+        assert!(
+            slot.is_some_and(
+                |s| s.exiting_at.is_none() && matches!(s.state, ActivityState::Running { .. })
+            ),
+            "the child's call after its dispatch returned runs on a live child: {slot:?}"
+        );
+    }
+    fold.driven().assert_clean("subagent-hermetic");
+    assert!(
+        late_calls > 0,
+        "no child call after its dispatch returned, so this recording proves nothing"
+    );
+}
+
 /// The omp module doc's load-bearing claim, pinned hermetically per recorded
 /// round: BOTH transports mint one folded AgentId. An approval round's wait
 /// and its resume come from the transcript alone, and its call counts ONCE
