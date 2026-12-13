@@ -56,10 +56,11 @@ pub(crate) const PROFILE: Profile = Profile {
     env: &[
         ("CODEWHALE_NO_UPDATE_CHECK", "1"),
         ("CODEWHALE_TELEMETRY", "0"),
-        // The step meter pushes a user message after a tool result
-        // (`crates/engine/src/core/engine/turn_loop/preparation.rs:1119-1130`,
-        // `:1213-1234`), so no script line could wait on that result: aimock
-        // reads one only as the request's last message.
+        // The step meter (`CHANGELOG.md:24`) follows each tool result with a
+        // user message (`crates/engine/src/core/engine/turn_loop/preparation.rs:1213-1234`),
+        // and aimock reads a result only after a request's last user message
+        // (`@copilotkit/aimock` `dist/router.cjs:59-66`, `:273-281` at 1.49.0),
+        // so no script line could wait on one.
         ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],

@@ -943,33 +943,33 @@ mod tests {
     }
 
     /// The shape codewhale 0.10.5 publishes its plugin snapshots in, with a
-    /// link out to a read-only directory that must keep its mode.
+    /// symlink out to a read-only directory and a hard link to a read-only
+    /// file, both of which must keep their modes.
     #[cfg(unix)]
     #[test]
     fn a_read_only_tree_is_removed_without_touching_what_it_links_to() {
         use std::os::unix::fs::PermissionsExt;
-        let read_only = || std::fs::Permissions::from_mode(0o500);
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
         let d = tempfile::tempdir().expect("tempdir");
         let outside = d.path().join("outside");
         std::fs::create_dir(&outside).expect("outside");
-        std::fs::set_permissions(&outside, read_only()).expect("chmod outside");
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o500))
+            .expect("chmod outside");
+        let shared = d.path().join("shared.json");
+        std::fs::write(&shared, "{}").expect("shared");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o400))
+            .expect("chmod shared");
         let tree = d.path().join("tree");
         let snapshot = tree.join("snapshots").join("plugin");
         std::fs::create_dir_all(&snapshot).expect("tree");
-        std::fs::write(snapshot.join("plugin.json"), "{}").expect("file");
-        std::os::unix::fs::symlink(&outside, snapshot.join("out")).expect("link");
+        std::os::unix::fs::symlink(&outside, snapshot.join("out")).expect("symlink");
+        std::fs::hard_link(&shared, snapshot.join("plugin.json")).expect("hard link");
         for dir in [&snapshot, &tree.join("snapshots")] {
-            std::fs::set_permissions(dir, read_only()).expect("chmod");
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o500)).expect("chmod");
         }
         remove_dir_if_present(&tree).expect("removed");
         assert!(!tree.exists());
-        let outside_mode = std::fs::metadata(&outside)
-            .expect("stat")
-            .permissions()
-            .mode();
-        assert_eq!(outside_mode & 0o777, read_only().mode());
-        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o700))
-            .expect("so the tempdir can go");
+        assert_eq!((mode(&outside), mode(&shared)), (0o500, 0o400));
     }
 
     #[test]

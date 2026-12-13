@@ -1759,7 +1759,7 @@ mod run {
     /// recording.
     enum SandboxDir {
         Recording(HeldDir),
-        Replay(tempfile::TempDir),
+        Replay(RunDir),
     }
 
     impl SandboxDir {
@@ -1772,9 +1772,9 @@ mod run {
             // short path, which a CLI's realpath disagrees with, and openclaw's
             // plugin copy then refuses its plugin (`@openclaw/fs-safe`
             // `src/copy-root-file-sync.ts:57`, `:77-79` at v0.24.2).
-            Ok(Self::Replay(tempfile::tempdir_in(dunce::canonicalize(
-                std::env::temp_dir(),
-            )?)?))
+            Ok(Self::Replay(RunDir::new(
+                tempfile::tempdir_in(dunce::canonicalize(std::env::temp_dir())?)?.keep(),
+            )))
         }
 
         fn path(&self) -> &Path {
