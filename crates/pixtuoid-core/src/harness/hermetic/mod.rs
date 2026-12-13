@@ -1311,8 +1311,8 @@ mod tests {
                     panic!("{}: {} replies stream", p.source, streams.len());
                 };
                 // Any other key may pace or cut the stream (aimock's
-                // `dist/sse-writer.js:20-47`, `dist/interruption.js:2-35` at
-                // v1.48.0).
+                // `dist/sse-writer.js:21-53`, `dist/interruption.js:2-35` at
+                // 1.49.2).
                 for key in stream.as_object().expect("a reply").keys() {
                     assert!(
                         ["match", "response", "latency", "chunkSize"].contains(&key.as_str()),
@@ -1331,7 +1331,7 @@ mod tests {
 
     /// The least time aimock holds `fixture`'s `reply`: it delays its first
     /// frame by `streamingProfile.ttft`, else `latency`, and each later frame
-    /// by `latency` (`dist/sse-writer.js:20-47` at v1.48.0; no
+    /// by `latency` (`dist/sse-writer.js:21-53` at 1.49.2; no
     /// script sets `tps`), and a reply streams at least one frame per content
     /// chunk.
     fn held(fixture: &Value, reply: &str) -> Duration {
@@ -1640,7 +1640,7 @@ mod tests {
 
     /// Every tool call aimock serves for a scripted reply
     /// (`resolveServedBlockOutcome`, `servedToolCalls`, `@copilotkit/aimock`
-    /// `dist/helpers.js:1166-1171`, `:1257-1295` at 1.48.0).
+    /// `dist/helpers.js:1167-1172`, `:1258-1296` at 1.49.2).
     fn served_calls(reply: &Value) -> Vec<&Value> {
         let response = &reply["response"];
         let blocks = |kind: &str| response[kind].as_array().filter(|b| !b.is_empty());
@@ -1662,7 +1662,7 @@ mod tests {
 
     /// Whether a scripted reply's match waits on a tool result: aimock reads one
     /// for `toolCallId` and `toolResultContains` (`@copilotkit/aimock`
-    /// `dist/router.js:271-280` at 1.48.0) and for `hasToolResult` (`:309-311`).
+    /// `dist/router.js:272-281` at 1.49.2) and for `hasToolResult` (`:310-312`).
     fn waits_on_a_result(m: &Value) -> bool {
         m["toolCallId"].is_string()
             || m["toolResultContains"].is_string()
@@ -1896,12 +1896,12 @@ mod tests {
 
     /// A scripted tool call answers any later request its match accepts too: a
     /// later user message (a child's delivered result, a second prompt, a hook's
-    /// continuation) or tool result (`@copilotkit/aimock` `dist/router.js:57-63`,
-    /// `:275-280`, `:309-311` at 1.48.0). A dispatch that so took a delivery
+    /// continuation) or tool result (`@copilotkit/aimock` `dist/router.js:58-65`,
+    /// `:276-281`, `:310-312` at 1.49.2). A dispatch that so took a delivery
     /// dispatched until the budget killed the run, Blocked, where an unscripted
     /// delivery is Script at once (opencode 2.3.0, #2331; 2.4.0, #1934;
     /// codewhale 0.10.4, #2413). `sequenceIndex: 0` serves a fixture once
-    /// (`dist/router.js:319-324`, counted as it is served, `dist/journal.js:305-313`),
+    /// (`dist/router.js:320-325`, counted as it is served, `dist/journal.js:311-319`),
     /// and the tier starts an aimock for each run (`turn` in `examples/hermetic.rs`),
     /// so each call answers its own request alone.
     #[test]

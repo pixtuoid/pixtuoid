@@ -431,15 +431,18 @@ impl Spelling {
     }
 }
 
-/// The write stamp the merge orders each two-transport source's transcript by,
-/// unless its lines decode to nothing (grok's): the top-level key it rides, and
-/// its spelling.
+/// A transcript's write stamp, which the merge orders a two-transport source's
+/// transcript by and the corpus dates a capture by
+/// ([`write_windows`](super::merge::write_windows)), unless its lines decode to
+/// nothing (grok's, which its hook payloads date): the top-level key it rides,
+/// and its spelling.
 pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     // Its recorded stamps carry no fraction
     // (`antigravity/fixtures/*/*/.system_generated/logs/transcript.jsonl`).
     ("antigravity", "created_at", Spelling::Rfc3339Secs),
     ("claude-code", "timestamp", Spelling::Rfc3339),
     ("codex", "timestamp", Spelling::Rfc3339),
+    ("copilot", "timestamp", Spelling::Rfc3339),
     ("omp", "timestamp", Spelling::Rfc3339),
 ];
 

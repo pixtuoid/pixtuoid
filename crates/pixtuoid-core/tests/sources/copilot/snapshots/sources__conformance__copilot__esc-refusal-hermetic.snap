@@ -3,32 +3,32 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 13630193511892471847
+    agent_id: 9920647666143219308
     source: copilot
-    session_id: 7fbee2f0-38ac-472a-a438-3cd819ac4803
+    session_id: 4dd91652-adec-48bb-8312-bb8ec81e803a
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 13630193511892471847
+    agent_id: 9920647666143219308
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 13630193511892471847
+    agent_id: 9920647666143219308
     fresh_tokens: 6465
-    reading_id: 26213ee8-8387-4f85-8162-08abd85af59e
+    reading_id: 306c7695-02b6-46f9-8e87-d1ffe74f6e92
 - ToolUseStart:
-    agent_id: 13630193511892471847
-    tool_use_id: call_3TpsmgURL0LfaKIX
+    agent_id: 9920647666143219308
+    tool_use_id: call_C4uE-dv0SAQ2aG7V
     detail:
       Generic:
         display: "bash: rm NOTE.txt"
 - UserActionRequest:
-    agent_id: 13630193511892471847
+    agent_id: 9920647666143219308
     reason: "permission: shell"
-    tool_use_id: call_3TpsmgURL0LfaKIX
+    tool_use_id: call_C4uE-dv0SAQ2aG7V
 - ToolUseEnd:
-    agent_id: 13630193511892471847
-    tool_use_id: call_3TpsmgURL0LfaKIX
+    agent_id: 9920647666143219308
+    tool_use_id: call_C4uE-dv0SAQ2aG7V
 - SessionEnd:
-    agent_id: 13630193511892471847
+    agent_id: 9920647666143219308
     as_child: false
