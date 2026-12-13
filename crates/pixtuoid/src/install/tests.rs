@@ -3272,7 +3272,7 @@ fn hermes_connect_fails_when_enabling_fails_and_leaves_the_plugin_dir_as_it_foun
 }
 
 /// An enable or disable that lost to another selection writer published nothing,
-/// so it is proposed again until hermes's own bound; past it the race is the error.
+/// so it is proposed again up to `SELECTION_ATTEMPTS`; past it the race is the error.
 #[test]
 fn a_hermes_selection_write_that_lost_a_race_is_proposed_again() {
     let attempts = crate::install::hermes::SELECTION_ATTEMPTS;
