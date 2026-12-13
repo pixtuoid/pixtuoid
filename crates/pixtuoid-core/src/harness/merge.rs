@@ -7,8 +7,8 @@
 //! for a line with none, the stamped lines around it do; one ahead of the
 //! transcript's first stamp was written no sooner than the earliest stamp
 //! either stream records. By the same stamps, [`calls_after_child_end`], a
-//! corpus rule, orders a recorded run's every file to list a child's calls
-//! after its own end.
+//! corpus rule, folds a recorded run's every file to list the calls a child
+//! makes once the reducer ended it.
 
 use std::borrow::Borrow;
 use std::time::{Duration, SystemTime};
@@ -392,19 +392,19 @@ impl Iterator for Merges {
     }
 }
 
-/// Each call of a recorded run's child after its own end, by the file and unit
-/// ([`wire_units`](super::wire_units)) that names it: the run's `files`
-/// (`capture_files_under`), each with its bytes, decoded, their units in the order their stamps say
-/// they were written, a hook's at its forwarded-at stamp and a transcript's at
-/// its write stamp (`reads::WRITE_STAMPS`), one with none at its file's nearest
-/// stamp before it, or at its first where none comes before; two files' units
-/// that share a stamp, or of which one has none, are no evidence of their order. A child's
-/// end is its `SessionEnd { as_child: true }`, or the end of the call its
-/// [`AgentEvent::Dispatched`] names, unless a background `ParentLink` came
-/// first; a start (`SessionStart`, `TurnStart`) opens its next life. A decoder
-/// that reads a stop a hook can veto as a child's end breaks the definition
-/// [`AgentEvent::SessionEnd`]'s `as_child` states, and this lists the calls the
-/// vetoed child goes on to make.
+/// Each call a recorded run's child makes once the reducer has ended it, by
+/// the file and unit ([`wire_units`](super::wire_units)) that names it. The
+/// run's `files` (`capture_files_under`), each with its bytes, fold through one
+/// [`Fold`] unit by unit in the order their stamps say they were written, a
+/// hook's at its forwarded-at stamp and a transcript's at its write stamp
+/// (`reads::WRITE_STAMPS`), one with none at its file's nearest stamp before
+/// it, or at its first where none comes before. The reducer is the one
+/// authority on a child's end, so a decoder's end at a stop a hook can veto,
+/// and an end its source's `child_end_inference` draws for a child that runs
+/// on, are each found by the calls the child goes on to make. Two files' units
+/// that share a stamp, or of which one has none, are no evidence of their
+/// order: a call counts only after an end its own file brought, or one stamped
+/// before it.
 ///
 /// # Errors
 ///
@@ -415,116 +415,95 @@ pub fn calls_after_child_end(
 ) -> std::io::Result<Vec<String>> {
     use std::collections::HashMap;
     let stamp_key = WRITE_STAMPS.iter().find(|(s, ..)| *s == source);
-    let mut events: Vec<(Option<Duration>, usize, usize, AgentEvent)> = Vec::new();
-    let mut links = HashMap::new();
-    let mut d = Driven::empty();
-    tracing::subscriber::with_default(BreadcrumbSink::default(), || -> std::io::Result<()> {
-        for (file_ix, (file, body)) in files.iter().enumerate() {
-            let Some(drive) = Drive::for_file(source, file) else {
-                continue;
-            };
-            let hooks = drive.kind() == FileKind::Hooks;
-            let text = std::str::from_utf8(body.as_bytes())
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-            let (mut first, mut last) = (None, None);
-            for (unit_ix, unit) in
-                (super::captures::wire_units(source, file, text).into_iter()).enumerate()
-            {
-                let mut own = None;
-                let decoded = drive.decode.line(Some(unit), &mut d, |v: &Value| {
-                    own = if hooks {
-                        v.get(FORWARDED_AT_STAMP)
-                            .and_then(Value::as_u64)
-                            .map(Duration::from_millis)
-                    } else {
-                        stamp_key
-                            .and_then(|&(_, key, spelling)| stamp_of(v.get(key)?, spelling))
-                            .map(|(since, _)| since)
-                    };
-                });
-                first = first.or(own);
-                last = own.or(last);
-                for event in decoded.unwrap_or_default() {
-                    if let AgentEvent::Dispatched {
-                        agent_id,
-                        parent_id,
-                        tool_use_id,
-                    } = event
-                    {
-                        links.insert((parent_id, tool_use_id), agent_id);
-                    } else {
-                        events.push((last, file_ix, unit_ix, event));
-                    }
+    let mut units: Vec<(Option<Duration>, usize, usize, WireLine)> = Vec::new();
+    let mut drives = Vec::new();
+    for (file_ix, (file, body)) in files.iter().enumerate() {
+        let drive = Drive::for_file(source, file);
+        let hooks = drive.as_ref().is_some_and(|d| d.kind() == FileKind::Hooks);
+        drives.push(drive.map(|d| match d.kind() {
+            FileKind::Session => d.seeded(),
+            _ => d,
+        }));
+        let text = std::str::from_utf8(body.as_bytes())
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let (mut first, mut last) = (None, None);
+        let from = units.len();
+        for (unit_ix, unit) in super::captures::wire_units(source, file, text)
+            .into_iter()
+            .enumerate()
+        {
+            let own = serde_json::from_str::<Value>(unit).ok().and_then(|v| {
+                if hooks {
+                    let ms = v.get(FORWARDED_AT_STAMP)?.as_u64()?;
+                    Some(Duration::from_millis(ms))
+                } else {
+                    let &(_, key, spelling) = stamp_key?;
+                    stamp_of(v.get(key)?, spelling).map(|(since, _)| since)
                 }
-            }
-            for event in (events.iter_mut()).filter(|e| e.1 == file_ix && e.0.is_none()) {
-                event.0 = first;
+            });
+            first = first.or(own);
+            last = own.or(last);
+            let line = WireLine {
+                line: unit.to_owned(),
+                vouch: body.vouch.clone(),
+            };
+            units.push((last, file_ix, unit_ix, line));
+        }
+        for unit in units[from..].iter_mut().filter(|u| u.0.is_none()) {
+            unit.0 = first;
+        }
+    }
+    units.sort_by_key(|(stamp, file_ix, unit_ix, _)| (stamp.is_none(), *stamp, *file_ix, *unit_ix));
+    let mut fold = Fold::default();
+    let mut at = SystemTime::UNIX_EPOCH;
+    // Each child the reducer ended, by the file and stamp of the unit it ended
+    // at: the first end of each life, as a later one never stands in for it.
+    let mut ended: HashMap<crate::AgentId, (usize, Option<Duration>)> = HashMap::new();
+    let mut found = Vec::new();
+    for (stamp, file_ix, unit_ix, unit) in units {
+        let Some(drive) = &drives[file_ix] else {
+            continue;
+        };
+        if let Some(stamp) = stamp {
+            at = at.max(SystemTime::UNIX_EPOCH + stamp);
+        }
+        let seen = fold.driven().events.len();
+        fold.feed(drive, [unit], at);
+        let driven = fold.driven();
+        let hidden = |id: &crate::AgentId| {
+            (driven.scene.agents.get(id)).is_none_or(|s| s.exiting_at.is_some())
+        };
+        ended.retain(|child, _| hidden(child));
+        for event in &driven.events[seen..] {
+            let (agent_id, call) = match event {
+                AgentEvent::ToolUseStart {
+                    agent_id,
+                    tool_use_id,
+                    ..
+                } => (agent_id, tool_use_id.as_deref()),
+                AgentEvent::ToolUsePending {
+                    agent_id,
+                    tool_use_id,
+                    ..
+                } => (agent_id, Some(tool_use_id.as_str())),
+                _ => continue,
+            };
+            let after = |&(end_file_ix, end): &(usize, Option<Duration>)| {
+                end_file_ix == file_ix || end.zip(stamp).is_some_and(|(end, call)| end < call)
+            };
+            if ended.get(agent_id).is_some_and(after) {
+                let name = files[file_ix].0.file_name().unwrap_or_default();
+                found.push(format!(
+                    "{} unit {}: the child's call {call:?} after its own end",
+                    name.to_string_lossy(),
+                    unit_ix + 1
+                ));
             }
         }
-        Ok(())
-    })?;
-    events
-        .sort_by_key(|(stamp, file_ix, unit_ix, _)| (stamp.is_none(), *stamp, *file_ix, *unit_ix));
-    // Each end of each child since its last start, by its stamp and its file:
-    // a later one never stands in for an earlier.
-    let mut ended: HashMap<crate::AgentId, Vec<(Option<Duration>, usize)>> = HashMap::new();
-    let mut background = HashMap::new();
-    let mut found = Vec::new();
-    for (stamp, file_ix, unit_ix, event) in events {
-        let after_end = |child: &crate::AgentId| {
-            (ended.get(child).into_iter().flatten()).any(|&(end, end_file_ix)| {
-                end_file_ix == file_ix || end.zip(stamp).is_some_and(|(end, call)| end < call)
-            })
-        };
-        let called = |call: Option<&str>| {
-            let name = files[file_ix]
-                .0
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy();
-            format!(
-                "{name} unit {}: the child's call {call:?} after its own end",
-                unit_ix + 1
-            )
-        };
-        match event {
-            AgentEvent::SessionEnd {
-                agent_id,
-                as_child: true,
-            } => {
-                ended.entry(agent_id).or_default().push((stamp, file_ix));
-            }
-            AgentEvent::ParentLink {
-                agent_id,
-                parent_id,
-                background: true,
-            } => {
-                background.insert(agent_id, parent_id);
-            }
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: Some(call),
-            } => {
-                if let Some(&child) = links.get(&(agent_id, call))
-                    && background.get(&child) != Some(&agent_id)
-                {
-                    ended.entry(child).or_default().push((stamp, file_ix));
-                }
-            }
-            AgentEvent::SessionStart { agent_id, .. } | AgentEvent::TurnStart { agent_id, .. } => {
-                ended.remove(&agent_id);
-            }
-            AgentEvent::ToolUseStart {
-                agent_id,
-                tool_use_id,
-                ..
-            } if after_end(&agent_id) => found.push(called(tool_use_id.as_deref())),
-            AgentEvent::ToolUsePending {
-                agent_id,
-                tool_use_id,
-                ..
-            } if after_end(&agent_id) => found.push(called(Some(&tool_use_id))),
-            _ => {}
+        let exiting = (driven.scene.agents.values())
+            .filter(|s| s.parent_id.is_some() && s.exiting_at.is_some());
+        for slot in exiting {
+            ended.entry(slot.agent_id).or_insert((file_ix, stamp));
         }
     }
     // A hook that announces a call before it starts states both of one call.
@@ -972,27 +951,33 @@ mod tests {
         v
     }
 
-    fn cc_child_call(ms: u64) -> Value {
-        let call = json!({"tool_name": "Read", "tool_input": {}, "tool_use_id": "t1"});
+    /// The child `a1`'s call `id` at `ms`.
+    fn cc_child_call(ms: u64, id: &str) -> Value {
+        let call = json!({"tool_name": "Read", "tool_input": {}, "tool_use_id": id});
         cc_hook("PreToolUse", ms, true, call)
     }
 
-    /// The corpus rule's findings over a claude-code run of `files`, each
-    /// `(path, units)`, one unit per line.
-    fn cc_calls_after_child_end(files: &[(&str, Vec<Value>)]) -> Vec<String> {
-        let texts: Vec<(&str, String)> = (files.iter())
-            .map(|(name, units)| (*name, units.iter().map(|u| format!("{u}\n")).collect()))
-            .collect();
-        cc_calls_over(&texts)
+    fn cc_child_start(ms: u64) -> Value {
+        cc_hook("SubagentStart", ms, true, json!({}))
     }
 
-    /// The corpus rule's findings over a claude-code run of `files`, each
+    /// The corpus rule's findings over a claude-code run whose child starts
+    /// before anything else: the root's transcript `s1.jsonl` then the hooks,
+    /// each its units one per line.
+    fn cc_found(transcript: Vec<Value>, hooks: Vec<Value>) -> Vec<String> {
+        let hooks = [vec![cc_child_start(500)], hooks].concat();
+        let text = |units: Vec<Value>| units.iter().map(|u| format!("{u}\n")).collect();
+        let files = [("s1.jsonl", text(transcript)), (HOOK_PAYLOADS, text(hooks))];
+        calls_over("claude-code", &files)
+    }
+
+    /// The corpus rule's findings over a `source` run of `files`, each
     /// `(path, text)`.
-    fn cc_calls_over(files: &[(&str, String)]) -> Vec<String> {
+    fn calls_over(source: &str, files: &[(&str, String)]) -> Vec<String> {
         let files: Vec<_> = (files.iter())
             .map(|(name, text)| (name.into(), WireBody::unchecked(text.clone().into_bytes())))
             .collect();
-        calls_after_child_end("claude-code", &files).expect("UTF-8")
+        calls_after_child_end(source, &files).expect("UTF-8")
     }
 
     /// The child `a1`'s notice on its root's transcript, written at `ms`.
@@ -1003,53 +988,9 @@ mod tests {
                 "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"}})
     }
 
-    const CC_META: &str = "s1/subagents/agent-a1.meta.json";
-
-    /// The child's meta, which pairs it with its dispatch `d1`.
-    fn cc_foreground_meta() -> (&'static str, Vec<Value>) {
-        let meta = json!({"requestShape": "foreground", "toolUseId": "d1"});
-        (CC_META, vec![meta])
-    }
-
-    fn cc_dispatch_end(ms: u64, response: Value) -> Value {
-        let post = json!({"tool_name": "Agent", "tool_use_id": "d1", "tool_response": response});
-        cc_hook("PostToolUse", ms, false, post)
-    }
-
     #[test]
     fn a_child_call_after_its_notice_is_found() {
-        let found = cc_calls_after_child_end(&[
-            ("s1.jsonl", vec![cc_notice(1000)]),
-            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
-        ]);
-        assert_eq!(
-            found,
-            [format!(
-                "{HOOK_PAYLOADS} unit 1: the child's call Some(\"t1\") after its own end"
-            )]
-        );
-    }
-
-    /// Every end a child has is kept: a later end in one file leaves the call
-    /// another file stamps strictly after the earlier end found.
-    #[test]
-    fn a_child_call_after_the_earlier_of_two_ends_is_found() {
-        let found = cc_calls_after_child_end(&[
-            ("s1.jsonl", vec![cc_notice(1000), cc_notice(2000)]),
-            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
-        ]);
-        assert_eq!(found.len(), 1, "{found:?}");
-    }
-
-    #[test]
-    fn a_child_call_after_the_end_of_the_call_that_ran_it_is_found() {
-        let found = cc_calls_after_child_end(&[
-            cc_foreground_meta(),
-            (
-                HOOK_PAYLOADS,
-                vec![cc_dispatch_end(1000, json!({})), cc_child_call(2000)],
-            ),
-        ]);
+        let found = cc_found(vec![cc_notice(1000)], vec![cc_child_call(2000, "t1")]);
         assert_eq!(
             found,
             [format!(
@@ -1058,15 +999,48 @@ mod tests {
         );
     }
 
-    /// A meta file is one value, read whole whatever its line breaks, as the
-    /// watcher reads it.
+    /// copilot's row ends a child once the call that ran it returns
+    /// (`ChildEndInference::TaskDrain`), so a call its child makes after that
+    /// return, as one a CLI runs on in the background would, is found.
     #[test]
-    fn a_meta_split_over_lines_still_pairs_its_child() {
-        let (name, meta) = cc_foreground_meta();
-        let pretty = serde_json::to_string_pretty(&meta[0]).expect("json");
-        let hooks = [cc_dispatch_end(1000, json!({})), cc_child_call(2000)];
-        let hooks: String = hooks.iter().map(|l| format!("{l}\n")).collect();
-        let found = cc_calls_over(&[(name, pretty), (HOOK_PAYLOADS, hooks)]);
+    fn a_child_call_after_the_end_its_row_infers_is_found() {
+        let line = |kind: &str, data: Value, child: bool| {
+            let mut v = json!({"type": kind, "data": data});
+            if child {
+                v["agentId"] = "a1".into();
+            }
+            format!("{v}\n")
+        };
+        let call = |id: &str| {
+            let data = json!({"toolCallId": id, "toolName": "view", "arguments": {}});
+            line("tool.execution_start", data, true)
+        };
+        let dispatch = json!({"toolCallId": "d1", "toolName": "task", "arguments": {}});
+        let d1 = json!({"toolCallId": "d1"});
+        let events = [
+            line("session.start", json!({"context": {"cwd": "/p"}}), false),
+            line("tool.execution_start", dispatch, false),
+            line("subagent.started", d1.clone(), true),
+            call("t1"),
+            line("tool.execution_complete", d1, false),
+            call("t2"),
+        ];
+        let copilot = "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
+        let found = calls_over("copilot", &[(copilot, events.concat())]);
+        assert_eq!(
+            found,
+            ["events.jsonl unit 6: the child's call Some(\"t2\") after its own end"]
+        );
+    }
+
+    /// A child's first end stands for its life: a later end in one file leaves
+    /// the call another file stamps strictly after the earlier end found.
+    #[test]
+    fn a_child_call_after_the_earlier_of_two_ends_is_found() {
+        let found = cc_found(
+            vec![cc_notice(1000), cc_notice(2000)],
+            vec![cc_child_call(2000, "t1")],
+        );
         assert_eq!(found.len(), 1, "{found:?}");
     }
 
@@ -1086,24 +1060,10 @@ mod tests {
         later["message"]["content"] = "<task-notification>\n<task-id>a9</task-id>\n\
             <status>completed</status>\n</task-notification>"
             .into();
-        let found = cc_calls_after_child_end(&[
-            ("s1.jsonl", vec![unstamped, eventless, later]),
-            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
-        ]);
-        assert_eq!(found.len(), 1, "{found:?}");
-    }
-
-    /// One file's units keep their order: a child's call that shares its end's
-    /// stamp later in the same file is found.
-    #[test]
-    fn a_child_call_stamped_with_its_end_later_in_the_same_file_is_found() {
-        let found = cc_calls_after_child_end(&[
-            cc_foreground_meta(),
-            (
-                HOOK_PAYLOADS,
-                vec![cc_dispatch_end(1000, json!({})), cc_child_call(1000)],
-            ),
-        ]);
+        let found = cc_found(
+            vec![unstamped, eventless, later],
+            vec![cc_child_call(2000, "t1")],
+        );
         assert_eq!(found.len(), 1, "{found:?}");
     }
 
@@ -1111,44 +1071,16 @@ mod tests {
     /// shares its end's stamp from another file is no evidence either way.
     #[test]
     fn a_child_call_stamped_with_its_end_in_another_file_is_no_finding() {
-        let found = cc_calls_after_child_end(&[
-            ("s1.jsonl", vec![cc_notice(2000)]),
-            (HOOK_PAYLOADS, vec![cc_child_call(2000)]),
-        ]);
+        let found = cc_found(vec![cc_notice(2000)], vec![cc_child_call(2000, "t1")]);
         assert!(found.is_empty(), "{found:?}");
     }
 
-    /// A background word after the end of the call that ran the child spares
-    /// nothing, as the reducer's `end_dispatched` reads it as it lands.
     #[test]
-    fn a_background_word_after_the_calls_end_spares_no_child() {
-        let moved = json!({"tool_name": "Agent", "tool_use_id": "d2",
-            "tool_response": {"status": "async_launched", "agentId": "a1"}});
-        let late = cc_hook("PostToolUse", 1500, false, moved);
-        let found = cc_calls_after_child_end(&[
-            cc_foreground_meta(),
-            (
-                HOOK_PAYLOADS,
-                vec![cc_dispatch_end(1000, json!({})), late, cc_child_call(2000)],
-            ),
-        ]);
-        assert_eq!(found.len(), 1, "{found:?}");
-    }
-
-    #[test]
-    fn a_child_its_call_left_running_or_that_started_again_calls_on() {
-        let moved = json!({"status": "async_launched", "agentId": "a1"});
-        let restarted = cc_hook("SubagentStart", 1500, true, json!({}));
-        for hooks in [
-            vec![cc_dispatch_end(1000, moved), cc_child_call(2000)],
-            vec![
-                cc_dispatch_end(1000, json!({})),
-                restarted,
-                cc_child_call(2000),
-            ],
-        ] {
-            let found = cc_calls_after_child_end(&[cc_foreground_meta(), (HOOK_PAYLOADS, hooks)]);
-            assert!(found.is_empty(), "{found:?}");
-        }
+    fn a_child_the_reducer_brings_back_calls_on() {
+        let found = cc_found(
+            vec![cc_notice(1000)],
+            vec![cc_child_start(2000), cc_child_call(3000, "t1")],
+        );
+        assert!(found.is_empty(), "{found:?}");
     }
 }
