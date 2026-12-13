@@ -88,10 +88,12 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 };
 
 /// What another agent fires through Claude Code's hooks with its own payload:
-/// grok's, and the Grok Build Agents Window's, which runs them by default
+/// grok's, and one stamped `cursor_version`, which the Grok Build Agents
+/// Window sends by default
 /// (<https://docs.grok.com/build/agents-window/reference/third-party-hooks>,
-/// "Claude Code hooks") and carries `cursor_version` on every event
-/// (<https://docs.grok.com/build/agents-window/hooks>, "Common schema").
+/// "Claude Code hooks"; <https://docs.grok.com/build/agents-window/hooks>,
+/// "Common schema") and the Cursor CLI on Cursor's channel too
+/// (`claudeUserConfigPath` in cursor-agent 2026.11.22's `9622.index.js`).
 fn cross_fired(obj: &HookObject) -> bool {
     crate::source::grok::cross_fired_through_another_config(obj)
         || obj.contains_key("cursor_version")
@@ -141,7 +143,6 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
                     .map(|(parent_id, agent_id)| AgentEvent::ParentLink {
                         agent_id,
                         parent_id,
-                        background: true,
                     });
                 ran_on.into_iter().chain(evs).collect()
             }))
@@ -391,7 +392,6 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                 AgentEvent::ParentLink {
                     agent_id: child,
                     parent_id: agent_id,
-                    background: true,
                 }
             }));
             for block in blocks {
@@ -683,10 +683,10 @@ mod tests {
     use crate::source::decoder::{test_decode, test_hook};
     use serde_json::json;
 
-    /// The Agents Window's own payload through CC's hooks, whose arms would
+    /// A `cursor_version`-stamped payload through CC's hooks, whose arms would
     /// otherwise refuse its camelCase event.
     #[test]
-    fn an_agents_window_payload_on_the_claude_code_channel_is_dropped_quietly() {
+    fn a_cursor_version_payload_on_the_claude_code_channel_is_dropped_quietly() {
         let payload = json!({
             "hook_event_name": "preToolUse",
             "session_id": "s1",
@@ -1433,7 +1433,6 @@ mod tests {
                 AgentEvent::ParentLink {
                     agent_id,
                     parent_id,
-                    background: true,
                 } => Some((*agent_id, *parent_id)),
                 _ => None,
             })

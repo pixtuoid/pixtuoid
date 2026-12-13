@@ -1052,7 +1052,6 @@ fn a_parent_link_records_the_child_lifecycle() {
         AgentEvent::ParentLink {
             agent_id: child,
             parent_id: parent,
-            background: false,
         },
         t0,
         Transport::Hook,
@@ -1110,7 +1109,6 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             AgentEvent::ParentLink {
                 agent_id: AgentId::from_parts("claude-code", &format!("b{i}")),
                 parent_id: a,
-                background: true,
             },
             now,
             Transport::Hook,

@@ -478,7 +478,6 @@ fn a_parent_link_links_an_unlinked_slot_and_never_creates_one() {
             AgentEvent::ParentLink {
                 agent_id,
                 parent_id,
-                background: false,
             },
             t0,
             Transport::Hook,

@@ -278,7 +278,7 @@ pub(super) struct Correlation {
     /// set, which no [`AgentEvent::ModelHint`](crate::AgentEvent::ModelHint)
     /// replaces.
     pub(super) model_set_by_info: HashSet<AgentId>,
-    /// Each child a background [`AgentEvent::ParentLink`](crate::AgentEvent::ParentLink)
+    /// Each child an [`AgentEvent::ParentLink`](crate::AgentEvent::ParentLink)
     /// named, with that parent: the seed whose b1 cascade spares it, and the
     /// parent its registration links under. Kept by id, since that word can
     /// land before the child's first hook.

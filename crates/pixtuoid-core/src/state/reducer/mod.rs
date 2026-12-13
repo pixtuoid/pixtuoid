@@ -509,17 +509,8 @@ impl Reducer {
             AgentEvent::ParentLink {
                 agent_id,
                 parent_id,
-                background,
             } => {
-                // cursor resumes a finished subagent by its agent id
-                // (https://docs.grok.com/build/agents-window/subagents#resuming-subagents);
-                // a resume posting `isBackground: false` is unverified, and on
-                // one the drain ends the child again.
-                if background {
-                    self.corr.background.insert(agent_id, parent_id);
-                } else {
-                    self.corr.background.remove(&agent_id);
-                }
+                self.corr.background.insert(agent_id, parent_id);
                 self.apply_parent_link(scene, agent_id, parent_id);
             }
             AgentEvent::SessionEnd { agent_id, as_child } => {

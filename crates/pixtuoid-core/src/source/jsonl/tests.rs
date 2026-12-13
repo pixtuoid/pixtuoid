@@ -2614,7 +2614,6 @@ async fn a_meta_file_is_read_once_its_registration_stands() {
         vec![AgentEvent::ParentLink {
             agent_id: AgentId::from_parts(s, v["child"].as_str().unwrap_or("")),
             parent_id: AgentId::from_parts(s, "p"),
-            background: false,
         }]
     }
     let dir = tempfile::tempdir().unwrap();
@@ -2666,7 +2665,6 @@ async fn a_meta_file_written_after_the_transcripts_last_line_is_read() {
         vec![AgentEvent::ParentLink {
             agent_id: AgentId::from_parts(s, "agent-a1"),
             parent_id: AgentId::from_parts(s, "p"),
-            background: false,
         }]
     }
     let dir = tempfile::tempdir().unwrap();
@@ -2708,7 +2706,6 @@ async fn a_meta_file_is_read_to_the_cap_claude_codes_agent_listing_reads_one_to(
         vec![AgentEvent::ParentLink {
             agent_id: AgentId::from_parts(s, "agent-a1"),
             parent_id: AgentId::from_parts(s, "p"),
-            background: false,
         }]
     }
     let decoders = SourceDecoders {
@@ -2840,7 +2837,6 @@ async fn an_oversized_transcript_reads_its_meta_file() {
         vec![AgentEvent::ParentLink {
             agent_id: AgentId::from_parts(s, "agent-a1"),
             parent_id: AgentId::from_parts(s, "p"),
-            background: false,
         }]
     }
     let dir = tempfile::tempdir().unwrap();

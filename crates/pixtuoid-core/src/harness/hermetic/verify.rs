@@ -1214,7 +1214,7 @@ fn delegated(
     // first.
     let ran_on = |child: AgentId, parent: AgentId| {
         events.iter().any(|e| {
-            matches!(e, AgentEvent::ParentLink { agent_id, parent_id, background: true }
+            matches!(e, AgentEvent::ParentLink { agent_id, parent_id }
                 if *agent_id == child && *parent_id == parent)
         })
     };
@@ -2624,7 +2624,6 @@ mod tests {
         let late = AgentEvent::ParentLink {
             agent_id: child,
             parent_id: parent,
-            background: true,
         };
         assert_eq!(
             run(Some(late)),
