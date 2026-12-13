@@ -98,7 +98,7 @@ pub fn inherited() -> impl Iterator<Item = &'static str> {
         .copied()
 }
 
-/// The environment of one sandbox, which both recorders run their CLI in: the
+/// The environment of one sandbox, which the hermetic tier runs its CLI in: the
 /// host's cleared to what [`inherited`] keeps, and every home a CLI or
 /// pixtuoid resolves pointing into the sandbox's directory, so nothing reads
 /// or writes the operator's.
