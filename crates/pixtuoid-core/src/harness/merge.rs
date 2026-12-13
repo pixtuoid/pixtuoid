@@ -455,10 +455,10 @@ impl Iterator for Merges {
 /// first where none comes before. The reducer is the one authority on a
 /// child's end, so a decoder's end at a stop a hook can veto, and an end its
 /// source's `child_end_inference` draws for a child that runs on, are each
-/// found by the calls the child goes on to make, until the reducer shows it
-/// again after a unit that runs none of its tools. Two files' units that share
-/// a stamp, or of which one has none, are no evidence of their order: a call
-/// counts only after an end its own file brought, or one stamped before it.
+/// found by the calls the child goes on to make, until a unit shows it again
+/// with none of its ended life's work. Two files' units that share a stamp,
+/// or of which one has none, are no evidence of their order: a call counts
+/// only after an end its own file brought, or one stamped before it.
 ///
 /// # Errors
 ///
@@ -533,7 +533,9 @@ pub fn calls_after_child_end(
         let driven = fold.driven();
         let (mut worked, mut slotless) = (HashSet::new(), Vec::new());
         for event in &driven.events[seen..] {
-            if !matches!(event, AgentEvent::SessionStart { .. }) {
+            // A turn's traffic is the work of the life the child is in, but for
+            // the start of a turn, which opens its next (`AttemptKind::NextTurn`).
+            if event.is_turn_traffic() && !matches!(event, AgentEvent::TurnStart { .. }) {
                 worked.insert(event.agent_id());
             }
             let (agent_id, call) = match event {
@@ -570,10 +572,9 @@ pub fn calls_after_child_end(
                 ));
             }
         }
-        // The unit that shows a hidden child again starts its next life only
-        // when all it carries of the child's is its start; a start beside the
-        // child's work only registers it, as reasonix leads a child's tool and
-        // ask hooks with one.
+        // The unit that shows a hidden child again starts its next life unless
+        // it carries the child's work too: reasonix leads a child's tool and
+        // ask hooks with a start that only registers it.
         ended.retain(|child, _| {
             !hidden.contains(child) || !shown(driven, child) || worked.contains(child)
         });
@@ -1154,7 +1155,7 @@ mod tests {
     fn a_childs_return_or_ask_keeps_its_end() {
         let call =
             |unit| format!("{HOOK_PAYLOADS} unit {unit}: the child's call None after its own end");
-        for (event, tool, found) in [
+        for (event, tool, expected) in [
             ("PostToolUse", "read_file", vec![call(6)]),
             ("PostToolUse", "run_skill", vec![call(5), call(6)]),
             ("Notification", "", vec![call(6)]),
@@ -1168,8 +1169,73 @@ mod tests {
                 rx_hook(3500, RX_CHILD, event, tool),
                 rx_hook(4000, RX_CHILD, "PreToolUse", "read_file"),
             ];
-            let all = calls_over("reasonix", &[(HOOK_PAYLOADS, hooks.concat())]);
-            assert_eq!(all, found, "{event} {tool}");
+            let found = calls_over("reasonix", &[(HOOK_PAYLOADS, hooks.concat())]);
+            assert_eq!(found, expected, "{event} {tool}");
+        }
+    }
+
+    /// A codex child its own turn end ended calls on in its next turn, which
+    /// its prompt's hook or its rollout's start of that turn brings it back
+    /// for: neither carries the ended life's work. Brought back by neither,
+    /// its call is found.
+    #[test]
+    fn a_codex_childs_next_turn_calls_on() {
+        const ROOT: &str = "01a26dfd-afcf-7491-a20d-2a670777a198";
+        const CHILD: &str = "01a26dfd-bc16-7742-be8c-d625b0d4436e";
+        let hook = |ms: u64, event: &str, turn: &str, with: Value| {
+            let mut v = json!({"_pixtuoid_source": "codex", "hook_event_name": event,
+                "session_id": ROOT, "turn_id": turn, "cwd": "/p", "model": "gpt-5.5",
+                FORWARDED_AT_STAMP: ms});
+            (v.as_object_mut().expect("an object"))
+                .extend(with.as_object().cloned().unwrap_or_default());
+            format!("{v}\n")
+        };
+        let child = |ms, event, turn| hook(ms, event, turn, json!({"agent_id": CHILD}));
+        let task = |ms, kind: &str, turn: &str| {
+            let v = json!({"timestamp": iso(ms), "type": "event_msg",
+                "payload": {"type": kind, "turn_id": turn}});
+            format!("{v}\n")
+        };
+        let (first, next) = (
+            "01a26dfd-bc3c-7381-a70d-97162f08120a",
+            "01a26dfd-cc3c-7381-a70d-97162f08120b",
+        );
+        let rollout = format!("rollout-2026-12-12T22-01-15-{CHILD}.jsonl");
+        for (by_hook, by_rollout, expected) in
+            [(false, false, 1), (true, false, 0), (false, true, 0)]
+        {
+            let spawn = json!({"tool_name": "spawn_agent", "tool_input": {}, "tool_use_id": "c0"});
+            let mut hooks = vec![
+                hook(0, "SessionStart", "", json!({})),
+                hook(100, "UserPromptSubmit", "", json!({})),
+                hook(1000, "PreToolUse", "", spawn),
+                hook(1050, "PostToolUse", "", json!({"tool_use_id": "c0"})),
+                child(1100, "SubagentStart", ""),
+                child(1200, "UserPromptSubmit", first),
+            ];
+            let meta = json!({"timestamp": iso(1100), "type": "session_meta",
+                "payload": {"id": CHILD, "parent_thread_id": ROOT, "cwd": "/p"}});
+            let mut ran = vec![
+                format!("{meta}\n"),
+                task(1100, "task_started", first),
+                task(3000, "task_complete", first),
+            ];
+            if by_hook {
+                hooks.push(child(4000, "UserPromptSubmit", next));
+            }
+            if by_rollout {
+                ran.push(task(4000, "task_started", next));
+            }
+            hooks.push(hook(6000, "PreToolUse", next,
+                json!({"agent_id": CHILD, "tool_name": "Bash", "tool_input": {}, "tool_use_id": "c1"})));
+            let found = calls_over(
+                "codex",
+                &[
+                    (HOOK_PAYLOADS, hooks.concat()),
+                    (rollout.as_str(), ran.concat()),
+                ],
+            );
+            assert_eq!(found.len(), expected, "{by_hook} {by_rollout}: {found:?}");
         }
     }
 
