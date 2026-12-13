@@ -530,14 +530,13 @@ fn no_child_calls_after_its_own_end() {
 /// `a_recorded_captures_cli_is_its_trees_binary`, this is everything else.
 #[test]
 fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
-    let bad: Vec<String> = recordings(&every_capture())
-        .flat_map(|(c, r)| falsified_claims(c, r))
-        .collect();
+    let bad: Vec<String> = every_capture().iter().flat_map(falsified_claims).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n  "));
 }
 
-/// Each claim of `r`, `c`'s record, that `c`'s bytes contradict.
-fn falsified_claims(c: &Capture, r: &Recorded) -> Vec<String> {
+/// Each claim of `c`'s record that is malformed or that its bytes contradict.
+fn falsified_claims(c: &Capture) -> Vec<String> {
+    let r = c.recorded();
     let mut bad: Vec<String> = Vec::new();
     let at = c.provenance_path.display();
 
@@ -639,7 +638,7 @@ fn a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename() {
             provenance_path: dir.path().join(pixtuoid_core::harness::PROVENANCE),
             provenance,
         };
-        let bad = falsified_claims(&c, c.recorded());
+        let bad = falsified_claims(&c);
         assert_eq!(bad.is_empty(), holds, "captured {captured}: {bad:?}");
     }
 }
