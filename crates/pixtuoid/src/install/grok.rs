@@ -1,7 +1,9 @@
 //! grok (Grok Build) hook install target — a wholly-owned drop-in JSON file.
 //!
 //! grok discovers hooks from every `*.json` in `{grok_home}/hooks/` (global
-//! scope, ALWAYS trusted), so pixtuoid writes its OWN file
+//! scope, run once the folder is trusted, which a headless run assumes:
+//! `10-hooks.md:68`, `:86` of the user guide grok unpacks into
+//! `{grok_home}/docs/user-guide/`), so pixtuoid writes its OWN file
 //! `{grok_home}/hooks/pixtuoid.json` and never merges into a shared settings
 //! file. A disconnect replaces it with a sentinel-free empty stub because
 //! the write-only orchestrator cannot delete.
@@ -30,8 +32,9 @@ const SENTINEL_NOTE: &str =
 /// sentinel, so a re-uninstall is a clean no-op.
 pub(crate) const REMOVED_STUB: &str = "{\n  \"_note\": \"pixtuoid hooks removed by disconnecting grok in pixtuoid's Sources panel (press s).\",\n  \"hooks\": {}\n}\n";
 
-/// SECONDS — grok's settings-file unit. grok awaits hooks INLINE on the session
-/// actor, so this caps a wedged shim at 2s instead of the 5s default per event.
+/// SECONDS — grok's settings-file unit. A gate (`PreToolUse`, `Stop`) holds its
+/// turn while it runs, so this caps a wedged shim at 2s instead of the 5s
+/// default, or `Stop`'s and `PostToolUse`'s 600 (`10-hooks.md:272`).
 const HOOK_TIMEOUT_SECS: u64 = 2;
 
 /// Registration keys (PascalCase; the wire `hookEventName` values are snake_case).
@@ -44,15 +47,13 @@ pub(crate) const GROK_EVENTS: &[&str] = &[
     "PostToolUseFailure",
     "PermissionDenied",
     "Notification",
-    // No stop gate (`Stop`, or `SubagentStop` in a child), `StopFailure` or
-    // `StopCancelled`: the transcript's `turn_completed` ends every turn. The gate can
-    // fire again in one turn, as its hook's block starts another round (`turn.rs:1384-1394`;
-    // the two child rounds of `grok/fixtures/subagent-stop-hook-hermetic`), whatever
-    // `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:467-469`'s "fires once"
-    // says. `Stop` fires at session end too (`stop_gate.rs:95-111`); the `.rs` files are
-    // under `crates/codegen/xai-grok-shell/src/session/acp_session_impl/`, and every
-    // cite here is at `xai-org/grok-build` `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`.
+    // A turn's end, reported once however it ended (`10-hooks.md:104-109`): the
+    // transcript holds none.
+    "Stop",
+    "StopFailure",
+    "StopCancelled",
     "SubagentStart",
+    "SubagentStop",
     "SessionEnd",
 ];
 
@@ -149,9 +150,9 @@ pub(crate) fn holds_hooks(content: &str) -> Result<bool> {
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
     let mut hooks = serde_json::Map::new();
     for event in GROK_EVENTS {
-        // NO `matcher` key on ANY group: upstream rejects a matcher on a
-        // lifecycle event as a per-GROUP load error — that group's hooks then
-        // silently never fire — and absent == match-all for the tool events.
+        // NO `matcher` key on ANY group: an absent one matches every fire
+        // (`10-hooks.md:312`), where one naming a tool, a source or a reason
+        // drops the rest.
         hooks.insert(
             (*event).to_string(),
             json!([{
@@ -170,7 +171,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
 
 /// Install-schema verification. Checking EVERY registered event catches the
 /// half-dead classes: an older install missing newly-registered events, and a
-/// hand-added matcher whose group upstream rejects.
+/// hand-added matcher that may drop the fires it doesn't name.
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content.trim()) else {
         return SchemaParse::broken("the grok hooks file no longer parses as JSON");
@@ -186,10 +187,13 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             continue;
         };
         for group in groups {
-            if group.get("matcher").is_some() {
+            // `"*"` and `""` match every fire (`10-hooks.md:312`).
+            if group
+                .get("matcher")
+                .is_some_and(|m| !matches!(m.as_str(), Some("*" | "")))
+            {
                 issues.push(format!(
-                    "grok event {event} carries a matcher — upstream rejects the group \
-                     (that event's hook never fires)"
+                    "grok event {event} carries a matcher — it may drop the fires it doesn't name"
                 ));
             }
             for handler in group
@@ -294,7 +298,7 @@ mod tests {
             assert_eq!(handler["timeout"], HOOK_TIMEOUT_SECS);
             assert!(
                 hooks[*event][0].get("matcher").is_none(),
-                "{event}: no matcher key — lifecycle events reject matchers upstream"
+                "{event}: no matcher key — an absent one matches every fire"
             );
         }
     }
@@ -382,12 +386,18 @@ mod tests {
         );
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
-        doc["hooks"]["SessionStart"][0]["matcher"] = json!("*");
+        for every_fire in ["*", ""] {
+            doc["hooks"]["SessionStart"][0]["matcher"] = json!(every_fire);
+            assert!(
+                verify_schema(&doc.to_string()).issues.is_empty(),
+                "{every_fire:?}"
+            );
+        }
+        doc["hooks"]["SessionStart"][0]["matcher"] = json!("new");
         assert_eq!(
             verify_schema(&doc.to_string()).issues,
             [
-                "grok event SessionStart carries a matcher \u{2014} upstream rejects the group \
-              (that event's hook never fires)"
+                "grok event SessionStart carries a matcher \u{2014} it may drop the fires it doesn't name"
             ]
         );
 
@@ -460,7 +470,11 @@ mod tests {
                 "PostToolUseFailure",
                 "PermissionDenied",
                 "Notification",
+                "Stop",
+                "StopFailure",
+                "StopCancelled",
                 "SubagentStart",
+                "SubagentStop",
                 "SessionEnd",
             ],
         );

@@ -419,8 +419,6 @@ pub(crate) enum Spelling {
     /// An RFC 3339 string to the whole second, cut or rounded, so the write is
     /// within a second either side of it.
     Rfc3339Secs,
-    /// An integer count of microseconds since the epoch.
-    EpochMicros,
 }
 
 impl Spelling {
@@ -429,7 +427,6 @@ impl Spelling {
     pub(crate) fn value_pattern(self) -> &'static str {
         match self {
             Self::Rfc3339 | Self::Rfc3339Secs => r#""(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)""#,
-            Self::EpochMicros => r"([1-9]\d*)",
         }
     }
 }
@@ -443,10 +440,6 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     ("claude-code", "timestamp", Spelling::Rfc3339),
     ("codex", "timestamp", Spelling::Rfc3339),
     ("copilot", "timestamp", Spelling::Rfc3339),
-    // Not its `timestamp`, to the whole second (`grok::decode_grok_line`'s
-    // line shape), which lets a line reach the reducer ahead of a hook grok
-    // fired before writing it.
-    ("grok", "timestamp_us", Spelling::EpochMicros),
     ("omp", "timestamp", Spelling::Rfc3339),
 ];
 
@@ -871,7 +864,7 @@ mod tests {
     fn the_shim_stamps_survive_the_strip() {
         for (source, scenario) in [
             ("claude-code", "tool-run-hermetic"),
-            ("grok", "model-error-hermetic"), // its agent_error line decodes to nothing
+            ("grok", "model-error-hermetic"), // its agent_error notification decodes to nothing
         ] {
             let (_d, hooks) = stripped_copy(source, scenario, HOOK_PAYLOADS);
             let stamps = |p: &Path| -> Vec<_> {

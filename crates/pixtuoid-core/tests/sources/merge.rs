@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pixtuoid_core::harness::merge::{Merged, Merges, Step};
-use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS, WireLine};
+use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS, WireLine, assert_skipped_eventless};
 use pixtuoid_core::source::{AgentEvent, Resolution, registry};
 use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
@@ -53,6 +53,15 @@ impl Run {
             hooks,
             lines,
         }
+    }
+
+    /// Whether its source's line decoder makes no event of any of its lines.
+    fn decodes_nothing(&self) -> bool {
+        Drive::transcript_at(&self.source, &self.transcript)
+            .expect("a run's source reads transcripts")
+            .lines(&self.lines)
+            .events
+            .is_empty()
     }
 
     /// Every order the run's lines can arrive in; `None` when its source's
@@ -243,59 +252,6 @@ fn a_top_level_request_resolves_by_its_calls_output(run: &Run, requests: &[Reque
     }
 }
 
-/// An item a Hook start set survives a Jsonl turn end that lags behind it,
-/// in every order.
-fn a_hook_set_item_survives_a_lagging_jsonl_turn_end(run: &Run) {
-    let mut lagged = false;
-    run.each(|m| {
-        // The calls whose first start came on Hook, until any end of theirs.
-        let mut started = BTreeSet::new();
-        let mut hook_set = BTreeSet::new();
-        let mut before: Option<&ActivityState> = None;
-        for s in &m.steps {
-            match &s.event {
-                AgentEvent::ToolUseStart {
-                    tool_use_id: Some(id),
-                    ..
-                } => {
-                    if started.insert(id.as_str()) && s.transport == Transport::Hook {
-                        hook_set.insert(id.as_str());
-                    }
-                }
-                AgentEvent::ToolUseEnd {
-                    tool_use_id: Some(id),
-                    ..
-                } => {
-                    hook_set.remove(id.as_str());
-                }
-                AgentEvent::TurnEnd { .. } if s.transport == Transport::Jsonl => {
-                    if let Some(ActivityState::Running { item: Some(ToolUse {
-                        tool_use_id: Some(id),
-                        ..
-                    }) }) = before
-                        && hook_set.contains(&**id)
-                    {
-                        lagged = true;
-                        assert!(
-                            matches!(&s.state, Some(ActivityState::Running { item: Some(ToolUse { tool_use_id: Some(after), .. }) }) if after == id),
-                            "{}: a Jsonl turn end at line {} took the Hook-set item {id}",
-                            run.name,
-                            s.line
-                        );
-                    }
-                }
-                _ => {}
-            }
-            before = s.state.as_ref();
-        }
-    });
-    assert!(
-        lagged,
-        "{}: no order lags a Jsonl turn end behind a Hook-set item",
-        run.name
-    );
-}
-
 /// On a source that brackets its turns (codex's registry row), a turn the
 /// stream delivered open shows its agent working in `m`'s order: its start
 /// arrived, and its end has not.
@@ -446,11 +402,6 @@ fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
     });
 }
 
-#[test]
-fn grok_s_hook_set_item_survives_its_last_turn_s_lagging_end() {
-    a_hook_set_item_survives_a_lagging_jsonl_turn_end(&Run::of("grok", "two-turn-hermetic"));
-}
-
 /// What an order leaves of a slot that the order must not decide: whether it
 /// is exiting, its parent, its activity with its item's call id and tool kind,
 /// its tool-call count, its tokens, its model, its effort level and whether
@@ -533,7 +484,8 @@ fn fold_finals(
 }
 
 /// The registry rows with both a transcript and hooks: a CLI that gains the
-/// second transport joins here, and fails until its transcript is stamped.
+/// second transport joins here, and fails until its transcript is stamped or
+/// it is named in `harness::EVENTLESS_TRANSCRIPTS`.
 fn two_transport_sources() -> Vec<&'static str> {
     registry::registered_source_names()
         .filter(|&s| {
@@ -754,6 +706,7 @@ fn assert_ended_calls_stay_ended(run: &Run, m: &Merged) -> bool {
 #[test]
 fn every_order_of_a_two_transport_run_ends_alike() {
     let mut unstamped = Vec::new();
+    let mut silent = Vec::new();
     let mut echoed = false;
     for source in two_transport_sources() {
         let runs = runs_of(source);
@@ -761,6 +714,12 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             !runs.is_empty(),
             "{source}: no capture records both streams"
         );
+        // A transcript of no events only registers its session: no stream of
+        // its own to order.
+        if runs.iter().all(Run::decodes_nothing) {
+            silent.push(source);
+            continue;
+        }
         if runs[0].merges().is_none() {
             unstamped.push(source);
             continue;
@@ -798,5 +757,6 @@ fn every_order_of_a_two_transport_run_ends_alike() {
         unstamped.is_empty(),
         "no write stamp (`harness::reads::WRITE_STAMPS`) for {unstamped:?}"
     );
+    assert_skipped_eventless("the merge check", silent);
     assert!(echoed, "no order applies a fact of a call after its end");
 }

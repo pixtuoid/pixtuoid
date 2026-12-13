@@ -1454,8 +1454,8 @@ async fn a_post_end_trailer_that_decodes_to_nothing_never_re_registers() {
         "fixture: ended"
     );
 
-    // grok flushes `hook_execution{stop}` after its end line; it decodes to nothing.
-    // Nor does one that decodes to usage, which proves no life either.
+    // A trailer flushed after the end line that decodes to nothing registers
+    // nothing. Nor does one that decodes to usage, which proves no life either.
     append(b"{\"type\":\"system\",\"subtype\":\"hook_trailer\"}\n{\"type\":\"usage\"}\n");
     let events = walk_once_with(&path, window, t_decode_lifecycle, &cursors, &seen).await;
     assert!(
@@ -5189,8 +5189,8 @@ mod backlog {
             .into()
     }
 
-    /// copilot's and grok's transcripts carry their children's events, under ids
-    /// no path derives.
+    /// copilot's transcripts carry their children's events, under ids no path
+    /// derives.
     #[tokio::test]
     async fn every_agent_a_read_names_is_declared() {
         let tail = Tail::new(USAGE);

@@ -218,9 +218,8 @@ mod tests {
         );
     }
 
-    /// grok's `title` names a call's tool, `spawn_subagent` a literal of its
-    /// decoder, and an update's display text: text it shows, not a type it
-    /// dispatches on.
+    /// A pointer that holds a tool's name, `spawn_subagent` a literal of grok's
+    /// decoder, and display text: text it shows, not a type it dispatches on.
     #[test]
     fn a_pointer_that_keeps_text_no_decoder_names_is_no_discriminator() {
         let titled = |title| json!({"params": {"update": {"title": title}}});

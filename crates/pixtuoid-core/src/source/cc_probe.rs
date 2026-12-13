@@ -61,12 +61,6 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<ProbeSnapshot> {
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
-        // Regular files only, decided WITHOUT following symlinks (so a
-        // symlink-to-FIFO is rejected too): reading a writer-less FIFO
-        // named `x.json` blocks forever, silently killing the watcher task.
-        if !entry.file_type().is_ok_and(|t| t.is_file()) {
-            continue;
-        }
         // An unreadable file is usually a CC exiting and removing its own
         // entry mid-scan — not format drift; skip silently.
         let Ok(bytes) = crate::source::read_bounded_bytes(&path, MAX_REGISTRY_ENTRY_BYTES) else {
@@ -402,8 +396,8 @@ mod liveness_tests {
     #[cfg(unix)]
     #[test]
     fn fifo_named_json_does_not_hang_the_probe() {
-        // Reading a writer-less FIFO blocks forever, so the file_type() filter
-        // must reject it before any read.
+        // A writer-less FIFO's blocking open would never return, silently
+        // killing the watcher task.
         use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().unwrap();
         let fifo = dir.path().join("fifo.json");

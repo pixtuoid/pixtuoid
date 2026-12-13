@@ -962,17 +962,20 @@ mod recorder {
     }
 
     /// Where `fresh` lands under `dest`: under as few of its own parent dirs as
-    /// keep the session `source` keys it on (grok's is the parent dir's name)
-    /// and the parent its path names (a Claude Code subagent's nests under its
-    /// root's), so flattening never renames the session after the scenario or
-    /// orphans it. Asked of the source's own id deriver and the first sight's
-    /// parent reader, never a table of which sources those are; one keyed on
-    /// the whole path, which any placement changes, lands flat.
+    /// keep the session `source` keys it on (copilot's is the parent dir's
+    /// name), the parent its path names (a Claude Code subagent's nests under
+    /// its root's) and what its classifier takes it for (grok's takes only
+    /// `agent-transcripts/<id>/<id>.jsonl`), so flattening never renames the
+    /// session after the scenario, orphans it or hides it from the walk. Asked
+    /// of the source's own id deriver, the first sight's parent reader and its
+    /// classifier, never a table of which sources those are; one keyed on the
+    /// whole path, which any placement changes, lands flat.
     fn placement(source: &str, fresh: &Path, dest: &Path) -> PathBuf {
         let derive = |path: &Path| {
             (
                 registry::id_deriver_for(source)(path),
                 pixtuoid_core::harness::detect_parent_id(path, source),
+                pixtuoid_core::harness::is_session_path(source, path),
             )
         };
         let name = fresh.file_name().expect("a walked file has a name");
@@ -2734,11 +2737,19 @@ mod recorder {
         #[test]
         fn a_harvested_transcript_keeps_the_dirs_its_session_and_parent_are_keyed_on() {
             let dest = Path::new("/fixture");
-            // grok keys its session on the parent dir's name.
-            let grok = Path::new("/sb/.grok/sessions/%2Fw/0198-abc/updates.jsonl");
+            // copilot keys its session on the parent dir's name.
+            let copilot = Path::new("/sb/.copilot/session-state/0198-abc/events.jsonl");
+            assert_eq!(
+                placement("copilot", copilot, dest),
+                dest.join("0198-abc/events.jsonl")
+            );
+            // grok's classifier takes a transcript only in its own dirs.
+            let grok = Path::new(
+                "/sb/.grok/agent-host/projects/w/agent-transcripts/0198-abc/0198-abc.jsonl",
+            );
             assert_eq!(
                 placement("grok", grok, dest),
-                dest.join("0198-abc/updates.jsonl")
+                dest.join("agent-transcripts/0198-abc/0198-abc.jsonl")
             );
             let root = "2026-07-09t08-00-00-000z_0197f0aa-0000-7000-8000-000000000001";
             let child = PathBuf::from(format!("/sb/.omp/agent/sessions/-w/{root}/alpha.jsonl"));

@@ -8,11 +8,11 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use pixtuoid_core::harness::{Drive, WireLine, assert_skipped_eventless};
 use pixtuoid_core::source::antigravity::AntigravitySource;
 use pixtuoid_core::source::claude_code::ClaudeCodeSource;
 use pixtuoid_core::source::codex::CodexSource;
 use pixtuoid_core::source::copilot::CopilotSource;
-use pixtuoid_core::source::grok::GrokSource;
 use pixtuoid_core::source::omp::OmpSource;
 use pixtuoid_core::source::registry::{descriptor_for, registered_source_names};
 use pixtuoid_core::source::{AgentEvent, DynSource, TaggedSender, Transport};
@@ -47,9 +47,6 @@ pub(crate) fn spawn_source(
             sessions_root: root,
         }),
         "copilot" => Box::new(CopilotSource {
-            sessions_root: root,
-        }),
-        "grok" => Box::new(GrokSource {
             sessions_root: root,
         }),
         "omp" => Box::new(OmpSource::single_root(root)),
@@ -98,8 +95,16 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         .filter(|name| descriptor_for(name).is_some_and(|d| d.line_decoder().is_some()))
         .collect();
     let mut replayed_tokens = 0;
+    let mut silent = Vec::new();
     for source in sources {
         let (transcript, scenario_dir) = recorded(source, "tool-run-hermetic");
+        // A transcript of no events has no replay to hold back.
+        let lines = WireLine::read_recorded(&transcript).expect("a committed transcript");
+        let drive = Drive::transcript_at(source, &transcript).expect("a transcript source");
+        if drive.lines(&lines).events.is_empty() {
+            silent.push(source);
+            continue;
+        }
         let (head, tail) = split_before_last(source, &transcript, counts);
         let staged = if source == "claude-code" {
             stamped_now(&text(&head))
@@ -140,6 +145,7 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         replayed_tokens > 0,
         "no replay held tokens, so none proved they don't count"
     );
+    assert_skipped_eventless("the replay check", silent);
 }
 
 fn backlogs(events: &[(Transport, AgentEvent)]) -> Vec<bool> {

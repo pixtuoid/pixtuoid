@@ -2,11 +2,12 @@
 //! grok's own crash-recovery registry (`active_sessions.json`) + `GrokSource`
 //! and its `JsonlWatcher` wiring.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
-use super::{SOURCE_NAME, grok_cwd_from_path, grok_home};
+use super::{AGENT_HOST_DIR, PROJECTS_DIR, SOURCE_NAME, grok_cwd_from_path, grok_home};
 use crate::source::jsonl::{JsonlWatcher, ProbeSnapshot};
 #[cfg(unix)]
 use crate::source::proc_start::{Start, StartPins};
@@ -146,37 +147,38 @@ fn grok_ids_from_registry(
 }
 
 /// Attach the probe ONLY for grok's first-party layout, so a root pointed
-/// elsewhere (a test's temp dir) keeps the pure-mtime first-sight gate. The registry file is a SIBLING of the sessions root, so the probe root
-/// is the sessions root's PARENT.
-fn grok_probe_root(sessions_root: &Path) -> Option<PathBuf> {
-    grok_probe_root_resolved(sessions_root, &grok_home())
+/// elsewhere (a test's temp dir) keeps the pure-mtime first-sight gate. The
+/// registry file sits in grok's home, two levels above the transcripts root
+/// (`agent-host/projects`).
+fn grok_probe_root(projects_root: &Path) -> Option<PathBuf> {
+    grok_probe_root_resolved(projects_root, &grok_home())
 }
 
-fn grok_probe_root_resolved(sessions_root: &Path, home: &Path) -> Option<PathBuf> {
-    if sessions_root.file_name().and_then(|n| n.to_str()) != Some("sessions") {
+fn grok_probe_root_resolved(projects_root: &Path, home: &Path) -> Option<PathBuf> {
+    let host = projects_root.parent()?;
+    if projects_root.file_name() != Some(OsStr::new(PROJECTS_DIR))
+        || host.file_name() != Some(OsStr::new(AGENT_HOST_DIR))
+    {
         return None;
     }
-    let parent = sessions_root.parent()?;
-    let parent_is_grok = parent.file_name().and_then(|n| n.to_str()) == Some(".grok");
-    let parent_is_resolved_home = parent == home;
-    if !parent_is_grok && !parent_is_resolved_home {
-        return None;
-    }
-    Some(parent.to_path_buf())
+    let grok = host.parent()?;
+    let grok_is_dot_grok = grok.file_name() == Some(OsStr::new(".grok"));
+    (grok_is_dot_grok || grok == home).then(|| grok.to_path_buf())
 }
 
 /// Source that watches the grok session transcript tree.
 #[derive(Debug)]
 pub struct GrokSource {
-    /// The watched grok session-transcript root; per-session `updates.jsonl` lives under it.
-    pub sessions_root: PathBuf,
+    /// The watched transcripts root; each session's own transcript dir lives
+    /// under a per-workspace dir in it.
+    pub projects_root: PathBuf,
 }
 
 impl GrokSource {
-    /// Construct pointed at the default grok `sessions` root.
+    /// Construct pointed at the default grok transcripts root.
     pub fn default_paths() -> Self {
         Self {
-            sessions_root: grok_home().join("sessions"),
+            projects_root: grok_home().join(AGENT_HOST_DIR).join(PROJECTS_DIR),
         }
     }
 }
@@ -187,9 +189,9 @@ impl Source for GrokSource {
     }
 
     async fn run(self: Box<Self>, tx: TaggedSender) -> Result<()> {
-        let mut watcher = JsonlWatcher::new(self.sessions_root.clone(), SOURCE_NAME.to_string())
+        let mut watcher = JsonlWatcher::new(self.projects_root.clone(), SOURCE_NAME.to_string())
             .context("no transcript row")?;
-        if let Some(root) = grok_probe_root(&self.sessions_root) {
+        if let Some(root) = grok_probe_root(&self.projects_root) {
             watcher = watcher
                 .with_liveness_probe(std::sync::Arc::new(move || live_grok_session_ids(&root)));
         }
@@ -205,7 +207,7 @@ pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
 };
 
 pub(crate) const NATIVE: Native = Native {
-    root: Some(sessions_root),
+    root: Some(projects_root),
     focus_probe: Some(FocusProbe {
         paths: probe_paths,
         present: Path::is_file,
@@ -213,8 +215,8 @@ pub(crate) const NATIVE: Native = Native {
     }),
 };
 
-fn sessions_root() -> Option<PathBuf> {
-    Some(GrokSource::default_paths().sessions_root)
+fn projects_root() -> Option<PathBuf> {
+    Some(GrokSource::default_paths().projects_root)
 }
 
 fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
@@ -226,7 +228,7 @@ fn session_registry(grok_root: &Path) -> PathBuf {
 }
 
 /// The live session's pid, keyed by the session id (== the transcript's
-/// parent-dir name), as grok's own registry names it.
+/// stem), as grok's own registry names it.
 fn pid_for_session(registry: &Path, session_id: &str) -> Option<i32> {
     live_grok_session_ids(registry.parent()?)?.focus_pid(session_id)
 }
@@ -239,22 +241,26 @@ mod tests {
     fn probe_root_accepts_first_party_layouts_only() {
         let home = Path::new("/custom/grok-home");
         assert_eq!(
-            grok_probe_root_resolved(Path::new("/Users/u/.grok/sessions"), home),
+            grok_probe_root_resolved(Path::new("/Users/u/.grok/agent-host/projects"), home),
             Some(PathBuf::from("/Users/u/.grok"))
         );
-        // Resolved GROK_HOME layout: parent == home even though not `.grok`.
+        // Resolved GROK_HOME layout: grok's dir == home even though not `.grok`.
         assert_eq!(
-            grok_probe_root_resolved(&home.join("sessions"), home),
+            grok_probe_root_resolved(&home.join("agent-host/projects"), home),
             Some(home.to_path_buf())
         );
-        assert_eq!(
-            grok_probe_root_resolved(Path::new("/tmp/fixture"), home),
-            None
-        );
-        assert_eq!(
-            grok_probe_root_resolved(Path::new("/tmp/other/sessions"), home),
-            None
-        );
+        for elsewhere in [
+            "/tmp/fixture",
+            "/tmp/other/agent-host/projects",
+            "/Users/u/.grok/projects",
+            "/Users/u/.grok/agent-host/sessions",
+        ] {
+            assert_eq!(
+                grok_probe_root_resolved(Path::new(elsewhere), home),
+                None,
+                "{elsewhere}"
+            );
+        }
     }
 
     #[cfg(unix)]
@@ -613,9 +619,11 @@ mod tests {
                 .unwrap();
                 // A leader-kept session: no registry entry, transcript appended
                 // just now — the population the deleted vouch targeted.
-                let dir = tmp.path().join("sessions").join("%2Frepo").join("leader-1");
+                let dir = tmp
+                    .path()
+                    .join("agent-host/projects/repo/agent-transcripts/leader-1");
                 std::fs::create_dir_all(&dir).unwrap();
-                std::fs::write(dir.join("updates.jsonl"), "{}\n").unwrap();
+                std::fs::write(dir.join("leader-1.jsonl"), "{}\n").unwrap();
                 let listener = with_socket.then(|| {
                     std::os::unix::net::UnixListener::bind(tmp.path().join("leader.sock"))
                         .expect("bind leader.sock")

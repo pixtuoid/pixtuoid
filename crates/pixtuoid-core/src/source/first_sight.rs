@@ -37,7 +37,7 @@ pub(crate) enum Sight {
 impl Sight {
     /// Whether a read after `prev` registers its session: a first sight does, a
     /// seen one only when the read `lives`, so a trailer flushed after its end line
-    /// (grok's `hook_execution{stop}`) registers nothing. A read whose `verdict` is
+    /// registers nothing. A read whose `verdict` is
     /// its end registers only live and holding life, walking in and out as a short
     /// hook session does, so its work counts toward Today; a replay of it never.
     pub(crate) fn registers(

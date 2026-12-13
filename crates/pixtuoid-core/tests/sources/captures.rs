@@ -102,16 +102,6 @@ pub(crate) fn read_dir_or_panic(dir: &Path) -> Vec<std::fs::DirEntry> {
         .collect()
 }
 
-pub(crate) fn sorted_dirs(dir: &Path) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = read_dir_or_panic(dir)
-        .into_iter()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    out.sort();
-    out
-}
-
 /// THE walk. Every capture the layout names, each REQUIRED to declare itself.
 /// Sorted, so failures name captures in a stable order.
 pub(crate) fn every_capture() -> Vec<Capture> {

@@ -771,7 +771,7 @@ fn a_transcript_first_sight_resurrects_only_what_a_transcript_ended() {
     };
     let exiting = |scene: &SceneState| scene.agents.get(&id).map(|s| s.exiting_at.is_some());
     // The watcher's first sight lands inside the walkout (codex writes its
-    // rollout at exit; grok's trailer follows its end line): its last instant.
+    // rollout at exit): its last instant.
     let end_at = t0 + Duration::from_secs(1);
     let sight = end_at + super::EXIT_GRACE_WINDOW - Duration::from_millis(1);
 

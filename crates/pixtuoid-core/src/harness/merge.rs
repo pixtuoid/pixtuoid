@@ -181,7 +181,6 @@ fn stamp_of(v: &Value, spelling: Spelling) -> Option<(Duration, Duration)> {
             let at = rfc3339_to_epoch(v.as_str()?)?.checked_sub(second)?;
             Some((at, 2 * second))
         }
-        Spelling::EpochMicros => Some((Duration::from_micros(v.as_u64()?), Duration::ZERO)),
     }
 }
 
@@ -915,36 +914,39 @@ mod tests {
         }
     }
 
-    /// A grok `updates.jsonl` line written at `secs`, as the recorded ones are.
-    fn grok_line(secs: u64, method: &str, update: Value) -> WireLine {
-        let params = json!({"sessionId": "", "update": update, "_meta": {}});
-        WireLine::unchecked(
-            json!({"timestamp": secs, "method": method, "params": params}).to_string(),
-        )
+    /// An omp entry written `secs` into a minute, as the recorded ones are.
+    fn omp_line(secs: u64, mut entry: Value) -> WireLine {
+        entry["timestamp"] = json!(format!("2026-11-03T04:00:{secs:02}.000Z"));
+        WireLine::unchecked(entry.to_string())
     }
 
     /// A line that ends its own session registers nothing, and a life after an
     /// end registers again.
     #[test]
     fn an_ending_line_registers_nothing_and_a_life_after_it_registers_again() {
-        let drive = Drive::transcript("grok", "/h/.grok/sessions/-repo/s-1/updates.jsonl")
-            .expect("grok has a transcript")
+        let drive = Drive::transcript("omp", "/h/.omp/agent/sessions/-repo/2026_s-1.jsonl")
+            .expect("omp has a transcript")
             .seeded();
         let tool = |secs| {
-            let call =
-                json!({"sessionUpdate": "tool_call", "toolCallId": "call_1", "title": "read_file"});
-            grok_line(secs, "session/update", call)
+            let call = json!({"type": "toolCall", "id": "call_1", "name": "read", "arguments": {}});
+            let message = json!({"role": "assistant", "content": [call]});
+            omp_line(
+                secs,
+                json!({"type": "message", "id": "m1", "message": message}),
+            )
         };
         let end = |secs| {
-            let end = json!({"sessionUpdate": "hook_execution", "event_name": "session_end"});
-            grok_line(secs, "_x.ai/session/update", end)
+            omp_line(
+                secs,
+                json!({"type": "custom", "id": "e1", "customType": "session_exit"}),
+            )
         };
         let recordings = [
             (vec![tool(1), end(2), tool(3)], vec![0, 2], 2),
             (vec![end(1), tool(2)], vec![1], 1),
         ];
         for (lines, led, seeds) in recordings {
-            for merged in drive.merges(&[], &lines).expect("grok merges") {
+            for merged in drive.merges(&[], &lines).expect("omp merges") {
                 let registered = (led_by_a_start(&merged), merged.driven.seeds.len());
                 assert_eq!(registered, (led.clone(), seeds), "{:?}", merged.steps);
             }
@@ -962,18 +964,6 @@ mod tests {
                 .filter(|s| s.transport == J && matches!(s.event, AgentEvent::SessionStart { .. }));
             assert_eq!(seeds.count(), 0, "{:?}", merged.steps);
         }
-    }
-
-    #[test]
-    fn an_epoch_microseconds_stamp_is_its_instant() {
-        let (at, within) =
-            stamp_of(&json!(1_795_429_878_652_539_u64), Spelling::EpochMicros).expect("a stamp");
-        assert_eq!(at, Duration::from_micros(1_795_429_878_652_539));
-        assert_eq!(within, Duration::ZERO);
-        assert_eq!(
-            stamp_of(&json!("1795429878652539"), Spelling::EpochMicros),
-            None
-        );
     }
 
     #[test]

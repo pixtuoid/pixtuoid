@@ -1,16 +1,62 @@
 {
   "fixtures": [
     {
-      "match": { "model": "grok-4.6", "systemMessage": "generating the session title" },
-      "response": { "content": "Hermetic" }
+      "match": {
+        "model": "grok-4.6",
+        "systemMessage": "generating the session title",
+        "sequenceIndex": 0
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "session_title",
+            "arguments": {
+              "session_title": "Hermetic"
+            }
+          }
+        ]
+      }
     },
     {
-      "match": { "model": "grok-4.6", "toolResultContains": "No user is available" },
-      "response": { "content": "pong" }
+      "match": {
+        "model": "grok-4.6",
+        "toolResultContains": "No user is available"
+      },
+      "response": {
+        "content": "pong"
+      }
     },
     {
-      "match": { "model": "grok-4.6", "hasToolResult": false, "sequenceIndex": 0 },
-      "response": { "toolCalls": [ { "name": "ask_user_question", "arguments": { "questions": [ { "question": "Which color?", "options": [ { "label": "red", "description": "Red" }, { "label": "blue", "description": "Blue" } ] } ] } } ] }
+      "match": {
+        "model": "grok-4.6",
+        "hasToolResult": false,
+        "sequenceIndex": 0
+      },
+      "response": {
+        "toolCalls": [
+          {
+            "name": "AskQuestion",
+            "arguments": {
+              "questions": [
+                {
+                  "id": "color",
+                  "prompt": "Which color?",
+                  "options": [
+                    {
+                      "id": "red",
+                      "label": "Red"
+                    },
+                    {
+                      "id": "blue",
+                      "label": "Blue"
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
     }
   ]
 }

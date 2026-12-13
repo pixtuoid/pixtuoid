@@ -59,8 +59,8 @@ fn no_activity_recency(_tail: &[u8]) -> TailActivity {
 
 /// Derives a first-sight cwd from the transcript PATH when the content
 /// head-scan yields none (default: never). **grok** overrides it: its
-/// transcript lines carry NO cwd anywhere — the cwd lives in the URL-encoded
-/// group-dir name — so without this every grok registration would start
+/// transcript lines carry NO cwd anywhere — the cwd lives in a record its
+/// session id names — so without this every grok registration would start
 /// empty-cwd and ride the reducer's unknown-cwd reap.
 pub(crate) type CwdDeriver = fn(&Path) -> Option<PathBuf>;
 

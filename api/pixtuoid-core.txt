@@ -744,7 +744,7 @@ pub mod pixtuoid_core::source::dsh
 pub const pixtuoid_core::source::dsh::SOURCE_NAME: &str
 pub mod pixtuoid_core::source::grok
 pub struct pixtuoid_core::source::grok::GrokSource
-pub pixtuoid_core::source::grok::GrokSource::sessions_root: std::path::PathBuf
+pub pixtuoid_core::source::grok::GrokSource::projects_root: std::path::PathBuf
 impl pixtuoid_core::source::grok::GrokSource
 pub fn pixtuoid_core::source::grok::GrokSource::default_paths() -> Self
 impl core::fmt::Debug for pixtuoid_core::source::grok::GrokSource

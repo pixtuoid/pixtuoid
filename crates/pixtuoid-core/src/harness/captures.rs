@@ -68,10 +68,14 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
 /// Every session transcript of `source`'s under `root`: what [`watched_under`]
 /// takes but its records.
 pub(crate) fn transcripts_under(source: &str, root: &Path) -> Vec<PathBuf> {
-    let classifier = registry::classifier_for(source);
     (watched_under(source, root).into_iter())
-        .filter(|p| classifier(p) == crate::source::decoder::PathKind::Session)
+        .filter(|p| is_session_path(source, p))
         .collect()
+}
+
+/// Whether `source`'s classifier takes `path` for one of its sessions.
+pub fn is_session_path(source: &str, path: &Path) -> bool {
+    registry::classifier_for(source)(path) == crate::source::decoder::PathKind::Session
 }
 
 /// Every transcript of `source`'s under a capture `dir`, sorted: the sessions
@@ -422,6 +426,29 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("reasonix", "subagent-hermetic"),
 ];
 
+/// The sources whose transcript lines decode to no event, so a transcript of
+/// theirs counts only for the watcher's first sight of it. The merge, replay and
+/// seeded-drive tests have no stream of its own to check, so each skips one
+/// ([`assert_skipped_eventless`]).
+pub const EVENTLESS_TRANSCRIPTS: &[&str] = &["grok"];
+
+/// The one check on a test's skips for a transcript of no events, so each test
+/// that skips one fails alike, in whatever order it met them.
+///
+/// # Panics
+///
+/// Unless `skipped`, the sources `check` skipped, are exactly
+/// [`EVENTLESS_TRANSCRIPTS`].
+pub fn assert_skipped_eventless<'a>(check: &str, skipped: impl IntoIterator<Item = &'a str>) {
+    let skipped: BTreeSet<&str> = skipped.into_iter().collect();
+    let listed: BTreeSet<&str> = EVENTLESS_TRANSCRIPTS.iter().copied().collect();
+    assert_eq!(
+        skipped, listed,
+        "{check}: the sources it skipped for a transcript of no events are not \
+         `harness::EVENTLESS_TRANSCRIPTS`"
+    );
+}
+
 /// The home of `source`'s captures, scripts and screens under the corpus.
 pub(crate) fn source_home(source: &str) -> PathBuf {
     crate::harness::sources_root().join(crate::harness::module_of(source))
@@ -446,8 +473,8 @@ pub struct Capture {
 
 impl Capture {
     /// Every file of the capture, sorted ([`capture_files_under`]). Recursive:
-    /// copilot and grok keep a scenario's transcript under its session
-    /// directory, beside the hook payloads at the top.
+    /// copilot and grok keep a scenario's transcript under its session's
+    /// directories, beside the hook payloads at the top.
     pub(crate) fn files(&self) -> Vec<PathBuf> {
         capture_files_under(&self.source, &self.dir)
     }
@@ -1111,40 +1138,15 @@ mod tests {
 
     #[test]
     fn a_two_session_capture_whose_dirs_swap_raw_order_reads_the_same() {
-        let dir = crate::harness::sources_root().join("grok/fixtures/subagent-hermetic");
-        let old: Vec<(String, String)> = jsonl_files_under(&dir)
-            .into_iter()
-            .map(|f| {
-                let path = f.strip_prefix(&dir).expect("under").to_string_lossy();
-                let text = std::fs::read_to_string(&f).expect("read");
-                (path.replace('\\', "/"), text)
-            })
-            .collect();
-        let mut sessions: Vec<&str> = old
-            .iter()
-            .filter_map(|(path, _)| path.split_once('/').map(|(session, _)| session))
-            .collect();
-        sessions.dedup();
-        assert!(
-            sessions.len() >= 2,
-            "a parent and a child session: {sessions:?}"
-        );
-        // The rename that sorts the dirs in reverse: the first takes the last name.
-        let renamed = |text: &str| {
-            sessions
-                .iter()
-                .enumerate()
-                .fold(text.to_owned(), |text, (i, id)| {
-                    text.replace(
-                        id,
-                        &format!("{:08x}-0000-4000-8000-000000000000", sessions.len() - i),
-                    )
-                })
+        let session = |id: &str, role: &str, other: &str| {
+            (
+                format!("{id}/{id}.jsonl"),
+                format!(r#"{{"role":"{role}","other":"{other}"}}"#),
+            )
         };
-        let new: Vec<(String, String)> = old
-            .iter()
-            .map(|(path, text)| (renamed(path), renamed(text)))
-            .collect();
+        let old = [session(U1, "parent", U2), session(U2, "child", U1)];
+        // The rename that sorts the dirs in reverse: the first takes the last name.
+        let new = [session(U3, "parent", U2), session(U2, "child", U3)];
         assert!(same_up_to_masks(&refs(&old), &refs(&new)));
     }
 
@@ -1247,19 +1249,6 @@ mod tests {
         }
     }
 
-    /// The strip blanks an unread number to `0`, so a stamp a re-record
-    /// un-blanks is a change, not a clock that moved.
-    #[test]
-    fn a_blanked_numeric_stamp_is_no_clock() {
-        let blank = [("t.jsonl", r#"{"timestamp_us":0}"#)];
-        let stamped = [("t.jsonl", r#"{"timestamp_us":1795429878652539}"#)];
-        assert!(!same_up_to_masks(&blank, &stamped));
-        assert!(same_up_to_masks(
-            &stamped,
-            &[("t.jsonl", r#"{"timestamp_us":1795429878652540}"#)]
-        ));
-    }
-
     /// A clock's tick splits a re-record's lines across its boundary wherever
     /// it falls, so which lines share one is no evidence.
     #[test]
@@ -1271,7 +1260,6 @@ mod tests {
                 r#""2026-11-23T04:47:14Z""#,
                 r#""2026-11-23T04:47:15Z""#,
             ),
-            ("timestamp_us", "1795429878652539", "1795429878652540"),
             (FORWARDED_AT_STAMP, "1795409234391", "1795409234392"),
         ] {
             let line = |stamp: &str| format!(r#"{{"{key}":{stamp}}}"#);
@@ -1444,14 +1432,26 @@ mod tests {
 
     #[test]
     fn the_walk_applies_the_sources_own_classifier() {
-        // grok writes five jsonl siblings per session; one is the transcript.
+        // grok's classifier takes only a session's own
+        // `agent-transcripts/<id>/<id>.jsonl`; a child's under `subagents/` is
+        // ignored.
         let d = tempfile::tempdir().expect("tempdir");
-        for name in ["updates.jsonl", "rewind_points.jsonl", "notes.txt"] {
-            std::fs::write(d.path().join(name), "{}").expect("write");
+        let own = d.path().join("agent-transcripts").join("s");
+        let child = own.join("subagents").join("c");
+        std::fs::create_dir_all(&child).expect("mkdir");
+        for file in [
+            own.join("s.jsonl"),
+            child.join("c.jsonl"),
+            own.join("subagents/c.jsonl"),
+        ] {
+            std::fs::write(file, "{}").expect("write");
         }
         let got = transcripts_under("grok", d.path());
-        assert_eq!(got.len(), 1, "only the transcript is admitted, got {got:?}");
-        assert!(got[0].ends_with("updates.jsonl"));
+        assert_eq!(
+            got,
+            [own.join("s.jsonl")],
+            "only the session's own is admitted"
+        );
     }
 
     #[test]
@@ -1575,17 +1575,18 @@ mod tests {
     #[test]
     fn a_capture_lists_only_the_transcripts_its_source_admits_sorted() {
         // Enough sessions, created last-first, that only a sort lists them as
-        // expected; grok's sibling in each is no transcript.
+        // expected; grok's classifier ignores the child transcript in each.
         let d = tempfile::tempdir().expect("tempdir");
+        let root = d.path().join("agent-transcripts");
         let sessions: Vec<String> = (0..16).map(|i| format!("s{i:02}")).collect();
         for session in sessions.iter().rev() {
-            std::fs::create_dir_all(d.path().join(session)).expect("mkdir");
-            for name in ["updates.jsonl", "rewind_points.jsonl"] {
-                std::fs::write(d.path().join(session).join(name), "{}").expect("write");
+            std::fs::create_dir_all(root.join(session).join("subagents")).expect("mkdir");
+            for name in [format!("{session}.jsonl"), "subagents/c.jsonl".to_owned()] {
+                std::fs::write(root.join(session).join(name), "{}").expect("write");
             }
         }
         let want: Vec<PathBuf> = (sessions.iter())
-            .map(|s| d.path().join(s).join("updates.jsonl"))
+            .map(|s| root.join(s).join(format!("{s}.jsonl")))
             .collect();
         assert_eq!(transcripts_in("grok", d.path()), want);
     }

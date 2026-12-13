@@ -18,8 +18,8 @@ use crate::state::TurnKey;
 pub(crate) enum Brackets {
     /// One ordered stream carries its starts and its ends.
     OneStream,
-    /// Its starts and ends ride different transports, in no order between
-    /// them (grok's hook start and transcript end).
+    /// Its starts and ends reach the ledger in no order between them: on two
+    /// transports, or on hooks the listener serves concurrently (grok's).
     Split,
 }
 

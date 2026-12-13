@@ -5,18 +5,21 @@
 //!
 //! Neither drive is SEEDED — this harness asserts what the WIRE alone produces,
 //! so a transcript that registers nothing on its own is a fact the snapshot
-//! shows rather than one a seed hides.
+//! shows rather than one a seed hides. The one exception is a transcript of no
+//! events (`harness::EVENTLESS_TRANSCRIPTS`), whose first sight is all it
+//! brings to coalesce, so `decode_fixture` seeds it.
 //!
 //! Adding a CLI = drop a fixture dir; the decoder comes from the source's
-//! `DESCRIPTOR` in its `source/` module — no harness edit. Snapshots
-//! stay portable because the decoder is fed the fixture's *relative* path, and
-//! `AgentId` is a deterministic hash of that key.
+//! `DESCRIPTOR` in its `source/` module — no harness edit but that list's row,
+//! for a transcript of no events. Snapshots stay portable because the decoder
+//! is fed the fixture's *relative* path, and `AgentId` is a deterministic hash
+//! of that key; a seed reads the file itself, which keys it by its stem.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use pixtuoid_core::harness::HOOK_PAYLOADS;
 use pixtuoid_core::harness::{Drive, Driven, WireLine};
+use pixtuoid_core::harness::{EVENTLESS_TRANSCRIPTS, HOOK_PAYLOADS, assert_skipped_eventless};
 use pixtuoid_core::source::{AgentEvent, registry};
 
 use super::captures::{conformance_scenarios, fixture_lines, saves_transcript};
@@ -96,7 +99,16 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
                  DESCRIPTOR in its source/ module"
             )
         });
-        let driven = drive.lines(fixture_lines(transcript));
+        let lines = fixture_lines(transcript);
+        let mut driven = drive.lines(&lines);
+        // A transcript of no events contributes only the watcher's first
+        // sight, so that seed coalesces. Any other source's stays unseeded, so
+        // the ZERO-events guard still fails it.
+        if driven.events.is_empty() && EVENTLESS_TRANSCRIPTS.contains(&source) {
+            driven = (Drive::transcript_at(source, transcript).expect("the same decoder"))
+                .seeded()
+                .lines(&lines);
+        }
         driven.assert_clean(&format!("transcript {}", transcript.display()));
         driven
     });
@@ -121,13 +133,14 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
 }
 
 /// The WATCHER half of coalescing: `all_source_fixtures_decode_and_coalesce`
-/// drives the wire ALONE, so the first-sight seed — the thing production
-/// actually registers with — is never exercised there. Windows folds the key's
-/// case, so there this also checks that the registry row's deriver and the
-/// source's decoder agree on the folded key.
+/// seeds only a transcript that decodes to no events, so the first-sight seed —
+/// the thing production actually registers with — goes unexercised there for
+/// every other. Windows folds the key's case, so there this also checks that
+/// the registry row's deriver and the source's decoder agree on the folded key.
 #[test]
 fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
     let mut ran = 0;
+    let mut silent = BTreeSet::new();
     for (source, scenario_dir) in conformance_scenarios() {
         if is_hook_only(&source) || is_daemon(&source) || !saves_transcript(&source, &scenario_dir)
         {
@@ -135,10 +148,16 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         }
         let transcript = pixtuoid_core::harness::transcript_in(&source, &scenario_dir)
             .unwrap_or_else(|found| panic!("{source}: one transcript, found {found:?}"));
-        let driven = Drive::transcript_at(&source, &transcript)
-            .unwrap_or_else(|| panic!("{source}: no transcript decoder"))
-            .seeded()
-            .lines(fixture_lines(&transcript));
+        let drive = Drive::transcript_at(&source, &transcript)
+            .unwrap_or_else(|| panic!("{source}: no transcript decoder"));
+        let lines = fixture_lines(&transcript);
+        // With no events of its own, the seed has nothing here to agree with:
+        // `all_source_fixtures_decode_and_coalesce` coalesces it with the hooks.
+        if drive.lines(&lines).events.is_empty() {
+            silent.insert(source);
+            continue;
+        }
+        let driven = drive.seeded().lines(&lines);
         driven.assert_clean(&format!("seeded transcript {}", transcript.display()));
 
         let ids: BTreeSet<_> = driven.events.iter().map(AgentEvent::agent_id).collect();
@@ -163,6 +182,7 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         ran += 1;
     }
     assert!(ran > 0, "no transcript fixtures found");
+    assert_skipped_eventless("the seeded check", silent.iter().map(String::as_str));
 }
 
 /// A source whose coalescing its own test pins, on rounds that can't live
