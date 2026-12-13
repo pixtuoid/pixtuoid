@@ -502,11 +502,7 @@ pub fn calls_after_child_end(
         for unit in units[from..].iter_mut().filter(|u| u.0.is_none()) {
             unit.0 = first;
         }
-        let drive = match drive.kind() {
-            FileKind::Session => drive.seeded(),
-            _ => drive,
-        };
-        drives.push((file, drive));
+        drives.push((file, drive.seeded()));
     }
     units.sort_by_key(|(stamp, ix, unit_ix, _)| (stamp.is_none(), *stamp, *ix, *unit_ix));
     let mut fold = Fold::default();
