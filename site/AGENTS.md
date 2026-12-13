@@ -78,7 +78,7 @@ fails the build:
   (`config/blog.mjs`). Edit these by hand:
   - the e2e rows that name its route (smoke's `PLATE_SURFACES` table);
   - `site.yml`'s `scope` paths, one for each `docs/` image it shows, which
-    `config/rendered-docs-scope.test.mjs` holds to the posts.
+    `config/scope-paths.test.mjs` holds to the posts.
 - Blockquotes become terminal callouts (`config/rehype-callouts.mjs`,
   unit-tested). A new `.prose` colour rule needs a twin under
   `.callout__body`: the specificity arithmetic and its theme-prefixed tie are
