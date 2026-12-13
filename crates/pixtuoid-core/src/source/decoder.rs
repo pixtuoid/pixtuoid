@@ -212,8 +212,8 @@ pub(crate) enum PathKind {
     /// Records its CLI writes of other sessions' work (CC's Workflow journal):
     /// tailed and decoded, with no registration of its own.
     Records,
-    /// Never walked: a sibling rewritten whole (grok's `chat_history.jsonl`), a
-    /// second copy of a transcript (Antigravity's `transcript_full.jsonl`), or
+    /// Never walked: a child's transcript its parent's hook registers (grok's),
+    /// a second copy of a transcript (Antigravity's `transcript_full.jsonl`), or
     /// a file the CLI itself leaves out of its sessions (omp's advisor).
     Ignored,
 }
@@ -2449,9 +2449,8 @@ mod tests {
                 json!({"hook_event_name": "preToolUse"}),
                 "session_id",
             ),
-            // A real payload always carries its cwd and workspace root:
-            // neither is an `Option`
-            // (https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-hooks/src/event.rs#L362-L363).
+            // A real payload always carries its cwd and workspace root
+            // (`10-hooks.md:491` of the user guide grok unpacks).
             (
                 grok::SOURCE_NAME,
                 json!({

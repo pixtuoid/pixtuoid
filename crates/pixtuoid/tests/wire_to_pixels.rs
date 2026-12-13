@@ -4,7 +4,8 @@
 //!
 //! Three transport classes are covered:
 //!   - JSONL transcript  → `Transport::Jsonl` (every transcript-bearing registered source)
-//!   - agent hook         → `Transport::Hook`  (every hook-only registered source)
+//!   - agent hook         → `Transport::Hook`  (every hook-only registered source,
+//!     and grok, whose transcript carries no activity)
 //!   - daemon presence    → the sibling channel (`apply_presence`) (openclaw)
 
 use std::path::PathBuf;
@@ -229,9 +230,9 @@ fn agent_cases() -> Vec<WireCase> {
         WireCase {
             name: "grok",
             source: "grok",
-            fixture: "grok/fixtures/permission-hermetic",
-            wire: Wire::Transcript { seeded: true },
-            must_reach: &[Reach::Running],
+            fixture: "grok/fixtures/permission-hermetic/hook-payloads.jsonl",
+            wire: Wire::Hooks,
+            must_reach: &[Reach::Running, Reach::RequiresAction],
         },
         WireCase {
             name: "reasonix",

@@ -109,8 +109,6 @@ impl Owner {
 
 /// Each module not named for its source, by its path under `src/source`.
 const OWNERS: &[(&str, Owner)] = &[
-    // The ACP standard, which grok speaks (`acp.rs`'s header).
-    ("acp.rs", Owner::Source("grok")),
     ("cc_probe.rs", Owner::Source("claude-code")),
     ("decoder.rs", Owner::Every),
     ("mod.rs", Owner::Every),
@@ -882,6 +880,10 @@ mod tests {
     /// Why a literal the tail scan reads needs no fixture.
     const TAIL_READ: &str = "read off the tail, outside the decode the strip probes, \
          so no fixture keeps it";
+    /// Why the dispatch's rename fallback needs none: a recorded dispatch is
+    /// known by its name, so only one upstream renamed reads the field.
+    const RENAMED_DISPATCH: &str = "the dispatch's rename fallback, which no named dispatch reads";
+    const GROK_SESSION_RECORD: &str = "grok's session record, which no capture records";
 
     const fn item(module: &'static str, name: &'static str, why: &'static str) -> Exempt {
         Exempt {
@@ -953,13 +955,19 @@ mod tests {
              `changelog.json` names it), which no scenario sets",
         ),
         item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
+        literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
         item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex.rs", "HOME_ENV", PATH_AXIS),
         item("codex/native.rs", "is_rollout_filename", PATH_AXIS),
         item("grok.rs", "classify_path", PATH_AXIS),
-        item("grok/native.rs", "grok_probe_root_resolved", PATH_AXIS),
+        item("grok.rs", "AGENT_HOST_DIR", PATH_AXIS),
+        item("grok.rs", "PROJECTS_DIR", PATH_AXIS),
+        item("grok.rs", "TRANSCRIPTS_DIR", PATH_AXIS),
         item("grok.rs", "HOME_ENV", PATH_AXIS),
+        item("grok.rs", "SESSIONS_DIR", GROK_SESSION_RECORD),
+        item("grok.rs", "META_FILE", GROK_SESSION_RECORD),
+        item("grok.rs", "grok_cwd_from_path", GROK_SESSION_RECORD),
         item("grok.rs", "KEYS", LABEL_DETAIL),
         literal("grok.rs", "task_complete", IGNORE_ARM),
         item("hermes.rs", "KEYS", LABEL_DETAIL),

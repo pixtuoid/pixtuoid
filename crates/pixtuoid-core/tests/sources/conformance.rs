@@ -96,7 +96,16 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
                  DESCRIPTOR in its source/ module"
             )
         });
-        let driven = drive.lines(fixture_lines(transcript));
+        let lines = fixture_lines(transcript);
+        let mut driven = drive.lines(&lines);
+        // A transcript none of whose lines decodes to an event (grok's)
+        // contributes only the watcher's first sight, so that seed coalesces.
+        // A seed reads its transcript, so it is keyed on the file.
+        if driven.events.is_empty() {
+            driven = (Drive::transcript_at(source, transcript).expect("the same decoder"))
+                .seeded()
+                .lines(&lines);
+        }
         driven.assert_clean(&format!("transcript {}", transcript.display()));
         driven
     });
@@ -135,10 +144,15 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         }
         let transcript = pixtuoid_core::harness::transcript_in(&source, &scenario_dir)
             .unwrap_or_else(|found| panic!("{source}: one transcript, found {found:?}"));
-        let driven = Drive::transcript_at(&source, &transcript)
-            .unwrap_or_else(|| panic!("{source}: no transcript decoder"))
-            .seeded()
-            .lines(fixture_lines(&transcript));
+        let drive = Drive::transcript_at(&source, &transcript)
+            .unwrap_or_else(|| panic!("{source}: no transcript decoder"));
+        let lines = fixture_lines(&transcript);
+        // With no events of its own, the seed has nothing here to agree with:
+        // `all_source_fixtures_decode_and_coalesce` coalesces it with the hooks.
+        if drive.lines(&lines).events.is_empty() {
+            continue;
+        }
+        let driven = drive.seeded().lines(&lines);
         driven.assert_clean(&format!("seeded transcript {}", transcript.display()));
 
         let ids: BTreeSet<_> = driven.events.iter().map(AgentEvent::agent_id).collect();

@@ -354,8 +354,8 @@ mod tests {
 
     #[test]
     fn what_the_watcher_would_not_read_drives_nothing() {
-        assert!(transcribed(b"grok\n/s/updates.jsonl\n{}\n").is_some());
-        assert!(transcribed(b"grok\n/s/chat_history.jsonl\n{}\n").is_none());
+        assert!(transcribed(b"grok\n/p/agent-transcripts/s/s.jsonl\n{}\n").is_some());
+        assert!(transcribed(b"grok\n/p/agent-transcripts/s/subagents/c/c.jsonl\n{}\n").is_none());
         let omp = |path: &str, body: &str| transcribed(format!("omp\n{path}\n{body}\n").as_bytes());
         assert!(omp("/s/session.jsonl", OMP_HEADER).is_some());
         assert!(omp("/s/session.txt", OMP_HEADER).is_none());

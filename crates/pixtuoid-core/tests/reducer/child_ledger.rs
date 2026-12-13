@@ -747,11 +747,10 @@ fn a_walking_out_grok_childs_parentless_next_start_revives_it_under_its_parent()
     assert_eq!(slot.parent_id, Some(parent));
 }
 
-/// A grok child's transcript names no parent, so the watcher's late first
-/// sight of it is parentless: inside the end gate it is still the dead child's
-/// echo (#244).
+/// A watcher's first sight names no parent, so its late one of an ended child
+/// is parentless: inside the end gate it is still the dead child's echo (#244).
 #[test]
-fn an_ended_grok_childs_late_parentless_first_sight_is_refused() {
+fn an_ended_childs_late_parentless_first_sight_is_refused() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let (_, child_sess, child, end) = ended_grok_child(&mut r, &mut scene);

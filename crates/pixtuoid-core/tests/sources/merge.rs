@@ -55,6 +55,15 @@ impl Run {
         }
     }
 
+    /// Whether its source's line decoder makes no event of any of its lines.
+    fn decodes_nothing(&self) -> bool {
+        let decode = registry::descriptor_for(&self.source)
+            .and_then(|d| d.line_decoder())
+            .expect("a run's source reads transcripts");
+        let path = self.transcript.to_string_lossy();
+        (self.line_values.iter()).all(|v| decode(&path, &self.source, v.clone()).is_empty())
+    }
+
     /// Every order the run's lines can arrive in; `None` when its source's
     /// transcript carries no write stamp.
     fn merges(&self) -> Option<Merges> {
@@ -243,59 +252,6 @@ fn a_top_level_request_resolves_by_its_calls_output(run: &Run, requests: &[Reque
     }
 }
 
-/// An item a Hook start set survives a Jsonl turn end that lags behind it,
-/// in every order.
-fn a_hook_set_item_survives_a_lagging_jsonl_turn_end(run: &Run) {
-    let mut lagged = false;
-    run.each(|m| {
-        // The calls whose first start came on Hook, until any end of theirs.
-        let mut started = BTreeSet::new();
-        let mut hook_set = BTreeSet::new();
-        let mut before: Option<&ActivityState> = None;
-        for s in &m.steps {
-            match &s.event {
-                AgentEvent::ToolUseStart {
-                    tool_use_id: Some(id),
-                    ..
-                } => {
-                    if started.insert(id.as_str()) && s.transport == Transport::Hook {
-                        hook_set.insert(id.as_str());
-                    }
-                }
-                AgentEvent::ToolUseEnd {
-                    tool_use_id: Some(id),
-                    ..
-                } => {
-                    hook_set.remove(id.as_str());
-                }
-                AgentEvent::TurnEnd { .. } if s.transport == Transport::Jsonl => {
-                    if let Some(ActivityState::Running { item: Some(ToolUse {
-                        tool_use_id: Some(id),
-                        ..
-                    }) }) = before
-                        && hook_set.contains(&**id)
-                    {
-                        lagged = true;
-                        assert!(
-                            matches!(&s.state, Some(ActivityState::Running { item: Some(ToolUse { tool_use_id: Some(after), .. }) }) if after == id),
-                            "{}: a Jsonl turn end at line {} took the Hook-set item {id}",
-                            run.name,
-                            s.line
-                        );
-                    }
-                }
-                _ => {}
-            }
-            before = s.state.as_ref();
-        }
-    });
-    assert!(
-        lagged,
-        "{}: no order lags a Jsonl turn end behind a Hook-set item",
-        run.name
-    );
-}
-
 /// On a source that brackets its turns (codex's registry row), a turn the
 /// stream delivered open shows its agent working in `m`'s order: its start
 /// arrived, and its end has not.
@@ -444,11 +400,6 @@ fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
             run.name
         );
     });
-}
-
-#[test]
-fn grok_s_hook_set_item_survives_its_last_turn_s_lagging_end() {
-    a_hook_set_item_survives_a_lagging_jsonl_turn_end(&Run::of("grok", "two-turn-hermetic"));
 }
 
 /// What an order leaves of a slot that the order must not decide: whether it
@@ -761,6 +712,11 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             !runs.is_empty(),
             "{source}: no capture records both streams"
         );
+        // A transcript whose every line decodes to nothing (grok's) only
+        // registers its session: no stream of its own to order.
+        if runs.iter().all(Run::decodes_nothing) {
+            continue;
+        }
         if runs[0].merges().is_none() {
             unstamped.push(source);
             continue;

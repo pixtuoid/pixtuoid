@@ -737,7 +737,10 @@ mod tests {
                 "Hermes Agent v0.22.2 (2026.9.24) · stable · local d923a5eb487a",
                 Some("0.22.2"),
             ),
-            ("grok 1.0.25 (f7e67d6988e2) [stable]", Some("1.0.25")),
+            (
+                "grok 2.0.21 (87734434fd21, public 1.0.112) [unified]",
+                Some("2.0.21"),
+            ),
             ("0.2.0-rc.2", Some("0.2.0-rc.2")),
             // copilot's, which no capture records: a dot no digit follows ends it.
             ("GitHub Copilot CLI 1.0.62.", Some("1.0.62")),
@@ -865,7 +868,7 @@ mod tests {
             ),
             (
                 grok::SOURCE_NAME,
-                "/h/.grok/sessions/enc-cwd/019e7762-9ded-7e33-be41-946ecf105bf4/updates.jsonl",
+                "/h/.grok/agent-host/projects/h-p/agent-transcripts/019e7762-9ded-7e33-be41-946ecf105bf4/019e7762-9ded-7e33-be41-946ecf105bf4.jsonl",
                 "019e7762-9ded-7e33-be41-946ecf105bf4",
             ),
         ];
@@ -913,17 +916,12 @@ mod tests {
             ),
             (
                 grok::SOURCE_NAME,
-                "/h/.grok/sessions/%2Fr/s1/chat_history.jsonl",
+                "/h/.grok/agent-host/projects/h-p/agent-transcripts/s1/subagents/c1/c1.jsonl",
                 Ignored,
             ),
             (
                 grok::SOURCE_NAME,
-                "/h/.grok/sessions/%2Fr/s1/events.jsonl",
-                Ignored,
-            ),
-            (
-                grok::SOURCE_NAME,
-                "/h/.grok/sessions/%2Fr/s1/updates.jsonl",
+                "/h/.grok/agent-host/projects/h-p/agent-transcripts/s1/s1.jsonl",
                 Session,
             ),
             (

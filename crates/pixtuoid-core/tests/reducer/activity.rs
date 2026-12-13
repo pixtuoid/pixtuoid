@@ -1228,8 +1228,8 @@ fn a_transcript_twin_counts_once_at_any_lag() {
 
 // ---------------------------------------------------------------------------
 // Turn keys: an agent's turns, and the requests and pending calls they scope
-// (codex: the rollout's brackets and items, the hooks' answers; grok: the
-// hook's starts, the transcript's ends).
+// (codex: the rollout's brackets and items, the hooks' answers; grok: hooks
+// the listener serves concurrently, in no order).
 // ---------------------------------------------------------------------------
 
 use pixtuoid_core::source::Resolution;
@@ -1406,8 +1406,8 @@ fn a_turn_start_scopes_but_does_not_show_on_a_source_that_does_not_bracket() {
     );
 }
 
-/// grok's hooks start each turn and its transcript ends it, so the end of a
-/// turn can land past the next turn's start.
+/// grok's report of a turn's end can land past the next turn's start
+/// (`10-hooks.md:684` of the user guide it unpacks).
 #[test]
 fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
@@ -1437,7 +1437,7 @@ fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
         &mut scene,
         keyed_turn_end_event(id, "k1"),
         t0,
-        Transport::Jsonl,
+        Transport::Hook,
     );
     assert!(requires_action(&scene, id), "{:?}", scene.agents[&id].state);
     // An answer that ends no call settles onto the newest call in flight.
@@ -1512,8 +1512,8 @@ fn on_one_ordered_stream_another_turns_start_or_end_ends_the_open_one() {
     }
 }
 
-/// grok's hook starts a turn and its transcript ends one, in no order between
-/// them, so another turn's end proves only its own over.
+/// grok's turn brackets reach the reducer in no order between them, so another
+/// turn's end proves only its own over.
 #[test]
 fn on_split_brackets_another_turns_end_leaves_the_open_one() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
@@ -1540,7 +1540,7 @@ fn on_split_brackets_another_turns_end_leaves_the_open_one() {
         &mut scene,
         keyed_turn_end_event(id, "k2"),
         t0,
-        Transport::Jsonl,
+        Transport::Hook,
     );
     assert_eq!(
         scene.agents[&id].state,
@@ -1554,8 +1554,8 @@ fn on_split_brackets_another_turns_end_leaves_the_open_one() {
     );
 }
 
-/// A dead life's turns are over, so its transcript's late end of one ends
-/// nothing of the revived slot's.
+/// A dead life's turns are over, so a late end of one ends nothing of the
+/// revived slot's.
 #[test]
 fn a_dead_lifes_late_turn_end_leaves_the_revived_slots_call() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
@@ -1607,7 +1607,7 @@ fn a_dead_lifes_late_turn_end_leaves_the_revived_slots_call() {
         &mut scene,
         keyed_turn_end_event(id, "k1"),
         revived + STRAGGLER_TTL,
-        Transport::Jsonl,
+        Transport::Hook,
     );
     assert!(
         matches!(
@@ -1867,20 +1867,19 @@ fn a_pre_use_delivered_after_its_request_joins_it() {
     );
 }
 
-/// #951: a keyless wait the hooks raised (CC's Notification, grok's
-/// `permission_prompt`) is answered by a call's first start on the hooks, a
-/// dispatch's included, never by a transcript-only copy of a queued call, which
-/// can land on either side of the wait.
+/// #951: a keyless wait the hooks raised (CC's Notification) is answered by a
+/// call's first start on the hooks, a dispatch's included, never by a
+/// transcript-only copy of a queued call, which can land on either side of the
+/// wait.
 #[test]
 fn a_keyless_hook_wait_takes_a_calls_first_hook_start_in_either_order() {
     use pixtuoid_core::source::CopyId;
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let mut wrong = Vec::new();
     // CC's PreToolUse decodes a pre-use beside its start, and its transcript
-    // line names a copy id; grok's names neither.
-    let shapes = [("claude-code", true, true), ("grok", false, false)];
-    for ((source, pre_use, copy), task) in shapes.into_iter().flat_map(|s| [(s, false), (s, true)])
-    {
+    // line names a copy id.
+    let source = "claude-code";
+    for task in [false, true] {
         let queued = if task { "Agent" } else { "Bash: ls" };
         for transcript_first in [false, true] {
             let mut scene = SceneState::uniform(4);
@@ -1888,26 +1887,21 @@ fn a_keyless_hook_wait_takes_a_calls_first_hook_start_in_either_order() {
             let id = AgentId::from_parts(source, "keyless");
             start_as_at(&mut r, &mut scene, id, source, t0);
             let hook_start = |r: &mut Reducer, scene: &mut SceneState, call: &str, detail| {
-                if pre_use {
-                    let pending = AgentEvent::ToolUsePending {
-                        agent_id: id,
-                        tool_use_id: call.into(),
-                        tool_name: Some("Bash".into()),
-                        turn: None,
-                    };
-                    r.apply(scene, pending, t0, Transport::Hook);
-                }
+                let pending = AgentEvent::ToolUsePending {
+                    agent_id: id,
+                    tool_use_id: call.into(),
+                    tool_name: Some("Bash".into()),
+                    turn: None,
+                };
+                r.apply(scene, pending, t0, Transport::Hook);
                 tool_use_start(r, scene, id, Some(call), Some(detail), t0, Transport::Hook);
             };
             let transcript = |r: &mut Reducer, scene: &mut SceneState| {
-                let mut line =
-                    AgentEvent::tool_use_start(id, Some("c3".into()), Some(queued.into()));
-                if copy {
-                    line = line.with_copy_id(CopyId::new("c3"));
-                }
+                let line = AgentEvent::tool_use_start(id, Some("c3".into()), Some(queued.into()))
+                    .with_copy_id(CopyId::new("c3"));
                 r.apply(scene, line, t0, Transport::Jsonl);
             };
-            let what = format!("{source}, {queued}, transcript first: {transcript_first}");
+            let what = format!("{queued}, transcript first: {transcript_first}");
             // Two calls in flight, so the wait binds neither by deduction.
             for call in ["c1", "c2"] {
                 hook_start(&mut r, &mut scene, call, "Bash: ls");

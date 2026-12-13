@@ -8,6 +8,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
+use pixtuoid_core::harness::{Drive, WireLine};
 use pixtuoid_core::source::antigravity::AntigravitySource;
 use pixtuoid_core::source::claude_code::ClaudeCodeSource;
 use pixtuoid_core::source::codex::CodexSource;
@@ -50,7 +51,7 @@ pub(crate) fn spawn_source(
             sessions_root: root,
         }),
         "grok" => Box::new(GrokSource {
-            sessions_root: root,
+            projects_root: root,
         }),
         "omp" => Box::new(OmpSource::single_root(root)),
         "antigravity" => Box::new(AntigravitySource { brain_root: root }),
@@ -100,6 +101,13 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
     let mut replayed_tokens = 0;
     for source in sources {
         let (transcript, scenario_dir) = recorded(source, "tool-run-hermetic");
+        // A transcript none of whose lines counts (grok's: its hooks carry
+        // every call) has no replay to hold back.
+        let lines = WireLine::read_recorded(&transcript).expect("a committed transcript");
+        let drive = Drive::transcript_at(source, &transcript).expect("a transcript source");
+        if !drive.lines(&lines).events.iter().any(counts) {
+            continue;
+        }
         let (head, tail) = split_before_last(source, &transcript, counts);
         let staged = if source == "claude-code" {
             stamped_now(&text(&head))

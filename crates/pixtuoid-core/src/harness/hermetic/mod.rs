@@ -131,7 +131,26 @@ pub enum Package {
         /// The binary a `.tar.gz` build carries; any other build is the binary.
         member: &'static str,
     },
+    /// The build a feed's pointer file names: `{base}/{pointer}` holds the
+    /// latest version, and every version it published serves each platform's
+    /// binary at `{base}/{object}` beside the `{object}.sha256` sums line that
+    /// vouches for it, as grok's installer reads them
+    /// (<https://x.ai/cli/unified/install.sh>, `:555-579`).
+    VersionPointer {
+        /// The URL every file sits under.
+        base: &'static str,
+        /// The file naming the latest version: the Windows installer reads its
+        /// own, moved once that version is signed (`install.ps1:19`, `:76`).
+        pointer: PerOs<&'static str>,
+        /// Each platform's binary, as `(OS, ARCH, object)` in
+        /// [`std::env::consts`]' spelling, [`VERSION_SLOT`] standing for the
+        /// version.
+        objects: &'static [(&'static str, &'static str, &'static str)],
+    },
 }
+
+/// What a [`Package::VersionPointer`] object spells for its version.
+pub const VERSION_SLOT: &str = "{version}";
 
 /// Which of a GitHub repository's releases the tier takes as its latest: the
 /// one its installer picks, or GitHub's marked one for an installer that
@@ -191,6 +210,7 @@ impl Package {
                 manifest,
                 platforms,
             },
+            Self::VersionPointer { base, pointer, .. } => Feed::VersionPointer { base, pointer },
         }
     }
 }
@@ -221,6 +241,14 @@ pub enum Feed {
         manifest: &'static str,
         /// Each platform's name, as `(OS, ARCH, platform)`.
         platforms: &'static [(&'static str, &'static str, &'static str)],
+    },
+    /// The version a pointer file names now, as [`Package::VersionPointer`]
+    /// spells it.
+    VersionPointer {
+        /// Its `base`.
+        base: &'static str,
+        /// Its `pointer`.
+        pointer: PerOs<&'static str>,
     },
     /// The build the script users pipe to a shell downloads ([`installer_build`]).
     Installer {
@@ -1058,6 +1086,22 @@ mod tests {
             };
             assert_eq!(p.package.feed(), Feed::GithubMarked(repo), "{}", p.source);
         }
+    }
+
+    #[test]
+    fn a_version_pointer_feeds_the_pointer_its_os_installer_reads() {
+        let grok = profiles::grok::PROFILE.package;
+        let Package::VersionPointer { base, pointer, .. } = grok else {
+            panic!("grok installs the unified feed's binary");
+        };
+        assert_eq!(
+            pointer,
+            PerOs {
+                unix: "latest",
+                windows: "latest-windows",
+            }
+        );
+        assert_eq!(grok.feed(), Feed::VersionPointer { base, pointer });
     }
 
     #[test]
@@ -2019,8 +2063,8 @@ mod tests {
     }
 
     /// Every capture ends each turn it opens by that turn's key, the one its
-    /// requests and calls are scoped by: grok's hook starts a turn under the
-    /// prompt id its transcript ends it by.
+    /// requests and calls are scoped by: grok's prompt hook starts a turn under
+    /// the prompt id its turn-end report names.
     #[test]
     fn every_capture_ends_each_turn_it_opens_by_its_key() {
         for capture in crate::harness::captures(&crate::harness::sources_root()) {

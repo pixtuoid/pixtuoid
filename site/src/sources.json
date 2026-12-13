@@ -160,7 +160,7 @@
     "name": "Grok Build",
     "url": "https://github.com/xai-org/grok-build",
     "status": "supported",
-    "transport": "hooks (~/.grok/hooks/) + session transcripts (~/.grok/sessions/, updates.jsonl)",
+    "transport": "hooks (~/.grok/hooks/) + session transcripts (~/.grok/agent-host/projects/)",
     "platforms": {
       "macos": "yes",
       "linux": "yes",

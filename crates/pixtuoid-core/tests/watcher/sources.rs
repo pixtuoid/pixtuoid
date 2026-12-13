@@ -252,32 +252,43 @@ async fn copilot_source_run_emits_session_start_from_events_jsonl() {
 
 // grok was the ONE transcript source with no `run` coverage here, which is why
 // mutating its body to `Ok(())` survived the whole suite while the other five
-// sources' identical mutants were caught (#828).
-// Layout: <sessions_root>/<url-encoded-cwd>/<session-id>/updates.jsonl.
+// sources' identical mutants were caught (#828). Its lines decode to nothing,
+// so the registration its first sight mints is what `run` shows.
+// Layout: <agent-host>/projects/<slug>/agent-transcripts/<id>/<id>.jsonl, the
+// session's cwd in <agent-host>/sessions/<id>/meta.json.
 #[tokio::test]
-async fn grok_source_run_emits_events_from_updates_jsonl() {
+async fn grok_source_run_registers_a_transcript_with_its_recorded_cwd() {
     fast_watch();
     let dir = TempDir::new().unwrap();
-    let sessions_root = dir.path().to_path_buf();
+    let host = dir.path().join("agent-host");
+    let projects_root = host.join("projects");
     let session_id = "0197fa30-1111-7000-8000-000000000001";
-    let session_dir = sessions_root.join("%2Frepo").join(session_id);
+    let session_dir = projects_root
+        .join("repo")
+        .join("agent-transcripts")
+        .join(session_id);
     tokio::fs::create_dir_all(&session_dir).await.unwrap();
-    let transcript = session_dir.join("updates.jsonl");
+    let meta = host.join("sessions").join(session_id);
+    tokio::fs::create_dir_all(&meta).await.unwrap();
+    tokio::fs::write(
+        meta.join("meta.json"),
+        format!(r#"{{"sessionId":"{session_id}","workspacePaths":["/repo"]}}"#),
+    )
+    .await
+    .unwrap();
+    let transcript = session_dir.join(format!("{session_id}.jsonl"));
 
     use pixtuoid_core::AgentId;
 
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
-    let src = GrokSource { sessions_root };
+    let src = GrokSource { projects_root };
     let handle = tokio::spawn(async move { Box::new(src).run(tx).await });
 
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let tool_call = serde_json::json!({
-        "timestamp": 1_784_203_205u64,
-        "method": "session/update",
-        "params": {"sessionId": session_id,
-                   "update": {"sessionUpdate": "tool_call",
-                              "toolCallId": "c1", "title": "grep"}}
+    let line = serde_json::json!({
+        "role": "user",
+        "message": {"content": [{"type": "text", "text": "hi"}]}
     });
     let mut f = tokio::fs::OpenOptions::new()
         .create(true)
@@ -285,24 +296,23 @@ async fn grok_source_run_emits_events_from_updates_jsonl() {
         .open(&transcript)
         .await
         .unwrap();
-    f.write_all(format!("{tool_call}\n").as_bytes())
-        .await
-        .unwrap();
+    f.write_all(format!("{line}\n").as_bytes()).await.unwrap();
     f.flush().await.unwrap();
     drop(f);
 
-    let agent_id = first_of(
+    let (agent_id, cwd) = first_of(
         &mut rx,
-        "GrokSource::run should surface ToolUseStart from updates.jsonl",
+        "GrokSource::run should register the session its transcript names",
         |e| match e {
-            AgentEvent::ToolUseStart { agent_id, .. } => Some(*agent_id),
+            AgentEvent::SessionStart { agent_id, cwd, .. } => Some((*agent_id, cwd.clone())),
             _ => None,
         },
     )
     .await;
-    // grok keys on the transcript's PARENT-DIR name, so the id the watcher
-    // mints must equal the hook leg's for the same session.
+    // grok keys on the transcript's stem, so the id the watcher mints must
+    // equal the hook leg's for the same session.
     assert_eq!(agent_id, AgentId::from_parts("grok", session_id));
+    assert_eq!(cwd, std::path::PathBuf::from("/repo"));
     handle.abort();
 }
 

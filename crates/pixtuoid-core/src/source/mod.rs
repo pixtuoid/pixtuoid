@@ -753,9 +753,6 @@ pub fn display_name(source: &str) -> Option<&'static str> {
     registry::descriptor_for(source).map(|d| d.display_name)
 }
 
-/// Shared ACP (Agent Client Protocol) wire-vocabulary decode — reused by any
-/// source whose transcript speaks ACP (grok today).
-pub(crate) mod acp;
 /// Antigravity (Google IDE CLI) transcript source: decoder + `Source` adapter.
 pub mod antigravity;
 // All the tokio/notify/libc FFI in the crate lives behind `native`, gated out
@@ -766,12 +763,11 @@ pub mod antigravity;
 pub(crate) mod cc_probe;
 
 /// Read a first-party file, bounded to `cap` bytes — the one spelling for every
-/// probe/registry read in `source/`; the `.cwd` sidecar keeps its own
-/// String-returning `grok::read_bounded`. These files are re-read on every probe
+/// probe/registry read in `source/`. These files are re-read on every probe
 /// refresh, so an unbounded read lets a junk or runaway file balloon a per-scan
 /// allocation; truncated bytes just fail the caller's parse. The CAP stays at
 /// the call site, where its sizing rationale lives.
-#[cfg(any(all(unix, feature = "native"), feature = "harness"))]
+#[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn read_bounded_bytes(path: &std::path::Path, cap: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let file = std::fs::File::open(path)?;

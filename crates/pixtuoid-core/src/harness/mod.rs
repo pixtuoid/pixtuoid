@@ -63,9 +63,9 @@ pub use captures::{
     DRIVER_COPY, DRIVER_DIR_ENV, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, OUTSIDE_CONFORMANCE,
     PROVENANCE, ProcessExit, SecondTurn, ServerStop, canonical_capture, capture_base,
     capture_files_under, capture_root, capture_sandbox, capture_workspace, capture_workspace_tail,
-    captures, detect_parent_id, files_under, fixtures_dir, jsonl_files_under, meta_file_of,
-    new_copy_of, replaced, required_version_probe, slashed_under, transcript_in, transcripts_in,
-    unclaimed, version_answer, wait_until, watched_under, wire_units,
+    captures, detect_parent_id, files_under, fixtures_dir, is_session_path, jsonl_files_under,
+    meta_file_of, new_copy_of, replaced, required_version_probe, slashed_under, transcript_in,
+    transcripts_in, unclaimed, version_answer, wait_until, watched_under, wire_units,
 };
 
 /// The committed corpus: every recorded capture, fixture and hermetic script.

@@ -1044,11 +1044,9 @@ mod run {
         )))
     }
 
-    /// `npm install <spec>` into `dir`. An install script writes where its
-    /// CLI's home variables point: grok's extracts the binary into
-    /// `$GROK_HOME/bin` and repoints the `grok` there
-    /// (`@xai-official/grok@1.0.92` `bin/postinstall.js:26-27`), so
-    /// each points into the install, never at the operator's.
+    /// `npm install <spec>` into `dir`. An install script may write where its
+    /// CLI's home variables point, so each points into the install, never at
+    /// the operator's.
     fn npm_install(p: &Profile, dir: &Path, spec: &str) -> Command {
         let mut c = npm(dir, &["install", spec]);
         for var in p.home_vars() {
@@ -1108,6 +1106,16 @@ mod run {
                 Version::parse(&current.version)
                     .map(|v| v.to_string())
                     .map_err(|_| format!("{here}'s manifest names {:?}", current.version))
+            }
+            // Its first line, as the installer trims it (`install.sh:561`).
+            Feed::VersionPointer { base, pointer } => {
+                let url = feed_file(base, pointer.here());
+                let body = curl_get(&url, Curl::Body).map_err(|e| e.to_string())?;
+                let text = String::from_utf8_lossy(&body);
+                match text.lines().next().map(str::trim) {
+                    Some(version) if !version.is_empty() => Ok(version.to_owned()),
+                    _ => Err(format!("{url} names no version")),
+                }
             }
             Feed::Installer { script, build_at } => {
                 let body = curl_get(script, Curl::Body).map_err(|e| e.to_string())?;
@@ -1193,33 +1201,68 @@ mod run {
         Ok(lock)
     }
 
-    /// Refuses a recording that moves a GitHub release's pin to `repin`
-    /// unless that release's sums file, as `fetch` reads it, lists every
-    /// platform's asset, so the pin installs on every leg: a
-    /// [`hermetic::Latest::Carrying`] release need carry only the recording
-    /// host's.
+    /// Refuses a recording that moves a pin to `repin` unless every platform's
+    /// binary of that release is vouched for, as `fetch` reads the files, so the
+    /// pin installs on every leg: a GitHub release's sums file lists each asset
+    /// (a [`hermetic::Latest::Carrying`] release need carry only the recording
+    /// host's), and a [`Package::VersionPointer`] serves each object's own.
     fn installs_everywhere(
         package: Package,
         repin: Option<&Version>,
-        fetch: impl FnOnce(&str) -> std::io::Result<Vec<u8>>,
+        mut fetch: impl FnMut(&str) -> std::io::Result<Vec<u8>>,
     ) -> std::io::Result<()> {
-        let (
-            Some(version),
-            Package::GithubRelease {
-                repo, assets, sums, ..
-            },
-        ) = (repin, package)
-        else {
+        let Some(version) = repin else {
             return Ok(());
         };
-        let listed = fetch(&release_file(repo, version, sums))?;
-        match unlisted(&String::from_utf8_lossy(&listed), assets)[..] {
-            [] => Ok(()),
-            ref missing => Err(std::io::Error::other(format!(
-                "v{version}'s {sums} lists no {}, so a pin there installs on no such platform",
-                missing.join(", ")
-            ))),
+        match package {
+            Package::GithubRelease {
+                repo, assets, sums, ..
+            } => {
+                let listed = fetch(&release_file(repo, version, sums))?;
+                match unlisted(&String::from_utf8_lossy(&listed), assets)[..] {
+                    [] => Ok(()),
+                    ref missing => Err(std::io::Error::other(format!(
+                        "v{version}'s {sums} lists no {}, so a pin there installs on no such platform",
+                        missing.join(", ")
+                    ))),
+                }
+            }
+            // A failed fetch is an object the feed does not serve.
+            Package::VersionPointer { base, objects, .. } => {
+                let missing: Vec<String> = objects
+                    .iter()
+                    .map(|(_, _, object)| object_of(object, version))
+                    .filter(|object| {
+                        fetch(&sums_of(base, object)).map_or(true, |sums| {
+                            !digest::lists(&String::from_utf8_lossy(&sums), object)
+                        })
+                    })
+                    .collect();
+                match &missing[..] {
+                    [] => Ok(()),
+                    missing => Err(std::io::Error::other(format!(
+                        "{version} serves no sums line for {}, so a pin there installs on no such platform",
+                        missing.join(", ")
+                    ))),
+                }
+            }
+            _ => Ok(()),
         }
+    }
+
+    /// `name` among a [`Package::VersionPointer`]'s files.
+    fn feed_file(base: &str, name: &str) -> String {
+        format!("{base}/{name}")
+    }
+
+    /// The sums file vouching for `object` of the feed at `base`.
+    fn sums_of(base: &str, object: &str) -> String {
+        feed_file(base, &format!("{object}.sha256"))
+    }
+
+    /// A [`Package::VersionPointer`] object's name at `version`.
+    fn object_of(object: &str, version: &Version) -> String {
+        object.replace(hermetic::VERSION_SLOT, &version.to_string())
     }
 
     fn unlisted(sums: &str, assets: &[(&str, &str, &'static str)]) -> Vec<&'static str> {
@@ -1613,6 +1656,36 @@ mod run {
                         build.url.ends_with(TARBALL_SUFFIX).then_some(member),
                         &program,
                     )
+                })?;
+                Ok(Installed {
+                    launch: Launch {
+                        program,
+                        args: Vec::new(),
+                        env: Vec::new(),
+                    },
+                    bin: prefix,
+                })
+            }
+            // As grok's installer does: the plain object held to its sums file,
+            // linked under the CLI's name (https://x.ai/cli/unified/install.sh,
+            // `:567-579`, `:593`).
+            Package::VersionPointer { base, objects, .. } => {
+                let program = prefix.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+                install_once(&prefix, |dir| {
+                    let object = object_of(asset_here(objects)?, version);
+                    let sums = curl_get(&sums_of(base, &object), Curl::Body)?;
+                    let payload = dir.join("payload");
+                    curl_download(&feed_file(base, &object), &payload)?;
+                    if !digest::vouches(
+                        &String::from_utf8_lossy(&sums),
+                        &object,
+                        &std::fs::read(&payload)?,
+                    ) {
+                        return Err(std::io::Error::other(format!(
+                            "{object} does not match its sums file"
+                        )));
+                    }
+                    install_payload(&payload, None, &program)
                 })?;
                 Ok(Installed {
                     launch: Launch {
@@ -3911,7 +3984,7 @@ mod run {
             let serves = |version: Version, text: String| {
                 move |url: &str| {
                     assert_eq!(url, release_file(repo, &version, sums));
-                    Ok(text.into_bytes())
+                    Ok(text.clone().into_bytes())
                 }
             };
             let v112 = Version::new(1, 1, 2);
@@ -3940,6 +4013,47 @@ mod run {
                     "{why}, its sums file unread"
                 );
             }
+        }
+
+        #[test]
+        fn a_pointer_pin_installs_only_where_every_platform_serves_its_sums_line() {
+            let Some(Profile {
+                package: grok @ Package::VersionPointer { base, .. },
+                ..
+            }) = hermetic::profile("grok")
+            else {
+                panic!("grok installs the unified feed's binary");
+            };
+            let serves = |windows: bool| {
+                move |url: &str| {
+                    let object = url
+                        .strip_prefix(&format!("{base}/"))
+                        .and_then(|u| u.strip_suffix(".sha256"))
+                        .expect("a pin reads each object's sums file alone");
+                    if object.contains("windows") && !windows {
+                        return Err(std::io::Error::other("HTTP 404"));
+                    }
+                    Ok(sums_line(object).into_bytes())
+                }
+            };
+            let v2021 = Version::new(2, 0, 21);
+            let why = installs_everywhere(*grok, Some(&v2021), serves(false))
+                .expect_err("no Windows build is published yet");
+            assert!(
+                why.to_string().contains(
+                    "agent-host-2.0.21-windows-x86_64.exe, agent-host-2.0.21-windows-aarch64.exe"
+                ),
+                "{why}"
+            );
+            assert!(
+                installs_everywhere(*grok, Some(&v2021), serves(true)).is_ok(),
+                "every platform's is published"
+            );
+            let elsewhere = |_: &str| Ok(sums_line("another-object").into_bytes());
+            assert!(
+                installs_everywhere(*grok, Some(&v2021), elsewhere).is_err(),
+                "a sums file vouches for its own object alone"
+            );
         }
 
         #[test]
@@ -4334,7 +4448,11 @@ mod run {
         #[test]
         fn every_release_profile_names_this_hosts_binary() {
             for p in PROFILES {
-                if let Package::GithubRelease { assets, .. } = p.package {
+                if let Package::GithubRelease { assets, .. }
+                | Package::VersionPointer {
+                    objects: assets, ..
+                } = p.package
+                {
                     let asset = asset_here(assets).expect(p.source);
                     assert_eq!(asset.ends_with(".exe"), cfg!(windows), "{asset}");
                 }

@@ -1,36 +1,18 @@
 {
   "origin": "recorded",
   "cli": "grok",
-  "version": "grok 1.0.112 (87734434fd21)",
-  "captured": "2026-12-12",
+  "version": "grok 2.0.21 (87734434fd21, public 1.0.112) [unified]",
+  "captured": "2026-12-13",
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 149
+    "blanked": 131
   },
   "aimock": "1.49.0",
   "script": "tests/sources/grok/hermetic/two-turn.json",
   "dropped": {
     "os": "macos",
-    "at": {
-      "/method": [
-        "_x.ai/session/update",
-        "session/update"
-      ],
-      "/params/update/event_name": [
-        "post_tool_use",
-        "pre_tool_use",
-        "session_start",
-        "user_prompt_submit"
-      ],
-      "/params/update/sessionUpdate": [
-        "agent_message_chunk",
-        "hook_execution",
-        "tool_call_update",
-        "user_message_chunk"
-      ],
-      "/params/update/status": []
-    }
+    "at": {}
   },
   "sentinel_reads": {
     "hook-payloads.jsonl": [
@@ -38,9 +20,9 @@
       "2:/cwd",
       "3:/cwd",
       "4:/cwd",
-      "5:/cwd",
       "6:/cwd",
-      "7:/cwd"
+      "7:/cwd",
+      "8:/cwd"
     ]
   }
 }

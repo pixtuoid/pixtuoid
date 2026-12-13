@@ -175,12 +175,13 @@ whose `saves_transcript` is false).
 Flattened, the session id becomes the scenario's name, and the hook-vs-JSONL
 coalescing assertion then compares a real id with a directory name:
 `grok/permission-flow` passed for months only because its hooks were composed
-to declare `sessionId: "permission-flow"`. So a recorded grok scenario nests,
-`<scenario>/<session-uuid>/updates.jsonl`. The recorder keeps the fewest
-parent dirs that leave both the registry's own `id_deriver_for` id and the
-parent its path names (`harness::detect_parent_id`) unchanged, so a Claude Code
-subagent stays at `<root>/subagents/agent-<id>.jsonl`, and the harness
-recurses to find it.
+to declare `sessionId: "permission-flow"`. So a recorded copilot scenario nests,
+`<scenario>/<session-uuid>/events.jsonl`. The recorder keeps the fewest
+parent dirs that leave the registry's own `id_deriver_for` id, the parent its
+path names (`harness::detect_parent_id`) and its classifier's verdict
+(`harness::is_session_path`) unchanged, so a Claude Code subagent stays at
+`<root>/subagents/agent-<id>.jsonl` and a grok session at
+`agent-transcripts/<id>/<id>.jsonl`, and the harness recurses to find it.
 
 `conformance.rs` scans every capture except those
 `harness::OUTSIDE_CONFORMANCE` lists, and each home must be a registered source's. Hand-built inputs,

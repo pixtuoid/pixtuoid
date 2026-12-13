@@ -944,7 +944,7 @@ fn started_in(
             continue;
         }
         // A child's registration may carry no cwd when another event keyed on
-        // it names one (grok's spawn line, whose `subagent_start` does).
+        // it names one.
         let own = named(agent_id);
         if own.is_empty() && !children_inherit_cwd {
             findings.push((Label::Fail, "a child's cwd was never named".into()));
@@ -3048,7 +3048,7 @@ mod tests {
         };
         let judged = |events: &[AgentEvent]| judged_inheriting(events, false);
         let root = start("p", "/w", None);
-        // grok's spawn line registers the child with no cwd.
+        // A child registered with no cwd.
         let child = start("c", "", Some("p"));
         let v = judged(&[root.clone(), child.clone(), backfill("c", "/w")]);
         assert_eq!(v.label(), Label::Pass, "{:?}", v.findings());
@@ -3891,19 +3891,15 @@ mod tests {
         assert_eq!(v.unjudged(), want.as_ref(), "{:?}", v.findings());
     }
 
-    /// A key a fixture holds, blank or not, must arrive: grok's `subagent_type`
+    /// A key a fixture holds, blank or not, must arrive: grok's `subagentType`
     /// is held only blank, so no value census would see it renamed.
     #[test]
     fn a_key_upstream_renamed_fails_though_its_value_was_blank() {
         let d = recorded("grok", "subagent", GK_DELEGATE_SCENE);
-        respell(d.path(), "\"subagent_type\"", "\"subagent_kind\"");
+        respell(d.path(), "\"subagentType\"", "\"subagentKind\"");
         let v = verify_source(profile("grok").expect("profile"), &[d.path().to_path_buf()])
             .expect("verify");
-        assert!(
-            has(&v, Label::Fail, "`subagent_type`"),
-            "{:?}",
-            v.findings()
-        );
+        assert!(has(&v, Label::Fail, "`subagentType`"), "{:?}", v.findings());
     }
 
     /// An owed literal is Stale only where the runs would keep it once stripped:

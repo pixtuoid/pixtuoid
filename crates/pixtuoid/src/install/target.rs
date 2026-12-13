@@ -564,7 +564,7 @@ pub(crate) const GROK: Target = Target {
     presence_probe: crate::install::grok::detect_installed,
     own_step: None,
     // Hooks reload mid-session only on the user's `r` in its Hooks tab
-    // (`crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:609-611` @ 2bdd1d6).
+    // (`10-hooks.md:944-946` of the user guide grok unpacks).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     consumes: &[],

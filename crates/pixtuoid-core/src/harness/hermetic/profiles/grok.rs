@@ -1,6 +1,6 @@
-//! grok's cites are `xai-org/grok-build` at
-//! `37949780c144e37df692e3d669051a21fec24f20`, the monorepo sync nearest 1.0.25
-//! (the repo tags no release), unless a cite names its own ref.
+//! grok's `NN-*.md` cites are the user guide 2.0.21 unpacks into
+//! `$GROK_HOME/docs/user-guide/`; a `crates/` cite is the public pager it
+//! embeds, `xai-org/grok-build` at the ref the cite names.
 
 use crate::harness::plan::Placeholder;
 use std::borrow::Cow;
@@ -13,7 +13,7 @@ use crate::harness::hermetic::{
 };
 
 /// grok's TUI. Its default mode asks before a shell command off the read-only
-/// list (`crates/codegen/xai-grok-pager/docs/user-guide/22-permissions-and-safety.md:140-175`).
+/// list (`22-permissions-and-safety.md:35`, `:163-175`).
 const TUI: tui::Tui = tui::Tui {
     args: &["--permission-mode", "default"],
     composer: tui::Composer {
@@ -29,8 +29,7 @@ const TUI: tui::Tui = tui::Tui {
         dwell: std::time::Duration::ZERO,
     }],
     cancel: &[],
-    // `/exit` is `/quit`'s alias
-    // (`crates/codegen/xai-grok-pager/docs/user-guide/04-slash-commands.md:71-73`).
+    // `/exit` is `/quit`'s alias (`04-slash-commands.md:75-77`).
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     // It clears the alternate screen and paints nothing more (`hermetic.yml`'s
     // Windows leg, run 39177894288's `grok/permission/tui.log`).
@@ -38,8 +37,7 @@ const TUI: tui::Tui = tui::Tui {
 };
 
 /// The registration a grok payload's `hookEventName` answers to: the wire
-/// spells each key in snake_case
-/// (`crates/codegen/xai-grok-hooks/src/event.rs:78-180`).
+/// spells each key in snake_case (`10-hooks.md:779`).
 fn event(v: &Value) -> Option<Cow<'_, str>> {
     let wire = v.get("hookEventName")?.as_str()?;
     let key = wire
@@ -58,12 +56,36 @@ fn event(v: &Value) -> Option<Cow<'_, str>> {
 
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::grok::SOURCE_NAME,
-    package: Package::Npm("@xai-official/grok"),
+    // The unified build, the one the docs install
+    // (https://docs.grok.com/build/overview, https://x.ai/cli/unified/install.sh);
+    // npm carries only the legacy 1.x line.
+    package: Package::VersionPointer {
+        base: "https://x.ai/cli/unified",
+        pointer: PerOs {
+            unix: "latest",
+            windows: "latest-windows",
+        },
+        // `install.sh:179`'s `${os}-${arch}`, and `install.ps1:123-127`'s.
+        objects: &[
+            ("macos", "aarch64", "agent-host-{version}-macos-aarch64"),
+            ("macos", "x86_64", "agent-host-{version}-macos-x86_64"),
+            ("linux", "x86_64", "agent-host-{version}-linux-x86_64"),
+            ("linux", "aarch64", "agent-host-{version}-linux-aarch64"),
+            (
+                "windows",
+                "x86_64",
+                "agent-host-{version}-windows-x86_64.exe",
+            ),
+            (
+                "windows",
+                "aarch64",
+                "agent-host-{version}-windows-aarch64.exe",
+            ),
+        ],
+    },
     plugin_types: &[],
-    // Headless automation runs always-approve
-    // (`crates/codegen/xai-grok-pager/docs/user-guide/22-permissions-and-safety.md:76-94`),
-    // which a blocking spawn needs: `-p` cancels every prompt
-    // (`crates/codegen/xai-grok-pager/src/headless.rs:1882-1901`).
+    // A headless run refuses a tool call that needs approval unless it
+    // always-approves (`14-headless-mode.md:23`, `22-permissions-and-safety.md:21-24`).
     invocation: &[
         "grok",
         "--always-approve",
@@ -73,8 +95,8 @@ pub(crate) const PROFILE: Profile = Profile {
     second_turn: None,
     // What upstream's own run against a mock server sets: every service
     // URL on it, and the telemetry, feedback, update and unscripted
-    // side-request switches
-    // (`crates/codegen/xai-grok-test-support/src/sandbox.rs:275-288`, `:329-348`).
+    // side-request switches (at `37949780c144e37df692e3d669051a21fec24f20`:
+    // `crates/codegen/xai-grok-test-support/src/sandbox.rs:275-288`, `:329-348`).
     env: &[
         ("XAI_API_KEY", "{key}"),
         ("GROK_XAI_API_BASE_URL", AIMOCK_V1),
@@ -101,8 +123,9 @@ pub(crate) const PROFILE: Profile = Profile {
         ("GROK_TURN_SUMMARY", "0"),
     ],
     homes: &[],
-    // Its system config, and the Claude Code managed settings it imports
-    // (`crates/codegen/xai-grok-config/src/paths.rs:5-9`, `:23-29`): none
+    // Its system config, and the Claude Code managed settings it imports (at
+    // `37949780c144e37df692e3d669051a21fec24f20`:
+    // `crates/codegen/xai-grok-config/src/paths.rs:5-9`, `:23-29`): none
     // on Windows, where every home path is std's, which reads USERPROFILE
     // (`crates/codegen/xai-dirs/src/lib.rs:32-36`).
     system_config: PerOs {
@@ -113,12 +136,15 @@ pub(crate) const PROFILE: Profile = Profile {
         ],
         windows: &[],
     },
-    // Instructions, rules and project config stop at the git work tree
-    // (`crates/codegen/xai-grok-agent/src/repo.rs:23-52`), which the
+    // Instructions, rules and project config stop at the git work tree (at
+    // `37949780c144e37df692e3d669051a21fec24f20`:
+    // `crates/codegen/xai-grok-agent/src/repo.rs:23-52`), which the
     // recorder's `git init` makes the workspace.
     ancestor_config: &[],
-    // The TUI asks to trust a folder its home's trust store does not name,
-    // keyed on the git root's realpath (at `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
+    // The TUI asks to trust a folder its home's trust store does not name, and
+    // a project's hooks run only in a trusted one, headless too (`10-hooks.md:86`).
+    // The store keys a folder on the git root's realpath (at
+    // `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
     // `crates/codegen/xai-grok-permission-rules/src/trust.rs:7-12`, `:389-397`, `:447-450`).
     config: &[ConfigFile {
         home: "GROK_HOME",
@@ -135,16 +161,14 @@ pub(crate) const PROFILE: Profile = Profile {
                 "UserPromptSubmit",
                 "PreToolUse",
                 "PostToolUse",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
         },
         // A tool that fails to dispatch fires PostToolUseFailure, a built-in's
-        // logical error PostToolUse, and `use_tool` on a tool no server holds
-        // errs (at `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
-        // `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:94-95`,
-        // `crates/codegen/xai-grok-tools/src/registry/types.rs:1611-1615`,
-        // `crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs:1064-1074`, `:1148-1152`).
+        // logical error PostToolUse (`10-hooks.md:571`): a call to a server
+        // that doesn't exist fails to dispatch.
         Scenario {
             name: "tool-error",
             shape: Shape::ToolRun,
@@ -154,6 +178,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "UserPromptSubmit",
                 "PreToolUse",
                 "PostToolUseFailure",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
@@ -168,20 +193,17 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "SubagentStart",
                 "PostToolUse",
+                "SubagentStop",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
         },
-        // The background child still works when the blocking spawn after it
-        // returns, an end that must not walk it out (grok's `child_end_inference`).
-        // Both keep `every_order_of_a_two_transport_run_ends_alike`'s orders
-        // inside its `.config/nextest.toml` bound: that spawn names an agent
-        // type that doesn't exist, so it fails with no child of its own (at
-        // `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
-        // `crates/codegen/xai-grok-tools/src/implementations/grok_build/task/mod.rs:811-812`),
-        // and the child's last reply is held past the watcher's
-        // `DEFAULT_POLL_INTERVAL`, so no transcript line of the spawns can
-        // arrive after the hooks of its end.
+        // The parent's turn ends while its background child works, an end that
+        // must not walk the child out (grok's `child_end_inference`); the
+        // child's finish wakes the parent into a turn no prompt starts
+        // (`10-hooks.md:747`). The child's reply is held past the minute the
+        // settled parent waits before its `idle_prompt` (`:682`).
         Scenario {
             name: "background-subagent",
             shape: Shape::Subagent,
@@ -190,18 +212,17 @@ pub(crate) const PROFILE: Profile = Profile {
                 "SessionStart",
                 "UserPromptSubmit",
                 "PreToolUse",
-                "SubagentStart",
                 "PostToolUse",
-                "PostToolUseFailure",
+                "SubagentStart",
+                "Stop",
+                "SubagentStop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
         },
         // The seed's SubagentStop hook blocks the child's first stop, so the
-        // child runs another round in the same turn (at
-        // `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
-        // `crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md:360-363`);
-        // grok runs a trusted project's `.grok/hooks/*.json` (`:69`).
+        // child runs another round in the same turn (`10-hooks.md:388`); grok
+        // runs a trusted project's `.grok/hooks/*.json` (`:86`).
         Scenario {
             name: "subagent-stop-hook",
             shape: Shape::Subagent,
@@ -212,6 +233,8 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "SubagentStart",
                 "PostToolUse",
+                "SubagentStop",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn {
@@ -229,6 +252,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "Notification",
                 "PermissionDenied",
+                "StopCancelled",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
@@ -237,14 +261,18 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "model-error",
             shape: Shape::ModelError,
             surface: Surface::Headless,
-            expects: &["SessionStart", "UserPromptSubmit"],
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "Notification",
+                "StopFailure",
+                "SessionEnd",
+            ],
             turn: Turn::PROFILE,
         },
-        // A question headless cannot answer: the shell fires the
-        // `elicitation_dialog` notification, then headless cancels it at
-        // once (at `2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8`:
-        // `crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs:2336-2341`,
-        // `crates/codegen/xai-grok-pager/src/headless/ext_protocol.rs:27`).
+        // A question headless cannot answer: it fires the `elicitation_dialog`
+        // notification, and the call returns at once
+        // (`grok/fixtures/ask-user-hermetic`).
         Scenario {
             name: "ask-user",
             shape: Shape::Permission,
@@ -255,6 +283,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "Notification",
                 "PostToolUse",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn::PROFILE,
@@ -268,6 +297,7 @@ pub(crate) const PROFILE: Profile = Profile {
                 "UserPromptSubmit",
                 "PreToolUse",
                 "PostToolUse",
+                "Stop",
                 "SessionEnd",
             ],
             turn: Turn {
