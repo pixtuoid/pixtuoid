@@ -186,7 +186,7 @@ fn stamp_of(v: &Value, spelling: Spelling) -> Option<(Duration, Duration)> {
 
 /// The stamp a file's every unit says when it was written by.
 #[derive(Clone, Copy)]
-enum Stamp {
+pub(super) enum Stamp {
     /// A hook payload's [`FORWARDED_AT_STAMP`], in milliseconds.
     ForwardedAt,
     /// Its source's write stamp ([`WRITE_STAMPS`]).
@@ -204,14 +204,26 @@ impl Stamp {
         Some(Self::Written(key, spelling))
     }
 
+    /// A capture's `file` of `source`'s, by the drive that reads it
+    /// ([`Drive::for_file`]).
+    pub(super) fn of_file(source: &str, file: &std::path::Path) -> Option<Self> {
+        Drive::for_file(source, file).and_then(|d| Self::of(source, d.kind()))
+    }
+
+    /// The top-level key it rides.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::ForwardedAt => FORWARDED_AT_STAMP,
+            Self::Written(key, _) => key,
+        }
+    }
+
     /// When unit `v` says it was written, as [`stamp_of`].
     fn read(self, v: &Value) -> Option<(Duration, Duration)> {
+        let stamp = v.get(self.key())?;
         match self {
-            Self::ForwardedAt => {
-                let ms = v.get(FORWARDED_AT_STAMP)?.as_u64()?;
-                Some((Duration::from_millis(ms), Duration::ZERO))
-            }
-            Self::Written(key, spelling) => stamp_of(v.get(key)?, spelling),
+            Self::ForwardedAt => Some((Duration::from_millis(stamp.as_u64()?), Duration::ZERO)),
+            Self::Written(_, spelling) => stamp_of(stamp, spelling),
         }
     }
 }
@@ -227,8 +239,7 @@ pub fn write_windows(
     source: &str,
     file: &std::path::Path,
 ) -> std::io::Result<Vec<RangeInclusive<SystemTime>>> {
-    let Some(stamp) = Drive::for_file(source, file).and_then(|d| Stamp::of(source, d.kind()))
-    else {
+    let Some(stamp) = Stamp::of_file(source, file) else {
         return Ok(Vec::new());
     };
     Ok((super::captures::json_units(source, file)?.iter())

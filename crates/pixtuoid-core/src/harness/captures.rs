@@ -1288,18 +1288,20 @@ mod tests {
     /// only its ids and clocks reads as unchanged.
     #[test]
     fn every_kept_clock_is_masked_whole() {
-        use crate::harness::reads::{WRITE_STAMPS, is_hook_payloads};
-        use crate::source::decoder::FORWARDED_AT_STAMP;
+        use crate::harness::merge::Stamp;
+        use crate::harness::reads::WRITE_STAMPS;
         const HOOKS: &str = "the hook streams";
-        let mut kept: BTreeSet<&str> = BTreeSet::new();
+        let mut kept: BTreeSet<String> = BTreeSet::new();
         for capture in captures(&crate::harness::sources_root()) {
-            let write_stamp = WRITE_STAMPS.iter().find(|(s, ..)| *s == capture.source);
             for file in jsonl_files_under(&capture.dir) {
-                let (keeper, key) = match write_stamp {
-                    _ if is_hook_payloads(&file) => (HOOKS, FORWARDED_AT_STAMP),
-                    Some(&(source, key, _)) => (source, key),
-                    None => continue,
+                let Some(stamp) = Stamp::of_file(&capture.source, &file) else {
+                    continue;
                 };
+                let keeper = match stamp {
+                    Stamp::ForwardedAt => HOOKS,
+                    Stamp::Written(..) => capture.source.as_str(),
+                };
+                let key = stamp.key();
                 for line in std::fs::read_to_string(&file).expect("read").lines() {
                     let v: serde_json::Value = serde_json::from_str(line).expect("json");
                     let stamp = match &v[key] {
@@ -1317,7 +1319,7 @@ mod tests {
                         "{}: its {key} {stamp} is not masked whole",
                         file.display()
                     );
-                    kept.insert(keeper);
+                    kept.insert(keeper.to_owned());
                 }
             }
         }
