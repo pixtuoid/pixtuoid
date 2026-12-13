@@ -8,9 +8,10 @@
 //! transcript's first stamp was written no sooner than the earliest stamp
 //! either stream records. By the same stamps, [`calls_after_child_end`], a
 //! corpus rule, orders a recorded run's every file to list a child's calls
-//! after its own end.
+//! after its own end, and [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
+use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -128,7 +129,7 @@ impl Drive {
         else {
             return None;
         };
-        let &(_, key, spelling) = WRITE_STAMPS.iter().find(|(s, ..)| s == source)?;
+        let stamp = Stamp::of(source, FileKind::Session)?;
         let mut decoded = Driven::empty();
         // Each line arrives alone, so it is a read of its own.
         let (own, mut fold) = (self.own_agent(), Fold::default());
@@ -142,10 +143,7 @@ impl Drive {
                 hooks,
                 |_, e| e.into_iter().map(Delivered::Wire).collect(),
                 &mut decoded,
-                |v| {
-                    let ms = v.get(FORWARDED_AT_STAMP)?.as_u64()?;
-                    Some((Duration::from_millis(ms), Duration::ZERO))
-                },
+                |v| Stamp::ForwardedAt.read(v),
                 None,
             );
             let transcript = written(
@@ -153,7 +151,7 @@ impl Drive {
                 lines,
                 read,
                 &mut decoded,
-                |v| stamp_of(v.get(key)?, spelling),
+                |v| stamp.read(v),
                 hooks.iter().map(|h| h.at).min(),
             );
             (hooks, transcript)
@@ -184,6 +182,62 @@ fn stamp_of(v: &Value, spelling: Spelling) -> Option<(Duration, Duration)> {
         }
         Spelling::EpochMicros => Some((Duration::from_micros(v.as_u64()?), Duration::ZERO)),
     }
+}
+
+/// The stamp a file's every unit says when it was written by.
+#[derive(Clone, Copy)]
+enum Stamp {
+    /// A hook payload's [`FORWARDED_AT_STAMP`], in milliseconds.
+    ForwardedAt,
+    /// Its source's write stamp ([`WRITE_STAMPS`]).
+    Written(&'static str, Spelling),
+}
+
+impl Stamp {
+    /// A `kind` file of `source`'s; `None` for any but hook payloads where
+    /// `source` has no write stamp.
+    fn of(source: &str, kind: FileKind) -> Option<Self> {
+        if kind == FileKind::Hooks {
+            return Some(Self::ForwardedAt);
+        }
+        let &(_, key, spelling) = WRITE_STAMPS.iter().find(|(s, ..)| *s == source)?;
+        Some(Self::Written(key, spelling))
+    }
+
+    /// When unit `v` says it was written, as [`stamp_of`].
+    fn read(self, v: &Value) -> Option<(Duration, Duration)> {
+        match self {
+            Self::ForwardedAt => {
+                let ms = v.get(FORWARDED_AT_STAMP)?.as_u64()?;
+                Some((Duration::from_millis(ms), Duration::ZERO))
+            }
+            Self::Written(key, spelling) => stamp_of(v.get(key)?, spelling),
+        }
+    }
+}
+
+/// The instants each unit ([`wire_units`](super::wire_units)) of a `source`
+/// capture's `file` could have been written at, by the stamp
+/// [`calls_after_child_end`] orders it by; a unit with none names none.
+///
+/// # Errors
+///
+/// If `file` can't be read.
+pub fn write_windows(
+    source: &str,
+    file: &std::path::Path,
+) -> std::io::Result<Vec<RangeInclusive<SystemTime>>> {
+    let Some(stamp) = Drive::for_file(source, file).and_then(|d| Stamp::of(source, d.kind()))
+    else {
+        return Ok(Vec::new());
+    };
+    Ok((super::captures::json_units(source, file)?.iter())
+        .filter_map(|v| stamp.read(v))
+        .map(|(since, within)| {
+            let at = SystemTime::UNIX_EPOCH + since;
+            at..=at + within
+        })
+        .collect())
 }
 
 /// `lines`' lines `read` delivers events for, each stamped by `stamp` and
@@ -414,7 +468,6 @@ pub fn calls_after_child_end(
     files: &[(std::path::PathBuf, WireBody)],
 ) -> std::io::Result<Vec<String>> {
     use std::collections::HashMap;
-    let stamp_key = WRITE_STAMPS.iter().find(|(s, ..)| *s == source);
     let mut events: Vec<(Option<Duration>, usize, usize, AgentEvent)> = Vec::new();
     let mut links = HashMap::new();
     let mut d = Driven::empty();
@@ -423,7 +476,7 @@ pub fn calls_after_child_end(
             let Some(drive) = Drive::for_file(source, file) else {
                 continue;
             };
-            let hooks = drive.kind() == FileKind::Hooks;
+            let stamp = Stamp::of(source, drive.kind());
             let text = std::str::from_utf8(body.as_bytes())
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
             let (mut first, mut last) = (None, None);
@@ -432,15 +485,7 @@ pub fn calls_after_child_end(
             {
                 let mut own = None;
                 let decoded = drive.decode.line(Some(unit), &mut d, |v: &Value| {
-                    own = if hooks {
-                        v.get(FORWARDED_AT_STAMP)
-                            .and_then(Value::as_u64)
-                            .map(Duration::from_millis)
-                    } else {
-                        stamp_key
-                            .and_then(|&(_, key, spelling)| stamp_of(v.get(key)?, spelling))
-                            .map(|(since, _)| since)
-                    };
+                    own = stamp.and_then(|s| s.read(v)).map(|(since, _)| since);
                 });
                 first = first.or(own);
                 last = own.or(last);
