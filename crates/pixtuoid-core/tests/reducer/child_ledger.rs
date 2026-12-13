@@ -1510,7 +1510,7 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
         );
         assert!(
             exiting(&[dispatched.clone(), returned.clone(), ran_on.clone()]),
-            "{parent:?}: a word after the call's end spares nothing"
+            "{parent:?}: a background word after the call's end spares nothing"
         );
         assert!(
             !exiting(&[ran_on, returned, dispatched]),
