@@ -1861,16 +1861,16 @@ exit /b 0\r
 
 /// Hermes records an enabled plugin in its config.yaml, which [`hermes_config`]
 /// reads; disable and remove both drop it, and remove deletes the plugin's dir.
-/// Its first `FAKE_HERMES_RACES` enables and disables lose to another selection
-/// writer, each leaving a numbered file in `races/`.
+/// Its first `FAKE_HERMES_RACES` enables, and as many disables, lose to another
+/// selection writer, each leaving a numbered file in `races/<action>/`.
 const FAKE_HERMES_SH: &str = r#"#!/bin/sh
 d=$(dirname "$0")
 c="$HERMES_HOME/config.yaml"
 echo "hermes $*" >> "$d/calls.log"
 [ "hermes $*" = "${FAKE_HOST_FAIL-}" ] && exit 1
-if [ -n "${FAKE_HERMES_RACES-}" ] && [ ! -e "$d/races/$FAKE_HERMES_RACES" ]; then
+if [ -n "${FAKE_HERMES_RACES-}" ] && [ ! -e "$d/races/$2/$FAKE_HERMES_RACES" ]; then
   case "$*" in "plugins enable pixtuoid"|"plugins disable pixtuoid")
-    mkdir -p "$d/races"; i=1; while [ -e "$d/races/$i" ]; do i=$((i + 1)); done; : > "$d/races/$i"
+    mkdir -p "$d/races/$2"; i=1; while [ -e "$d/races/$2/$i" ]; do i=$((i + 1)); done; : > "$d/races/$2/$i"
     echo 'hermes_cli.plugins_admission.SelectionRaced: Plugin configuration changed since this selection was read; retry.' >&2
     exit 1 ;;
   esac
@@ -1888,8 +1888,8 @@ set \"d=%~dp0\"\r
 set \"c=%HERMES_HOME%\\config.yaml\"\r
 >>\"%d%calls.log\" echo hermes %~1 %~2 %~3\r
 if defined FAKE_HOST_FAIL if \"hermes %*\"==\"%FAKE_HOST_FAIL%\" exit /b 1\r
-if defined FAKE_HERMES_RACES if not exist \"%d%races\\%FAKE_HERMES_RACES%\" if \"%1 %2\"==\"plugins enable\" goto race\r
-if defined FAKE_HERMES_RACES if not exist \"%d%races\\%FAKE_HERMES_RACES%\" if \"%1 %2\"==\"plugins disable\" goto race\r
+if defined FAKE_HERMES_RACES if not exist \"%d%races\\%2\\%FAKE_HERMES_RACES%\" if \"%1 %2\"==\"plugins enable\" goto race\r
+if defined FAKE_HERMES_RACES if not exist \"%d%races\\%2\\%FAKE_HERMES_RACES%\" if \"%1 %2\"==\"plugins disable\" goto race\r
 if \"%1 %2\"==\"plugins enable\" ((findstr /l /x /c:\"  - pixtuoid\" \"%c%\" >nul 2>&1 || (>>\"%c%\" echo.& >>\"%c%\" echo plugins:& >>\"%c%\" echo   enabled:& >>\"%c%\" echo   - pixtuoid))& exit /b 0)\r
 if \"%1 %2\"==\"plugins disable\" goto drop\r
 if \"%1 %2\"==\"plugins remove\" if exist \"%HERMES_HOME%\\plugins\\pixtuoid\" rmdir /s /q \"%HERMES_HOME%\\plugins\\pixtuoid\"\r
@@ -1901,11 +1901,11 @@ findstr /l /v /x /c:\"plugins:\" /c:\"  enabled:\" /c:\"  - pixtuoid\" \"%c%\" >
 move /y \"%c%.tmp\" \"%c%\" >nul\r
 exit /b 0\r
 :race\r
-if not exist \"%d%races\" mkdir \"%d%races\"\r
+if not exist \"%d%races\\%2\" mkdir \"%d%races\\%2\"\r
 set \"i=1\"\r
 :next\r
-if exist \"%d%races\\%i%\" (set /a i+=1& goto next)\r
-type nul >\"%d%races\\%i%\"\r
+if exist \"%d%races\\%2\\%i%\" (set /a i+=1& goto next)\r
+type nul >\"%d%races\\%2\\%i%\"\r
 >&2 echo hermes_cli.plugins_admission.SelectionRaced: Plugin configuration changed since this selection was read; retry.\r
 exit /b 1\r
 ";
@@ -3279,34 +3279,47 @@ fn a_hermes_selection_write_that_lost_a_race_is_proposed_again() {
     let races = |n: u32, f: &dyn Fn()| {
         temp_env::with_var("FAKE_HERMES_RACES", Some(n.to_string()), f);
     };
+    let each = |action: &str| vec![format!("hermes plugins {action} pixtuoid"); attempts as usize];
     let hook = || Some(PathBuf::from("/fake/pixtuoid-hook"));
     with_fake_hosts(|fake| {
+        let host = HERMES.host().unwrap();
+        let target::Refresh::Reload(r) = &host.refresh else {
+            panic!("hermes reloads");
+        };
+        let calls = || {
+            let calls = calls_of(fake, "hermes");
+            std::fs::remove_file(fake.join("calls.log")).unwrap();
+            std::fs::remove_dir_all(fake.join("races")).unwrap();
+            calls
+        };
         races(attempts - 1, &|| {
             install_target_from(&HERMES, None, hook()).unwrap();
         });
-        assert!((HERMES.host().unwrap().is_registered)().unwrap());
+        assert!((host.is_registered)().unwrap());
+        assert_eq!(calls(), each("enable"), "a connect");
+        races(attempts - 1, &|| {
+            install_target_from(&HERMES, None, hook()).unwrap();
+        });
+        assert!((host.is_registered)().unwrap());
+        assert!(!(r.pending)().unwrap());
         assert_eq!(
-            calls_of(fake, "hermes"),
-            vec!["hermes plugins enable pixtuoid"; attempts as usize]
+            calls(),
+            [each("disable"), each("enable")].concat(),
+            "a reconnect's reload"
         );
-        std::fs::remove_file(fake.join("calls.log")).unwrap();
-        std::fs::remove_dir_all(fake.join("races")).unwrap();
         races(attempts - 1, &|| {
             uninstall_target(&HERMES, None).unwrap();
         });
-        let mut disconnect = vec!["hermes plugins disable pixtuoid"; attempts as usize];
-        disconnect.push("hermes plugins remove pixtuoid");
-        assert_eq!(calls_of(fake, "hermes"), disconnect);
+        let mut disconnect = each("disable");
+        disconnect.push("hermes plugins remove pixtuoid".to_owned());
+        assert_eq!(calls(), disconnect, "a disconnect");
     });
     with_fake_hosts(|fake| {
         races(attempts, &|| {
             let e = install_target_from(&HERMES, None, hook()).unwrap_err();
             assert!(format!("{e:#}").contains("SelectionRaced"), "{e:#}");
         });
-        assert_eq!(
-            calls_of(fake, "hermes"),
-            vec!["hermes plugins enable pixtuoid"; attempts as usize]
-        );
+        assert_eq!(calls_of(fake, "hermes"), each("enable"));
     });
 }
 
