@@ -1,7 +1,7 @@
 {
   "origin": "recorded",
   "cli": "jcode",
-  "version": "jcode v1.6.1 (7c3fedd4b)",
+  "version": "jcode v1.7.0 (ffb2574f5)",
   "captured": "2026-12-12",
   "command": "just hermetic --record jcode",
   "deidentified": {
