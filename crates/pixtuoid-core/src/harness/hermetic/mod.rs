@@ -286,6 +286,19 @@ pub fn installer_build<'a>(script: &'a str, build_at: &str) -> Result<&'a str, S
     }
 }
 
+/// The release a version pointer's `body` names: its first line, trimmed as
+/// the installer trims it (`install.sh:561`).
+///
+/// # Errors
+///
+/// When that line is blank.
+pub fn pointer_release(body: &str) -> Result<&str, String> {
+    match body.lines().next().map(str::trim) {
+        Some(version) if !version.is_empty() => Ok(version),
+        _ => Err("the pointer names no version".to_owned()),
+    }
+}
+
 /// What a scenario's script drives a CLI through. Shared by every CLI, so one CLI
 /// cannot be held to a weaker bar than another, save the gaps a profile's
 /// `result_unseen` and its source's `ChildEndInference` owe.
@@ -1089,19 +1102,13 @@ mod tests {
     }
 
     #[test]
-    fn a_version_pointer_feeds_the_pointer_its_os_installer_reads() {
-        let grok = profiles::grok::PROFILE.package;
-        let Package::VersionPointer { base, pointer, .. } = grok else {
-            panic!("grok installs the unified feed's binary");
-        };
-        assert_eq!(
-            pointer,
-            PerOs {
-                unix: "latest",
-                windows: "latest-windows",
-            }
-        );
-        assert_eq!(grok.feed(), Feed::VersionPointer { base, pointer });
+    fn a_pointer_names_its_first_lines_version_or_says_why_not() {
+        for body in ["2.0.21\n", "2.0.21\r\n", " 2.0.21 \n", "2.0.21\n2.0.20\n"] {
+            assert_eq!(pointer_release(body), Ok("2.0.21"), "{body:?}");
+        }
+        for body in ["", " \n", "\n2.0.21\n"] {
+            assert!(pointer_release(body).is_err(), "{body:?}");
+        }
     }
 
     #[test]

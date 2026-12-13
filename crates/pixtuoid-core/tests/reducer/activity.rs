@@ -1454,6 +1454,42 @@ fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
     );
 }
 
+/// grok's `idle_prompt` and its shutdown `stop` name no turn: the end settles
+/// the session whatever it still holds open, a turn whose start went unseen
+/// included.
+#[test]
+fn a_turnless_grok_report_settles_the_session() {
+    for turn_seen in [true, false] {
+        let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let id = grok(&mut r, &mut scene, t0);
+        if turn_seen {
+            apply(
+                &mut r,
+                &mut scene,
+                turn_start_event(id, "k"),
+                t0,
+                Transport::Hook,
+            );
+        }
+        tool_use_start(
+            &mut r,
+            &mut scene,
+            id,
+            Some("c1"),
+            Some("bash"),
+            t0,
+            Transport::Hook,
+        );
+        assert!(matches!(
+            scene.agents[&id].state,
+            ActivityState::Running { item: Some(_) }
+        ));
+        turn_end(&mut r, &mut scene, id, t0, Transport::Hook);
+        assert_eq!(scene.agents[&id].state, ActivityState::Idle, "{turn_seen}");
+    }
+}
+
 #[test]
 fn a_turn_start_leaves_a_standing_request_to_its_answer() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));

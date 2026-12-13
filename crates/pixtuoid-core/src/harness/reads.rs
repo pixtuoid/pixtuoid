@@ -431,8 +431,9 @@ impl Spelling {
     }
 }
 
-/// The write stamp the merge orders each two-transport source's transcript by:
-/// the top-level key it rides, and its spelling.
+/// The write stamp the merge orders each two-transport source's transcript by,
+/// unless its lines decode to nothing (grok's): the top-level key it rides, and
+/// its spelling.
 pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     // Its recorded stamps carry no fraction
     // (`antigravity/fixtures/*/*/.system_generated/logs/transcript.jsonl`).

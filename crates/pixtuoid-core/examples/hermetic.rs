@@ -46,7 +46,7 @@ mod run {
         self, DUMMY_KEY, Fallback, Feed, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
         LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, PROVIDER, Package,
         PerOs, Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface,
-        TUI_LOG, installer_build,
+        TUI_LOG, installer_build, pointer_release,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
@@ -1107,15 +1107,12 @@ mod run {
                     .map(|v| v.to_string())
                     .map_err(|_| format!("{here}'s manifest names {:?}", current.version))
             }
-            // Its first line, as the installer trims it (`install.sh:561`).
             Feed::VersionPointer { base, pointer } => {
                 let url = feed_file(base, pointer.here());
                 let body = curl_get(&url, Curl::Body).map_err(|e| e.to_string())?;
-                let text = String::from_utf8_lossy(&body);
-                match text.lines().next().map(str::trim) {
-                    Some(version) if !version.is_empty() => Ok(version.to_owned()),
-                    _ => Err(format!("{url} names no version")),
-                }
+                pointer_release(&String::from_utf8_lossy(&body))
+                    .map(str::to_owned)
+                    .map_err(|why| format!("{url}: {why}"))
             }
             Feed::Installer { script, build_at } => {
                 let body = curl_get(script, Curl::Body).map_err(|e| e.to_string())?;

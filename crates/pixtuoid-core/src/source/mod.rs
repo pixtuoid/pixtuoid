@@ -770,7 +770,17 @@ pub(crate) mod cc_probe;
 #[cfg(any(feature = "native", feature = "harness"))]
 pub(crate) fn read_bounded_bytes(path: &std::path::Path, cap: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
-    let file = std::fs::File::open(path)?;
+    let mut open = std::fs::OpenOptions::new();
+    open.read(true);
+    // A FIFO's read-only open waits for a writer, holding the caller's thread
+    // for good; O_NONBLOCK returns at once
+    // (<https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html>).
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut open, libc::O_NONBLOCK);
+    let file = open.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
     let mut bytes = Vec::new();
     file.take(cap).read_to_end(&mut bytes)?;
     Ok(bytes)
@@ -853,5 +863,20 @@ mod tests {
             Some(observed(Some("gpt-4.1"), None))
         );
         assert_eq!(AgentEvent::model_info(a, Some(""), Some("")), None);
+    }
+
+    #[cfg(all(unix, any(feature = "native", feature = "harness")))]
+    #[test]
+    fn a_bounded_read_refuses_a_fifo_without_waiting_for_a_writer() {
+        let dir = tempfile::tempdir().expect("dir");
+        let fifo = dir.path().join("meta.json");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("mkfifo");
+        assert!(made.success());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(read_bounded_bytes(&fifo, 64).is_err()));
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
     }
 }

@@ -484,7 +484,8 @@ fn fold_finals(
 }
 
 /// The registry rows with both a transcript and hooks: a CLI that gains the
-/// second transport joins here, and fails until its transcript is stamped.
+/// second transport joins here, and fails until its transcript is stamped or
+/// its lines decode to nothing.
 fn two_transport_sources() -> Vec<&'static str> {
     registry::registered_source_names()
         .filter(|&s| {

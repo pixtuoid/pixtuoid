@@ -255,9 +255,9 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                     turn: None,
                 }],
                 // `agent_error` accompanies a failed turn's `stop_failure`
-                // (`grok/fixtures/model-error-hermetic`). `task_complete`
-                // announces a background task finishing and names no call
-                // (`:107`), so nothing to close. Both matched explicitly so
+                // (`grok/fixtures/model-error-hermetic`). `task_complete` is a
+                // `Notification` (`10-hooks.md:107`), whose payload names no
+                // call, so nothing to close. Both matched explicitly so
                 // neither spams the breadcrumb.
                 "agent_error" | "task_complete" => vec![],
                 other => {
@@ -721,7 +721,7 @@ mod tests {
 
     /// The `stop` that fires as the session ends names no turn.
     #[test]
-    fn a_report_naming_no_turn_settles_the_session_quietly() {
+    fn a_report_naming_no_turn_decodes_quietly_to_a_turnless_end() {
         let mut shutdown = payload("stop");
         shutdown["reason"] = json!("shutdown");
         let mut idle = payload("notification");
