@@ -58,6 +58,16 @@ const DISABLE: &str = "disable";
 const REMOVE: &str = "remove";
 const ENABLED: &str = "enabled";
 
+/// The bound hermes's dashboard and TUI installs put on proposing an enable that lost a
+/// race (`_ENABLE_RACE_ATTEMPTS`, `hermes_cli/plugins_cmd_install.py:988-1011` at
+/// v0.23.6); its CLI's `plugins install`, `enable` and `disable` propose once
+/// (`plugins_cmd_install.py:834`, `hermes_cli/plugins_cmd.py:583-596`).
+pub(crate) const SELECTION_ATTEMPTS: u32 = 3;
+
+/// A selection write that another writer beat published nothing, so proposing it
+/// again is safe (`hermes_cli/plugins_admission.py:12-14` at v0.23.6).
+const RACED: &str = "hermes_cli.plugins_admission.SelectionRaced";
+
 /// A plugin that registers nothing and carries no sentinel: what a disconnect
 /// leaves should hermes stay unreachable, and a re-uninstall no-ops on it.
 pub(crate) const REMOVED_STUB: &str = "# pixtuoid hermes plugin removed by disconnecting Hermes Agent in pixtuoid's Sources panel (press s).\n\n\ndef register(ctx):\n    pass\n";
@@ -134,11 +144,10 @@ fn register(config: &Path) -> Result<()> {
     let registered = if reload_due {
         reload()
     } else {
-        CLI.run(&[PLUGINS.as_ref(), ENABLE.as_ref(), NAME.as_ref()])
-            .map(drop)
+        write_selection(ENABLE)
     };
     // Hermes lists any user dir that holds a manifest, code or none
-    // (`hermes_cli/plugins_cmd.py:869-881` at v0.22.5).
+    // (`hermes_cli/plugins_cmd.py:896-914` at v0.23.6).
     registered.map_err(|e| {
         if fresh {
             host_plugin::undo_registration(e, dir, config, is_ours)
@@ -149,15 +158,34 @@ fn register(config: &Path) -> Result<()> {
 }
 
 /// `enable` reloads the gateway only for a selection it changed
-/// (`hermes_cli/plugins_cmd.py:726-732` at v0.22.5), so the plugin is disabled,
+/// (`hermes_cli/plugins_cmd.py:774-778` at v0.23.6), so the plugin is disabled,
 /// which unloads it, then enabled, which loads the files on disk
-/// (`hermes_cli/plugins_activation.py:118-121`).
+/// (`hermes_cli/plugins_activation.py:186-189`).
 fn reload() -> Result<()> {
-    CLI.run(&[PLUGINS.as_ref(), DISABLE.as_ref(), NAME.as_ref()])?;
+    write_selection(DISABLE)?;
     let marker = pending_marker()?;
     io::write_config_atomic(&marker, "")?;
-    CLI.run(&[PLUGINS.as_ref(), ENABLE.as_ref(), NAME.as_ref()])?;
+    write_selection(ENABLE)?;
     io::lock_config(&marker)?.restore(None)
+}
+
+/// `hermes plugins <action> pixtuoid`, proposed again while it loses a race. At
+/// v0.23.6 every hermes start may spawn a detached default-plugin installer
+/// (`hermes_cli/main.py:3244-3247`, `hermes_cli/default_plugins.py:18-20`), which
+/// rewrites the config.yaml this write versioned its selection against
+/// (`hermes_cli/plugins_cmd.py:663`, `pm/publication.py:137-141`).
+fn write_selection(action: &str) -> Result<()> {
+    let write = || {
+        CLI.run(&[PLUGINS.as_ref(), action.as_ref(), NAME.as_ref()])
+            .map(drop)
+    };
+    for _ in 1..SELECTION_ATTEMPTS {
+        match write() {
+            Err(e) if format!("{e:#}").contains(RACED) => {}
+            done => return done,
+        }
+    }
+    write()
 }
 
 fn reload_pending() -> Result<bool> {
@@ -171,8 +199,8 @@ fn pending_marker() -> Result<PathBuf> {
 }
 
 /// Disable first: it unloads the plugin from a running gateway, which `remove`
-/// leaves firing (`hermes_cli/plugins_cmd.py:753-766`, `plugins_cmd_remove.py:104-117`
-/// at v0.22.5). `remove` then deletes the dir and the config's every trace of it.
+/// leaves firing (`hermes_cli/plugins_cmd.py:801-814`, `plugins_cmd_remove.py:104-118`
+/// at v0.23.6). `remove` then deletes the dir and the config's every trace of it.
 fn unregister(config: &Path) -> Result<Unregistered> {
     let dir = plugin_dir(config)?;
     if !dir.join(MANIFEST).exists() {
@@ -183,7 +211,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
         tracing::warn!("hermes not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }
-    CLI.run(&[PLUGINS.as_ref(), DISABLE.as_ref(), NAME.as_ref()])?;
+    write_selection(DISABLE)?;
     CLI.run(&[PLUGINS.as_ref(), REMOVE.as_ref(), NAME.as_ref()])?;
     Ok(Unregistered::Removed)
 }
