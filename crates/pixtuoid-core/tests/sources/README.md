@@ -71,11 +71,12 @@ came, with no stamp check, strip or scan.
   allowlist is derived by probing the decoders, never listed, so it follows
   them, within the probe's limit below.
   It also keeps a transcript's write stamp where a `reads::WRITE_STAMPS` row
-  names it, which `merge.rs` orders the two streams by, whether or not a
-  decoder reads it, unless no decoder reads anything else on its line. A
-  transcript line nothing reads goes, write stamp or not, unless a first
-  sight reading only the first line would derive something else without it
-  (`reads::events_of`): that line stays, blanked whole.
+  names it, which `merge.rs` orders the two streams by and `captures.rs`
+  dates a capture by, whether or not a decoder reads it, unless no decoder
+  reads anything else on its line. A transcript line nothing reads goes,
+  write stamp or not, unless a first sight reading only the first line would
+  derive something else without it (`reads::events_of`): that line stays,
+  blanked whole.
   - `/Users/dev` stays the convention for a home path a decoder DOES read. A
     capture redacted by hand says so in its `note`: without that, a reader
     can't tell an edited capture from an untouched one, the distinction the

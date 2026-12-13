@@ -3,47 +3,47 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 12646002273053747206
+    agent_id: 6842383312903977255
     source: copilot
-    session_id: 5d40c987-1e76-43b1-9615-0ea067caaac0
+    session_id: fa84c3e5-dc52-4e93-9422-d54385449df6
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 12646002273053747206
+    agent_id: 6842383312903977255
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 12646002273053747206
+    agent_id: 6842383312903977255
     fresh_tokens: 7277
-    reading_id: 8a38a444-e710-41be-b248-acef1b2e5a7a
+    reading_id: 5dbc231d-04ba-4611-b9dd-9636d62a47fc
 - ToolUseStart:
-    agent_id: 12646002273053747206
-    tool_use_id: call_8K7bYyxqzOl1IKr2
+    agent_id: 6842383312903977255
+    tool_use_id: call_Pb1KobR3IkyUb4EM
     detail:
       Generic:
         display: "view: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - ToolUseEnd:
-    agent_id: 12646002273053747206
-    tool_use_id: call_8K7bYyxqzOl1IKr2
+    agent_id: 6842383312903977255
+    tool_use_id: call_Pb1KobR3IkyUb4EM
 - ModelInfo:
-    agent_id: 12646002273053747206
+    agent_id: 6842383312903977255
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 12646002273053747206
+    agent_id: 6842383312903977255
     fresh_tokens: 7271
-    reading_id: 99302703-bd71-4d86-87e8-a0370bae4d5b
+    reading_id: 83e67694-7649-4c64-b4ae-c464e50fddec
 - ToolUseStart:
-    agent_id: 12646002273053747206
-    tool_use_id: call_7EUO5usq7keXQpms
+    agent_id: 6842383312903977255
+    tool_use_id: call_h8pDwcSx8McoljMk
     detail:
       Generic:
         display: task_complete
 - ToolUseEnd:
-    agent_id: 12646002273053747206
-    tool_use_id: call_7EUO5usq7keXQpms
+    agent_id: 6842383312903977255
+    tool_use_id: call_h8pDwcSx8McoljMk
 - TurnEnd:
-    agent_id: 12646002273053747206
+    agent_id: 6842383312903977255
 - SessionEnd:
-    agent_id: 12646002273053747206
+    agent_id: 6842383312903977255
     as_child: false

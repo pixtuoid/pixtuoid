@@ -428,9 +428,11 @@ that fails without it.
    - with both a transcript and hooks, a scenario recording both streams,
      which only step 8's install target can record, and a
      `harness::reads::WRITE_STAMPS` row for the transcript's write stamp, by
-     `tests/sources/merge.rs`. Add the row before recording: the strip blanks
-     a stamp no row names, `just restrip-fixtures` can't restore it, and a
-     `NOT_HERMETIC` source's re-record is billed;
+     `tests/sources/merge.rs`; with a transcript alone, that row, by
+     `tests/sources/captures.rs`, which dates a capture by its stamps. Add the
+     row before recording: the strip blanks a stamp no row names,
+     `just restrip-fixtures` can't restore it, and a `NOT_HERMETIC` source's
+     re-record is billed;
    - a `PROFILES` row, or a `NOT_HERMETIC` reason and feed, by
      `harness/hermetic/mod.rs`;
    - the name in the `sources --json` golden
