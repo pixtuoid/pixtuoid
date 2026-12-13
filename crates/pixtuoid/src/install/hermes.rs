@@ -58,9 +58,10 @@ const DISABLE: &str = "disable";
 const REMOVE: &str = "remove";
 const ENABLED: &str = "enabled";
 
-/// The bound hermes's own `plugins install` puts on proposing an enable that lost a
+/// The bound hermes's dashboard and TUI installs put on proposing an enable that lost a
 /// race (`_ENABLE_RACE_ATTEMPTS`, `hermes_cli/plugins_cmd_install.py:988-1011` at
-/// v0.23.6); `plugins enable` and `disable` propose once (`hermes_cli/plugins_cmd.py:583-596`).
+/// v0.23.6); its CLI's `plugins install`, `enable` and `disable` propose once
+/// (`plugins_cmd_install.py:834`, `hermes_cli/plugins_cmd.py:583-596`).
 pub(crate) const SELECTION_ATTEMPTS: u32 = 3;
 
 /// A selection write that another writer beat published nothing, so proposing it
