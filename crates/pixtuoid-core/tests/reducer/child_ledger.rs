@@ -1509,6 +1509,10 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
             "{parent:?}: the child runs on past its call"
         );
         assert!(
+            exiting(&[dispatched.clone(), returned.clone(), ran_on.clone()]),
+            "{parent:?}: a background word after the call's end spares nothing"
+        );
+        assert!(
             !exiting(&[ran_on, returned, dispatched]),
             "{parent:?}: the child runs on past its call, the word last"
         );

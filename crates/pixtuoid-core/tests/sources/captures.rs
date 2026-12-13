@@ -494,27 +494,35 @@ fn every_capture_is_recorded_at_its_sources_pin() {
     );
 }
 
-/// A child's end is a record its CLI writes once every hook has decided
-/// (`AgentEvent::SessionEnd`'s `as_child`): in no recorded run does a child
-/// call a tool past one. A stop a hook can veto, read as an end, fails here on
-/// the recording whose seed blocks it, as the continuation calls on.
+/// In no recorded run does a child call a tool once the reducer has ended it.
+/// A decoder's end is a record its CLI writes once every hook has decided
+/// (`AgentEvent::SessionEnd`'s `as_child`), so a stop a hook can veto, read as
+/// an end, fails here on the recording whose seed blocks it, as the
+/// continuation calls on; and a row's `child_end_inference` that ends a child
+/// its CLI runs on fails on the recording of that child.
 #[test]
 fn no_child_calls_after_its_own_end() {
     let mut worked_on = Vec::new();
     for c in every_capture() {
-        let files: Vec<_> = (c.claimed().into_iter())
+        let mut files: Vec<_> = (c.claimed().into_iter())
             .map(|f| {
                 let body = WireBody::read_recorded(&f).unwrap_or_else(|e| panic!("{e}"));
                 (f, body)
             })
             .collect();
-        let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
-            .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
-        worked_on.extend(
-            calls
-                .into_iter()
-                .map(|call| format!("{}: {call}", c.label())),
-        );
+        // Two files' units that share a stamp fold in file order, so an end one
+        // file brings first can hide a call another file's own end precedes:
+        // folded both ways, each pair of files meets that tie in both orders.
+        for order in ["", " (files reversed)"] {
+            let calls = pixtuoid_core::harness::merge::calls_after_child_end(&c.source, &files)
+                .unwrap_or_else(|e| panic!("{}: {e}", c.label()));
+            worked_on.extend(
+                calls
+                    .into_iter()
+                    .map(|call| format!("{}{order}: {call}", c.label())),
+            );
+            files.reverse();
+        }
     }
     assert!(
         worked_on.is_empty(),
