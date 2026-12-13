@@ -453,7 +453,7 @@ fn every_capture_is_recorded_at_its_sources_pin() {
     let mut current: BTreeSet<String> = BTreeSet::new();
     for c in every_capture() {
         let d = registry::descriptor_for(&c.source).expect("a registered source");
-        let version = |s: &str| registry::parse_version(s, d.version_hyphen);
+        let version = registry::parse_version;
         let r = c.recorded();
         let why = match version(r.version.as_str()).zip(version(d.verified_version)) {
             Some((v, pin)) if v.cmp_precedence(&pin).is_eq() => {

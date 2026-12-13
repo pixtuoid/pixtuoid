@@ -36,8 +36,8 @@ use crate::source::decoder::{
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::registry::{
-    ChildEndInference, Corroboration, FocusChannel, HookDecoding, Hyphen, SourceCaps,
-    SourceDescriptor, SourceKind, ToolIdKey,
+    ChildEndInference, Corroboration, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor,
+    SourceKind, ToolIdKey,
 };
 use crate::source::{AgentEvent, registry};
 
@@ -50,7 +50,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "km",
     verified_version: "2.10.0",
     version_probe: Some(&["kimi", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: None,
     kind: SourceKind::Agent {
         transcript: None,

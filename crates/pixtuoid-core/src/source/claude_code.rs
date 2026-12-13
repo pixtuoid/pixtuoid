@@ -17,8 +17,8 @@ use crate::source::decoder::{
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, HookDecoding, HookObject, Hyphen, SourceCaps,
-    SourceDescriptor, SourceKind, ToolIdKey, Transcript,
+    ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
+    SourceKind, ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, CopyId};
 
@@ -36,7 +36,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "cc",
     verified_version: "2.1.346",
     version_probe: Some(&["claude", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {

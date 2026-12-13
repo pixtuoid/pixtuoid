@@ -8,7 +8,7 @@ use crate::source::decoder::{
     PathKind, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
-    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject, Hyphen,
+    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject,
     SessionField, SourceCaps, SourceDescriptor, SourceKind, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys};
@@ -27,7 +27,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "ag",
     verified_version: "1.5.30",
     version_probe: Some(&["agy", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: None,
     kind: SourceKind::Agent {
         transcript: Some(Transcript {

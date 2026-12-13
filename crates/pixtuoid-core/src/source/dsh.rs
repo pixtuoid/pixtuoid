@@ -34,7 +34,7 @@ use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required};
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
@@ -48,7 +48,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "ds",
     verified_version: "0.2.2-rc.5",
     version_probe: Some(&["dsh", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     // `DSH_HOME` is honored INSTALLER-side (the plugin file + patch row live
     // under it); hook-only, so core resolves no root to relocate.
     home_env: None,

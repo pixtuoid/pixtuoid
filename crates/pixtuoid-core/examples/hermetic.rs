@@ -41,10 +41,9 @@ mod run {
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
-        self, DUMMY_KEY, Fallback, Feed, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
-        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, PROFILES, PROVIDER, Package, PerOs, Profile,
-        SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG,
-        pointer_release,
+        self, DUMMY_KEY, Fallback, HostConfig, LIFECYCLE, LIFECYCLE_RECORD, LIVE_PIXTUOID_ENV,
+        Live, MANIFEST, Manifest, PROFILES, PROVIDER, Package, PerOs, Profile, SCENE_LOG, SHARDS,
+        STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG, pointer_release,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
@@ -435,7 +434,7 @@ mod run {
         let passed = entries.iter().all(|e| e.verdict.passed());
         let mut moved = None;
         if let (Ok(installed), true) = (&installed, passed) {
-            match pin::every_run_reported(installed, p.descriptor().version_hyphen, &banners) {
+            match pin::every_run_reported(installed, &banners) {
                 Ok(()) => {
                     if args.record {
                         record(ctx, p, runs)?;
@@ -1044,14 +1043,14 @@ mod run {
         match versions {
             Versions::Pinned => pin::pinned(p.descriptor()),
             Versions::Exact(release) => Ok(release.clone()),
-            Versions::Latest => latest(p.package.feed()),
+            Versions::Latest => latest(&p.package),
         }
     }
 
-    /// The release `feed` names as its latest.
-    fn latest(feed: Feed) -> Result<Version, String> {
-        match feed {
-            Feed::Npm(package) => {
+    /// The release `package`'s feed names as its latest.
+    fn latest(package: &Package) -> Result<Version, String> {
+        match *package {
+            Package::Npm(package) => {
                 // A bare name reads npm's `tag` config, which an operator's
                 // `.npmrc` can point at another dist-tag
                 // (https://github.com/npm/cli/blob/83ea1a1c19648a6b4f5e52a498d8a6aaaf60e52b/lib/commands/view.js#L141-L145).
@@ -1062,12 +1061,17 @@ mod run {
                     .map_err(|e| format!("npm view {spec}: {e}"))?;
                 npm_release(&spec, out.status, &out.stdout, &out.stderr)
             }
-            Feed::GithubMarked(repo) => marked_latest(repo),
-            Feed::GithubCarrying {
+            Package::GithubRelease {
+                repo,
+                latest: hermetic::Latest::Marked,
+                ..
+            }
+            | Package::UvLocked(repo) => marked_latest(repo),
+            Package::GithubRelease {
                 repo,
                 assets,
                 sums,
-                fallback,
+                latest: hermetic::Latest::Carrying(fallback),
             } => {
                 let asset = asset_here(assets).map_err(|e| e.to_string())?;
                 let fallback = *fallback.here();
@@ -1078,21 +1082,22 @@ mod run {
                     })
                 })
             }
-            Feed::UpdaterManifest {
+            Package::UpdaterManifest {
                 manifest,
                 platforms,
+                ..
             } => {
                 let here = asset_here(platforms).map_err(|e| e.to_string())?;
                 let current = fetch_manifest(manifest, here).map_err(|e| e.to_string())?;
                 Version::parse(&current.version)
                     .map_err(|_| format!("{here}'s manifest names {:?}", current.version))
             }
-            Feed::VersionPointer { base, pointer } => {
+            Package::VersionPointer { base, pointer, .. } => {
                 let url = feed_file(base, pointer.here());
                 let body = curl_get(&url, Curl::Body).map_err(|e| e.to_string())?;
-                pointer_release(&String::from_utf8_lossy(&body))
-                    .map(str::to_owned)
-                    .map_err(|why| format!("{url}: {why}"))
+                let text = String::from_utf8_lossy(&body);
+                let version = pointer_release(&text).map_err(|why| format!("{url}: {why}"))?;
+                Version::parse(version).map_err(|_| format!("{url} names {version:?}"))
             }
         }
     }

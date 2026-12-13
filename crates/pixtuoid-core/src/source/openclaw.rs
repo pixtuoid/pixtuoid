@@ -38,7 +38,7 @@ use crate::source::decoder::{DecodeError, DecodeResult as Result, required_or_er
 use serde_json::Value;
 
 use crate::source::daemon::{DaemonPresenceUpdate, DecodedPresence};
-use crate::source::registry::{HookObject, Hyphen, SourceDescriptor, SourceKind};
+use crate::source::registry::{HookObject, SourceDescriptor, SourceKind};
 use crate::state::{DaemonInstanceId, TurnKey};
 
 /// The OpenClaw daemon source's registry name (its `SourceDescriptor.name`).
@@ -50,7 +50,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "ok",
     verified_version: "2026.11.3",
     version_probe: Some(&["openclaw", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: None,
     kind: SourceKind::Daemon {
         presence_decoder: decode_openclaw_hook_payload,

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use semver::Version;
 
-use crate::source::registry::{self, Hyphen, SourceDescriptor};
+use crate::source::registry::{self, SourceDescriptor};
 
 /// The source file holding `source`'s pin: its decoder module, whose
 /// `DESCRIPTOR` the pin is a field of.
@@ -31,25 +31,22 @@ fn release(source: &str, pin: &str) -> Result<Version, String> {
     Version::parse(pin).map_err(|e| format!("{source}'s pin {pin:?} is not a release: {e}"))
 }
 
-/// Whether every run's CLI reported `installed`: at least one banner, each
-/// read as `hyphen` says, at the same release by precedence.
+/// Whether every run's CLI reported `installed`: at least one banner, each at
+/// the same release by precedence.
 ///
 /// # Errors
 ///
 /// The reason, naming the first banner that disagrees.
-pub fn every_run_reported(
-    installed: &Version,
-    hyphen: Hyphen,
-    banners: &[String],
-) -> Result<(), String> {
+pub fn every_run_reported(installed: &Version, banners: &[String]) -> Result<(), String> {
     if banners.is_empty() {
         return Err(format!(
             "no run reported a version; the tier installed {installed}"
         ));
     }
-    match banners.iter().find(|b| {
-        registry::parse_version(b, hyphen).is_none_or(|v| !v.cmp_precedence(installed).is_eq())
-    }) {
+    match banners
+        .iter()
+        .find(|b| registry::parse_version(b).is_none_or(|v| !v.cmp_precedence(installed).is_eq()))
+    {
         Some(b) => Err(format!(
             "a run's CLI reported {b:?}; the tier installed {installed}"
         )),
@@ -155,14 +152,12 @@ mod tests {
     }
 
     #[test]
-    fn every_profiled_pin_is_a_release_whose_hyphen_is_a_prerelease() {
-        // `pinned` is strict, and an installed release is compared by semver
-        // precedence: an `unknown` pin or a build-id hyphen needs its own rule
-        // before its source gets a profile.
+    fn every_profiled_pin_is_a_release() {
+        // `pinned` is strict: an `unknown` pin needs its own rule before its
+        // source gets a profile.
         for p in PROFILES {
             let d = p.descriptor();
             assert!(pinned(d).is_ok(), "{}", pinned(d).unwrap_err());
-            assert_eq!(d.version_hyphen, Hyphen::Prerelease, "{}", d.name);
         }
     }
 
@@ -177,34 +172,25 @@ mod tests {
 
     #[test]
     fn every_run_must_report_the_installed_release() {
-        let pre = Hyphen::Prerelease;
         let ran = |b: &[&str]| b.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
         let installed = v("0.162.1");
-        assert!(every_run_reported(&installed, pre, &ran(&["codex-cli 0.162.1"])).is_ok());
-        assert!(
-            every_run_reported(&installed, pre, &ran(&["codex-cli 0.162.1", "0.162.1"])).is_ok()
-        );
+        assert!(every_run_reported(&installed, &ran(&["codex-cli 0.162.1"])).is_ok());
+        assert!(every_run_reported(&installed, &ran(&["codex-cli 0.162.1", "0.162.1"])).is_ok());
         assert!(
             every_run_reported(
                 &installed,
-                pre,
                 &ran(&["codex-cli 0.162.1", "codex-cli 0.155.1"])
             )
             .is_err(),
             "every run, not one"
         );
-        assert!(every_run_reported(&installed, pre, &ran(&["codex-cli"])).is_err());
+        assert!(every_run_reported(&installed, &ran(&["codex-cli"])).is_err());
         assert!(
-            every_run_reported(&installed, pre, &[]).is_err(),
+            every_run_reported(&installed, &[]).is_err(),
             "no run, no report"
         );
-        assert!(every_run_reported(&v("0.2.0-rc.2"), pre, &ran(&["dsh 0.2.0"])).is_err());
-        let build_id = ran(&["cli 1.0.0-abc"]);
-        assert!(
-            every_run_reported(&v("1.0.0"), Hyphen::Build, &build_id).is_ok(),
-            "a build id is the same release"
-        );
-        assert!(every_run_reported(&v("1.0.0"), pre, &build_id).is_err());
+        assert!(every_run_reported(&v("0.2.0-rc.2"), &ran(&["dsh 0.2.0"])).is_err());
+        assert!(every_run_reported(&v("1.0.0"), &ran(&["cli 1.0.0-abc"])).is_err());
     }
 
     #[test]
