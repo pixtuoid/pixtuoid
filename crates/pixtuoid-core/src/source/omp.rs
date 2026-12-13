@@ -48,7 +48,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Oh My Pi",
     label_prefix: "om",
-    verified_version: "19.3.0",
+    verified_version: "19.6.0",
     version_probe: Some(&["omp", "--version"]),
     version_hyphen: Hyphen::Prerelease,
     home_env: Some("PI_CODING_AGENT_DIR"),
@@ -88,7 +88,13 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // AND the child persists its own parent-linked transcript
             // (`omp/fixtures/subagent-hermetic`).
             delegations_are_hook_silent: false,
-            child_end_inference: ChildEndInference::TaskDrain,
+            // A task returns once its child is spawned, unless the child's agent
+            // declares `blocking`, and a finished child ends only when omp
+            // disposes it, at once or once its idle TTL parks it, writing its
+            // `session_exit` (`packages/coding-agent/src/task/index.ts:1238-1245`,
+            // `src/task/executor.ts:4605-4629`, `src/registry/agent-lifecycle.ts:5-8`,
+            // `src/session/agent-session.ts:8236` at `v19.6.0`).
+            child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
         },

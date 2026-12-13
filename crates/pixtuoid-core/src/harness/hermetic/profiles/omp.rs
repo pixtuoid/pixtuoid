@@ -119,6 +119,10 @@ pub(crate) const PROFILE: Profile = Profile {
     // (`src/discovery/cline.ts:19-35`).
     ancestor_config: &[".clinerules"],
     config: &[
+        // A reasoning model on an untyped loopback provider learns its thinking
+        // dialect from probe requests no script answers, unless `compat` names
+        // one (`docs/models.md:238-249` at `v19.6.0`); `openai` is the one omp
+        // defaults to (`:1238`).
         ConfigFile {
             home: "PI_CODING_AGENT_DIR",
             path: "models.yml",
@@ -130,14 +134,14 @@ pub(crate) const PROFILE: Profile = Profile {
     models:
       - id: gpt-4.1
         reasoning: true
+        compat:
+          thinkingFormat: openai
 "#,
         },
         // A headless prompt is refused, and `always-ask` prompts for every
         // tool but a read (`docs/approval-mode.md:18-24`), so only the spawn
-        // is allowed. `-p` exits once the turn ends, killing a background
-        // child, so the spawn blocks (`src/task/settings.ts:251`). The TUI
-        // would open on a setup wizard and fetch the latest release
-        // (`src/main.ts:240-254`, `:668-679`).
+        // is allowed. The TUI would open on a setup wizard and fetch the
+        // latest release (`src/main.ts:240-254`, `:668-679`).
         ConfigFile {
             home: "PI_CODING_AGENT_DIR",
             path: "config.yml",
@@ -145,8 +149,6 @@ pub(crate) const PROFILE: Profile = Profile {
   approvalMode: always-ask
   approval:
     task: allow
-async:
-  enabled: false
 startup:
   setupWizard: false
   checkUpdate: false
@@ -170,15 +172,15 @@ startup:
         },
         // A TUI session's first prompt asks the model for a carded title, and
         // its turn's end for the user's next message; the TUI scripts decline
-        // each at `v19.2.1`. The title's `<title/>` parses as none
-        // (`src/utils/title-card.ts:113`, at `src/session/agent-session.ts:12381`),
-        // so omp falls back to its title model, which the scripts'
-        // `You name coding-agent sessions` reply answers (`:12389-12391`),
-        // and asks for that title's card, declined as
-        // `<title>none</title>` (`src/prompts/system/title-marker-instruction.md:1`,
-        // which `src/utils/title-generator.ts:394` appends to the card's prompt);
-        // the prediction as `NO_PREDICTION`
-        // (`src/modes/controllers/composer-prediction-controller.ts:19-20`).
+        // each at `v19.6.0`. The title's `<title/>` parses as none
+        // (`src/utils/title-card.ts:113`, at `src/session/agent-session.ts:14074`),
+        // so omp falls back to its title model (`:14084`, `:14134`, `:14144`),
+        // whose prompt (`src/prompts/system/title-system.md:1`) the scripts'
+        // reply answers, and asks for that title's card (`:14151`, `:14370-14371`),
+        // declined as `<title>none</title>`
+        // (`src/prompts/system/title-marker-instruction.md:1`, which
+        // `src/utils/title-generator.ts:366` appends to the card's prompt); the
+        // prediction as `NO_PREDICTION` (`src/session/composer-prediction.ts:9`).
         Scenario {
             name: "approve",
             shape: Shape::Permission,
@@ -234,7 +236,12 @@ startup:
         // Before a task's child runs, omp has the model judge how open-ended
         // its solution space is, which its script answers
         // (`src/auto-thinking/classifier.ts:2-6`,
-        // `src/prompts/judge/auto-thinking.json:20-21` at `v19.1.0`).
+        // `src/prompts/judge/auto-thinking.json:20-21` at `v19.1.0`). The task
+        // returns once its child is spawned, and `-p` waits for the child, then
+        // hands its result to the parent as a new message, which the script
+        // answers (`src/task/index.ts:1238-1245`,
+        // `src/prompts/tools/task-spawn-feedback.md:5`, `src/modes/print-mode.ts:647-655`,
+        // `src/prompts/tools/async-result.md:4` at `v19.6.0`).
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,
