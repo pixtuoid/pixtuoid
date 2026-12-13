@@ -1,4 +1,4 @@
-//! codewhale's cites are `codewhale-hq/Codewhale` at `v0.10.4`.
+//! codewhale's cites are `codewhale-hq/Codewhale` at `v0.10.5`.
 
 use super::event_field;
 use crate::harness::hermetic::{
@@ -6,7 +6,7 @@ use crate::harness::hermetic::{
 };
 
 /// Its TUI, the one surface that fires a session's lifecycle: `exec --hooks`
-/// fires `tool_call_before` and `shell_env` alone (`docs/HOOKS.md:40-51`).
+/// fires `tool_call_before` and `shell_env` alone (`docs/HOOKS.md:39-52`).
 const TUI: tui::Tui = tui::Tui {
     args: &[],
     composer: tui::Composer {
@@ -17,16 +17,16 @@ const TUI: tui::Tui = tui::Tui {
         },
     },
     gates: &[tui::Gate {
-        // The approval band's deny pill (`crates/tui/src/tui/widgets/mod.rs:2068-2074`).
+        // The approval band's deny pill (`crates/tui/src/tui/widgets/mod.rs:2223-2229`).
         shows: "✕ Deny",
-        // `n` denies (`crates/tui/src/tui/approval/view.rs:544-550`); the band's `[d]`
-        // beside it toggles details (`:491-494`).
+        // `n` denies (`crates/tui/src/tui/approval/view.rs:602-608`); the band's `[d]`
+        // beside it toggles details (`:550-553`).
         keys: &[tui::Key::Text("n")],
         dwell: std::time::Duration::ZERO,
     }],
     cancel: &[],
-    // A graceful shutdown, which fires `session_end` (`docs/HOOKS.md:243`,
-    // `crates/tui/src/commands/groups/core/exit.rs:9-14`).
+    // A graceful shutdown, which fires `session_end` (`docs/HOOKS.md:244`,
+    // `crates/tui/src/commands/groups/core/exit.rs:7-12`).
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Renders,
 };
@@ -46,17 +46,22 @@ pub(crate) const PROFILE: Profile = Profile {
             ("windows", "x86_64", "codewhale-windows-x64.exe"),
         ],
         sums: "codewhale-artifacts-sha256.txt",
-        // `releases/latest/download` (`web/public/install.sh:254-260` at
-        // v0.10.4).
+        // `releases/latest/download` (`web/public/install.sh:254-260`).
         latest: Latest::Marked,
     },
     plugin_types: &[],
     invocation: &["codewhale"],
     second_turn: None,
-    // `docs/CONFIGURATION.md:1037`, `:1598`.
+    // `docs/CONFIGURATION.md:1101`, `:1663`.
     env: &[
         ("CODEWHALE_NO_UPDATE_CHECK", "1"),
         ("CODEWHALE_TELEMETRY", "0"),
+        // The step meter (`CHANGELOG.md:24`) follows each tool result with a
+        // user message (`crates/engine/src/core/engine/turn_loop/preparation.rs:1213-1234`),
+        // and aimock reads a result only after a request's last user message
+        // (`@copilotkit/aimock` `dist/router.js:58-65`, `:272-280` at 1.49.0),
+        // so no script line could wait on one.
+        ("CODEWHALE_HARNESS_METER", "0"),
     ],
     homes: &[],
     // Windows reads both under the home (`crates/runtime/src/config/paths.rs:156-188`).
@@ -67,10 +72,10 @@ pub(crate) const PROFILE: Profile = Profile {
         ],
         windows: &[],
     },
-    // Instructions stop at the git root (`crates/engine/src/project_context.rs:1504-1570`),
+    // Instructions stop at the git root (`crates/engine/src/project_context.rs:1487-1553`),
     // which the recorder's `git init` makes the workspace.
     ancestor_config: &[],
-    // A loopback endpoint needs no key (`docs/CONFIGURATION.md:551-552`, `:678-684`).
+    // A loopback endpoint needs no key (`docs/CONFIGURATION.md:615-616`, `:742-748`).
     config: &[ConfigFile {
         home: "HOME",
         path: ".codewhale/config.toml",
@@ -80,6 +85,12 @@ pub(crate) const PROFILE: Profile = Profile {
 kind = "openai-compatible"
 base_url = "http://127.0.0.1:{port}/v1"
 model = "hermetic"
+
+# The TUI opens on a trust dialog for a workspace no entry trusts
+# (`crates/tui/src/tui/app.rs:327-343`), matched on its canonical path
+# (`crates/runtime/src/config.rs:8081-8100`).
+[projects.'{workspace}']
+trust_level = "trusted"
 "#,
     }],
     scenarios: &[
@@ -113,7 +124,7 @@ model = "hermetic"
             turn: Turn::PROFILE,
         },
         // Not a `Subagent`: a child's own tools fire no hook
-        // (`docs/HOOKS.md:33`), so no run shows one on the child.
+        // (`docs/HOOKS.md:32`), so no run shows one on the child.
         Scenario {
             name: "child-error",
             shape: Shape::ChildError,

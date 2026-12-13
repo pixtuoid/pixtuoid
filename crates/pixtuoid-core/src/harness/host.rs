@@ -530,7 +530,40 @@ pub fn remove_dir_or_notice(dir: &Path) {
 ///
 /// The removal's last failure.
 pub fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
-    remove_once_released(RELEASE_PATIENCE, || std::fs::remove_dir_all(dir))
+    remove_once_released(RELEASE_PATIENCE, || match std::fs::remove_dir_all(dir) {
+        #[cfg(unix)]
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            owner_opens(dir)?;
+            std::fs::remove_dir_all(dir)
+        }
+        done => done,
+    })
+}
+
+/// `dir` and every directory under it given back to its owner, for a tree a
+/// CLI made read-only: codewhale's plugin snapshots
+/// (`crates/plugins/src/registry.rs:3063-3067` at `codewhale-hq/Codewhale`
+/// v0.10.5). Each gets rwx: listing a directory needs its read bit, and
+/// removing an entry its write and search bits, never the entry's own mode
+/// (POSIX.1-2024 `opendir`, `unlink`, `rmdir` EACCES,
+/// <https://pubs.opengroup.org/onlinepubs/9799919799/functions/unlink.html>).
+/// Only directories, and never through a link: a file's mode is shared with
+/// every hard link to it outside the tree (the `remove_dir_all` crate's
+/// `src/lib.rs:18-22` at 4bcc575a7fb9).
+#[cfg(unix)]
+fn owner_opens(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Ok(());
+    }
+    std::fs::set_permissions(
+        dir,
+        std::fs::Permissions::from_mode(DirReaders::Owner.mode()),
+    )?;
+    for entry in std::fs::read_dir(dir)? {
+        owner_opens(&entry?.path())?;
+    }
+    Ok(())
 }
 
 /// How long a removal waits for another process to let go of its tree.
@@ -911,6 +944,41 @@ mod tests {
             Err(std::io::ErrorKind::NotFound.into())
         });
         assert!(removed.is_ok() && calls == 1, "{removed:?} after {calls}");
+    }
+
+    /// codewhale 0.10.5 publishes its plugin snapshots as 0o500 directories.
+    /// The test adds a directory no bit opens, a symlink out to a read-only
+    /// directory and a hard link to a read-only file, the last two of which
+    /// must keep their modes.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_tree_is_removed_without_touching_what_it_links_to() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
+        let d = tempfile::tempdir().expect("tempdir");
+        let outside = d.path().join("outside");
+        std::fs::create_dir(&outside).expect("outside");
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o500))
+            .expect("chmod outside");
+        let shared = d.path().join("shared.json");
+        std::fs::write(&shared, "{}").expect("shared");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o400))
+            .expect("chmod shared");
+        let tree = d.path().join("tree");
+        let snapshot = tree.join("snapshots").join("plugin");
+        std::fs::create_dir_all(&snapshot).expect("tree");
+        std::os::unix::fs::symlink(&outside, snapshot.join("out")).expect("symlink");
+        std::fs::hard_link(&shared, snapshot.join("plugin.json")).expect("hard link");
+        std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o000))
+            .expect("chmod plugin");
+        std::fs::set_permissions(
+            tree.join("snapshots"),
+            std::fs::Permissions::from_mode(0o500),
+        )
+        .expect("chmod snapshots");
+        remove_dir_if_present(&tree).expect("removed");
+        assert!(!tree.exists());
+        assert_eq!((mode(&outside), mode(&shared)), (0o500, 0o400));
     }
 
     #[test]
