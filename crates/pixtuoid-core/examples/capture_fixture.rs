@@ -534,7 +534,7 @@ mod recorder {
             fresh.push(to);
         }
         // Before the strip: what the decoders drop is what it blanks.
-        let dropped = Some(Dropped::of_files(&manifest.source, &fresh)?);
+        let dropped = Dropped::of_files(&manifest.source, &fresh)?;
         let (deidentified, not_json, sentinel_reads) =
             deidentify(&manifest.source, &fresh, |file| {
                 slashed_under(staged.path(), file)
@@ -557,18 +557,17 @@ mod recorder {
         };
         let command = format!("just hermetic --record {}", manifest.source);
         let fresh_record = Recorded {
-            aimock: Some(filled("aimock", &manifest.aimock)?),
-            script: Some(filled("script", &script)?),
+            cli: filled("cli", &manifest.capture.cli)?,
+            version: filled("version", &manifest.capture.version)?,
+            captured: filled("captured", &captured.to_string())?,
+            command: filled("command", &command)?,
+            note: None,
+            deidentified,
             seed,
+            aimock: filled("aimock", &manifest.aimock)?,
+            script: filled("script", &script)?,
             dropped,
             sentinel_reads,
-            ..record(
-                &manifest.capture.cli,
-                &manifest.capture.version,
-                captured,
-                &command,
-                deidentified,
-            )?
         };
         if let Some(old) = committed.as_ref().map(Provenance::recorded)
             && *old
@@ -1044,29 +1043,6 @@ mod recorder {
             })
     }
 
-    /// A recording's record, with no optional field set.
-    fn record(
-        cli: &str,
-        version: &str,
-        captured: jiff::civil::Date,
-        command: &str,
-        deidentified: Deidentified,
-    ) -> std::io::Result<Recorded> {
-        Ok(Recorded {
-            cli: filled("cli", cli)?,
-            version: filled("version", version)?,
-            captured: filled("captured", &captured.to_string())?,
-            command: filled("command", command)?,
-            note: None,
-            deidentified,
-            seed: None,
-            aimock: None,
-            script: None,
-            dropped: None,
-            sentinel_reads: std::collections::BTreeMap::new(),
-        })
-    }
-
     /// `value`, refused where it is blank: the record would not parse.
     fn filled(key: &str, value: &str) -> std::io::Result<NonEmpty> {
         NonEmpty::try_from(value).map_err(|e| std::io::Error::other(format!("{key}: {e}")))
@@ -1347,6 +1323,9 @@ mod recorder {
                 "captured": "2026-01-01",
                 "command": "just hermetic --record dsh",
                 "deidentified": {"method": "decoder-allowlist", "blanked": 0},
+                "aimock": AIMOCK,
+                "script": "tests/sources/dsh/hermetic/tool-run.json",
+                "dropped": {"os": std::env::consts::OS, "at": {}},
             });
             if let (Some(base), Some(over)) = (record.as_object_mut(), over.as_object()) {
                 base.extend(over.clone());
@@ -1381,19 +1360,15 @@ mod recorder {
                 matches!(record.deidentified, Deidentified::Stripped { blanked } if blanked > 0),
                 "{record:?}"
             );
-            assert_eq!(record.aimock.as_ref().map(NonEmpty::as_str), Some("1.43.0"));
+            assert_eq!(record.aimock.as_str(), "1.43.0");
             assert_eq!(
-                record.script.as_ref().map(NonEmpty::as_str),
-                Some("tests/sources/dsh/hermetic/tool-run.json")
+                record.script.as_str(),
+                "tests/sources/dsh/hermetic/tool-run.json"
             );
             assert_eq!(record.version.as_str(), "0.2.0-rc.2");
             assert_eq!(
                 record.note, None,
                 "the record is the run's, not the old one"
-            );
-            assert!(
-                record.dropped.is_some(),
-                "a stripped capture records its baseline, empty for hook payloads alone"
             );
         }
 
@@ -1452,8 +1427,7 @@ mod recorder {
             .expect("record");
             promoted(&run, &root).expect("promote");
             let record = Provenance::read(&dest.join(PROVENANCE)).expect("record");
-            let dropped = record.dropped().expect("a baseline");
-            let json = serde_json::to_value(dropped).expect("json");
+            let json = serde_json::to_value(record.dropped()).expect("json");
             assert_eq!(json["os"], std::env::consts::OS, "{json}");
             assert!(
                 json["at"]["/type"]
@@ -1749,7 +1723,7 @@ mod recorder {
                         server_stop: None,
                         note_survived: true,
                     },
-                    aimock: record.aimock.as_ref().expect("an aimock").as_str().into(),
+                    aimock: record.aimock.as_str().into(),
                     requests: 2,
                     unmatched: 0,
                     results_seen: 1,
@@ -1892,16 +1866,14 @@ mod recorder {
 
         #[test]
         fn a_re_record_whose_baseline_differs_is_rewritten_whole() {
-            for committed in [None, Some(serde_json::json!({"os": "plan9", "at": {}}))] {
+            for committed in [
+                serde_json::json!({"os": "plan9", "at": {}}),
+                serde_json::json!({"os": std::env::consts::OS, "at": {"/type": ["never.ran"]}}),
+            ] {
                 let p = rerun(
                     "tool-run",
                     (dsh_version(), AIMOCK),
-                    |r| match committed.clone() {
-                        Some(d) => r["dropped"] = d,
-                        None => {
-                            r.as_object_mut().expect("an object").remove("dropped");
-                        }
-                    },
+                    |r| r["dropped"] = committed.clone(),
                     unchanged,
                 );
                 assert!(!kept(&p), "{committed:?}: the bytes go with their baseline");

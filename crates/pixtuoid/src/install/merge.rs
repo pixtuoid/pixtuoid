@@ -193,8 +193,7 @@ pub(crate) fn emit_json(content: &str, value: &Value) -> anyhow::Result<String> 
 /// held only shim entries.
 ///
 /// `changed` is a SEMANTIC parsed-doc diff, since a byte diff would churn the user's
-/// formatting. A non-object root is no error: a disconnect never fails on a foreign
-/// document.
+/// formatting. A valid non-object root is no error: a disconnect never fails on one.
 pub(crate) fn strip_shim_json(content: &str) -> anyhow::Result<MergeOutcome> {
     let doc = parse_json_or_empty(content)?;
     let mut cleaned = doc.clone();
@@ -741,7 +740,7 @@ command = \"notify-send done\" # theirs
     }
 
     #[test]
-    fn a_strip_is_a_clean_noop_on_a_non_object_root() {
+    fn a_strip_never_errors_on_a_non_object_root() {
         let out = strip_shim_json("[1, 2, 3]").unwrap();
         assert!(!out.changed);
     }

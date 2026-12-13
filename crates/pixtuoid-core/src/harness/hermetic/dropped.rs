@@ -100,7 +100,7 @@ pub(crate) fn pairs(source: &str, files: &[PathBuf]) -> std::io::Result<Vec<Pair
 /// Why a run judged no new types.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unjudged {
-    /// Its recording wrote no baseline: one `--record` writes it.
+    /// It has no recording yet: one `--record` writes its baseline.
     NoBaseline,
     /// Its baseline was recorded on this other OS.
     RecordedOn(String),
@@ -119,7 +119,7 @@ fn baseline_at(fixture: &Path) -> std::io::Result<Option<Dropped>> {
     let path = crate::harness::sources_root()
         .join(fixture)
         .join(PROVENANCE);
-    Ok(Provenance::read_if_any(&path)?.and_then(|p| p.dropped().cloned()))
+    Ok(Provenance::read_if_any(&path)?.map(|p| p.dropped().clone()))
 }
 
 /// Each `(pointer, value)` a raw unit holds at one of `at`'s pointers that its

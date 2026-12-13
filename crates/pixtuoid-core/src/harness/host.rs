@@ -295,7 +295,8 @@ const PRIVATE_DIR: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)";
 #[derive(Clone, Copy, Debug)]
 pub enum DirReaders {
     /// No one: a capture's sandbox holds its operator's identity, in the
-    /// account variables it [`inherited`] and what its CLI logs of them.
+    /// variables it [`inherited`] (their account name on Unix, temp paths
+    /// under their profile on Windows) and what its CLI logs of them.
     Owner,
     /// Every local user too, on Windows: on windows-latest, codex's unelevated
     /// sandbox token could not read the workspace without it.

@@ -27,7 +27,7 @@ other value parses:
 
 | origin | required | means |
 | --- | --- | --- |
-| `recorded` | `cli`, `version`, `captured`, `command`, `deidentified` | Real wire bytes, a real CLI's against a scripted model where `aimock` and `script` name it, stripped of every subtree no decoder reads; the recorder writes this file itself. |
+| `recorded` | `cli`, `version`, `captured`, `command`, `deidentified`, `aimock`, `script`, `dropped` | Real wire bytes, a real CLI's against the scripted model `aimock` and `script` name, stripped of every subtree no decoder reads; the recorder writes this file itself. |
 
 The table is not the schema: [`Provenance`](../../src/harness/provenance.rs)
 is. A record it doesn't parse fails every test that walks the captures, and

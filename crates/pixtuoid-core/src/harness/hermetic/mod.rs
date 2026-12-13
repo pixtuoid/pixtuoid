@@ -1240,13 +1240,12 @@ mod tests {
                 let path = crate::harness::sources_root()
                     .join(&fixture)
                     .join(crate::harness::PROVENANCE);
-                let prov = Provenance::read(&path).unwrap_or_else(|e| panic!("{}: {e}", p.source));
-                assert!(
-                    prov.recorded().aimock.is_some(),
-                    "{0}: {1:?} holds no recording of the tier; `just hermetic --record {0}` writes one",
-                    p.source,
-                    fixture
-                );
+                Provenance::read(&path).unwrap_or_else(|e| {
+                    panic!(
+                        "{0}: {e}; `just hermetic --record {0}` writes one",
+                        p.source
+                    )
+                });
             }
         }
     }

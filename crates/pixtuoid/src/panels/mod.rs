@@ -2185,7 +2185,7 @@ mod dispatch_tests {
     fn onboarding_reports_each_failure_and_each_step() {
         use crate::sources::{Made, WireOutcome};
         let step = "restart it";
-        let reason = "settings is valid JSON but not an object";
+        let reason = "boom";
         let outcomes = vec![
             (
                 "dsh",
