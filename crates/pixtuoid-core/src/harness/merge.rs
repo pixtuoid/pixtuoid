@@ -8,9 +8,11 @@
 //! transcript's first stamp was written no sooner than the earliest stamp
 //! either stream records. By the same stamps, [`calls_after_child_end`], a
 //! corpus rule, folds a recorded run's every file to list the calls a child
-//! makes once the reducer ended it.
+//! makes once the reducer ended it, and [`write_windows`] dates a capture's
+//! bytes.
 
 use std::borrow::Borrow;
+use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -128,10 +130,7 @@ impl Drive {
         else {
             return None;
         };
-        let (hook_stamp, stamp) = (
-            write_stamp(source, FileKind::Hooks)?,
-            write_stamp(source, self.kind())?,
-        );
+        let stamp = Stamp::of(source, FileKind::Session)?;
         let mut decoded = Driven::empty();
         // Each line arrives alone, so it is a read of its own.
         let (own, mut fold) = (self.own_agent(), Fold::default());
@@ -145,7 +144,7 @@ impl Drive {
                 hooks,
                 |_, e| e.into_iter().map(Delivered::Wire).collect(),
                 &mut decoded,
-                hook_stamp,
+                |v| Stamp::ForwardedAt.read(v),
                 None,
             );
             let transcript = written(
@@ -153,7 +152,7 @@ impl Drive {
                 lines,
                 read,
                 &mut decoded,
-                stamp,
+                |v| stamp.read(v),
                 hooks.iter().map(|h| h.at).min(),
             );
             (hooks, transcript)
@@ -186,24 +185,60 @@ fn stamp_of(v: &Value, spelling: Spelling) -> Option<(Duration, Duration)> {
     }
 }
 
-/// How a `source` file of `kind` dates a unit's write, as [`stamp_of`] does: a
-/// hook by its forwarded-at stamp, any other file by its source's write stamp
-/// (`reads::WRITE_STAMPS`); `None` where the source writes none.
-fn write_stamp(
-    source: &str,
-    kind: FileKind,
-) -> Option<impl Fn(&Value) -> Option<(Duration, Duration)>> {
-    let row = match kind {
-        FileKind::Hooks => None,
-        _ => Some(*WRITE_STAMPS.iter().find(|(s, ..)| *s == source)?),
-    };
-    Some(move |v: &Value| match row {
-        None => {
-            let ms = v.get(FORWARDED_AT_STAMP)?.as_u64()?;
-            Some((Duration::from_millis(ms), Duration::ZERO))
+/// The stamp a file's every unit says when it was written by.
+#[derive(Clone, Copy)]
+enum Stamp {
+    /// A hook payload's [`FORWARDED_AT_STAMP`], in milliseconds.
+    ForwardedAt,
+    /// Its source's write stamp ([`WRITE_STAMPS`]).
+    Written(&'static str, Spelling),
+}
+
+impl Stamp {
+    /// A `kind` file of `source`'s; `None` for any but hook payloads where
+    /// `source` has no write stamp.
+    fn of(source: &str, kind: FileKind) -> Option<Self> {
+        if kind == FileKind::Hooks {
+            return Some(Self::ForwardedAt);
         }
-        Some((_, key, spelling)) => stamp_of(v.get(key)?, spelling),
-    })
+        let &(_, key, spelling) = WRITE_STAMPS.iter().find(|(s, ..)| *s == source)?;
+        Some(Self::Written(key, spelling))
+    }
+
+    /// When unit `v` says it was written, as [`stamp_of`].
+    fn read(self, v: &Value) -> Option<(Duration, Duration)> {
+        match self {
+            Self::ForwardedAt => {
+                let ms = v.get(FORWARDED_AT_STAMP)?.as_u64()?;
+                Some((Duration::from_millis(ms), Duration::ZERO))
+            }
+            Self::Written(key, spelling) => stamp_of(v.get(key)?, spelling),
+        }
+    }
+}
+
+/// The instants each unit ([`wire_units`](super::wire_units)) of a `source`
+/// capture's `file` could have been written at, by the stamp
+/// [`calls_after_child_end`] orders it by; a unit with none names none.
+///
+/// # Errors
+///
+/// If `file` can't be read.
+pub fn write_windows(
+    source: &str,
+    file: &std::path::Path,
+) -> std::io::Result<Vec<RangeInclusive<SystemTime>>> {
+    let Some(stamp) = Drive::for_file(source, file).and_then(|d| Stamp::of(source, d.kind()))
+    else {
+        return Ok(Vec::new());
+    };
+    Ok((super::captures::json_units(source, file)?.iter())
+        .filter_map(|v| stamp.read(v))
+        .map(|(since, within)| {
+            let at = SystemTime::UNIX_EPOCH + since;
+            at..=at + within
+        })
+        .collect())
 }
 
 /// `lines`' lines `read` delivers events for, each stamped by `stamp` and
@@ -415,7 +450,7 @@ impl Iterator for Merges {
 /// Each call a recorded run's child makes once the reducer has ended it, by
 /// the file and unit ([`wire_units`](super::wire_units)) that names it. The
 /// run's `files` (`capture_files_under`), each with its bytes, fold through one
-/// [`Fold`] unit by unit in the order their stamps (`write_stamp`) say they
+/// [`Fold`] unit by unit in the order their stamps (`Stamp`) say they
 /// were written, one with none at its file's nearest stamp before it, or at its
 /// first where none comes before. The reducer is the one authority on a
 /// child's end, so a decoder's end at a stop a hook can veto, and an end its
@@ -444,7 +479,7 @@ pub fn calls_after_child_end(
         let Some(drive) = Drive::for_file(source, file) else {
             continue;
         };
-        let stamp = write_stamp(source, drive.kind());
+        let stamp = Stamp::of(source, drive.kind());
         let text = std::str::from_utf8(body.as_bytes())
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let (mut first, mut last) = (None, None);
@@ -453,8 +488,8 @@ pub fn calls_after_child_end(
             .into_iter()
             .enumerate()
         {
-            let own = (stamp.as_ref())
-                .and_then(|stamp| stamp(&serde_json::from_str(unit).ok()?))
+            let own = stamp
+                .and_then(|s| s.read(&serde_json::from_str(unit).ok()?))
                 .map(|(since, _)| since);
             first = first.or(own);
             last = own.or(last);

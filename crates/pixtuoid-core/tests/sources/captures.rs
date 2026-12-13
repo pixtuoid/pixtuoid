@@ -7,11 +7,13 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
+use pixtuoid_core::harness::merge::write_windows;
 use pixtuoid_core::harness::provenance::{Deidentified, NonEmpty, Provenance, Recorded};
 pub(crate) use pixtuoid_core::harness::sources_root;
 use pixtuoid_core::harness::{HOOK_PAYLOADS, WireBody, WireLine};
-use pixtuoid_core::source::decoder::{FORWARDED_AT_STAMP, SOURCE_STAMP};
+use pixtuoid_core::source::decoder::SOURCE_STAMP;
 use pixtuoid_core::source::registry;
 
 /// The capture of `scenario` that `source` recorded.
@@ -530,72 +532,117 @@ fn no_child_calls_after_its_own_end() {
 /// `a_recorded_captures_cli_is_its_trees_binary`, this is everything else.
 #[test]
 fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
+    let bad: Vec<String> = every_capture().iter().flat_map(falsified_claims).collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n  "));
+}
+
+/// Each claim of `c`'s record that is malformed or that its bytes contradict.
+fn falsified_claims(c: &Capture) -> Vec<String> {
+    let r = c.recorded();
     let mut bad: Vec<String> = Vec::new();
-    for (c, r) in recordings(&every_capture()) {
-        let at = c.provenance_path.display();
+    let at = c.provenance_path.display();
 
-        // A `version` holding the INVOCATION reports a drift of nothing for as long
-        // as it sits there — the live instance was `"grok --permission-mode default"`.
-        let version = r.version.as_str();
-        if !version.chars().any(|ch| ch.is_ascii_digit()) {
-            bad.push(format!(
-                "{at}: `version` carries no version number: {version:?}"
-            ));
-        }
+    // A `version` holding the INVOCATION reports a drift of nothing for as long
+    // as it sits there — the live instance was `"grok --permission-mode default"`.
+    let version = r.version.as_str();
+    if !version.chars().any(|ch| ch.is_ascii_digit()) {
+        bad.push(format!(
+            "{at}: `version` carries no version number: {version:?}"
+        ));
+    }
 
-        let captured = r.captured.as_str();
-        if !is_iso_date(captured) {
-            bad.push(format!("{at}: `captured` is not an ISO date: {captured:?}"));
-        }
+    let captured = r.captured.as_str();
+    if !is_iso_date(captured) {
+        bad.push(format!("{at}: `captured` is not an ISO date: {captured:?}"));
+    }
 
-        let mut stamps: BTreeSet<String> = BTreeSet::new();
-        let mut dates: BTreeSet<String> = BTreeSet::new();
-        if let Some(hooks) = c.hook_payloads() {
-            for line in fixture_lines(&hooks) {
-                let Ok(v) = serde_json::from_str::<serde_json::Value>(line.as_str()) else {
-                    continue;
-                };
-                if let Some(src) = v.get(SOURCE_STAMP).and_then(|s| s.as_str()) {
-                    stamps.insert(src.to_string());
-                }
-                if let Some(ms) = v
-                    .get(FORWARDED_AT_STAMP)
-                    .and_then(serde_json::Value::as_i64)
-                {
-                    dates.insert(utc_date(ms));
-                }
+    let mut stamps: BTreeSet<String> = BTreeSet::new();
+    if let Some(hooks) = c.hook_payloads() {
+        for line in fixture_lines(&hooks) {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(line.as_str()) else {
+                continue;
+            };
+            if let Some(src) = v.get(SOURCE_STAMP).and_then(|s| s.as_str()) {
+                stamps.insert(src.to_string());
             }
         }
-        // codex and omp name transcripts by capture instant — the only date evidence
-        // a transcript-only fixture has, and most captures ship no hook payloads.
-        for f in c.claimed() {
-            if let Some(d) = date_prefix(&f.file_name().unwrap_or_default().to_string_lossy()) {
-                dates.insert(d);
-            }
-        }
+    }
+    // By the stamps each unit carries, never a filename: codex names a rollout
+    // by the local clock (`a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename`).
+    let dates: BTreeSet<String> = (c.claimed().iter())
+        .flat_map(|f| {
+            write_windows(&c.source, f).unwrap_or_else(|e| panic!("{}: {e}", f.display()))
+        })
+        .flat_map(|w| [*w.start(), *w.end()])
+        .map(utc_date)
+        .collect();
 
-        if stamps.len() > 1 {
+    if stamps.len() > 1 {
+        bad.push(format!(
+            "{at}: payloads carry TWO sources ({stamps:?}) — a capture scooped up another CLI"
+        ));
+    } else if let Some(only) = stamps.iter().next() {
+        // A single WRONG stamp is answerable wherever the layout names the
+        // source, and BOTH layouts do.
+        if *only != c.source {
             bad.push(format!(
-                "{at}: payloads carry TWO sources ({stamps:?}) — a capture scooped up another CLI"
-            ));
-        } else if let Some(only) = stamps.iter().next() {
-            // A single WRONG stamp is answerable wherever the layout names the
-            // source, and BOTH layouts do.
-            if *only != c.source {
-                bad.push(format!(
-                    "{at}: payloads are stamped `{only}` but this tree is `{}`",
-                    c.source
-                ));
-            }
-        }
-        if !dates.is_empty() && !dates.contains(captured) {
-            bad.push(format!(
-                "{at}: `captured` {captured} contradicts the stamps in the bytes \
-                 ({dates:?}) — the recorder dates in UTC"
+                "{at}: payloads are stamped `{only}` but this tree is `{}`",
+                c.source
             ));
         }
     }
-    assert!(bad.is_empty(), "{}", bad.join("\n  "));
+    if !dates.is_empty() && !dates.contains(captured) {
+        bad.push(format!(
+            "{at}: `captured` {captured} contradicts the stamps in the bytes \
+             ({dates:?}) — the recorder dates in UTC"
+        ));
+    }
+    bad
+}
+
+/// codex names a rollout by the local clock (`OffsetDateTime::now_local()`,
+/// openai/codex rust-v0.177.4 `codex-rs/rollout/src/recorder.rs:1671`) and
+/// stamps its every line in UTC (`:2113`), so a transcript-only capture
+/// recorded on an evening in the Americas is named a day before its
+/// `captured`. The zone is pinned here, never the host's.
+#[test]
+fn a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename() {
+    use jiff::tz::{TimeZone, offset};
+    let at: jiff::Timestamp = "2026-12-13T06:00:56.018Z".parse().expect("an instant");
+    let utc = at.to_zoned_datetime(TimeZone::UTC).date();
+    let local = at.to_zoned_datetime(TimeZone::fixed(offset(-8)));
+    assert_ne!(
+        local.date(),
+        utc,
+        "the case is one where the two dates differ"
+    );
+    let dir = tempfile::TempDir::new().expect("a temp dir");
+    let rollout = format!(
+        "rollout-{}-01a26dfd-713d-7a93-a508-7d0eb0c1005d.jsonl",
+        local.strftime("%Y-%m-%dT%H-%M-%S")
+    );
+    let line =
+        serde_json::json!({"timestamp": at.to_string(), "type": "session_meta", "payload": {}});
+    std::fs::write(dir.path().join(rollout), format!("{line}\n")).expect("write the rollout");
+    for (captured, holds) in [(utc, true), (local.date(), false)] {
+        let provenance: Provenance = serde_json::from_value(serde_json::json!({
+            "origin": "recorded",
+            "cli": "codex",
+            "version": "codex-cli 0.177.4",
+            "captured": captured.to_string(),
+            "command": "just hermetic --record codex",
+            "deidentified": {"method": "decoder-allowlist", "blanked": 0},
+        }))
+        .expect("a record");
+        let c = Capture {
+            dir: dir.path().to_path_buf(),
+            source: "codex".to_owned(),
+            provenance_path: dir.path().join(pixtuoid_core::harness::PROVENANCE),
+            provenance,
+        };
+        let bad = falsified_claims(&c);
+        assert_eq!(bad.is_empty(), holds, "captured {captured}: {bad:?}");
+    }
 }
 
 /// `YYYY-MM-DD`, validated: RFC 3339's `full-date`
@@ -613,57 +660,32 @@ fn is_iso_date(s: &str) -> bool {
         && s.parse::<jiff::civil::Date>().is_ok()
 }
 
-/// The UTC calendar date of a millisecond epoch stamp: the shim stamps UTC and
-/// `captured` is UTC.
-fn utc_date(ms: i64) -> String {
-    jiff::Timestamp::from_millisecond(ms)
+/// The UTC calendar date of `at`, as `captured` is dated.
+fn utc_date(at: SystemTime) -> String {
+    jiff::Timestamp::try_from(at)
         .map(|t| {
             t.to_zoned_datetime(jiff::tz::TimeZone::UTC)
                 .date()
                 .to_string()
         })
-        .unwrap_or_else(|_| format!("{ms} ms"))
-}
-
-/// The `YYYY-MM-DD` a CLI put at the head of a transcript filename, with codex's
-/// `rollout-` prefix: `rollout-2026-08-14T22-19-03-<uuid>.jsonl`.
-fn date_prefix(name: &str) -> Option<String> {
-    let rest = name.strip_prefix("rollout-").unwrap_or(name);
-    let (date, tail) = rest.split_at_checked(10)?;
-    if !tail.starts_with('T') || !is_iso_date(date) {
-        return None;
-    }
-    Some(date.to_string())
+        .unwrap_or_else(|_| format!("{at:?}"))
 }
 
 #[test]
 fn the_date_helpers_handle_the_cases_that_break_naive_ones() {
-    assert_eq!(utc_date(0), "1970-01-01");
-    // Pre-epoch: impossible for a real stamp, but a corrupt one must not put a
-    // malformed string into the diagnostic that reports it.
-    assert_eq!(utc_date(-1), "1969-12-31");
-    assert_eq!(utc_date(-86_400_001), "1969-12-30");
+    let ms = |ms| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms);
+    assert_eq!(utc_date(ms(0)), "1970-01-01");
     assert!(!is_iso_date("+026-08-15"), "a signed year is not ISO");
-    assert_eq!(utc_date(1_786_854_010_213), "2026-08-16");
+    assert_eq!(utc_date(ms(1_786_854_010_213)), "2026-08-16");
     // 2024-02-29T00:00:00Z — a real leap day, and the day after it.
-    assert_eq!(utc_date(1_709_164_800_000), "2024-02-29");
-    assert_eq!(utc_date(1_709_251_200_000), "2024-03-01");
+    assert_eq!(utc_date(ms(1_709_164_800_000)), "2024-02-29");
+    assert_eq!(utc_date(ms(1_709_251_200_000)), "2024-03-01");
     assert!(is_iso_date("2024-02-29"), "a real leap day");
     assert!(!is_iso_date("2026-02-29"), "2026 is not a leap year");
     assert!(!is_iso_date("2026-13-01") && !is_iso_date("2026-00-10"));
     assert!(!is_iso_date("2026-08-32") && !is_iso_date("2026-08-00"));
     assert!(!is_iso_date("2026/08/15") && !is_iso_date("20260815") && !is_iso_date("unknown"));
     assert!(!is_iso_date("2024-06-19T15:22:45-04[America/New_York]"));
-    assert_eq!(
-        date_prefix("rollout-2026-08-14T22-19-03-01a0.jsonl").as_deref(),
-        Some("2026-08-14")
-    );
-    assert_eq!(
-        date_prefix("2026-08-15T04-14-55-304Z_01a0.jsonl").as_deref(),
-        Some("2026-08-15")
-    );
-    assert_eq!(date_prefix("events.jsonl"), None);
-    assert_eq!(date_prefix("2026-13-45T00-00-00-x.jsonl"), None);
 }
 
 /// Reading the wrong `tool_id_key` is SILENT — every kimi tool call decoded to
