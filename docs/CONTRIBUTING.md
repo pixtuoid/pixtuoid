@@ -426,12 +426,12 @@ that fails without it.
    projects `REGISTRY`. `just test` then requires:
    - a fixture, by the conformance suite;
    - with both a transcript and hooks, a scenario recording both streams,
-     which only step 8's install target can record, and, unless the
-     transcript's lines decode to nothing (grok's), a
-     `harness::reads::WRITE_STAMPS` row for its write stamp, by
-     `tests/sources/merge.rs`; with a transcript alone, that row, by
-     `tests/sources/captures.rs`, which dates a capture by its stamps. Add the
-     row before recording: the strip blanks a stamp no row names,
+     which only step 8's install target can record, and a
+     `harness::reads::WRITE_STAMPS` row for its write stamp, or, for a
+     transcript of no events, a `harness::EVENTLESS_TRANSCRIPTS` row, by
+     `tests/sources/merge.rs`; with a transcript alone, the `WRITE_STAMPS`
+     row, by `tests/sources/captures.rs`, which dates a capture by its stamps.
+     Add that row before recording: the strip blanks a stamp no row names,
      `just restrip-fixtures` can't restore it, and a `NOT_HERMETIC` source's
      re-record is billed;
    - a `PROFILES` row, or a `NOT_HERMETIC` reason and feed, by

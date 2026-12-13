@@ -426,6 +426,12 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("reasonix", "subagent-hermetic"),
 ];
 
+/// The sources whose transcript lines decode to no event, so a transcript of
+/// theirs counts only for the watcher's first sight of it. The merge, replay and
+/// seeded-drive tests have no stream of its own to check, so each skips one,
+/// and fails unless the sources it skipped are exactly these.
+pub const EVENTLESS_TRANSCRIPTS: &[&str] = &["grok"];
+
 /// The home of `source`'s captures, scripts and screens under the corpus.
 pub(crate) fn source_home(source: &str) -> PathBuf {
     crate::harness::sources_root().join(crate::harness::module_of(source))

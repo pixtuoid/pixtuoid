@@ -433,9 +433,9 @@ impl Spelling {
 
 /// A transcript's write stamp, which the merge orders a two-transport source's
 /// transcript by and the corpus dates a capture by
-/// ([`write_windows`](super::merge::write_windows)), unless its lines decode to
-/// nothing (grok's, which its hook payloads date): the top-level key it rides,
-/// and its spelling.
+/// ([`write_windows`](super::merge::write_windows)), but for a transcript of no
+/// events ([`EVENTLESS_TRANSCRIPTS`](super::EVENTLESS_TRANSCRIPTS)), whose
+/// capture its hook payloads date: the top-level key it rides, and its spelling.
 pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     // Its recorded stamps carry no fraction
     // (`antigravity/fixtures/*/*/.system_generated/logs/transcript.jsonl`).

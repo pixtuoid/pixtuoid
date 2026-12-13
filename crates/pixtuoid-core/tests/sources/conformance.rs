@@ -5,18 +5,21 @@
 //!
 //! Neither drive is SEEDED — this harness asserts what the WIRE alone produces,
 //! so a transcript that registers nothing on its own is a fact the snapshot
-//! shows rather than one a seed hides.
+//! shows rather than one a seed hides. The one exception is a transcript of no
+//! events (`harness::EVENTLESS_TRANSCRIPTS`), whose first sight is all it
+//! brings to coalesce, so `decode_fixture` seeds it.
 //!
 //! Adding a CLI = drop a fixture dir; the decoder comes from the source's
-//! `DESCRIPTOR` in its `source/` module — no harness edit. Snapshots
-//! stay portable because the decoder is fed the fixture's *relative* path, and
-//! `AgentId` is a deterministic hash of that key.
+//! `DESCRIPTOR` in its `source/` module — no harness edit but that list's row,
+//! for a transcript of no events. Snapshots stay portable because the decoder
+//! is fed the fixture's *relative* path, and `AgentId` is a deterministic hash
+//! of that key; a seed reads the file itself, which keys it by its stem.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use pixtuoid_core::harness::HOOK_PAYLOADS;
 use pixtuoid_core::harness::{Drive, Driven, WireLine};
+use pixtuoid_core::harness::{EVENTLESS_TRANSCRIPTS, HOOK_PAYLOADS};
 use pixtuoid_core::source::{AgentEvent, registry};
 
 use super::captures::{conformance_scenarios, fixture_lines, saves_transcript};
@@ -98,9 +101,8 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
         });
         let lines = fixture_lines(transcript);
         let mut driven = drive.lines(&lines);
-        // A transcript none of whose lines decodes to an event (grok's)
-        // contributes only the watcher's first sight, so that seed coalesces.
-        // A seed reads its transcript, so it is keyed on the file.
+        // A transcript of no events contributes only the watcher's first
+        // sight, so that seed coalesces.
         if driven.events.is_empty() {
             driven = (Drive::transcript_at(source, transcript).expect("the same decoder"))
                 .seeded()
@@ -179,10 +181,9 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         ran += 1;
     }
     assert!(ran > 0, "no transcript fixtures found");
-    assert_eq!(
-        silent,
-        BTreeSet::from(["grok".to_owned()]),
-        "a source skipped its seeded check"
+    assert!(
+        silent.iter().eq(EVENTLESS_TRANSCRIPTS),
+        "a source skipped its seeded check: {silent:?}"
     );
 }
 

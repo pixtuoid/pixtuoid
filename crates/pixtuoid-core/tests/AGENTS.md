@@ -86,10 +86,10 @@ which holds every other step.
      wrong `id_from_path` fails here instead of shipping two sprites for one
      session.
    - A transcript-bearing source needs its `harness::reads::WRITE_STAMPS`
-     row in place before recording (CONTRIBUTING step 5 says why), unless
-     its transcript's lines decode to nothing (grok's), and one with hooks
-     too a scenario recording both streams, which only CONTRIBUTING step 8's
-     install target can record.
+     row in place before recording (CONTRIBUTING step 5 says why), or, for
+     a transcript of no events, its `harness::EVENTLESS_TRANSCRIPTS` row,
+     and one with hooks too a scenario recording both streams, which only
+     CONTRIBUTING step 8's install target can record.
 2. **Only for unique behavior** (subagent hooks, custom lifecycle): a
    `tests/sources/<module>.rs`, registered in `sources/main.rs`. A plain CLI
    (antigravity) needs none.

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pixtuoid_core::harness::merge::{Merged, Merges, Step};
-use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS, WireLine};
+use pixtuoid_core::harness::{Drive, Driven, EVENTLESS_TRANSCRIPTS, HOOK_PAYLOADS, WireLine};
 use pixtuoid_core::source::{AgentEvent, Resolution, registry};
 use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
@@ -57,11 +57,11 @@ impl Run {
 
     /// Whether its source's line decoder makes no event of any of its lines.
     fn decodes_nothing(&self) -> bool {
-        let decode = registry::descriptor_for(&self.source)
-            .and_then(|d| d.line_decoder())
-            .expect("a run's source reads transcripts");
-        let path = self.transcript.to_string_lossy();
-        (self.line_values.iter()).all(|v| decode(&path, &self.source, v.clone()).is_empty())
+        Drive::transcript_at(&self.source, &self.transcript)
+            .expect("a run's source reads transcripts")
+            .lines(&self.lines)
+            .events
+            .is_empty()
     }
 
     /// Every order the run's lines can arrive in; `None` when its source's
@@ -485,7 +485,7 @@ fn fold_finals(
 
 /// The registry rows with both a transcript and hooks: a CLI that gains the
 /// second transport joins here, and fails until its transcript is stamped or
-/// its lines decode to nothing.
+/// it is named in `harness::EVENTLESS_TRANSCRIPTS`.
 fn two_transport_sources() -> Vec<&'static str> {
     registry::registered_source_names()
         .filter(|&s| {
@@ -714,8 +714,8 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             !runs.is_empty(),
             "{source}: no capture records both streams"
         );
-        // A transcript whose every line decodes to nothing (grok's) only
-        // registers its session: no stream of its own to order.
+        // A transcript of no events only registers its session: no stream of
+        // its own to order.
         if runs.iter().all(Run::decodes_nothing) {
             silent.push(source);
             continue;
@@ -757,6 +757,9 @@ fn every_order_of_a_two_transport_run_ends_alike() {
         unstamped.is_empty(),
         "no write stamp (`harness::reads::WRITE_STAMPS`) for {unstamped:?}"
     );
-    assert_eq!(silent, ["grok"], "a source skipped its merge check");
+    assert_eq!(
+        silent, EVENTLESS_TRANSCRIPTS,
+        "a source skipped its merge check"
+    );
     assert!(echoed, "no order applies a fact of a call after its end");
 }
