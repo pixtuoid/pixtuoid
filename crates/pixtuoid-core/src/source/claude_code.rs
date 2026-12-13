@@ -88,10 +88,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     native: native::NATIVE,
 };
 
-/// What grok and cursor-agent cross-fire through Claude Code's hooks.
+/// What another CLI fires through Claude Code's hooks with its own payload:
+/// grok's, and the Grok Build Agents Window's, which runs them by default
+/// (<https://docs.grok.com/build/agents-window/reference/third-party-hooks>,
+/// "Claude Code hooks") and carries `cursor_version` on every event
+/// (<https://docs.grok.com/build/agents-window/hooks>, "Common schema").
 fn cross_fired(obj: &HookObject) -> bool {
     crate::source::grok::cross_fired_through_another_config(obj)
-        || crate::source::cursor::cross_fired_through_claude_code(obj)
+        || obj.contains_key("cursor_version")
 }
 
 const ATTACHMENT_ULTRA_ENTER: &str = "ultra_effort_enter";
@@ -679,6 +683,25 @@ mod tests {
     use super::*;
     use crate::source::decoder::{test_decode, test_hook};
     use serde_json::json;
+
+    /// The Agents Window's own payload through CC's hooks, whose arms would
+    /// otherwise refuse its camelCase event.
+    #[test]
+    fn an_agents_window_payload_on_the_claude_code_channel_is_dropped_quietly() {
+        let payload = json!({
+            "hook_event_name": "preToolUse",
+            "session_id": "s1",
+            "cursor_version": "1.7.2",
+            "workspace_roots": ["/w"],
+            "tool_name": "Read",
+            "tool_use_id": "t1",
+        });
+        assert!(
+            test_decode(SOURCE_NAME, &payload)
+                .expect("dropped, not refused")
+                .is_empty()
+        );
+    }
 
     #[test]
     fn the_config_dir_is_the_override_else_dot_claude_else_none() {

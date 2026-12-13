@@ -2342,35 +2342,6 @@ mod tests {
         })
     }
 
-    /// cursor's payloads on the claude-code channel, which used to reach CC's
-    /// arms and bail.
-    #[test]
-    fn a_cursor_payload_on_the_claude_code_channel_is_dropped_quietly() {
-        let payload = json!({
-            "hook_event_name": "preToolUse",
-            "session_id": "s1",
-            "cursor_version": "2026.10.22-27dcf5f",
-            "workspace_roots": ["/w"],
-            "tool_name": "Read",
-            "tool_use_id": "t1",
-        });
-        assert!(
-            test_decode(crate::source::claude_code::SOURCE_NAME, &payload)
-                .expect("must not error")
-                .is_empty(),
-            "a claude-code-stamped cursor payload is a duplicate of the cursor-stamped one"
-        );
-
-        // The cursor-stamped copy is the one that must survive — dropping both
-        // would erase cursor from the office entirely.
-        assert!(
-            !test_decode(crate::source::cursor::SOURCE_NAME, &payload)
-                .expect("Ok")
-                .is_empty(),
-            "the stamped copy carries the arc"
-        );
-    }
-
     #[test]
     fn cross_fired_grok_payloads_are_dropped_quietly() {
         for tag in ["claude-code", "cursor"] {

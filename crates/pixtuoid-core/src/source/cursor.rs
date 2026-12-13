@@ -107,12 +107,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     native: crate::source::registry::Native::NONE,
 };
 
-/// Whether cursor-agent cross-fired a payload through Claude Code's hooks (the
-/// module doc's first bullet).
-pub(crate) fn cross_fired_through_claude_code(obj: &HookObject) -> bool {
-    obj.contains_key("cursor_version")
-}
-
 /// Where Cursor's hook payload names its event and session: `hook_event_name`
 /// from <https://docs.grok.com/build/agents-window/hooks#common-schema>,
 /// `session_id` as the module doc keys it.
