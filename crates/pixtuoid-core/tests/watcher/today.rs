@@ -95,14 +95,14 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         .filter(|name| descriptor_for(name).is_some_and(|d| d.line_decoder().is_some()))
         .collect();
     let mut replayed_tokens = 0;
-    let mut uncounted = Vec::new();
+    let mut silent = Vec::new();
     for source in sources {
         let (transcript, scenario_dir) = recorded(source, "tool-run-hermetic");
         // A transcript of no events has no replay to hold back.
         let lines = WireLine::read_recorded(&transcript).expect("a committed transcript");
         let drive = Drive::transcript_at(source, &transcript).expect("a transcript source");
         if drive.lines(&lines).events.is_empty() {
-            uncounted.push(source);
+            silent.push(source);
             continue;
         }
         let (head, tail) = split_before_last(source, &transcript, counts);
@@ -145,7 +145,7 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         replayed_tokens > 0,
         "no replay held tokens, so none proved they don't count"
     );
-    assert_skipped_eventless("the replay check", uncounted);
+    assert_skipped_eventless("the replay check", silent);
 }
 
 fn backlogs(events: &[(Transport, AgentEvent)]) -> Vec<bool> {

@@ -1432,7 +1432,9 @@ mod tests {
 
     #[test]
     fn the_walk_applies_the_sources_own_classifier() {
-        // grok writes its children's transcripts under its own; one is its.
+        // grok's classifier takes only a session's own
+        // `agent-transcripts/<id>/<id>.jsonl`; a child's under `subagents/` is
+        // ignored.
         let d = tempfile::tempdir().expect("tempdir");
         let own = d.path().join("agent-transcripts").join("s");
         let child = own.join("subagents").join("c");
@@ -1573,7 +1575,7 @@ mod tests {
     #[test]
     fn a_capture_lists_only_the_transcripts_its_source_admits_sorted() {
         // Enough sessions, created last-first, that only a sort lists them as
-        // expected; grok's child record in each is no transcript.
+        // expected; grok's classifier ignores the child transcript in each.
         let d = tempfile::tempdir().expect("tempdir");
         let root = d.path().join("agent-transcripts");
         let sessions: Vec<String> = (0..16).map(|i| format!("s{i:02}")).collect();
