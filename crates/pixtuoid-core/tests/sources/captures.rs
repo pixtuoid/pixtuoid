@@ -530,13 +530,13 @@ fn no_child_calls_after_its_own_end() {
 /// `a_recorded_captures_cli_is_its_trees_binary`, this is everything else.
 #[test]
 fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
-    let bad: Vec<String> = every_capture().iter().flat_map(falsified_claims).collect();
+    let bad: Vec<String> = every_capture().iter().flat_map(failed_claims).collect();
     assert!(bad.is_empty(), "{}", bad.join("\n  "));
 }
 
 /// Each claim of `c`'s record that is malformed, that its bytes contradict, or
 /// that they can't check (a `captured` no unit's stamp dates).
-fn falsified_claims(c: &Capture) -> Vec<String> {
+fn failed_claims(c: &Capture) -> Vec<String> {
     let r = c.recorded();
     let mut bad: Vec<String> = Vec::new();
     let at = c.provenance_path.display();
@@ -626,12 +626,12 @@ fn a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename() {
     );
     let dir = codex_rollout(&rollout, &at.to_string());
     for (captured, holds) in [(utc, true), (local.date(), false)] {
-        let bad = falsified_claims(&codex_capture(dir.path(), &captured.to_string()));
+        let bad = failed_claims(&codex_capture(dir.path(), &captured.to_string()));
         assert_eq!(bad.is_empty(), holds, "captured {captured}: {bad:?}");
     }
 }
 
-/// A capture none of whose units carries a stamp, as the strip leaves a line's
+/// A capture none of whose units carries a stamp, as the strip blanks a line's
 /// write stamp that no `WRITE_STAMPS` row keeps, has a `captured` its bytes
 /// can't falsify.
 #[test]
@@ -640,15 +640,13 @@ fn a_capture_its_bytes_cannot_date_fails() {
         "rollout-2026-12-13T06-00-56-01a26dfd-713d-7a93-a508-7d0eb0c1005d.jsonl",
         "",
     );
-    let bad = falsified_claims(&codex_capture(dir.path(), "2026-12-13"));
+    let bad = failed_claims(&codex_capture(dir.path(), "2026-12-13"));
     assert!(
         bad.len() == 1 && bad[0].contains("no stamp in its bytes dates"),
         "{bad:?}"
     );
 }
 
-/// A temp dir holding one codex rollout named `name`, its one line stamped
-/// `timestamp`.
 fn codex_rollout(name: &str, timestamp: &str) -> tempfile::TempDir {
     let dir = tempfile::TempDir::new().expect("a temp dir");
     let line = serde_json::json!({"timestamp": timestamp, "type": "session_meta", "payload": {}});
@@ -656,7 +654,6 @@ fn codex_rollout(name: &str, timestamp: &str) -> tempfile::TempDir {
     dir
 }
 
-/// A codex capture of `dir` that its record says was `captured`.
 fn codex_capture(dir: &Path, captured: &str) -> Capture {
     let provenance: Provenance = serde_json::from_value(serde_json::json!({
         "origin": "recorded",
