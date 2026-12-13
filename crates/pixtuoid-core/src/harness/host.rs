@@ -543,9 +543,13 @@ pub fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
 /// `dir` and every directory under it given back to its owner, for a tree a
 /// CLI made read-only: codewhale's plugin snapshots
 /// (`crates/plugins/src/registry.rs:3063-3067` at `codewhale-hq/Codewhale`
-/// v0.10.5). Only directories, and never through a link: unlinking needs only
-/// the directory's write bit, and a file's mode is shared with every hard link
-/// to it outside the tree.
+/// v0.10.5). Each gets rwx: listing a directory needs its read bit, and
+/// removing an entry its write and search bits, never the entry's own mode
+/// (POSIX.1-2024 `opendir`, `unlink`, `rmdir` EACCES,
+/// <https://pubs.opengroup.org/onlinepubs/9799919799/functions/unlink.html>).
+/// Only directories, and never through a link: a file's mode is shared with
+/// every hard link to it outside the tree (the `remove_dir_all` crate's
+/// `src/lib.rs:18-22` at 4bcc575a7fb9).
 #[cfg(unix)]
 fn owner_opens(dir: &Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -942,9 +946,10 @@ mod tests {
         assert!(removed.is_ok() && calls == 1, "{removed:?} after {calls}");
     }
 
-    /// The shape codewhale 0.10.5 publishes its plugin snapshots in, with a
-    /// symlink out to a read-only directory and a hard link to a read-only
-    /// file, both of which must keep their modes.
+    /// codewhale 0.10.5 publishes its plugin snapshots as 0o500 directories.
+    /// The test adds a directory no bit opens, a symlink out to a read-only
+    /// directory and a hard link to a read-only file, the last two of which
+    /// must keep their modes.
     #[cfg(unix)]
     #[test]
     fn a_read_only_tree_is_removed_without_touching_what_it_links_to() {
@@ -964,9 +969,13 @@ mod tests {
         std::fs::create_dir_all(&snapshot).expect("tree");
         std::os::unix::fs::symlink(&outside, snapshot.join("out")).expect("symlink");
         std::fs::hard_link(&shared, snapshot.join("plugin.json")).expect("hard link");
-        for dir in [&snapshot, &tree.join("snapshots")] {
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-        }
+        std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o000))
+            .expect("chmod plugin");
+        std::fs::set_permissions(
+            tree.join("snapshots"),
+            std::fs::Permissions::from_mode(0o500),
+        )
+        .expect("chmod snapshots");
         remove_dir_if_present(&tree).expect("removed");
         assert!(!tree.exists());
         assert_eq!((mode(&outside), mode(&shared)), (0o500, 0o400));
