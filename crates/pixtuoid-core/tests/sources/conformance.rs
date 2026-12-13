@@ -19,7 +19,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use pixtuoid_core::harness::{Drive, Driven, WireLine};
-use pixtuoid_core::harness::{EVENTLESS_TRANSCRIPTS, HOOK_PAYLOADS};
+use pixtuoid_core::harness::{EVENTLESS_TRANSCRIPTS, HOOK_PAYLOADS, assert_skipped_eventless};
 use pixtuoid_core::source::{AgentEvent, registry};
 
 use super::captures::{conformance_scenarios, fixture_lines, saves_transcript};
@@ -102,8 +102,9 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
         let lines = fixture_lines(transcript);
         let mut driven = drive.lines(&lines);
         // A transcript of no events contributes only the watcher's first
-        // sight, so that seed coalesces.
-        if driven.events.is_empty() {
+        // sight, so that seed coalesces. Any other source's stays unseeded, so
+        // the ZERO-events guard still fails it.
+        if driven.events.is_empty() && EVENTLESS_TRANSCRIPTS.contains(&source) {
             driven = (Drive::transcript_at(source, transcript).expect("the same decoder"))
                 .seeded()
                 .lines(&lines);
@@ -181,10 +182,7 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         ran += 1;
     }
     assert!(ran > 0, "no transcript fixtures found");
-    assert!(
-        silent.iter().eq(EVENTLESS_TRANSCRIPTS),
-        "a source skipped its seeded check: {silent:?}"
-    );
+    assert_skipped_eventless("the seeded check", silent.iter().map(String::as_str));
 }
 
 /// A source whose coalescing its own test pins, on rounds that can't live

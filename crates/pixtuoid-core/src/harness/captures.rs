@@ -428,9 +428,26 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
 
 /// The sources whose transcript lines decode to no event, so a transcript of
 /// theirs counts only for the watcher's first sight of it. The merge, replay and
-/// seeded-drive tests have no stream of its own to check, so each skips one,
-/// and fails unless the sources it skipped are exactly these.
+/// seeded-drive tests have no stream of its own to check, so each skips one
+/// ([`assert_skipped_eventless`]).
 pub const EVENTLESS_TRANSCRIPTS: &[&str] = &["grok"];
+
+/// The one check on a test's skips for a transcript of no events, so each test
+/// that skips one fails alike, in whatever order it met them.
+///
+/// # Panics
+///
+/// Unless `skipped`, the sources `check` skipped, are exactly
+/// [`EVENTLESS_TRANSCRIPTS`].
+pub fn assert_skipped_eventless<'a>(check: &str, skipped: impl IntoIterator<Item = &'a str>) {
+    let skipped: BTreeSet<&str> = skipped.into_iter().collect();
+    let listed: BTreeSet<&str> = EVENTLESS_TRANSCRIPTS.iter().copied().collect();
+    assert_eq!(
+        skipped, listed,
+        "{check}: the sources it skipped for a transcript of no events are not \
+         `harness::EVENTLESS_TRANSCRIPTS`"
+    );
+}
 
 /// The home of `source`'s captures, scripts and screens under the corpus.
 pub(crate) fn source_home(source: &str) -> PathBuf {

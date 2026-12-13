@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use pixtuoid_core::harness::{Drive, EVENTLESS_TRANSCRIPTS, WireLine};
+use pixtuoid_core::harness::{Drive, WireLine, assert_skipped_eventless};
 use pixtuoid_core::source::antigravity::AntigravitySource;
 use pixtuoid_core::source::claude_code::ClaudeCodeSource;
 use pixtuoid_core::source::codex::CodexSource;
@@ -98,10 +98,10 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
     let mut uncounted = Vec::new();
     for source in sources {
         let (transcript, scenario_dir) = recorded(source, "tool-run-hermetic");
-        // A transcript none of whose lines counts has no replay to hold back.
+        // A transcript of no events has no replay to hold back.
         let lines = WireLine::read_recorded(&transcript).expect("a committed transcript");
         let drive = Drive::transcript_at(source, &transcript).expect("a transcript source");
-        if !drive.lines(&lines).events.iter().any(counts) {
+        if drive.lines(&lines).events.is_empty() {
             uncounted.push(source);
             continue;
         }
@@ -145,10 +145,7 @@ async fn every_transcript_source_replays_uncounted_and_then_reaches_live() {
         replayed_tokens > 0,
         "no replay held tokens, so none proved they don't count"
     );
-    assert_eq!(
-        uncounted, EVENTLESS_TRANSCRIPTS,
-        "a source skipped its replay check"
-    );
+    assert_skipped_eventless("the replay check", uncounted);
 }
 
 fn backlogs(events: &[(Transport, AgentEvent)]) -> Vec<bool> {

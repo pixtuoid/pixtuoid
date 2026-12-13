@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use pixtuoid_core::harness::merge::{Merged, Merges, Step};
-use pixtuoid_core::harness::{Drive, Driven, EVENTLESS_TRANSCRIPTS, HOOK_PAYLOADS, WireLine};
+use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS, WireLine, assert_skipped_eventless};
 use pixtuoid_core::source::{AgentEvent, Resolution, registry};
 use pixtuoid_core::state::TurnKey;
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
@@ -757,9 +757,6 @@ fn every_order_of_a_two_transport_run_ends_alike() {
         unstamped.is_empty(),
         "no write stamp (`harness::reads::WRITE_STAMPS`) for {unstamped:?}"
     );
-    assert_eq!(
-        silent, EVENTLESS_TRANSCRIPTS,
-        "a source skipped its merge check"
-    );
+    assert_skipped_eventless("the merge check", silent);
     assert!(echoed, "no order applies a fact of a call after its end");
 }
