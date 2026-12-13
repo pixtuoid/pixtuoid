@@ -126,7 +126,7 @@ pub(crate) const PROFILE: Profile = Profile {
     // `37949780c144e37df692e3d669051a21fec24f20`:
     // `crates/codegen/xai-grok-config/src/paths.rs:5-9`, `:23-29`): none
     // on Windows, where every home path is std's, which reads USERPROFILE
-    // (`crates/codegen/xai-dirs/src/lib.rs:32-36`).
+    // (at the same ref: `crates/codegen/xai-dirs/src/lib.rs:32-36`).
     system_config: PerOs {
         unix: &[
             HostConfig::Path("/etc/grok"),
@@ -202,7 +202,7 @@ pub(crate) const PROFILE: Profile = Profile {
         // must not walk the child out (grok's `child_end_inference`); the
         // child's finish wakes the parent (`20-background-tasks.md:27`) into a
         // turn no prompt hook starts. The child's reply is held past the minute the
-        // settled parent waits before its `idle_prompt` (`:682`).
+        // settled parent waits before its `idle_prompt` (`10-hooks.md:682`).
         Scenario {
             name: "background-subagent",
             shape: Shape::Subagent,

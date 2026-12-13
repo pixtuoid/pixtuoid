@@ -7,14 +7,14 @@
 //!   values**, Claude Code's snake_case keys copied beside them
 //!   (`10-hooks.md:491`, `:779`), hence the claims-all custom decoder below.
 //!   They carry every activity the office shows. A gate holds its turn while
-//!   it runs (`10-hooks.md:272`), so the shim's `WRITE_TIMEOUT` bound matters
+//!   it runs (`10-hooks.md:760`), so the shim's `WRITE_TIMEOUT` bound matters
 //!   here.
 //! - **Transcript**: `{grok_home}/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`
-//!   holds Cursor's role/message lines, written at checkpoints with no tool
-//!   result and no turn end (`grok/fixtures/tool-run-hermetic`), so a line
-//!   decodes to nothing. The watcher reads the file for the session it names:
-//!   a live one registers at boot, and the liveness probe over
-//!   `active_sessions.json` runs beside it.
+//!   holds the conversation, and a line decodes to nothing: every
+//!   `grok/fixtures/*` scenario passes on the hooks alone (`just hermetic
+//!   grok`). The watcher reads the file for the session it names: a live one
+//!   registers at boot, and the liveness probe over `active_sessions.json`
+//!   runs beside it.
 //! - **Keying**: `sessionId` is the transcript's stem, and a subagent's
 //!   `subagentId` is the `sessionId` its own hooks carry
 //!   (`grok/fixtures/subagent-hermetic`), so hook and watcher keys coalesce.
@@ -327,14 +327,14 @@ fn grok_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
 }
 
-/// A transcript line decodes to nothing: it holds no turn end and no tool
-/// result to pair with the hooks' (the module doc), which carry every activity.
+/// A transcript line decodes to nothing, since the hooks carry every activity
+/// (the module doc).
 pub(crate) fn decode_grok_line(_path: &str, _source: &str, _v: Value) -> Vec<AgentEvent> {
     Vec::new()
 }
 
-/// A transcript line names no cwd (`grok/fixtures/tool-run-hermetic`), so
-/// [`grok_cwd_from_path`] is the cwd source.
+/// A line decodes to nothing (the module doc), so [`grok_cwd_from_path`] is
+/// the cwd source.
 pub(crate) fn extract_grok_cwd(_v: &Value) -> Option<PathBuf> {
     None
 }

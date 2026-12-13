@@ -386,8 +386,13 @@ mod tests {
         );
 
         let mut doc: Value = serde_json::from_str(&installed).unwrap();
-        doc["hooks"]["SessionStart"][0]["matcher"] = json!("*");
-        assert!(verify_schema(&doc.to_string()).issues.is_empty());
+        for every_fire in ["*", ""] {
+            doc["hooks"]["SessionStart"][0]["matcher"] = json!(every_fire);
+            assert!(
+                verify_schema(&doc.to_string()).issues.is_empty(),
+                "{every_fire:?}"
+            );
+        }
         doc["hooks"]["SessionStart"][0]["matcher"] = json!("new");
         assert_eq!(
             verify_schema(&doc.to_string()).issues,
