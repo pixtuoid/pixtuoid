@@ -1797,12 +1797,7 @@ mod tests {
             answer(
                 "answer-disconnected",
                 Answer::Sources {
-                    rows: vec![row(
-                        "kimi",
-                        "Kimi Code CLI",
-                        SourceState::Disconnected,
-                        false,
-                    )],
+                    rows: vec![row("cursor", "Cursor", SourceState::Disconnected, false)],
                 },
             ),
             answer(
