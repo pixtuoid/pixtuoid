@@ -589,7 +589,12 @@ fn falsified_claims(c: &Capture) -> Vec<String> {
             ));
         }
     }
-    if !dates.is_empty() && !dates.contains(captured) {
+    if dates.is_empty() {
+        bad.push(format!(
+            "{at}: `captured` {captured}: no stamp in its bytes dates it — a transcript \
+             keeps its write stamp only by a `harness::reads::WRITE_STAMPS` row"
+        ));
+    } else if !dates.contains(captured) {
         bad.push(format!(
             "{at}: `captured` {captured} contradicts the stamps in the bytes \
              ({dates:?}) — the recorder dates in UTC"
@@ -614,32 +619,58 @@ fn a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename() {
         utc,
         "the case is one where the two dates differ"
     );
-    let dir = tempfile::TempDir::new().expect("a temp dir");
     let rollout = format!(
         "rollout-{}-01a26dfd-713d-7a93-a508-7d0eb0c1005d.jsonl",
         local.strftime("%Y-%m-%dT%H-%M-%S")
     );
-    let line =
-        serde_json::json!({"timestamp": at.to_string(), "type": "session_meta", "payload": {}});
-    std::fs::write(dir.path().join(rollout), format!("{line}\n")).expect("write the rollout");
+    let dir = codex_rollout(&rollout, &at.to_string());
     for (captured, holds) in [(utc, true), (local.date(), false)] {
-        let provenance: Provenance = serde_json::from_value(serde_json::json!({
-            "origin": "recorded",
-            "cli": "codex",
-            "version": "codex-cli 0.177.4",
-            "captured": captured.to_string(),
-            "command": "just hermetic --record codex",
-            "deidentified": {"method": "decoder-allowlist", "blanked": 0},
-        }))
-        .expect("a record");
-        let c = Capture {
-            dir: dir.path().to_path_buf(),
-            source: "codex".to_owned(),
-            provenance_path: dir.path().join(pixtuoid_core::harness::PROVENANCE),
-            provenance,
-        };
-        let bad = falsified_claims(&c);
+        let bad = falsified_claims(&codex_capture(dir.path(), &captured.to_string()));
         assert_eq!(bad.is_empty(), holds, "captured {captured}: {bad:?}");
+    }
+}
+
+/// A capture none of whose units carries a stamp, as the strip leaves a line's
+/// write stamp that no `WRITE_STAMPS` row keeps, has a `captured` its bytes
+/// can't falsify.
+#[test]
+fn a_capture_its_bytes_cannot_date_is_falsified() {
+    let dir = codex_rollout(
+        "rollout-2026-12-13T06-00-56-01a26dfd-713d-7a93-a508-7d0eb0c1005d.jsonl",
+        "",
+    );
+    let bad = falsified_claims(&codex_capture(dir.path(), "2026-12-13"));
+    assert!(
+        bad.len() == 1 && bad[0].contains("no stamp in its bytes dates"),
+        "{bad:?}"
+    );
+}
+
+/// A temp dir holding one codex rollout named `name`, its one line stamped
+/// `timestamp`.
+fn codex_rollout(name: &str, timestamp: &str) -> tempfile::TempDir {
+    let dir = tempfile::TempDir::new().expect("a temp dir");
+    let line = serde_json::json!({"timestamp": timestamp, "type": "session_meta", "payload": {}});
+    std::fs::write(dir.path().join(name), format!("{line}\n")).expect("write the rollout");
+    dir
+}
+
+/// A codex capture of `dir` that its record says was `captured`.
+fn codex_capture(dir: &Path, captured: &str) -> Capture {
+    let provenance: Provenance = serde_json::from_value(serde_json::json!({
+        "origin": "recorded",
+        "cli": "codex",
+        "version": "codex-cli 0.177.4",
+        "captured": captured,
+        "command": "just hermetic --record codex",
+        "deidentified": {"method": "decoder-allowlist", "blanked": 0},
+    }))
+    .expect("a record");
+    Capture {
+        dir: dir.to_path_buf(),
+        source: "codex".to_owned(),
+        provenance_path: dir.join(pixtuoid_core::harness::PROVENANCE),
+        provenance,
     }
 }
 

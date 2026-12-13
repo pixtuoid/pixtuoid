@@ -2,13 +2,13 @@
   "origin": "recorded",
   "cli": "copilot",
   "version": "GitHub Copilot CLI 1.0.117.",
-  "captured": "2026-12-03",
+  "captured": "2026-12-13",
   "command": "just hermetic --record copilot",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 72
+    "blanked": 66
   },
-  "aimock": "1.48.1",
+  "aimock": "1.49.2",
   "script": "tests/sources/copilot/hermetic/esc-refusal.json",
   "dropped": {
     "os": "macos",
@@ -28,7 +28,7 @@
     }
   },
   "sentinel_reads": {
-    "7fbee2f0-38ac-472a-a438-3cd819ac4803/events.jsonl": [
+    "4dd91652-adec-48bb-8312-bb8ec81e803a/events.jsonl": [
       "2:/data/usage/cacheReadTokens"
     ]
   }

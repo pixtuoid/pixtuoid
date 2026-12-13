@@ -986,16 +986,9 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_with_no_write_stamp_to_order_by_has_no_merge() {
+    fn a_drive_of_hooks_alone_has_no_merge() {
         let none: [WireLine; 0] = [];
         assert!(Drive::hooks().merges(&none, &none).is_none());
-        let copilot = "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
-        assert!(
-            Drive::transcript("copilot", copilot)
-                .expect("copilot has a transcript")
-                .merges(&none, &none)
-                .is_none()
-        );
     }
 
     /// A claude-code hook line at `ms` in the root `s1`, the child `a1`'s with
