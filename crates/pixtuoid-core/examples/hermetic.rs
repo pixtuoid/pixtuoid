@@ -3737,6 +3737,21 @@ mod run {
                 second.path(),
                 "two replays at once would share their homes"
             );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let own = first.path().to_path_buf();
+                let snapshot = own.join("snapshot");
+                std::fs::create_dir(&snapshot).expect("a snapshot");
+                std::fs::write(snapshot.join("plugin.json"), "{}").expect("its file");
+                std::fs::set_permissions(&snapshot, std::fs::Permissions::from_mode(0o500))
+                    .expect("read-only");
+                drop(first);
+                assert!(
+                    !own.exists(),
+                    "a replay's sandbox goes with it, a CLI's read-only tree and all"
+                );
+            }
         }
 
         #[test]
