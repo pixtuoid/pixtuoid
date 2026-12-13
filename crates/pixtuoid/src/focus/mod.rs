@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn resolve_pid_misses_when_no_channel_exists() {
-        let s = slot("cursor", "ses_b", None);
+        let s = slot("kimi", "ses_b", None);
         assert_eq!(resolve_pid(&s, &no_paths(), &empty_table()), None);
         let r = slot("some-remote", "ses_c", None);
         assert_eq!(resolve_pid(&r, &no_paths(), &empty_table()), None);
@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(activated, Some(100), "the terminal app pid is activated");
 
         let mut called = false;
-        focus_agent(&slot("cursor", "s", None), &no_paths(), &t, |_| {
+        focus_agent(&slot("kimi", "s", None), &no_paths(), &t, |_| {
             called = true;
             true
         });

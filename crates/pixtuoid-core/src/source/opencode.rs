@@ -36,7 +36,7 @@ use crate::source::decoder::{
     DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_display, required,
 };
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
@@ -51,7 +51,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "oc",
     verified_version: "2.5.1",
     version_probe: Some(&["opencode", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: None,
     kind: SourceKind::Agent {
         transcript: None,

@@ -29,7 +29,7 @@ use crate::source::decoder::{
     MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
-    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField,
+    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
     SourceCaps, SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
@@ -43,7 +43,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "rx",
     verified_version: "2.61.0",
     version_probe: Some(&["reasonix", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: None,
     kind: SourceKind::Agent {
         transcript: None,

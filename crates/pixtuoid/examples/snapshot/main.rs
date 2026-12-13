@@ -670,7 +670,7 @@ fn main() -> Result<()> {
             rows: vec![
                 mk("claude-code", true),
                 mk("codex", true),
-                mk("cursor", false),
+                mk("kimi", false),
             ],
             selected: 0,
             elapsed_ms: 100_000,

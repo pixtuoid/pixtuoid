@@ -7,7 +7,7 @@
 use crate::install::target::MergeOutcome;
 use anyhow::Context;
 use saphyr::{LoadableYamlNode, YamlOwned};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 /// A merge's refusal of a document as it stands, `why` first: only its owner's
 /// edit repairs it, so a connect never does.
@@ -134,34 +134,6 @@ pub(crate) fn install_toml_tables<'a>(
         .with_context(|| refusal(format_args!("`{key}` is not an array of tables")))
 }
 
-/// Merge managed hook entries into `root`: for each `event`, drop any prior
-/// managed entry (keyed on `sentinel`) and push a fresh one built by
-/// `make_entry`. The entry SHAPE stays the caller's — the merge treats the entry
-/// opaquely, keying only on the sentinel.
-pub(crate) fn flat_json_merge_install(
-    mut root: Map<String, Value>,
-    events: &[&str],
-    sentinel: &str,
-    make_entry: impl Fn(&str) -> Value,
-    hook_command: &str,
-) -> anyhow::Result<Map<String, Value>> {
-    let hooks = root
-        .entry("hooks")
-        .or_insert_with(|| json!({}))
-        .as_object_mut()
-        .with_context(|| refusal("`hooks` is not an object"))?;
-    for ev in events {
-        let entries = hooks
-            .entry(*ev)
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
-            .with_context(|| refusal(format_args!("`hooks.{ev}` is not an array")))?;
-        entries.retain(|entry| !is_flat_managed(entry, sentinel));
-        entries.push(make_entry(hook_command));
-    }
-    Ok(root)
-}
-
 /// Drop `key` from `parent` when it is an EMPTY object/array. Anything with
 /// content (a foreign plugin's entry, the user's own allowlist members) is left
 /// exactly as found.
@@ -179,41 +151,7 @@ pub(crate) fn prune_empty_root(root: &mut Value, key: &str) {
     }
 }
 
-/// Remove managed hook entries (keyed on `sentinel`) from `doc`, then drop any
-/// event key whose array went empty and the `hooks` object if it emptied. A
-/// target-specific key the install set (Cursor's `version`) is deliberately
-/// preserved — this only touches `hooks`.
-pub(crate) fn flat_json_merge_uninstall(mut doc: Value, sentinel: &str) -> Value {
-    let Some(root) = doc.as_object_mut() else {
-        return doc;
-    };
-    let Some(Value::Object(hooks_obj)) = root.get_mut("hooks") else {
-        return doc;
-    };
-    for (_ev, list) in hooks_obj.iter_mut() {
-        if let Some(arr) = list.as_array_mut() {
-            arr.retain(|entry| !is_flat_managed(entry, sentinel));
-        }
-    }
-    let to_remove: Vec<String> = hooks_obj
-        .iter()
-        .filter_map(|(k, v)| match v.as_array() {
-            Some(a) if a.is_empty() => Some(k.clone()),
-            _ => None,
-        })
-        .collect();
-    for k in to_remove {
-        hooks_obj.shift_remove(&k);
-    }
-    prune_empty(root, "hooks");
-    doc
-}
-
-pub(crate) fn is_flat_managed(entry: &Value, sentinel: &str) -> bool {
-    entry.get(sentinel).and_then(|v| v.as_bool()) == Some(true)
-}
-
-/// [`is_flat_managed`] for a TOML entry.
+/// Whether a TOML hook entry is one pixtuoid wrote: its sentinel is `true`.
 pub(crate) fn is_toml_managed(entry: &toml_edit::Table) -> bool {
     entry
         .get(crate::install::SENTINEL_KEY)
@@ -221,49 +159,8 @@ pub(crate) fn is_toml_managed(entry: &toml_edit::Table) -> bool {
         == Some(true)
 }
 
-/// Parse flat-JSON `content`, REFUSE a valid-but-non-object root (which would
-/// otherwise be coerced to `{}`, dropping the user's document), run `mutate` on
-/// its object (`null` reads as `{}`), and package a `MergeOutcome` whose `changed`
-/// is a SEMANTIC parsed-doc diff — a byte diff would churn the user's formatting.
-/// The guard lives HERE, once, so a future flat-JSON target cannot forget it.
-pub(crate) fn flat_json_merge_outcome_install(
-    content: &str,
-    what: &str,
-    mutate: impl FnOnce(Map<String, Value>) -> anyhow::Result<Map<String, Value>>,
-) -> anyhow::Result<MergeOutcome> {
-    let doc = parse_json_or_empty(content)?;
-    let root = match doc.clone() {
-        Value::Object(m) => m,
-        Value::Null => Map::new(),
-        _ => anyhow::bail!(refusal(format_args!(
-            "{what} is valid JSON but not an object"
-        ))),
-    };
-    let merged = Value::Object(mutate(root)?);
-    let changed = merged != doc;
-    Ok(MergeOutcome {
-        content: emit_json(content, &merged)?,
-        changed,
-    })
-}
-
-/// The uninstall twin, deliberately UNGUARDED on a non-object root — uninstall
-/// must stay a clean no-op on a foreign non-object document, never error.
-pub(crate) fn flat_json_merge_outcome_uninstall(
-    content: &str,
-    mutate: impl FnOnce(Value) -> Value,
-) -> anyhow::Result<MergeOutcome> {
-    let doc = parse_json_or_empty(content)?;
-    let cleaned = mutate(doc.clone());
-    let changed = cleaned != doc;
-    Ok(MergeOutcome {
-        content: emit_json(content, &cleaned)?,
-        changed,
-    })
-}
-
-/// The TOML analog: `mutate` edits the user's own [`toml_edit::DocumentMut`], so
-/// what it leaves unopened keeps its bytes.
+/// Run `mutate` on the user's own [`toml_edit::DocumentMut`], so what it leaves
+/// unopened keeps its bytes, and report a SEMANTIC parsed-doc diff as `changed`.
 pub(crate) fn toml_merge_outcome(
     content: &str,
     mutate: impl FnOnce(&mut toml_edit::DocumentMut) -> anyhow::Result<()>,
@@ -294,10 +191,16 @@ pub(crate) fn emit_json(content: &str, value: &Value) -> anyhow::Result<String> 
 /// or map the removal empties goes with it, and so does a list item once it empties one
 /// of the item's members, as Claude Code's `{matcher, hooks}` group does when its `hooks`
 /// held only shim entries.
+///
+/// `changed` is a SEMANTIC parsed-doc diff, since a byte diff would churn the user's
+/// formatting. A valid non-object root is no error: a disconnect never fails on one.
 pub(crate) fn strip_shim_json(content: &str) -> anyhow::Result<MergeOutcome> {
-    flat_json_merge_outcome_uninstall(content, |mut doc| {
-        strip_shim_value(&mut doc);
-        doc
+    let doc = parse_json_or_empty(content)?;
+    let mut cleaned = doc.clone();
+    strip_shim_value(&mut cleaned);
+    Ok(MergeOutcome {
+        changed: cleaned != doc,
+        content: emit_json(content, &cleaned)?,
     })
 }
 
@@ -766,10 +669,6 @@ mod tests {
 
     #[test]
     fn a_json_rewrite_ends_with_a_newline_in_the_files_line_ending() {
-        let add = |mut d: Map<String, Value>| {
-            d.insert("b".into(), json!(2));
-            Ok(d)
-        };
         for (before, kept, added) in [
             (
                 "{\r\n  \"a\": 1\r\n}\r\n",
@@ -782,10 +681,10 @@ mod tests {
                 "{\n  \"a\": 1,\n  \"b\": 2\n}\n",
             ),
         ] {
-            let out = flat_json_merge_outcome_install(before, "c", add).unwrap();
-            assert_eq!(out.content, added);
-            let out = flat_json_merge_outcome_uninstall(before, |d| d).unwrap();
-            assert_eq!(out.content, kept);
+            let mut doc = parse_json_or_empty(before).unwrap();
+            doc["b"] = json!(2);
+            assert_eq!(emit_json(before, &doc).unwrap(), added);
+            assert_eq!(strip_shim_json(before).unwrap().content, kept);
         }
     }
 
@@ -841,38 +740,8 @@ command = \"notify-send done\" # theirs
     }
 
     #[test]
-    fn flat_json_merge_outcome_install_refuses_a_valid_non_object_root() {
-        for content in ["[1, 2, 3]", "\"hello\"", "42", "true"] {
-            let err = flat_json_merge_outcome_install(content, "settings", Ok)
-                .unwrap_err()
-                .to_string();
-            assert!(err.contains("not an object"), "{content}: {err}");
-        }
-        for ok in ["", "null", "{}"] {
-            assert!(
-                flat_json_merge_outcome_install(ok, "settings", Ok).is_ok(),
-                "{ok}"
-            );
-        }
-    }
-
-    #[test]
-    fn flat_json_merge_outcome_install_reads_a_null_root_as_an_empty_object() {
-        let out = flat_json_merge_outcome_install("null", "settings", |mut d| {
-            d.insert("k".into(), json!(1));
-            Ok(d)
-        })
-        .unwrap();
-        assert!(out.changed);
-        assert_eq!(
-            serde_json::from_str::<Value>(&out.content).unwrap(),
-            json!({"k": 1})
-        );
-    }
-
-    #[test]
-    fn flat_json_merge_outcome_uninstall_is_a_clean_noop_on_a_non_object_root() {
-        let out = flat_json_merge_outcome_uninstall("[1, 2, 3]", |d| d).unwrap();
+    fn a_strip_never_errors_on_a_non_object_root() {
+        let out = strip_shim_json("[1, 2, 3]").unwrap();
         assert!(!out.changed);
     }
 
@@ -890,32 +759,13 @@ command = \"notify-send done\" # theirs
     }
 
     #[test]
-    fn an_uninstall_keeps_the_order_of_the_users_keys() {
-        let doc = json!({
-            "hooks": {
-                "A": [{"command": "ours", "_pixtuoid": true}],
-                "B": [{"command": "theirs"}],
-                "C": [{"command": "theirs too"}],
-            },
-            "after": {"emptied": [], "kept": 1, "last": 2},
-        });
-        let out = flat_json_merge_uninstall(doc, "_pixtuoid");
-        let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-        assert_eq!(keys(&out["hooks"]), ["B", "C"]);
-        let mut after = out["after"].as_object().unwrap().clone();
+    fn a_prune_keeps_the_order_of_the_users_keys() {
+        let mut after = json!({"emptied": [], "kept": 1, "last": 2})
+            .as_object()
+            .unwrap()
+            .clone();
         prune_empty(&mut after, "emptied");
-        assert_eq!(keys(&Value::Object(after)), ["kept", "last"]);
-    }
-
-    #[test]
-    fn flat_json_merge_uninstall_returns_non_object_unchanged() {
-        let arr = json!([1, 2, 3]);
-        assert_eq!(flat_json_merge_uninstall(arr.clone(), "_pixtuoid"), arr);
-        let scalar = json!(42);
-        assert_eq!(
-            flat_json_merge_uninstall(scalar.clone(), "_pixtuoid"),
-            scalar
-        );
+        assert_eq!(after.keys().collect::<Vec<_>>(), ["kept", "last"]);
     }
 
     #[test]

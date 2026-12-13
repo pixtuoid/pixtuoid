@@ -255,7 +255,7 @@ mod tests {
     #[test]
     fn a_fresh_pid_per_hook_never_arms_and_never_accumulates() {
         let mut b = Bindings::default();
-        let agent = AgentId::from_parts("cursor", "sess-A");
+        let agent = AgentId::from_parts("codewhale", "sess-A");
         for wrapper_pid in [4808, 5379, 8924, 9869, 13594] {
             assert!(
                 !b.sight(wrapper_pid, agent, GUESS),
@@ -277,7 +277,7 @@ mod tests {
     #[test]
     fn an_interleaved_pid_resets_the_corroboration() {
         let mut b = Bindings::default();
-        let a = AgentId::from_parts("cursor", "sess-A");
+        let a = AgentId::from_parts("codewhale", "sess-A");
         assert!(!b.sight(100, a, GUESS));
         assert!(
             !b.sight(200, a, GUESS),
@@ -330,7 +330,7 @@ mod tests {
             for n in 0..3 {
                 b.sight(
                     10_000 + hook,
-                    AgentId::from_parts("cursor", &format!("s{n}")),
+                    AgentId::from_parts("codewhale", &format!("s{n}")),
                     GUESS,
                 );
             }
@@ -372,7 +372,7 @@ mod tests {
         };
         let mut wrapper = crate::test_child::sleeper();
         let pid = i32::try_from(wrapper.id()).expect("pid fits i32");
-        let once_seen = AgentId::from_parts("cursor", "sess-A");
+        let once_seen = AgentId::from_parts("codewhale", "sess-A");
         watch.note(pid, once_seen, GUESS);
         let witness = AgentId::from_parts("opencode", "ses_witness");
         watch.note(pid, witness, FACT);

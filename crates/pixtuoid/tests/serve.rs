@@ -215,7 +215,7 @@ async fn handshake(link: &PairLink, local: Ipv4Addr) -> std::io::Result<TlsStrea
     connector.connect(name, tcp).await
 }
 
-/// A HOME of its own, where cursor is connected, and one hook endpoint.
+/// A HOME of its own, where kimi is connected, and one hook endpoint.
 struct World {
     home: tempfile::TempDir,
     env: SandboxEnv,
@@ -239,7 +239,7 @@ impl World {
         // The hook path it installs is one nothing here runs.
         let connect = world
             .pixtuoid()
-            .args(["connect", "cursor"])
+            .args(["connect", "kimi"])
             .env("PIXTUOID_HOOK", env!("CARGO_BIN_EXE_pixtuoid"))
             .output()
             .expect("it runs");
@@ -322,9 +322,9 @@ impl World {
     async fn start_session<F: Future<Output = ()>>(&self, repo: &str, sees: F) {
         let line = format!(
             concat!(
-                r#"{{"session_id":"s-{}","hook_event_name":"sessionStart","#,
-                r#""workspace_roots":["/canary-parent/{}"],"transcript_path":null,"#,
-                r#""_pixtuoid_source":"cursor"}}"#,
+                r#"{{"session_id":"s-{}","hook_event_name":"SessionStart","#,
+                r#""cwd":"/canary-parent/{}","client_type":"","#,
+                r#""_pixtuoid_source":"kimi"}}"#,
                 "\n"
             ),
             repo, repo
@@ -400,7 +400,7 @@ async fn a_device_pairs_and_reads_an_office_that_names_only_the_repo() {
         "a line names the machine: {}",
         device.received
     );
-    for private in ["canary-parent", "s-canary-repo", "workspace_roots"] {
+    for private in ["canary-parent", "s-canary-repo", "client_type"] {
         assert!(
             !device.received.contains(private),
             "{private} left the machine: {}",
@@ -531,10 +531,10 @@ async fn a_device_lists_the_agent_clis_with_no_path_and_keeps_its_stream() {
     let Answer::Sources { rows } = device.ask(&Ask::Sources).await else {
         panic!("a server knows this ask");
     };
-    let cursor = rows.iter().find(|row| row.id() == "cursor");
-    let cursor = cursor.expect("every registered source has a row");
-    assert_eq!(cursor.display_name(), "Cursor CLI");
-    assert_eq!(cursor.state(), SourceState::Connected);
+    let kimi = rows.iter().find(|row| row.id() == "kimi");
+    let kimi = kimi.expect("every registered source has a row");
+    assert_eq!(kimi.display_name(), "Kimi Code CLI");
+    assert_eq!(kimi.state(), SourceState::Connected);
 
     world.start_session("canary", device.sees("canary")).await;
     let home = world.home.path().to_str().expect("a UTF-8 path");

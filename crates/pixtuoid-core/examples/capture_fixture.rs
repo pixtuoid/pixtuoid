@@ -1,8 +1,6 @@
 //! Record a conformance fixture from the bytes a real agent CLI actually sent.
-//! Worked examples, the rules, and why this is Rust and not the shell script it
-//! replaces: `tests/sources/README.md`.
-//!
-//! ⚠ BILLED — runs one real model turn on that provider's account.
+//! The rules, and why this is Rust and not the shell script it replaces:
+//! `tests/sources/README.md`.
 //!
 //! It records the SHIM'S OUTPUT, by pointing `PIXTUOID_SOCKET` at a listener of
 //! our own — the one seam that does not care how the payload reached the shim.
@@ -30,20 +28,15 @@ mod recorder {
     use pixtuoid_core::source::{AgentEvent, registry, resolved_source_root};
 
     use pixtuoid_core::harness::hermetic::{self, MANIFEST, Manifest, PerOs, TURN_BUDGET};
-    use pixtuoid_core::harness::host::{
-        DirReaders, HeldDir, SandboxEnv, built, connect, fresh_private_dir, warmed_shim_dir,
-    };
-    use pixtuoid_core::harness::plan::{
-        AbsPath, CapturePlan, DaemonPlan, Invocation, KEYCHAINS, Operator, Sink,
-    };
+    use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir};
+    use pixtuoid_core::harness::plan::{CapturePlan, DaemonPlan, Invocation};
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
         DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
         ProcessExit, SecondTurn, ServerStop, WireLine, canonical_capture, capture_base,
-        capture_files_under, capture_root, capture_workspace, capture_workspace_tail, files_under,
-        meta_file_of, new_copy_of, outlived, replaced, required_version_probe, slashed_under,
-        sources_root, version_answer, wait_until, wire_units,
+        capture_files_under, capture_workspace_tail, files_under, meta_file_of, outlived,
+        required_version_probe, slashed_under, sources_root, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -59,15 +52,6 @@ mod recorder {
             .map(|why| why.trim().to_owned())
     }
 
-    /// [`CaptureRecord::exited_as_scripted`] for `source`'s profiled `scenario`.
-    fn exited_as_scripted(source: &str, scenario: &str, record: &CaptureRecord) -> bool {
-        hermetic::profile(source)
-            .and_then(|p| p.scenario(scenario))
-            .map_or(record.end == ProcessExit::Exited(0), |s| {
-                record.exited_as_scripted(s.shape)
-            })
-    }
-
     /// The most a run's copied driver dir adds to the run dir: one that does not
     /// pass carries it into an upload kept for days, beside everything else the
     /// run left.
@@ -76,30 +60,6 @@ mod recorder {
     /// What stands in a copied file's text and path for the operator's identity:
     /// a valid file name on every OS, which `<redacted>` is not on Windows.
     const REDACTED: &str = "REDACTED";
-
-    /// Where `plan`'s run copies its [`driver_dir`], if it may: only a
-    /// [scripted](CapturePlan::scripted) raw capture. An operator's billed
-    /// capture may hold real credentials in its driver's logs. A sandboxed
-    /// run's logs hold the operator's identity through the account variables
-    /// the sandbox inherits ([`inherited`](pixtuoid_core::harness::host::inherited))
-    /// and their git identity; its `HOME` is the sandbox's own.
-    /// [`copy_driver_dir`] redacts those.
-    fn driver_destination(plan: &CapturePlan) -> Option<PathBuf> {
-        match &plan.sink {
-            Sink::Raw { out, .. } if plan.scripted() => Some(out.as_path().join(DRIVER_COPY)),
-            _ => None,
-        }
-    }
-
-    /// Whether `plan`'s capture, as `record` tells it, worked: it captured
-    /// something (`wrote`), it is whole, every turn it planned ran, and each
-    /// ended as scripted.
-    fn capture_worked(plan: &CapturePlan, record: &CaptureRecord, wrote: &[PathBuf]) -> bool {
-        !wrote.is_empty()
-            && record.incomplete.is_none()
-            && (plan.second_turn().is_none() || record.second_turn.is_some())
-            && exited_as_scripted(&plan.source, &plan.scenario, record)
-    }
 
     /// `text` with every needle replaced by [`REDACTED`], a longer needle first
     /// where two start at one place.
@@ -183,44 +143,37 @@ mod recorder {
         Ok(DriverCopy { files, notices })
     }
 
-    /// Copy the driver's logs in `scratch` into `run_copy`, where a scripted
-    /// run's upload finds them, redacting `needles()`. A copy that is whole
-    /// leaves `scratch` to its drop; otherwise, or with no copy, `scratch` is
-    /// kept, and named in `log`, when its driver left anything in [`driver_dir`].
+    /// Copy the driver's logs in `scratch` into `into`, where the run's upload
+    /// finds them, redacting `needles()`. A copy that is whole leaves `scratch`
+    /// to its drop; otherwise `scratch` is kept, and named in `log`.
     fn keep_scratch(
         scratch: &mut tempfile::TempDir,
-        run_copy: Option<&Path>,
+        into: &Path,
         needles: impl FnOnce() -> BTreeSet<String>,
         log: &mut impl Write,
     ) {
-        // The scratch holds the only complete logs when the copy is not whole.
-        let mut whole = true;
-        if let Some(into) = run_copy {
-            match copy_driver_dir(
-                &driver_dir(scratch.path()),
-                into,
-                &needles(),
-                DRIVER_CAP_BYTES,
-            ) {
-                Ok(copy) => {
-                    copy.notices.iter().for_each(|n| {
-                        let _ = writeln!(log, "{n}");
-                    });
-                    whole = copy.notices.is_empty();
-                    if copy.files > 0 {
-                        let _ =
-                            writeln!(log, "the driver's logs are copied into {}", into.display());
-                    }
+        let whole = match copy_driver_dir(
+            &driver_dir(scratch.path()),
+            into,
+            &needles(),
+            DRIVER_CAP_BYTES,
+        ) {
+            Ok(copy) => {
+                copy.notices.iter().for_each(|n| {
+                    let _ = writeln!(log, "{n}");
+                });
+                if copy.files > 0 {
+                    let _ = writeln!(log, "the driver's logs are copied into {}", into.display());
                 }
-                Err(e) => {
-                    whole = false;
-                    let _ = writeln!(log, "the driver copy failed: {e}");
-                }
+                copy.notices.is_empty()
             }
-        }
-        let left =
-            std::fs::read_dir(driver_dir(scratch.path())).is_ok_and(|mut d| d.next().is_some());
-        if left && !(run_copy.is_some() && whole) {
+            Err(e) => {
+                let _ = writeln!(log, "the driver copy failed: {e}");
+                false
+            }
+        };
+        // The scratch holds the only complete logs when the copy is not whole.
+        if !whole {
             scratch.disable_cleanup(true);
             let _ = writeln!(
                 log,
@@ -230,35 +183,18 @@ mod recorder {
         }
     }
 
-    /// The recorder's scratch, whose driver's logs [`keep_scratch`] keeps as
-    /// it drops, so a run that exits on an error keeps them too; only a
-    /// capture that [worked](Self::worked), with no run copy, lets them go.
+    /// The recorder's scratch, whose driver's logs [`keep_scratch`] copies as
+    /// it drops, so a run that exits on an error copies them too.
     struct Scratch {
         dir: tempfile::TempDir,
-        /// Where a scripted run's logs are copied however it ran: only the
-        /// verdict its tier reaches after this exits says whether it passed,
-        /// and the tier drops a passing run's copy.
-        run_copy: Option<PathBuf>,
+        /// Where its logs are copied however the run went: only the verdict
+        /// its tier reaches after this exits says whether it passed, and the
+        /// tier drops a passing run's copy.
+        run_copy: PathBuf,
         needles: fn() -> BTreeSet<String>,
-        /// Set only once the capture is known to have worked.
-        worked: bool,
     }
 
     impl Scratch {
-        /// `dir`, whose logs a copy into `run_copy` redacts `needles()` from.
-        fn new(
-            dir: tempfile::TempDir,
-            run_copy: Option<PathBuf>,
-            needles: fn() -> BTreeSet<String>,
-        ) -> Self {
-            Self {
-                dir,
-                run_copy,
-                needles,
-                worked: false,
-            }
-        }
-
         fn path(&self) -> &Path {
             self.dir.path()
         }
@@ -266,40 +202,13 @@ mod recorder {
 
     impl Drop for Scratch {
         fn drop(&mut self) {
-            if self.run_copy.is_some() || !self.worked {
-                keep_scratch(
-                    &mut self.dir,
-                    self.run_copy.as_deref(),
-                    self.needles,
-                    &mut std::io::stderr(),
-                );
-            }
+            keep_scratch(
+                &mut self.dir,
+                &self.run_copy,
+                self.needles,
+                &mut std::io::stderr(),
+            );
         }
-    }
-
-    /// Why this host may not write into the committed corpus, which only a
-    /// `committed` write reaches: a raw capture is any host's.
-    fn corpus_refusal(committed: bool) -> Option<&'static str> {
-        CORPUS_REFUSAL.filter(|_| committed)
-    }
-
-    /// Why a committed capture with no [`Operator`] is refused: its bytes are
-    /// scanned for theirs.
-    const NO_OPERATOR: &str = "a committed capture names the operator it scans for";
-
-    /// Why this host may not run `plan`, if it may not: a committed write off
-    /// Unix, or with no operator, or a workspace whose parent the recorder may
-    /// not clear.
-    fn plan_refusal(plan: &CapturePlan) -> Option<String> {
-        let committed = matches!(plan.sink, Sink::Committed { .. });
-        corpus_refusal(committed)
-            .map(str::to_owned)
-            .or_else(|| (committed && plan.operator.is_none()).then(|| NO_OPERATOR.to_owned()))
-            .or_else(|| {
-                plan.workspace
-                    .as_ref()
-                    .and_then(|ws| workspace_refusal(ws.as_path()))
-            })
     }
 
     /// Why `ws` is not a workspace the recorder may clear, if it is not.
@@ -344,7 +253,7 @@ mod recorder {
 
     pub(crate) fn main() -> std::io::Result<()> {
         let args: Vec<String> = std::env::args().skip(1).collect();
-        let invocation = match Invocation::parse_process(&args) {
+        let invocation = match Invocation::parse(&args) {
             Ok(invocation) => invocation,
             Err(e) => {
                 eprintln!("{e}\n{}", Invocation::usage());
@@ -370,72 +279,7 @@ mod recorder {
                 }
             },
             Invocation::Plan(file) => run(&CapturePlan::read(&file)?),
-            Invocation::Capture(plan) => isolated(&plan, operator(git_config)),
         }
-    }
-
-    /// An operator's capture, run in a sandbox as a hermetic one is
-    /// ([`SandboxEnv`]): it holds only pixtuoid's own hook for the source, so
-    /// no hook the operator installed reaches the tap; Cursor also runs Claude
-    /// Code's user hooks (`source/cursor.rs`'s module doc). The CLI
-    /// authenticates from the operator's keychain, which alone of their home it
-    /// reaches.
-    fn isolated(plan: &CapturePlan, operator: Operator) -> std::io::Result<()> {
-        let (pixtuoid, shim) = (built("pixtuoid")?, built("pixtuoid-hook")?);
-        let dir = HeldDir::capture_sandbox(&capture_root()?)?;
-        let bin = dir.path().join("bin");
-        warmed_shim_dir(&bin, &shim)?;
-        let env = SandboxEnv::new(dir.path(), hermetic::home_vars(&plan.source), &[&bin])?;
-        link_keychains(&env, operator.keychains.as_ref())?;
-        connect(&env, &pixtuoid, &plan.source, &mut std::io::sink())?;
-        let abs = |p: PathBuf| AbsPath::try_from(p).map_err(std::io::Error::other);
-        let plan = isolated_plan(
-            plan,
-            abs(dir.path().to_path_buf())?,
-            abs(capture_workspace()?)?,
-            operator,
-        );
-        let status = env
-            .command(std::env::current_exe()?)
-            .args(Invocation::plan_args(&plan.write_to(dir.path())?))
-            .status()?;
-        drop(dir);
-        std::process::exit(status.code().unwrap_or(1));
-    }
-
-    /// `plan` as its sandboxed run reads it: every home inside `within`, the
-    /// workspace and the operator read on the host, before the homes moved.
-    fn isolated_plan(
-        plan: &CapturePlan,
-        within: AbsPath,
-        workspace: AbsPath,
-        operator: Operator,
-    ) -> CapturePlan {
-        CapturePlan {
-            within: Some(within),
-            workspace: Some(workspace),
-            operator: Some(operator),
-            ..plan.clone()
-        }
-    }
-
-    /// The sandbox's `HOME` linking the operator's `keychains`, where they exist.
-    fn link_keychains(env: &SandboxEnv, keychains: Option<&AbsPath>) -> std::io::Result<()> {
-        let (Some(keychains), Some(home)) = (
-            keychains.map(AbsPath::as_path).filter(|k| k.is_dir()),
-            env.var_os("HOME"),
-        ) else {
-            return Ok(());
-        };
-        let link = Path::new(home).join(KEYCHAINS);
-        if let Some(parent) = link.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(keychains, link)?;
-        #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(keychains, link)?;
-        Ok(())
     }
 
     /// Why `payloads` are not all `source`'s own, if they are not: a hook outside
@@ -458,21 +302,9 @@ mod recorder {
         })
     }
 
-    /// [`foreign_hooks`] for a `sink` that commits: a raw capture is evidence
-    /// of whatever ran.
-    fn committed_foreign_hooks(
-        sink: &Sink,
-        source: &str,
-        payloads: &[impl AsRef<str>],
-    ) -> Option<String> {
-        matches!(sink, Sink::Committed { .. })
-            .then(|| foreign_hooks(source, payloads))
-            .flatten()
-    }
-
     /// One capture, as `plan` spells it.
     fn run(plan: &CapturePlan) -> std::io::Result<()> {
-        if let Some(why) = plan_refusal(plan) {
+        if let Some(why) = workspace_refusal(plan.workspace.as_path()) {
             eprintln!("{why}");
             std::process::exit(2);
         }
@@ -488,44 +320,29 @@ mod recorder {
             std::process::exit(2);
         };
 
-        let dest = match &plan.sink {
-            Sink::Raw { out, .. } => out.as_path().to_path_buf(),
-            Sink::Committed { .. } => scenario_dest(&sources_root(), &source, &scenario),
-        };
+        let dest = plan.out.as_path();
         let root = resolved_source_root(&source);
-        if let Some(why) = plan
-            .within
-            .as_ref()
-            .and_then(|w| harvest_root_refusal(root.as_deref(), w.as_path()))
-        {
+        if let Some(why) = harvest_root_refusal(root.as_deref(), plan.within.as_path()) {
             eprintln!("{why}");
             std::process::exit(2);
         }
-        // Before the billed turn: a record that does not parse fails here, and
-        // so does a CLI that tells no version.
-        Provenance::read_if_any(&dest.join(PROVENANCE))?;
-        let (cli, version) = cli_identity(plan, descriptor, probe_version)?;
+        let cli = registered_cli(descriptor)?;
 
-        let ws = match &plan.workspace {
-            Some(ws) => ws.as_path().to_path_buf(),
-            None => capture_workspace()?,
-        };
-        let (workspace, _recording) = prepare_workspace(ws, plan.seed.as_ref())?;
+        let (workspace, _recording) =
+            prepare_workspace(plan.workspace.as_path().to_path_buf(), plan.seed.as_ref())?;
         // Before the daemon, so it drops after the daemon's kill, its log whole.
-        let mut scratch = Scratch::new(
-            tempfile::tempdir()?,
-            driver_destination(plan),
-            operator_identity,
-        );
+        let scratch = Scratch {
+            dir: tempfile::tempdir()?,
+            run_copy: dest.join(DRIVER_COPY),
+            needles: operator_identity,
+        };
         let endpoint = Endpoint::in_dir(scratch.path(), "capture");
         let tap = Tap::bind(
             &endpoint,
-            plan.tee
-                .as_ref()
-                .map(|t| Endpoint::at(t.as_path().to_path_buf())),
+            Some(Endpoint::at(plan.tee.as_path().to_path_buf())),
         )?;
 
-        println!("capturing {source}/{scenario} — one real model turn");
+        println!("capturing {source}/{scenario}");
         let started = SystemTime::now();
         let wiring = CliWiring {
             endpoint: &endpoint,
@@ -538,19 +355,19 @@ mod recorder {
             &wiring,
             &env,
         )?;
-        let budget = turn_budget(plan);
+        let budget = *TURN_BUDGET.here();
         let end = run_turn(wired(&cmd, &workspace, &wiring, &env)?, budget)?;
         let give_up_reason = give_up_reason(scratch.path());
-        let second_outcome = match plan.second_turn() {
+        let second_outcome = match &plan.second_turn {
             Some(_) if end == ProcessExit::OutOfTime => {
                 eprintln!("the first turn outran its budget, so its second turn did not run");
                 None
             }
             Some(words) => {
                 tap.settle();
-                let born = root.as_deref().map_or_else(Vec::new, |r| {
-                    born_watched(&source, r, started, plan.sandboxed())
-                });
+                let born = root
+                    .as_deref()
+                    .map_or_else(Vec::new, |r| born_watched(&source, r, started));
                 match first_session(&source, &tap.payloads(), &born) {
                     Some(session) => {
                         let turn: Vec<String> =
@@ -582,32 +399,24 @@ mod recorder {
         let payloads = tap.payloads();
         let incomplete = incomplete(tap.stopped(), daemon_stop);
 
-        // A committed capture is complete or not written at all.
-        let incomplete = match incomplete {
-            Some(e) if matches!(plan.sink, Sink::Committed { .. }) => return Err(e),
-            kept => kept,
-        };
-        if let Some(why) = committed_foreign_hooks(&plan.sink, &source, &payloads) {
-            return Err(std::io::Error::other(why));
-        }
-        std::fs::create_dir_all(&dest)?;
+        std::fs::create_dir_all(dest)?;
         let mut wrote: Vec<PathBuf> = Vec::new();
 
         // A source can be BOTH: CC's tool run is in the transcript while its
         // permission gate is a hook event, so the two are harvested together.
         if let Some(root) = root.as_deref() {
-            for fresh in born_watched(&source, root, started, plan.sandboxed()) {
-                wrote.extend(place_harvested(&source, &fresh, &dest)?);
+            for fresh in born_watched(&source, root, started) {
+                wrote.extend(place_harvested(&source, &fresh, dest)?);
             }
         }
         if !payloads.is_empty() {
-            wrote.push(write_payloads(&payloads, &dest)?);
+            wrote.push(write_payloads(&payloads, dest)?);
         }
 
         let capture = CaptureRecord {
             workspace: std::fs::canonicalize(&workspace).unwrap_or(workspace),
             cli,
-            version,
+            version: plan.cli_version.as_str().to_owned(),
             end,
             give_up_reason,
             incomplete: incomplete.as_ref().map(ToString::to_string),
@@ -615,66 +424,20 @@ mod recorder {
             server_stop,
             note_survived,
         };
-        let Sink::Committed { command, prompt } = &plan.sink else {
-            // An empty raw capture is still recorded: a hook that never fired
-            // is evidence about the run, which a missing record would hide.
-            std::fs::write(
-                dest.join(CAPTURE_RECORD),
-                format!("{}\n", serde_json::to_string_pretty(&capture)?),
-            )?;
-            for p in &wrote {
-                println!(
-                    "wrote raw {} ({} units)",
-                    p.display(),
-                    count_units(&source, p)
-                );
-            }
-            scratch.worked = capture_worked(plan, &capture, &wrote);
-            return incomplete.map_or(Ok(()), Err);
-        };
-        if wrote.is_empty() {
-            return Err(std::io::Error::other(format!(
-                "captured nothing — no hook fired and no transcript was created{}; did the turn run?",
-                root.map(|r| format!(" under {}", r.display()))
-                    .unwrap_or_default()
-            )));
-        }
-
-        let (deidentified, not_json, sentinel_reads) = deidentify(&source, &wrote, |file| {
-            slashed_under(&dest, &replaced(file))
-        })?;
-        report_not_json(&not_json);
-        let record_path = write_provenance(
-            &dest,
-            Recorded {
-                prompt: prompt.clone(),
-                seed: plan.seed.clone(),
-                sentinel_reads,
-                ..record(
-                    &capture.cli,
-                    &capture.version,
-                    today(),
-                    command.as_str(),
-                    deidentified.clone(),
-                )?
-            },
+        // An empty raw capture is still recorded: a hook that never fired
+        // is evidence about the run, which a missing record would hide.
+        std::fs::write(
+            dest.join(CAPTURE_RECORD),
+            format!("{}\n", serde_json::to_string_pretty(&capture)?),
         )?;
         for p in &wrote {
-            println!("wrote {} ({} units)", p.display(), count_units(&source, p));
+            println!(
+                "wrote raw {} ({} units)",
+                p.display(),
+                count_units(&source, p)
+            );
         }
-        let Deidentified::Stripped { blanked } = &deidentified;
-        println!("blanked {blanked} subtrees no decoder reads");
-        let pii = match &plan.operator {
-            Some(operator) => refuse_on_pii(&wrote, &record_path, &operator.identity),
-            None => Err(std::io::Error::other(NO_OPERATOR)),
-        };
-        if end != ProcessExit::Exited(0) {
-            eprintln!("WARNING: the CLI exited ({end}) — this capture may be truncated");
-        }
-        pii?;
-        scratch.worked = capture_worked(plan, &capture, &wrote);
-        println!("next: just test conformance   then   cargo insta review");
-        Ok(())
+        incomplete.map_or(Ok(()), Err)
     }
 
     /// [`deidentify`]'s answer.
@@ -710,7 +473,7 @@ mod recorder {
         captured: jiff::civil::Date,
         notices: &mut impl Write,
     ) -> Result<std::io::Result<()>, &'static str> {
-        promote_unless_refused(corpus_refusal(true), run, root, needles, captured, notices)
+        promote_unless_refused(CORPUS_REFUSAL, run, root, needles, captured, notices)
     }
 
     /// [`promote`], unless `refusal` says this host may not write the corpus; the
@@ -729,8 +492,7 @@ mod recorder {
         }
     }
 
-    /// Replaces the fixture's bytes whole, where a live recording writes `.new`
-    /// beside them: the old ones are git's. A run whose record equals theirs but
+    /// Replaces the fixture's bytes whole: the old ones are git's. A run whose record equals theirs but
     /// for `captured` and `deidentified`, the strip's tally of what it took, and
     /// whose bytes and reads match theirs up to ids and clocks, leaves both be.
     fn promote(
@@ -772,7 +534,7 @@ mod recorder {
             fresh.push(to);
         }
         // Before the strip: what the decoders drop is what it blanks.
-        let dropped = Some(Dropped::of_files(&manifest.source, &fresh)?);
+        let dropped = Dropped::of_files(&manifest.source, &fresh)?;
         let (deidentified, not_json, sentinel_reads) =
             deidentify(&manifest.source, &fresh, |file| {
                 slashed_under(staged.path(), file)
@@ -795,18 +557,17 @@ mod recorder {
         };
         let command = format!("just hermetic --record {}", manifest.source);
         let fresh_record = Recorded {
-            aimock: Some(filled("aimock", &manifest.aimock)?),
-            script: Some(filled("script", &script)?),
+            cli: filled("cli", &manifest.capture.cli)?,
+            version: filled("version", &manifest.capture.version)?,
+            captured: filled("captured", &captured.to_string())?,
+            command: filled("command", &command)?,
+            note: None,
+            deidentified,
             seed,
+            aimock: filled("aimock", &manifest.aimock)?,
+            script: filled("script", &script)?,
             dropped,
             sentinel_reads,
-            ..record(
-                &manifest.capture.cli,
-                &manifest.capture.version,
-                captured,
-                &command,
-                deidentified,
-            )?
         };
         if let Some(old) = committed.as_ref().map(Provenance::recorded)
             && *old
@@ -875,10 +636,11 @@ mod recorder {
             .collect()
     }
 
-    /// The files born since `after`, oldest first: in a sandbox, the ones
-    /// the run created, a delegating CLI's child's beside its parent's. BIRTH
-    /// time, not mtime: a live agent session is appended to forever, which once
-    /// harvested the developer's own.
+    /// The files born since `after`, oldest first: the ones the run created, a
+    /// delegating CLI's child's beside its parent's, never one the root held
+    /// before, written to again or not. The tier runs the CLI's `--version`
+    /// probe and `connect` under the same homes first, and a lifecycle turn
+    /// reuses the sandbox its scenario's turn wrote.
     fn born_after(candidates: &[PathBuf], after: SystemTime) -> Vec<PathBuf> {
         let mut born: Vec<(SystemTime, PathBuf)> = candidates
             .iter()
@@ -891,30 +653,12 @@ mod recorder {
         born.into_iter().map(|(_, p)| p).collect()
     }
 
-    /// What the harvest keeps of the files `born` during the run, oldest
-    /// first: every one in a sandbox, and only the newest in the operator's own
-    /// root, where another session may be born during the run.
-    fn harvested(mut born: Vec<PathBuf>, sandboxed: bool) -> Vec<PathBuf> {
-        if !sandboxed {
-            born = born.split_off(born.len().saturating_sub(1));
-        }
-        born
-    }
-
-    /// What the harvest keeps of the files `source`'s watcher reads under `root`
-    /// (`watched_under`: its transcripts and records) born since `started`.
-    fn born_watched(
-        source: &str,
-        root: &Path,
-        started: SystemTime,
-        sandboxed: bool,
-    ) -> Vec<PathBuf> {
-        harvested(
-            born_after(
-                &pixtuoid_core::harness::watched_under(source, root),
-                started,
-            ),
-            sandboxed,
+    /// The files `source`'s watcher reads under `root` (`watched_under`: its
+    /// transcripts and records) born since `started`, oldest first.
+    fn born_watched(source: &str, root: &Path, started: SystemTime) -> Vec<PathBuf> {
+        born_after(
+            &pixtuoid_core::harness::watched_under(source, root),
+            started,
         )
     }
 
@@ -1000,14 +744,10 @@ mod recorder {
     }
 
     /// `fresh` placed under `dest`, and its meta file beside it where its CLI
-    /// wrote one: the files placed. [`no_clobber`]'s rule holds for the pair as
-    /// one, a meta file the run never wrote included, so what lands goes beside
-    /// the committed pair when either half is committed, and nothing pairs with
-    /// the other run's.
+    /// wrote one: the files placed.
     fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
         let placed = placement(source, fresh, dest);
         let meta = meta_file_of(source, &placed);
-        let committed = placed.exists() || meta.as_ref().is_some_and(|m| m.exists());
         let mut pairs = vec![(fresh.to_path_buf(), placed)];
         if let (Some(from), Some(to)) = (meta_file_of(source, fresh), meta)
             && from.is_file()
@@ -1015,20 +755,13 @@ mod recorder {
             pairs.push((from, to));
         }
         let place = |(from, to): (PathBuf, PathBuf)| {
-            let out = if committed { new_copy_of(&to) } else { to };
-            if let Some(dir) = out.parent() {
+            if let Some(dir) = to.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            std::fs::copy(&from, &out)?;
-            Ok(out)
+            std::fs::copy(&from, &to)?;
+            Ok(to)
         };
         pairs.into_iter().map(place).collect()
-    }
-
-    /// A re-record of an existing scenario is drift EVIDENCE, so it lands beside the
-    /// original to be diffed rather than overwriting a committed, redacted capture.
-    fn no_clobber(p: PathBuf) -> PathBuf {
-        if p.exists() { new_copy_of(&p) } else { p }
     }
 
     // ── plumbing ─────────────────────────────────────────────────────────────────
@@ -1138,22 +871,9 @@ mod recorder {
         Ok(c)
     }
 
-    /// `plan`'s turn budget: measured on hermetic turns, so a billed one has none.
-    fn turn_budget(plan: &CapturePlan) -> Option<Duration> {
-        plan.scripted().then(|| *TURN_BUDGET.here())
-    }
-
-    /// How `turn` ended: killed once it outran `budget`, when it has one.
-    fn run_turn(
-        mut turn: std::process::Command,
-        budget: Option<Duration>,
-    ) -> std::io::Result<ProcessExit> {
-        Ok(match budget {
-            Some(budget) => {
-                crate::bounded::run(turn, budget)?.map_or(ProcessExit::OutOfTime, ProcessExit::from)
-            }
-            None => turn.status()?.into(),
-        })
+    /// How `turn` ended: killed once it outran `budget`.
+    fn run_turn(turn: std::process::Command, budget: Duration) -> std::io::Result<ProcessExit> {
+        Ok(crate::bounded::run(turn, budget)?.map_or(ProcessExit::OutOfTime, ProcessExit::from))
     }
 
     /// How long a daemon gets to serve: its cold boot and a cold-starting probe
@@ -1301,7 +1021,7 @@ mod recorder {
     }
 
     fn write_payloads(payloads: &[impl AsRef<str>], dest: &Path) -> std::io::Result<PathBuf> {
-        let out = no_clobber(dest.join(HOOK_PAYLOADS));
+        let out = dest.join(HOOK_PAYLOADS);
         let mut f = std::fs::File::create(&out)?;
         for p in payloads.iter().map(AsRef::as_ref) {
             // The shim already stamped `_pixtuoid_source`.
@@ -1311,27 +1031,6 @@ mod recorder {
             writeln!(f, "{}", serde_json::to_string(&v)?)?;
         }
         Ok(out)
-    }
-
-    /// The CLI `plan` runs and its version, refused for a committed capture
-    /// whose CLI tells none: a record of one cannot sit at its source's pin,
-    /// and nothing else can tell it.
-    fn cli_identity(
-        plan: &CapturePlan,
-        descriptor: &registry::SourceDescriptor,
-        probe: impl FnOnce(&str) -> Option<String>,
-    ) -> std::io::Result<(String, String)> {
-        let (cli, version) = match &plan.cli_version {
-            Some(version) => (registered_cli(descriptor)?, version.as_str().to_owned()),
-            None => identity(&plan.first_turn.strings(), probe),
-        };
-        if matches!(plan.sink, Sink::Committed { .. }) && version == "unknown" {
-            return Err(std::io::Error::other(format!(
-                "`{cli} --version` did not answer, or a driver named no CLI after `--` \
-                 in its command line, so nothing is recorded"
-            )));
-        }
-        Ok((cli, version))
     }
 
     /// The CLI's own name, as its registry row asks it its version.
@@ -1344,71 +1043,14 @@ mod recorder {
             })
     }
 
-    /// The CLI a capture ran, and its version, asked of that CLI alone: a
-    /// command named by a path is a driver, which `--version` would run whole,
-    /// billed and outside the sandbox, so only the CLI it names after `--` in
-    /// its own command line (`tui_drive`'s) is asked.
-    fn identity(cmd: &[String], probe: impl FnOnce(&str) -> Option<String>) -> (String, String) {
-        let cmd0 = cmd.first().map_or("", String::as_str);
-        let cli = if cmd0.contains('/') {
-            cmd.iter()
-                .position(|w| w == "--")
-                .and_then(|at| cmd.get(at + 1))
-                .map(String::as_str)
-        } else {
-            Some(cmd0)
-        };
-        let name = Path::new(cli.unwrap_or(cmd0))
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("unknown")
-            .to_owned();
-        let version = cli.and_then(probe).unwrap_or_else(|| "unknown".into());
-        (name, version)
-    }
-
-    fn probe_version(cli: &str) -> Option<String> {
-        std::process::Command::new(cli)
-            .arg("--version")
-            .output()
-            .ok()
-            .as_ref()
-            .and_then(version_answer)
-    }
-
-    /// A recording's record: `command` is the operator's argv, space-joined, so an
-    /// override-driven scenario records the unexpanded [`Placeholder::Prompt`](pixtuoid_core::harness::plan::Placeholder::Prompt).
-    fn record(
-        cli: &str,
-        version: &str,
-        captured: jiff::civil::Date,
-        command: &str,
-        deidentified: Deidentified,
-    ) -> std::io::Result<Recorded> {
-        Ok(Recorded {
-            cli: filled("cli", cli)?,
-            version: filled("version", version)?,
-            captured: filled("captured", &captured.to_string())?,
-            command: filled("command", command)?,
-            note: None,
-            deidentified,
-            prompt: None,
-            seed: None,
-            aimock: None,
-            script: None,
-            dropped: None,
-            sentinel_reads: std::collections::BTreeMap::new(),
-        })
-    }
-
     /// `value`, refused where it is blank: the record would not parse.
     fn filled(key: &str, value: &str) -> std::io::Result<NonEmpty> {
         NonEmpty::try_from(value).map_err(|e| std::io::Error::other(format!("{key}: {e}")))
     }
 
-    /// Where it wrote `record`: `.new` beside a committed one.
+    /// Where it wrote `record`.
     fn write_provenance(dest: &Path, record: Recorded) -> std::io::Result<PathBuf> {
-        let at = no_clobber(dest.join(PROVENANCE));
+        let at = dest.join(PROVENANCE);
         Provenance::Recorded(Box::new(record)).write_to(&at)?;
         Ok(at)
     }
@@ -1450,15 +1092,6 @@ mod recorder {
     /// for the `HOME`, which is the run's own there.
     fn operator_identity() -> BTreeSet<String> {
         identity_needles(git_config, false)
-    }
-
-    /// The operator a billed capture runs for, read in their own env: its
-    /// sandbox moves every home.
-    fn operator(git: impl Fn(&str) -> Option<String>) -> Operator {
-        Operator::new(
-            identity_needles(git, true),
-            pixtuoid_core::platform::text_env("HOME").as_deref(),
-        )
     }
 
     fn git_config(key: &str) -> Option<String> {
@@ -1564,21 +1197,14 @@ mod recorder {
         )
     }
 
-    /// The scenario's one home, `<module>/fixtures/<scenario>/`. Keyed on the
-    /// SOURCE, never a search across modules: scenario names repeat
-    /// (`permission-hermetic` is hermes' and omp's).
-    fn scenario_dest(sources: &Path, source: &str, scenario: &str) -> PathBuf {
-        pixtuoid_core::harness::fixtures_dir(sources, source).join(scenario)
-    }
-
     #[cfg(test)]
     mod tests {
         use std::time::Duration;
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
-        use pixtuoid_core::harness::jsonl_files_under;
-        use pixtuoid_core::harness::plan::{Argv, Word};
+        use pixtuoid_core::harness::plan::Argv;
+        use pixtuoid_core::harness::{capture_workspace, jsonl_files_under};
         use std::collections::BTreeMap;
 
         /// An operator nobody's bytes carry, so no test reads the machine's.
@@ -1697,6 +1323,9 @@ mod recorder {
                 "captured": "2026-01-01",
                 "command": "just hermetic --record dsh",
                 "deidentified": {"method": "decoder-allowlist", "blanked": 0},
+                "aimock": AIMOCK,
+                "script": "tests/sources/dsh/hermetic/tool-run.json",
+                "dropped": {"os": std::env::consts::OS, "at": {}},
             });
             if let (Some(base), Some(over)) = (record.as_object_mut(), over.as_object()) {
                 base.extend(over.clone());
@@ -1731,19 +1360,15 @@ mod recorder {
                 matches!(record.deidentified, Deidentified::Stripped { blanked } if blanked > 0),
                 "{record:?}"
             );
-            assert_eq!(record.aimock.as_ref().map(NonEmpty::as_str), Some("1.43.0"));
+            assert_eq!(record.aimock.as_str(), "1.43.0");
             assert_eq!(
-                record.script.as_ref().map(NonEmpty::as_str),
-                Some("tests/sources/dsh/hermetic/tool-run.json")
+                record.script.as_str(),
+                "tests/sources/dsh/hermetic/tool-run.json"
             );
             assert_eq!(record.version.as_str(), "0.2.0-rc.2");
             assert_eq!(
                 record.note, None,
                 "the record is the run's, not the old one"
-            );
-            assert!(
-                record.dropped.is_some(),
-                "a stripped capture records its baseline, empty for hook payloads alone"
             );
         }
 
@@ -1802,8 +1427,7 @@ mod recorder {
             .expect("record");
             promoted(&run, &root).expect("promote");
             let record = Provenance::read(&dest.join(PROVENANCE)).expect("record");
-            let dropped = record.dropped().expect("a baseline");
-            let json = serde_json::to_value(dropped).expect("json");
+            let json = serde_json::to_value(record.dropped()).expect("json");
             assert_eq!(json["os"], std::env::consts::OS, "{json}");
             assert!(
                 json["at"]["/type"]
@@ -2099,7 +1723,7 @@ mod recorder {
                         server_stop: None,
                         note_survived: true,
                     },
-                    aimock: record.aimock.as_ref().expect("an aimock").as_str().into(),
+                    aimock: record.aimock.as_str().into(),
                     requests: 2,
                     unmatched: 0,
                     results_seen: 1,
@@ -2242,16 +1866,14 @@ mod recorder {
 
         #[test]
         fn a_re_record_whose_baseline_differs_is_rewritten_whole() {
-            for committed in [None, Some(serde_json::json!({"os": "plan9", "at": {}}))] {
+            for committed in [
+                serde_json::json!({"os": "plan9", "at": {}}),
+                serde_json::json!({"os": std::env::consts::OS, "at": {"/type": ["never.ran"]}}),
+            ] {
                 let p = rerun(
                     "tool-run",
                     (dsh_version(), AIMOCK),
-                    |r| match committed.clone() {
-                        Some(d) => r["dropped"] = d,
-                        None => {
-                            r.as_object_mut().expect("an object").remove("dropped");
-                        }
-                    },
+                    |r| r["dropped"] = committed.clone(),
                     unchanged,
                 );
                 assert!(!kept(&p), "{committed:?}: the bytes go with their baseline");
@@ -2327,64 +1949,6 @@ mod recorder {
                 "names the tail it checks, never a root any absolute one may have: {why}"
             );
             assert_eq!(workspace_refusal(&root.join(&tail)), None);
-        }
-
-        fn operator_plan(args: &[&str]) -> CapturePlan {
-            let args: Vec<String> = args.iter().map(|s| (*s).to_owned()).collect();
-            match Invocation::parse_process(&args).expect("a line") {
-                Invocation::Capture(plan) => *plan,
-                other => panic!("not a capture: {other:?}"),
-            }
-        }
-
-        /// `args`' capture as [`isolated`] hands it to its sandboxed run.
-        fn isolated_operator_plan(args: &[&str]) -> CapturePlan {
-            let abs = |p: PathBuf| AbsPath::try_from(p).expect("absolute");
-            isolated_plan(
-                &operator_plan(args),
-                abs(std::env::temp_dir()),
-                abs(std::env::temp_dir().join(capture_workspace_tail())),
-                Operator::new(BTreeSet::from(["ada".to_owned()]), None),
-            )
-        }
-
-        #[test]
-        fn only_a_hermetic_turn_has_a_budget() {
-            let raw = isolated_operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]);
-            assert!(raw.sandboxed(), "every transcript born in it is the run's");
-            assert_eq!(turn_budget(&raw), None, "an operator's billed raw capture");
-            assert_eq!(
-                turn_budget(&isolated_operator_plan(&["kimi", "tool-run", "kimi"])),
-                None
-            );
-            let hermetic = CapturePlan {
-                operator: None,
-                ..raw
-            };
-            assert_eq!(turn_budget(&hermetic), Some(*TURN_BUDGET.here()));
-        }
-
-        #[test]
-        fn a_plan_the_host_may_not_run_is_refused_before_it_starts() {
-            let committed = isolated_operator_plan(&["kimi", "tool-run", "kimi"]);
-            assert_eq!(plan_refusal(&committed).is_some(), !cfg!(unix));
-            if cfg!(unix) {
-                let unscanned = CapturePlan {
-                    operator: None,
-                    ..committed
-                };
-                assert_eq!(plan_refusal(&unscanned).as_deref(), Some(NO_OPERATOR));
-            }
-            let mut raw = operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]);
-            assert_eq!(plan_refusal(&raw), None, "a raw capture is any host's");
-            let abs = |p: PathBuf| pixtuoid_core::harness::plan::AbsPath::try_from(p).expect("abs");
-            raw.workspace = Some(abs(std::env::temp_dir().join("proj")));
-            assert!(
-                plan_refusal(&raw).is_some_and(|why| why.contains("clears its parent")),
-                "its parent is the operator's"
-            );
-            raw.workspace = Some(abs(std::env::temp_dir().join(capture_workspace_tail())));
-            assert_eq!(plan_refusal(&raw), None);
         }
 
         #[test]
@@ -2552,24 +2116,6 @@ mod recorder {
         }
 
         #[test]
-        fn a_scenario_is_recorded_in_its_sources_one_home() {
-            let root = Path::new("/s");
-            assert_eq!(
-                scenario_dest(root, "omp", "bridge-run-recorded"),
-                root.join("omp/fixtures/bridge-run-recorded")
-            );
-            assert_eq!(
-                scenario_dest(root, "claude-code", "tool-run"),
-                root.join("claude_code/fixtures/tool-run")
-            );
-            assert_ne!(
-                scenario_dest(root, "omp", "permission-hermetic"),
-                scenario_dest(root, "hermes", "permission-hermetic"),
-                "a scenario name two sources share"
-            );
-        }
-
-        #[test]
         fn a_git_config_answer_is_trimmed_and_an_unset_key_is_none() {
             assert_eq!(
                 parse_git_config(b"Ada Lovelace\n").as_deref(),
@@ -2712,18 +2258,9 @@ mod recorder {
                 born_after(&candidates, started),
                 vec![new.clone(), newer.clone()]
             );
-            // The live-session trap: touching the old file must NOT take it in,
-            // which is the whole reason this reads birth time and not mtime.
+            // Birth time, not mtime: writing to the old file must not take it in.
             std::fs::write(&old, "{}{}").expect("touch");
             assert_eq!(born_after(&candidates, started), vec![new, newer]);
-        }
-
-        #[test]
-        fn only_a_sandbox_harvests_every_file_born_during_the_run() {
-            let born = vec![PathBuf::from("parent.jsonl"), PathBuf::from("child.jsonl")];
-            assert_eq!(harvested(born.clone(), true), born);
-            assert_eq!(harvested(born, false), [PathBuf::from("child.jsonl")]);
-            assert!(harvested(Vec::new(), false).is_empty());
         }
 
         #[test]
@@ -2778,25 +2315,9 @@ mod recorder {
         }
 
         #[test]
-        fn a_re_record_lands_beside_the_committed_one_instead_of_over_it() {
-            let d = tempfile::tempdir().expect("tempdir");
-            let p = d.path().join(HOOK_PAYLOADS);
-            assert_eq!(no_clobber(p.clone()), p, "a fresh path is used as-is");
-            std::fs::write(&p, "{}").expect("write");
-            assert!(no_clobber(p).to_string_lossy().ends_with(".new"));
-        }
-
-        #[test]
         fn a_transcript_and_its_meta_file_are_placed_as_one_pair() {
             const TRANSCRIPT: &str = "s1/subagents/agent-a1.jsonl";
-            const META: &str = "s1/subagents/agent-a1.meta.json";
-            for (with_meta, committed) in [
-                (true, None),
-                (true, Some(TRANSCRIPT)),
-                (true, Some(META)),
-                (false, None),
-                (false, Some(META)),
-            ] {
+            for with_meta in [true, false] {
                 let (src, dest) = (
                     tempfile::tempdir().expect("src"),
                     tempfile::tempdir().expect("dest"),
@@ -2808,40 +2329,21 @@ mod recorder {
                     let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
                     std::fs::write(&meta, "fresh meta").expect("write");
                 }
-                let held = committed.map(|c| dest.path().join(c));
-                if let Some(at) = &held {
-                    std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
-                    std::fs::write(at, "committed").expect("write");
-                }
                 let placed = place_harvested("claude-code", &fresh, dest.path()).expect("placed");
                 let read = |p: &PathBuf| std::fs::read_to_string(p).ok();
-                if let Some(at) = &held {
-                    assert_eq!(
-                        read(at).as_deref(),
-                        Some("committed"),
-                        "{committed:?} committed"
-                    );
-                }
                 let copied: Vec<Option<String>> = placed.iter().map(read).collect();
                 let sources = ["fresh transcript"]
                     .into_iter()
                     .chain(with_meta.then_some("fresh meta"));
                 assert!(
                     copied.iter().map(Option::as_deref).eq(sources.map(Some)),
-                    "{committed:?} committed: {copied:?}"
+                    "a meta file {with_meta}: {copied:?}"
                 );
                 let own = placement("claude-code", &fresh, dest.path());
                 let meta = meta_file_of("claude-code", &own).expect("its meta file");
                 let own: Vec<PathBuf> =
                     [own].into_iter().chain(with_meta.then_some(meta)).collect();
-                let landed: Vec<PathBuf> = match committed {
-                    Some(_) => own.iter().map(|p| new_copy_of(p)).collect(),
-                    None => own,
-                };
-                assert_eq!(
-                    placed, landed,
-                    "{committed:?} committed, a meta file {with_meta}"
-                );
+                assert_eq!(placed, own, "a meta file {with_meta}");
             }
         }
 
@@ -2857,71 +2359,6 @@ mod recorder {
 
             assert!(dst.path().join(".claude/settings.json").is_file());
             assert!(dst.path().join("opencode.json").is_file());
-        }
-
-        #[test]
-        fn only_the_cli_is_asked_its_version_never_its_driver() {
-            let asked = std::cell::RefCell::new(Vec::new());
-            let probe = |c: &str| {
-                asked.borrow_mut().push(c.to_owned());
-                Some(format!("{c} 1.0"))
-            };
-            let argv = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect::<Vec<_>>();
-            assert_eq!(
-                identity(&argv(&["scripts/capture-x.sh"]), probe),
-                ("capture-x.sh".into(), "unknown".into())
-            );
-            let tui = argv(&[
-                "target/release/examples/tui_drive",
-                "claude-code",
-                "permission",
-                "tui.log",
-                "scene.log",
-                "{prompt}",
-                "--",
-                "claude",
-                "--permission-mode",
-                "manual",
-            ]);
-            assert_eq!(
-                identity(&tui, probe),
-                ("claude".into(), "claude 1.0".into())
-            );
-            assert_eq!(
-                identity(&argv(&["claude"]), probe),
-                ("claude".into(), "claude 1.0".into())
-            );
-            assert_eq!(
-                identity(&argv(&["codex", "exec", "--", "{prompt}"]), probe),
-                ("codex".into(), "codex 1.0".into()),
-                "a CLI's own `--` names no other CLI"
-            );
-            assert_eq!(
-                identity(&argv(&["grok"]), |_| None),
-                ("grok".into(), "unknown".into())
-            );
-            assert_eq!(*asked.borrow(), ["claude", "claude", "codex"]);
-        }
-
-        /// Before its turn, which a refusal after it had already paid for.
-        #[test]
-        fn a_committed_capture_of_a_cli_that_tells_no_version_is_refused() {
-            let cursor = registry::descriptor_for("cursor").expect("cursor");
-            let driven = operator_plan(&["cursor", "tool-run", "/bin/driver", "-p", "{prompt}"]);
-            let why = cli_identity(&driven, cursor, |_| panic!("a driver is never asked"))
-                .expect_err("a driver named no CLI after `--`");
-            assert!(why.to_string().contains("nothing is recorded"), "{why}");
-            let silent = operator_plan(&["cursor", "tool-run", "cursor-agent"]);
-            assert!(cli_identity(&silent, cursor, |_| None).is_err());
-            assert_eq!(
-                cli_identity(&silent, cursor, |_| Some("2026.10.22".into())).expect("told"),
-                ("cursor-agent".into(), "2026.10.22".into())
-            );
-            let raw = operator_plan(&["--out", "x", "cursor", "tool-run", "/bin/driver"]);
-            assert_eq!(
-                cli_identity(&raw, cursor, |_| None).expect("a raw capture is evidence"),
-                ("driver".into(), "unknown".into())
-            );
         }
 
         /// A driver is a Unix shell script.
@@ -3313,7 +2750,7 @@ mod recorder {
             let dir = tempfile::tempdir().expect("dir");
             let budget = Duration::from_secs(4);
             let started = std::time::Instant::now();
-            let end = run_turn(fake_turn(TEST, dir.path()), Some(budget)).expect("it ran");
+            let end = run_turn(fake_turn(TEST, dir.path()), budget).expect("it ran");
             assert_eq!(end, ProcessExit::OutOfTime);
             assert!(started.elapsed() < budget * 2, "it outlived its budget");
             let before = beaten(dir.path());
@@ -3333,7 +2770,7 @@ mod recorder {
             if let Some(dir) = as_fake_turn(TEST) {
                 if std::env::args().any(|a| a == FAKE_RECORDER) {
                     crate::bounded::kill_child_on_signal().expect("its handler");
-                    let _ = run_turn(fake_turn(TEST, &dir), Some(OUTLIVES));
+                    let _ = run_turn(fake_turn(TEST, &dir), OUTLIVES);
                 }
                 return;
             }
@@ -3368,7 +2805,7 @@ mod recorder {
                 };
                 let flag = if cfg!(windows) { "/C" } else { "-c" };
                 turn.args([flag, &format!("exit {code}")]);
-                run_turn(turn, Some(*TURN_BUDGET.here())).expect("it ran")
+                run_turn(turn, *TURN_BUDGET.here()).expect("it ran")
             };
             assert_eq!(exited(0), ProcessExit::Exited(0));
             assert_eq!(exited(3), ProcessExit::Exited(3));
@@ -3390,7 +2827,7 @@ mod recorder {
             let cmd = ["sh", "-c", &script].map(String::from);
             let turn = wired(&cmd, ws.path(), &wiring, &[]).expect("wired");
             assert_eq!(
-                run_turn(turn, Some(*TURN_BUDGET.here())).expect("it ran"),
+                run_turn(turn, *TURN_BUDGET.here()).expect("it ran"),
                 ProcessExit::Exited(3)
             );
             assert_eq!(give_up_reason(sandbox.path()).as_deref(), Some(WHY));
@@ -3423,76 +2860,6 @@ mod recorder {
             );
         }
 
-        #[test]
-        fn only_a_profiled_failing_turn_may_exit_non_zero() {
-            let exited = |code, second: Option<i32>| CaptureRecord {
-                workspace: PathBuf::from("/ws"),
-                cli: "cli".into(),
-                version: "1".into(),
-                end: ProcessExit::Exited(code),
-                give_up_reason: None,
-                incomplete: None,
-                second_turn: second.map(|code| SecondTurn {
-                    end: ProcessExit::Exited(code),
-                }),
-                server_stop: None,
-                note_survived: true,
-            };
-            assert!(exited_as_scripted(
-                "openclaw",
-                "model-error",
-                &exited(1, None)
-            ));
-            assert!(!exited_as_scripted(
-                "openclaw",
-                "tool-run",
-                &exited(1, None)
-            ));
-            assert!(!exited_as_scripted(
-                "unprofiled",
-                "model-error",
-                &exited(1, None)
-            ));
-            assert!(exited_as_scripted(
-                "unprofiled",
-                "model-error",
-                &exited(0, None)
-            ));
-            assert!(exited_as_scripted(
-                "claude-code",
-                "ultra-effort",
-                &exited(0, Some(0))
-            ));
-            assert!(
-                !exited_as_scripted("claude-code", "ultra-effort", &exited(0, Some(1))),
-                "its second turn is held to the same bar"
-            );
-        }
-
-        #[test]
-        fn a_failed_capture_keeps_only_a_scratch_a_driver_wrote_in() {
-            let top_level = |scratch: &Path| {
-                std::fs::write(scratch.join("capture.sock.lock"), "").expect("lock");
-                std::fs::create_dir_all(driver_dir(scratch)).expect("driver dir");
-            };
-            let mut bare = tempfile::tempdir().expect("scratch");
-            top_level(bare.path());
-            let at = bare.path().to_path_buf();
-            keep_scratch(&mut bare, None, BTreeSet::new, &mut std::io::sink());
-            drop(bare);
-            assert!(!at.exists(), "top-level entries alone go");
-
-            let mut used = tempfile::tempdir().expect("scratch");
-            top_level(used.path());
-            let log = driver_dir(used.path()).join("openclaw-agent.log");
-            std::fs::write(&log, "refused").expect("log");
-            let at = used.path().to_path_buf();
-            keep_scratch(&mut used, None, BTreeSet::new, &mut std::io::sink());
-            drop(used);
-            assert!(log.is_file(), "a driver's log stays");
-            std::fs::remove_dir_all(&at).expect("cleanup");
-        }
-
         fn driver_logs_with(files: &[(&str, &[u8])]) -> tempfile::TempDir {
             let d = tempfile::tempdir().expect("scratch");
             for (name, body) in files {
@@ -3508,37 +2875,6 @@ mod recorder {
         }
 
         #[test]
-        fn only_a_scripted_capture_copies_its_driver_dir_into_its_run_dir() {
-            let out = std::env::temp_dir().join("run");
-            let line = |w: &[&str]| {
-                let args: Vec<String> = w.iter().map(|s| (*s).to_owned()).collect();
-                match Invocation::parse_process(&args).expect("a line") {
-                    Invocation::Capture(plan) => *plan,
-                    other => panic!("not a capture: {other:?}"),
-                }
-            };
-            let out_arg = out.display().to_string();
-            let raw = isolated_operator_plan(&["--out", &out_arg, "kimi", "tool-run", "kimi"]);
-            assert_eq!(
-                driver_destination(&raw),
-                None,
-                "an operator's billed capture may hold credentials"
-            );
-            assert_eq!(
-                driver_destination(&line(&["kimi", "tool-run", "kimi"])),
-                None
-            );
-            let hermetic = CapturePlan {
-                operator: None,
-                ..raw
-            };
-            assert_eq!(
-                driver_destination(&hermetic),
-                Some(std::path::absolute(&out).expect("abs").join(DRIVER_COPY))
-            );
-        }
-
-        #[test]
         fn a_payload_that_is_not_json_is_an_error() {
             let dest = tempfile::tempdir().expect("dest");
             let payloads = ["{\"ok\":1}".to_owned(), "not json".to_owned()];
@@ -3547,91 +2883,18 @@ mod recorder {
         }
 
         #[test]
-        fn a_capture_works_only_when_it_captured_something_whole_and_ran_every_turn_as_scripted() {
-            let record = CaptureRecord {
-                workspace: PathBuf::from("/ws"),
-                cli: "kimi".into(),
-                version: "1".into(),
-                end: ProcessExit::Exited(0),
-                give_up_reason: None,
-                incomplete: None,
-                second_turn: None,
-                server_stop: None,
-                note_survived: true,
-            };
-            let plan = isolated_operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]);
-            let wrote = [PathBuf::from(HOOK_PAYLOADS)];
-            assert!(capture_worked(&plan, &record, &wrote));
-            assert!(
-                !capture_worked(&plan, &record, &[]),
-                "a run that exits 0 and captures nothing did not work"
-            );
-            let cut_short = CaptureRecord {
-                incomplete: Some("the tap stopped accepting".into()),
-                ..record.clone()
-            };
-            assert!(!capture_worked(&plan, &cut_short, &wrote));
-            let unscripted = CaptureRecord {
-                end: ProcessExit::Exited(1),
-                ..record.clone()
-            };
-            assert!(!capture_worked(&plan, &unscripted, &wrote));
-            let second = Argv::try_from(vec![Word::try_from("kimi".to_owned()).expect("word")])
-                .expect("argv");
-            let two_turns = CapturePlan {
-                sink: Sink::Raw {
-                    out: AbsPath::try_from(std::env::temp_dir()).expect("absolute"),
-                    second_turn: Some(second),
-                },
-                ..plan
-            };
-            assert!(
-                !capture_worked(&two_turns, &record, &wrote),
-                "its second turn never ran"
-            );
-        }
-
-        /// A scratch whose driver logged, dropped with `run_copy` and
-        /// `worked`: its root and where its driver's log was.
-        fn dropped(run_copy: Option<PathBuf>, worked: bool) -> (PathBuf, PathBuf) {
+        fn a_dropped_scratch_copies_its_drivers_logs_and_lets_them_go() {
+            let run = tempfile::tempdir().expect("run dir");
+            let copy = run.path().join(DRIVER_COPY);
             let logged = driver_logs_with(&[(DAEMON_LOG, b"served")]);
-            let mut scratch = Scratch::new(logged, run_copy, BTreeSet::new);
-            scratch.worked = worked;
-            let at = scratch.path().to_path_buf();
-            let log = driver_dir(&at).join(DAEMON_LOG);
-            drop(scratch);
-            (at, log)
-        }
-
-        #[test]
-        fn a_run_that_did_not_work_keeps_its_drivers_logs() {
-            let run = tempfile::tempdir().expect("run dir");
-            let copy = run.path().join(DRIVER_COPY);
-            let (_, log) = dropped(Some(copy.clone()), false);
-            assert!(
-                copy.join(DAEMON_LOG).is_file(),
-                "a scripted run's are copied"
-            );
+            let log = driver_dir(logged.path()).join(DAEMON_LOG);
+            drop(Scratch {
+                dir: logged,
+                run_copy: copy.clone(),
+                needles: BTreeSet::new,
+            });
+            assert!(copy.join(DAEMON_LOG).is_file(), "copied as it drops");
             assert!(!log.exists(), "its whole copy lets the scratch go");
-
-            let (at, log) = dropped(None, false);
-            assert!(log.is_file(), "another's stay in its scratch");
-            std::fs::remove_dir_all(at).expect("cleanup");
-        }
-
-        #[test]
-        fn a_capture_that_worked_keeps_only_a_scripted_runs_logs() {
-            assert!(
-                !dropped(None, true).1.exists(),
-                "an operator's capture that worked"
-            );
-            let run = tempfile::tempdir().expect("run dir");
-            let copy = run.path().join(DRIVER_COPY);
-            dropped(Some(copy.clone()), true);
-            assert!(
-                copy.join(DAEMON_LOG).is_file(),
-                "only the tier's verdict says whether a scripted run passed"
-            );
         }
 
         #[test]
@@ -3830,7 +3093,7 @@ mod recorder {
             let mut log = Vec::new();
             keep_scratch(
                 &mut scratch,
-                Some(into.path()),
+                into.path(),
                 || BTreeSet::from(["ada-lovelace".to_owned()]),
                 &mut log,
             );
@@ -3852,7 +3115,7 @@ mod recorder {
             let mut log = Vec::new();
             keep_scratch(
                 &mut scratch,
-                Some(&blocker.join("driver")),
+                &blocker.join("driver"),
                 BTreeSet::new,
                 &mut log,
             );
@@ -3908,13 +3171,13 @@ mod recorder {
         fn a_tap_line_tagged_for_another_source_or_none_refuses_the_capture() {
             let tagged = |source: &str| format!(r#"{{"{SOURCE_STAMP}":"{source}"}}"#);
             assert_eq!(
-                foreign_hooks("cursor", &[tagged("cursor"), tagged("cursor")]),
+                foreign_hooks("kimi", &[tagged("kimi"), tagged("kimi")]),
                 None
             );
             let why = foreign_hooks(
-                "cursor",
+                "kimi",
                 &[
-                    tagged("cursor"),
+                    tagged("kimi"),
                     tagged("claude-code"),
                     r#"{"x":1}"#.to_owned(),
                     "not json".to_owned(),
@@ -3925,53 +3188,6 @@ mod recorder {
                 why.contains("claude-code") && why.contains("untagged"),
                 "{why}"
             );
-        }
-
-        #[test]
-        fn only_a_committed_run_refuses_a_hook_not_its_sources() {
-            let tagged = |source: &str| format!(r#"{{"{SOURCE_STAMP}":"{source}"}}"#);
-            let committed = operator_plan(&["cursor", "tool-run", "cursor-agent"]).sink;
-            let raw = operator_plan(&["--out", "x", "cursor", "tool-run", "cursor-agent"]).sink;
-            for foreign in [tagged("claude-code"), r#"{"x":1}"#.to_owned()] {
-                let payloads = [tagged("cursor"), foreign];
-                assert!(committed_foreign_hooks(&committed, "cursor", &payloads).is_some());
-                assert_eq!(
-                    committed_foreign_hooks(&raw, "cursor", &payloads),
-                    None,
-                    "a raw capture is evidence"
-                );
-            }
-            assert_eq!(
-                committed_foreign_hooks(&committed, "cursor", &[tagged("cursor")]),
-                None
-            );
-        }
-
-        #[cfg(unix)]
-        #[test]
-        fn an_isolated_home_reaches_only_the_operators_keychains() {
-            let operator = tempfile::tempdir().expect("operator");
-            let keychains = AbsPath::try_from(operator.path().join(KEYCHAINS)).expect("absolute");
-            std::fs::create_dir_all(keychains.as_path()).expect("keychains");
-            std::fs::create_dir_all(operator.path().join(".claude")).expect("hooks");
-            let d = tempfile::tempdir().expect("tempdir");
-            let env = SandboxEnv::new(d.path(), [], &[]).expect("env");
-            link_keychains(&env, Some(&keychains)).expect("linked");
-            let home = PathBuf::from(env.var_os("HOME").expect("HOME"));
-            assert_eq!(
-                std::fs::read_link(home.join(KEYCHAINS)).expect("linked"),
-                keychains.as_path()
-            );
-            assert!(
-                !home.join(".claude").exists(),
-                "nothing else of the operator's"
-            );
-            let missing = tempfile::tempdir().expect("tempdir");
-            let env = SandboxEnv::new(missing.path(), [], &[]).expect("env");
-            let gone = AbsPath::try_from(operator.path().join("gone")).expect("absolute");
-            link_keychains(&env, Some(&gone)).expect("a keychain-less operator still isolates");
-            let home = PathBuf::from(env.var_os("HOME").expect("HOME"));
-            assert!(!home.join(KEYCHAINS).exists());
         }
     }
 }

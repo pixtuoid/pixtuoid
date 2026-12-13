@@ -1477,7 +1477,6 @@ fn a_dispatched_child_ends_with_the_call_that_ran_it() {
         let ran_on = AgentEvent::ParentLink {
             agent_id: child,
             parent_id: parent,
-            background: true,
         };
         let other_call = AgentEvent::ToolUseEnd {
             agent_id: parent,

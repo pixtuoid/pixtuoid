@@ -509,17 +509,8 @@ impl Reducer {
             AgentEvent::ParentLink {
                 agent_id,
                 parent_id,
-                background,
             } => {
-                // cursor resumes a finished subagent by its agent id
-                // (https://docs.grok.com/build/agents-window/subagents#resuming-subagents);
-                // a resume posting `isBackground: false` is unverified, and on
-                // one the drain ends the child again.
-                if background {
-                    self.corr.background.insert(agent_id, parent_id);
-                } else {
-                    self.corr.background.remove(&agent_id);
-                }
+                self.corr.background.insert(agent_id, parent_id);
                 self.apply_parent_link(scene, agent_id, parent_id);
             }
             AgentEvent::SessionEnd { agent_id, as_child } => {
@@ -1579,8 +1570,7 @@ impl Reducer {
     /// b1 subagent-completion inference, where [`ChildEndInference`] says so:
     /// a drained parent Task means the subtree returned — cascade EXIT to the
     /// DESCENDANTS, not the parent, so they leave before
-    /// [`STALE_IDLE_TIMEOUT`], sparing a child a background
-    /// [`AgentEvent::ParentLink`] named. Returns whether it applied `event`: every Task
+    /// [`STALE_IDLE_TIMEOUT`]. Returns whether it applied `event`: every Task
     /// dispatch Start that names its call, and the End that drained one.
     fn apply_delegation(
         &mut self,
@@ -1681,9 +1671,7 @@ impl Reducer {
             tracing::debug!(agent_id = ?id, "b1 grace elapsed — cascading completed subtree");
             fired.push(id);
         }
-        let background = &self.corr.background;
-        let spared = |seed: AgentId, child: AgentId| background.get(&child) == Some(&seed);
-        scope::cascade_exit(scene, &fired, scope::StampSeed::No { spared: &spared }, now);
+        scope::cascade_exit(scene, &fired, scope::StampSeed::No, now);
     }
 
     /// Mark agents as exiting when they haven't emitted any event for longer

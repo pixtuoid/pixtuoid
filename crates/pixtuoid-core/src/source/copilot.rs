@@ -23,7 +23,7 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required};
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, Hyphen, SourceCaps, SourceDescriptor, SourceKind, Transcript,
+    ChildEndInference, FocusChannel, SourceCaps, SourceDescriptor, SourceKind, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
@@ -41,7 +41,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "cp",
     verified_version: "1.0.117",
     version_probe: Some(&["copilot", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: Some("COPILOT_HOME"),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {

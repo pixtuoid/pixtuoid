@@ -19,8 +19,8 @@ use crate::source::decoder::{
     make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, HookDecoding, Hyphen, SourceCaps, SourceDescriptor,
-    SourceKind, ToolIdKey, Transcript,
+    ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
+    ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 use crate::state::TurnKey;
@@ -39,7 +39,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "cx",
     verified_version: "0.177.4",
     version_probe: Some(&["codex", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {

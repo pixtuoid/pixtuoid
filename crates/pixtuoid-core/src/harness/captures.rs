@@ -94,9 +94,8 @@ pub fn transcripts_in(source: &str, dir: &Path) -> Vec<PathBuf> {
 ///
 /// # Errors
 ///
-/// Every transcript found, unless that is exactly one: a stale second one
-/// beside a promoted `.new` fails here instead of being picked by directory
-/// order.
+/// Every transcript found, unless that is exactly one: a second one fails here
+/// instead of being picked by directory order.
 pub fn transcript_in(source: &str, dir: &Path) -> Result<PathBuf, Vec<PathBuf>> {
     let mut found = transcripts_in(source, dir);
     if found.len() == 1 {
@@ -324,7 +323,7 @@ pub fn outlived(payloads: &[impl AsRef<str>], grace: Duration) -> Vec<i32> {
     running()
 }
 
-/// What only the recorder knows about a raw (`--out`) capture.
+/// What only the recorder knows about a raw capture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureRecord {
     /// The workspace the CLI ran in, canonicalized.
@@ -403,8 +402,6 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("codex", "subagent-stop-hook-hermetic"),
     ("copilot", "child-error-hermetic"),
     ("copilot", "subagent-hermetic"),
-    ("cursor", "background-delegation"),
-    ("cursor", "delegation"),
     ("dsh", "subagent-hermetic"),
     ("grok", "background-subagent-hermetic"),
     ("grok", "subagent-hermetic"),
@@ -488,26 +485,6 @@ impl Capture {
     pub fn in_conformance(&self) -> bool {
         let scenario = self.dir.file_name().unwrap_or_default().to_string_lossy();
         !OUTSIDE_CONFORMANCE.contains(&(self.source.as_str(), scenario.as_ref()))
-    }
-}
-
-/// What the recorder adds to a committed file's name for the copy it writes
-/// beside it, to diff rather than overwrite.
-const NEW_COPY: &str = "new";
-
-/// Where the recorder writes its copy of the committed file at `path`.
-pub fn new_copy_of(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_owned();
-    name.push(format!(".{NEW_COPY}"));
-    PathBuf::from(name)
-}
-
-/// The committed name a file at `path` is read under: the inverse of
-/// [`new_copy_of`] for a copy, and the path itself for anything else.
-pub fn replaced(path: &Path) -> PathBuf {
-    match path.extension() {
-        Some(ext) if ext == NEW_COPY => path.with_extension(""),
-        _ => path.to_path_buf(),
     }
 }
 
@@ -1468,8 +1445,8 @@ mod tests {
 
     /// A corpus's unclaimed wire files are each `.jsonl`, and each file named as
     /// a meta file, that no capture claims: one dropped beside the captures, one
-    /// a capture's source refuses, a meta file no transcript has. The recorder's
-    /// `.new` copies and a file of another name are no wire bytes.
+    /// a capture's source refuses, a meta file no transcript has. A file of
+    /// another name is no wire bytes.
     #[test]
     fn a_corpus_lists_the_wire_files_no_capture_claims() {
         let write = |path: &Path| {
@@ -1484,13 +1461,10 @@ mod tests {
             cc.join("loose.jsonl"),
             cc.join("s").join(PROVENANCE),
             cc.join("s").join(HOOK_PAYLOADS),
-            cc.join("s").join(format!("{HOOK_PAYLOADS}.new")),
             cc.join("s/r.jsonl"),
-            cc.join("s/r.jsonl.new"),
             cc.join("s/.DS_Store"),
             subagents.join("agent-a1.jsonl"),
             subagents.join("agent-a1.meta.json"),
-            subagents.join("agent-a1.meta.json.new"),
             subagents.join("agent-a2.meta.json"),
             logs.join("transcript.jsonl"),
             logs.join("transcript_full.jsonl"),
@@ -1505,14 +1479,6 @@ mod tests {
                 subagents.join("agent-a2.meta.json"),
             ]
         );
-    }
-
-    #[test]
-    fn a_new_copy_is_read_under_the_name_it_replaces() {
-        for committed in ["s/x.jsonl", "s/agent-a1.meta.json"].map(Path::new) {
-            assert_eq!(replaced(committed), committed);
-            assert_eq!(replaced(&new_copy_of(committed)), committed);
-        }
     }
 
     /// A meta file is one value whatever its line breaks, as the watcher reads

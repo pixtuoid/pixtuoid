@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn sources_set_parses_its_ids() {
-        let cli = Cli::try_parse_from(["pixtuoid", "sources", "set", "codex", "cursor"]).unwrap();
+        let cli = Cli::try_parse_from(["pixtuoid", "sources", "set", "codex", "kimi"]).unwrap();
         match cli.cmd {
             Some(Cmd::Sources {
                 action:
@@ -690,7 +690,7 @@ mod tests {
                         sources: SourceIdArgs { ids },
                     }),
                 ..
-            }) => assert_eq!(ids, vec!["codex".to_string(), "cursor".to_string()]),
+            }) => assert_eq!(ids, vec!["codex".to_string(), "kimi".to_string()]),
             other => panic!("expected sources set, got {other:?}"),
         }
     }

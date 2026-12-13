@@ -263,16 +263,6 @@ fn agent_cases() -> Vec<WireCase> {
             must_reach: &[Reach::Running, Reach::RequiresAction],
         },
         WireCase {
-            name: "cursor",
-            source: "cursor",
-            // The DELEGATING capture, not the tool-run one: `Delegating` needs a
-            // Task dispatch, and a real cursor turn only delegates when asked.
-            // Two sessions, so `harness::OUTSIDE_CONFORMANCE` keeps it out of conformance.
-            fixture: "cursor/fixtures/delegation/hook-payloads.jsonl",
-            wire: Wire::Hooks,
-            must_reach: &[Reach::Running, Reach::Delegating],
-        },
-        WireCase {
             name: "hermes",
             source: "hermes",
             fixture: "hermes/fixtures/tool-run-hermetic/hook-payloads.jsonl",
@@ -295,7 +285,7 @@ fn agent_cases() -> Vec<WireCase> {
             must_reach: &[Reach::Running],
         },
         WireCase {
-            // The delegation capture: two sessions (so, like cursor's,
+            // The delegation capture: two sessions (so
             // `harness::OUTSIDE_CONFORMANCE` keeps it out of conformance),
             // pinning the parent's Delegating through the `subagent` dispatch.
             name: "dsh-delegation",

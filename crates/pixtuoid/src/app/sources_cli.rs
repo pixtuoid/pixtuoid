@@ -175,11 +175,11 @@ mod tests {
         let connected = Made::new("codewhale", true, WireOutcome::Connected, false, None, None);
         let rows = vec![
             sources::OutcomeRow::new("codewhale", &Ok(connected)),
-            sources::OutcomeRow::new("cursor", &Err(anyhow::anyhow!("boom"))),
+            sources::OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom"))),
         ];
         assert_eq!(
             serde_json::to_string(&rows).unwrap(),
-            r#"[{"id":"codewhale","outcome":"connected"},{"id":"cursor","outcome":"failed","message":"boom"}]"#
+            r#"[{"id":"codewhale","outcome":"connected"},{"id":"kimi","outcome":"failed","message":"boom"}]"#
         );
     }
 
@@ -212,7 +212,7 @@ mod tests {
                     Some("codex"),
                 )),
             ),
-            ("cursor", Err(anyhow::anyhow!("boom"))),
+            ("kimi", Err(anyhow::anyhow!("boom"))),
         ];
         assert_eq!(
             text_lines(&rows),
@@ -222,7 +222,7 @@ mod tests {
                 format!("  \u{21b3} {step}"),
                 "codex: disconnected".to_owned(),
                 "  \u{21b3} \u{26a0} plugin left registered (codex not on PATH)".to_owned(),
-                "cursor: failed: boom".to_owned(),
+                "kimi: failed: boom".to_owned(),
             ]
         );
         assert_eq!(

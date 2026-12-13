@@ -40,7 +40,7 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::registry::{
-    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField,
+    ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
     SourceCaps, SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
@@ -54,7 +54,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "cw",
     verified_version: "0.10.5",
     version_probe: Some(&["codewhale", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: None,
     kind: SourceKind::Agent {
         transcript: None,

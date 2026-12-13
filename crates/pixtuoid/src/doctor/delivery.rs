@@ -514,10 +514,13 @@ mod tests {
 
     #[test]
     fn a_healthy_office_reads_each_sources_last_hook() {
-        let rows = [row("claude-code", true, true), row("cursor", true, true)];
+        let rows = [
+            row("claude-code", true, true),
+            row("antigravity", true, true),
+        ];
         let (status, text) = category(
             live(
-                &["claude-code", "cursor"],
+                &["claude-code", "antigravity"],
                 &[("claude-code", 3000), ("no-such-source", 1)],
             ),
             &rows,
@@ -569,14 +572,14 @@ mod tests {
 
     #[test]
     fn a_source_with_no_install_and_no_hook_stays_out_of_the_report() {
-        let (_, text) = category(live(&[], &[]), &[row("cursor", false, false)]);
-        assert!(!text.contains("cursor"), "{text}");
+        let (_, text) = category(live(&[], &[]), &[row("antigravity", false, false)]);
+        assert!(!text.contains("antigravity"), "{text}");
     }
 
     #[test]
     fn an_office_behind_the_disk_is_told_to_restart() {
-        let rows = [row("cursor", true, true)];
-        let (status, text) = category(live(&["codex"], &[("cursor", 5)]), &rows);
+        let rows = [row("antigravity", true, true)];
+        let (status, text) = category(live(&["codex"], &[("antigravity", 5)]), &rows);
         assert_eq!(status, CategoryStatus::Warn, "{text}");
         assert!(
             text.contains("connected after this instance started"),
@@ -586,8 +589,8 @@ mod tests {
 
     #[test]
     fn a_source_the_panel_disconnected_is_no_lag() {
-        let rows = [row("cursor", false, false)];
-        let (status, text) = category(live(&[], &[("cursor", 5)]), &rows);
+        let rows = [row("antigravity", false, false)];
+        let (status, text) = category(live(&[], &[("antigravity", 5)]), &rows);
         assert_eq!(status, CategoryStatus::Ok, "{text}");
         assert!(text.contains("dropped: not connected"), "{text}");
     }
@@ -715,7 +718,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            shims_of(&[one, two, row("cursor", false, false)]),
+            shims_of(&[one, two, row("antigravity", false, false)]),
             (
                 BTreeMap::from([(PathBuf::from("/a/pixtuoid-hook"), BTreeSet::from(["codex"]))]),
                 true

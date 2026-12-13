@@ -56,13 +56,6 @@
     "health": null
   },
   {
-    "id": "cursor",
-    "display_name": "Cursor CLI",
-    "connected": false,
-    "cli_present": false,
-    "health": null
-  },
-  {
     "id": "hermes",
     "display_name": "Hermes Agent",
     "connected": false,

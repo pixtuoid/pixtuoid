@@ -179,41 +179,6 @@ pub(crate) fn assemble(
     }
 }
 
-/// Verify Cursor's flat-JSON hook config: `hooks.<event>` is an array of
-/// `{_pixtuoid: true, command, …}` entries.
-pub(crate) fn flat_json_verify(content: &str, events: &[&str], sentinel: &str) -> SchemaParse {
-    let Ok(doc) = serde_json::from_str::<serde_json::Value>(content) else {
-        return SchemaParse::broken("hooks config no longer parses as JSON");
-    };
-    let hooks = doc.get("hooks").and_then(|h| h.as_object());
-    let mut missing = Vec::new();
-    let mut any = false;
-    let mut shim = ShimRef::Unknown;
-    for ev in events {
-        let managed = hooks
-            .and_then(|h| h.get(*ev))
-            .and_then(|a| a.as_array())
-            .and_then(|arr| {
-                arr.iter()
-                    .find(|e| e.get(sentinel).and_then(|v| v.as_bool()) == Some(true))
-            });
-        match managed {
-            Some(entry) => {
-                any = true;
-                if shim == ShimRef::Unknown {
-                    shim = entry
-                        .get("command")
-                        .and_then(|c| c.as_str())
-                        .map(shell_shim_ref)
-                        .unwrap_or(ShimRef::Unknown);
-                }
-            }
-            None => missing.push(*ev),
-        }
-    }
-    assemble(&missing, any, shim, vec![])
-}
-
 /// The shim a shell-form managed command names, a path or the bare name. The
 /// form `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
 /// (single-quoted) and Windows `<path> --source <source>` (bare), either followed
@@ -257,7 +222,6 @@ fn named_shim(shim: &str) -> ShimRef {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn baked_hook_path_anchors_on_the_declaration_not_a_mention() {
@@ -405,38 +369,6 @@ mod tests {
         let p = SchemaParse::broken("boom");
         assert_eq!(p.issues, vec!["boom".to_string()]);
         assert_eq!(p.shim, ShimRef::Unknown);
-    }
-
-    #[test]
-    fn flat_json_verify_reports_broken_on_invalid_json() {
-        let p = flat_json_verify("{not json", &["PreToolUse"], "_pixtuoid");
-        assert_eq!(p.shim, ShimRef::Unknown);
-        assert_eq!(p.issues, ["hooks config no longer parses as JSON"]);
-    }
-
-    #[test]
-    fn flat_json_verify_flags_event_missing_a_managed_entry() {
-        let content = json!({
-            "hooks": {
-                "PreToolUse": [{
-                    "_pixtuoid": true,
-                    "command": "PIXTUOID_SOURCE=reasonix '/opt/pixtuoid-hook'"
-                }]
-            }
-        })
-        .to_string();
-        let p = flat_json_verify(&content, &["PreToolUse", "PostToolUse"], "_pixtuoid");
-        assert_eq!(
-            p.issues,
-            [
-                "missing hook entries for: PostToolUse (an older pixtuoid install, or an upstream \
-              config-schema change, orphaned them)"
-            ]
-        );
-        assert_eq!(
-            p.shim,
-            ShimRef::Absolute(PathBuf::from("/opt/pixtuoid-hook"))
-        );
     }
 
     #[test]

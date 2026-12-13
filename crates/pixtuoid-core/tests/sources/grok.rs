@@ -1,7 +1,7 @@
 //! grok's DELEGATING runs, recorded from its spawn tool, blocking and in the
 //! background. Conformance skips them (`OUTSIDE_CONFORMANCE`): a child is its own
 //! grok session — two sprites, which the conformance harness's one-AgentId rule
-//! cannot hold (the same reason `cursor.rs` exists).
+//! cannot hold.
 //!
 //! The hook wire carries them whole: the parent's `subagent_start` names the
 //! child, and the child's own `session_end` ends it. A transcript decodes to

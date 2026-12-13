@@ -16,8 +16,8 @@
 //!   every `[[hooks]]` entry carries the identical command. `matcher` is OMITTED
 //!   (match every tool).
 //! - **Shell execution.** Kimi runs the `command` under a shell (`#L48`), so the OS forms
-//!   mirror Codex/CodeWhale via `hook_cmd::shell_hook_command` (CAPTURE-GATED,
-//!   like Cursor: no live run has shown Kimi argv-execs it WITHOUT a shell).
+//!   mirror Codex/CodeWhale via `hook_cmd::shell_hook_command` (CAPTURE-GATED:
+//!   no live run has shown Kimi argv-execs it WITHOUT a shell).
 
 use std::path::{Path, PathBuf};
 
@@ -485,7 +485,7 @@ command = "terminal-notifier -message done"
             "PIXTUOID_SOURCE=codex '/opt/pixtuoid-hook'"
         ));
         assert!(!is_managed_command(
-            r"C:\bin\pixtuoid-hook.exe --source cursor"
+            r"C:\bin\pixtuoid-hook.exe --source codex"
         ));
         assert!(!is_managed_command("terminal-notifier -message done"));
     }

@@ -9,8 +9,6 @@
 //! installs that release, a bump's planned one. `--record` writes a source's
 //! fixtures, and off the pin moves its pin up to the release recorded.
 //! `--shard <n>` runs the `n`th of `SHARDS`' sources, one CI leg's.
-//! `--freshness` alone runs nothing: it prints each unprofiled source's latest
-//! release (`NOT_HERMETIC`'s feeds) as `issues plan` reads it.
 //!
 //! Exits 0 when every run passed, New findings included (`VERDICTS` labels them),
 //! 1 on any other verdict (a recording refused after its runs included), and
@@ -38,22 +36,21 @@ mod run {
     use pixtuoid_core::harness::hermetic::bump::{self, Moved};
     use pixtuoid_core::harness::hermetic::digest;
     use pixtuoid_core::harness::hermetic::dropped::Unjudged;
-    use pixtuoid_core::harness::hermetic::issues::{self, Freshness, RunVerdict, Verdicts};
+    use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
-        self, DUMMY_KEY, Fallback, Feed, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
-        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, PROVIDER, Package,
-        PerOs, Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface,
-        TUI_LOG, installer_build, pointer_release,
+        self, DUMMY_KEY, Fallback, HostConfig, LIFECYCLE, LIFECYCLE_RECORD, LIVE_PIXTUOID_ENV,
+        Live, MANIFEST, Manifest, PROFILES, PROVIDER, Package, PerOs, Profile, SCENE_LOG, SHARDS,
+        STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG, pointer_release,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
         remove_dir_or_notice, warmed_shim_dir,
     };
     use pixtuoid_core::harness::plan::{
-        AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Sink, Word,
+        AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Word,
     };
     use pixtuoid_core::harness::provenance::NonEmpty;
     use pixtuoid_core::harness::tap::Endpoint;
@@ -180,9 +177,6 @@ mod run {
             let Some(source) = self.source.as_deref() else {
                 return Ok(());
             };
-            if let Some(u) = NOT_HERMETIC.iter().find(|u| u.source == source) {
-                return Err(format!("{source} has no hermetic profile: {:?}", u.absence));
-            }
             let p = hermetic::profile(source)
                 .ok_or_else(|| format!("{source} is not a registered source"))?;
             let Some(sc) = self.scenario.as_deref() else {
@@ -268,21 +262,14 @@ mod run {
         }
     }
 
-    /// The flag that asks for [`freshness`] alone, on stdout.
-    const FRESHNESS: &str = "--freshness";
-
     /// Whether every selected run passed.
     pub(crate) fn main() -> std::io::Result<bool> {
         let argv: Vec<String> = std::env::args().skip(1).collect();
-        if argv == [FRESHNESS] {
-            println!("{}", serde_json::to_string(&freshness())?);
-            return Ok(true);
-        }
         let args = match parse(&argv) {
             Ok(a) => a,
             Err(e) => {
                 eprintln!(
-                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--record] [--shard <n>] [<source> [<scenario>]]\n       hermetic {FRESHNESS}"
+                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--record] [--shard <n>] [<source> [<scenario>]]"
                 );
                 std::process::exit(2);
             }
@@ -447,7 +434,7 @@ mod run {
         let passed = entries.iter().all(|e| e.verdict.passed());
         let mut moved = None;
         if let (Ok(installed), true) = (&installed, passed) {
-            match pin::every_run_reported(installed, p.descriptor().version_hyphen, &banners) {
+            match pin::every_run_reported(installed, &banners) {
                 Ok(()) => {
                     if args.record {
                         record(ctx, p, runs)?;
@@ -817,10 +804,6 @@ mod run {
                 out += &format!("- {label:?}: {finding}\n");
             }
         }
-        out += "\nNot covered:";
-        for u in NOT_HERMETIC {
-            out += &format!(" {} ({:?})", u.source, u.absence);
-        }
         if !not_run.is_empty() {
             out += &format!("\nNot run here: {}", not_run.join(" "));
         }
@@ -1060,16 +1043,14 @@ mod run {
         match versions {
             Versions::Pinned => pin::pinned(p.descriptor()),
             Versions::Exact(release) => Ok(release.clone()),
-            Versions::Latest => latest(p.package.feed()).and_then(|release| {
-                Version::parse(&release).map_err(|_| format!("{release:?} is not a release"))
-            }),
+            Versions::Latest => latest(&p.package),
         }
     }
 
-    /// The release `feed` names as its latest, as the feed spells it.
-    fn latest(feed: Feed) -> Result<String, String> {
-        match feed {
-            Feed::Npm(package) => {
+    /// The release `package`'s feed names as its latest.
+    fn latest(package: &Package) -> Result<Version, String> {
+        match *package {
+            Package::Npm(package) => {
                 // A bare name reads npm's `tag` config, which an operator's
                 // `.npmrc` can point at another dist-tag
                 // (https://github.com/npm/cli/blob/83ea1a1c19648a6b4f5e52a498d8a6aaaf60e52b/lib/commands/view.js#L141-L145).
@@ -1078,14 +1059,19 @@ mod run {
                     .args(["view", &spec, "version"])
                     .output()
                     .map_err(|e| format!("npm view {spec}: {e}"))?;
-                npm_release(&spec, out.status, &out.stdout, &out.stderr).map(|v| v.to_string())
+                npm_release(&spec, out.status, &out.stdout, &out.stderr)
             }
-            Feed::GithubMarked(repo) => marked_latest(repo).map(|v| v.to_string()),
-            Feed::GithubCarrying {
+            Package::GithubRelease {
+                repo,
+                latest: hermetic::Latest::Marked,
+                ..
+            }
+            | Package::UvLocked(repo) => marked_latest(repo),
+            Package::GithubRelease {
                 repo,
                 assets,
                 sums,
-                fallback,
+                latest: hermetic::Latest::Carrying(fallback),
             } => {
                 let asset = asset_here(assets).map_err(|e| e.to_string())?;
                 let fallback = *fallback.here();
@@ -1095,43 +1081,25 @@ mod run {
                         curl_get(&release_file(repo, v, name), part)
                     })
                 })
-                .map(|v| v.to_string())
             }
-            Feed::UpdaterManifest {
+            Package::UpdaterManifest {
                 manifest,
                 platforms,
+                ..
             } => {
                 let here = asset_here(platforms).map_err(|e| e.to_string())?;
                 let current = fetch_manifest(manifest, here).map_err(|e| e.to_string())?;
                 Version::parse(&current.version)
-                    .map(|v| v.to_string())
                     .map_err(|_| format!("{here}'s manifest names {:?}", current.version))
             }
-            Feed::VersionPointer { base, pointer } => {
+            Package::VersionPointer { base, pointer, .. } => {
                 let url = feed_file(base, pointer.here());
                 let body = curl_get(&url, Curl::Body).map_err(|e| e.to_string())?;
-                pointer_release(&String::from_utf8_lossy(&body))
-                    .map(str::to_owned)
-                    .map_err(|why| format!("{url}: {why}"))
-            }
-            Feed::Installer { script, build_at } => {
-                let body = curl_get(script, Curl::Body).map_err(|e| e.to_string())?;
-                installer_build(&String::from_utf8_lossy(&body), build_at)
-                    .map(str::to_owned)
-                    .map_err(|why| format!("{script}: {why}"))
+                let text = String::from_utf8_lossy(&body);
+                let version = pointer_release(&text).map_err(|why| format!("{url}: {why}"))?;
+                Version::parse(version).map_err(|_| format!("{url} names {version:?}"))
             }
         }
-    }
-
-    /// Each unprofiled source's latest release, for `issues plan`.
-    fn freshness() -> Vec<Freshness> {
-        NOT_HERMETIC
-            .iter()
-            .map(|u| Freshness {
-                source: u.source.to_owned(),
-                latest: latest(u.feed),
-            })
-            .collect()
     }
 
     /// One platform's build, as an updater manifest and a manifest lock name it.
@@ -2379,14 +2347,11 @@ mod run {
         Ok(CapturePlan {
             source: p.source.to_owned(),
             scenario: scenario.name.to_owned(),
-            sink: Sink::Raw {
-                out: path(run.out)?,
-                second_turn,
-            },
-            tee: Some(path(run.scene)?),
-            within: Some(path(run.within)?),
-            workspace: Some(path(run.workspace)?),
-            cli_version: Some(NonEmpty::try_from(run.cli_version).map_err(std::io::Error::other)?),
+            out: path(run.out)?,
+            tee: path(run.scene)?,
+            within: path(run.within)?,
+            workspace: path(run.workspace)?,
+            cli_version: NonEmpty::try_from(run.cli_version).map_err(std::io::Error::other)?,
             cli_env: run.cli_env.clone(),
             seed: scenario
                 .seed(p.source)
@@ -2397,6 +2362,7 @@ mod run {
                 .transpose()?,
             daemon,
             first_turn: Argv::resolved(first_turn).map_err(plan_error)?,
+            second_turn,
             server_stop: p
                 .server_stop
                 .map(|words| {
@@ -2404,7 +2370,6 @@ mod run {
                 })
                 .transpose()
                 .map_err(plan_error)?,
-            operator: None,
         })
     }
 
@@ -3064,21 +3029,13 @@ mod run {
             let env = BTreeMap::from([("A".to_owned(), "b".to_owned())]);
             let plan = plan_in(&host("runs/x"), &env, &launch, p, &p.scenarios[0]);
             let path = |p: &str| AbsPath::try_from(host(p)).expect("absolute");
-            assert_eq!(plan.within, Some(path("sb")));
-            assert_eq!(plan.tee, Some(path("sb/scene.sock")));
-            assert_eq!(
-                plan.sink,
-                Sink::Raw {
-                    out: path("runs/x"),
-                    second_turn: None,
-                }
-            );
-            assert_eq!(plan.workspace, Some(path("ws/proj")));
+            assert_eq!(plan.within, path("sb"));
+            assert_eq!(plan.tee, path("sb/scene.sock"));
+            assert_eq!(plan.out, path("runs/x"));
+            assert_eq!(plan.second_turn, None);
+            assert_eq!(plan.workspace, path("ws/proj"));
             assert_eq!(plan.cli_env, env);
-            assert_eq!(
-                plan.cli_version.as_ref().map(NonEmpty::as_str),
-                Some("1.2.3")
-            );
+            assert_eq!(plan.cli_version.as_str(), "1.2.3");
             assert_eq!(
                 (plan.source.as_str(), plan.scenario.as_str()),
                 (p.source, p.scenarios[0].name)
@@ -3113,7 +3070,7 @@ mod run {
                 )
                 .map(|w| Word::try_from(w).expect("a word"))
                 .collect();
-            let turn = plan.second_turn().expect("a second turn");
+            let turn = plan.second_turn.as_ref().expect("a second turn");
             assert_eq!(turn.words(), &want[..]);
             assert!(turn.words().contains(&Word::Session));
             let prompt = scenario.turn.prompt.expect("its own prompt");
@@ -3183,7 +3140,7 @@ mod run {
             let server = format!("http://127.0.0.1:{}", TEST_PORTS.daemon);
             let lit = |w: &str| Word::Lit(Resolved::try_from(w).expect("resolved"));
             assert_eq!(
-                plan.second_turn().expect("a second turn").words(),
+                plan.second_turn.as_ref().expect("a second turn").words(),
                 [
                     lit("/cli/opencode"),
                     lit("session"),
@@ -3845,8 +3802,6 @@ mod run {
             assert!(check(&["codex", "tool-run"]).is_ok());
             assert!(check(&["codex", "no-such-scenario"]).is_err());
             assert!(check(&["no-such-source"]).is_err());
-            let absent = NOT_HERMETIC[0].source;
-            assert!(check(&[absent]).is_err(), "an unprofiled source says why");
             let on = |windows| {
                 parse(&args(&["grok", "permission"]))
                     .expect("parse")

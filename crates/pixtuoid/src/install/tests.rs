@@ -421,22 +421,24 @@ fn install_target_reports_installed_then_up_to_date() {
     assert!(matches!(r2.outcome, InstallOutcome::AlreadyUpToDate));
     // A semantic no-op never rewrites a merged config: a hand-formatted file keeps
     // its bytes. An owned primary is ours whole, so the property is a merge's.
-    let merged = tmp.path().join("hooks.json");
-    let cursor = || {
+    let merged = tmp.path().join("openclaw.json");
+    let openclaw = || {
         install_target_from(
-            &crate::install::target::CURSOR,
+            &OPENCLAW,
             Some(merged.clone()),
             Some(PathBuf::from("/fake/pixtuoid-hook")),
         )
         .unwrap()
     };
-    cursor();
-    let formatted = std::fs::read_to_string(&merged)
-        .unwrap()
-        .replace("\n", "\n\n");
-    std::fs::write(&merged, &formatted).unwrap();
-    cursor();
-    assert_eq!(std::fs::read_to_string(&merged).unwrap(), formatted);
+    with_owned_homes(|| {
+        openclaw();
+        let formatted = std::fs::read_to_string(&merged)
+            .unwrap()
+            .replace("\n", "\n\n");
+        std::fs::write(&merged, &formatted).unwrap();
+        openclaw();
+        assert_eq!(std::fs::read_to_string(&merged).unwrap(), formatted);
+    });
 }
 
 #[test]
@@ -618,9 +620,6 @@ fn install_on_a_malformed_config_errors_without_rewriting() {
         (&target::CODEWHALE, "[hooks]\nhooks = 1\n"),
         (&target::KIMI, "hooks = 1\n"),
         (&target::KIMI, "hooks = [{ command = 'keep' }, 'stray']\n"),
-        (&crate::install::target::CURSOR, "{ not valid json,,, "),
-        (&crate::install::target::CURSOR, r#"{"hooks": 1}"#),
-        (&crate::install::target::CURSOR, r#"{"hooks": {"stop": 1}}"#),
     ] {
         let tmp = tempfile::TempDir::new().unwrap();
         let cfg = tmp.path().join("cfg");
@@ -917,22 +916,23 @@ fn verify_target_hard_flags_a_missing_beside_file_for_every_beside_target() {
 #[test]
 fn verify_target_notes_an_unread_shim_only_when_no_command_names_one() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let cfg = tmp.path().join("hooks.json");
+    let cfg = tmp.path().join("config.toml");
     let exe = std::env::current_exe().unwrap();
-    install_target_from(&target::CURSOR, Some(cfg.clone()), Some(exe)).unwrap();
+    install_target_from(&target::CODEWHALE, Some(cfg.clone()), Some(exe)).unwrap();
     let noted = |cfg: &std::path::Path| {
-        verify_installed(&target::CURSOR, cfg)
+        verify_installed(&target::CODEWHALE, cfg)
             .notes
             .iter()
             .any(|n| n.contains("could not read the shim path"))
     };
     assert!(!noted(&cfg));
-    let mut doc: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
-    for entries in doc["hooks"].as_object_mut().unwrap().values_mut() {
-        for entry in entries.as_array_mut().unwrap() {
-            entry["command"] = " ".into();
-        }
+    let mut doc: toml_edit::DocumentMut = std::fs::read_to_string(&cfg).unwrap().parse().unwrap();
+    for entry in doc["hooks"]["hooks"]
+        .as_array_of_tables_mut()
+        .unwrap()
+        .iter_mut()
+    {
+        entry["command"] = toml_edit::value(" ");
     }
     std::fs::write(&cfg, doc.to_string()).unwrap();
     assert!(noted(&cfg));
@@ -1534,13 +1534,6 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                 (&target::KIMI, "not = = toml # pixtuoid", by_toml, true),
                 (&target::JCODE, "not = = toml # pixtuoid", by_toml, true),
                 (&target::CODEWHALE, "not = = toml # pixtuoid", by_toml, true),
-                (
-                    &target::CURSOR,
-                    "{ pixtuoid",
-                    "a connect fails: not valid JSON \u{2014} refusing to overwrite; fix it by \
-                     hand",
-                    true,
-                ),
                 (
                     &target::DSH,
                     "pixtuoid: a mapping\n",
