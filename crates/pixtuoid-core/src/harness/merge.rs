@@ -533,6 +533,9 @@ pub fn calls_after_child_end(
         let driven = fold.driven();
         let (mut worked, mut slotless) = (HashSet::new(), Vec::new());
         for event in &driven.events[seen..] {
+            if !matches!(event, AgentEvent::SessionStart { .. }) {
+                worked.insert(event.agent_id());
+            }
             let (agent_id, call) = match event {
                 // The reducer drops each later call of a child it ends before
                 // holding a slot for it.
@@ -541,10 +544,6 @@ pub fn calls_after_child_end(
                     as_child: true,
                 } if !driven.scene.agents.contains_key(agent_id) => {
                     slotless.push(*agent_id);
-                    continue;
-                }
-                AgentEvent::ToolUseEnd { agent_id, .. } => {
-                    worked.insert(*agent_id);
                     continue;
                 }
                 AgentEvent::ToolUseStart {
@@ -559,7 +558,6 @@ pub fn calls_after_child_end(
                 } => (agent_id, Some(tool_use_id.as_str())),
                 _ => continue,
             };
-            worked.insert(*agent_id);
             let after = |&(end_ix, end): &(usize, Option<Duration>)| {
                 end_ix == ix || end.zip(stamp).is_some_and(|(end, call)| end < call)
             };
@@ -572,9 +570,10 @@ pub fn calls_after_child_end(
                 ));
             }
         }
-        // The unit that shows a hidden child again starts its next life, unless
-        // the child's own tool event rode in with the start that brought it
-        // back, as on each of reasonix's child hooks.
+        // The unit that shows a hidden child again starts its next life only
+        // when all it carries of the child's is its start; a start beside the
+        // child's work only registers it, as reasonix leads a child's tool and
+        // ask hooks with one.
         ended.retain(|child, _| {
             !hidden.contains(child) || !shown(driven, child) || worked.contains(child)
         });
@@ -1118,13 +1117,8 @@ mod tests {
     /// only on the parent's next dispatch.
     #[test]
     fn the_calls_that_re_register_an_ended_child_are_found() {
-        let hook = |ms: u64, session: &str, event: &str, tool: &str| {
-            let v = json!({"_pixtuoid_source": "reasonix", "event": event,
-                "sessionId": session, "cwd": "/p", "toolName": tool, "toolArgs": {},
-                FORWARDED_AT_STAMP: ms});
-            format!("{v}\n")
-        };
-        let child = "s1:subagent:c1";
+        let hook = rx_hook;
+        let child = RX_CHILD;
         let hooks = [
             hook(0, "s1", "SessionStart", ""),
             hook(1000, "s1", "PreToolUse", "explore"),
@@ -1139,6 +1133,44 @@ mod tests {
         let call =
             |unit| format!("{HOOK_PAYLOADS} unit {unit}: the child's call None after its own end");
         assert_eq!(found, [call(5), call(8)]);
+    }
+
+    /// A reasonix hook line at `ms` in `session`, naming `tool`.
+    fn rx_hook(ms: u64, session: &str, event: &str, tool: &str) -> String {
+        let v = json!({"_pixtuoid_source": "reasonix", "event": event,
+            "sessionId": session, "cwd": "/p", "toolName": tool, "toolArgs": {},
+            FORWARDED_AT_STAMP: ms});
+        format!("{v}\n")
+    }
+
+    /// The child the root `s1` of [`rx_hook`]'s runs.
+    const RX_CHILD: &str = "s1:subagent:c1";
+
+    /// A child hook that brings the child back after its row's inferred end
+    /// with the return of a call it ran, or an ask of its user, keeps that
+    /// end: beside the child's work, its start only registers the child. A
+    /// skill run's return restates its call, so it is found too.
+    #[test]
+    fn a_childs_return_or_ask_keeps_its_end() {
+        let call =
+            |unit| format!("{HOOK_PAYLOADS} unit {unit}: the child's call None after its own end");
+        for (event, tool, found) in [
+            ("PostToolUse", "read_file", vec![call(6)]),
+            ("PostToolUse", "run_skill", vec![call(5), call(6)]),
+            ("Notification", "", vec![call(6)]),
+            ("PermissionRequest", "read_file", vec![call(6)]),
+        ] {
+            let hooks = [
+                rx_hook(0, "s1", "SessionStart", ""),
+                rx_hook(1000, "s1", "PreToolUse", "explore"),
+                rx_hook(2000, RX_CHILD, "PreToolUse", tool),
+                rx_hook(3000, "s1", "PostToolUse", "explore"),
+                rx_hook(3500, RX_CHILD, event, tool),
+                rx_hook(4000, RX_CHILD, "PreToolUse", "read_file"),
+            ];
+            let all = calls_over("reasonix", &[(HOOK_PAYLOADS, hooks.concat())]);
+            assert_eq!(all, found, "{event} {tool}");
+        }
     }
 
     /// A child's first end stands for its life: a later end in one file leaves
