@@ -225,8 +225,8 @@ pub enum AgentEvent {
         label: String,
     },
     /// A parent's word that `agent_id` is its child and runs on past the
-    /// dispatch that names it: no drain of the parent's is its return, and a
-    /// slot it registers later links under the parent. It links an unlinked
+    /// dispatch that names it: that call's end is not its end, and a slot it
+    /// registers later links under the parent. It links an unlinked
     /// slot and never registers one, since the parent's event is no proof the
     /// child lives.
     ParentLink {

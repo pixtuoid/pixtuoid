@@ -940,8 +940,8 @@ mod tests {
         literal(
             "claude_code.rs",
             "cursor_version",
-            "the Grok Build Agents Window's key, on a payload it fires through Claude Code's \
-             hooks: the Agents Window is a desktop app, which no scenario drives",
+            "a cross-fired payload's key (`claude_code::cross_fired`), whose senders no \
+             profile drives",
         ),
         item("codewhale.rs", "KEYS", LABEL_DETAIL),
         item(

@@ -1233,9 +1233,7 @@ fn delegated(
                     agent_id,
                     tool_use_id: Some(t),
                 } if dispatched(child, *agent_id, t) => true,
-                // The reducer's b1 cascade walks a drained Task's subtree out; no
-                // source it arms for emits the background `ParentLink` whose child it
-                // spares.
+                // The reducer's b1 cascade walks a drained Task's subtree out.
                 AgentEvent::ToolUseEnd {
                     agent_id,
                     tool_use_id: Some(t),

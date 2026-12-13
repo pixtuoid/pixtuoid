@@ -158,9 +158,9 @@ pub(crate) struct SourceCaps {
 }
 
 /// What a subagent dispatch's end says about its child; where it says the
-/// child returned, the end walks the parent's subtree out (b1), but a child a
-/// background [`AgentEvent::ParentLink`] named. A child's own end is its CLI's
-/// record, as [`AgentEvent::SessionEnd`]'s `as_child` defines it.
+/// child returned, the end walks the parent's subtree out (b1). A child's own
+/// end is its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChildEndInference {
     /// Nothing: a dispatch can return while its child runs. Its decoder's
@@ -168,8 +168,7 @@ pub(crate) enum ChildEndInference {
     /// [`AgentEvent::Dispatched`] names.
     None,
     /// A tracked dispatch's end means its child returned: the dispatch blocks
-    /// until then, unless its post names the child a background one
-    /// ([`AgentEvent::ParentLink`]).
+    /// until then.
     TaskDrain,
     /// As `TaskDrain`, and the end may carry no id: no end event names the
     /// child.

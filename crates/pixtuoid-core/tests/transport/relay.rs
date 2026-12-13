@@ -257,8 +257,8 @@ async fn a_takeover_starts_its_last_hooks_from_nothing() {
     next.abort();
 }
 
-// Only a payload that did something is a sighting: grok and the Grok Build
-// Agents Window cross-fire claude-code's installed hook with their own payload,
+// Only a payload that did something is a sighting: another agent cross-fires
+// claude-code's installed hook with its own payload (`claude_code::cross_fired`),
 // and that must not read as Claude Code firing.
 #[tokio::test]
 async fn only_a_payload_that_decoded_to_something_is_a_sighting() {

@@ -279,9 +279,10 @@ pub(super) struct Correlation {
     /// replaces.
     pub(super) model_set_by_info: HashSet<AgentId>,
     /// Each child an [`AgentEvent::ParentLink`](crate::AgentEvent::ParentLink)
-    /// named, with that parent: the seed whose b1 cascade spares it, and the
-    /// parent its registration links under. Kept by id, since that word can
-    /// land before the child's first hook.
+    /// named, with that parent: the one whose
+    /// [`AgentEvent::Dispatched`](crate::AgentEvent::Dispatched) call's end
+    /// then doesn't end it, and the one its registration links under. Kept by
+    /// id, since that word can land before the child's first hook.
     pub(super) background: HashMap<AgentId, AgentId>,
     /// Each open call an [`AgentEvent::Dispatched`](crate::AgentEvent::Dispatched)
     /// named, by its agent and id, with the child it runs: that call's end

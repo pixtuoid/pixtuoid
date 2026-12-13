@@ -2223,53 +2223,34 @@ fn a_claude_code_background_child_outlives_its_launch() {
     }
 }
 
-/// The race cursor's background delegation recorded (#2493): a background
-/// post (its Task's drain) names a child with no slot yet, and the child's
-/// first hook, naming no parent, lands inside the b1 grace. The dispatch's
-/// word links it, so the cascade fires on a linked child and must spare it.
+/// A child its parent's runs-on word names before the child registers, whose
+/// first hook names no parent, registers linked under that parent.
 #[test]
-fn a_background_child_registering_inside_the_grace_is_spared_by_the_cascade() {
+fn a_child_a_runs_on_word_named_registers_linked_under_its_parent() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let parent = AgentId::from_parts(DRAIN_INFERRED, "/p/race.jsonl");
-    let child = AgentId::from_parts(DRAIN_INFERRED, "/p/race/subagents/agent-1.jsonl");
+    let [parent, child] = ["parent", "child"].map(|s| AgentId::from_parts("claude-code", s));
     let session_start = |agent_id, session_id: &str| AgentEvent::SessionStart {
         agent_id,
-        source: DRAIN_INFERRED.into(),
+        source: "claude-code".into(),
         session_id: session_id.into(),
         cwd: PathBuf::from("/repo"),
         parent_id: None,
     };
     r.apply(&mut scene, session_start(parent, "p"), t, Transport::Hook);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("bg"),
-        Some("Agent"),
-        t,
-        Transport::Hook,
-    );
     let link = AgentEvent::ParentLink {
         agent_id: child,
         parent_id: parent,
     };
     r.apply(&mut scene, link, t, Transport::Hook);
-    tool_use_end(&mut r, &mut scene, parent, Some("bg"), t, Transport::Hook);
     r.apply(
         &mut scene,
         session_start(child, "c"),
-        t + B1_CASCADE_GRACE / 2,
+        t + Duration::from_secs(1),
         Transport::Hook,
     );
-    r.tick(&mut scene, t + B1_CASCADE_GRACE);
-    let slot = &scene.agents[&child];
-    assert_eq!(slot.parent_id, Some(parent), "the child registers linked");
-    assert!(
-        slot.exiting_at.is_none(),
-        "the drain of the post that launched the child walked it out"
-    );
+    assert_eq!(scene.agents[&child].parent_id, Some(parent));
 }
 
 /// A source whose subagents' hooks name the subagent drops nothing: with a
