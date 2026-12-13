@@ -3,43 +3,43 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 7971801995744431198
+    agent_id: 17860704927872092810
     source: codewhale
-    session_id: sess_23c0a6b2
+    session_id: sess_528c08ed
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 7971801995744431198
+    agent_id: 17860704927872092810
     source: codewhale
-    session_id: sess_23c0a6b2
+    session_id: sess_528c08ed
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 7971801995744431198
+    agent_id: 17860704927872092810
     source: codewhale
-    session_id: sess_23c0a6b2
+    session_id: sess_528c08ed
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 7971801995744431198
-    tool_use_id: b11b3833-e66d-4e09-a53f-46ddd3bd131e
+    agent_id: 17860704927872092810
+    tool_use_id: 47a0fc9c-6ff1-4626-8976-44cfb36118e6
     detail:
       Generic:
         display: "read: NOTE.txt"
 - Identity:
-    agent_id: 7971801995744431198
+    agent_id: 17860704927872092810
     source: codewhale
-    session_id: sess_23c0a6b2
+    session_id: sess_528c08ed
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 7971801995744431198
-    tool_use_id: b11b3833-e66d-4e09-a53f-46ddd3bd131e
+    agent_id: 17860704927872092810
+    tool_use_id: 47a0fc9c-6ff1-4626-8976-44cfb36118e6
 - Identity:
-    agent_id: 7971801995744431198
+    agent_id: 17860704927872092810
     source: codewhale
-    session_id: sess_23c0a6b2
+    session_id: sess_528c08ed
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 7971801995744431198
+    agent_id: 17860704927872092810
 - SessionEnd:
-    agent_id: 7971801995744431198
+    agent_id: 17860704927872092810
     as_child: false

@@ -530,7 +530,36 @@ pub fn remove_dir_or_notice(dir: &Path) {
 ///
 /// The removal's last failure.
 pub fn remove_dir_if_present(dir: &Path) -> std::io::Result<()> {
-    remove_once_released(RELEASE_PATIENCE, || std::fs::remove_dir_all(dir))
+    remove_once_released(RELEASE_PATIENCE, || match std::fs::remove_dir_all(dir) {
+        #[cfg(unix)]
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            owner_opens(dir)?;
+            std::fs::remove_dir_all(dir)
+        }
+        done => done,
+    })
+}
+
+/// `dir` and every directory under it given back to its owner, for a tree a
+/// CLI made read-only: codewhale's plugin snapshots
+/// (`crates/plugins/src/registry.rs:3063-3067` at `codewhale-hq/Codewhale`
+/// v0.10.5). Only directories, and never through a link: unlinking needs only
+/// the directory's write bit, and a file's mode is shared with every hard link
+/// to it outside the tree.
+#[cfg(unix)]
+fn owner_opens(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    if !std::fs::symlink_metadata(dir)?.is_dir() {
+        return Ok(());
+    }
+    std::fs::set_permissions(
+        dir,
+        std::fs::Permissions::from_mode(DirReaders::Owner.mode()),
+    )?;
+    for entry in std::fs::read_dir(dir)? {
+        owner_opens(&entry?.path())?;
+    }
+    Ok(())
 }
 
 /// How long a removal waits for another process to let go of its tree.
@@ -911,6 +940,36 @@ mod tests {
             Err(std::io::ErrorKind::NotFound.into())
         });
         assert!(removed.is_ok() && calls == 1, "{removed:?} after {calls}");
+    }
+
+    /// The shape codewhale 0.10.5 publishes its plugin snapshots in, with a
+    /// link out to a read-only directory that must keep its mode.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_tree_is_removed_without_touching_what_it_links_to() {
+        use std::os::unix::fs::PermissionsExt;
+        let read_only = || std::fs::Permissions::from_mode(0o500);
+        let d = tempfile::tempdir().expect("tempdir");
+        let outside = d.path().join("outside");
+        std::fs::create_dir(&outside).expect("outside");
+        std::fs::set_permissions(&outside, read_only()).expect("chmod outside");
+        let tree = d.path().join("tree");
+        let snapshot = tree.join("snapshots").join("plugin");
+        std::fs::create_dir_all(&snapshot).expect("tree");
+        std::fs::write(snapshot.join("plugin.json"), "{}").expect("file");
+        std::os::unix::fs::symlink(&outside, snapshot.join("out")).expect("link");
+        for dir in [&snapshot, &tree.join("snapshots")] {
+            std::fs::set_permissions(dir, read_only()).expect("chmod");
+        }
+        remove_dir_if_present(&tree).expect("removed");
+        assert!(!tree.exists());
+        let outside_mode = std::fs::metadata(&outside)
+            .expect("stat")
+            .permissions()
+            .mode();
+        assert_eq!(outside_mode & 0o777, read_only().mode());
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o700))
+            .expect("so the tempdir can go");
     }
 
     #[test]
