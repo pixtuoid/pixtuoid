@@ -208,10 +208,10 @@ async fn an_owner_answers_status_from_its_live_gate_and_last_hooks() {
         ["claude-code"]
     );
 
-    connected.set("cursor", true);
+    connected.set("kimi", true);
     assert_eq!(
         live(&at).await.connected,
-        BTreeSet::from(["codex".to_string(), "cursor".to_string()]),
+        BTreeSet::from(["codex".to_string(), "kimi".to_string()]),
         "the gate is read when asked, so a panel toggle shows at once"
     );
 
@@ -257,9 +257,9 @@ async fn a_takeover_starts_its_last_hooks_from_nothing() {
     next.abort();
 }
 
-// Only a payload that did something is a sighting: grok and cursor cross-fire
-// claude-code's installed hook with their own payload, and that must not read
-// as Claude Code firing.
+// Only a payload that did something is a sighting: grok and the Grok Build
+// Agents Window cross-fire claude-code's installed hook with their own payload,
+// and that must not read as Claude Code firing.
 #[tokio::test]
 async fn only_a_payload_that_decoded_to_something_is_a_sighting() {
     let (_dir, at) = endpoint("sighting");

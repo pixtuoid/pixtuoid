@@ -17,10 +17,10 @@ just capture-fixture kimi tool-run kimi -p '{prompt}'
 A hand-written fixture pins what its author believed the wire looked like,
 and then teaches that belief to every later reader:
 
-- The composed `cursor/fixtures/tool-run` carried no `tool_use_id`. The
-  capture that replaced it shows an id on every `preToolUse`, and
-  `cursor/fixtures/delegation` shows tools that INTERLEAVE (#901 found the
-  same gap the expensive way).
+- cursor's composed `tool-run` fixture carried no `tool_use_id`. The
+  capture that replaced it showed an id on every `preToolUse`, and its
+  delegation capture showed tools that INTERLEAVE (#901 found the same gap
+  the expensive way).
 - kimi's composed fixture asserted the decoder's own wrong field name back at
   it.
 

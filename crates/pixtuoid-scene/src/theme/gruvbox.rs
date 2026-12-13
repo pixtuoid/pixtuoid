@@ -535,11 +535,6 @@ pub(crate) static GRUVBOX: Theme = Theme {
             g: 0x7a,
             b: 0xb0,
         }, // copilot rose
-        cursor: Rgb {
-            r: 0xa0,
-            g: 0xaa,
-            b: 0xc3,
-        }, // cursor slate-blue (monochrome brand)
         openclaw: Rgb {
             r: 0xff,
             g: 0xaa,
@@ -549,7 +544,7 @@ pub(crate) static GRUVBOX: Theme = Theme {
             r: 0x68,
             g: 0x58,
             b: 0xe0,
-        }, // Hermes/Nous indigo (brand-constant; must clear reasonix-violet + cursor-slate + codex-blue)
+        }, // Hermes/Nous indigo (brand-constant; must clear reasonix-violet + codex-blue)
         omp: Rgb {
             r: 0x8a,
             g: 0xc8,

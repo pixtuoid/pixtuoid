@@ -314,13 +314,13 @@ fn build_rows_makes_every_source_with_a_target_actionable() {
 
 #[test]
 fn the_panel_words_every_failure_through_one_formatter() {
-    let connect = format_failure(SourceOp::Connect, "Cursor", "boom");
-    let disconnect = format_failure(SourceOp::Disconnect, "Cursor", "boom");
+    let connect = format_failure(SourceOp::Connect, "Jcode", "boom");
+    let disconnect = format_failure(SourceOp::Disconnect, "Jcode", "boom");
 
-    assert_eq!(connect, "Cursor: connect failed \u{2014} boom");
+    assert_eq!(connect, "Jcode: connect failed \u{2014} boom");
     // Exact, not `contains`: "disconnect failed" CONTAINS "connect failed", so a
     // loose check passes for the opposite operation.
-    assert_eq!(disconnect, "Cursor: disconnect failed \u{2014} boom");
+    assert_eq!(disconnect, "Jcode: disconnect failed \u{2014} boom");
 }
 
 #[test]

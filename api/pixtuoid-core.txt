@@ -497,8 +497,6 @@ impl core::marker::UnsafeUnpin for pixtuoid_core::source::copilot::CopilotSource
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::copilot::CopilotSource
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::copilot::CopilotSource
 pub const pixtuoid_core::source::copilot::SOURCE_NAME: &str
-pub mod pixtuoid_core::source::cursor
-pub const pixtuoid_core::source::cursor::SOURCE_NAME: &str
 pub mod pixtuoid_core::source::daemon
 pub enum pixtuoid_core::source::daemon::DaemonPresenceUpdate
 pub pixtuoid_core::source::daemon::DaemonPresenceUpdate::GatewayDown

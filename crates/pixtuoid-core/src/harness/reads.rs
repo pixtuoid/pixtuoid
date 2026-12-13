@@ -1208,7 +1208,7 @@ mod tests {
             "codex/fixtures/tool-run-hermetic",
             "claude_code/fixtures/tool-run-hermetic",
             "omp/fixtures/tool-run-hermetic",
-            "cursor/fixtures/delegation",
+            "kimi/fixtures/tool-run-hermetic",
             "copilot/fixtures/subagent-hermetic",
             "copilot/fixtures/tool-run-hermetic",
             "grok/fixtures/tool-run-hermetic",

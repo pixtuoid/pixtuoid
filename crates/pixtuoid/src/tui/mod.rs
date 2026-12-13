@@ -1463,7 +1463,7 @@ mod apply_key_action_tests {
         assert!(frame.contains("\u{2026} connecting"), "{frame}");
         assert!(frame.contains("connecting \u{2026}"), "its detail: {frame}");
 
-        h.ui.select_connection_source("cursor");
+        h.ui.select_connection_source("kimi");
         h.apply(KeyAction::ConnectionToggle);
         assert_eq!(
             h.ui.connection.last_result,
@@ -1494,13 +1494,13 @@ mod apply_key_action_tests {
     fn a_disconnect_runs_off_the_loop_and_lands_when_it_ends() {
         use pixtuoid_core::remote::{Changed, Outcome};
         let mut h = Harness::new();
-        h.sources_on("codex", &["codex", "cursor"]);
+        h.sources_on("codex", &["codex", "kimi"]);
         h.apply(KeyAction::ConnectionToggle);
         h.apply(KeyAction::ConnectionConfirm);
         let frame = h.frame();
         assert!(frame.contains("\u{2026} disconnecting"), "{frame}");
         // A second disconnect is refused before it asks.
-        h.ui.select_connection_source("cursor");
+        h.ui.select_connection_source("kimi");
         h.apply(KeyAction::ConnectionToggle);
         assert_eq!(h.ui.connection.confirm, None);
         assert_eq!(
@@ -1656,7 +1656,7 @@ mod apply_key_action_tests {
     #[test]
     fn onboarding_stays_live_while_it_connects() {
         let mut h = Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&[
-            "codex", "cursor",
+            "codex", "kimi",
         ]));
         h.apply(KeyAction::OnboardingConfirm);
         assert!(h.ui.onboarding_open() && h.ui.modal().onboarding_busy);
@@ -1675,7 +1675,7 @@ mod apply_key_action_tests {
             "on the first failed row"
         );
         let line = h.ui.connection.last_result.clone().unwrap_or_default();
-        for id in ["codex", "cursor"] {
+        for id in ["codex", "kimi"] {
             assert!(
                 line.contains(&format!("{}: connect failed", name(id))),
                 "{line}"
@@ -1688,7 +1688,7 @@ mod apply_key_action_tests {
     #[test]
     fn a_failure_that_lands_on_a_closed_panel_reopens_it() {
         let mut h = Harness::new();
-        h.sources_on("cursor", &[]);
+        h.sources_on("kimi", &[]);
         h.apply(KeyAction::ConnectionToggle);
         h.apply(KeyAction::ConnectionClose);
         h.open_gate(true);
@@ -1696,11 +1696,11 @@ mod apply_key_action_tests {
         assert!(h.ui.connection.open);
         assert_eq!(
             h.ui.connection.rows[h.ui.connection.selected].source_id,
-            "cursor"
+            "kimi"
         );
         let line = h.ui.connection.last_result.clone().unwrap_or_default();
         assert!(
-            line.starts_with(&format!("{}: connect failed", name("cursor"))),
+            line.starts_with(&format!("{}: connect failed", name("kimi"))),
             "{line}"
         );
 

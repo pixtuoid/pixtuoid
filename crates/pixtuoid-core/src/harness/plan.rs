@@ -33,12 +33,12 @@ pub(crate) const PROMPT_ENV: &str = "CAPTURE_PROMPT";
 pub(crate) const SEED_ENV: &str = "CAPTURE_SEED";
 /// Where macOS keeps a home's login keychain: the one part of the operator's
 /// home a billed capture's sandbox links, so a CLI that keeps its login there
-/// authenticates. cursor-agent runs `/usr/bin/security find-generic-password`,
-/// naming no keychain (`dist-package/index.js:414`, module
-/// `../keychain/dist/index.js`, in 2026.11.22-e9042b2's darwin-arm64 build;
-/// <https://github.com/apple-oss-distributions/Security/blob/Security-61901.120.67/SecurityTool/macOS/security.1?plain=1#L550-L558>).
-/// That the search list then follows `$HOME` is observed, not documented:
-/// `cursor-agent status` logs in through this link alone.
+/// authenticates, as Claude Code does on macOS
+/// (<https://code.claude.com/docs/en/iam>, "Credential management"). A search
+/// that names no keychain
+/// (<https://github.com/apple-oss-distributions/Security/blob/Security-61901.120.67/SecurityTool/macOS/security.1?plain=1#L550-L558>)
+/// follows `$HOME` to it: observed, not documented, when cursor-agent
+/// 2026.11.22 logged in through this link alone.
 pub const KEYCHAINS: &str = "Library/Keychains";
 
 /// A word a profile, script or config spells for the host to fill in. Each

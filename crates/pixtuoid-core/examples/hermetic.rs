@@ -9,8 +9,6 @@
 //! installs that release, a bump's planned one. `--record` writes a source's
 //! fixtures, and off the pin moves its pin up to the release recorded.
 //! `--shard <n>` runs the `n`th of `SHARDS`' sources, one CI leg's.
-//! `--freshness` alone runs nothing: it prints each unprofiled source's latest
-//! release (`NOT_HERMETIC`'s feeds) as `issues plan` reads it.
 //!
 //! Exits 0 when every run passed, New findings included (`VERDICTS` labels them),
 //! 1 on any other verdict (a recording refused after its runs included), and
@@ -38,15 +36,15 @@ mod run {
     use pixtuoid_core::harness::hermetic::bump::{self, Moved};
     use pixtuoid_core::harness::hermetic::digest;
     use pixtuoid_core::harness::hermetic::dropped::Unjudged;
-    use pixtuoid_core::harness::hermetic::issues::{self, Freshness, RunVerdict, Verdicts};
+    use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
         self, DUMMY_KEY, Fallback, Feed, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
-        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, NOT_HERMETIC, PROFILES, PROVIDER, Package,
-        PerOs, Profile, SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface,
-        TUI_LOG, installer_build, pointer_release,
+        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, PROFILES, PROVIDER, Package, PerOs, Profile,
+        SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG,
+        pointer_release,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
@@ -180,9 +178,6 @@ mod run {
             let Some(source) = self.source.as_deref() else {
                 return Ok(());
             };
-            if let Some(u) = NOT_HERMETIC.iter().find(|u| u.source == source) {
-                return Err(format!("{source} has no hermetic profile: {:?}", u.absence));
-            }
             let p = hermetic::profile(source)
                 .ok_or_else(|| format!("{source} is not a registered source"))?;
             let Some(sc) = self.scenario.as_deref() else {
@@ -268,21 +263,14 @@ mod run {
         }
     }
 
-    /// The flag that asks for [`freshness`] alone, on stdout.
-    const FRESHNESS: &str = "--freshness";
-
     /// Whether every selected run passed.
     pub(crate) fn main() -> std::io::Result<bool> {
         let argv: Vec<String> = std::env::args().skip(1).collect();
-        if argv == [FRESHNESS] {
-            println!("{}", serde_json::to_string(&freshness())?);
-            return Ok(true);
-        }
         let args = match parse(&argv) {
             Ok(a) => a,
             Err(e) => {
                 eprintln!(
-                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--record] [--shard <n>] [<source> [<scenario>]]\n       hermetic {FRESHNESS}"
+                    "{e}\nusage: hermetic [--cli pinned|latest|<release>] [--record] [--shard <n>] [<source> [<scenario>]]"
                 );
                 std::process::exit(2);
             }
@@ -817,10 +805,6 @@ mod run {
                 out += &format!("- {label:?}: {finding}\n");
             }
         }
-        out += "\nNot covered:";
-        for u in NOT_HERMETIC {
-            out += &format!(" {} ({:?})", u.source, u.absence);
-        }
         if !not_run.is_empty() {
             out += &format!("\nNot run here: {}", not_run.join(" "));
         }
@@ -1114,24 +1098,7 @@ mod run {
                     .map(str::to_owned)
                     .map_err(|why| format!("{url}: {why}"))
             }
-            Feed::Installer { script, build_at } => {
-                let body = curl_get(script, Curl::Body).map_err(|e| e.to_string())?;
-                installer_build(&String::from_utf8_lossy(&body), build_at)
-                    .map(str::to_owned)
-                    .map_err(|why| format!("{script}: {why}"))
-            }
         }
-    }
-
-    /// Each unprofiled source's latest release, for `issues plan`.
-    fn freshness() -> Vec<Freshness> {
-        NOT_HERMETIC
-            .iter()
-            .map(|u| Freshness {
-                source: u.source.to_owned(),
-                latest: latest(u.feed),
-            })
-            .collect()
     }
 
     /// One platform's build, as an updater manifest and a manifest lock name it.
@@ -3845,8 +3812,6 @@ mod run {
             assert!(check(&["codex", "tool-run"]).is_ok());
             assert!(check(&["codex", "no-such-scenario"]).is_err());
             assert!(check(&["no-such-source"]).is_err());
-            let absent = NOT_HERMETIC[0].source;
-            assert!(check(&[absent]).is_err(), "an unprofiled source says why");
             let on = |windows| {
                 parse(&args(&["grok", "permission"]))
                     .expect("parse")

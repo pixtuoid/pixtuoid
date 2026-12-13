@@ -8,7 +8,7 @@ does **not** bundle the binary.
 ## Commands
 
 - **Manage Sources** — lists every agent CLI Pixtuoid knows about (Claude Code,
-  Codex, Cursor, Copilot, …) with its connection state, whether the CLI is
+  Codex, Copilot, …) with its connection state, whether the CLI is
   detected on this machine, and any health warning. Press **Enter** to
   connect/disconnect the selected one (disconnect asks to confirm).
 - **Start Floating Window** — launches `pixtuoid floating`, the always-on-top

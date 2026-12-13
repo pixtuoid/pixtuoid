@@ -1797,7 +1797,12 @@ mod tests {
             answer(
                 "answer-disconnected",
                 Answer::Sources {
-                    rows: vec![row("cursor", "Cursor", SourceState::Disconnected, false)],
+                    rows: vec![row(
+                        "kimi",
+                        "Kimi Code CLI",
+                        SourceState::Disconnected,
+                        false,
+                    )],
                 },
             ),
             answer(
@@ -2571,9 +2576,9 @@ mod tests {
 
     #[test]
     fn a_row_reads_back_through_its_accessors() {
-        let row = SourceRow::new("cursor", "Cursor", SourceState::Connected, true);
-        assert_eq!(row.id(), "cursor");
-        assert_eq!(row.display_name(), "Cursor");
+        let row = SourceRow::new("kimi", "Kimi Code CLI", SourceState::Connected, true);
+        assert_eq!(row.id(), "kimi");
+        assert_eq!(row.display_name(), "Kimi Code CLI");
         assert_eq!(row.state(), SourceState::Connected);
         assert!(row.attention());
     }

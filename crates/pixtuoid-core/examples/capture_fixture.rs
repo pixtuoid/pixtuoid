@@ -376,8 +376,8 @@ mod recorder {
 
     /// An operator's capture, run in a sandbox as a hermetic one is
     /// ([`SandboxEnv`]): it holds only pixtuoid's own hook for the source, so
-    /// no hook the operator installed reaches the tap; Cursor also runs Claude
-    /// Code's user hooks (`source/cursor.rs`'s module doc). The CLI
+    /// no hook the operator installed reaches the tap; grok also runs Claude
+    /// Code's user hooks (`source/grok.rs`'s `cross_fired_through_another_config`). The CLI
     /// authenticates from the operator's keychain, which alone of their home it
     /// reaches.
     fn isolated(plan: &CapturePlan, operator: Operator) -> std::io::Result<()> {
@@ -2906,20 +2906,20 @@ mod recorder {
         /// Before its turn, which a refusal after it had already paid for.
         #[test]
         fn a_committed_capture_of_a_cli_that_tells_no_version_is_refused() {
-            let cursor = registry::descriptor_for("cursor").expect("cursor");
-            let driven = operator_plan(&["cursor", "tool-run", "/bin/driver", "-p", "{prompt}"]);
-            let why = cli_identity(&driven, cursor, |_| panic!("a driver is never asked"))
+            let kimi = registry::descriptor_for("kimi").expect("kimi");
+            let driven = operator_plan(&["kimi", "tool-run", "/bin/driver", "-p", "{prompt}"]);
+            let why = cli_identity(&driven, kimi, |_| panic!("a driver is never asked"))
                 .expect_err("a driver named no CLI after `--`");
             assert!(why.to_string().contains("nothing is recorded"), "{why}");
-            let silent = operator_plan(&["cursor", "tool-run", "cursor-agent"]);
-            assert!(cli_identity(&silent, cursor, |_| None).is_err());
+            let silent = operator_plan(&["kimi", "tool-run", "kimi"]);
+            assert!(cli_identity(&silent, kimi, |_| None).is_err());
             assert_eq!(
-                cli_identity(&silent, cursor, |_| Some("2026.10.22".into())).expect("told"),
-                ("cursor-agent".into(), "2026.10.22".into())
+                cli_identity(&silent, kimi, |_| Some("2.8.1".into())).expect("told"),
+                ("kimi".into(), "2.8.1".into())
             );
-            let raw = operator_plan(&["--out", "x", "cursor", "tool-run", "/bin/driver"]);
+            let raw = operator_plan(&["--out", "x", "kimi", "tool-run", "/bin/driver"]);
             assert_eq!(
-                cli_identity(&raw, cursor, |_| None).expect("a raw capture is evidence"),
+                cli_identity(&raw, kimi, |_| None).expect("a raw capture is evidence"),
                 ("driver".into(), "unknown".into())
             );
         }
@@ -3908,13 +3908,13 @@ mod recorder {
         fn a_tap_line_tagged_for_another_source_or_none_refuses_the_capture() {
             let tagged = |source: &str| format!(r#"{{"{SOURCE_STAMP}":"{source}"}}"#);
             assert_eq!(
-                foreign_hooks("cursor", &[tagged("cursor"), tagged("cursor")]),
+                foreign_hooks("kimi", &[tagged("kimi"), tagged("kimi")]),
                 None
             );
             let why = foreign_hooks(
-                "cursor",
+                "kimi",
                 &[
-                    tagged("cursor"),
+                    tagged("kimi"),
                     tagged("claude-code"),
                     r#"{"x":1}"#.to_owned(),
                     "not json".to_owned(),
@@ -3930,19 +3930,19 @@ mod recorder {
         #[test]
         fn only_a_committed_run_refuses_a_hook_not_its_sources() {
             let tagged = |source: &str| format!(r#"{{"{SOURCE_STAMP}":"{source}"}}"#);
-            let committed = operator_plan(&["cursor", "tool-run", "cursor-agent"]).sink;
-            let raw = operator_plan(&["--out", "x", "cursor", "tool-run", "cursor-agent"]).sink;
+            let committed = operator_plan(&["kimi", "tool-run", "kimi"]).sink;
+            let raw = operator_plan(&["--out", "x", "kimi", "tool-run", "kimi"]).sink;
             for foreign in [tagged("claude-code"), r#"{"x":1}"#.to_owned()] {
-                let payloads = [tagged("cursor"), foreign];
-                assert!(committed_foreign_hooks(&committed, "cursor", &payloads).is_some());
+                let payloads = [tagged("kimi"), foreign];
+                assert!(committed_foreign_hooks(&committed, "kimi", &payloads).is_some());
                 assert_eq!(
-                    committed_foreign_hooks(&raw, "cursor", &payloads),
+                    committed_foreign_hooks(&raw, "kimi", &payloads),
                     None,
                     "a raw capture is evidence"
                 );
             }
             assert_eq!(
-                committed_foreign_hooks(&committed, "cursor", &[tagged("cursor")]),
+                committed_foreign_hooks(&committed, "kimi", &[tagged("kimi")]),
                 None
             );
         }

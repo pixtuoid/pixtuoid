@@ -18,8 +18,8 @@ use crate::source::decoder::{
     default_id_from_path, extract_top_level_cwd,
 };
 use crate::source::{
-    AgentEvent, antigravity, claude_code, codewhale, codex, copilot, cursor, dsh, grok, hermes,
-    jcode, kimi, omp, openclaw, opencode, reasonix,
+    AgentEvent, antigravity, claude_code, codewhale, codex, copilot, dsh, grok, hermes, jcode,
+    kimi, omp, openclaw, opencode, reasonix,
 };
 
 /// The wire NAME of the per-call tool id in this source's hook payload, read by
@@ -343,8 +343,8 @@ pub enum FocusChannel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Corroboration {
     /// A wrapper the walk does not recognise can sit between the CLI and our
-    /// hook command (Cursor `eval`s it mid-script, #896), so the resolved pid may
-    /// not be the CLI: `HookPidWatch` waits for a second consecutive sighting.
+    /// hook command (#896), so the resolved pid may not be the CLI:
+    /// `HookPidWatch` waits for a second consecutive sighting.
     Twice,
     /// The runner reaches our hook command only through a shell the walk
     /// recognises, so the first sighting is the CLI. The second can never come
@@ -542,7 +542,6 @@ pub const REGISTRY: &[SourceDescriptor] = &[
     codewhale::DESCRIPTOR,
     opencode::DESCRIPTOR,
     copilot::DESCRIPTOR,
-    cursor::DESCRIPTOR,
     hermes::DESCRIPTOR,
     omp::DESCRIPTOR,
     openclaw::DESCRIPTOR,

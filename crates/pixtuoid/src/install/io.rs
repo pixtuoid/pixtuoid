@@ -43,12 +43,6 @@ pub(crate) fn expand_tilde(value: &Path, home: Option<&Path>) -> PathBuf {
     }
 }
 
-/// `rel` under the home, an error when none resolves: a CWD-relative stand-in
-/// names a file the CLI's global-scope loader never reads.
-pub(crate) fn home_relative(rel: &str) -> Result<PathBuf> {
-    checked_home_join(pixtuoid_core::platform::user_home_opt(), rel)
-}
-
 /// Apply owner-only permissions to a file this binary is about to CREATE — the
 /// race-free half, because the mode binds at creation and leaves no window in
 /// which a co-located user can `open()` the artifact. Inert on Windows, where
@@ -60,11 +54,6 @@ pub(crate) fn owner_only_create(opts: &mut OpenOptions) -> &mut OpenOptions {
         opts.mode(0o600);
     }
     opts
-}
-
-fn checked_home_join(home: Option<PathBuf>, rel: &str) -> Result<PathBuf> {
-    home.map(|h| h.join(rel))
-        .ok_or_else(|| home_unset("the home directory", pixtuoid_core::platform::USER_HOME_VAR))
 }
 
 pub(crate) const HOOK_OVERRIDE_ENV: &str = "PIXTUOID_HOOK";
@@ -1339,24 +1328,6 @@ mod tests {
             guard.read().unwrap(),
             "old-content",
             "the read is pinned to the lock-time target"
-        );
-    }
-
-    #[test]
-    fn checked_home_join_errors_without_home() {
-        let err = checked_home_join(None, ".reasonix/settings.json").unwrap_err();
-        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-        assert_eq!(
-            err.to_string(),
-            format!("cannot resolve the home directory ({var} unset); set one")
-        );
-    }
-
-    #[test]
-    fn checked_home_join_joins_a_resolved_home() {
-        assert_eq!(
-            checked_home_join(Some("/home/u".into()), ".reasonix/settings.json").unwrap(),
-            PathBuf::from("/home/u/.reasonix/settings.json")
         );
     }
 

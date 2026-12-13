@@ -754,7 +754,7 @@ mod tests {
         let root = crate::harness::capture_root().expect("the capture root");
         let sandbox = crate::harness::capture_sandbox(&root).expect("the sandbox");
         for (var, rel) in SANDBOX_HOMES {
-            let file = sandbox.join(rel).join(".cursor");
+            let file = sandbox.join(rel).join(".claude");
             let file = file.to_string_lossy();
             assert!(!foreign.is_match(&file), "{var}: {file}");
         }

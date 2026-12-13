@@ -572,29 +572,6 @@ pub(crate) const GROK: Target = Target {
     registers: || crate::install::grok::GROK_EVENTS.to_vec(),
 };
 
-pub(crate) const CURSOR: Target = Target {
-    name: "cursor",
-    core_source: pixtuoid_core::source::cursor::SOURCE_NAME,
-    default_config_path: crate::install::cursor::default_config_path,
-    hook_command: crate::install::cursor::hook_command,
-    primary: Primary::Config {
-        merge_install: crate::install::cursor::merge_install,
-        merge_uninstall: crate::install::cursor::merge_uninstall,
-        verify_schema: crate::install::cursor::verify_schema,
-        beside: None,
-        #[cfg(test)]
-        no_owned_route: "`~/.cursor/plugins/local` is the pre-publish test route, off by default on Enterprise, and a marketplace plugin is reviewed by hand (https://cursor.com/docs/plugins.md#test-plugins-locally)",
-    },
-    binary_strategy: BinaryStrategy::EmbedAbsolute,
-    presence_probe: crate::install::cursor::detect_installed,
-    own_step: None,
-    pickup: Pickup::NextStart,
-    #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
-    registers: || crate::install::cursor::CURSOR_EVENTS.to_vec(),
-};
-
 pub(crate) const HERMES: Target = Target {
     name: "hermes",
     core_source: pixtuoid_core::source::hermes::SOURCE_NAME,
@@ -800,7 +777,6 @@ pub(crate) const TARGETS: &[&Target] = &[
     &REASONIX,
     &CODEWHALE,
     &OPENCODE,
-    &CURSOR,
     &HERMES,
     &OPENCLAW,
     &GROK,
@@ -867,7 +843,6 @@ mod tests {
         assert_eq!(by_name("reasonix").unwrap().name, "reasonix");
         assert_eq!(by_name("codewhale").unwrap().name, "codewhale");
         assert_eq!(by_name("opencode").unwrap().name, "opencode");
-        assert_eq!(by_name("cursor").unwrap().name, "cursor");
         assert_eq!(by_name("hermes").unwrap().name, "hermes");
         assert_eq!(by_name("openclaw").unwrap().name, "openclaw");
         assert_eq!(by_name("kimi").unwrap().name, "kimi");

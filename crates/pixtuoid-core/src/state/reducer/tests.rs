@@ -1031,14 +1031,14 @@ fn a_parent_link_records_the_child_lifecycle() {
 
     let mut r = super::Reducer::new();
     let mut scene = SceneState::uniform(4);
-    let [parent, child] = ["parent", "child"].map(|s| AgentId::from_parts("cursor", s));
+    let [parent, child] = ["parent", "child"].map(|s| AgentId::from_parts("antigravity", s));
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     for agent_id in [parent, child] {
         r.apply(
             &mut scene,
             AgentEvent::SessionStart {
                 agent_id,
-                source: "cursor".into(),
+                source: "antigravity".into(),
                 session_id: "s".into(),
                 cwd: PathBuf::from("/repo"),
                 parent_id: None,

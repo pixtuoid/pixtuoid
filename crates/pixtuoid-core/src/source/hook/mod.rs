@@ -524,7 +524,7 @@ mod tests {
                 "{source} Identity must stay pid: None"
             );
         }
-        for source in ["antigravity", "cursor", "codewhale", "reasonix", "omp"] {
+        for source in ["antigravity", "codewhale", "reasonix", "omp"] {
             let mut evs = vec![AgentEvent::Identity {
                 agent_id: AgentId::from_parts(source, "ses_t"),
                 source: source.into(),
@@ -546,32 +546,32 @@ mod tests {
     /// live pin is `an_omp_session_batch_pairs_start_and_identity_and_binds_once_trusted`.
     #[test]
     fn a_batch_yields_one_bind_target_per_agent() {
-        let id = AgentId::from_parts("cursor", "sess-A");
+        let id = AgentId::from_parts("codewhale", "sess-A");
         let batch = [
             AgentEvent::SessionStart {
                 agent_id: id,
-                source: "cursor".into(),
+                source: "codewhale".into(),
                 session_id: "sess-A".into(),
                 cwd: "/r".into(),
                 parent_id: None,
             },
             AgentEvent::Identity {
                 agent_id: id,
-                source: "cursor".into(),
+                source: "codewhale".into(),
                 session_id: "sess-A".into(),
                 cwd: None,
                 pid: None,
             },
         ];
         assert_eq!(
-            bind_targets("cursor", &batch).len(),
+            bind_targets("codewhale", &batch).len(),
             1,
             "two events for one agent must collapse to one sighting"
         );
         assert_eq!(
-            bind_targets("cursor", &batch).get(&id),
+            bind_targets("codewhale", &batch).get(&id),
             Some(&true),
-            "cursor is ShimStamp(Twice) — its pid is a guess and needs corroborating"
+            "codewhale is ShimStamp(Twice) — its pid is a guess and needs corroborating"
         );
     }
 
@@ -591,7 +591,7 @@ mod tests {
             bind_targets(source, &[ev]).get(&id).copied()
         };
         assert_eq!(target("kimi"), Some(false));
-        assert_eq!(target("cursor"), Some(true));
+        assert_eq!(target("codewhale"), Some(true));
         assert_eq!(target("jcode"), None);
     }
 
@@ -1024,9 +1024,9 @@ mod tests {
             None,
         ));
         let line = format!(
-            "{{\"{SOURCE_STAMP}\":\"cursor\",\"hook_event_name\":\"preToolUse\",\
-             \"session_id\":\"sess-A\",\"workspace_roots\":[\"/repo\"],\
-             \"tool_name\":\"Read\",\"_pid\":{pid}}}\n"
+            "{{\"{SOURCE_STAMP}\":\"codewhale\",\"event\":\"tool_call_before\",\
+             \"session_id\":\"sess-A\",\"cwd\":\"/repo\",\
+             \"tool\":\"read_file\",\"_pid\":{pid}}}\n"
         );
         client.write_all(line.as_bytes()).await.unwrap();
         drop(client);

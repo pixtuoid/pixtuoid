@@ -26,7 +26,7 @@ const FALLBACK = [
   { state: 'requires-action', who: 'codex', what: 'awaiting approval' },
   { state: 'running', who: 'claude-code', what: 'walking to the pantry ☕' },
   { state: 'running', who: 'codex', what: 'running cargo test' },
-  { state: 'idle', who: 'cursor', what: 'idle at desk' },
+  { state: 'idle', who: 'grok', what: 'idle at desk' },
   { state: 'running', who: 'meeting room', what: '“it’s DNS” · “blame git”' },
   { state: 'running', who: 'claude-code', what: 'git commit -m "feat: ..."' },
 ];
@@ -72,7 +72,7 @@ if (index) {
           who: 'cc·pixtuoid',
           what: `merged #${p.number} · ${human(p.title)}`,
         }));
-        const flavor = FALLBACK.filter((f) => f.who !== 'cursor');
+        const flavor = FALLBACK.filter((f) => f.who !== 'grok');
         items = real.flatMap((r, i) => (i % 2 === 1 ? [flavor[(i >> 1) % flavor.length], r] : [r]));
       }
     }

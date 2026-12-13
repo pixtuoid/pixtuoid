@@ -1940,7 +1940,7 @@ mod tests {
 
     #[test]
     fn transcript_is_none_for_hook_only_daemon_and_unknown_sources() {
-        assert!(Drive::transcript("cursor", "/x.jsonl").is_none());
+        assert!(Drive::transcript("kimi", "/x.jsonl").is_none());
         assert!(Drive::transcript("openclaw", "/x.jsonl").is_none());
         assert!(Drive::transcript("not-a-source", "/x.jsonl").is_none());
     }

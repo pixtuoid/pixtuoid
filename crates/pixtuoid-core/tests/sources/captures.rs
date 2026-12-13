@@ -227,7 +227,7 @@ fn every_outside_conformance_row_is_a_capture() {
 
 /// `cli` was the one required field nothing could falsify, so a provenance
 /// naming a DIFFERENT CLI than the tree it sits in passed every gate. The
-/// registry's probe argv[0] is the name the user types (`agy`, `cursor-agent`),
+/// registry's probe argv[0] is the name the user types (`agy`, `claude`),
 /// which is what a capture command starts with.
 #[test]
 fn a_recorded_captures_cli_is_its_trees_binary() {

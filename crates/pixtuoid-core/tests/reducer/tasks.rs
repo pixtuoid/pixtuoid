@@ -2265,7 +2265,7 @@ fn a_foreground_resume_of_a_background_child_ends_on_its_drain() {
     );
 }
 
-/// The race `cursor/fixtures/background-delegation` recorded: a background
+/// The race cursor's background delegation recorded (#2493): a background
 /// post (its Task's drain) names a child with no slot yet, and the child's
 /// first hook, naming no parent, lands inside the b1 grace. The dispatch's
 /// word links it, so the cascade fires on a linked child and must spare it.

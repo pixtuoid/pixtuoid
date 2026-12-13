@@ -2198,7 +2198,7 @@ mod dispatch_tests {
                     None,
                 )),
             ),
-            ("cursor", Err(anyhow::anyhow!(reason))),
+            ("jcode", Err(anyhow::anyhow!(reason))),
             (
                 "antigravity",
                 Ok(Made::new(
@@ -2225,10 +2225,10 @@ mod dispatch_tests {
                     false
                 ),
                 (
-                    "cursor",
+                    "jcode",
                     connection::format_failure(
                         connection::SourceOp::Connect,
-                        name("cursor"),
+                        name("jcode"),
                         reason
                     ),
                     true
@@ -2281,8 +2281,8 @@ mod dispatch_tests {
                     quiet: false,
                 },
                 super::ChangeNotice {
-                    source_id: "cursor",
-                    line: "Cursor: connect failed \u{2014} boom".into(),
+                    source_id: "jcode",
+                    line: "Jcode: connect failed \u{2014} boom".into(),
                     failed: true,
                     quiet: false,
                 },
@@ -2292,19 +2292,19 @@ mod dispatch_tests {
         assert_eq!(
             ui.connection.last_result.as_deref(),
             Some(
-                "\u{2713} OpenClaw connected \u{b7} restart it  \u{b7}  Cursor: connect failed \u{2014} boom"
+                "\u{2713} OpenClaw connected \u{b7} restart it  \u{b7}  Jcode: connect failed \u{2014} boom"
             ),
             "every notice rides the panel's own result line"
         );
         let selected = ui.connection.rows[ui.connection.selected].source_id;
         assert_eq!(
-            selected, "cursor",
+            selected, "jcode",
             "the panel must open ON the failed row, not the first noted one — \
              the source toggle acts on the SELECTED one"
         );
         assert_ne!(
             ui.connection.selected, 0,
-            "cursor is not the first registry row, so this could not pass by default"
+            "jcode is not the first registry row, so this could not pass by default"
         );
     }
 }

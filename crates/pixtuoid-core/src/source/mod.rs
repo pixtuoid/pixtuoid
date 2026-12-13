@@ -791,7 +791,6 @@ pub mod claude_code;
 pub mod codewhale;
 pub mod codex;
 pub mod copilot;
-pub mod cursor;
 pub mod daemon;
 pub mod decoder;
 pub mod drift;

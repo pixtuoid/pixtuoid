@@ -317,7 +317,7 @@ impl DoctorSourceRow {
     }
 }
 
-/// A major at or above this is a CalVer year (openclaw, cursor), and a new
+/// A major at or above this is a CalVer year (openclaw's), and a new
 /// year is no breaking major.
 const CALVER_MIN_MAJOR: u64 = 1000;
 
@@ -403,8 +403,9 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
     } else {
         "installed"
     };
-    // The RAW probe string, not a lossy reformat (cursor's `2026.06.04-5fd875e` isn't
-    // semver); skew against the verified anchor is the `versions` category's job.
+    // The RAW probe string, not a lossy reformat (hermes's `Hermes Agent v0.22.2
+    // (2026.9.24) · …` isn't semver); skew against the verified anchor is the
+    // `versions` category's job.
     let version = match &row.installed_version {
         InstalledVersion::Read(line) => line.clone(),
         InstalledVersion::Unasked => ink.dim("unknown"),
@@ -1464,7 +1465,7 @@ mod tests {
             "omp keeps its fallback-probe row beside the stamp census: {s}"
         );
         assert!(
-            s.contains("cursor") && s.contains("shim-stamped `_pid`"),
+            s.contains("antigravity") && s.contains("shim-stamped `_pid`"),
             "shim stampers listed separately: {s}"
         );
         let no_channel_line = c
@@ -2454,13 +2455,13 @@ mod tests {
     fn samples_are_sanitized_deduped_and_capped() {
         let log = capture(|| {
             for _ in 0..3 {
-                drift::unknown_event("cursor", "Dup");
+                drift::unknown_event("kimi", "Dup");
             }
             for i in 0..10 {
-                drift::unknown_event("cursor", Box::leak(format!("E{i}").into_boxed_str()));
+                drift::unknown_event("kimi", Box::leak(format!("E{i}").into_boxed_str()));
             }
         });
-        let r = scan_log_for_source(&log, "cursor");
+        let r = scan_log_for_source(&log, "kimi");
         assert!(r.unknown_event >= 11);
         assert!(r.samples.len() <= SAMPLE_CAP, "capped: {:?}", r.samples);
         assert_eq!(
@@ -2702,11 +2703,6 @@ mod tests {
                 "{installed}"
             );
         }
-        assert_eq!(
-            registry::descriptor_for("cursor").map(|d| d.version_hyphen),
-            Some(Hyphen::Build),
-            "cursor-agent prints its build id after a `-`"
-        );
     }
 
     /// The footer's drift is this run's breadcrumbs alone, each source once,

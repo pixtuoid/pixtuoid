@@ -532,11 +532,6 @@ pub(crate) static CATPPUCCIN: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         }, // copilot rose
-        cursor: Rgb {
-            r: 0x96,
-            g: 0xa2,
-            b: 0xbe,
-        }, // cursor slate-blue (monochrome brand)
         openclaw: Rgb {
             r: 0xff,
             g: 0xaa,
@@ -546,7 +541,7 @@ pub(crate) static CATPPUCCIN: Theme = Theme {
             r: 0x68,
             g: 0x58,
             b: 0xe0,
-        }, // Hermes/Nous indigo (brand-constant; clears reasonix-violet + cursor-slate + codex-blue on every theme)
+        }, // Hermes/Nous indigo (brand-constant; clears reasonix-violet + codex-blue on every theme)
         omp: Rgb {
             r: 0x8a,
             g: 0xc8,

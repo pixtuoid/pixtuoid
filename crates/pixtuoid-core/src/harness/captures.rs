@@ -403,8 +403,6 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("codex", "subagent-stop-hook-hermetic"),
     ("copilot", "child-error-hermetic"),
     ("copilot", "subagent-hermetic"),
-    ("cursor", "background-delegation"),
-    ("cursor", "delegation"),
     ("dsh", "subagent-hermetic"),
     ("grok", "background-subagent-hermetic"),
     ("grok", "subagent-hermetic"),

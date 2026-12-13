@@ -98,20 +98,6 @@
     }
   },
   {
-    "id": "cursor",
-    "badge": "cu·",
-    "badge_color": "#96a0af",
-    "name": "Cursor CLI",
-    "url": "https://cursor.com/cli",
-    "status": "supported",
-    "transport": "hooks (~/.cursor/hooks.json, session-id-keyed)",
-    "platforms": {
-      "macos": "yes",
-      "linux": "yes",
-      "windows": "experimental"
-    }
-  },
-  {
     "id": "hermes",
     "badge": "hm·",
     "badge_color": "#6858e0",

@@ -2,9 +2,8 @@
 //!
 //! A runner that interposes a shell makes the raw parent a corpse-to-be: a
 //! `cmd.exe /C` on Windows (#528), and on Unix any wrapper with work left after
-//! ours, which therefore cannot exec-replace itself with us — Cursor `eval`s
-//! the hook mid-script and then dumps shell state (#896), so stamping it would
-//! aim focus-jump at a corpse. (Ending a SESSION on a bad pid is separately
+//! ours, which therefore cannot exec-replace itself with us (#896), so stamping
+//! it would aim focus-jump at a corpse. (Ending a SESSION on a bad pid is separately
 //! guarded — see `HookPidWatch`.)
 //!
 //! Only the row READ is per-OS, hand-rolled rather than `sysinfo` because this
@@ -301,14 +300,14 @@ mod tests {
         assert_eq!(first_cli_ancestor(300, rows), Some(200));
     }
 
-    /// #896: the wrapper Cursor `eval`s the hook inside cannot exec us.
+    /// #896: a wrapper shell with work left after the hook cannot exec us.
     #[test]
     fn the_transient_unix_wrapper_shell_is_skipped_for_the_cli_above_it() {
         for shell in ["zsh", "bash", "sh", "dash", "ksh", "fish"] {
             let rows = table(&[
                 (300, 250, "pixtuoid-hook"),
                 (250, 200, shell),
-                (200, 100, "cursor-agent"),
+                (200, 100, "kimi"),
                 (100, 50, "zsh"),
             ]);
             assert_eq!(
@@ -326,13 +325,7 @@ mod tests {
         for exe in ["bash.exe", "ZSH.EXE", "sh.exe", "busybox", "cmd.exe", "CMD"] {
             assert!(is_interposer(exe), "{exe} must read as an interposer");
         }
-        for exe in [
-            "cursor-agent",
-            "node.exe",
-            "claude",
-            "codex.exe",
-            "fisherman",
-        ] {
+        for exe in ["kimi", "node.exe", "claude", "codex.exe", "fisherman"] {
             assert!(!is_interposer(exe), "{exe} is a CLI, not a shell");
         }
     }

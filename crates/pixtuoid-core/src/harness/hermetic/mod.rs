@@ -250,40 +250,6 @@ pub enum Feed {
         /// Its `pointer`.
         pointer: PerOs<&'static str>,
     },
-    /// The build the script users pipe to a shell downloads ([`installer_build`]).
-    Installer {
-        /// The script's URL.
-        script: &'static str,
-        /// What its download URL holds right before the build.
-        build_at: &'static str,
-    },
-}
-
-/// The build an installer `script` downloads: the path segment after each
-/// `build_at` in it, which must all agree.
-///
-/// # Errors
-///
-/// When it names no build, or two.
-pub fn installer_build<'a>(script: &'a str, build_at: &str) -> Result<&'a str, String> {
-    let builds: std::collections::BTreeSet<&str> = script
-        .match_indices(build_at)
-        .map(|(at, _)| {
-            let rest = &script[at + build_at.len()..];
-            let end = rest
-                .find(|c: char| c == '/' || c == '"' || c == '\'' || c.is_whitespace())
-                .unwrap_or(rest.len());
-            &rest[..end]
-        })
-        .collect();
-    match builds.into_iter().collect::<Vec<_>>()[..] {
-        [build] if !build.is_empty() => Ok(build),
-        [] | [_] => Err(format!("the script names no build after {build_at}")),
-        ref builds => Err(format!(
-            "the script names {} builds after {build_at}",
-            builds.len()
-        )),
-    }
 }
 
 /// The release a version pointer's `body` names: its first line, trimmed as
@@ -745,26 +711,6 @@ pub struct Manifest {
     pub results_seen: usize,
 }
 
-/// A registered source without a profile: why, and where its releases are
-/// published, which the nightly reads so a capture only a billed run refreshes
-/// is not left behind.
-#[derive(Debug)]
-pub struct Unprofiled {
-    /// The registered source id.
-    pub source: &'static str,
-    /// Why it has no profile.
-    pub absence: Absence,
-    /// Where its releases are published.
-    pub feed: Feed,
-}
-
-/// Why a registered source has no profile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Absence {
-    /// Its model endpoint cannot be redirected, so no scripted turn can run.
-    NoModelEndpoint,
-}
-
 /// The profiled CLIs.
 pub const PROFILES: &[Profile] = &[
     profiles::claude_code::PROFILE,
@@ -783,39 +729,15 @@ pub const PROFILES: &[Profile] = &[
     profiles::jcode::PROFILE,
 ];
 
-/// Every registered source without a profile.
-pub const NOT_HERMETIC: &[Unprofiled] = &[Unprofiled {
-    source: crate::source::cursor::SOURCE_NAME,
-    // Owner, 2026-10-13: no custom model endpoint. `--endpoint` re-points
-    // Cursor's own backend (default `https://api2.cursor.sh`, `cursor-agent
-    // --help` at 2026.11.22-e9042b2), which "all requests are routed through"
-    // (https://docs.grok.com/build/agents-window/help/models-and-usage/api-keys#will-my-api-key-be-stored-or-leave-my-device),
-    // not a model API.
-    absence: Absence::NoModelEndpoint,
-    // `DOWNLOAD_URL="https://downloads.cursor.com/lab/<build>/${OS}/${ARCH}/…"`
-    // (the script at 2026.10.22-27dcf5f, `:85`).
-    feed: Feed::Installer {
-        script: "https://cursor.com/install",
-        build_at: "https://downloads.cursor.com/lab/",
-    },
-}];
-
 /// The profile for `source`, if it has one.
 pub fn profile(source: &str) -> Option<&'static Profile> {
     PROFILES.iter().find(|p| p.source == source)
 }
 
 /// Every home variable `source`'s CLI reads that a sandbox points into its
-/// own directories: its profile's ([`Profile::home_vars`]), else its registry
-/// row's.
+/// own directories, as its profile names them ([`Profile::home_vars`]).
 pub fn home_vars(source: &str) -> Vec<&'static str> {
-    match profile(source) {
-        Some(p) => p.home_vars().collect(),
-        None => crate::source::registry::descriptor_for(source)
-            .and_then(|d| d.home_env)
-            .into_iter()
-            .collect(),
-    }
+    profile(source).map_or_else(Vec::new, |p| p.home_vars().collect())
 }
 
 /// The matrix's `os` axis, as `hermetic.yml` names it.
@@ -1054,21 +976,13 @@ mod tests {
     }
 
     #[test]
-    fn every_registered_source_is_profiled_or_says_why_not_and_never_both() {
+    fn every_registered_source_is_profiled_once() {
         let registered: BTreeSet<&str> = registry::registered_source_names().collect();
         let profiled: BTreeSet<&str> = PROFILES.iter().map(|p| p.source).collect();
-        let absent: BTreeSet<&str> = NOT_HERMETIC.iter().map(|u| u.source).collect();
         assert_eq!(profiled.len(), PROFILES.len(), "a source profiled twice");
-        assert_eq!(absent.len(), NOT_HERMETIC.len(), "a source listed twice");
-        assert!(
-            profiled.is_disjoint(&absent),
-            "profiled AND listed absent: {:?}",
-            profiled.intersection(&absent).collect::<Vec<_>>()
-        );
-        let covered: BTreeSet<&str> = profiled.union(&absent).copied().collect();
         assert_eq!(
-            covered, registered,
-            "the tier's population is the roster: profile each source or say why not"
+            profiled, registered,
+            "the tier's population is the roster: profile each source"
         );
     }
 
@@ -1109,31 +1023,6 @@ mod tests {
         for body in ["", " \n", "\n2.0.21\n"] {
             assert!(pointer_release(body).is_err(), "{body:?}");
         }
-    }
-
-    #[test]
-    fn an_installer_names_its_build_once_or_says_why_not() {
-        // cursor's script as fetched at 2026.10.22-27dcf5f, its download line.
-        let script = r#"DOWNLOAD_URL="https://downloads.cursor.com/lab/2026.10.22-27dcf5f/${OS}/${ARCH}/agent-cli-package.tar.gz""#;
-        let [
-            Unprofiled {
-                feed: Feed::Installer { build_at, .. },
-                ..
-            },
-        ] = NOT_HERMETIC
-        else {
-            panic!("cursor's feed is its installer");
-        };
-        assert_eq!(installer_build(script, build_at), Ok("2026.10.22-27dcf5f"));
-        assert!(installer_build("echo no url", build_at).is_err());
-        assert!(
-            installer_build(&format!("{build_at}/x"), build_at).is_err(),
-            "an empty build"
-        );
-        let two = format!("{script}\n{}", script.replace("10.22", "10.23"));
-        assert!(installer_build(&two, build_at).is_err(), "two builds");
-        let twice = format!("{script}\n{script}");
-        assert_eq!(installer_build(&twice, build_at), Ok("2026.10.22-27dcf5f"));
     }
 
     #[test]
