@@ -1,14 +1,12 @@
 //! The plan a capture runs from: everything the recorder (`capture_fixture`)
 //! needs to run one scenario, resolved on the host before the recorder starts.
 //!
-//! The hermetic runner writes it into the run dir and the
-//! recorder reads it back; an operator's `just capture-fixture` line builds the
-//! same type in memory. So the recorder has one
-//! input, and a word the host left unexpanded cannot be spelled in it: [`Resolved`]
-//! refuses a placeholder, and [`Word::Session`] is the one hole, filled after the
-//! first turn.
+//! The hermetic runner writes it into the run dir and the recorder reads it
+//! back, so a word the host left unexpanded cannot be spelled in it:
+//! [`Resolved`] refuses a placeholder, and [`Word::Session`] is the one hole,
+//! filled after the first turn.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -26,11 +24,6 @@ pub(crate) const CAPTURE_PLAN: &str = "capture-plan.json";
 /// tools that interleave, and a tool id that repeats.
 pub const DEFAULT_PROMPT: &str =
     "Read NOTE.txt, then list this directory, then read NOTE.txt again.";
-/// The operator's prompt for a scenario [`DEFAULT_PROMPT`] cannot reach (a
-/// permission gate needs a tool the CLI refuses to run unasked).
-pub(crate) const PROMPT_ENV: &str = "CAPTURE_PROMPT";
-/// A directory the operator's capture copies into its workspace first.
-pub(crate) const SEED_ENV: &str = "CAPTURE_SEED";
 /// A word a profile, script or config spells for the host to fill in. Each
 /// spelling here is the one every expansion site and every check reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::VariantArray)]
@@ -240,28 +233,6 @@ impl TryFrom<&Path> for AbsPath {
     }
 }
 
-/// Where a capture is written.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum Sink {
-    /// The raw capture, unstripped, with no provenance: drift evidence, never
-    /// committed.
-    Raw {
-        /// The directory it goes in.
-        out: AbsPath,
-        /// A second turn, run once the first's CLI exited.
-        second_turn: Option<Argv<Word>>,
-    },
-    /// The committed fixture the scenario names, from one turn.
-    Committed {
-        /// The operator's argv, space-joined, with [`Placeholder::Prompt`]
-        /// unexpanded: what the provenance records, never run.
-        command: NonEmpty,
-        /// The operator's prompt, when it replaced [`DEFAULT_PROMPT`].
-        prompt: Option<NonEmpty>,
-    },
-}
-
 /// A server the CLI talks to, run around its run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -282,21 +253,21 @@ pub struct CapturePlan {
     pub source: String,
     /// The scenario's name.
     pub scenario: String,
-    /// Where the capture goes.
-    pub sink: Sink,
+    /// The directory the raw capture goes in, unstripped, with no provenance.
+    pub out: AbsPath,
     /// Each payload, as received, is forwarded to this endpoint: a headless
     /// pixtuoid renders the same run the recorder records.
-    pub tee: Option<AbsPath>,
+    pub tee: AbsPath,
     /// A sandbox the caller pointed every home into: a harvest root outside
     /// it is refused, since a resolver that slipped would harvest the
     /// operator's own transcripts.
-    pub within: Option<AbsPath>,
+    pub within: AbsPath,
     /// The workspace as the host resolved it: Windows resolves its known
     /// ProgramData only in an environment the sandbox's no longer holds.
-    pub workspace: Option<AbsPath>,
+    pub workspace: AbsPath,
     /// The CLI's `--version`, asked by a caller that launched it some way the
     /// recorder cannot repeat (an interpreter and an entry script).
-    pub cli_version: Option<NonEmpty>,
+    pub cli_version: NonEmpty,
     /// Set on the CLI after the agent-env scrub, which would strip a caller's
     /// own `CLAUDE_CODE_*` opt-outs with the agent's.
     pub cli_env: BTreeMap<String, String>,
@@ -306,44 +277,13 @@ pub struct CapturePlan {
     pub daemon: Option<DaemonPlan>,
     /// The first turn.
     pub first_turn: Argv<Resolved>,
+    /// A second turn, run once the first's CLI exited.
+    pub second_turn: Option<Argv<Word>>,
     /// What stops the server the CLI started for its turns, run after them.
     pub server_stop: Option<Argv<Resolved>>,
-    /// The operator a billed capture runs for: none for the hermetic tier's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub operator: Option<Operator>,
-}
-
-/// The operator a billed capture runs for, read in their own env before the
-/// recorder moves every home into its sandbox.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Operator {
-    /// Their identity, which no capture may hold.
-    pub identity: BTreeSet<String>,
 }
 
 impl CapturePlan {
-    /// Whether every home the CLI resolves points into [`CapturePlan::within`],
-    /// so every transcript born there is the run's.
-    pub fn sandboxed(&self) -> bool {
-        self.within.is_some()
-    }
-
-    /// Whether the CLI talks to the hermetic tier's scripted model, never an
-    /// operator's account: its logs hold no credential, and its turn has the
-    /// budget measured on such turns.
-    pub fn scripted(&self) -> bool {
-        self.sandboxed() && self.operator.is_none()
-    }
-
-    /// The second turn, for a raw capture that has one.
-    pub fn second_turn(&self) -> Option<&Argv<Word>> {
-        match &self.sink {
-            Sink::Raw { second_turn, .. } => second_turn.as_ref(),
-            Sink::Committed { .. } => None,
-        }
-    }
-
     /// Write it into `dir`, as the file the recorder is started on.
     ///
     /// # Errors
@@ -382,13 +322,9 @@ pub enum Invocation {
     },
     /// Run the capture a runner wrote.
     Plan(PathBuf),
-    /// Run a capture an operator spelled.
-    Capture(Box<CapturePlan>),
 }
 
 impl Invocation {
-    /// What an operator gives a capture to keep it raw, as drift evidence.
-    pub(crate) const OUT: &'static str = "--out";
     /// Strips every committed capture.
     pub(crate) const STRIP_CORPUS: &'static str = "--strip-corpus";
     /// Runs the plan in the file that follows.
@@ -423,13 +359,10 @@ impl Invocation {
     /// What the recorder prints for a line that asks none of these.
     pub fn usage() -> String {
         format!(
-            "usage: capture_fixture [{out} <dir>] <source-id> <scenario> <cmd...>   ('{prompt}' expands)\n       \
-             capture_fixture {strip}   (strip every committed capture in place)\n       \
+            "usage: capture_fixture {strip}   (strip every committed capture in place)\n       \
              capture_fixture {promote} <run>   (write a hermetic run into its fixture)\n       \
              capture_fixture {prepare} {within} <dir> <source-id>   (create its root; no CLI)\n       \
              capture_fixture {plan} <file>   (run a plan the hermetic tier wrote)",
-            out = Self::OUT,
-            prompt = Placeholder::Prompt.as_str(),
             strip = Self::STRIP_CORPUS,
             promote = Self::PROMOTE,
             prepare = Self::PREPARE_ROOT,
@@ -438,26 +371,12 @@ impl Invocation {
         )
     }
 
-    /// What `args` (after the program) ask, with the process's own env, which is
-    /// the operator's.
+    /// What `args` (after the program) ask.
     ///
     /// # Errors
     ///
     /// The line asks for none of these, or its operands are wrong.
-    pub fn parse_process(args: &[String]) -> Result<Self, PlanError> {
-        Self::parse(args, &crate::platform::text_env)
-    }
-
-    /// What `args` (after the program) ask. `env` is the operator's, read once
-    /// here and nowhere after: a text variable, unset when absent.
-    ///
-    /// # Errors
-    ///
-    /// The line asks for none of these, or its operands are wrong.
-    pub(crate) fn parse(
-        args: &[String],
-        env: &dyn Fn(&str) -> Option<String>,
-    ) -> Result<Self, PlanError> {
+    pub fn parse(args: &[String]) -> Result<Self, PlanError> {
         let usage = |flag: &str| {
             PlanError::new(if args.len() < 2 {
                 format!("{flag} takes a value")
@@ -486,77 +405,10 @@ impl Invocation {
                     Self::WITHIN
                 ))),
             },
-            _ => CapturePlan::from_operator(args, env).map(|p| Self::Capture(Box::new(p))),
+            _ => Err(PlanError::new("the line asks for none of these")),
         }
     }
 }
-
-impl CapturePlan {
-    /// The capture an operator's line asks: an optional [`Invocation::OUT`] and
-    /// its dir, then `<source> <scenario> <cmd...>`, [`Placeholder::Prompt`] in
-    /// the command filled from [`PROMPT_ENV`] or [`DEFAULT_PROMPT`]. It runs in memory: only the runner's plan is kept, as
-    /// the record of its run.
-    ///
-    /// # Errors
-    ///
-    /// The line is short, a word spells a placeholder the host cannot fill, or the [`Invocation::OUT`] dir is unusable.
-    pub(crate) fn from_operator(
-        args: &[String],
-        env: &dyn Fn(&str) -> Option<String>,
-    ) -> Result<Self, PlanError> {
-        let (out, rest) = match args {
-            [flag, out, rest @ ..] if flag == Invocation::OUT => (
-                Some(AbsPath::try_from(std::path::absolute(out).map_err(
-                    |e| PlanError::new(format!("{} {out}: {e}", Invocation::OUT)),
-                )?)?),
-                rest,
-            ),
-            _ => (None, args),
-        };
-        let [source, scenario, command @ ..] = rest else {
-            return Err(PlanError::new(SHORT));
-        };
-        if command.is_empty() {
-            return Err(PlanError::new(SHORT));
-        }
-        // Set-but-blank is unset: a blank prompt would expand [`Placeholder::Prompt`] to nothing.
-        let text = |key: &str| env(key).and_then(|v| NonEmpty::try_from(v).ok());
-        let prompt = text(PROMPT_ENV);
-        let words = prompt.as_ref().map_or(DEFAULT_PROMPT, NonEmpty::as_str);
-        let first_turn = Argv::resolved(
-            command
-                .iter()
-                .map(|w| w.replace(Placeholder::Prompt.as_str(), words)),
-        )?;
-        let sink = match out {
-            Some(out) => Sink::Raw {
-                out,
-                second_turn: None,
-            },
-            None => Sink::Committed {
-                command: NonEmpty::try_from(command.join(" ")).map_err(PlanError::new)?,
-                prompt,
-            },
-        };
-        Ok(Self {
-            source: source.clone(),
-            scenario: scenario.clone(),
-            sink,
-            tee: None,
-            within: None,
-            workspace: None,
-            cli_version: None,
-            cli_env: BTreeMap::new(),
-            seed: text(SEED_ENV),
-            daemon: None,
-            first_turn,
-            server_stop: None,
-            operator: None,
-        })
-    }
-}
-
-const SHORT: &str = "a capture needs <source> <scenario> <cmd...>";
 
 #[cfg(test)]
 mod tests {
@@ -567,23 +419,21 @@ mod tests {
     }
 
     fn plan() -> CapturePlan {
+        let tmp = |tail: &str| abs(&std::env::temp_dir().join(tail).to_string_lossy());
         CapturePlan {
             source: "kimi".into(),
             scenario: "tool-run".into(),
-            sink: Sink::Raw {
-                out: abs(&std::env::temp_dir().join("run").to_string_lossy()),
-                second_turn: None,
-            },
-            tee: None,
-            within: None,
-            workspace: None,
-            cli_version: None,
+            out: tmp("run"),
+            tee: tmp("sb/scene.sock"),
+            within: tmp("sb"),
+            workspace: tmp("ws/proj"),
+            cli_version: NonEmpty::try_from("1.2.3").expect("a version"),
             cli_env: BTreeMap::new(),
             seed: None,
             daemon: None,
             first_turn: Argv::resolved(["kimi", "-p", "go"]).expect("resolved"),
+            second_turn: None,
             server_stop: None,
-            operator: None,
         }
     }
 
@@ -621,12 +471,12 @@ mod tests {
         let mut json = serde_json::to_value(plan()).expect("json");
         json["first_turn"] = serde_json::json!(["kimi", "{session}"]);
         assert!(serde_json::from_value::<CapturePlan>(json).is_err());
-        let mut p = plan();
-        let Sink::Raw { second_turn, .. } = &mut p.sink else {
-            panic!("a raw capture");
+        let p = CapturePlan {
+            second_turn: Some(turn),
+            ..plan()
         };
-        *second_turn = Some(turn.clone());
-        assert_eq!(p.second_turn(), Some(&turn));
+        let json = serde_json::to_value(&p).expect("json");
+        assert_eq!(serde_json::from_value::<CapturePlan>(json).ok(), Some(p));
     }
 
     #[test]
@@ -680,26 +530,10 @@ mod tests {
     }
 
     #[test]
-    fn a_field_the_sink_does_not_have_is_refused() {
-        let mut json = serde_json::to_value(plan()).expect("json");
-        json["sink"]["raw"]["a_flag_from_another_build"] = serde_json::json!(true);
-        assert!(serde_json::from_value::<CapturePlan>(json).is_err());
-    }
-
-    #[test]
     fn a_field_the_plan_does_not_have_is_refused() {
         let mut json = serde_json::to_value(plan()).expect("json");
         json["a_flag_from_another_build"] = serde_json::json!(true);
         assert!(serde_json::from_value::<CapturePlan>(json).is_err());
-    }
-
-    fn env_of<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
-        move |k| {
-            pairs
-                .iter()
-                .find(|(key, _)| *key == k)
-                .map(|(_, v)| (*v).to_owned())
-        }
     }
 
     fn args(words: &[&str]) -> Vec<String> {
@@ -707,109 +541,8 @@ mod tests {
     }
 
     #[test]
-    fn an_operators_line_fills_the_prompt_and_records_what_they_typed() {
-        let plan = CapturePlan::from_operator(
-            &args(&["kimi", "tool-run", "kimi", "-p", "{prompt}"]),
-            &env_of(&[]),
-        )
-        .expect("plan");
-        assert_eq!(plan.first_turn.strings(), ["kimi", "-p", DEFAULT_PROMPT]);
-        let Sink::Committed { command, prompt } = &plan.sink else {
-            panic!("a committed capture");
-        };
-        assert_eq!(command.as_str(), "kimi -p {prompt}");
-        assert_eq!(prompt, &None);
-    }
-
-    #[test]
-    fn a_flag_after_the_positionals_is_the_clis() {
-        let plan = CapturePlan::from_operator(
-            &args(&["kimi", "tool-run", "kimi", "--out", "x"]),
-            &env_of(&[]),
-        )
-        .expect("plan");
-        assert!(matches!(plan.sink, Sink::Committed { .. }));
-        assert_eq!(plan.first_turn.strings(), ["kimi", "--out", "x"]);
-    }
-
-    #[test]
-    fn only_a_sandboxed_run_no_operator_reaches_is_scripted() {
-        let sandboxed = CapturePlan {
-            within: Some(abs(&std::env::temp_dir().join("sandbox").to_string_lossy())),
-            ..plan()
-        };
-        assert!(sandboxed.scripted());
-        let billed = CapturePlan {
-            operator: Some(Operator {
-                identity: BTreeSet::new(),
-            }),
-            ..sandboxed.clone()
-        };
-        assert!(billed.sandboxed() && !billed.scripted());
-        assert!(!plan().scripted(), "a home outside any sandbox");
-    }
-
-    #[test]
-    fn an_operators_prompt_and_seed_come_from_their_env_and_a_blank_one_is_unset() {
-        let line = args(&["kimi", "gate", "kimi", "-p", "{prompt}"]);
-        let plan = CapturePlan::from_operator(
-            &line,
-            &env_of(&[(PROMPT_ENV, "rm NOTE.txt"), (SEED_ENV, "/seed")]),
-        )
-        .expect("plan");
-        assert_eq!(plan.first_turn.strings(), ["kimi", "-p", "rm NOTE.txt"]);
-        let Sink::Committed { prompt, .. } = &plan.sink else {
-            panic!("a committed capture");
-        };
-        assert_eq!(prompt.as_ref().map(NonEmpty::as_str), Some("rm NOTE.txt"));
-        assert_eq!(plan.seed.as_ref().map(NonEmpty::as_str), Some("/seed"));
-        let blank =
-            CapturePlan::from_operator(&line, &env_of(&[(PROMPT_ENV, "  "), (SEED_ENV, "")]))
-                .expect("plan");
-        assert_eq!(blank.first_turn.strings()[2], DEFAULT_PROMPT);
-        let Sink::Committed { prompt, .. } = &blank.sink else {
-            panic!("a committed capture");
-        };
-        assert_eq!((prompt, blank.seed), (&None, None));
-    }
-
-    #[test]
-    fn an_operators_out_makes_a_raw_capture_in_an_absolute_dir() {
-        let plan = CapturePlan::from_operator(
-            &args(&["--out", "evidence", "kimi", "tool-run", "kimi"]),
-            &env_of(&[]),
-        )
-        .expect("plan");
-        let Sink::Raw { out, .. } = plan.sink else {
-            panic!("a raw capture");
-        };
-        assert!(out.as_path().is_absolute() && out.as_path().ends_with("evidence"));
-    }
-
-    #[test]
-    fn an_operators_line_with_a_placeholder_the_host_cannot_fill_is_refused() {
-        let line = args(&["kimi", "tool-run", "kimi", "--port", "{port}"]);
-        assert!(CapturePlan::from_operator(&line, &env_of(&[])).is_err());
-    }
-
-    #[test]
-    fn an_operators_line_needs_a_source_a_scenario_and_a_command() {
-        for short in [
-            &[][..],
-            &["kimi"],
-            &["kimi", "tool-run"],
-            &["--out", "d", "kimi", "x"],
-        ] {
-            assert!(
-                CapturePlan::from_operator(&args(short), &env_of(&[])).is_err(),
-                "{short:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_other_invocations_take_exactly_their_operands() {
-        let parse = |w: &[&str]| Invocation::parse(&args(w), &env_of(&[]));
+    fn every_invocation_takes_exactly_its_operands() {
+        let parse = |w: &[&str]| Invocation::parse(&args(w));
         assert_eq!(parse(&["--strip-corpus"]), Ok(Invocation::StripCorpus));
         assert_eq!(
             parse(&["--plan", "p.json"]),
@@ -829,7 +562,9 @@ mod tests {
             })
         );
         for bad in [
-            &["--strip-corpus", "x"][..],
+            &[][..],
+            &["kimi", "tool-run", "kimi"],
+            &["--strip-corpus", "x"],
             &["--plan"],
             &["promote"],
             &["promote", "a", "b"],
@@ -844,7 +579,7 @@ mod tests {
     #[test]
     fn a_missing_operand_and_an_extra_one_are_told_apart() {
         let why = |w: &[&str]| {
-            Invocation::parse(&args(w), &env_of(&[]))
+            Invocation::parse(&args(w))
                 .expect_err("refused")
                 .to_string()
         };
@@ -865,7 +600,7 @@ mod tests {
                 .map(|w| w.to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
         };
-        let parse = |argv: Vec<OsString>| Invocation::parse(&line(argv), &env_of(&[]));
+        let parse = |argv: Vec<OsString>| Invocation::parse(&line(argv));
         assert_eq!(
             parse(Invocation::plan_args(&dir)),
             Ok(Invocation::Plan(dir.clone()))
@@ -887,13 +622,11 @@ mod tests {
     fn the_usage_names_every_spelling_the_parse_takes() {
         let usage = Invocation::usage();
         for word in [
-            Invocation::OUT,
             Invocation::STRIP_CORPUS,
             Invocation::PLAN,
             Invocation::PROMOTE,
             Invocation::PREPARE_ROOT,
             Invocation::WITHIN,
-            Placeholder::Prompt.as_str(),
         ] {
             assert!(usage.contains(word), "{word} in {usage}");
         }
@@ -917,11 +650,7 @@ mod tests {
             "split_paths",
             "EXE_SUFFIX",
         ];
-        const EXEMPT: [(&str, &str); 3] = [
-            ("wired", "vars_os"),
-            ("identity_needles", "text_env"),
-            ("operator", "text_env"),
-        ];
+        const EXEMPT: [(&str, &str); 2] = [("wired", "vars_os"), ("identity_needles", "text_env")];
         /// The names a `use` brings in from `std::env` or `platform`, which a bare
         /// call then reads the env by.
         #[derive(Default)]

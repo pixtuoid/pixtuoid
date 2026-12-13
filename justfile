@@ -681,17 +681,6 @@ fuzz target *args: _nightly
     cp Cargo.lock fuzz/Cargo.lock
     cargo +{{ API_NIGHTLY }} fuzz run "$@"
 
-# Record a conformance fixture from bytes a real CLI actually sent, the CLI run
-# under a throwaway home holding only the built pixtuoid's hook for it. One
-# BILLED model turn per run. `{prompt}` expands to the shared scenario prompt; a
-# custom one is a quoted arg.
-#   just capture-fixture kimi tool-run kimi -p '{prompt}'
-[doc('Record a conformance fixture from a real CLI run (BILLED — one model turn)')]
-[group('rust')]
-capture-fixture source scenario *cmd:
-    cargo build --release -q -p pixtuoid -p pixtuoid-hook
-    cargo run --release -q -p pixtuoid-core --example capture_fixture -- "$@"
-
 [doc('Strip every committed fixture of what no decoder reads, in place (local, unbilled)')]
 [group('rust')]
 restrip-fixtures:

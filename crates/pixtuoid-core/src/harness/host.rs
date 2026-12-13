@@ -295,7 +295,7 @@ const PRIVATE_DIR: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)";
 #[derive(Clone, Copy, Debug)]
 pub enum DirReaders {
     /// No one: a capture's sandbox holds its operator's identity, in the
-    /// capture plan.
+    /// account variables it [`inherited`] and what its CLI logs of them.
     Owner,
     /// Every local user too, on Windows: on windows-latest, codex's unelevated
     /// sandbox token could not read the workspace without it.
@@ -782,8 +782,8 @@ mod tests {
         assert!(other.try_lock().is_ok());
     }
 
-    /// What `CLAUDE_CONFIG_DIR` did to a billed capture that inherited the
-    /// operator's env: `connect` wrote their real config.
+    /// What `CLAUDE_CONFIG_DIR` did to a capture that inherited the operator's
+    /// env: `connect` wrote their real config.
     #[test]
     fn a_sandbox_holds_every_home_and_none_of_the_hosts_other_env() {
         let d = tempfile::tempdir().expect("tempdir");

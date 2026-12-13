@@ -29,7 +29,7 @@ pub struct Recorded {
     pub version: NonEmpty,
     /// The day it was recorded.
     pub captured: NonEmpty,
-    /// What recorded it, unexpanded.
+    /// What recorded it.
     pub command: NonEmpty,
     /// The scenario's own story, and any hand edit since, which nothing in the
     /// bytes shows.
@@ -37,9 +37,6 @@ pub struct Recorded {
     pub note: Option<NonEmpty>,
     /// What the strip did to the bytes.
     pub deidentified: Deidentified,
-    /// The prompt, when it was not the recorder's default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prompt: Option<NonEmpty>,
     /// The seed the recorder was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<NonEmpty>,
@@ -237,7 +234,6 @@ mod tests {
     "method": "decoder-allowlist",
     "blanked": 38
   },
-  "prompt": "p",
   "seed": "s",
   "aimock": "1.45.1",
   "script": "tests/sources/copilot/hermetic/tool-run.json",

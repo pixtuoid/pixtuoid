@@ -50,7 +50,7 @@ mod run {
         remove_dir_or_notice, warmed_shim_dir,
     };
     use pixtuoid_core::harness::plan::{
-        AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Sink, Word,
+        AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Word,
     };
     use pixtuoid_core::harness::provenance::NonEmpty;
     use pixtuoid_core::harness::tap::Endpoint;
@@ -2347,14 +2347,11 @@ mod run {
         Ok(CapturePlan {
             source: p.source.to_owned(),
             scenario: scenario.name.to_owned(),
-            sink: Sink::Raw {
-                out: path(run.out)?,
-                second_turn,
-            },
-            tee: Some(path(run.scene)?),
-            within: Some(path(run.within)?),
-            workspace: Some(path(run.workspace)?),
-            cli_version: Some(NonEmpty::try_from(run.cli_version).map_err(std::io::Error::other)?),
+            out: path(run.out)?,
+            tee: path(run.scene)?,
+            within: path(run.within)?,
+            workspace: path(run.workspace)?,
+            cli_version: NonEmpty::try_from(run.cli_version).map_err(std::io::Error::other)?,
             cli_env: run.cli_env.clone(),
             seed: scenario
                 .seed(p.source)
@@ -2365,6 +2362,7 @@ mod run {
                 .transpose()?,
             daemon,
             first_turn: Argv::resolved(first_turn).map_err(plan_error)?,
+            second_turn,
             server_stop: p
                 .server_stop
                 .map(|words| {
@@ -2372,7 +2370,6 @@ mod run {
                 })
                 .transpose()
                 .map_err(plan_error)?,
-            operator: None,
         })
     }
 
@@ -3032,21 +3029,13 @@ mod run {
             let env = BTreeMap::from([("A".to_owned(), "b".to_owned())]);
             let plan = plan_in(&host("runs/x"), &env, &launch, p, &p.scenarios[0]);
             let path = |p: &str| AbsPath::try_from(host(p)).expect("absolute");
-            assert_eq!(plan.within, Some(path("sb")));
-            assert_eq!(plan.tee, Some(path("sb/scene.sock")));
-            assert_eq!(
-                plan.sink,
-                Sink::Raw {
-                    out: path("runs/x"),
-                    second_turn: None,
-                }
-            );
-            assert_eq!(plan.workspace, Some(path("ws/proj")));
+            assert_eq!(plan.within, path("sb"));
+            assert_eq!(plan.tee, path("sb/scene.sock"));
+            assert_eq!(plan.out, path("runs/x"));
+            assert_eq!(plan.second_turn, None);
+            assert_eq!(plan.workspace, path("ws/proj"));
             assert_eq!(plan.cli_env, env);
-            assert_eq!(
-                plan.cli_version.as_ref().map(NonEmpty::as_str),
-                Some("1.2.3")
-            );
+            assert_eq!(plan.cli_version.as_str(), "1.2.3");
             assert_eq!(
                 (plan.source.as_str(), plan.scenario.as_str()),
                 (p.source, p.scenarios[0].name)
@@ -3081,7 +3070,7 @@ mod run {
                 )
                 .map(|w| Word::try_from(w).expect("a word"))
                 .collect();
-            let turn = plan.second_turn().expect("a second turn");
+            let turn = plan.second_turn.as_ref().expect("a second turn");
             assert_eq!(turn.words(), &want[..]);
             assert!(turn.words().contains(&Word::Session));
             let prompt = scenario.turn.prompt.expect("its own prompt");
@@ -3151,7 +3140,7 @@ mod run {
             let server = format!("http://127.0.0.1:{}", TEST_PORTS.daemon);
             let lit = |w: &str| Word::Lit(Resolved::try_from(w).expect("resolved"));
             assert_eq!(
-                plan.second_turn().expect("a second turn").words(),
+                plan.second_turn.as_ref().expect("a second turn").words(),
                 [
                     lit("/cli/opencode"),
                     lit("session"),

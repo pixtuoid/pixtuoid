@@ -7,12 +7,6 @@ contract between its hooks and its JSONL transcript, driven by
 ## Record them, never compose them
 
 `just hermetic --record <source>` records the scenarios its profile scripts.
-`just capture-fixture <source> <scenario> <cmd...>` records the rest, a
-profiled CLI's billed captures included:
-
-```text
-just capture-fixture kimi tool-run kimi -p '{prompt}'
-```
 
 A hand-written fixture pins what its author believed the wire looked like,
 and then teaches that belief to every later reader:
@@ -47,8 +41,8 @@ re-recorded under a better name.
 
 The recorder is `pixtuoid-core/examples/capture_fixture.rs` (why it is Rust:
 [below](#why-the-recorder-is-a-rust-example)). Its checks hold for what it
-records into the tree; a raw `--out` capture keeps the run's bytes as they
-came, with no stamp check, strip or scan.
+promotes into the tree; a run's raw capture keeps its bytes as they came,
+with no stamp check, strip or scan.
 
 - **It records at the shim's output**, through a `PIXTUOID_SOCKET` listener,
   the seam that doesn't care how a payload reached the shim. codewhale passes
@@ -91,27 +85,22 @@ came, with no stamp check, strip or scan.
   - The other direction is cheap: `just restrip-fixtures` runs the same strip
     over the committed corpus, offline and unbilled, so a field a decoder
     STOPPED reading is one pass from gone.
-- **A gate needs its own sandbox and its own prompt.** `CAPTURE_SEED=<dir>` is
-  copied into the sandbox's workspace before the run, which is where a per-CLI
-  ask rule belongs. `CAPTURE_PROMPT` replaces the shared prompt for a scenario
-  it can't reach. Neither touches your own config. Claude Code's headless mode
-  refuses a tool without firing `PermissionRequest`
-  (`harness/hermetic/tui/mod.rs`), so its gate records through its TUI:
-  `just hermetic --record claude-code`.
+- **A gate needs its own seed and its own prompt.** A scenario's `seed`
+  (`harness::hermetic::Turn`) is copied into the sandbox's workspace before
+  the run, which is where a per-CLI ask rule belongs, and its `prompt`
+  replaces the shared one where that can't reach the gate. Neither touches
+  your own config. Claude Code's headless mode refuses a tool without firing
+  `PermissionRequest` (`harness/hermetic/tui/mod.rs`), so its gate's scenario
+  drives its TUI.
 - **A scenario records into its source's one home**,
   `<module>/fixtures/<scenario>/`.
-- **Re-recording a scenario that exists needs a hand**, unless the hermetic
-  tier records it. The tier keeps a fixture its run matches but for ids and
-  clocks, as `promote`'s keep check (`examples/capture_fixture.rs`) judges;
-  otherwise `just hermetic --record` replaces its bytes and record whole.
-  `just capture-fixture` never overwrites committed bytes: it
-  writes `<name>.new` beside them, to diff rather than trust. Only `*.jsonl`,
-  each transcript's meta file (`harness::capture_files_under`) and
-  `provenance.json` are read, so a `.new` you don't `mv` over the old changes
-  nothing.
+- **A re-record replaces a fixture whole, or not at all.**
+  `just hermetic --record` keeps a fixture its run matches but for ids and
+  clocks, as `promote`'s keep check (`examples/capture_fixture.rs`) judges,
+  and otherwise replaces its bytes and record whole.
 - **It records only on Unix.** The corpus pins Unix realpaths and cwds, so on
-  Windows the recorder writes only a raw `--out` capture, and refuses to
-  record or promote.
+  Windows the recorder writes only a run's raw capture, and refuses to
+  promote it.
 
 ## The one edit allowed: PII
 
@@ -203,7 +192,7 @@ For each fixture dir, the harness:
 
 ## Why the recorder is a Rust example
 
-`just capture-fixture` drives `pixtuoid-core/examples/capture_fixture.rs`. It
+The hermetic tier drives `pixtuoid-core/examples/capture_fixture.rs`. It
 was a shell script first, and every defect that version gathered was bash
 semantics, not recording logic:
 

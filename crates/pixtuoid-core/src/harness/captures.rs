@@ -324,7 +324,7 @@ pub fn outlived(payloads: &[impl AsRef<str>], grace: Duration) -> Vec<i32> {
     running()
 }
 
-/// What only the recorder knows about a raw (`--out`) capture.
+/// What only the recorder knows about a raw capture.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CaptureRecord {
     /// The workspace the CLI ran in, canonicalized.
