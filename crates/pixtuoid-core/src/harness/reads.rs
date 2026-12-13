@@ -434,10 +434,8 @@ impl Spelling {
     }
 }
 
-/// A transcript's write stamp, which the merge orders a two-transport source's
-/// transcript by and the corpus dates a capture by
-/// ([`write_windows`](super::merge::write_windows)): the top-level key it
-/// rides, and its spelling.
+/// A transcript's write stamp, which the [`merge`](super::merge) module reads:
+/// the top-level key it rides, and its spelling.
 pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     // Its recorded stamps carry no fraction
     // (`antigravity/fixtures/*/*/.system_generated/logs/transcript.jsonl`).
@@ -452,12 +450,9 @@ pub(crate) const WRITE_STAMPS: &[(&str, &str, Spelling)] = &[
     ("omp", "timestamp", Spelling::Rfc3339),
 ];
 
-/// Whether `key` under `at` is a transcript's or records file's write stamp,
-/// which the strip keeps whether or not a decoder reads it, but on a line that
-/// goes or blanks whole: the merge test (`tests/sources/merge.rs`) orders a
-/// session's two streams by it, and the corpus rule
-/// [`calls_after_child_end`](super::merge::calls_after_child_end) a run's every
-/// file.
+/// Whether `key` under `at` is a transcript's or records file's write stamp
+/// ([`WRITE_STAMPS`]), which the strip keeps whether or not a decoder reads it,
+/// but on a line that goes or blanks whole.
 fn is_write_stamp(source: &str, kind: FileKind, at: &str, key: &str) -> bool {
     matches!(kind, FileKind::Session | FileKind::Records)
         && at.is_empty()
