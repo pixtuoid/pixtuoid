@@ -171,7 +171,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
 
 /// Install-schema verification. Checking EVERY registered event catches the
 /// half-dead classes: an older install missing newly-registered events, and a
-/// hand-added matcher that drops the fires it doesn't name.
+/// hand-added matcher that may drop the fires it doesn't name.
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content.trim()) else {
         return SchemaParse::broken("the grok hooks file no longer parses as JSON");
@@ -193,7 +193,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
                 .is_some_and(|m| !matches!(m.as_str(), Some("*" | "")))
             {
                 issues.push(format!(
-                    "grok event {event} carries a matcher — it drops the fires it doesn't name"
+                    "grok event {event} carries a matcher — it may drop the fires it doesn't name"
                 ));
             }
             for handler in group
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(
             verify_schema(&doc.to_string()).issues,
             [
-                "grok event SessionStart carries a matcher \u{2014} it drops the fires it doesn't name"
+                "grok event SessionStart carries a matcher \u{2014} it may drop the fires it doesn't name"
             ]
         );
 

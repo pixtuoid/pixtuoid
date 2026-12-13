@@ -1,6 +1,6 @@
 //! grok's `NN-*.md` cites are the user guide 2.0.21 unpacks into
-//! `$GROK_HOME/docs/user-guide/`; a `crates/` cite is the public pager it
-//! embeds, `xai-org/grok-build` at the ref the cite names.
+//! `$GROK_HOME/docs/user-guide/`; a `crates/` cite is `xai-org/grok-build` at
+//! the ref the cite names.
 
 use crate::harness::plan::Placeholder;
 use std::borrow::Cow;
@@ -57,8 +57,7 @@ fn event(v: &Value) -> Option<Cow<'_, str>> {
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::grok::SOURCE_NAME,
     // The unified build, the one the docs install
-    // (https://docs.grok.com/build/overview, https://x.ai/cli/unified/install.sh);
-    // npm carries only the legacy 1.x line.
+    // (https://docs.grok.com/build/overview, https://x.ai/cli/unified/install.sh).
     package: Package::VersionPointer {
         base: "https://x.ai/cli/unified",
         pointer: PerOs {
@@ -201,8 +200,8 @@ pub(crate) const PROFILE: Profile = Profile {
         },
         // The parent's turn ends while its background child works, an end that
         // must not walk the child out (grok's `child_end_inference`); the
-        // child's finish wakes the parent into a turn no prompt starts
-        // (`10-hooks.md:747`). The child's reply is held past the minute the
+        // child's finish wakes the parent (`20-background-tasks.md:27`) into a
+        // turn no prompt hook starts. The child's reply is held past the minute the
         // settled parent waits before its `idle_prompt` (`:682`).
         Scenario {
             name: "background-subagent",

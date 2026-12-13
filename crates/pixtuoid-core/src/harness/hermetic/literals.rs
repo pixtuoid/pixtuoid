@@ -880,9 +880,10 @@ mod tests {
     /// Why a literal the tail scan reads needs no fixture.
     const TAIL_READ: &str = "read off the tail, outside the decode the strip probes, \
          so no fixture keeps it";
-    /// Why the dispatch's rename fallback needs none: a recorded dispatch is
-    /// known by its name, so only one upstream renamed reads the field.
-    const RENAMED_DISPATCH: &str = "the dispatch's rename fallback, which no named dispatch reads";
+    /// Why the semantic dispatch detector needs none: a recorded dispatch is
+    /// also known by its name, so only one upstream renamed needs the field.
+    const RENAMED_DISPATCH: &str =
+        "the semantic dispatch detector, which a named dispatch never needs";
     const GROK_SESSION_RECORD: &str = "grok's session record, which no capture records";
 
     const fn item(module: &'static str, name: &'static str, why: &'static str) -> Exempt {
@@ -966,7 +967,7 @@ mod tests {
         item("grok.rs", "TRANSCRIPTS_DIR", PATH_AXIS),
         item("grok.rs", "HOME_ENV", PATH_AXIS),
         item("grok.rs", "SESSIONS_DIR", GROK_SESSION_RECORD),
-        item("grok.rs", "META_FILE", GROK_SESSION_RECORD),
+        item("grok.rs", "SESSION_RECORD", GROK_SESSION_RECORD),
         item("grok.rs", "grok_cwd_from_path", GROK_SESSION_RECORD),
         item("grok.rs", "KEYS", LABEL_DETAIL),
         literal("grok.rs", "task_complete", IGNORE_ARM),

@@ -171,15 +171,15 @@ Codex), a transcript only (copilot, which has no hooks), or hook payloads only
 (reasonix, which is hook-only, with no JSONL to watch; or a hermetic turn
 whose `saves_transcript` is false).
 
-**A transcript whose session id comes from its PARENT DIR keeps that dir.**
-Flattened, the session id becomes the scenario's name, and the hook-vs-JSONL
-coalescing assertion then compares a real id with a directory name:
-`grok/permission-flow` passed for months only because its hooks were composed
-to declare `sessionId: "permission-flow"`. So a recorded copilot scenario nests,
-`<scenario>/<session-uuid>/events.jsonl`. The recorder keeps the fewest
-parent dirs that leave the registry's own `id_deriver_for` id, the parent its
-path names (`harness::detect_parent_id`) and its classifier's verdict
-(`harness::is_session_path`) unchanged, so a Claude Code subagent stays at
+**A transcript keeps the parent dirs its id and its classification read.**
+Flattened, a session id that comes from a PARENT DIR becomes the scenario's
+name, and the coalescing assertion then compares a real id with a directory
+name: `grok/permission-flow` passed for months only because its hooks were
+composed to declare `sessionId: "permission-flow"`. The recorder keeps the
+fewest parent dirs that leave the registry's own `id_deriver_for` id, the
+parent its path names (`harness::detect_parent_id`) and its classifier's
+verdict (`harness::is_session_path`) unchanged: a copilot session stays at
+`<scenario>/<session-uuid>/events.jsonl`, a Claude Code subagent at
 `<root>/subagents/agent-<id>.jsonl` and a grok session at
 `agent-transcripts/<id>/<id>.jsonl`, and the harness recurses to find it.
 

@@ -747,8 +747,9 @@ fn a_walking_out_grok_childs_parentless_next_start_revives_it_under_its_parent()
     assert_eq!(slot.parent_id, Some(parent));
 }
 
-/// A watcher's first sight names no parent, so its late one of an ended child
-/// is parentless: inside the end gate it is still the dead child's echo (#244).
+/// A watcher's first sight under a row that extracts no parent is parentless,
+/// so its late one of an ended child, inside the end gate, is still the dead
+/// child's echo (#244).
 #[test]
 fn an_ended_childs_late_parentless_first_sight_is_refused() {
     let mut scene = SceneState::uniform(4);

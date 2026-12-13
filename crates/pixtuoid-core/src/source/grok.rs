@@ -6,8 +6,9 @@
 //! - **Hooks**: JSON on stdin with **camelCase field names and snake_case event
 //!   values**, Claude Code's snake_case keys copied beside them
 //!   (`10-hooks.md:491`, `:779`), hence the claims-all custom decoder below.
-//!   They carry every activity the office shows. A long-running hook blocks
-//!   the session, so the shim's `WRITE_TIMEOUT` bound matters here.
+//!   They carry every activity the office shows. A gate holds its turn while
+//!   it runs (`10-hooks.md:272`), so the shim's `WRITE_TIMEOUT` bound matters
+//!   here.
 //! - **Transcript**: `{grok_home}/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`
 //!   holds Cursor's role/message lines, written at checkpoints with no tool
 //!   result and no turn end (`grok/fixtures/tool-run-hermetic`), so a line
@@ -71,9 +72,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             cross_fired: None,
         }),
         caps: SourceCaps {
-            // A crash or a closed terminal fires no hook, and the probe over
-            // `active_sessions.json` reads nothing off Unix (`native.rs`'s
-            // stub) and never sees a headless run, which grok doesn't list.
+            // The probe over `active_sessions.json` reads nothing off Unix
+            // (`native.rs`'s stub), so there an exit no `session_end` reports
+            // goes unseen.
             exits_can_go_unseen: true,
             // Every prompt fires `user_prompt_submit`, which decodes to a
             // SessionStart (`grok/fixtures/two-turn-hermetic`).
@@ -91,8 +92,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
         },
         // `active_sessions.json` maps session_id → pid with an `opened_at` recycle
-        // guard (`crates/codegen/xai-grok-active-sessions/src/lib.rs:15-21`); a
-        // shim stamp would shadow it with a walk carrying no guard (#527).
+        // guard (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-active-sessions/src/lib.rs#L15-L21>);
+        // a shim stamp would shadow it with a walk carrying no guard (#527).
         focus: FocusChannel::TranscriptProbe,
     },
     #[cfg(feature = "native")]
@@ -216,8 +217,8 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // (`10-hooks.md:104-109`), each naming its turn's `promptId`. One with
         // none reports on the session rather than a turn, the `stop` that
         // fires at its end, and settles whatever is open (`:744-746`). A
-        // blocking stop gate's continuation fires one too (`:692`), as Claude
-        // Code's `Stop` does, so the next call shows its agent working again.
+        // blocking stop gate's continuation fires one too (`:692`), so the
+        // next call shows its agent working again.
         "stop" | "stop_failure" | "stop_cancelled" | "subagent_stop" => {
             vec![AgentEvent::TurnEnd {
                 agent_id: session()?.0,
@@ -388,13 +389,13 @@ const SESSIONS_DIR: &str = "sessions";
 
 /// The record of a session in its [`SESSIONS_DIR`] dir.
 #[cfg(feature = "native")]
-const META_FILE: &str = "meta.json";
+const SESSION_RECORD: &str = "meta.json";
 
-/// A [`META_FILE`] holds one session's record, so the cap only guards a planted file.
+/// A [`SESSION_RECORD`] holds one session's record, so the cap only guards a planted file.
 #[cfg(feature = "native")]
 const MAX_META_BYTES: u64 = 64 * 1024;
 
-/// The session's cwd: `workspacePaths[0]` of the [`META_FILE`] grok keeps under
+/// The session's cwd: `workspacePaths[0]` of the [`SESSION_RECORD`] grok keeps under
 /// `agent-host/sessions/<id>/`. The slug dir above the transcript turns every
 /// `/` into `-`, which no decode can undo.
 #[cfg(feature = "native")]
@@ -404,7 +405,7 @@ pub(crate) fn grok_cwd_from_path(path: &Path) -> Option<PathBuf> {
         .nth(AGENT_HOST_DEPTH)?
         .join(SESSIONS_DIR)
         .join(grok_id_from_path(path))
-        .join(META_FILE);
+        .join(SESSION_RECORD);
     let bytes = crate::source::read_bounded_bytes(&meta, MAX_META_BYTES).ok()?;
     let record: Value = serde_json::from_slice(&bytes).ok()?;
     let cwd = record.get("workspacePaths")?.get(0)?.as_str()?;
