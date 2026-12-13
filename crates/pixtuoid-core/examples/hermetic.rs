@@ -1044,14 +1044,12 @@ mod run {
         match versions {
             Versions::Pinned => pin::pinned(p.descriptor()),
             Versions::Exact(release) => Ok(release.clone()),
-            Versions::Latest => latest(p.package.feed()).and_then(|release| {
-                Version::parse(&release).map_err(|_| format!("{release:?} is not a release"))
-            }),
+            Versions::Latest => latest(p.package.feed()),
         }
     }
 
-    /// The release `feed` names as its latest, as the feed spells it.
-    fn latest(feed: Feed) -> Result<String, String> {
+    /// The release `feed` names as its latest.
+    fn latest(feed: Feed) -> Result<Version, String> {
         match feed {
             Feed::Npm(package) => {
                 // A bare name reads npm's `tag` config, which an operator's
@@ -1062,9 +1060,9 @@ mod run {
                     .args(["view", &spec, "version"])
                     .output()
                     .map_err(|e| format!("npm view {spec}: {e}"))?;
-                npm_release(&spec, out.status, &out.stdout, &out.stderr).map(|v| v.to_string())
+                npm_release(&spec, out.status, &out.stdout, &out.stderr)
             }
-            Feed::GithubMarked(repo) => marked_latest(repo).map(|v| v.to_string()),
+            Feed::GithubMarked(repo) => marked_latest(repo),
             Feed::GithubCarrying {
                 repo,
                 assets,
@@ -1079,7 +1077,6 @@ mod run {
                         curl_get(&release_file(repo, v, name), part)
                     })
                 })
-                .map(|v| v.to_string())
             }
             Feed::UpdaterManifest {
                 manifest,
@@ -1088,7 +1085,6 @@ mod run {
                 let here = asset_here(platforms).map_err(|e| e.to_string())?;
                 let current = fetch_manifest(manifest, here).map_err(|e| e.to_string())?;
                 Version::parse(&current.version)
-                    .map(|v| v.to_string())
                     .map_err(|_| format!("{here}'s manifest names {:?}", current.version))
             }
             Feed::VersionPointer { base, pointer } => {

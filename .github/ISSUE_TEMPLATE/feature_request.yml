@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        New **themes** and **`Source` adapters** (Copilot, Cursor, OpenCode, …) are
+        New **themes** and **`Source` adapters** (Copilot, OpenCode, …) are
         especially welcome — see [Adding a new agent CLI](https://github.com/pixtuoid/pixtuoid/blob/main/docs/CONTRIBUTING.md#adding-a-new-agent-cli).
   - type: textarea
     id: problem
@@ -28,7 +28,7 @@ body:
       options:
         - New theme
         - New sprite / character
-        - New agent-CLI source (Copilot / Cursor / OpenCode / …)
+        - New agent-CLI source (Copilot / OpenCode / …)
         - Office layout / decoration
         - Motion / animation
         - Configuration

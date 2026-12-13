@@ -88,7 +88,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     native: native::NATIVE,
 };
 
-/// What another CLI fires through Claude Code's hooks with its own payload:
+/// What another agent fires through Claude Code's hooks with its own payload:
 /// grok's, and the Grok Build Agents Window's, which runs them by default
 /// (<https://docs.grok.com/build/agents-window/reference/third-party-hooks>,
 /// "Claude Code hooks") and carries `cursor_version` on every event

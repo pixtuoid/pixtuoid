@@ -34,7 +34,7 @@ mod recorder {
         DirReaders, HeldDir, SandboxEnv, built, connect, fresh_private_dir, warmed_shim_dir,
     };
     use pixtuoid_core::harness::plan::{
-        AbsPath, CapturePlan, DaemonPlan, Invocation, KEYCHAINS, Operator, Sink,
+        AbsPath, CapturePlan, DaemonPlan, Invocation, Operator, Sink,
     };
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
@@ -377,16 +377,15 @@ mod recorder {
     /// An operator's capture, run in a sandbox as a hermetic one is
     /// ([`SandboxEnv`]): it holds only pixtuoid's own hook for the source, so
     /// no hook the operator installed reaches the tap; grok also runs Claude
-    /// Code's user hooks (`source/grok.rs`'s `cross_fired_through_another_config`). The CLI
-    /// authenticates from the operator's keychain, which alone of their home it
-    /// reaches.
+    /// Code's user hooks (`source/grok.rs`'s `cross_fired_through_another_config`).
     fn isolated(plan: &CapturePlan, operator: Operator) -> std::io::Result<()> {
         let (pixtuoid, shim) = (built("pixtuoid")?, built("pixtuoid-hook")?);
         let dir = HeldDir::capture_sandbox(&capture_root()?)?;
         let bin = dir.path().join("bin");
         warmed_shim_dir(&bin, &shim)?;
-        let env = SandboxEnv::new(dir.path(), hermetic::home_vars(&plan.source), &[&bin])?;
-        link_keychains(&env, operator.keychains.as_ref())?;
+        let profile = hermetic::profile(&plan.source)
+            .ok_or_else(|| std::io::Error::other(format!("no source {:?}", plan.source)))?;
+        let env = SandboxEnv::new(dir.path(), profile.home_vars(), &[&bin])?;
         connect(&env, &pixtuoid, &plan.source, &mut std::io::sink())?;
         let abs = |p: PathBuf| AbsPath::try_from(p).map_err(std::io::Error::other);
         let plan = isolated_plan(
@@ -417,25 +416,6 @@ mod recorder {
             operator: Some(operator),
             ..plan.clone()
         }
-    }
-
-    /// The sandbox's `HOME` linking the operator's `keychains`, where they exist.
-    fn link_keychains(env: &SandboxEnv, keychains: Option<&AbsPath>) -> std::io::Result<()> {
-        let (Some(keychains), Some(home)) = (
-            keychains.map(AbsPath::as_path).filter(|k| k.is_dir()),
-            env.var_os("HOME"),
-        ) else {
-            return Ok(());
-        };
-        let link = Path::new(home).join(KEYCHAINS);
-        if let Some(parent) = link.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(keychains, link)?;
-        #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(keychains, link)?;
-        Ok(())
     }
 
     /// Why `payloads` are not all `source`'s own, if they are not: a hook outside
@@ -1455,10 +1435,9 @@ mod recorder {
     /// The operator a billed capture runs for, read in their own env: its
     /// sandbox moves every home.
     fn operator(git: impl Fn(&str) -> Option<String>) -> Operator {
-        Operator::new(
-            identity_needles(git, true),
-            pixtuoid_core::platform::text_env("HOME").as_deref(),
-        )
+        Operator {
+            identity: identity_needles(git, true),
+        }
     }
 
     fn git_config(key: &str) -> Option<String> {
@@ -2344,7 +2323,9 @@ mod recorder {
                 &operator_plan(args),
                 abs(std::env::temp_dir()),
                 abs(std::env::temp_dir().join(capture_workspace_tail())),
-                Operator::new(BTreeSet::from(["ada".to_owned()]), None),
+                Operator {
+                    identity: BTreeSet::from(["ada".to_owned()]),
+                },
             )
         }
 
@@ -3945,33 +3926,6 @@ mod recorder {
                 committed_foreign_hooks(&committed, "kimi", &[tagged("kimi")]),
                 None
             );
-        }
-
-        #[cfg(unix)]
-        #[test]
-        fn an_isolated_home_reaches_only_the_operators_keychains() {
-            let operator = tempfile::tempdir().expect("operator");
-            let keychains = AbsPath::try_from(operator.path().join(KEYCHAINS)).expect("absolute");
-            std::fs::create_dir_all(keychains.as_path()).expect("keychains");
-            std::fs::create_dir_all(operator.path().join(".claude")).expect("hooks");
-            let d = tempfile::tempdir().expect("tempdir");
-            let env = SandboxEnv::new(d.path(), [], &[]).expect("env");
-            link_keychains(&env, Some(&keychains)).expect("linked");
-            let home = PathBuf::from(env.var_os("HOME").expect("HOME"));
-            assert_eq!(
-                std::fs::read_link(home.join(KEYCHAINS)).expect("linked"),
-                keychains.as_path()
-            );
-            assert!(
-                !home.join(".claude").exists(),
-                "nothing else of the operator's"
-            );
-            let missing = tempfile::tempdir().expect("tempdir");
-            let env = SandboxEnv::new(missing.path(), [], &[]).expect("env");
-            let gone = AbsPath::try_from(operator.path().join("gone")).expect("absolute");
-            link_keychains(&env, Some(&gone)).expect("a keychain-less operator still isolates");
-            let home = PathBuf::from(env.var_os("HOME").expect("HOME"));
-            assert!(!home.join(KEYCHAINS).exists());
         }
     }
 }

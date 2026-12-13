@@ -446,8 +446,7 @@ fn a_recorded_capture_that_was_edited_says_so() {
 /// wire we have SEEN (`hermetic::pin`), so a capture of any other release, or of
 /// none, is outdated. The nightly re-records a profiled CLI's scenarios at each
 /// new release and moves its pin, which reds every other capture of that CLI
-/// here until it is re-recorded too; an unprofiled CLI's pin moves by hand,
-/// and the nightly's freshness check says when it must.
+/// here until it is re-recorded too.
 #[test]
 fn every_capture_is_recorded_at_its_sources_pin() {
     let mut outdated: std::collections::BTreeMap<String, String> = Default::default();

@@ -682,8 +682,8 @@ fuzz target *args: _nightly
     cargo +{{ API_NIGHTLY }} fuzz run "$@"
 
 # Record a conformance fixture from bytes a real CLI actually sent, the CLI run
-# under a throwaway home holding only the built pixtuoid's hook for it and a
-# link to the operator's login keychain. One BILLED model turn per run. `{prompt}` expands to the shared scenario prompt; a
+# under a throwaway home holding only the built pixtuoid's hook for it. One
+# BILLED model turn per run. `{prompt}` expands to the shared scenario prompt; a
 # custom one is a quoted arg.
 #   just capture-fixture kimi tool-run kimi -p '{prompt}'
 [doc('Record a conformance fixture from a real CLI run (BILLED — one model turn)')]

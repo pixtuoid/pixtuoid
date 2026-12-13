@@ -31,16 +31,6 @@ pub const DEFAULT_PROMPT: &str =
 pub(crate) const PROMPT_ENV: &str = "CAPTURE_PROMPT";
 /// A directory the operator's capture copies into its workspace first.
 pub(crate) const SEED_ENV: &str = "CAPTURE_SEED";
-/// Where macOS keeps a home's login keychain: the one part of the operator's
-/// home a billed capture's sandbox links, so a CLI that keeps its login there
-/// authenticates, as Claude Code does on macOS
-/// (<https://code.claude.com/docs/en/iam>, "Credential management"). A search
-/// that names no keychain
-/// (<https://github.com/apple-oss-distributions/Security/blob/Security-61901.120.67/SecurityTool/macOS/security.1?plain=1#L550-L558>)
-/// follows `$HOME` to it: observed, not documented, when cursor-agent
-/// 2026.11.22 logged in through this link alone.
-pub const KEYCHAINS: &str = "Library/Keychains";
-
 /// A word a profile, script or config spells for the host to fill in. Each
 /// spelling here is the one every expansion site and every check reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::VariantArray)]
@@ -330,21 +320,6 @@ pub struct CapturePlan {
 pub struct Operator {
     /// Their identity, which no capture may hold.
     pub identity: BTreeSet<String>,
-    /// Their [`KEYCHAINS`], which the sandbox's home links.
-    pub keychains: Option<AbsPath>,
-}
-
-impl Operator {
-    /// The operator whose identity is `identity` and whose home, if any, is
-    /// `home`: its [`KEYCHAINS`] only on macOS, the one OS that keeps them.
-    pub fn new(identity: BTreeSet<String>, home: Option<&str>) -> Self {
-        Self {
-            identity,
-            keychains: home
-                .filter(|_| cfg!(target_os = "macos"))
-                .and_then(|home| AbsPath::try_from(Path::new(home).join(KEYCHAINS)).ok()),
-        }
-    }
 }
 
 impl CapturePlan {
@@ -758,19 +733,6 @@ mod tests {
     }
 
     #[test]
-    fn an_operators_keychains_are_their_homes_on_macos_alone() {
-        let home = std::env::temp_dir().join("ada");
-        let operator = Operator::new(BTreeSet::new(), home.to_str());
-        assert_eq!(
-            operator.keychains.as_ref().map(AbsPath::as_path),
-            cfg!(target_os = "macos")
-                .then(|| home.join(KEYCHAINS))
-                .as_deref()
-        );
-        assert_eq!(Operator::new(BTreeSet::new(), None).keychains, None);
-    }
-
-    #[test]
     fn only_a_sandboxed_run_no_operator_reaches_is_scripted() {
         let sandboxed = CapturePlan {
             within: Some(abs(&std::env::temp_dir().join("sandbox").to_string_lossy())),
@@ -778,7 +740,9 @@ mod tests {
         };
         assert!(sandboxed.scripted());
         let billed = CapturePlan {
-            operator: Some(Operator::new(BTreeSet::new(), None)),
+            operator: Some(Operator {
+                identity: BTreeSet::new(),
+            }),
             ..sandboxed.clone()
         };
         assert!(billed.sandboxed() && !billed.scripted());

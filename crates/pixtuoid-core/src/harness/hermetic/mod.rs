@@ -734,12 +734,6 @@ pub fn profile(source: &str) -> Option<&'static Profile> {
     PROFILES.iter().find(|p| p.source == source)
 }
 
-/// Every home variable `source`'s CLI reads that a sandbox points into its
-/// own directories, as its profile names them ([`Profile::home_vars`]).
-pub fn home_vars(source: &str) -> Vec<&'static str> {
-    profile(source).map_or_else(Vec::new, |p| p.home_vars().collect())
-}
-
 /// The matrix's `os` axis, as `hermetic.yml` names it.
 pub(crate) const OSES: &[&str] = &["macos", "windows"];
 
