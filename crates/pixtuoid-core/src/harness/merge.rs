@@ -486,6 +486,13 @@ pub fn calls_after_child_end(
         if let Some(stamp) = stamp {
             at = at.max(SystemTime::UNIX_EPOCH + stamp);
         }
+        let shown = |d: &Driven, child: &crate::AgentId| {
+            (d.scene.agents.get(child)).is_some_and(|s| s.exiting_at.is_none())
+        };
+        let hidden: HashSet<_> = (ended.keys())
+            .filter(|child| !shown(fold.driven(), child))
+            .copied()
+            .collect();
         let seen = fold.driven().events.len();
         fold.feed(drive, [unit], at);
         let driven = fold.driven();
@@ -530,13 +537,12 @@ pub fn calls_after_child_end(
                 ));
             }
         }
-        // A child the reducer shows again lives on, unless its own tool event
-        // rode in with the start that brought it back, as on each of
-        // reasonix's child hooks.
-        let shown = |id: &crate::AgentId| {
-            (driven.scene.agents.get(id)).is_some_and(|s| s.exiting_at.is_none())
-        };
-        ended.retain(|child, _| !shown(child) || worked.contains(child));
+        // The unit that shows a hidden child again starts its next life, unless
+        // the child's own tool event rode in with the start that brought it
+        // back, as on each of reasonix's child hooks.
+        ended.retain(|child, _| {
+            !hidden.contains(child) || !shown(driven, child) || worked.contains(child)
+        });
         let exiting = (driven.scene.agents.values())
             .filter(|s| s.parent_id.is_some() && s.exiting_at.is_some())
             .map(|s| s.agent_id);
@@ -1072,8 +1078,9 @@ mod tests {
 
     /// reasonix registers its child on each of the child's hooks, so each call
     /// the child makes after its row's inferred end is found, though the hook
-    /// that carries it brings the child back. The first lands inside
-    /// `B1_CASCADE_GRACE`, which waits only on the parent's next dispatch.
+    /// that carries it brings the child back, or a unit of the root's comes
+    /// between them. The first lands inside `B1_CASCADE_GRACE`, which waits
+    /// only on the parent's next dispatch.
     #[test]
     fn the_calls_that_re_register_an_ended_child_are_found() {
         let hook = |ms: u64, session: &str, event: &str, tool: &str| {
@@ -1090,12 +1097,13 @@ mod tests {
             hook(3000, "s1", "PostToolUse", "explore"),
             hook(3500, child, "PreToolUse", "read_file"),
             hook(4000, child, "PostToolUse", "read_file"),
+            hook(4200, "s1", "PreToolUse", "read_file"),
             hook(4500, child, "PreToolUse", "read_file"),
         ];
         let found = calls_over("reasonix", &[(HOOK_PAYLOADS, hooks.concat())]);
         let call =
             |unit| format!("{HOOK_PAYLOADS} unit {unit}: the child's call None after its own end");
-        assert_eq!(found, [call(5), call(7)]);
+        assert_eq!(found, [call(5), call(8)]);
     }
 
     /// A child's first end stands for its life: a later end in one file leaves
