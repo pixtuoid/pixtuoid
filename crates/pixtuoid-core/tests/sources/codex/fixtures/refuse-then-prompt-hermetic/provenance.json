@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.173.0",
-  "captured": "2026-12-02",
+  "version": "codex-cli 0.177.4",
+  "captured": "2026-12-13",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 140
+    "blanked": 142
   },
-  "aimock": "1.48.0",
+  "aimock": "1.49.0",
   "script": "tests/sources/codex/hermetic/refuse-then-prompt.json",
   "dropped": {
     "os": "macos",
@@ -29,7 +29,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-02T05-29-22-01a2353a-989c-7ce2-a53d-90cdde7b72f7.jsonl": [
+    "rollout-2026-12-12T22-02-59-01a26dff-553f-7ab0-82ad-051cd1dc514c.jsonl": [
       "12:/payload/info/last_token_usage/cached_input_tokens",
       "6:/payload/info/last_token_usage/cached_input_tokens"
     ]
