@@ -534,7 +534,8 @@ fn a_recorded_captures_claims_are_falsified_by_its_own_bytes() {
     assert!(bad.is_empty(), "{}", bad.join("\n  "));
 }
 
-/// Each claim of `c`'s record that is malformed or that its bytes contradict.
+/// Each claim of `c`'s record that is malformed, that its bytes contradict, or
+/// that they can't check (a `captured` no unit's stamp dates).
 fn falsified_claims(c: &Capture) -> Vec<String> {
     let r = c.recorded();
     let mut bad: Vec<String> = Vec::new();
@@ -634,7 +635,7 @@ fn a_codex_capture_is_dated_by_its_utc_stamps_not_its_local_filename() {
 /// write stamp that no `WRITE_STAMPS` row keeps, has a `captured` its bytes
 /// can't falsify.
 #[test]
-fn a_capture_its_bytes_cannot_date_is_falsified() {
+fn a_capture_its_bytes_cannot_date_fails() {
     let dir = codex_rollout(
         "rollout-2026-12-13T06-00-56-01a26dfd-713d-7a93-a508-7d0eb0c1005d.jsonl",
         "",
