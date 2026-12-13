@@ -2223,10 +2223,10 @@ fn a_claude_code_background_child_outlives_its_launch() {
     }
 }
 
-/// A child its parent's runs-on word names before the child registers, whose
-/// first hook names no parent, registers linked under that parent.
+/// A child its parent's background word names before the child registers,
+/// whose first hook names no parent, registers linked under that parent.
 #[test]
-fn a_child_a_runs_on_word_named_registers_linked_under_its_parent() {
+fn a_child_a_background_word_named_registers_linked_under_its_parent() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
