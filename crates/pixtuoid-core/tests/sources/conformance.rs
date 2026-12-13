@@ -137,6 +137,7 @@ fn decode_fixture(source: &str, dir: &Path) -> Decoded {
 #[test]
 fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
     let mut ran = 0;
+    let mut silent = BTreeSet::new();
     for (source, scenario_dir) in conformance_scenarios() {
         if is_hook_only(&source) || is_daemon(&source) || !saves_transcript(&source, &scenario_dir)
         {
@@ -150,6 +151,7 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         // With no events of its own, the seed has nothing here to agree with:
         // `all_source_fixtures_decode_and_coalesce` coalesces it with the hooks.
         if drive.lines(&lines).events.is_empty() {
+            silent.insert(source);
             continue;
         }
         let driven = drive.seeded().lines(&lines);
@@ -177,6 +179,11 @@ fn a_seeded_drive_coalesces_with_each_transcripts_own_decoder() {
         ran += 1;
     }
     assert!(ran > 0, "no transcript fixtures found");
+    assert_eq!(
+        silent,
+        BTreeSet::from(["grok".to_owned()]),
+        "a source skipped its seeded check"
+    );
 }
 
 /// A source whose coalescing its own test pins, on rounds that can't live

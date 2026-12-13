@@ -706,6 +706,7 @@ fn assert_ended_calls_stay_ended(run: &Run, m: &Merged) -> bool {
 #[test]
 fn every_order_of_a_two_transport_run_ends_alike() {
     let mut unstamped = Vec::new();
+    let mut silent = Vec::new();
     let mut echoed = false;
     for source in two_transport_sources() {
         let runs = runs_of(source);
@@ -716,6 +717,7 @@ fn every_order_of_a_two_transport_run_ends_alike() {
         // A transcript whose every line decodes to nothing (grok's) only
         // registers its session: no stream of its own to order.
         if runs.iter().all(Run::decodes_nothing) {
+            silent.push(source);
             continue;
         }
         if runs[0].merges().is_none() {
@@ -755,5 +757,6 @@ fn every_order_of_a_two_transport_run_ends_alike() {
         unstamped.is_empty(),
         "no write stamp (`harness::reads::WRITE_STAMPS`) for {unstamped:?}"
     );
+    assert_eq!(silent, ["grok"], "a source skipped its merge check");
     assert!(echoed, "no order applies a fact of a call after its end");
 }
