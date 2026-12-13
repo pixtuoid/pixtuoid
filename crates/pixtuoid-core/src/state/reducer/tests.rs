@@ -821,11 +821,11 @@ fn resurrect_in_place_evicts_correlation_maps_but_keeps_proof_of_life() {
     let mut r = super::Reducer::new();
     let mut scene = SceneState::uniform(4);
     // A source whose Task drain arms b1.
-    let id = AgentId::from_parts("omp", "/p/res-maps.jsonl");
+    let id = AgentId::from_parts("copilot", "/p/res-maps.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let session_start = |sid: &str| AgentEvent::SessionStart {
         agent_id: id,
-        source: "omp".into(),
+        source: "copilot".into(),
         session_id: sid.into(),
         cwd: PathBuf::from("/repo"),
         parent_id: None,
