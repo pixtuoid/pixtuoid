@@ -54,7 +54,7 @@ test("site.yml's scope paths cover every gen-demos input but the Rust workspace"
   );
   assert.ok(key, "gen-demos' cache key is no single-line `site-demos-${{ hashFiles(...) }}`");
   // Beyond its web crates, site.yml's scope leaves the Rust workspace to the full tier's `check`.
-  const rustWorkspace = new Set(['crates/**', 'Cargo.lock']);
+  const rustWorkspace = new Set(['crates/**', 'Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml']);
   const listed = scopePaths();
   // path-changed's `git diff -- <paths>` matches a directory to everything under it
   // (https://github.com/git/git/blob/effcdde351a5f37d13f21ce6d2af9c61f156cfe6/tree-walk.c#L947-L961).
