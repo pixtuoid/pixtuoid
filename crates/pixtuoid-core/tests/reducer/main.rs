@@ -65,7 +65,7 @@ fn cc_notice(r: &mut Reducer, scene: &mut SceneState, sid: &str, agent: &str, at
 const HOOK_AND_TRANSCRIPT: &str = "omp";
 
 /// The b1 tests' source: claude-code's caps, but a Task's drain arms b1.
-const DRAIN_INFERRED: &str = "omp";
+const DRAIN_INFERRED: &str = "copilot";
 
 fn delegating_pair(
     r: &mut Reducer,
