@@ -279,11 +279,10 @@ pub fn strip_corpus(root: &Path, mut report: impl FnMut(&Capture, &Strip)) -> st
     Ok(())
 }
 
-/// A hook-payloads file, by the name the recorder gives it, `.new` included.
+/// A hook-payloads file, by the name the recorder gives it.
 pub(crate) fn is_hook_payloads(file: &Path) -> bool {
     file.file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| n.starts_with(crate::harness::HOOK_PAYLOADS))
+        .is_some_and(|n| n == crate::harness::HOOK_PAYLOADS)
 }
 
 type Parsed = (Vec<String>, Vec<Value>);
@@ -601,36 +600,6 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&meta).expect("read")).expect("json");
         assert_eq!(kept["agentType"], "", "no decoder reads it");
         assert_eq!(kept["toolUseId"], "toolu_a");
-    }
-
-    /// The recorder's `.new` copy of a meta file or a journal is stripped as
-    /// the file it replaces, so it keeps what the decoders read there.
-    #[test]
-    fn a_new_copy_is_stripped_as_the_file_it_replaces() {
-        let d = tempfile::tempdir().expect("tempdir");
-        let meta = d.path().join("r/subagents/agent-a1.meta.json.new");
-        let journal = d
-            .path()
-            .join("r/subagents/workflows/wf_1/journal.jsonl.new");
-        for (file, value) in [
-            (
-                &meta,
-                serde_json::json!({"requestShape": "foreground", "toolUseId": "toolu_a"}),
-            ),
-            (
-                &journal,
-                serde_json::json!({"type": "result", "agentId": "a1"}),
-            ),
-        ] {
-            std::fs::create_dir_all(file.parent().expect("a parent")).expect("mkdir");
-            std::fs::write(file, value.to_string()).expect("write");
-        }
-        strip_unread("claude-code", &[meta.clone(), journal.clone()]).expect("strip");
-        let read = |file: &Path| -> Value {
-            serde_json::from_str(&std::fs::read_to_string(file).expect("read")).expect("json")
-        };
-        assert_eq!(read(&meta)["toolUseId"], "toolu_a");
-        assert_eq!(read(&journal)["agentId"], "a1");
     }
 
     #[test]

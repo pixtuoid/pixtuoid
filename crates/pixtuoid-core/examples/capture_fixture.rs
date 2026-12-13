@@ -35,8 +35,8 @@ mod recorder {
         BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
         DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
         ProcessExit, SecondTurn, ServerStop, WireLine, canonical_capture, capture_base,
-        capture_files_under, capture_workspace_tail, files_under, meta_file_of, new_copy_of,
-        outlived, required_version_probe, slashed_under, sources_root, wait_until, wire_units,
+        capture_files_under, capture_workspace_tail, files_under, meta_file_of, outlived,
+        required_version_probe, slashed_under, sources_root, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -637,10 +637,11 @@ mod recorder {
             .collect()
     }
 
-    /// The files born since `after`, oldest first: in a sandbox, the ones
-    /// the run created, a delegating CLI's child's beside its parent's. BIRTH
-    /// time, not mtime: a live agent session is appended to forever, which once
-    /// harvested the developer's own.
+    /// The files born since `after`, oldest first: the ones the run created, a
+    /// delegating CLI's child's beside its parent's, never one the root held
+    /// before, written to again or not. The tier runs the CLI's `--version`
+    /// probe and `connect` under the same homes first, and a lifecycle turn
+    /// reuses the sandbox its scenario's turn wrote.
     fn born_after(candidates: &[PathBuf], after: SystemTime) -> Vec<PathBuf> {
         let mut born: Vec<(SystemTime, PathBuf)> = candidates
             .iter()
@@ -744,14 +745,10 @@ mod recorder {
     }
 
     /// `fresh` placed under `dest`, and its meta file beside it where its CLI
-    /// wrote one: the files placed. [`no_clobber`]'s rule holds for the pair as
-    /// one, a meta file the run never wrote included, so what lands goes beside
-    /// the committed pair when either half is committed, and nothing pairs with
-    /// the other run's.
+    /// wrote one: the files placed.
     fn place_harvested(source: &str, fresh: &Path, dest: &Path) -> std::io::Result<Vec<PathBuf>> {
         let placed = placement(source, fresh, dest);
         let meta = meta_file_of(source, &placed);
-        let committed = placed.exists() || meta.as_ref().is_some_and(|m| m.exists());
         let mut pairs = vec![(fresh.to_path_buf(), placed)];
         if let (Some(from), Some(to)) = (meta_file_of(source, fresh), meta)
             && from.is_file()
@@ -759,20 +756,13 @@ mod recorder {
             pairs.push((from, to));
         }
         let place = |(from, to): (PathBuf, PathBuf)| {
-            let out = if committed { new_copy_of(&to) } else { to };
-            if let Some(dir) = out.parent() {
+            if let Some(dir) = to.parent() {
                 std::fs::create_dir_all(dir)?;
             }
-            std::fs::copy(&from, &out)?;
-            Ok(out)
+            std::fs::copy(&from, &to)?;
+            Ok(to)
         };
         pairs.into_iter().map(place).collect()
-    }
-
-    /// A re-record of an existing scenario is drift EVIDENCE, so it lands beside the
-    /// original to be diffed rather than overwriting a committed, redacted capture.
-    fn no_clobber(p: PathBuf) -> PathBuf {
-        if p.exists() { new_copy_of(&p) } else { p }
     }
 
     // ── plumbing ─────────────────────────────────────────────────────────────────
@@ -1032,7 +1022,7 @@ mod recorder {
     }
 
     fn write_payloads(payloads: &[impl AsRef<str>], dest: &Path) -> std::io::Result<PathBuf> {
-        let out = no_clobber(dest.join(HOOK_PAYLOADS));
+        let out = dest.join(HOOK_PAYLOADS);
         let mut f = std::fs::File::create(&out)?;
         for p in payloads.iter().map(AsRef::as_ref) {
             // The shim already stamped `_pixtuoid_source`.
@@ -2296,8 +2286,7 @@ mod recorder {
                 born_after(&candidates, started),
                 vec![new.clone(), newer.clone()]
             );
-            // The live-session trap: touching the old file must NOT take it in,
-            // which is the whole reason this reads birth time and not mtime.
+            // Birth time, not mtime: writing to the old file must not take it in.
             std::fs::write(&old, "{}{}").expect("touch");
             assert_eq!(born_after(&candidates, started), vec![new, newer]);
         }
@@ -2354,25 +2343,9 @@ mod recorder {
         }
 
         #[test]
-        fn a_re_record_lands_beside_the_committed_one_instead_of_over_it() {
-            let d = tempfile::tempdir().expect("tempdir");
-            let p = d.path().join(HOOK_PAYLOADS);
-            assert_eq!(no_clobber(p.clone()), p, "a fresh path is used as-is");
-            std::fs::write(&p, "{}").expect("write");
-            assert!(no_clobber(p).to_string_lossy().ends_with(".new"));
-        }
-
-        #[test]
         fn a_transcript_and_its_meta_file_are_placed_as_one_pair() {
             const TRANSCRIPT: &str = "s1/subagents/agent-a1.jsonl";
-            const META: &str = "s1/subagents/agent-a1.meta.json";
-            for (with_meta, committed) in [
-                (true, None),
-                (true, Some(TRANSCRIPT)),
-                (true, Some(META)),
-                (false, None),
-                (false, Some(META)),
-            ] {
+            for with_meta in [true, false] {
                 let (src, dest) = (
                     tempfile::tempdir().expect("src"),
                     tempfile::tempdir().expect("dest"),
@@ -2384,40 +2357,21 @@ mod recorder {
                     let meta = meta_file_of("claude-code", &fresh).expect("a subagent has one");
                     std::fs::write(&meta, "fresh meta").expect("write");
                 }
-                let held = committed.map(|c| dest.path().join(c));
-                if let Some(at) = &held {
-                    std::fs::create_dir_all(at.parent().expect("a parent")).expect("mkdir");
-                    std::fs::write(at, "committed").expect("write");
-                }
                 let placed = place_harvested("claude-code", &fresh, dest.path()).expect("placed");
                 let read = |p: &PathBuf| std::fs::read_to_string(p).ok();
-                if let Some(at) = &held {
-                    assert_eq!(
-                        read(at).as_deref(),
-                        Some("committed"),
-                        "{committed:?} committed"
-                    );
-                }
                 let copied: Vec<Option<String>> = placed.iter().map(read).collect();
                 let sources = ["fresh transcript"]
                     .into_iter()
                     .chain(with_meta.then_some("fresh meta"));
                 assert!(
                     copied.iter().map(Option::as_deref).eq(sources.map(Some)),
-                    "{committed:?} committed: {copied:?}"
+                    "a meta file {with_meta}: {copied:?}"
                 );
                 let own = placement("claude-code", &fresh, dest.path());
                 let meta = meta_file_of("claude-code", &own).expect("its meta file");
                 let own: Vec<PathBuf> =
                     [own].into_iter().chain(with_meta.then_some(meta)).collect();
-                let landed: Vec<PathBuf> = match committed {
-                    Some(_) => own.iter().map(|p| new_copy_of(p)).collect(),
-                    None => own,
-                };
-                assert_eq!(
-                    placed, landed,
-                    "{committed:?} committed, a meta file {with_meta}"
-                );
+                assert_eq!(placed, own, "a meta file {with_meta}");
             }
         }
 
