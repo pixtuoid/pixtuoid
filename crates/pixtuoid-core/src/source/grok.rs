@@ -220,9 +220,10 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // blocking stop gate's continuation fires one too (`:692`), so the
         // next call shows its agent working again.
         "stop" | "stop_failure" | "stop_cancelled" | "subagent_stop" => {
-            vec![AgentEvent::TurnEnd {
-                agent_id: session()?.0,
-                turn: non_empty(obj, "promptId").map(|prompt| TurnKey::Id(prompt.into())),
+            let agent_id = session()?.0;
+            vec![match non_empty(obj, "promptId") {
+                Some(prompt) => AgentEvent::keyed_turn_end(agent_id, TurnKey::Id(prompt.into())),
+                None => AgentEvent::turn_end(agent_id),
             }]
         }
         "notification" => {
@@ -250,10 +251,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                 }
                 // The backstop for the turns no report ends (`10-hooks.md:682`,
                 // `:694-704`): it names no turn, so it settles the session.
-                "idle_prompt" => vec![AgentEvent::TurnEnd {
-                    agent_id: session()?.0,
-                    turn: None,
-                }],
+                "idle_prompt" => vec![AgentEvent::turn_end(session()?.0)],
                 // `agent_error` accompanies a failed turn's `stop_failure`
                 // (`grok/fixtures/model-error-hermetic`). `task_complete` is a
                 // `Notification` (`10-hooks.md:107`), whose payload names no
@@ -586,13 +584,12 @@ mod tests {
         );
     }
 
-    /// Zero events is the SAME observable for a knowingly-ignored type and an
-    /// unrecognized one, so the test above cannot tell them apart — this one
-    /// does, on the drift breadcrumb. `task_complete` fires on every
-    /// background-task completion (the notification arm's cite), and
+    /// A knowingly-ignored type and an unrecognized one both decode to zero
+    /// events, so this tells them apart on the drift breadcrumb. `task_complete`
+    /// is a `Notification` naming no call (`10-hooks.md:107`), and
     /// `drift::unknown_event` is undeduped on the hook plane, so leaving it
-    /// unmatched turns routine background work into a recurring "the wire
-    /// changed" warning that `pixtuoid doctor` surfaces.
+    /// unmatched would turn each one into a recurring "the wire changed"
+    /// warning that `pixtuoid doctor` surfaces.
     #[test]
     fn known_notification_types_stay_silent_while_a_novel_one_breadcrumbs() {
         for known in ["agent_error", "task_complete"] {
