@@ -1,12 +1,12 @@
 {
   "origin": "recorded",
   "cli": "grok",
-  "version": "grok 1.0.106 (f5c6f2a85b5a)",
-  "captured": "2026-12-11",
+  "version": "grok 1.0.112 (87734434fd21)",
+  "captured": "2026-12-12",
   "command": "just hermetic --record grok",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 85
+    "blanked": 83
   },
   "aimock": "1.49.0",
   "script": "tests/sources/grok/hermetic/tool-run.json",

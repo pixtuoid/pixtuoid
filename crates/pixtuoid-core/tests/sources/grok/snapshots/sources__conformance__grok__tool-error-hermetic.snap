@@ -3,60 +3,60 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ModelInfo:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     model: grok-4.6
     effort: ~
 - ToolUseStart:
-    agent_id: 12770240672599858464
-    tool_use_id: call_pAmQpJV6T24W0cwU
+    agent_id: 1736297293976467328
+    tool_use_id: call_RmMAaH8uR12BKzNn
     detail:
       Generic:
         display: use_tool
 - ToolUseEnd:
-    agent_id: 12770240672599858464
-    tool_use_id: call_pAmQpJV6T24W0cwU
+    agent_id: 1736297293976467328
+    tool_use_id: call_RmMAaH8uR12BKzNn
 - TurnEnd:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     turn:
-      Id: 50fda7d7-c32f-4c25-82da-b4ec7fcbf9e6
+      Id: e7b2c859-b4b2-4e3c-b32f-fea871d5be69
 - SessionEnd:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     as_child: false
 - SessionStart:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     source: grok
-    session_id: 01a2629a-c57f-7e52-8a52-178004e841a6
+    session_id: 01a26caa-4f7a-7492-aace-beb6a38d8abb
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     source: grok
-    session_id: 01a2629a-c57f-7e52-8a52-178004e841a6
+    session_id: 01a26caa-4f7a-7492-aace-beb6a38d8abb
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     turn:
-      Id: 50fda7d7-c32f-4c25-82da-b4ec7fcbf9e6
+      Id: e7b2c859-b4b2-4e3c-b32f-fea871d5be69
 - Identity:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     source: grok
-    session_id: 01a2629a-c57f-7e52-8a52-178004e841a6
+    session_id: 01a26caa-4f7a-7492-aace-beb6a38d8abb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 12770240672599858464
-    tool_use_id: call_pAmQpJV6T24W0cwU
+    agent_id: 1736297293976467328
+    tool_use_id: call_RmMAaH8uR12BKzNn
     detail:
       Generic:
         display: hermetic__probe
 - Identity:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     source: grok
-    session_id: 01a2629a-c57f-7e52-8a52-178004e841a6
+    session_id: 01a26caa-4f7a-7492-aace-beb6a38d8abb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 12770240672599858464
-    tool_use_id: call_pAmQpJV6T24W0cwU
+    agent_id: 1736297293976467328
+    tool_use_id: call_RmMAaH8uR12BKzNn
 - SessionEnd:
-    agent_id: 12770240672599858464
+    agent_id: 1736297293976467328
     as_child: false
