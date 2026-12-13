@@ -1304,7 +1304,7 @@ mod tests {
                 let key = stamp.key();
                 for line in std::fs::read_to_string(&file).expect("read").lines() {
                     let v: serde_json::Value = serde_json::from_str(line).expect("json");
-                    let stamp = match &v[key] {
+                    let clock = match &v[key] {
                         serde_json::Value::String(s) if !s.is_empty() => s.clone(),
                         serde_json::Value::Number(n) => n.to_string(),
                         _ => continue,
@@ -1315,8 +1315,8 @@ mod tests {
                         String::new()
                     });
                     assert!(
-                        masked.contains(&stamp),
-                        "{}: its {key} {stamp} is not masked whole",
+                        masked.contains(&clock),
+                        "{}: its {key} {clock} is not masked whole",
                         file.display()
                     );
                     kept.insert(keeper.to_owned());
