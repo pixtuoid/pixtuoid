@@ -178,12 +178,19 @@ trust_level = "trusted"
             name: "custom-tool",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
-            // The read-only sandbox rejects the patch, so no PostToolUse
-            // fires and the transcript's `custom_tool_call_output` ends it.
+            // A trusted project's default `on-request` asks to apply a patch
+            // the read-only sandbox can't write, and exec fails its own request
+            // (the script's "approval request failed"), so no PostToolUse fires
+            // and the transcript's `custom_tool_call_output` ends the call and
+            // its request (`codex-rs/core/src/config/mod.rs:4236-4239`,
+            // `core/src/safety.rs:106-123`, `exec/src/lib.rs:2607-2617`,
+            // `app-server/src/bespoke_event_handling.rs:1974-1976` at
+            // rust-v0.177.4).
             expects: &[
                 "SessionStart",
                 "UserPromptSubmit",
                 "PreToolUse",
+                "PermissionRequest",
                 "Stop",
                 "SessionEnd",
             ],

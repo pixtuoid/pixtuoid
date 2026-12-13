@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.173.0",
-  "captured": "2026-12-02",
+  "version": "codex-cli 0.177.4",
+  "captured": "2026-12-13",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 57
   },
-  "aimock": "1.48.0",
+  "aimock": "1.49.0",
   "script": "tests/sources/codex/hermetic/cancel.json",
   "dropped": {
     "os": "macos",

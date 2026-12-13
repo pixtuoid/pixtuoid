@@ -1,7 +1,7 @@
 {
   "fixtures": [
     {
-      "match": { "toolResultContains": "patch rejected" },
+      "match": { "toolResultContains": "approval request failed" },
       "response": {
         "content": "pong",
         "webSearches": ["pixtuoid"],
