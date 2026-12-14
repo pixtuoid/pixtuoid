@@ -198,8 +198,7 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
     out-of-workspace painter reads is one: the iOS App, which builds against
     the published crates.
   - The binary's lib has one `pub mod`: the `#[doc(hidden)]` `pixtuoid::dev`
-    facade its examples, tests and benches reach it through. So
-    `unreachable_pub` reports any `pub` the facade doesn't reach.
+    facade its examples, tests and benches reach it through.
 - **Keep state updated as events arrive**; never derive it by scanning the
   history backward.
 - **Shell**: match the surrounding shell; macOS-first (BSD CLI, brew).
