@@ -49,9 +49,7 @@ pub mod dev {
     };
     pub use crate::pacing::{Protocol, cutaway_office, forget_frame, renderer, warm};
     pub use crate::panels::OverlayFrame;
-    pub use crate::panels::connection::{
-        ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo, SourceOp,
-    };
+    pub use crate::panels::connection::{ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo};
     pub use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
     pub use crate::panels::ui_state::{
         AppearanceFrame, AppearancePick, RenderFrames, VersionPopupFrame, footer_warning,
