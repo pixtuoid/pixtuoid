@@ -10,7 +10,7 @@ use std::path::PathBuf;
 /// the config content; the filesystem check is layered on by
 /// `install::verify_target`, the only part with I/O.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub enum ShimRef {
+pub(crate) enum ShimRef {
     Absolute(PathBuf),
     /// A bare name relying on PATH resolution → soft check only: a doctor-process
     /// PATH miss is NOT proof the CLI can't resolve it.
@@ -83,7 +83,7 @@ pub enum Repair {
 /// without editing; `notes` are SOFT ones — real and actionable, but not proof of
 /// a break.
 #[derive(Debug, Default)]
-pub struct SchemaParse {
+pub(crate) struct SchemaParse {
     pub issues: Vec<String>,
     pub by_hand: Vec<String>,
     pub notes: Vec<String>,
@@ -92,7 +92,7 @@ pub struct SchemaParse {
 
 impl SchemaParse {
     /// A target whose config is broken by `issue` alone.
-    pub fn broken(issue: impl Into<String>) -> Self {
+    pub(crate) fn broken(issue: impl Into<String>) -> Self {
         SchemaParse {
             issues: vec![issue.into()],
             ..Default::default()

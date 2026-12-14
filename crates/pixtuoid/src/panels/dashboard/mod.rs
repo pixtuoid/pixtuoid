@@ -26,7 +26,7 @@ pub struct DashboardFrame {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RowState {
+pub(crate) enum RowState {
     Running(Option<Arc<str>>),
     RequiresAction(Option<Arc<str>>),
     Idle,
@@ -36,16 +36,16 @@ pub enum RowState {
 pub struct DashboardRow {
     pub agent_id: AgentId,
     /// Carried so the event loop can collapse a child's parent without re-querying.
-    pub parent_id: Option<AgentId>,
+    pub(crate) parent_id: Option<AgentId>,
     /// 0 = root, 1 = subagent.
-    pub depth: u8,
-    pub name: Nameplate,
-    pub source: Arc<str>,
+    pub(crate) depth: u8,
+    pub(crate) name: Nameplate,
+    pub(crate) source: Arc<str>,
     /// `None` while the agent is unseated.
-    pub floor: Option<usize>,
-    pub state: RowState,
-    pub child_count: usize,
-    pub collapsed: bool,
+    pub(crate) floor: Option<usize>,
+    pub(crate) state: RowState,
+    pub(crate) child_count: usize,
+    pub(crate) collapsed: bool,
 }
 
 /// Per-session fold state for root agents; persists across open/close.
