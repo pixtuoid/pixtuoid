@@ -194,8 +194,8 @@ pub fn pointer_release(body: &str) -> Result<&str, String> {
 }
 
 /// What a scenario's script drives a CLI through. Shared by every CLI, so one CLI
-/// cannot be held to a weaker bar than another, save the gaps a profile's
-/// `result_unseen` and its source's `ChildEndInference` owe.
+/// cannot be held to a weaker bar than another, save where [`verify::verify`]
+/// reads its profile or its source's registry row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Shape {
     /// A turn that calls one tool: the session registers in the workspace, a
