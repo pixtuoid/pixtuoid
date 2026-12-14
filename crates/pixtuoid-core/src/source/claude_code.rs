@@ -17,8 +17,8 @@ use crate::source::decoder::{
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::registry::{
-    ChildEndInference, FocusChannel, HookDecoding, HookObject, Hyphen, SourceCaps,
-    SourceDescriptor, SourceKind, ToolIdKey, Transcript,
+    ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
+    SourceKind, ToolIdKey, Transcript,
 };
 use crate::source::{AgentEvent, CopyId};
 
@@ -36,7 +36,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "cc",
     verified_version: "2.1.346",
     version_probe: Some(&["claude", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
@@ -88,10 +87,16 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     native: native::NATIVE,
 };
 
-/// What grok and cursor-agent cross-fire through Claude Code's hooks.
+/// What another agent fires through Claude Code's hooks with its own payload:
+/// grok's, and one stamped `cursor_version`, which the Grok Build Agents
+/// Window sends by default
+/// (<https://docs.grok.com/build/agents-window/reference/third-party-hooks>,
+/// "Claude Code hooks"; <https://docs.grok.com/build/agents-window/hooks>,
+/// "Common schema") and the Cursor CLI on Cursor's channel too
+/// (`claudeUserConfigPath` in cursor-agent 2026.11.22's `9622.index.js`).
 fn cross_fired(obj: &HookObject) -> bool {
     crate::source::grok::cross_fired_through_another_config(obj)
-        || crate::source::cursor::cross_fired_through_claude_code(obj)
+        || obj.contains_key("cursor_version")
 }
 
 const ATTACHMENT_ULTRA_ENTER: &str = "ultra_effort_enter";
@@ -138,7 +143,6 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
                     .map(|(parent_id, agent_id)| AgentEvent::ParentLink {
                         agent_id,
                         parent_id,
-                        background: true,
                     });
                 ran_on.into_iter().chain(evs).collect()
             }))
@@ -388,7 +392,6 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                 AgentEvent::ParentLink {
                     agent_id: child,
                     parent_id: agent_id,
-                    background: true,
                 }
             }));
             for block in blocks {
@@ -679,6 +682,25 @@ mod tests {
     use super::*;
     use crate::source::decoder::{test_decode, test_hook};
     use serde_json::json;
+
+    /// A `cursor_version`-stamped payload through CC's hooks, whose arms would
+    /// otherwise refuse its camelCase event.
+    #[test]
+    fn a_cursor_version_payload_on_the_claude_code_channel_is_dropped_quietly() {
+        let payload = json!({
+            "hook_event_name": "preToolUse",
+            "session_id": "s1",
+            "cursor_version": "1.7.2",
+            "workspace_roots": ["/w"],
+            "tool_name": "Read",
+            "tool_use_id": "t1",
+        });
+        assert!(
+            test_decode(SOURCE_NAME, &payload)
+                .expect("dropped, not refused")
+                .is_empty()
+        );
+    }
 
     #[test]
     fn the_config_dir_is_the_override_else_dot_claude_else_none() {
@@ -1411,7 +1433,6 @@ mod tests {
                 AgentEvent::ParentLink {
                     agent_id,
                     parent_id,
-                    background: true,
                 } => Some((*agent_id, *parent_id)),
                 _ => None,
             })

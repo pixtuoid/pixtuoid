@@ -1763,7 +1763,7 @@ mod tests {
         let drift = crate::doctor::DriftSeen::default();
         tracing::subscriber::with_default(
             tracing_subscriber::registry().with(drift.layer()),
-            || pixtuoid_core::source::drift::unknown_event("cursor", "NewHook"),
+            || pixtuoid_core::source::drift::unknown_event("kimi", "NewHook"),
         );
         let deaths = [SourceDeath::new("codex", "boom")];
         let rows = device_rows(&HashSet::new(), &deaths, &drift);
@@ -1772,7 +1772,7 @@ mod tests {
             .map(SourceRow::id)
             .collect();
         marked.sort_unstable();
-        assert_eq!(marked, ["codex", "cursor"]);
+        assert_eq!(marked, ["codex", "kimi"]);
     }
 
     /// `health` can quote another CLI's config, and `config_path` is the user's.
@@ -2237,13 +2237,13 @@ mod tests {
     #[test]
     fn plan_reconcile_is_declarative_and_idempotent() {
         let current = set(&["claude-code", "codex"]);
-        let desired = set(&["claude-code", "cursor"]);
+        let desired = set(&["claude-code", "kimi"]);
         let sound = |_: &str| None;
         let plan: std::collections::HashMap<_, _> = plan_reconcile(&current, &desired, sound)
             .into_iter()
             .collect();
         assert_eq!(plan["codex"], Action::Disconnect, "in current, not desired");
-        assert_eq!(plan["cursor"], Action::Connect, "in desired, not current");
+        assert_eq!(plan["kimi"], Action::Connect, "in desired, not current");
         assert_eq!(plan["claude-code"], Action::NoOp, "in both");
         assert_eq!(plan["antigravity"], Action::NoOp);
 
@@ -2259,7 +2259,7 @@ mod tests {
     #[test]
     fn plan_reconcile_reconnects_only_a_wanted_broken_source() {
         let current = set(&["claude-code", "codex"]);
-        let desired = set(&["claude-code", "cursor"]);
+        let desired = set(&["claude-code", "kimi"]);
         let asked = std::cell::RefCell::new(Vec::new());
         let broken = |sid: &str| {
             asked.borrow_mut().push(sid.to_owned());
@@ -2273,7 +2273,7 @@ mod tests {
             .collect();
         assert_eq!(plan["claude-code"], Action::Connect, "wanted and broken");
         assert_eq!(plan["codex"], Action::Disconnect, "broken, not wanted");
-        assert_eq!(plan["cursor"], Action::Connect);
+        assert_eq!(plan["kimi"], Action::Connect);
         assert_eq!(plan["antigravity"], Action::NoOp);
         assert_eq!(asked.into_inner(), ["claude-code"]);
     }
@@ -2307,10 +2307,10 @@ mod tests {
             serde_json::to_string(&OutcomeRow::new("codex", &Ok(made))).unwrap(),
             r#"{"id":"codex","outcome":"connected"}"#
         );
-        let failed = OutcomeRow::new("cursor", &Err(anyhow::anyhow!("boom")));
+        let failed = OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom")));
         assert_eq!(
             serde_json::to_string(&failed).unwrap(),
-            r#"{"id":"cursor","outcome":"failed","message":"boom"}"#
+            r#"{"id":"kimi","outcome":"failed","message":"boom"}"#
         );
     }
 

@@ -18,7 +18,7 @@
 <p align="center">
   <a href="https://github.com/pixtuoid/pixtuoid/releases"><img src="https://img.shields.io/github/v/release/pixtuoid/pixtuoid?label=version&style=flat-square" alt="Version" /></a>
 <!-- agents-badge:start · generated from site/src/sources.json by `just gen-readme` — edit the JSON, not this badge -->
-  <a href="https://pixtuoid.dev/#tools"><img src="https://img.shields.io/badge/agents%20supported-15-8957e5?style=flat-square" alt="Supported agents" /></a>
+  <a href="https://pixtuoid.dev/#tools"><img src="https://img.shields.io/badge/agents%20supported-14-8957e5?style=flat-square" alt="Supported agents" /></a>
 <!-- agents-badge:end -->
   <a href="https://github.com/pixtuoid/pixtuoid/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/pixtuoid/pixtuoid/ci.yml?style=flat-square&label=CI" alt="CI" /></a>
   <a href="https://github.com/pixtuoid/pixtuoid/actions/workflows/github-code-scanning/codeql"><img src="https://img.shields.io/github/actions/workflow/status/pixtuoid/pixtuoid/github-code-scanning/codeql?style=flat-square&label=CodeQL" alt="CodeQL" /></a>
@@ -118,11 +118,10 @@ Then:
 <tr><td width="50%"><a href="https://code.claude.com">Claude Code</a></td><td width="50%"><a href="https://github.com/openai/codex">Codex CLI</a></td></tr>
 <tr><td width="50%"><a href="https://github.com/google-antigravity/antigravity-cli">Antigravity CLI</a></td><td width="50%"><a href="https://github.com/esengine/DeepSeek-Reasonix">Reasonix</a></td></tr>
 <tr><td width="50%"><a href="https://github.com/codewhale-hq/Codewhale">CodeWhale</a></td><td width="50%"><a href="https://github.com/github/copilot-cli">Copilot CLI</a></td></tr>
-<tr><td width="50%"><a href="https://github.com/anomalyco/opencode">opencode</a></td><td width="50%"><a href="https://cursor.com/cli">Cursor CLI</a></td></tr>
-<tr><td width="50%"><a href="https://hermes-agent.nousresearch.com">Hermes Agent</a></td><td width="50%"><a href="https://omp.sh">Oh My Pi</a></td></tr>
-<tr><td width="50%"><a href="https://github.com/openclaw/openclaw">OpenClaw</a></td><td width="50%"><a href="https://github.com/xai-org/grok-build">Grok Build</a></td></tr>
-<tr><td width="50%"><a href="https://github.com/MoonshotAI/kimi-code">Kimi Code CLI</a></td><td width="50%"><a href="https://github.com/1jehuang/jcode">Jcode</a></td></tr>
-<tr><td width="50%"><a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a></td></tr>
+<tr><td width="50%"><a href="https://github.com/anomalyco/opencode">opencode</a></td><td width="50%"><a href="https://hermes-agent.nousresearch.com">Hermes Agent</a></td></tr>
+<tr><td width="50%"><a href="https://omp.sh">Oh My Pi</a></td><td width="50%"><a href="https://github.com/openclaw/openclaw">OpenClaw</a></td></tr>
+<tr><td width="50%"><a href="https://github.com/xai-org/grok-build">Grok Build</a></td><td width="50%"><a href="https://github.com/MoonshotAI/kimi-code">Kimi Code CLI</a></td></tr>
+<tr><td width="50%"><a href="https://github.com/1jehuang/jcode">Jcode</a></td><td width="50%"><a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a></td></tr>
 </table>
 
 **→ [Every tool × OS on the site](https://pixtuoid.dev/#tools)**

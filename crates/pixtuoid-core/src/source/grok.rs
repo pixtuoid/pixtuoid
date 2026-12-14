@@ -32,8 +32,8 @@ use crate::source::decoder::{
     MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, Hyphen, SessionField,
-    SourceCaps, SourceDescriptor, SourceKind, Transcript,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
+    SourceDescriptor, SourceKind, Transcript,
 };
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 use crate::state::TurnKey;
@@ -52,7 +52,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "gk",
     verified_version: "2.0.21",
     version_probe: Some(&["grok", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {
@@ -105,13 +104,12 @@ const SESSION_END: &str = "session_end";
 /// The hook field naming the event, in grok's own camelCase payload.
 pub(crate) const HOOK_EVENT_NAME: &str = "hookEventName";
 
-/// Whether grok cross-fired a payload through Claude Code's or cursor's hooks: it
-/// reads `.claude/settings.json` and `.cursor/hooks.json` too
-/// (`10-hooks.md:69`, `:125`, `:177`)
-/// and fires the shim installed there with its OWN camelCase payload, so a
-/// duplicate arrives tagged `claude-code`/`cursor` beside the grok-tagged one. It
-/// tests only for the key, so no row whose own payloads carry `hookEventName`
-/// (grok's, antigravity's) may name it.
+/// Whether grok cross-fired a payload through Claude Code's hooks: it reads
+/// `.claude/settings.json` too (`10-hooks.md:69`) and fires the shim installed
+/// there with its OWN camelCase payload, so a duplicate arrives tagged
+/// `claude-code` beside the grok-tagged one. It tests only for the key, so no
+/// row whose own payloads carry `hookEventName` (grok's, antigravity's) may name
+/// it.
 pub(crate) fn cross_fired_through_another_config(obj: &HookObject) -> bool {
     obj.contains_key(HOOK_EVENT_NAME)
 }

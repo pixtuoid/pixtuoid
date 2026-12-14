@@ -329,8 +329,6 @@ pub struct SourceColors {
     pub(crate) opencode: Rgb,
     /// Copilot badge hue.
     pub(crate) copilot: Rgb,
-    /// Cursor badge hue.
-    pub(crate) cursor: Rgb,
     /// OpenClaw daemon badge hue.
     pub(crate) openclaw: Rgb,
     /// Hermes badge hue.
@@ -351,7 +349,7 @@ impl SourceColors {
     /// guard and the count-pin test share, so a new source can't silently escape
     /// the per-theme distinctness check.
     #[cfg(test)]
-    pub(crate) fn all(&self) -> [Rgb; 15] {
+    pub(crate) fn all(&self) -> [Rgb; 14] {
         [
             self.claude_code,
             self.codex,
@@ -360,7 +358,6 @@ impl SourceColors {
             self.codewhale,
             self.opencode,
             self.copilot,
-            self.cursor,
             self.openclaw,
             self.hermes,
             self.omp,
@@ -383,7 +380,6 @@ impl SourceColors {
             "cw" => self.codewhale,
             "oc" => self.opencode,
             "cp" => self.copilot,
-            "cu" => self.cursor,
             "ok" => self.openclaw,
             "hm" => self.hermes,
             "om" => self.omp,

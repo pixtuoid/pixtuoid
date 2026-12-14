@@ -745,7 +745,6 @@ fn problems(
     held: &BTreeMap<&str, BTreeSet<String>>,
     owing: &[Owing<'_>],
     exempt: &[Exempt],
-    absent: &BTreeSet<&str>,
 ) -> Vec<String> {
     let mut out = Vec::new();
     let mut excused = BTreeSet::new();
@@ -810,7 +809,7 @@ fn problems(
             }
         }
         let owed = mine.iter().any(|o| o.owes(&l.text));
-        if !owed && row.is_none() && !sources.iter().all(|s| absent.contains(s)) {
+        if !owed && row.is_none() {
             out.push(format!(
                 "{} {}: `{}` ({:?}) is in no fixture of {}: record a scenario that \
                  reaches it, owe it in not_yet_literals, or exempt it",
@@ -851,7 +850,7 @@ fn problems(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::hermetic::{NOT_HERMETIC, PROFILES};
+    use crate::harness::hermetic::PROFILES;
 
     /// Why a tool-argument name a label shows needs no fixture.
     const LABEL_DETAIL: &str = "a label's detail: a rename shows the bare tool name";
@@ -938,6 +937,12 @@ mod tests {
             "<synthetic>",
             "CC's placeholder model: a rename shows a cosmetic label until a real model arrives",
         ),
+        literal(
+            "claude_code.rs",
+            "cursor_version",
+            "a cross-fired payload's key (`claude_code::cross_fired`), whose senders no \
+             profile drives",
+        ),
         item("codewhale.rs", "KEYS", LABEL_DETAIL),
         item(
             "codewhale.rs",
@@ -1012,14 +1017,12 @@ mod tests {
 
     #[test]
     fn every_literal_a_decoder_reads_is_recorded_owed_or_exempt() {
-        let absent = NOT_HERMETIC.iter().map(|u| u.source).collect();
         let owing: Vec<Owing<'_>> = PROFILES.iter().map(Owing::of).collect();
         let found = problems(
             population().expect("the decoders parse"),
             &held(),
             &owing,
             EXEMPT,
-            &absent,
         );
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
@@ -1053,7 +1056,6 @@ mod tests {
             &held,
             &[owing],
             exempt,
-            &BTreeSet::new(),
         )
     }
 
@@ -1115,13 +1117,7 @@ mod tests {
         };
         let held = BTreeMap::from([("codex", BTreeSet::new())]);
         let run = |o: Owing<'_>, population: &[Literal]| {
-            problems(
-                &population.iter().cloned().collect(),
-                &held,
-                &[o],
-                &[],
-                &BTreeSet::new(),
-            )
+            problems(&population.iter().cloned().collect(), &held, &[o], &[])
         };
         let twice = run(
             owing(&["stop_failure"]),

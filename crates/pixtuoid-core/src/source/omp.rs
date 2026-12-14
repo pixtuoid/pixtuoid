@@ -31,7 +31,7 @@ use crate::source::decoder::{
     first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind, Transcript,
 };
 use crate::source::{AgentEvent, CopyId, RequestKeys, Resolution, ToolDetail};
@@ -50,7 +50,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "om",
     verified_version: "19.6.0",
     version_probe: Some(&["omp", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: Some("PI_CODING_AGENT_DIR"),
     kind: SourceKind::Agent {
         transcript: Some(Transcript {

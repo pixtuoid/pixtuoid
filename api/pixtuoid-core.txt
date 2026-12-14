@@ -497,8 +497,6 @@ impl core::marker::UnsafeUnpin for pixtuoid_core::source::copilot::CopilotSource
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::copilot::CopilotSource
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::copilot::CopilotSource
 pub const pixtuoid_core::source::copilot::SOURCE_NAME: &str
-pub mod pixtuoid_core::source::cursor
-pub const pixtuoid_core::source::cursor::SOURCE_NAME: &str
 pub mod pixtuoid_core::source::daemon
 pub enum pixtuoid_core::source::daemon::DaemonPresenceUpdate
 pub pixtuoid_core::source::daemon::DaemonPresenceUpdate::GatewayDown
@@ -1027,7 +1025,6 @@ pub pixtuoid_core::source::AgentEvent::ModelInfo::effort: core::option::Option<a
 pub pixtuoid_core::source::AgentEvent::ModelInfo::model: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::ParentLink
 pub pixtuoid_core::source::AgentEvent::ParentLink::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::source::AgentEvent::ParentLink::background: bool
 pub pixtuoid_core::source::AgentEvent::ParentLink::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::ProofOfLife
 pub pixtuoid_core::source::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id::AgentId
@@ -1828,7 +1825,6 @@ pub pixtuoid_core::AgentEvent::ModelInfo::effort: core::option::Option<alloc::st
 pub pixtuoid_core::AgentEvent::ModelInfo::model: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::ParentLink
 pub pixtuoid_core::AgentEvent::ParentLink::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::AgentEvent::ParentLink::background: bool
 pub pixtuoid_core::AgentEvent::ParentLink::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::ProofOfLife
 pub pixtuoid_core::AgentEvent::ProofOfLife::agent_id: pixtuoid_core::id::AgentId

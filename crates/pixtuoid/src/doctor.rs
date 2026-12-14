@@ -10,7 +10,6 @@
 
 mod delivery;
 
-use pixtuoid_core::source::registry::Hyphen;
 use pixtuoid_core::source::{codex, drift, registry};
 
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -317,25 +316,13 @@ impl DoctorSourceRow {
     }
 }
 
-/// A major at or above this is a CalVer year (openclaw, cursor), and a new
+/// A major at or above this is a CalVer year (openclaw's), and a new
 /// year is no breaking major.
 const CALVER_MIN_MAJOR: u64 = 1000;
 
 /// Installed-vs-verified comparison, `None` when there is no parseable anchor.
-fn version_cmp(
-    installed: &semver::Version,
-    verified: &str,
-    hyphen: Hyphen,
-) -> Option<std::cmp::Ordering> {
-    Some(installed.cmp_precedence(&registry::parse_version(verified, hyphen)?))
-}
-
-/// The version a skew verdict compared — for the `versions` category, where
-/// showing the two COMPARED values beats echoing a raw banner.
-fn compared_version(installed: &semver::Version) -> String {
-    let mut v = installed.clone();
-    v.build = semver::BuildMetadata::EMPTY;
-    v.to_string()
+fn version_cmp(installed: &semver::Version, verified: &str) -> Option<std::cmp::Ordering> {
+    Some(installed.cmp_precedence(&registry::parse_version(verified)?))
 }
 
 /// A broken install outranks drift (✗ vs !); the two quiet
@@ -403,8 +390,9 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
     } else {
         "installed"
     };
-    // The RAW probe string, not a lossy reformat (cursor's `2026.06.04-5fd875e` isn't
-    // semver); skew against the verified anchor is the `versions` category's job.
+    // The RAW probe string, not a lossy reformat (hermes's `Hermes Agent v0.22.2
+    // (2026.9.24) · …` isn't semver); skew against the verified anchor is the
+    // `versions` category's job.
     let version = match &row.installed_version {
         InstalledVersion::Read(line) => line.clone(),
         InstalledVersion::Unasked => ink.dim("unknown"),
@@ -1044,8 +1032,8 @@ fn sources_category(rows: &[DoctorSourceRow], ink: &Ink) -> Category {
 /// Whether the installed MAJOR is below the verified one: only the latest
 /// release is supported, and a new major is where a wire breaks. A CalVer
 /// year is no major.
-fn below_verified_major(installed: &semver::Version, verified: &str, hyphen: Hyphen) -> bool {
-    registry::parse_version(verified, hyphen)
+fn below_verified_major(installed: &semver::Version, verified: &str) -> bool {
+    registry::parse_version(verified)
         .is_some_and(|v| installed.major < v.major && v.major < CALVER_MIN_MAJOR)
 }
 
@@ -1057,20 +1045,18 @@ fn versions_category(rows: &[DoctorSourceRow]) -> Category {
     let parsed: Vec<(&DoctorSourceRow, semver::Version)> = rows
         .iter()
         .filter_map(|r| {
-            let installed =
-                registry::parse_version(r.installed_version.read()?, r.desc.version_hyphen)?;
+            let installed = registry::parse_version(r.installed_version.read()?)?;
             Some((r, installed))
         })
         .collect();
     let older: Vec<_> = parsed
         .iter()
-        .filter(|(r, v)| below_verified_major(v, r.desc.verified_version, r.desc.version_hyphen))
+        .filter(|(r, v)| below_verified_major(v, r.desc.verified_version))
         .collect();
     let newer: Vec<_> = parsed
         .iter()
         .filter(|(r, v)| {
-            version_cmp(v, r.desc.verified_version, r.desc.version_hyphen)
-                == Some(std::cmp::Ordering::Greater)
+            version_cmp(v, r.desc.verified_version) == Some(std::cmp::Ordering::Greater)
         })
         .collect();
     if older.is_empty() && newer.is_empty() {
@@ -1085,7 +1071,7 @@ fn versions_category(rows: &[DoctorSourceRow]) -> Category {
         format!(
             "{DETAIL_INDENT}{:<15} {} installed \u{b7} {} verified{tail}",
             format!("{}\u{b7}{}", r.desc.label_prefix, r.desc.name),
-            compared_version(installed),
+            installed,
             r.desc.verified_version
         )
     };
@@ -1464,7 +1450,7 @@ mod tests {
             "omp keeps its fallback-probe row beside the stamp census: {s}"
         );
         assert!(
-            s.contains("cursor") && s.contains("shim-stamped `_pid`"),
+            s.contains("antigravity") && s.contains("shim-stamped `_pid`"),
             "shim stampers listed separately: {s}"
         );
         let no_channel_line = c
@@ -1548,8 +1534,7 @@ mod tests {
     /// A version `skew` away from the source's verified pin.
     fn skewed(id: &str, skew: impl FnOnce(&mut semver::Version)) -> String {
         let desc = registered(id);
-        let mut v = registry::parse_version(desc.verified_version, desc.version_hyphen)
-            .expect("the pin parses");
+        let mut v = registry::parse_version(desc.verified_version).expect("the pin parses");
         skew(&mut v);
         v.to_string()
     }
@@ -2454,13 +2439,13 @@ mod tests {
     fn samples_are_sanitized_deduped_and_capped() {
         let log = capture(|| {
             for _ in 0..3 {
-                drift::unknown_event("cursor", "Dup");
+                drift::unknown_event("kimi", "Dup");
             }
             for i in 0..10 {
-                drift::unknown_event("cursor", Box::leak(format!("E{i}").into_boxed_str()));
+                drift::unknown_event("kimi", Box::leak(format!("E{i}").into_boxed_str()));
             }
         });
-        let r = scan_log_for_source(&log, "cursor");
+        let r = scan_log_for_source(&log, "kimi");
         assert!(r.unknown_event >= 11);
         assert!(r.samples.len() <= SAMPLE_CAP, "capped: {:?}", r.samples);
         assert_eq!(
@@ -2652,8 +2637,8 @@ mod tests {
     fn version_cmp_compares_only_with_a_known_anchor() {
         use std::cmp::Ordering;
         let cmp = |installed: Option<&str>, verified| {
-            let installed = registry::parse_version(installed?, Hyphen::Prerelease)?;
-            version_cmp(&installed, verified, Hyphen::Prerelease)
+            let installed = registry::parse_version(installed?)?;
+            version_cmp(&installed, verified)
         };
         assert_eq!(cmp(Some("3.4.5"), "unknown"), None);
         assert_eq!(cmp(Some("1.1.0"), "1.0.62"), Some(Ordering::Greater));
@@ -2670,42 +2655,6 @@ mod tests {
             cmp(Some("0.2.0-rc.2"), "0.2.0"),
             Some(Ordering::Less),
             "a prerelease runs below its release"
-        );
-    }
-
-    #[test]
-    fn the_versions_row_shows_only_what_was_compared() {
-        let shown = |s, hyphen| compared_version(&registry::parse_version(s, hyphen).unwrap());
-        assert_eq!(
-            shown("2026.10.02-abc1234", Hyphen::Build),
-            "2026.10.2",
-            "a build id no comparison reads is not shown"
-        );
-        assert_eq!(shown("0.2.0-rc.3", Hyphen::Prerelease), "0.2.0-rc.3");
-    }
-
-    #[test]
-    fn a_same_day_build_of_a_build_hyphen_cli_is_its_pin() {
-        use std::cmp::Ordering;
-        for installed in [
-            "2026.09.18-abc1234",
-            "2026.09.18-1234567",
-            "2026.09.18-0123456",
-        ] {
-            assert_eq!(
-                version_cmp(
-                    &registry::parse_version(installed, Hyphen::Build).unwrap(),
-                    "2026.09.18",
-                    Hyphen::Build
-                ),
-                Some(Ordering::Equal),
-                "{installed}"
-            );
-        }
-        assert_eq!(
-            registry::descriptor_for("cursor").map(|d| d.version_hyphen),
-            Some(Hyphen::Build),
-            "cursor-agent prints its build id after a `-`"
         );
     }
 

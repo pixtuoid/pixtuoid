@@ -34,8 +34,8 @@ use crate::source::decoder::{
     required, required_or_err,
 };
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, Hyphen, SessionField,
-    SourceCaps, SourceDescriptor, SourceKind,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
+    SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
@@ -48,7 +48,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "hm",
     verified_version: "0.23.6",
     version_probe: Some(&["hermes", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
         transcript: None,

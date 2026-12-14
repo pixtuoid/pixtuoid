@@ -278,16 +278,16 @@ fn an_idle_dsh_slot_is_swept_short_and_its_next_turn_end_re_registers_it() {
 /// An `Identity` on an existing slot only backfills it (`apply_identity`), so it
 /// never revives a walking-out slot, and a sweep
 /// stamps no hook end, so a swept session's next claiming hook after its walkout
-/// (cursor's turn end) re-registers it.
+/// re-registers it.
 #[test]
 fn a_swept_sessions_claiming_hook_re_registers_it_after_its_walkout() {
     use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, STALE_IDLE_TIMEOUT};
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let id = AgentId::from_parts("cursor", "s");
+    let id = AgentId::from_parts("antigravity", "s");
     let exiting = |scene: &SceneState| scene.agents.get(&id).map(|s| s.exiting_at.is_some());
-    identity(&mut r, &mut scene, id, "cursor", t0);
+    identity(&mut r, &mut scene, id, "antigravity", t0);
     let swept = t0 + STALE_IDLE_TIMEOUT + Duration::from_secs(1);
     r.tick(&mut scene, swept);
     assert_eq!(exiting(&scene), Some(true), "the stale sweep walks it out");
@@ -295,7 +295,7 @@ fn a_swept_sessions_claiming_hook_re_registers_it_after_its_walkout() {
         &mut r,
         &mut scene,
         id,
-        "cursor",
+        "antigravity",
         swept + Duration::from_secs(1),
     );
     assert_eq!(
@@ -306,7 +306,7 @@ fn a_swept_sessions_claiming_hook_re_registers_it_after_its_walkout() {
     let gone = swept + EXIT_GRACE_WINDOW + Duration::from_millis(1);
     r.tick(&mut scene, gone);
     assert_eq!(exiting(&scene), None);
-    identity(&mut r, &mut scene, id, "cursor", gone);
+    identity(&mut r, &mut scene, id, "antigravity", gone);
     assert_eq!(
         exiting(&scene),
         Some(false),

@@ -12,7 +12,7 @@ use std::time::Duration;
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate};
 use pixtuoid_core::source::{
-    antigravity, claude_code, codewhale, codex, copilot, cursor, grok, hermes, omp, openclaw,
+    antigravity, claude_code, codewhale, codex, copilot, grok, hermes, kimi, omp, openclaw,
     opencode, reasonix,
 };
 use pixtuoid_core::state::{DaemonInstanceId, TurnKey};
@@ -32,7 +32,7 @@ const CAST: &[(&str, &str)] = &[
     (codewhale::SOURCE_NAME, "hero-cw-data"),
     (opencode::SOURCE_NAME, "hero-oc-cli"),
     (copilot::SOURCE_NAME, "hero-cp-docs"),
-    (cursor::SOURCE_NAME, "hero-cu-etl"),
+    (kimi::SOURCE_NAME, "hero-km-etl"),
     (hermes::SOURCE_NAME, "hero-hm-tests"),
     (grok::SOURCE_NAME, "hero-gk-ml"),
     (reasonix::SOURCE_NAME, "hero-rx-research"),
@@ -223,7 +223,7 @@ pub(crate) fn hero() -> Script {
         6,
         40_000,
         6,
-        &["Read: etl/README.md", "Shell: make etl"],
+        &["Read: etl/README.md", "Bash: make etl"],
     );
     spell(&mut b, 4, 70_000, 8, &["shell", "read"]);
     spell(

@@ -18,8 +18,8 @@ use crate::source::decoder::{
     default_id_from_path, extract_top_level_cwd,
 };
 use crate::source::{
-    AgentEvent, antigravity, claude_code, codewhale, codex, copilot, cursor, dsh, grok, hermes,
-    jcode, kimi, omp, openclaw, opencode, reasonix,
+    AgentEvent, antigravity, claude_code, codewhale, codex, copilot, dsh, grok, hermes, jcode,
+    kimi, omp, openclaw, opencode, reasonix,
 };
 
 /// The wire NAME of the per-call tool id in this source's hook payload, read by
@@ -158,9 +158,9 @@ pub(crate) struct SourceCaps {
 }
 
 /// What a subagent dispatch's end says about its child; where it says the
-/// child returned, the end walks the parent's subtree out (b1), but a child a
-/// background [`AgentEvent::ParentLink`] named. A child's own end is its CLI's
-/// record, as [`AgentEvent::SessionEnd`]'s `as_child` defines it.
+/// child returned, the end walks the parent's subtree out (b1). A child's own
+/// end is its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChildEndInference {
     /// Nothing: a dispatch can return while its child runs. Its decoder's
@@ -168,8 +168,7 @@ pub(crate) enum ChildEndInference {
     /// [`AgentEvent::Dispatched`] names.
     None,
     /// A tracked dispatch's end means its child returned: the dispatch blocks
-    /// until then, unless its post names the child a background one
-    /// ([`AgentEvent::ParentLink`]).
+    /// until then.
     TaskDrain,
     /// As `TaskDrain`, and the end may carry no id: no end event names the
     /// child.
@@ -240,8 +239,6 @@ pub struct SourceDescriptor {
     /// argv to probe the installed CLI version. `None` = no stable CLI binary;
     /// `doctor` runs it best-effort and degrades to "version: unknown".
     pub version_probe: Option<&'static [&'static str]>,
-    /// What a `-` after the numbers of this CLI's version starts.
-    pub version_hyphen: Hyphen,
     /// The CLI-specific env var relocating the root
     /// [`crate::source::resolved_source_root`] reports. Compiler-forced, which
     /// is the recurrence gate for the #880 class; pinned truthful by
@@ -343,8 +340,8 @@ pub enum FocusChannel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Corroboration {
     /// A wrapper the walk does not recognise can sit between the CLI and our
-    /// hook command (Cursor `eval`s it mid-script, #896), so the resolved pid may
-    /// not be the CLI: `HookPidWatch` waits for a second consecutive sighting.
+    /// hook command (#896), so the resolved pid may not be the CLI:
+    /// `HookPidWatch` waits for a second consecutive sighting.
     Twice,
     /// The runner reaches our hook command only through a shell the walk
     /// recognises, so the first sighting is the CLI. The second can never come
@@ -542,7 +539,6 @@ pub const REGISTRY: &[SourceDescriptor] = &[
     codewhale::DESCRIPTOR,
     opencode::DESCRIPTOR,
     copilot::DESCRIPTOR,
-    cursor::DESCRIPTOR,
     hermes::DESCRIPTOR,
     omp::DESCRIPTOR,
     openclaw::DESCRIPTOR,
@@ -557,30 +553,21 @@ pub fn descriptor_for(name: &str) -> Option<&'static SourceDescriptor> {
     REGISTRY.iter().find(|d| d.name == name)
 }
 
-/// What a `-` after a version's numbers starts, which only the CLI knows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Hyphen {
-    /// A semver prerelease, ordered below its release (dsh's `0.2.0-rc.2`).
-    Prerelease,
-    /// A build id, which no comparison reads (cursor's `2026.09.18-9a7762b`).
-    Build,
-}
-
 /// The version in a CLI's `--version` banner, or in a `verified_version`: the
 /// first token, split on whitespace and `/`, shaped
-/// `v?MAJOR.MINOR[.PATCH][-SUFFIX]`, its `-` read as `hyphen` says.
+/// `v?MAJOR.MINOR[.PATCH][-PRERELEASE]`.
 /// One grammar for every CLI, so a banner whose wording changed between
 /// releases still reads, and a parenthesized date or sha (`(2026.8.31)`,
 /// `(e178c39)`) never does. A component's leading zeros drop (CalVer
 /// `2026.09.18`), and a dot no digit follows ends the version (copilot's
-/// `1.0.62.`). Compare two with `cmp_precedence`, which skips build ids.
-pub fn parse_version(banner: &str, hyphen: Hyphen) -> Option<semver::Version> {
+/// `1.0.62.`).
+pub fn parse_version(banner: &str) -> Option<semver::Version> {
     banner
         .split(|c: char| c.is_whitespace() || c == '/')
-        .find_map(|token| version_token(token, hyphen))
+        .find_map(version_token)
 }
 
-fn version_token(token: &str, hyphen: Hyphen) -> Option<semver::Version> {
+fn version_token(token: &str) -> Option<semver::Version> {
     let token = token.strip_prefix(['v', 'V']).unwrap_or(token);
     let bytes = token.as_bytes();
     let mut end = 0;
@@ -600,10 +587,7 @@ fn version_token(token: &str, hyphen: Hyphen) -> Option<semver::Version> {
     let mut version = semver::Version::new(major, minor, patch);
     let rest = &token[end..];
     if let Some(suffix) = rest.strip_prefix('-').map(identifiers) {
-        match hyphen {
-            Hyphen::Prerelease => version.pre = semver::Prerelease::new(suffix).ok()?,
-            Hyphen::Build => version.build = semver::BuildMetadata::new(suffix).ok()?,
-        }
+        version.pre = semver::Prerelease::new(suffix).ok()?;
     }
     Some(version)
 }
@@ -726,7 +710,7 @@ mod tests {
 
     #[test]
     fn a_banner_reads_as_its_first_version_shaped_token() {
-        let version = |s: &str| parse_version(s, Hyphen::Prerelease).map(|v| v.to_string());
+        let version = |s: &str| parse_version(s).map(|v| v.to_string());
         for (banner, want) in [
             // Real banners, from the captures' provenance.
             ("2.1.278 (Claude Code)", Some("2.1.278")),
@@ -758,22 +742,6 @@ mod tests {
             ("1.0.0-rc.", Some("1.0.0-rc")),
         ] {
             assert_eq!(version(banner).as_deref(), want, "{banner:?}");
-        }
-    }
-
-    #[test]
-    fn a_build_hyphen_reads_as_build_metadata_whatever_the_id() {
-        for (banner, build) in [
-            ("2026.09.18-9a7762b", "9a7762b"),
-            ("2026.09.18-1234567", "1234567"),
-            ("2026.09.18-0123456", "0123456"),
-        ] {
-            let v = parse_version(banner, Hyphen::Build).expect(banner);
-            assert_eq!(
-                (v.to_string(), v.build.as_str()),
-                (format!("2026.9.18+{build}"), build)
-            );
-            assert!(v.pre.is_empty(), "{banner:?}: a build id is no prerelease");
         }
     }
 

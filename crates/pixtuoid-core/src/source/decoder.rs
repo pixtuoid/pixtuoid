@@ -1122,8 +1122,8 @@ mod tests {
             );
         }
         assert_eq!(
-            DecodeError::missing("cursor", None, "cwd").to_string(),
-            "cursor payload has no cwd"
+            DecodeError::missing("codex", None, "cwd").to_string(),
+            "codex payload has no cwd"
         );
     }
 
@@ -1832,8 +1832,8 @@ mod tests {
     #[test]
     fn every_agent_decoder_caps_its_tool_display() {
         use crate::source::{
-            antigravity, claude_code, codewhale, codex, copilot, cursor, dsh, grok, hermes, jcode,
-            kimi, omp, opencode, reasonix, registry,
+            antigravity, claude_code, codewhale, codex, copilot, dsh, grok, hermes, jcode, kimi,
+            omp, opencode, reasonix, registry,
         };
         use serde_json::json;
         use std::collections::HashSet;
@@ -1962,18 +1962,6 @@ mod tests {
                 }),
             ),
             (
-                cursor::SOURCE_NAME,
-                Box::new(|| {
-                    test_decode(
-                        cursor::SOURCE_NAME,
-                        &json!({
-                        "hook_event_name":"preToolUse","session_id":"s",
-                        "tool_name":name,"tool_input":{"command":tgt}}),
-                    )
-                    .expect("cursor decodes")
-                }),
-            ),
-            (
                 hermes::SOURCE_NAME,
                 Box::new(|| {
                     test_decode(
@@ -2062,8 +2050,8 @@ mod tests {
     #[test]
     fn every_agent_decoder_caps_its_user_action_request_reason() {
         use crate::source::{
-            antigravity, claude_code, codewhale, codex, copilot, cursor, dsh, grok, hermes, jcode,
-            kimi, omp, opencode, reasonix, registry,
+            antigravity, claude_code, codewhale, codex, copilot, dsh, grok, hermes, jcode, kimi,
+            omp, opencode, reasonix, registry,
         };
         use serde_json::json;
         use std::collections::HashSet;
@@ -2218,19 +2206,6 @@ mod tests {
                 }),
             ),
             (
-                cursor::SOURCE_NAME,
-                ReasonKind::NoReason,
-                Box::new(|| {
-                    test_decode(
-                        cursor::SOURCE_NAME,
-                        &json!({
-                        "hook_event_name":"preToolUse","session_id":"s",
-                        "tool_name":"Shell","tool_input":{"command":"ls"},"message":raw}),
-                    )
-                    .expect("cursor decodes")
-                }),
-            ),
-            (
                 // The recorded gate carries its WHY on `description` ("recursive
                 // delete": `hermes/fixtures/permission-hermetic`), so the reason must
                 // route through `ellipsize` too.
@@ -2342,48 +2317,17 @@ mod tests {
         })
     }
 
-    /// cursor's payloads on the claude-code channel, which used to reach CC's
-    /// arms and bail.
-    #[test]
-    fn a_cursor_payload_on_the_claude_code_channel_is_dropped_quietly() {
-        let payload = json!({
-            "hook_event_name": "preToolUse",
-            "session_id": "s1",
-            "cursor_version": "2026.10.22-27dcf5f",
-            "workspace_roots": ["/w"],
-            "tool_name": "Read",
-            "tool_use_id": "t1",
-        });
-        assert!(
-            test_decode(crate::source::claude_code::SOURCE_NAME, &payload)
-                .expect("must not error")
-                .is_empty(),
-            "a claude-code-stamped cursor payload is a duplicate of the cursor-stamped one"
-        );
-
-        // The cursor-stamped copy is the one that must survive — dropping both
-        // would erase cursor from the office entirely.
-        assert!(
-            !test_decode(crate::source::cursor::SOURCE_NAME, &payload)
-                .expect("Ok")
-                .is_empty(),
-            "the stamped copy carries the arc"
-        );
-    }
-
     #[test]
     fn cross_fired_grok_payloads_are_dropped_quietly() {
-        for tag in ["claude-code", "cursor"] {
-            let evs = decode_hook_payload(grok_payload(tag))
-                .unwrap_or_else(|e| panic!("{tag}: cross-fired payload must be Ok, got {e}"));
-            assert!(
-                evs.is_empty(),
-                "{tag}: cross-fired grok payload must decode to zero events, got {evs:?}"
-            );
-        }
+        let evs = decode_hook_payload(grok_payload("claude-code"))
+            .unwrap_or_else(|e| panic!("a cross-fired payload must be Ok, got {e}"));
+        assert!(
+            evs.is_empty(),
+            "a cross-fired grok payload must decode to zero events, got {evs:?}"
+        );
         assert!(
             decode_hook_payload(grok_payload("some-future-cli")).is_err(),
-            "a non-cc/cursor camelCase payload must bail (observed), not drop silently"
+            "a non-cc camelCase payload must bail (observed), not drop silently"
         );
     }
 
@@ -2425,8 +2369,8 @@ mod tests {
     fn every_hook_source_breadcrumbs_a_missing_session_key() {
         use crate::source::drift::DriftKind;
         use crate::source::{
-            antigravity, claude_code, codewhale, codex, cursor, dsh, grok, hermes, jcode, kimi,
-            omp, opencode, reasonix,
+            antigravity, claude_code, codewhale, codex, dsh, grok, hermes, jcode, kimi, omp,
+            opencode, reasonix,
         };
         let rows = [
             (
@@ -2442,11 +2386,6 @@ mod tests {
             (
                 kimi::SOURCE_NAME,
                 json!({"hook_event_name": "Stop"}),
-                "session_id",
-            ),
-            (
-                cursor::SOURCE_NAME,
-                json!({"hook_event_name": "preToolUse"}),
                 "session_id",
             ),
             // A real payload always carries its cwd and workspace root
@@ -2582,8 +2521,8 @@ mod tests {
     fn every_hook_source_breadcrumbs_an_unknown_event() {
         use crate::source::drift::DriftKind;
         use crate::source::{
-            antigravity, claude_code, codewhale, codex, cursor, dsh, grok, hermes, jcode, kimi,
-            omp, opencode, reasonix,
+            antigravity, claude_code, codewhale, codex, dsh, grok, hermes, jcode, kimi, omp,
+            opencode, reasonix,
         };
         const UNKNOWN: &str = "NoSuchEvent";
         let rows = [
@@ -2601,10 +2540,6 @@ mod tests {
             ),
             (
                 kimi::SOURCE_NAME,
-                json!({"hook_event_name": UNKNOWN, "session_id": "s"}),
-            ),
-            (
-                cursor::SOURCE_NAME,
                 json!({"hook_event_name": UNKNOWN, "session_id": "s"}),
             ),
             (

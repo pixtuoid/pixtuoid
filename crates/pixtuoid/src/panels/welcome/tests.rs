@@ -28,7 +28,7 @@ fn empty_detected_is_empty() {
 
 #[test]
 fn navigation_clamps_at_both_ends() {
-    let mut ui = WelcomeUi::from_ids(&["codex", "claude-code", "cursor"]);
+    let mut ui = WelcomeUi::from_ids(&["codex", "claude-code", "kimi"]);
     assert_eq!(ui.selected, 0);
     ui.move_up();
     assert_eq!(ui.selected, 0);

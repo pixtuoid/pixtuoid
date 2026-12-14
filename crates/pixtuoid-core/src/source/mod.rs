@@ -224,22 +224,20 @@ pub enum AgentEvent {
         /// The label, minted as a [`Rename`](Self::Rename)'s is.
         label: String,
     },
-    /// A parent's word that `agent_id` is its child: links an unlinked slot
-    /// and never registers one, since the parent's event is no proof the child
-    /// lives.
+    /// A parent's word that `agent_id` is its child and runs on past the
+    /// dispatch that names it: that call's end is not its end, and a slot it
+    /// registers later links under the parent. It links an unlinked
+    /// slot and never registers one, since the parent's event is no proof the
+    /// child lives.
     ParentLink {
         /// The child.
         agent_id: AgentId,
         /// Its parent.
         parent_id: AgentId,
-        /// Whether the child runs on past the dispatch that names it: then no
-        /// drain of the parent's is its return, and a slot it registers later
-        /// links under the parent, until a word without it.
-        background: bool,
     },
     /// The call of its parent's that runs `agent_id` and returns once the
     /// child does, whatever the outcome (its return, a throw, the user's
-    /// interrupt): that call's end ends the child, unless a background
+    /// interrupt): that call's end ends the child, unless a
     /// [`ParentLink`](Self::ParentLink) says the child runs on past it. It
     /// registers no slot.
     Dispatched {
@@ -791,7 +789,6 @@ pub mod claude_code;
 pub mod codewhale;
 pub mod codex;
 pub mod copilot;
-pub mod cursor;
 pub mod daemon;
 pub mod decoder;
 pub mod drift;

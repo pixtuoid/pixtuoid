@@ -432,10 +432,8 @@ that fails without it.
      `tests/sources/merge.rs`; with a transcript alone, the `WRITE_STAMPS`
      row, by `tests/sources/captures.rs`, which dates a capture by its stamps.
      Add that row before recording: the strip blanks a stamp no row names,
-     `just restrip-fixtures` can't restore it, and a `NOT_HERMETIC` source's
-     re-record is billed;
-   - a `PROFILES` row, or a `NOT_HERMETIC` reason and feed, by
-     `harness/hermetic/mod.rs`;
+     and `just restrip-fixtures` can't restore it;
+   - a `PROFILES` row, by `harness/hermetic/mod.rs`;
    - the name in the `sources --json` golden
      (`crates/pixtuoid/tests/snapshots/cli/sources.json`):
      `SNAPSHOTS=overwrite just test -p pixtuoid --test cli_json`.

@@ -449,14 +449,14 @@ fn a_parent_link_links_an_unlinked_slot_and_never_creates_one() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let [parent, child, other, unseen, ended] =
-        ["parent", "child", "other", "unseen", "ended"].map(|s| AgentId::from_parts("cursor", s));
+    let [parent, child, other, unseen, ended] = ["parent", "child", "other", "unseen", "ended"]
+        .map(|s| AgentId::from_parts("antigravity", s));
     for id in [parent, child, other, ended] {
         r.apply(
             &mut scene,
             AgentEvent::SessionStart {
                 agent_id: id,
-                source: "cursor".into(),
+                source: "antigravity".into(),
                 session_id: "s".into(),
                 cwd: PathBuf::from("/repo"),
                 parent_id: None,
@@ -478,7 +478,6 @@ fn a_parent_link_links_an_unlinked_slot_and_never_creates_one() {
             AgentEvent::ParentLink {
                 agent_id,
                 parent_id,
-                background: false,
             },
             t0,
             Transport::Hook,
@@ -509,7 +508,7 @@ fn a_parent_link_links_an_unlinked_slot_and_never_creates_one() {
         &mut r,
         &mut scene,
         ended,
-        "cursor",
+        "antigravity",
         t0 + EXIT_GRACE_WINDOW + (STRAGGLER_TTL - EXIT_GRACE_WINDOW) / 2,
     );
     assert!(

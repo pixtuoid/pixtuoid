@@ -510,11 +510,6 @@ pub static CYBERPUNK: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         },
-        cursor: Rgb {
-            r: 0xaa,
-            g: 0xb4,
-            b: 0xc8,
-        },
         openclaw: Rgb {
             r: 0xff,
             g: 0xaa,

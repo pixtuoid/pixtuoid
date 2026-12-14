@@ -532,11 +532,6 @@ pub static NORMAL: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         }, // copilot rose
-        cursor: Rgb {
-            r: 0x96,
-            g: 0xa0,
-            b: 0xaf,
-        }, // cursor slate-blue (monochrome brand; distinct from all 7)
         openclaw: Rgb {
             r: 0xff,
             g: 0xaa,

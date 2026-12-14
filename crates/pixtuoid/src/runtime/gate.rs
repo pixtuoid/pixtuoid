@@ -112,10 +112,10 @@ mod tests {
         WireLine::read_recorded(&path).expect("the recorded run")
     }
 
-    /// The recorded cursor tool run's payloads: each one's event name, and what
+    /// The recorded kimi tool run's payloads: each one's event name, and what
     /// `Drive` decodes it to.
-    fn cursor_payloads() -> Vec<(String, Vec<AgentEvent>)> {
-        recorded_lines("cursor", "tool-run")
+    fn kimi_payloads() -> Vec<(String, Vec<AgentEvent>)> {
+        recorded_lines("kimi", "tool-run-hermetic")
             .into_iter()
             .map(|l| {
                 let payload: serde_json::Value =
@@ -127,8 +127,8 @@ mod tests {
             .collect()
     }
 
-    fn cursor_payload(event: &str) -> Vec<AgentEvent> {
-        cursor_payloads()
+    fn kimi_payload(event: &str) -> Vec<AgentEvent> {
+        kimi_payloads()
             .into_iter()
             .find_map(|(name, events)| (name == event).then_some(events))
             .unwrap_or_else(|| panic!("the run records a {event}"))
@@ -174,7 +174,7 @@ mod tests {
     /// No payload of a disconnected source's recorded run registers.
     #[test]
     fn a_disconnected_sources_hook_payloads_never_register() {
-        let run = cursor_payloads().into_iter().flat_map(|(_, events)| events);
+        let run = kimi_payloads().into_iter().flat_map(|(_, events)| events);
         assert_eq!(
             drive_hook_gate(run.collect(), &["claude-code"], &["claude-code"]),
             (0, 0)
@@ -184,15 +184,15 @@ mod tests {
     #[test]
     fn hook_events_for_a_connected_source_render() {
         assert_eq!(
-            drive_hook_gate(cursor_payload("preToolUse"), &["cursor"], &["cursor"]),
+            drive_hook_gate(kimi_payload("PreToolUse"), &["kimi"], &["kimi"]),
             (1, 1)
         );
     }
 
     #[test]
     fn the_sweep_tick_walks_out_a_source_disconnected_after_it_registered() {
-        let run = cursor_payload("preToolUse");
-        assert_eq!(drive_hook_gate(run, &["cursor"], &["claude-code"]), (1, 0));
+        let run = kimi_payload("PreToolUse");
+        assert_eq!(drive_hook_gate(run, &["kimi"], &["claude-code"]), (1, 0));
     }
 
     #[test]

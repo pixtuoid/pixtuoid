@@ -512,7 +512,7 @@ mod tests {
 
         k.ui = crate::panels::ui_state::UiState::new(
             k.theme,
-            crate::panels::welcome::WelcomeUi::from_ids(&["codex", "cursor"]),
+            crate::panels::welcome::WelcomeUi::from_ids(&["codex", "kimi"]),
             k._tmp.path().join("sock"),
             None,
             crate::doctor::DriftSeen::default(),

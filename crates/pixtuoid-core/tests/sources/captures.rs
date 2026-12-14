@@ -227,7 +227,7 @@ fn every_outside_conformance_row_is_a_capture() {
 
 /// `cli` was the one required field nothing could falsify, so a provenance
 /// naming a DIFFERENT CLI than the tree it sits in passed every gate. The
-/// registry's probe argv[0] is the name the user types (`agy`, `cursor-agent`),
+/// registry's probe argv[0] is the name the user types (`agy`, `claude`),
 /// which is what a capture command starts with.
 #[test]
 fn a_recorded_captures_cli_is_its_trees_binary() {
@@ -446,15 +446,14 @@ fn a_recorded_capture_that_was_edited_says_so() {
 /// wire we have SEEN (`hermetic::pin`), so a capture of any other release, or of
 /// none, is outdated. The nightly re-records a profiled CLI's scenarios at each
 /// new release and moves its pin, which reds every other capture of that CLI
-/// here until it is re-recorded too; an unprofiled CLI's pin moves by hand,
-/// and the nightly's freshness check says when it must.
+/// here until it is re-recorded too.
 #[test]
 fn every_capture_is_recorded_at_its_sources_pin() {
     let mut outdated: std::collections::BTreeMap<String, String> = Default::default();
     let mut current: BTreeSet<String> = BTreeSet::new();
     for c in every_capture() {
         let d = registry::descriptor_for(&c.source).expect("a registered source");
-        let version = |s: &str| registry::parse_version(s, d.version_hyphen);
+        let version = registry::parse_version;
         let r = c.recorded();
         let why = match version(r.version.as_str()).zip(version(d.verified_version)) {
             Some((v, pin)) if v.cmp_precedence(&pin).is_eq() => {
@@ -660,6 +659,9 @@ fn codex_capture(dir: &Path, captured: &str) -> Capture {
         "captured": captured,
         "command": "just hermetic --record codex",
         "deidentified": {"method": "decoder-allowlist", "blanked": 0},
+        "aimock": "1.49.2",
+        "script": "tests/sources/codex/hermetic/tool-run.json",
+        "dropped": {"os": "macos", "at": {}},
     }))
     .expect("a record");
     Capture {

@@ -10,7 +10,7 @@ use crate::source::decoder::{
     DecodeResult, display_safe, label_prefix_for, non_empty, required_or_err,
 };
 use crate::source::registry::{
-    ChildEndInference, Envelope, FocusChannel, HookDecoding, Hyphen, SessionField, SourceCaps,
+    ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
 use crate::source::{AgentEvent, ToolDetail};
@@ -24,7 +24,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     label_prefix: "jc",
     verified_version: "1.7.0",
     version_probe: Some(&["jcode", "--version"]),
-    version_hyphen: Hyphen::Prerelease,
     home_env: None,
     kind: SourceKind::Agent {
         transcript: None,

@@ -532,11 +532,6 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
             g: 0x5c,
             b: 0xc8,
         }, // copilot rose-magenta (tokyo-night's opencode is pink-red)
-        cursor: Rgb {
-            r: 0x78,
-            g: 0x96,
-            b: 0xd2,
-        }, // cursor slate-blue (monochrome brand; distinct from all 7)
         openclaw: Rgb {
             r: 0xff,
             g: 0xaa,
@@ -546,7 +541,7 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
             r: 0x68,
             g: 0x58,
             b: 0xe0,
-        }, // Hermes/Nous indigo (brand-constant; clears reasonix-violet + cursor-slate + codex-blue on every theme)
+        }, // Hermes/Nous indigo (brand-constant; clears reasonix-violet + codex-blue on every theme)
         omp: Rgb {
             r: 0x8a,
             g: 0xc8,

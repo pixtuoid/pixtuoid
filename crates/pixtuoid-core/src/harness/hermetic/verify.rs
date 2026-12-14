@@ -1214,7 +1214,7 @@ fn delegated(
     // first.
     let ran_on = |child: AgentId, parent: AgentId| {
         events.iter().any(|e| {
-            matches!(e, AgentEvent::ParentLink { agent_id, parent_id, background: true }
+            matches!(e, AgentEvent::ParentLink { agent_id, parent_id }
                 if *agent_id == child && *parent_id == parent)
         })
     };
@@ -1233,9 +1233,7 @@ fn delegated(
                     agent_id,
                     tool_use_id: Some(t),
                 } if dispatched(child, *agent_id, t) => true,
-                // The reducer's b1 cascade walks a drained Task's subtree out; no
-                // source it arms for emits the background `ParentLink` whose child it
-                // spares.
+                // The reducer's b1 cascade walks a drained Task's subtree out.
                 AgentEvent::ToolUseEnd {
                     agent_id,
                     tool_use_id: Some(t),
@@ -2624,7 +2622,6 @@ mod tests {
         let late = AgentEvent::ParentLink {
             agent_id: child,
             parent_id: parent,
-            background: true,
         };
         assert_eq!(
             run(Some(late)),

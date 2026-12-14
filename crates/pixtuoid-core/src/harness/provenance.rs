@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(tag = "origin", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Provenance {
-    /// Real wire bytes, a real CLI's against a scripted model where `aimock`
-    /// and `script` name it, stripped of every subtree no decoder reads; the
-    /// recorder writes this file itself.
+    /// Real wire bytes, a real CLI's against the scripted model `aimock` and
+    /// `script` name, stripped of every subtree no decoder reads; the recorder
+    /// writes this file itself.
     Recorded(Box<Recorded>),
 }
 
@@ -29,7 +29,7 @@ pub struct Recorded {
     pub version: NonEmpty,
     /// The day it was recorded.
     pub captured: NonEmpty,
-    /// What recorded it, unexpanded.
+    /// What recorded it.
     pub command: NonEmpty,
     /// The scenario's own story, and any hand edit since, which nothing in the
     /// bytes shows.
@@ -37,21 +37,15 @@ pub struct Recorded {
     pub note: Option<NonEmpty>,
     /// What the strip did to the bytes.
     pub deidentified: Deidentified,
-    /// The prompt, when it was not the recorder's default.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prompt: Option<NonEmpty>,
     /// The seed the recorder was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<NonEmpty>,
     /// The aimock version that played the model.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub aimock: Option<NonEmpty>,
+    pub aimock: NonEmpty,
     /// The scenario script the model played, as the checkout spells it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub script: Option<NonEmpty>,
+    pub script: NonEmpty,
     /// What the decoders dropped, the baseline a New finding is judged against.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub dropped: Option<Dropped>,
+    pub dropped: Dropped,
     /// Each file's blank leaves the decoders read when it was stripped, by
     /// path under the capture ([`Strip::sentinel_reads`](super::reads::Strip::sentinel_reads)).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -163,9 +157,9 @@ impl Provenance {
         r
     }
 
-    /// The baseline its recording wrote, if any.
-    pub fn dropped(&self) -> Option<&Dropped> {
-        self.recorded().dropped.as_ref()
+    /// The baseline its recording wrote.
+    pub fn dropped(&self) -> &Dropped {
+        &self.recorded().dropped
     }
 }
 
@@ -179,7 +173,7 @@ mod tests {
     }
 
     const STRIPPED: &str = r#""deidentified":{"method":"decoder-allowlist","blanked":0}"#;
-    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","captured":"d","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0}}"#;
+    const RECORDED: &str = r#"{"origin":"recorded","cli":"c","version":"1","captured":"d","command":"x","deidentified":{"method":"decoder-allowlist","blanked":0},"aimock":"a","script":"s","dropped":{"os":"o","at":{}}}"#;
 
     /// serde's docs (<https://serde.rs/container-attrs.html#deny_unknown_fields>) say nothing of
     /// `deny_unknown_fields` inside an internally tagged newtype variant; the
@@ -203,7 +197,16 @@ mod tests {
     /// README's row follows.
     #[test]
     fn a_record_missing_a_required_key_fails_to_parse() {
-        for key in ["cli", "version", "captured", "command", "deidentified"] {
+        for key in [
+            "cli",
+            "version",
+            "captured",
+            "command",
+            "deidentified",
+            "aimock",
+            "script",
+            "dropped",
+        ] {
             let without: serde_json::Map<String, serde_json::Value> =
                 serde_json::from_str::<serde_json::Map<_, _>>(RECORDED)
                     .expect("json")
@@ -237,7 +240,6 @@ mod tests {
     "method": "decoder-allowlist",
     "blanked": 38
   },
-  "prompt": "p",
   "seed": "s",
   "aimock": "1.45.1",
   "script": "tests/sources/copilot/hermetic/tool-run.json",

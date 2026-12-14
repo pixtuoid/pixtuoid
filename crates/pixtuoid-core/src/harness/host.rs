@@ -98,7 +98,7 @@ pub fn inherited() -> impl Iterator<Item = &'static str> {
         .copied()
 }
 
-/// The environment of one sandbox, which both recorders run their CLI in: the
+/// The environment of one sandbox, which the hermetic tier runs its CLI in: the
 /// host's cleared to what [`inherited`] keeps, and every home a CLI or
 /// pixtuoid resolves pointing into the sandbox's directory, so nothing reads
 /// or writes the operator's.
@@ -295,7 +295,8 @@ const PRIVATE_DIR: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)";
 #[derive(Clone, Copy, Debug)]
 pub enum DirReaders {
     /// No one: a capture's sandbox holds its operator's identity, in the
-    /// capture plan.
+    /// variables it [`inherited`] (their account name on Unix, temp paths
+    /// under their profile on Windows) and what its CLI logs of them.
     Owner,
     /// Every local user too, on Windows: on windows-latest, codex's unelevated
     /// sandbox token could not read the workspace without it.
@@ -754,7 +755,7 @@ mod tests {
         let root = crate::harness::capture_root().expect("the capture root");
         let sandbox = crate::harness::capture_sandbox(&root).expect("the sandbox");
         for (var, rel) in SANDBOX_HOMES {
-            let file = sandbox.join(rel).join(".cursor");
+            let file = sandbox.join(rel).join(".claude");
             let file = file.to_string_lossy();
             assert!(!foreign.is_match(&file), "{var}: {file}");
         }
@@ -782,8 +783,8 @@ mod tests {
         assert!(other.try_lock().is_ok());
     }
 
-    /// What `CLAUDE_CONFIG_DIR` did to a billed capture that inherited the
-    /// operator's env: `connect` wrote their real config.
+    /// What `CLAUDE_CONFIG_DIR` did to a capture that inherited the operator's
+    /// env: `connect` wrote their real config.
     #[test]
     fn a_sandbox_holds_every_home_and_none_of_the_hosts_other_env() {
         let d = tempfile::tempdir().expect("tempdir");
