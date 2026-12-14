@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "hermes",
-  "version": "Hermes Agent v0.23.6 (2026.9.24) · stable · local a6d60eda2aa6",
-  "captured": "2026-12-03",
+  "version": "Hermes Agent v1.0.3 (2026.9.24) · stable · local 0d1146454c1f",
+  "captured": "2026-12-13",
   "command": "just hermetic --record hermes",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 4
   },
-  "aimock": "1.48.1",
+  "aimock": "1.49.2",
   "script": "tests/sources/hermes/hermetic/subagent.json",
   "dropped": {
     "os": "macos",
