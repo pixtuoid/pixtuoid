@@ -33,7 +33,7 @@ pub(crate) mod version;
 
 /// What the examples, the integration tests and the benches reach: each is a
 /// separate crate, and this is the only path they have into the lib, so a
-/// `pub` item anywhere else that none of them names is one `unreachable_pub`
+/// `pub` item anywhere else that nothing here reaches is one `unreachable_pub`
 /// reports. Not an API: it moves with them.
 #[doc(hidden)]
 pub mod dev {
