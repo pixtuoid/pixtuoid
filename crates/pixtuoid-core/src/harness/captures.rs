@@ -370,7 +370,7 @@ impl CaptureRecord {
 
     /// Whether the CLI ran `shape`'s turn as scripted, and its second turn
     /// where one ran.
-    pub fn exited_as_scripted(&self, shape: crate::harness::hermetic::Shape) -> bool {
+    pub(crate) fn exited_as_scripted(&self, shape: crate::harness::hermetic::Shape) -> bool {
         shape.exits_as_scripted(self.end)
             && self
                 .second_turn

@@ -321,7 +321,7 @@ pub struct Scenario {
     /// `just hermetic <source> <name>` selects.
     pub name: &'static str,
     /// What the run must look like.
-    pub shape: Shape,
+    pub(crate) shape: Shape,
     /// The surface the turn is driven through.
     pub surface: Surface,
     /// The hook events this run must fire, as `Profile::event_name` reads them.
