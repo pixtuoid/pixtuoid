@@ -552,7 +552,7 @@ _nightly:
 
 # The web crates' `pub` surface is the wasm exports the site's JS calls,
 # outside the workspace: hawk's `--exclude-crate` case.
-[doc('Fail on a `pub` item no other workspace crate needs (cargo-hawk; the full tier gates on it); forwards args, e.g. --fix')]
+[doc("Fail on a needless `pub` cargo-hawk can see (AGENTS.md's Visibility says which; the full tier gates on it); forwards args, e.g. --fix")]
 [group('rust')]
 hawk *args: _hawk-toolchain
     #!/usr/bin/env bash

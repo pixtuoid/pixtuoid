@@ -189,8 +189,10 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
 - **Visibility**: keep a layer-internal item `pub(crate)`.
   - `unreachable_pub` misses a `pub` reachable through a `pub mod`. `just hawk`,
     a full-tier gate, fails on one that no other workspace crate's code needs,
-    save a type with a trait impl, a derive included: hawk counts the impl as
-    needing the type `pub`.
+    save a type, a trait implemented for one, or a module holding either: hawk
+    counts a trait impl as needing its type and trait `pub`, with their modules,
+    and every `pub` type here implements `Debug`, as
+    `missing_debug_implementations` demands.
   - `#[doc(hidden)] pub` is an escape hatch for a mechanism, not a contract. No
     public signature names one (`just api-surface` fails on it), and nothing an
     out-of-workspace painter reads is one: the iOS App, which builds against
