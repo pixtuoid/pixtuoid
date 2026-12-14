@@ -33,7 +33,7 @@ pub(crate) mod version;
 
 /// What the examples, the integration tests and the benches reach: each is a
 /// separate crate, and this is the only path they have into the lib, so a
-/// `pub` item anywhere else that none of them names is one `unreachable_pub`
+/// `pub` item anywhere else that nothing here reaches is one `unreachable_pub`
 /// reports. Not an API: it moves with them.
 #[doc(hidden)]
 pub mod dev {
@@ -49,9 +49,7 @@ pub mod dev {
     };
     pub use crate::pacing::{Protocol, cutaway_office, forget_frame, renderer, warm};
     pub use crate::panels::OverlayFrame;
-    pub use crate::panels::connection::{
-        ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo, SourceOp,
-    };
+    pub use crate::panels::connection::{ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo};
     pub use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
     pub use crate::panels::ui_state::{
         AppearanceFrame, AppearancePick, RenderFrames, VersionPopupFrame, footer_warning,

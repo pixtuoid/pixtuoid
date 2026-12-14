@@ -23,7 +23,7 @@ readme       = "README.md"
 keywords     = ["terminal", "tui", "pixel-art", "ai-agents", "claude"]
 categories   = ["command-line-utilities", "visualization"]
 
-# `unreachable_pub` forces every `pub` in a private module tree down to
+# `unreachable_pub` forces every `pub` that nothing exported reaches down to
 # `pub(crate)`, so a layer-internal item can't silently leak as crate API. Warn
 # here; CI's `cargo clippy -- -D warnings` makes it a hard gate.
 #

@@ -9,8 +9,9 @@
 // WebAudio painter build the SAME sample buffers.
 #[doc(hidden)]
 pub mod bank;
+// Hidden so `missing_docs` skips what the hidden `pub use` below exports.
 #[doc(hidden)]
-pub mod engine;
+pub(crate) mod engine;
 pub(crate) mod foley;
 #[doc(hidden)]
 pub mod mixer;

@@ -48,7 +48,7 @@ impl ToolIdKey {
 }
 
 /// The JSON object a hook or presence decoder reads, so none re-checks its shape.
-pub type HookObject = Map<String, Value>;
+pub(crate) type HookObject = Map<String, Value>;
 
 /// Where a source's hook payloads name their event and session, the two fields
 /// the hook plane keys on. `decoder::Hook::read` reads the event, and
@@ -71,13 +71,13 @@ pub(crate) struct SessionField {
 }
 
 /// A source's own hook arms: `Ok(None)` for an event they have no arm for.
-pub type HookArms = fn(&crate::source::decoder::Hook<'_>) -> Result<Option<Vec<AgentEvent>>>;
+pub(crate) type HookArms = fn(&crate::source::decoder::Hook<'_>) -> Result<Option<Vec<AgentEvent>>>;
 
 /// Whether a payload stamped with the source was cross-fired: fired by another
 /// program that runs the same hook config. Such a payload decodes to nothing,
 /// quietly, before its envelope is read, since it need not name the event the
 /// envelope requires.
-pub type CrossFire = fn(&HookObject) -> bool;
+pub(crate) type CrossFire = fn(&HookObject) -> bool;
 
 /// How a source's hook payloads decode, TYPED by what its arms' `Ok(None)`
 /// means, so a [`Self::ClaimsAll`] row has no shared-arm setting it would never
