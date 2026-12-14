@@ -1,6 +1,5 @@
 //! The pixtuoid program: `main.rs` only calls [`run`] and reports its error
-//! through [`report_fatal`]. What else is public is for the examples and the
-//! integration tests, which are separate crates.
+//! through [`report_fatal`]. What else is public is for [`dev`]'s consumers.
 
 // A print macro panics when its reader leaves (`| head`): CLI and headless
 // output goes through a `CliOut`, a stderr notice through a `let _ = writeln!`.

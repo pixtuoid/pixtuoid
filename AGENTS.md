@@ -187,12 +187,11 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
 - **The hook listener and the JSONL watcher log and continue**; they never
   panic.
 - **Visibility**: keep a layer-internal item `pub(crate)`.
-  - `unreachable_pub` misses a `pub` reachable through a `pub mod`. `just hawk`,
-    a full-tier gate, fails on one that no other workspace crate's code needs,
-    save a type, a trait implemented for one, or a module holding either: hawk
-    counts a trait impl as needing its type and trait `pub`, with their modules,
-    and every `pub` type here implements `Debug`, as
-    `missing_debug_implementations` demands.
+  - `unreachable_pub` misses a `pub` other crates can reach. `just hawk`, a
+    full-tier gate, fails on one only where its
+    [architecture doc](https://github.com/astral-sh/hawk/blob/main/docs/architecture.md)
+    at the justfile's `HAWK_VERSION` says it reports one. No gate holds
+    `pub(crate)` for the rest.
   - `#[doc(hidden)] pub` is an escape hatch for a mechanism, not a contract. No
     public signature names one (`just api-surface` fails on it), and nothing an
     out-of-workspace painter reads is one: the iOS App, which builds against
