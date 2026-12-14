@@ -98,7 +98,7 @@ pub struct Issue {
 /// An issue's state, as `gh` spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "UPPERCASE")]
-pub enum State {
+pub(crate) enum State {
     /// Open.
     Open,
     /// Closed.
@@ -108,7 +108,7 @@ pub enum State {
 /// What a night does to one issue.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
-pub enum Action {
+pub(crate) enum Action {
     /// Open an issue.
     Open {
         /// Its title.

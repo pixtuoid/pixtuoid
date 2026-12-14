@@ -47,7 +47,7 @@ impl OwnedFiles {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BinaryStrategy {
+pub(crate) enum BinaryStrategy {
     /// Write the BARE name and rely on PATH. An unresolvable binary is non-fatal
     /// (falls back to the bare name); warn if not on PATH.
     BareNameOnPath,
@@ -60,7 +60,7 @@ pub enum BinaryStrategy {
 /// comparison would make a semantic no-op look like a change, rewriting the user's
 /// formatting. An owned primary is pixtuoid's whole file, so its install compares bytes.
 #[derive(Debug)]
-pub struct MergeOutcome {
+pub(crate) struct MergeOutcome {
     pub content: String,
     pub changed: bool,
 }
@@ -71,15 +71,15 @@ pub struct MergeOutcome {
 pub struct Target {
     /// The `--target` / CLI-facing id, which does NOT always equal the core
     /// source id — join against the source registry via `core_source`, never this.
-    pub name: &'static str,
+    pub(crate) name: &'static str,
     /// The core `SourceDescriptor.name` this target installs hooks FOR — usually
     /// `name`, but Claude's target is "claude" while its source is "claude-code".
     /// The Sources panel joins its rows to targets on this via `by_source`.
-    pub core_source: &'static str,
+    pub(crate) core_source: &'static str,
     /// The file the target is keyed on ([`Primary`] says whose; reads $HOME, hence a
     /// fn not a const). Errs when no home dir resolves — a CWD fallback would
     /// "succeed" with a file the CLI never reads.
-    pub default_config_path: fn() -> Result<PathBuf>,
+    pub(crate) default_config_path: fn() -> Result<PathBuf>,
     /// Build the command string written into config from the resolved binary.
     /// `explicit` (the user set
     /// [`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV)) always wins
@@ -87,18 +87,18 @@ pub struct Target {
     /// event, but a Config target's `merge_install` MAY append a per-entry suffix —
     /// CodeWhale bakes ` --event <name>` onto each entry, so its `hook_command`
     /// returns a per-source BASE that `merge_install` extends.
-    pub hook_command: HookCommand,
-    pub primary: Primary,
-    pub binary_strategy: BinaryStrategy,
+    pub(crate) hook_command: HookCommand,
+    pub(crate) primary: Primary,
+    pub(crate) binary_strategy: BinaryStrategy,
     /// Whether the CLI is installed, read from something the CLI itself creates: the
     /// file pixtuoid writes would mean auto-detection never fires before a connect.
-    pub presence_probe: fn() -> bool,
+    pub(crate) presence_probe: fn() -> bool,
     /// A step of its own the user must still take after a write of its files before
     /// the hooks fire, in place of the one its [`Self::pickup`] implies
     /// ([`Self::step_after`] says which writes). Its target's row says why.
-    pub own_step: Option<OwnStep>,
+    pub(crate) own_step: Option<OwnStep>,
     /// How the CLI picks up the files pixtuoid writes, a rewrite included.
-    pub pickup: Pickup,
+    pub(crate) pickup: Pickup,
     /// The hook names the installed artifact subscribes to: a profiled CLI's
     /// hermetic scenarios fire or owe each it forwards
     /// (`every_hook_a_profiled_cli_forwards_is_fired_or_owed`).
@@ -163,7 +163,7 @@ impl Target {
 
 /// A [`Target::own_step`].
 #[derive(Debug, Clone, Copy)]
-pub enum OwnStep {
+pub(crate) enum OwnStep {
     /// After every write.
     Always(&'static str),
     /// After a write that left the primary as `content`, `changed` when the write
@@ -196,7 +196,7 @@ impl OwnStep {
 
 /// What a write did to the plugin files beside its primary.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct PluginWrite {
+pub(crate) struct PluginWrite {
     /// It wrote one.
     pub written: bool,
     /// A write replaced content a file held.
@@ -204,7 +204,7 @@ pub struct PluginWrite {
 }
 
 #[derive(Debug)]
-pub enum Pickup {
+pub(crate) enum Pickup {
     /// Its next start loads the files where it looks for them.
     NextStart,
     /// It reloads the files when they change.
@@ -235,7 +235,7 @@ impl Pickup {
 /// Whose the primary file is: the user's, with pixtuoid's entries merged in, or
 /// pixtuoid's whole. Exactly one per target, so no target is both or neither.
 #[derive(Debug)]
-pub enum Primary {
+pub(crate) enum Primary {
     Config {
         /// Parse `content`, inject managed hook entries, reserialize. MUST treat
         /// empty/whitespace-only content as the empty document — never error on empty.
@@ -325,7 +325,7 @@ impl Primary {
 /// A CLI-side plugin registration, run through the CLI's own commands so the CLI
 /// owns its settings.
 #[derive(Debug)]
-pub struct HostRegistration {
+pub(crate) struct HostRegistration {
     pub(crate) cli: crate::install::io::HostCli,
     /// Register the plugin around the owned primary `config`, first writing any
     /// manifest the CLI needs beside it. Idempotent, and run on every install so a
@@ -355,7 +355,7 @@ impl HostRegistration {
 }
 
 #[derive(Debug)]
-pub enum Refresh {
+pub(crate) enum Refresh {
     /// Its next start loads the files in place.
     NextStart,
     Recopy(PluginCopy),
@@ -364,7 +364,7 @@ pub enum Refresh {
 
 /// A CLI that loads the files in place but keeps what it loaded until told.
 #[derive(Debug)]
-pub struct PluginReload {
+pub(crate) struct PluginReload {
     /// Whether a reload stopped after unloading the plugin, which leaves it off by
     /// pixtuoid's doing rather than the user's.
     pub pending: fn() -> Result<bool>,
@@ -376,7 +376,7 @@ pub struct PluginReload {
 /// A CLI that runs its own copy of the plugin, so a rewrite of the files reaches it
 /// only once re-copied.
 #[derive(Debug)]
-pub struct PluginCopy {
+pub(crate) struct PluginCopy {
     /// Whether the copy differs from the plugin around the owned primary `config`.
     pub stale: fn(config: &Path) -> Result<bool>,
     /// Re-copy the plugin. It may also re-enable a plugin the user disabled, so it
@@ -386,7 +386,7 @@ pub struct PluginCopy {
 
 /// A config of the CLI's own that pixtuoid strips the shim's entries from.
 #[derive(Debug)]
-pub struct CliConfig {
+pub(crate) struct CliConfig {
     pub path: fn() -> Result<PathBuf>,
     /// Remove every entry that runs the shim, a hand-written one included, read as
     /// each format's strip says ([`strip_shim_json`](crate::install::merge::strip_shim_json)).
@@ -395,7 +395,7 @@ pub struct CliConfig {
 
 /// What [`HostRegistration::unregister`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Unregistered {
+pub(crate) enum Unregistered {
     /// The CLI had the plugin, and it is gone.
     Removed,
     /// The CLI had nothing to deregister.

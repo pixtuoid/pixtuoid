@@ -15,7 +15,7 @@ use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 /// events`. Defined HERE, NOT in the `native`-gated `jsonl` module, so the
 /// registry's `SourceDescriptor` can name it in a `--no-default-features` (wasm)
 /// build.
-pub type LineDecoder = fn(&str, &str, Value) -> Vec<AgentEvent>;
+pub(crate) type LineDecoder = fn(&str, &str, Value) -> Vec<AgentEvent>;
 
 /// A decoder's answer: its events, or why it refused the input.
 pub type DecodeResult<T> = std::result::Result<T, DecodeError>;
