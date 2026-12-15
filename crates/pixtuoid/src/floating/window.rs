@@ -1,6 +1,6 @@
 //! The `winit` window for `pixtuoid floating`.
 //!
-//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE frameless,
+//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE
 //! always-on-top window + its GPU surface, renders the latest `watch`ed scene's
 //! cutaway at the pack's densest art, composes it with the chrome, and presents it
 //! upscaled a whole number of times ([`super::geometry::window_geometry`]).
@@ -44,6 +44,7 @@ pub(crate) enum FloatingEvent {
 
 pub(crate) struct FloatingApp {
     cfg: FloatingConfig,
+    title_bar: bool,
     theme: &'static Theme,
     pack: std::sync::Arc<OfficeArt>,
     config_path: PathBuf,
@@ -143,6 +144,7 @@ pub(crate) struct Settings {
 
 /// How the office looks and moves.
 pub(crate) struct Appearance {
+    pub(crate) title_bar: bool,
     pub(crate) theme: &'static Theme,
     pub(crate) motion: pixtuoid_scene::anim::Motion,
 }
@@ -166,8 +168,7 @@ struct WindowOffice<'a> {
 
 impl crate::panels::Office for WindowOffice<'_> {
     /// Resize from the corner, hand the pointer what the frame on screen
-    /// shows under it (a click or a drag follows), or drag the frameless
-    /// window.
+    /// shows under it (a click or a drag follows), or drag the window.
     fn press(&mut self) {
         use super::offscreen::Press;
         let size = self.window.inner_size();
@@ -204,7 +205,11 @@ impl crate::panels::Office for WindowOffice<'_> {
 impl FloatingApp {
     pub(crate) fn new(
         cfg: FloatingConfig,
-        Appearance { theme, motion }: Appearance,
+        Appearance {
+            title_bar,
+            theme,
+            motion,
+        }: Appearance,
         pack: OfficeArt,
         pets: Vec<pixtuoid_scene::pet::Pet>,
         Settings {
@@ -248,6 +253,7 @@ impl FloatingApp {
         });
         Ok(Self {
             cfg,
+            title_bar,
             theme,
             pack,
             config_path,
@@ -634,6 +640,26 @@ impl super::lifecycle::Teardown for FloatingApp {
     }
 }
 
+/// A decorated window can be minimized, so it needs a way back to the desktop.
+fn window_attributes(title_bar: bool) -> winit::window::WindowAttributes {
+    let attrs = Window::default_attributes()
+        .with_title("pixtuoid")
+        .with_decorations(title_bar)
+        .with_resizable(true)
+        .with_window_level(WindowLevel::AlwaysOnTop);
+    #[cfg(target_os = "macos")]
+    let attrs = {
+        use winit::platform::macos::WindowAttributesExtMacOS;
+        attrs.with_has_shadow(true).with_titlebar_hidden(!title_bar)
+    };
+    #[cfg(target_os = "windows")]
+    let attrs = {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        attrs.with_skip_taskbar(!title_bar)
+    };
+    attrs
+}
+
 impl ApplicationHandler<FloatingEvent> for FloatingApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -641,11 +667,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         }
         let min = super::geometry::min_window(self.pack.max_density_variant());
         let size = LogicalSize::new(self.cfg.width, self.cfg.height);
-        let mut attrs = Window::default_attributes()
-            .with_title("pixtuoid")
-            .with_decorations(false)
-            .with_resizable(true)
-            .with_window_level(WindowLevel::AlwaysOnTop)
+        let mut attrs = window_attributes(self.title_bar)
             .with_inner_size(size)
             .with_min_inner_size(min);
         let monitors = event_loop.available_monitors().map(|m| Monitor {
@@ -653,22 +675,11 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             size: m.size(),
             scale: m.scale_factor(),
         });
-        // A spot on a since-disconnected monitor would open the frameless window unreachably.
+        // A spot on a disconnected monitor would put the window out of reach.
         if let Some(spot) = self.cfg.position
             && DESKTOP_UNIT.on_a_monitor(spot, size, monitors)
         {
             attrs = attrs.with_position(DESKTOP_UNIT.place(spot));
-        }
-        #[cfg(target_os = "macos")]
-        {
-            use winit::platform::macos::WindowAttributesExtMacOS;
-            attrs = attrs.with_has_shadow(true).with_titlebar_hidden(true);
-        }
-        #[cfg(target_os = "windows")]
-        {
-            // No taskbar button — it's an ambient overlay, not a primary window.
-            use winit::platform::windows::WindowAttributesExtWindows;
-            attrs = attrs.with_skip_taskbar(true);
         }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -845,6 +856,16 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_floating_frame_is_opt_in_and_keeps_the_office_on_top() {
+        for title_bar in [false, true] {
+            let attrs = window_attributes(title_bar);
+            assert_eq!(attrs.decorations, title_bar);
+            assert!(attrs.resizable);
+            assert_eq!(attrs.window_level, WindowLevel::AlwaysOnTop);
+        }
+    }
 
     /// A follow-on failure, as an invalid command buffer after the encoder
     /// error that caused it, never replaces the first, and only the first

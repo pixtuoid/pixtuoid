@@ -123,6 +123,7 @@ fn dispatch(cmd: Cmd, drift: doctor::DriftSeen) -> Result<Option<runtime::QuitSi
         Cmd::Floating {
             source,
             paint,
+            title_bar,
             notify_ready,
         } => {
             // No desk cap: floating seeds its capacity from the window.
@@ -134,7 +135,7 @@ fn dispatch(cmd: Cmd, drift: doctor::DriftSeen) -> Result<Option<runtime::QuitSi
                 crate::cli::LookArgs::default(),
                 drift,
             )?;
-            floating::run(rc, notify_ready)?
+            floating::run(rc, notify_ready, title_bar)?
         }
         #[cfg(feature = "serve")]
         Cmd::Serve { source, port } => {

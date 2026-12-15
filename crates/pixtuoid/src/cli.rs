@@ -119,12 +119,15 @@ pub(crate) enum Cmd {
         #[command(flatten)]
         paint: PaintArgs,
     },
-    /// Render the live office in a frameless, always-on-top desktop window.
+    /// Render the live office in an always-on-top desktop window.
     Floating {
         #[command(flatten)]
         source: SourceArgs,
         #[command(flatten)]
         paint: PaintArgs,
+        /// Request a title bar for dragging a crowded office.
+        #[arg(long)]
+        title_bar: bool,
         // A launcher's, not a user's: Raycast's Start Floating waits on it.
         #[arg(long, hide = true)]
         notify_ready: bool,
@@ -625,9 +628,23 @@ mod tests {
             cli.cmd,
             Some(Cmd::Floating {
                 source: SourceArgs { socket: Some(_) },
+                title_bar: false,
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn only_floating_can_request_a_title_bar() {
+        let cli = Cli::try_parse_from(["pixtuoid", "floating", "--title-bar"]).unwrap();
+        assert!(matches!(
+            cli.cmd,
+            Some(Cmd::Floating {
+                title_bar: true,
+                ..
+            })
+        ));
+        assert!(Cli::try_parse_from(["pixtuoid", "run", "--title-bar"]).is_err());
     }
 
     /// A launcher's flag: it parses, and neither the help nor the man page

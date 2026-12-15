@@ -100,6 +100,15 @@ hidden even while its transcripts are still on disk.
 
 ### The floating window
 
+Drag the office where the pointer changes to the move cursor. If there is
+little space between agents, start `pixtuoid floating --title-bar` to request
+window controls and a dedicated drag area from the desktop. This also
+keeps an entry in the Windows taskbar or macOS Dock to restore a minimized
+window. The default window stays frameless.
+
+Desktop previews can show agent labels. If those are private, close the
+office before sharing your whole screen.
+
 `[floating]` holds the window's `width`, `height`, `x` and `y`, rewritten when
 the window closes.
 
