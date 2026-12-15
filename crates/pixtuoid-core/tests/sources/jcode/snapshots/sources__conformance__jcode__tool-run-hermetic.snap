@@ -3,57 +3,57 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
+    session_id: session_gorilla_1797308698192_ce19f7a87861330f
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 11087964044207358860
+    label: jc·gorilla
 - ModelInfo:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
+    session_id: session_gorilla_1797308698192_ce19f7a87861330f
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 11087964044207358860
+    label: jc·gorilla
 - ToolUseStart:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     tool_use_id: ~
     detail:
       Generic:
         display: read
 - Identity:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
+    session_id: session_gorilla_1797308698192_ce19f7a87861330f
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 11087964044207358860
+    label: jc·gorilla
 - ToolUseEnd:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     tool_use_id: ~
 - Identity:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     source: jcode
-    session_id: session_koala_1797119531498_f5550b34618a7231
+    session_id: session_gorilla_1797308698192_ce19f7a87861330f
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 10247261407555889504
-    label: jc·koala
+    agent_id: 11087964044207358860
+    label: jc·gorilla
 - ModelInfo:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     model: hermetic
     effort: ~
 - TurnEnd:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
 - SessionEnd:
-    agent_id: 10247261407555889504
+    agent_id: 11087964044207358860
     as_child: false
