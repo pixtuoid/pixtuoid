@@ -18,7 +18,7 @@ const ENTER_RETRY: Duration = Duration::from_secs(1);
 /// How long the screen must stay unchanged after the turn before the driver
 /// quits, short of the idle notifiers a CLI fires at an idle composer.
 const SETTLE: Duration = Duration::from_secs(3);
-/// How long an unchanged screen may stand before a turn that never finished is
+/// How long an unchanged painted screen may stand before a turn that never finished is
 /// given up: an unrecognised dialog stalls a run, and its key is never guessed.
 const STALL: Duration = Duration::from_secs(20);
 /// How long a gate waits for the scene to show it before it is answered
@@ -303,9 +303,9 @@ impl<'a> Driver<'a> {
         }
         // A blank screen holds no dialog, and a boot may paint nothing for
         // longer than STALL: hermes's banner waits on its gateway's session,
-        // whose cold start waits as long as the start progresses
+        // whose cold start can take minutes on a loaded host
         // (`hermes_cli/cli_tui_runtime_mixin.py:328-336`,
-        // `hermes_cli/gateway_runtime_progress.py:1-15` at v1.0.4). BUDGET
+        // `hermes_cli/gateway_runtime_progress.py:1-5` at v1.0.4). BUDGET
         // still ends one that never paints.
         let booting = self.phase == Phase::Boot && self.screen.trim().is_empty();
         if !booting && now.duration_since(self.changed_at) >= STALL {
@@ -868,6 +868,12 @@ mod tests {
         let boot = screen!("hermes", "boot");
         let late = t0 + STALL * 2;
         assert_eq!(d.step(boot, late), Action::Type(PROMPT.to_owned()));
+        assert_eq!(d.step("", late), Action::Keys(&[Key::Enter]));
+        assert_eq!(
+            d.step("", late + STALL),
+            Action::Fail("the screen stood still with the turn unfinished"),
+            "blank after the boot"
+        );
         let mut d = Driver::new(tui, answer, PROMPT.to_owned(), t0);
         assert_eq!(d.step(GATE, t0), Action::Wait);
         assert_eq!(
