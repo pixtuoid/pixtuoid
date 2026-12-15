@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.24.0](https://github.com/pixtuoid/pixtuoid/compare/v0.23.0...v0.24.0) - 2026-12-15
 
+### Upgrading
+
+- **Grok Build 2.0.** pixtuoid now reads Grok Build 2.0 (`curl -fsSL https://x.ai/cli/unified/install.sh | bash`); 1.x is no longer supported. Run `pixtuoid connect grok` once after upgrading so the turn-end hooks register; `pixtuoid doctor` flags the old hook file until you do. pixtuoid's hooks in `~/.grok/hooks/` run only in a folder you trust, so grok asks for trust in each folder you open while they are installed.
+- **Cursor CLI support is retired.** pixtuoid covers Grok Build 2.0, which replaces the Cursor CLI once you run `cursor-agent update --channel grok`; on Cursor's own channel, your agent no longer shows in the office. If you connected Cursor CLI, run `pixtuoid disconnect cursor` before upgrading, or afterwards delete the entries whose `command` runs `pixtuoid-hook` from `~/.cursor/hooks.json`. To keep your sprite, switch channels, then run `pixtuoid connect grok`.
+
 ### Bug Fixes
 
 - *(install)* propose a hermes plugin enable or disable again when it lost a race ([#2656](https://github.com/pixtuoid/pixtuoid/pull/2656))
