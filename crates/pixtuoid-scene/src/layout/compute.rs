@@ -729,6 +729,7 @@ pub(super) fn compute(
         cubicle_band: plan.pod_grid.band,
         cubicle_aisle: plan.cubicle_aisle,
         home_desks,
+        private_desks: Default::default(),
         waypoints,
         plants,
         wall_decor,

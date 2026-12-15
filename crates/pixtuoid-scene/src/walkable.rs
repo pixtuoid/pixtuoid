@@ -94,6 +94,15 @@ pub struct WalkableMask {
 }
 
 impl WalkableMask {
+    /// Try extra obstacles on a copy. Freezing it builds a new routing graph
+    /// without changing this mask if the trial closes a passage.
+    pub(crate) fn to_builder(&self) -> WalkableMaskBuilder {
+        WalkableMaskBuilder {
+            open: self.open.clone(),
+            routed: self.routed,
+        }
+    }
+
     /// The area the coarse routing grid tiles.
     #[inline]
     pub(crate) fn routed(&self) -> Bounds {

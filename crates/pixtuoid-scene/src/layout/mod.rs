@@ -12,6 +12,7 @@ mod compute;
 mod decor;
 mod mask;
 mod placement;
+pub(crate) mod private;
 mod reach;
 mod rooms;
 pub(crate) mod roster;
@@ -372,6 +373,8 @@ pub struct SceneLayout {
     /// Per-agent home desks, indexed floor-locally (read via
     /// [`Self::home_desk`]).
     pub home_desks: Vec<HomeDesk>,
+    /// Accepted plans only, keyed by the same local index as the desk.
+    pub(crate) private_desks: std::collections::BTreeMap<FloorLocalDeskIndex, Bounds>,
     /// Named stops (lounge seats, appliances, meeting slots) agents walk to.
     pub waypoints: Vec<Waypoint>,
     /// Placed potted plants.
@@ -628,6 +631,10 @@ impl SceneLayout {
     /// GROUND rule (invariant #6), so the cell in front of a desk is legitimately
     /// walkable AND legitimately covered — fine to walk THROUGH, wrong to park in.
     pub(crate) fn is_visually_clear(&self, p: Point) -> bool {
+        // Keep resting pets clear of the glass and the chair inside it.
+        if self.private_desks.values().any(|b| b.contains(p)) {
+            return false;
+        }
         !self.fixtures().any(|f| {
             let covers = match f.kind {
                 FixtureKind::Desk(_)
