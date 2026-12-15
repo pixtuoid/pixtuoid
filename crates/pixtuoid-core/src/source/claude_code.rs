@@ -34,7 +34,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Claude Code",
     label_prefix: "cc",
-    verified_version: "2.1.346",
+    verified_version: "2.1.347",
     version_probe: Some(&["claude", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
