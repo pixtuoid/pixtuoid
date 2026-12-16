@@ -3,22 +3,22 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 7994470360657020895
+    agent_id: 8539020766611127838
     source: kimi
-    session_id: session_59f32e84-7467-4af5-81b5-410edf8cbd38
+    session_id: session_5980b25e-43f3-4f45-83c2-dac7faaa2a70
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 7994470360657020895
+    agent_id: 8539020766611127838
     model: __kimi_env_model__
     effort: ~
 - Identity:
-    agent_id: 7994470360657020895
+    agent_id: 8539020766611127838
     source: kimi
-    session_id: session_59f32e84-7467-4af5-81b5-410edf8cbd38
+    session_id: session_5980b25e-43f3-4f45-83c2-dac7faaa2a70
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 7994470360657020895
+    agent_id: 8539020766611127838
 - SessionEnd:
-    agent_id: 7994470360657020895
+    agent_id: 8539020766611127838
     as_child: false

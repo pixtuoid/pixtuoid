@@ -3,55 +3,55 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     source: kimi
-    session_id: session_c4b2e3fe-8c8e-46be-8805-77ce8e92a57a
+    session_id: session_1e479935-c1d4-4d93-a2b3-e2283365811b
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     model: __kimi_env_model__
     effort: ~
 - Identity:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     source: kimi
-    session_id: session_c4b2e3fe-8c8e-46be-8805-77ce8e92a57a
+    session_id: session_1e479935-c1d4-4d93-a2b3-e2283365811b
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 18445671651622824879
-    tool_use_id: call_PpCBbe2uV9DR46Zr
+    agent_id: 776691987758447646
+    tool_use_id: call_PeOFVOKXXTJVaokR
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 18445671651622824879
-    tool_use_id: call_PpCBbe2uV9DR46Zr
+    agent_id: 776691987758447646
+    tool_use_id: call_PeOFVOKXXTJVaokR
     detail:
       Generic:
         display: "Bash: rm NOTE.txt"
 - Identity:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     source: kimi
-    session_id: session_c4b2e3fe-8c8e-46be-8805-77ce8e92a57a
+    session_id: session_1e479935-c1d4-4d93-a2b3-e2283365811b
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     reason: permission
-    tool_use_id: call_PpCBbe2uV9DR46Zr
+    tool_use_id: call_PeOFVOKXXTJVaokR
     tool_name: Bash
 - Identity:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     source: kimi
-    session_id: session_c4b2e3fe-8c8e-46be-8805-77ce8e92a57a
+    session_id: session_1e479935-c1d4-4d93-a2b3-e2283365811b
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 18445671651622824879
-    tool_use_id: call_PpCBbe2uV9DR46Zr
+    agent_id: 776691987758447646
+    tool_use_id: call_PeOFVOKXXTJVaokR
 - Identity:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     source: kimi
-    session_id: session_c4b2e3fe-8c8e-46be-8805-77ce8e92a57a
+    session_id: session_1e479935-c1d4-4d93-a2b3-e2283365811b
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
 - SessionEnd:
-    agent_id: 18445671651622824879
+    agent_id: 776691987758447646
     as_child: false

@@ -3,35 +3,35 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 10618538077290992349
+    agent_id: 11132208106400123059
     source: kimi
-    session_id: session_7107ed1e-c8e1-4ec6-b3b5-794cbcb38e1b
+    session_id: session_fcf2d565-c3b2-45b6-823b-bcf9af368cdf
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 10618538077290992349
+    agent_id: 11132208106400123059
     model: __kimi_env_model__
     effort: ~
 - Identity:
-    agent_id: 10618538077290992349
+    agent_id: 11132208106400123059
     source: kimi
-    session_id: session_7107ed1e-c8e1-4ec6-b3b5-794cbcb38e1b
+    session_id: session_fcf2d565-c3b2-45b6-823b-bcf9af368cdf
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 10618538077290992349
-    tool_use_id: call_z_rB6bBv61wbLG99
+    agent_id: 11132208106400123059
+    tool_use_id: call_AoNApnWpdwN4fwJV
     tool_name: Read
 - ToolUseStart:
-    agent_id: 10618538077290992349
-    tool_use_id: call_z_rB6bBv61wbLG99
+    agent_id: 11132208106400123059
+    tool_use_id: call_AoNApnWpdwN4fwJV
     detail:
       Generic:
         display: Read
 - Identity:
-    agent_id: 10618538077290992349
+    agent_id: 11132208106400123059
     source: kimi
-    session_id: session_7107ed1e-c8e1-4ec6-b3b5-794cbcb38e1b
+    session_id: session_fcf2d565-c3b2-45b6-823b-bcf9af368cdf
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 10618538077290992349
-    tool_use_id: call_z_rB6bBv61wbLG99
+    agent_id: 11132208106400123059
+    tool_use_id: call_AoNApnWpdwN4fwJV
