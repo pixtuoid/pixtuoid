@@ -3,57 +3,57 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     source: jcode
-    session_id: session_gorilla_1797308698192_ce19f7a87861330f
+    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Rename:
-    agent_id: 11087964044207358860
-    label: jc·gorilla
+    agent_id: 670675445857933844
+    label: jc·cat
 - ModelInfo:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     source: jcode
-    session_id: session_gorilla_1797308698192_ce19f7a87861330f
+    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 11087964044207358860
-    label: jc·gorilla
+    agent_id: 670675445857933844
+    label: jc·cat
 - ToolUseStart:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     tool_use_id: ~
     detail:
       Generic:
         display: read
 - Identity:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     source: jcode
-    session_id: session_gorilla_1797308698192_ce19f7a87861330f
+    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 11087964044207358860
-    label: jc·gorilla
+    agent_id: 670675445857933844
+    label: jc·cat
 - ToolUseEnd:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     tool_use_id: ~
 - Identity:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     source: jcode
-    session_id: session_gorilla_1797308698192_ce19f7a87861330f
+    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 11087964044207358860
-    label: jc·gorilla
+    agent_id: 670675445857933844
+    label: jc·cat
 - ModelInfo:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     model: hermetic
     effort: ~
 - TurnEnd:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
 - SessionEnd:
-    agent_id: 11087964044207358860
+    agent_id: 670675445857933844
     as_child: false
