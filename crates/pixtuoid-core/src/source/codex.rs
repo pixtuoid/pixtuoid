@@ -37,7 +37,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Codex CLI",
     label_prefix: "cx",
-    verified_version: "0.177.4",
+    verified_version: "0.178.0",
     version_probe: Some(&["codex", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
