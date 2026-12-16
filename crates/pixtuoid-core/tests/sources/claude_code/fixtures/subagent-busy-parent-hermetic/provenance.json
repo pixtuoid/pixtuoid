@@ -1,8 +1,8 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.347 (Claude Code)",
-  "captured": "2026-12-15",
+  "version": "2.1.348 (Claude Code)",
+  "captured": "2026-12-16",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
@@ -49,12 +49,12 @@
     }
   },
   "sentinel_reads": {
-    "4088e55f-7399-45fb-8a47-b8b45fb251b8.jsonl": [
+    "7815f556-0e5c-495b-8d13-2644f7923efb.jsonl": [
       "12:/message/usage/cache_creation_input_tokens",
       "13:/message/usage/cache_creation_input_tokens",
       "18:/message/usage/cache_creation_input_tokens"
     ],
-    "4088e55f-7399-45fb-8a47-b8b45fb251b8/subagents/agent-a70e76f5b00b606d3.jsonl": [
+    "7815f556-0e5c-495b-8d13-2644f7923efb/subagents/agent-ac05a9391e46d8f8f.jsonl": [
       "10:/message/usage/cache_creation_input_tokens",
       "14:/message/usage/cache_creation_input_tokens"
     ]
