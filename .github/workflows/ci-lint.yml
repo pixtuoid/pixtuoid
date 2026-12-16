@@ -40,7 +40,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       # No setup-cargo-just: nothing compiles here, so the runner's preinstalled
       # cargo is enough — but cargo-deny DOES shell out to `cargo metadata`.
@@ -51,13 +50,25 @@ jobs:
       # Both verdicts show: a red deny must not hide arch.
       - if: ${{ !cancelled() }}
         run: just arch
-      - uses: ./.github/actions/path-changed
-        id: lockfile
+
+  # Judges only the dependencies a PR adds or changes, in every manifest the
+  # dependency graph reads: an advisory published against code the PR leaves
+  # alone is audit.yml's to catch on main, not this PR's to fail on.
+  dependency-review:
+    name: dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          # deny.toml decides the verdict as much as the graph does.
-          paths: Cargo.lock deny.toml
-      - if: steps.lockfile.outputs.changed == 'true'
-        run: just deny-advisories
+          # Every scope ships: the site and the extension are built from their
+          # devDependencies.
+          fail-on-scopes: runtime, development, unknown
+          # Read only off a PR, whose own refs the action takes
+          # (README's base-ref/head-ref row). A push or dispatch is a merged
+          # PR's tree, already judged, so it compares that tree with itself.
+          base-ref: ${{ github.sha }}
+          head-ref: ${{ github.sha }}
 
   machete:
     name: unused deps

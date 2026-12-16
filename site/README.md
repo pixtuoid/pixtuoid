@@ -42,8 +42,6 @@ and `just site-e2e` runs the Playwright smoke suite. Use `just site-e2e`, not
 `npm run e2e`: it builds the wasm, renders the demos and builds the site
 first, and `npm run e2e` only previews the `dist/` already there.
 
-- **`audit` runs last** on purpose: it reads advisories live, so a stranger's
-  publish would otherwise stop every check after it.
 - **npm must be in the range `package.json`'s `engines.npm` names**, which
   `.npmrc`'s `engine-strict` enforces
   ([package.json](https://docs.npmjs.com/cli/v12/configuring-npm/package-json/#engines)).
@@ -53,8 +51,8 @@ first, and `npm run e2e` only previews the `dist/` already there.
   ([config](https://docs.npmjs.com/cli/v12/using-npm/config/#strict-allow-scripts)).
 
 In CI, `.github/workflows/site.yml` runs `verify`'s checks, the e2e and
-Lighthouse. It runs `audit` only when a PR changes `package.json` or
-`package-lock.json`; `audit.yml` runs it daily. `.github/workflows/pages.yml`
+Lighthouse. `audit` runs daily in `audit.yml`; a PR's new dependencies are
+judged by ci-lint's dependency-review job. `.github/workflows/pages.yml`
 deploys.
 
 ## Design

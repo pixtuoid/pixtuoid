@@ -339,8 +339,8 @@ machete:
 deny:
     cargo deny check bans licenses sources
 
-# Advisories judge the whole graph, so they run where it or its policy changes
-# (ci-lint's deny job) and on audit.yml's schedule.
+# Advisories judge the whole graph, so they run on audit.yml's schedule; a PR's
+# new dependencies are ci-lint's dependency-review job's.
 [doc('RustSec advisory gate over the whole dependency graph')]
 [group('rust')]
 deny-advisories:
