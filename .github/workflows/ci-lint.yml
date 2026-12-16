@@ -74,8 +74,8 @@ jobs:
           # devDependencies.
           fail-on-scopes: runtime, development, unknown
           # Set refs override the event's (src/git-refs.ts at this sha), so a
-          # PR passes its own. A push or dispatch is a merged PR's tree,
-          # already judged, so it compares that tree with itself.
+          # PR passes its own. A push or dispatch has no PR, so it compares the
+          # tree with itself; a main push's tree was judged on its PR.
           base-ref: ${{ github.event.pull_request.base.sha || github.sha }}
           head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
