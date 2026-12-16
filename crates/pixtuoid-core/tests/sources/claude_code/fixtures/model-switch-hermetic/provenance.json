@@ -1,8 +1,8 @@
 {
   "origin": "recorded",
   "cli": "claude",
-  "version": "2.1.347 (Claude Code)",
-  "captured": "2026-12-15",
+  "version": "2.1.348 (Claude Code)",
+  "captured": "2026-12-16",
   "command": "just hermetic --record claude-code",
   "deidentified": {
     "method": "decoder-allowlist",
