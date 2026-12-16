@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.177.4",
-  "captured": "2026-12-13",
+  "version": "codex-cli 0.178.0",
+  "captured": "2026-12-16",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 83
   },
-  "aimock": "1.49.0",
+  "aimock": "1.49.2",
   "script": "tests/sources/codex/hermetic/code-mode-gate.json",
   "dropped": {
     "os": "macos",
@@ -30,7 +30,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-12T22-03-57-01a26e00-3866-7503-832f-966d38f86c7c.jsonl": [
+    "rollout-2026-12-16T03-53-35-01a27cfb-ef8d-7302-8606-7070e2e15080.jsonl": [
       "6:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
