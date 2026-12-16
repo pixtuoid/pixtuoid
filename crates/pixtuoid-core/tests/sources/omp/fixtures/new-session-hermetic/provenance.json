@@ -1,8 +1,8 @@
 {
   "origin": "recorded",
   "cli": "omp",
-  "version": "omp/19.6.1",
-  "captured": "2026-12-15",
+  "version": "omp/19.7.0",
+  "captured": "2026-12-16",
   "command": "just hermetic --record omp",
   "deidentified": {
     "method": "decoder-allowlist",
@@ -20,7 +20,7 @@
     }
   },
   "sentinel_reads": {
-    "2026-12-15T04-29-14-791Z_01a277f6-38a7-74c5-a218-c199292668d2.jsonl": [
+    "2026-12-16T03-41-17-571Z_01a27cf0-ad83-755e-8b88-b7d20e58245e.jsonl": [
       "1:/title"
     ]
   }
