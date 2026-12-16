@@ -1,8 +1,8 @@
 class Pixtuoid < Formula
   desc "Terminal pixel-art office for AI coding agents"
-  homepage "https://github.com/IvanWng97/pixtuoid"
+  homepage "https://github.com/pixtuoid/pixtuoid"
   license "MIT"
-  head "https://github.com/IvanWng97/pixtuoid.git", branch: "main"
+  head "https://github.com/pixtuoid/pixtuoid.git", branch: "main"
 
   depends_on "pkgconf" => :build
   depends_on "rust" => :build
