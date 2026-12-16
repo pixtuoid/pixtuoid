@@ -70,9 +70,13 @@ jobs:
     steps:
       - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          # Every scope ships: the site and the extension are built from their
-          # devDependencies.
+          # A devDependency builds what ships (astro builds the site), and an
+          # entry the graph can't scope fails closed rather than going unjudged.
           fail-on-scopes: runtime, development, unknown
+          # The scorecard lookups call deps.dev with no error handling, and a
+          # failed one fails the job (src/scorecard.ts at this sha); nothing
+          # here reads the scores.
+          show-openssf-scorecard: false
           # Set refs override the event's (src/git-refs.ts at this sha), so a
           # PR passes its own. A push or dispatch has no PR, so it compares the
           # tree with itself; a main push's tree was judged on its PR.
