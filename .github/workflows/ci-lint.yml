@@ -40,6 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       # No setup-cargo-just: nothing compiles here, so the runner's preinstalled
       # cargo is enough — but cargo-deny DOES shell out to `cargo metadata`.
@@ -50,6 +51,14 @@ jobs:
       # Both verdicts show: a red deny must not hide arch.
       - if: ${{ !cancelled() }}
         run: just arch
+      # deny.toml's advisory policy shows its effect only over the whole graph;
+      # a PR's new crates are dependency-review's.
+      - uses: ./.github/actions/path-changed
+        id: policy
+        with:
+          paths: deny.toml
+      - if: steps.policy.outputs.changed == 'true'
+        run: just deny-advisories
 
   # Judges only the dependencies a PR adds or changes, in every manifest the
   # dependency graph reads: an advisory published against code the PR leaves
@@ -64,11 +73,11 @@ jobs:
           # Every scope ships: the site and the extension are built from their
           # devDependencies.
           fail-on-scopes: runtime, development, unknown
-          # Read only off a PR, whose own refs the action takes
-          # (README's base-ref/head-ref row). A push or dispatch is a merged
-          # PR's tree, already judged, so it compares that tree with itself.
-          base-ref: ${{ github.sha }}
-          head-ref: ${{ github.sha }}
+          # Set refs override the event's (src/git-refs.ts at this sha), so a
+          # PR passes its own. A push or dispatch is a merged PR's tree,
+          # already judged, so it compares that tree with itself.
+          base-ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
   machete:
     name: unused deps
