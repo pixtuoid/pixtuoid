@@ -247,6 +247,9 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
     // halo) out of it.
     let pre_floor_fixtures = ctx.buf.clone();
     paint_backdrop(ctx, &backdrop, Wash::Washed);
+    for &bounds in ctx.layout.private_desks.values() {
+        crate::cutaway::private::paint(ctx.buf, bounds, 1);
+    }
     wash_since(ctx.buf, &pre_floor_fixtures, look.object_wash);
 
     let shadow_strength = crate::ground::shadow_strength(look.darkness);

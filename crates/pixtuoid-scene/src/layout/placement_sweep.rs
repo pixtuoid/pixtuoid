@@ -11,6 +11,55 @@ use super::mask::pantry_ground_rect;
 use super::placement::rects_overlap;
 use super::*;
 
+#[test]
+fn private_offices_leave_the_door_desks_and_waypoints_connected() {
+    let mut accepted = 0;
+    let mut declined = 0;
+    let min = min_layout_size();
+    for (w, h) in [(min.w, min.h), (158, 94), (192, 156), (240, 180)] {
+        for seed in [0, 1, 42] {
+            let mut layout = SceneLayout::compute(Viewport::full(w, h), None, seed).unwrap();
+            let seats: Vec<_> = (0..layout.home_desks.len())
+                .map(FloorLocalDeskIndex)
+                .collect();
+            layout.add_private_offices(&seats);
+            for seat in seats {
+                let desk = layout.home_desk(seat).unwrap();
+                if let Some(bounds) = layout.private_desks.get(&seat) {
+                    assert_eq!(desk.facing, Facing::South);
+                    assert!(
+                        layout
+                            .fixtures()
+                            .all(|f| f.kind == super::roster::FixtureKind::Desk(seat)
+                                || !bounds.overlaps(f.visual))
+                    );
+                    assert!(!layout.is_visually_clear(Point {
+                        x: bounds.x,
+                        y: bounds.y + 1
+                    }));
+                    assert!(!layout.is_walkable(bounds.x, desk.at.y));
+                    assert!(!layout.is_walkable(bounds.right() - 1, desk.at.y));
+                    accepted += 1;
+                } else if desk.facing == Facing::South {
+                    declined += 1;
+                }
+            }
+            for check in [
+                walkable_is_one_connected_region,
+                every_home_desk_approach_is_routable_from_the_door,
+                every_wander_destination_is_routable_from_its_desk,
+            ] {
+                let violations = check(w, h, seed, &layout);
+                assert!(violations.is_empty(), "{violations:?}");
+            }
+        }
+    }
+    assert!(
+        accepted > 0 && declined > 0,
+        "the sweep must exercise both outcomes"
+    );
+}
+
 /// The sweep's size axis: the forced-single-pod widths (floored by
 /// `MIN_LAYOUT_W`), the SHORT band the derived height floor opened (46-58
 /// units = 24-30 rows, which the old hand-written floor refused sight-unseen), the

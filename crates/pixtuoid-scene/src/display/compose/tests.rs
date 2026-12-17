@@ -1054,6 +1054,7 @@ pub(crate) fn cap_rider(list: &DisplayList<'_>) -> crate::display::effects::Ridi
 pub(crate) fn kind_name(kind: &PieceKind) -> &'static str {
     match kind {
         PieceKind::WallSeg { .. } => "wall",
+        PieceKind::PrivateOffice { .. } => "private office",
         PieceKind::Desk { .. } => "desk",
         PieceKind::DeskFront { .. } => "desk front",
         PieceKind::Chair { .. } => "chair",

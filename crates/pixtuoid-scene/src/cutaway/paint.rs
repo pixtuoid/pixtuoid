@@ -379,6 +379,7 @@ fn mark(
             marks,
         ),
         PieceKind::Window { .. }
+        | PieceKind::PrivateOffice { .. }
         | PieceKind::WallSeg { .. }
         | PieceKind::Chair { .. }
         | PieceKind::DeskProp(_)
@@ -618,6 +619,9 @@ fn paint_piece(
     buf: &mut RgbBuffer,
 ) {
     match *kind {
+        PieceKind::PrivateOffice { bounds } => {
+            crate::cutaway::private::paint(buf, bounds, scale.get());
+        }
         PieceKind::Desk { at, desk, screen } => {
             paint_desk(at, desk, screen, (pack, scale), &mut cache.art, buf);
         }
