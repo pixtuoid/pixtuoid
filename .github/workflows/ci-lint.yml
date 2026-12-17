@@ -51,13 +51,37 @@ jobs:
       # Both verdicts show: a red deny must not hide arch.
       - if: ${{ !cancelled() }}
         run: just arch
+      # deny.toml's advisory policy shows its effect only over the whole graph;
+      # a PR's new crates are dependency-review's.
       - uses: ./.github/actions/path-changed
-        id: lockfile
+        id: policy
         with:
-          # deny.toml decides the verdict as much as the graph does.
-          paths: Cargo.lock deny.toml
-      - if: steps.lockfile.outputs.changed == 'true'
+          paths: deny.toml
+      - if: steps.policy.outputs.changed == 'true'
         run: just deny-advisories
+
+  # Judges only the dependencies a PR adds or changes, in every manifest the
+  # dependency graph reads: an advisory published against code the PR leaves
+  # alone is Dependabot alerts' to report, not this PR's to fail on.
+  dependency-review:
+    name: dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          # A devDependency builds what ships (astro builds the site), and an
+          # entry the graph can't scope fails closed rather than going unjudged.
+          fail-on-scopes: runtime, development, unknown
+          # The scorecard lookups call deps.dev with no error handling, and a
+          # failed one fails the job (src/scorecard.ts at this sha); nothing
+          # here reads the scores.
+          show-openssf-scorecard: false
+          # Set refs override the event's (src/git-refs.ts at this sha), so a
+          # PR passes its own. A push or dispatch has no PR, so it compares the
+          # tree with itself; a main push's tree was judged on its PR.
+          base-ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
   machete:
     name: unused deps

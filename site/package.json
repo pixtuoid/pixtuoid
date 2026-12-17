@@ -22,7 +22,7 @@
     "test:demos": "node --test \"config/**/*.demos.mjs\"",
     "check:docs": "node config/assert-docs-rendered.mjs dist",
     "audit": "npm audit --audit-level=low",
-    "verify": "npm run format:check && npm run lint && npm run check && npm run knip && npm run test:unit && npm run test:demos && npm run build && npm run check:docs && npm run audit",
+    "verify": "npm run format:check && npm run lint && npm run check && npm run knip && npm run test:unit && npm run test:demos && npm run build && npm run check:docs",
     "lighthouse": "lhci autorun",
     "e2e": "playwright test"
   },
@@ -64,7 +64,8 @@
   "overrides": {
     "esbuild": "0.28.1",
     "glob": "^14.0.2",
-    "minimatch": "^11.0.1"
+    "minimatch": "^11.0.1",
+    "css-what": "^8.1.0"
   },
   "allowScripts": {
     "esbuild@0.28.1": true,
