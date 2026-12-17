@@ -42,7 +42,6 @@ use window::{FloatingApp, FloatingEvent};
 pub(crate) fn run(
     cfg: RunConfig,
     notify_ready: bool,
-    title_bar: bool,
 ) -> Result<Option<crate::runtime::QuitSignal>> {
     let RunConfig {
         socket,
@@ -68,7 +67,7 @@ pub(crate) fn run(
     crate::runtime::on_runtime(|rt| {
         let mut builder = EventLoop::<FloatingEvent>::with_user_event();
         #[cfg(target_os = "macos")]
-        if !title_bar {
+        if !floating_cfg.title_bar {
             // Keep the ambient window out of the Dock. A window with a
             // minimize button keeps the default Dock entry for restoring it.
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -96,7 +95,6 @@ pub(crate) fn run(
         let mut app = FloatingApp::new(
             floating_cfg,
             window::Appearance {
-                title_bar,
                 theme,
                 motion: motion.or(pixtuoid_scene::anim::Motion::Full),
             },

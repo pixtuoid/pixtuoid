@@ -23,7 +23,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
 use super::cadence::Due;
-use super::geometry::{DESKTOP_UNIT, Monitor};
+use super::geometry::{DESKTOP_UNIT, Monitor, OPENING_CORNER};
 use super::offscreen::{OfficeRenderer, WindowFrame};
 use crate::config::{self, FloatingConfig};
 use pixtuoid_scene::cutaway::chrome_cell;
@@ -44,7 +44,6 @@ pub(crate) enum FloatingEvent {
 
 pub(crate) struct FloatingApp {
     cfg: FloatingConfig,
-    title_bar: bool,
     theme: &'static Theme,
     pack: std::sync::Arc<OfficeArt>,
     config_path: PathBuf,
@@ -144,7 +143,6 @@ pub(crate) struct Settings {
 
 /// How the office looks and moves.
 pub(crate) struct Appearance {
-    pub(crate) title_bar: bool,
     pub(crate) theme: &'static Theme,
     pub(crate) motion: pixtuoid_scene::anim::Motion,
 }
@@ -205,11 +203,7 @@ impl crate::panels::Office for WindowOffice<'_> {
 impl FloatingApp {
     pub(crate) fn new(
         cfg: FloatingConfig,
-        Appearance {
-            title_bar,
-            theme,
-            motion,
-        }: Appearance,
+        Appearance { theme, motion }: Appearance,
         pack: OfficeArt,
         pets: Vec<pixtuoid_scene::pet::Pet>,
         Settings {
@@ -253,7 +247,6 @@ impl FloatingApp {
         });
         Ok(Self {
             cfg,
-            title_bar,
             theme,
             pack,
             config_path,
@@ -598,15 +591,22 @@ impl super::lifecycle::Teardown for FloatingApp {
         let Some(window) = &self.window else {
             return;
         };
-        let scale = window.scale_factor();
-        let size = window.inner_size().to_logical::<u32>(scale);
+        // A minimized window reports no frame to reopen at: 0x0 and an
+        // off-screen spot on Windows.
+        let frame = (window.is_minimized() != Some(true)).then(|| {
+            let scale = window.scale_factor();
+            let size = window.inner_size().to_logical::<u32>(scale);
+            config::FloatingFrame {
+                width: size.width,
+                height: size.height,
+                position: window
+                    .outer_position()
+                    .ok()
+                    .map(|p| DESKTOP_UNIT.spot(p, scale)),
+            }
+        });
         let save = config::FloatingSave {
-            width: size.width,
-            height: size.height,
-            position: window
-                .outer_position()
-                .ok()
-                .map(|p| DESKTOP_UNIT.spot(p, scale)),
+            frame,
             zoom: self.zoom,
         };
         self.saves.save(move |path| {
@@ -667,7 +667,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         }
         let min = super::geometry::min_window(self.pack.max_density_variant());
         let size = LogicalSize::new(self.cfg.width, self.cfg.height);
-        let mut attrs = window_attributes(self.title_bar)
+        let mut attrs = window_attributes(self.cfg.title_bar)
             .with_inner_size(size)
             .with_min_inner_size(min);
         let monitors = event_loop.available_monitors().map(|m| Monitor {
@@ -676,10 +676,14 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             scale: m.scale_factor(),
         });
         // A spot on a disconnected monitor would put the window out of reach.
-        if let Some(spot) = self.cfg.position
-            && DESKTOP_UNIT.on_a_monitor(spot, size, monitors)
-        {
-            attrs = attrs.with_position(DESKTOP_UNIT.place(spot));
+        let spot = self
+            .cfg
+            .position
+            .filter(|&spot| DESKTOP_UNIT.on_a_monitor(spot, size, monitors))
+            .map(|spot| DESKTOP_UNIT.place(spot));
+        if let Some(spot) = spot {
+            // Kept where `then_moves` too, so the window opens on its saved screen.
+            attrs = attrs.with_position(spot);
         }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -690,6 +694,11 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 return;
             }
         };
+        if let Some(spot) = spot
+            && OPENING_CORNER.then_moves()
+        {
+            window.set_outer_position(spot);
+        }
         let proxy = self.proxy.clone();
         let gpu = match super::gpu::Gpu::for_window(
             Arc::clone(&window),

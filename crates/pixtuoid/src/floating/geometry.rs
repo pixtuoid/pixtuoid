@@ -29,6 +29,32 @@ pub(crate) const DESKTOP_UNIT: DesktopUnit = if cfg!(target_os = "macos") {
     DesktopUnit::Pixels
 };
 
+/// The corner of a window that `WindowAttributes::with_position` places.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpeningCorner {
+    /// macOS's: the content's, a title bar above it (winit-0.30.13
+    /// `window.rs:237-241`).
+    Content,
+    /// The frame's, the one `outer_position` reports (`window.rs:242-245`).
+    Frame,
+}
+
+/// The opening corner of the platform this builds for.
+pub(crate) const OPENING_CORNER: OpeningCorner = if cfg!(target_os = "macos") {
+    OpeningCorner::Content
+} else {
+    OpeningCorner::Frame
+};
+
+impl OpeningCorner {
+    /// Whether a window opened at its saved spot is then moved to it by
+    /// `set_outer_position`: the spot is saved from `outer_position`, and a
+    /// title bar puts the content's corner below that.
+    pub(crate) fn then_moves(self) -> bool {
+        matches!(self, Self::Content)
+    }
+}
+
 /// A window's position in a [`DesktopUnit`], the one it is saved, checked
 /// and restored in: its own type, so a position in another unit can't pass
 /// for it.
@@ -508,6 +534,29 @@ mod tests {
                 boot_capacities_for_window(PhysicalSize::new(w, h), density(), Zoom::default()),
                 floor_caps_for_buffer(office.w, office.h),
             );
+        }
+    }
+
+    /// A window with a title bar reopens where it closed, launch after
+    /// launch, on a model of each platform's opening corner: the drift is one
+    /// title bar a launch, so no real height has to be known.
+    #[test]
+    fn a_titled_window_reopens_where_it_closed() {
+        const TITLE_BAR: i32 = 28;
+        let closed_at = DesktopSpot { x: 100, y: 200 };
+        for corner in [OpeningCorner::Content, OpeningCorner::Frame] {
+            let mut saved = closed_at;
+            for _launch in 0..3 {
+                let opened = match corner {
+                    OpeningCorner::Content => DesktopSpot {
+                        y: saved.y - TITLE_BAR,
+                        ..saved
+                    },
+                    OpeningCorner::Frame => saved,
+                };
+                saved = if corner.then_moves() { saved } else { opened };
+            }
+            assert_eq!(saved, closed_at, "{corner:?}");
         }
     }
 
