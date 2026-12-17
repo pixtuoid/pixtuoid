@@ -62,7 +62,7 @@ jobs:
 
   # Judges only the dependencies a PR adds or changes, in every manifest the
   # dependency graph reads: an advisory published against code the PR leaves
-  # alone is audit.yml's to catch on main, not this PR's to fail on.
+  # alone is Dependabot alerts' to report, not this PR's to fail on.
   dependency-review:
     name: dependency review
     runs-on: ubuntu-latest
