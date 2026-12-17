@@ -36,7 +36,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-npm
         with:
@@ -62,12 +61,3 @@ jobs:
       - run: npm test
       - run: npx eslint .
       - run: npx prettier --check .
-      - uses: ./.github/actions/path-changed
-        id: lockfile
-        with:
-          # package.json holds the audit script and its level.
-          paths: integrations/raycast/package-lock.json integrations/raycast/package.json
-      # LAST: it resolves advisories live, so at step one someone else's publish
-      # skips every check below it (#846/#848).
-      - if: steps.lockfile.outputs.changed == 'true'
-        run: npm run audit

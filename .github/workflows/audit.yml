@@ -1,7 +1,8 @@
 name: security audit
 
 # A dependency set that did not change still meets new advisories: this
-# judges each one daily, and a PR judges only the lockfiles it changes.
+# judges each one daily, and a PR judges only the dependencies it changes
+# (ci-lint's dependency-review job).
 on:
   schedule:
     - cron: "0 6 * * *"

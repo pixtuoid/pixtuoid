@@ -20,7 +20,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-npm
         with:
@@ -30,14 +29,6 @@ jobs:
       - run: npm run check
       - run: npm run knip
       - run: npm run test:unit
-      - uses: ./.github/actions/path-changed
-        id: lockfile
-        with:
-          # package.json holds the audit script and its level.
-          paths: site/package-lock.json site/package.json
-      # LAST: it resolves advisories live (#846/#848).
-      - if: steps.lockfile.outputs.changed == 'true'
-        run: npm run audit
 
   # A PR that changes the page, a doc it renders, its web crates or a demo
   # input outside the Rust workspace runs `check` on the light tier too, so a
