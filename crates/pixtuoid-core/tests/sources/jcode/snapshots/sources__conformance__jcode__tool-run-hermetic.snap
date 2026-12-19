@@ -3,57 +3,57 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     source: jcode
-    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
+    session_id: session_palmtree_1797689319349_2529d84b78ccf63c
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Rename:
-    agent_id: 670675445857933844
-    label: jc·cat
+    agent_id: 9091620287348218431
+    label: jc·palmtree
 - ModelInfo:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     source: jcode
-    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
+    session_id: session_palmtree_1797689319349_2529d84b78ccf63c
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 670675445857933844
-    label: jc·cat
+    agent_id: 9091620287348218431
+    label: jc·palmtree
 - ToolUseStart:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     tool_use_id: ~
     detail:
       Generic:
         display: read
 - Identity:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     source: jcode
-    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
+    session_id: session_palmtree_1797689319349_2529d84b78ccf63c
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 670675445857933844
-    label: jc·cat
+    agent_id: 9091620287348218431
+    label: jc·palmtree
 - ToolUseEnd:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     tool_use_id: ~
 - Identity:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     source: jcode
-    session_id: session_cat_1797392305553_2cc6ff0dfb3ab3d0
+    session_id: session_palmtree_1797689319349_2529d84b78ccf63c
     cwd: /private/tmp/pixtuoid-capture/proj
 - Rename:
-    agent_id: 670675445857933844
-    label: jc·cat
+    agent_id: 9091620287348218431
+    label: jc·palmtree
 - ModelInfo:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     model: hermetic
     effort: ~
 - TurnEnd:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
 - SessionEnd:
-    agent_id: 670675445857933844
+    agent_id: 9091620287348218431
     as_child: false
