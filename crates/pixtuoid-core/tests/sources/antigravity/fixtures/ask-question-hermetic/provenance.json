@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "agy",
-  "version": "1.5.31",
-  "captured": "2026-12-15",
+  "version": "1.6.1",
+  "captured": "2026-12-19",
   "command": "just hermetic --record antigravity",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 41
   },
-  "aimock": "1.49.2",
+  "aimock": "1.50.0",
   "script": "tests/sources/antigravity/hermetic/ask-question.json",
   "dropped": {
     "os": "macos",
