@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "opencode",
-  "version": "opencode v2.5.1",
-  "captured": "2026-12-11",
+  "version": "opencode v2.6.4",
+  "captured": "2026-12-19",
   "command": "just hermetic --record opencode",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 3
   },
-  "aimock": "1.49.0",
+  "aimock": "1.50.0",
   "script": "tests/sources/opencode/hermetic/subagent.json",
   "dropped": {
     "os": "macos",
