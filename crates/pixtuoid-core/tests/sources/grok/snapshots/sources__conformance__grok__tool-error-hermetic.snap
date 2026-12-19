@@ -3,52 +3,52 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     source: grok
-    session_id: b2f05791-84b3-49b5-838b-87cf27e6bb69
+    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
     cwd: /pixtuoid/harness
     parent_id: ~
 - SessionStart:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     source: grok
-    session_id: b2f05791-84b3-49b5-838b-87cf27e6bb69
+    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     source: grok
-    session_id: b2f05791-84b3-49b5-838b-87cf27e6bb69
+    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     turn:
-      Id: 5ef1c426-1672-4cae-b14b-edf52f95e01e
+      Id: 9834a7e2-8fc0-4cbe-9f05-83c1eec1a3cb
 - Identity:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     source: grok
-    session_id: b2f05791-84b3-49b5-838b-87cf27e6bb69
+    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 14416883036699173136
-    tool_use_id: call_USC2BeAgHnb2oCwG
+    agent_id: 3908210441552853806
+    tool_use_id: call_D2fmeaeA9V77Xhhf
     detail:
       Generic:
         display: hermetic__probe
 - Identity:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     source: grok
-    session_id: b2f05791-84b3-49b5-838b-87cf27e6bb69
+    session_id: ef59fa73-d942-438d-8b8d-6224bd804e00
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 14416883036699173136
-    tool_use_id: call_USC2BeAgHnb2oCwG
+    agent_id: 3908210441552853806
+    tool_use_id: call_D2fmeaeA9V77Xhhf
 - TurnEnd:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     turn:
-      Id: 5ef1c426-1672-4cae-b14b-edf52f95e01e
+      Id: 9834a7e2-8fc0-4cbe-9f05-83c1eec1a3cb
 - SessionEnd:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806
     as_child: false
 - TurnEnd:
-    agent_id: 14416883036699173136
+    agent_id: 3908210441552853806

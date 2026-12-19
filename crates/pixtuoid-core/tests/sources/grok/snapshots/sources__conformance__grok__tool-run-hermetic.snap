@@ -3,52 +3,52 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
+    session_id: e3eebeed-7d69-4c94-9896-3d5e5a353426
     cwd: /pixtuoid/harness
     parent_id: ~
 - SessionStart:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
+    session_id: e3eebeed-7d69-4c94-9896-3d5e5a353426
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
+    session_id: e3eebeed-7d69-4c94-9896-3d5e5a353426
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - TurnStart:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     turn:
-      Id: fee7fbaa-2c9f-4b49-8bd4-887f511d4d4d
+      Id: 3fc13d1b-7a0a-4482-a89d-49e9b2a6a059
 - Identity:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
+    session_id: e3eebeed-7d69-4c94-9896-3d5e5a353426
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 2995806211901201735
-    tool_use_id: call_g3V2ZfZcqTmJnLkI
+    agent_id: 1085317899222588917
+    tool_use_id: call_6Rqk4xdmdUp9agdX
     detail:
       Generic:
         display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
 - Identity:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     source: grok
-    session_id: 472475e3-4efe-4e78-a1dc-30e630ab705b
+    session_id: e3eebeed-7d69-4c94-9896-3d5e5a353426
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 2995806211901201735
-    tool_use_id: call_g3V2ZfZcqTmJnLkI
+    agent_id: 1085317899222588917
+    tool_use_id: call_6Rqk4xdmdUp9agdX
 - TurnEnd:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     turn:
-      Id: fee7fbaa-2c9f-4b49-8bd4-887f511d4d4d
-- TurnEnd:
-    agent_id: 2995806211901201735
+      Id: 3fc13d1b-7a0a-4482-a89d-49e9b2a6a059
 - SessionEnd:
-    agent_id: 2995806211901201735
+    agent_id: 1085317899222588917
     as_child: false
+- TurnEnd:
+    agent_id: 1085317899222588917
