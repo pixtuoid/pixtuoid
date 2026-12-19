@@ -3,84 +3,84 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     model: deepseek-flash
     effort: high
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - Usage:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     fresh_tokens: 19
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 11105130121512130261
-    tool_use_id: toolu_DcqxGz6EchsLlD6p
+    agent_id: 613861715849026661
+    tool_use_id: toolu_fznPeo8rg2PBZdm-
     detail:
       Generic:
         display: bash
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     reason: "bash: escalate sandbox to danger-full-access: The note needs wider access."
-    tool_use_id: toolu_DcqxGz6EchsLlD6p
+    tool_use_id: toolu_fznPeo8rg2PBZdm-
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 11105130121512130261
-    tool_use_id: toolu_DcqxGz6EchsLlD6p
+    agent_id: 613861715849026661
+    tool_use_id: toolu_fznPeo8rg2PBZdm-
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 11105130121512130261
-    tool_use_id: toolu_DcqxGz6EchsLlD6p
+    agent_id: 613861715849026661
+    tool_use_id: toolu_fznPeo8rg2PBZdm-
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - Usage:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     fresh_tokens: 19
 - Identity:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     source: dsh
-    session_id: session-07d8adc2-432d-4c2f-8bc8-d533269aef36
+    session_id: session-5e1fcc56-9f05-4dfb-8f93-a66e6fcfc3fb
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
 - SessionEnd:
-    agent_id: 11105130121512130261
+    agent_id: 613861715849026661
     as_child: false
