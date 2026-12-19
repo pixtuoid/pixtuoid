@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "omp",
-  "version": "omp/19.7.0",
-  "captured": "2026-12-16",
+  "version": "omp/19.8.4",
+  "captured": "2026-12-19",
   "command": "just hermetic --record omp",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 112
   },
-  "aimock": "1.49.2",
+  "aimock": "1.50.0",
   "script": "tests/sources/omp/hermetic/ask.json",
   "dropped": {
     "os": "macos",
@@ -34,7 +34,7 @@
     }
   },
   "sentinel_reads": {
-    "2026-12-16T03-40-20-268Z_01a27cef-cdac-7771-9e2d-d544c575ebdd.jsonl": [
+    "2026-12-19T14-16-28-568Z_01a28ea9-4898-7661-8bcb-deed818ac1f3.jsonl": [
       "10:/message/usage/cacheWrite",
       "11:/usage/cacheWrite",
       "4:/usage/cacheWrite",
