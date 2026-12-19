@@ -25,7 +25,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Antigravity CLI",
     label_prefix: "ag",
-    verified_version: "1.5.31",
+    verified_version: "1.6.1",
     version_probe: Some(&["agy", "--version"]),
     home_env: None,
     kind: SourceKind::Agent {
