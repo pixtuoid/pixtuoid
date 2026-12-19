@@ -3,70 +3,70 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - TurnStart:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     turn:
-      Id: 01a27cfc-73ca-7260-85cd-7c2bdc4920a5
+      Id: 01a28ea9-0f30-74e2-b070-07f4b31aed6c
 - ModelInfo:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     model: gpt-5.5
     effort: high
 - ToolUseStart:
-    agent_id: 80797430313578608
-    tool_use_id: call_ZWd1n601Y9PShJ6v
+    agent_id: 11512229085509696556
+    tool_use_id: call_00U9Npw2v_2rMBk7
     detail:
       Generic:
         display: exec
 - ToolUseEnd:
-    agent_id: 80797430313578608
-    tool_use_id: call_ZWd1n601Y9PShJ6v
+    agent_id: 11512229085509696556
+    tool_use_id: call_00U9Npw2v_2rMBk7
 - Usage:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     fresh_tokens: 19
     reading_id: "19"
 - ToolUseStart:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     tool_use_id: call_hermetic_wait_cell_1
     detail:
       Generic:
         display: wait
 - ToolUseEnd:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     tool_use_id: call_hermetic_wait_cell_1
 - Usage:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     fresh_tokens: 19
     reading_id: "38"
 - Usage:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     fresh_tokens: 19
     reading_id: "57"
 - TurnEnd:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     turn:
-      Id: 01a27cfc-73ca-7260-85cd-7c2bdc4920a5
+      Id: 01a28ea9-0f30-74e2-b070-07f4b31aed6c
 - SessionStart:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     source: codex
-    session_id: 01a27cfc-7390-7fe0-b691-1aa2c34357e8
+    session_id: 01a28ea9-0f00-7212-b827-49da22234659
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     model: gpt-5.5
 - SessionStart:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     source: codex
-    session_id: 01a27cfc-7390-7fe0-b691-1aa2c34357e8
+    session_id: 01a28ea9-0f00-7212-b827-49da22234659
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     model: gpt-5.5
 - UserActionResolved:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     by:
       Turn:
-        Id: 01a27cfc-73ca-7260-85cd-7c2bdc4920a5
+        Id: 01a28ea9-0f30-74e2-b070-07f4b31aed6c
 - SessionEnd:
-    agent_id: 80797430313578608
+    agent_id: 11512229085509696556
     as_child: false
