@@ -46,7 +46,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Hermes Agent",
     label_prefix: "hm",
-    verified_version: "1.0.7",
+    verified_version: "1.0.8",
     version_probe: Some(&["hermes", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
