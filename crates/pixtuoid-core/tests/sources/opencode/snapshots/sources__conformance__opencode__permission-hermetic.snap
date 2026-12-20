@@ -3,53 +3,53 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     source: opencode
-    session_id: ses_d71668c66ffetFAcEfU2OLel32
+    session_id: ses_d6c371b0effeIypA6mAuTQjjFp
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     model: gpt-5.2
     effort: ~
 - TurnStart:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     turn:
       Seq: 2
 - Identity:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     source: opencode
-    session_id: ses_d71668c66ffetFAcEfU2OLel32
+    session_id: ses_d6c371b0effeIypA6mAuTQjjFp
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 16689999616120656298
-    tool_use_id: call_utftkFM2EHeM7zBn
+    agent_id: 17380469869286599736
+    tool_use_id: call_D0KSN-R8q3dbHyLX
     detail:
       Generic:
         display: shell
 - Identity:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     source: opencode
-    session_id: ses_d71668c66ffetFAcEfU2OLel32
+    session_id: ses_d6c371b0effeIypA6mAuTQjjFp
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     reason: shell
-    tool_use_id: call_utftkFM2EHeM7zBn
+    tool_use_id: call_D0KSN-R8q3dbHyLX
 - Identity:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     source: opencode
-    session_id: ses_d71668c66ffetFAcEfU2OLel32
+    session_id: ses_d6c371b0effeIypA6mAuTQjjFp
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 16689999616120656298
-    tool_use_id: call_utftkFM2EHeM7zBn
+    agent_id: 17380469869286599736
+    tool_use_id: call_D0KSN-R8q3dbHyLX
 - Identity:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     source: opencode
-    session_id: ses_d71668c66ffetFAcEfU2OLel32
+    session_id: ses_d6c371b0effeIypA6mAuTQjjFp
     cwd: ~
 - TurnEnd:
-    agent_id: 16689999616120656298
+    agent_id: 17380469869286599736
     turn:
       Seq: 2
