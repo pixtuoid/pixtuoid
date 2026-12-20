@@ -3,42 +3,42 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 5706811479941679642
+    agent_id: 14133225729252596839
     source: hermes
-    session_id: local-4039cbd3a29b91926af95a7f804fe550d6e2da00ef55cc18b15cdd193cc1718f
+    session_id: local-b1175202922194ce41f9d3b28472d3196226871c4d867eaa75062f7793ff2a6c
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 5706811479941679642
+    agent_id: 14133225729252596839
     model: hermetic
     effort: ~
 - Identity:
-    agent_id: 5706811479941679642
+    agent_id: 14133225729252596839
     source: hermes
-    session_id: local-4039cbd3a29b91926af95a7f804fe550d6e2da00ef55cc18b15cdd193cc1718f
+    session_id: local-b1175202922194ce41f9d3b28472d3196226871c4d867eaa75062f7793ff2a6c
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 5706811479941679642
-    tool_use_id: call_OaFX2xapRz_IXYz2
+    agent_id: 14133225729252596839
+    tool_use_id: call_IchNA3TQXMUUUjD4
     detail:
       Generic:
         display: "read_file: NOTE.txt"
 - Identity:
-    agent_id: 5706811479941679642
+    agent_id: 14133225729252596839
     source: hermes
-    session_id: local-4039cbd3a29b91926af95a7f804fe550d6e2da00ef55cc18b15cdd193cc1718f
+    session_id: local-b1175202922194ce41f9d3b28472d3196226871c4d867eaa75062f7793ff2a6c
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 5706811479941679642
-    tool_use_id: call_OaFX2xapRz_IXYz2
+    agent_id: 14133225729252596839
+    tool_use_id: call_IchNA3TQXMUUUjD4
 - Identity:
-    agent_id: 5706811479941679642
+    agent_id: 14133225729252596839
     source: hermes
-    session_id: local-4039cbd3a29b91926af95a7f804fe550d6e2da00ef55cc18b15cdd193cc1718f
+    session_id: local-b1175202922194ce41f9d3b28472d3196226871c4d867eaa75062f7793ff2a6c
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 5706811479941679642
+    agent_id: 14133225729252596839
 - ModelInfo:
-    agent_id: 5706811479941679642
+    agent_id: 14133225729252596839
     model: hermetic
     effort: ~
