@@ -297,18 +297,14 @@ The CI review skips a fork's or a bot's PR, and its skipped check passes.
 
 - A maintainer reviews a fork's or Dependabot's PR by hand before queueing it,
   holding it to its claims and must-run results.
-- A fork's PR owes no local review. The review run on its commits, below,
-  stands in for it, or, when its diff touches a workflow, the hand review does.
+- A fork's PR owes no local review. The CI review the owner starts on it, below,
+  stands in for it.
 - A fork's author can resolve their own threads, so read each thread's
   `resolvedBy` and its reply.
-- **To run the review on a fork's commits**, first read its diff as code CI
-  runs with this repo's permissions (`ci.yml`'s `id-token: write`), and check
-  that it touches no workflow. Then:
-  1. Open the commits as a same-repo PR.
-  2. Close that PR unmerged: merging it would take the author's credit.
-
-  Its checks share the fork PR's commit, so force-cancelling its other runs
-  shows them cancelled on the fork PR too.
+- **To run the CI review on a fork's PR**, the owner comments `/claude-review`,
+  with nothing else in the comment, and again after a push. A session's comment
+  is the owner's to GitHub, so it posts one only when the owner asks. The run's
+  check never shows on the PR: read the review it posts there.
 
 ### Dispositions
 
