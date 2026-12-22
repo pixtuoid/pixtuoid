@@ -293,7 +293,8 @@ Two special cases:
 
 #### A fork's or a bot's PR
 
-The CI review skips a fork's or a bot's PR, and its skipped check passes.
+The automatic CI review skips a fork's or a bot's PR, and its skipped check
+passes.
 
 - A maintainer reviews a fork's or Dependabot's PR by hand before queueing it,
   holding it to its claims and must-run results.
