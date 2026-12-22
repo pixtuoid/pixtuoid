@@ -297,14 +297,15 @@ The CI review skips a fork's or a bot's PR, and its skipped check passes.
 
 - A maintainer reviews a fork's or Dependabot's PR by hand before queueing it,
   holding it to its claims and must-run results.
-- A fork's PR owes no local review. The CI review the owner starts on it, below,
-  stands in for it.
+- A fork's PR owes no local review. The CI review an org owner starts on it,
+  below, stands in for it.
 - A fork's author can resolve their own threads, so read each thread's
   `resolvedBy` and its reply.
 - **To run the CI review on a fork's PR**, an org owner comments
   `/claude-review`, with nothing else in the comment, and again after a push. A
   session's comment is its owner's to GitHub, so it posts one only when that
-  owner asks. The run's check never shows on the PR: read the review it posts there.
+  owner asks. The run's check never shows on the PR: read the review it posts
+  there.
 
 ### Dispositions
 
