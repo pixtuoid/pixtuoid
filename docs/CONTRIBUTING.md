@@ -301,10 +301,10 @@ The CI review skips a fork's or a bot's PR, and its skipped check passes.
   stands in for it.
 - A fork's author can resolve their own threads, so read each thread's
   `resolvedBy` and its reply.
-- **To run the CI review on a fork's PR**, the owner comments `/claude-review`,
-  with nothing else in the comment, and again after a push. A session's comment
-  is the owner's to GitHub, so it posts one only when the owner asks. The run's
-  check never shows on the PR: read the review it posts there.
+- **To run the CI review on a fork's PR**, an org owner comments
+  `/claude-review`, with nothing else in the comment, and again after a push. A
+  session's comment is its owner's to GitHub, so it posts one only when that
+  owner asks. The run's check never shows on the PR: read the review it posts there.
 
 ### Dispositions
 
