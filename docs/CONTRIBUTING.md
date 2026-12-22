@@ -297,7 +297,9 @@ The automatic CI review skips a fork's or a bot's PR, and its skipped check
 passes.
 
 - A maintainer reviews a fork's or Dependabot's PR by hand before queueing it,
-  holding it to its claims and must-run results.
+  holding it to its claims and must-run results, and reading its diff as code
+  the queue's draft runs with this repo's permissions (`ci.yml`'s
+  `id-token: write`).
 - A fork's PR owes no local review. The CI review an org owner starts on it,
   below, stands in for it.
 - A fork's author can resolve their own threads, so read each thread's
