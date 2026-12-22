@@ -304,8 +304,9 @@ The CI review skips a fork's or a bot's PR, and its skipped check passes.
 - **To run the CI review on a fork's PR**, an org owner comments
   `/claude-review`, with nothing else in the comment, and again after a push. A
   session's comment is its owner's to GitHub, so it posts one only when that
-  owner asks. The run's check never shows on the PR: read the review it posts
-  there.
+  owner asks. [The run's check never shows on the
+  PR](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment):
+  read the review it posts there.
 
 ### Dispositions
 
