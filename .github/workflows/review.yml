@@ -6,7 +6,7 @@ on:
     # either (docs.github.com/en/webhooks/webhook-events-and-payloads).
     types: [opened, synchronize, ready_for_review, reopened, edited]
   # An org owner's `/claude-review`, which the shared workflow picks out.
-  issue_comment: # zizmor: ignore[dangerous-triggers] it admits an org owner alone, and the review executes nothing it checks out
+  issue_comment: # zizmor: ignore[dangerous-triggers] the shared job stops for anyone but an admin, and executes nothing it checks out
     types: [created]
 permissions: {}
 jobs:
