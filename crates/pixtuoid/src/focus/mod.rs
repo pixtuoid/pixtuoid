@@ -2,6 +2,8 @@
 //! foreground. `resolve_pid` (slot cache → per-source probe) → `ancestor_walk`
 //! (pid → the first *focusable* ancestor, i.e. the terminal GUI app) → per-OS
 //! `activate`. App-level only by design — no tab/pane precision.
+//! The one exception is a session the Claude desktop app hosts, which its own
+//! link opens ([`desktop_link`]).
 //!
 //! ONE failure rule (user-directed, no fallbacks): any miss — no pid, walk
 //! reaches pid 1, remote agent, activation denied, unsupported compositor — is a
@@ -15,7 +17,9 @@
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
 
 use pixtuoid_core::AgentSlot;
+use pixtuoid_core::source::claude_code::SOURCE_NAME;
 use pixtuoid_core::source::registry;
+use pixtuoid_core::state::SceneState;
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -129,21 +133,73 @@ pub(crate) fn resolve_pid(
 /// The painter-agnostic focus dispatch: ANY painter's trigger resolves + walks +
 /// activates through this ONE entry with the real OS table.
 pub(crate) fn focus_slot(slot: &AgentSlot) {
-    focus_agent(slot, &FocusPaths::from_env(), &OsProcessTable, activate_os);
+    focus_agent(
+        slot,
+        &FocusPaths::from_env(),
+        &OsProcessTable,
+        crate::open_url,
+        activate_os,
+    );
 }
 
-/// The ONE caller of the per-OS glue. `activate` is injected so dispatch tests
-/// never touch the OS; production passes [`activate_os`].
+/// The slot a click on `slot` is carried out on: a Claude Code subagent has no
+/// process of its own to find, so it is reached through its session, or is its
+/// own target once that session is gone.
+pub(crate) fn focus_target<'a>(scene: &'a SceneState, slot: &'a AgentSlot) -> &'a AgentSlot {
+    if &*slot.source != SOURCE_NAME {
+        return slot;
+    }
+    // Bounded by the office, so a corrupt parent cycle ends.
+    std::iter::successors(Some(slot), |s| scene.agents.get(&s.parent_id?))
+        .take(scene.agents.len())
+        .last()
+        .unwrap_or(slot)
+}
+
+/// The link that opens the session `pid` runs, when the Claude desktop app
+/// hosts it: every session there is a child of the one app, so raising the app
+/// shows whichever was open. The app gives the same link as a session's own.
+/// Claude Code's undocumented registry entry (`<pid>.json`) names the session;
+/// anything unexpected in it is a miss, and the click raises the app.
+fn desktop_link(slot: &AgentSlot, paths: &FocusPaths, pid: i32) -> Option<String> {
+    if &*slot.source != SOURCE_NAME {
+        return None;
+    }
+    let entry = paths
+        .of(SOURCE_NAME)
+        .iter()
+        .find_map(|dir| std::fs::read(dir.join(format!("{pid}.json"))).ok())?;
+    let entry = serde_json::from_slice::<serde_json::Value>(&entry).ok()?;
+    if entry.get("sessionId")?.as_str()? != &*slot.session_id
+        || entry.get("entrypoint")?.as_str()? != "claude-desktop"
+    {
+        return None;
+    }
+    let session = entry.get("hostSessionId")?.as_str()?;
+    // The id goes into a URL, so it may hold nothing a URL reads as structure.
+    let id = session.strip_prefix("local_")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .then(|| format!("claude://claude.ai/epitaxy/{session}"))
+}
+
+/// The ONE caller of the per-OS glue. `open` and `activate` are injected so
+/// dispatch tests never touch the OS; production passes [`crate::open_url`] and
+/// [`activate_os`].
 pub(crate) fn focus_agent(
     slot: &AgentSlot,
     paths: &FocusPaths,
     table: &impl ProcessTable,
+    open: impl FnOnce(&str),
     activate: impl FnOnce(i32) -> bool,
 ) {
     let Some(pid) = resolve_pid(slot, paths, table) else {
         tracing::debug!(agent = ?&*slot.label, "focus: no pid resolved");
         return;
     };
+    if let Some(link) = desktop_link(slot, paths, pid) {
+        open(&link);
+        return;
+    }
     let Some(app_pid) = ancestor_walk(table, pid) else {
         tracing::debug!(agent = ?&*slot.label, pid, "focus: no focusable ancestor");
         return;
@@ -413,6 +469,7 @@ mod tests {
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
+            no_link,
             |p| {
                 activated = Some(p);
                 true
@@ -421,7 +478,7 @@ mod tests {
         assert_eq!(activated, Some(100), "the terminal app pid is activated");
 
         let mut called = false;
-        focus_agent(&slot("kimi", "s", None), &no_paths(), &t, |_| {
+        focus_agent(&slot("kimi", "s", None), &no_paths(), &t, no_link, |_| {
             called = true;
             true
         });
@@ -440,12 +497,131 @@ mod tests {
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
+            no_link,
             |p| {
                 activated = Some(p);
                 true
             },
         );
         assert_eq!(activated, None, "no focusable ancestor ⇒ nothing activated");
+    }
+
+    fn no_link(url: &str) {
+        panic!("opened {url}");
+    }
+
+    const HOST_SESSION: &str = "local_00000000-0000-4000-8000-000000000001";
+
+    /// What a click on a `source` agent of pid 4242, hosted by the app of pid
+    /// 100, does with `entry` registered for that pid: the links opened and the
+    /// app activated.
+    fn click_registered(source: &str, entry: &str) -> (Vec<String>, Option<i32>) {
+        let sessions = tempfile::tempdir().expect("sessions dir");
+        std::fs::write(sessions.path().join("4242.json"), entry).expect("registry entry");
+        let paths = FocusPaths(vec![(SOURCE_NAME, vec![sessions.path().to_owned()])]);
+        let table = MockTable {
+            parents: HashMap::from([(4242, 100)]),
+            focusable: vec![100],
+            started: HashMap::new(),
+        };
+        let (mut opened, mut activated) = (Vec::new(), None);
+        focus_agent(
+            &slot(source, "s", Some(pid_id(4242, None))),
+            &paths,
+            &table,
+            |url| opened.push(url.to_owned()),
+            |pid| {
+                activated = Some(pid);
+                true
+            },
+        );
+        (opened, activated)
+    }
+
+    fn entry(entrypoint: &str, host_session: &str) -> String {
+        format!(
+            r#"{{"sessionId":"s","entrypoint":"{entrypoint}","hostSessionId":"{host_session}"}}"#
+        )
+    }
+
+    #[test]
+    fn a_claude_desktop_session_opens_by_its_own_link() {
+        assert_eq!(
+            click_registered(SOURCE_NAME, &entry("claude-desktop", HOST_SESSION)),
+            (
+                vec![format!("claude://claude.ai/epitaxy/{HOST_SESSION}")],
+                None
+            )
+        );
+    }
+
+    /// Whatever names no desktop session raises the hosting app, as before.
+    #[test]
+    fn a_session_the_desktop_app_does_not_host_activates_its_app() {
+        for (source, entry) in [
+            (SOURCE_NAME, entry("cli", HOST_SESSION)),
+            (SOURCE_NAME, r#"{"pid":4242}"#.to_owned()),
+            (SOURCE_NAME, "not json".to_owned()),
+            (SOURCE_NAME, entry("claude-desktop", "")),
+            (SOURCE_NAME, entry("claude-desktop", "local_")),
+            (SOURCE_NAME, entry("claude-desktop", "local_a/../new?q=x")),
+            ("dsh", entry("claude-desktop", HOST_SESSION)),
+            (
+                SOURCE_NAME,
+                entry("claude-desktop", HOST_SESSION).replace(r#""s""#, r#""another""#),
+            ),
+        ] {
+            assert_eq!(
+                click_registered(source, &entry),
+                (vec![], Some(100)),
+                "{source}: {entry}"
+            );
+        }
+    }
+
+    /// `(id, parent)` rows of `source` as an office.
+    fn office(source: &str, rows: &[(&str, Option<&str>)]) -> SceneState {
+        let mut scene = SceneState::uniform(rows.len());
+        for (id, parent) in rows {
+            let mut s = slot(source, id, None);
+            s.parent_id = parent.map(|p| pixtuoid_core::AgentId::from_parts(source, p));
+            scene.agents.insert(s.agent_id, s);
+        }
+        scene
+    }
+
+    fn target_of(source: &str, scene: &SceneState, id: &str) -> String {
+        let id = pixtuoid_core::AgentId::from_parts(source, id);
+        focus_target(scene, &scene.agents[&id])
+            .session_id
+            .to_string()
+    }
+
+    #[test]
+    fn a_claude_code_subagent_is_focused_through_its_session() {
+        let rows = [
+            ("s", None),
+            ("agent-a", Some("s")),
+            ("agent-b", Some("agent-a")),
+        ];
+        let scene = office(SOURCE_NAME, &rows);
+        for id in ["s", "agent-a", "agent-b"] {
+            assert_eq!(target_of(SOURCE_NAME, &scene, id), "s", "from {id}");
+        }
+        let scene = office("codex", &rows);
+        assert_eq!(
+            target_of("codex", &scene, "agent-b"),
+            "agent-b",
+            "another CLI's child is probed as itself"
+        );
+    }
+
+    #[test]
+    fn a_subagent_with_no_live_session_is_its_own_target() {
+        let scene = office(SOURCE_NAME, &[("agent-a", Some("gone"))]);
+        assert_eq!(target_of(SOURCE_NAME, &scene, "agent-a"), "agent-a");
+        let cycle = office(SOURCE_NAME, &[("a", Some("b")), ("b", Some("a"))]);
+        target_of(SOURCE_NAME, &cycle, "a");
     }
 
     /// Each hop of the walk is the OS table's real answer: a child it is asked

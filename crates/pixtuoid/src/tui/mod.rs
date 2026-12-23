@@ -1920,6 +1920,16 @@ mod apply_key_action_tests {
         crate::panels::noted::take_focused();
         h.apply(KeyAction::DashboardFocus);
         assert_eq!(crate::panels::noted::take_focused(), [chosen]);
+
+        let lead = first.expect("a first row");
+        let slot = h.snapshot.agents.get_mut(&chosen).expect("its slot");
+        slot.parent_id = Some(lead);
+        h.apply(KeyAction::DashboardFocus);
+        assert_eq!(
+            crate::panels::noted::take_focused(),
+            [lead],
+            "a subagent is reached through its session"
+        );
     }
 
     /// A commit persists the theme it showed, and no look where the picker
