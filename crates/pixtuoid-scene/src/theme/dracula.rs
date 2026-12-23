@@ -532,40 +532,12 @@ pub(crate) static DRACULA: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         }, // copilot rose
-        openclaw: Rgb {
-            r: 0xff,
-            g: 0xaa,
-            b: 0x30,
-        }, // openclaw marigold (lobster; warm, clears claude-amber + opencode-red)
-        hermes: Rgb {
-            r: 0x68,
-            g: 0x58,
-            b: 0xe0,
-        }, // Hermes/Nous indigo (brand-constant)
-        omp: Rgb {
-            r: 0x8a,
-            g: 0xc8,
-            b: 0x32,
-        }, // omp lime (brand-constant)
-        grok: Rgb {
-            r: 0x30,
-            g: 0xd0,
-            b: 0xe8,
-        }, // grok cyan (brand-constant)
-        kimi: Rgb {
-            r: 0xc4,
-            g: 0x46,
-            b: 0xfe,
-        }, // kimi electric violet (brand-constant)
-        jcode: Rgb {
-            r: 0x60,
-            g: 0xc0,
-            b: 0x80,
-        },
-        dsh: Rgb {
-            r: 0x4d,
-            g: 0x6b,
-            b: 0xfe,
-        }, // deepseek blue (brand-constant; the tightest neighbour — the source-separation floor and the site's badge-contrast sweep both gate it)
+        openclaw: OPENCLAW_BRAND,
+        hermes: HERMES_BRAND,
+        omp: OMP_BRAND,
+        grok: GROK_BRAND,
+        kimi: KIMI_BRAND,
+        jcode: JCODE_BRAND,
+        dsh: DSH_BRAND,
     },
 };

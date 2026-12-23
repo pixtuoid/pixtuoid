@@ -510,40 +510,12 @@ pub static CYBERPUNK: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         },
-        openclaw: Rgb {
-            r: 0xff,
-            g: 0xaa,
-            b: 0x30,
-        },
-        hermes: Rgb {
-            r: 0x68,
-            g: 0x58,
-            b: 0xe0,
-        },
-        omp: Rgb {
-            r: 0x8a,
-            g: 0xc8,
-            b: 0x32,
-        },
-        grok: Rgb {
-            r: 0x30,
-            g: 0xd0,
-            b: 0xe8,
-        },
-        kimi: Rgb {
-            r: 0xc4,
-            g: 0x46,
-            b: 0xfe,
-        },
-        jcode: Rgb {
-            r: 0x60,
-            g: 0xc0,
-            b: 0x80,
-        },
-        dsh: Rgb {
-            r: 0x4d,
-            g: 0x6b,
-            b: 0xfe,
-        }, // deepseek blue (brand-constant)
+        openclaw: OPENCLAW_BRAND,
+        hermes: HERMES_BRAND,
+        omp: OMP_BRAND,
+        grok: GROK_BRAND,
+        kimi: KIMI_BRAND,
+        jcode: JCODE_BRAND,
+        dsh: DSH_BRAND,
     },
 };
