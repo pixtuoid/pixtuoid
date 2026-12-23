@@ -1,3 +1,4 @@
+mod aurora;
 mod catppuccin;
 mod cyberpunk;
 mod dracula;
@@ -7,6 +8,7 @@ mod tokyo_night;
 
 use crate::sprite::Rgb;
 
+pub(crate) use aurora::AURORA;
 pub(crate) use catppuccin::CATPPUCCIN;
 pub use cyberpunk::CYBERPUNK;
 pub(crate) use dracula::DRACULA;
@@ -400,6 +402,7 @@ pub static ALL_THEMES: &[&Theme] = &[
     &TOKYO_NIGHT,
     &CATPPUCCIN,
     &GRUVBOX,
+    &AURORA,
 ];
 
 /// Resolve a theme by its `name` (the `--theme` value), or `None` if unknown.
@@ -481,6 +484,7 @@ mod tests {
         assert_eq!(TOKYO_NIGHT.kind, ThemeKind::Dark);
         assert_eq!(GRUVBOX.kind, ThemeKind::Dark);
         assert_eq!(CATPPUCCIN.kind, ThemeKind::Dark);
+        assert_eq!(AURORA.kind, ThemeKind::Dark);
     }
 
     #[test]
