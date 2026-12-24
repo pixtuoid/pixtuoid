@@ -58,6 +58,24 @@ test("an entry of a form this check doesn't read fails", () => {
   assert.match(problem("dep@^7", "^8.1.0", lock("^7.0.0")) ?? "", /doesn't read/);
 });
 
+test("a scoped name's leading @ keys no version", () => {
+  /** @type {[string, Package][]} */
+  const packages = [
+    ["node_modules/@s/dep", { version: "8.1.0" }],
+    ["node_modules/user", { version: "1.0.0", dependencies: { "@s/dep": "^7.0.0" } }],
+  ];
+  assert.equal(problem("@s/dep", "^8.1.0", packages), null);
+  assert.match(problem("@s/dep@^7", "^8.1.0", packages) ?? "", /doesn't read/);
+});
+
+for (const field of ["dependencies", "optionalDependencies", "peerDependencies"]) {
+  test(`a dependent asking through ${field} counts`, () => {
+    const packages = lock("^7.0.0");
+    packages.push(["node_modules/last", { version: "1.0.0", [field]: { dep: "^9.0.0" } }]);
+    assert.match(problem("dep", "^8.1.0", packages) ?? "", /^holds node_modules\/last/);
+  });
+}
+
 /** @param {string} file */
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 
