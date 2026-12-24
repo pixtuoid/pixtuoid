@@ -123,6 +123,11 @@ pub(crate) const LABEL_GAP: u16 = 2;
 /// cell row clear of the badge.
 const BUBBLE_LIFT: u16 = 2 * crate::layout::CELL_ROWS;
 
+/// How far the floor indicator's arrow with no floor its way sinks into the
+/// plate. The pixel painters draw it with the lit arrow's art, so ink alone
+/// tells the two apart.
+const UNLIT_ARROW: f32 = 0.5;
+
 /// What shows of a run's box `len` long on one axis, set to start at `start`
 /// and kept to `area` there: moved off the area's near edge, and cut at its
 /// far one, so it starts where the run is set and may end short, or empty.
@@ -348,6 +353,9 @@ impl TextRun {
         floor: crate::floor::FloorPlace,
         theme: &Theme,
     ) -> Self {
+        let plate = crate::badge::badge_plate_colour(theme);
+        let lit = theme.ui.neon_brand;
+        let unlit = lit.mix(plate, UNLIT_ARROW);
         let door = layout.door;
         Self {
             at: Point {
@@ -360,13 +368,13 @@ impl TextRun {
                 .into_iter()
                 .map(|content| TextSpan {
                     ink: match content {
-                        Content::Icon(Icon::NoUp | Icon::NoDown) => theme.ui.tooltip_dim,
-                        _ => theme.ui.neon_brand,
+                        Content::Icon(Icon::NoUp | Icon::NoDown) => unlit,
+                        _ => lit,
                     },
                     content,
                 })
                 .collect(),
-            plate: Some(crate::badge::badge_plate_colour(theme)),
+            plate: Some(plate),
             ring: None,
             role: TextRole::Indicator,
         }
@@ -478,7 +486,8 @@ mod tests {
                 })
                 .collect()
         };
-        let (lit, dim) = (theme.ui.neon_brand, theme.ui.tooltip_dim);
+        let lit = theme.ui.neon_brand;
+        let dim = lit.mix(crate::badge::badge_plate_colour(theme), UNLIT_ARROW);
         assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
         assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
         assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
