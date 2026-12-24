@@ -390,9 +390,9 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
             b: 214,
         },
         tooltip_dim: Rgb {
-            r: 65,
-            g: 72,
-            b: 104,
+            r: 125,
+            g: 133,
+            b: 169,
         },
         neon_brand: Rgb {
             r: 122,

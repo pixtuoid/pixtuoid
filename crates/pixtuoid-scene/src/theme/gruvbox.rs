@@ -393,9 +393,9 @@ pub(crate) static GRUVBOX: Theme = Theme {
             b: 147,
         },
         tooltip_dim: Rgb {
-            r: 146,
-            g: 131,
-            b: 116,
+            r: 160,
+            g: 145,
+            b: 130,
         },
         neon_brand: Rgb {
             r: 250,

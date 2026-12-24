@@ -639,6 +639,80 @@ mod tests {
         }
     }
 
+    /// Text in a theme's own inks holds WCAG AA's text contrast
+    /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) on the card and on the
+    /// lit wall board, whose neon lightens the fill.
+    #[test]
+    fn every_text_ink_reads_on_its_fill_in_every_theme() {
+        use crate::floor::{NeonLevels, neon_look};
+        use palette::color_difference::Wcag21RelativeContrast as _;
+        for t in ALL_THEMES {
+            // Destructured with NO `..`: a new ink must pick its fills here or
+            // this stops compiling.
+            let UiColors {
+                label_running,
+                label_ok,
+                label_requires_action,
+                label_warn,
+                label_idle,
+                label_exiting,
+                tooltip_bg,
+                tooltip_title,
+                tooltip_text,
+                tooltip_dim,
+                neon_brand,
+                neon_star,
+                neon_alert: _, // the tube's light, never an ink
+            } = t.ui;
+            let ToolGlowColors {
+                edit,
+                read,
+                bash,
+                agent,
+                grep,
+                default,
+            } = t.tool_glow;
+            let both = [
+                ("label_running", label_running),
+                ("label_requires_action", label_requires_action),
+                ("label_warn", label_warn),
+                ("label_idle", label_idle),
+                ("tooltip_dim", tooltip_dim),
+                ("neon_brand", neon_brand),
+            ];
+            let card = [
+                ("label_ok", label_ok),
+                ("label_exiting", label_exiting),
+                ("tooltip_title", tooltip_title),
+                ("tooltip_text", tooltip_text),
+                ("edit", edit),
+                ("read", read),
+                ("bash", bash),
+                ("agent", agent),
+                ("grep", grep),
+                ("default", default),
+            ];
+            let board = [("neon_star", neon_star)];
+            let lit = |levels| neon_look(levels, t).interior;
+            let fills = [
+                ("card", tooltip_bg, &card[..]),
+                ("running board", lit(NeonLevels::RUNNING), &board[..]),
+                ("alert board", lit(NeonLevels::ALERT), &board[..]),
+            ];
+            for (on, fill, own) in fills {
+                for (role, ink) in both.iter().chain(own) {
+                    let (ink, fill) = (ink.srgb(), fill.srgb());
+                    assert!(
+                        ink.has_min_contrast_text(fill),
+                        "{}: {role} on the {on} is {:.2}:1",
+                        t.name,
+                        ink.relative_contrast(fill)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn appliance_palette_is_legible_for_every_theme() {
         for t in ALL_THEMES {

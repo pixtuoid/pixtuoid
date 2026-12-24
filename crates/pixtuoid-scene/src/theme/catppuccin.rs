@@ -390,9 +390,9 @@ pub(crate) static CATPPUCCIN: Theme = Theme {
             b: 200,
         },
         tooltip_dim: Rgb {
-            r: 108,
-            g: 112,
-            b: 134,
+            r: 138,
+            g: 142,
+            b: 165,
         },
         neon_brand: Rgb {
             r: 137,

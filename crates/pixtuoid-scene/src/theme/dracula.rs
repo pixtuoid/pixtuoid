@@ -390,9 +390,9 @@ pub(crate) static DRACULA: Theme = Theme {
             b: 205,
         },
         tooltip_dim: Rgb {
-            r: 98,
-            g: 114,
-            b: 164,
+            r: 132,
+            g: 149,
+            b: 201,
         },
         neon_brand: Rgb {
             r: 189,
