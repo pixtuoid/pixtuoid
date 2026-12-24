@@ -65,6 +65,7 @@
     "esbuild": "0.28.1",
     "glob": "^14.0.2",
     "minimatch": "^11.0.1",
+    "css-select": "^7.0.0",
     "css-what": "^8.1.0"
   },
   "allowScripts": {
