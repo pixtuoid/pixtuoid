@@ -1,6 +1,7 @@
 // An `overrides` entry earns its place by lifting a dependent past the range it
-// asks for. npm applies one for as long as it stands, so one whose reason is
-// gone goes on pinning, and `npm audit` can't see it.
+// asks for. npm installs the entry's version whatever its dependents ask for
+// (https://docs.npmjs.com/cli/v12/configuring-npm/package-json#overrides), so
+// one whose reason is gone goes on pinning.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
