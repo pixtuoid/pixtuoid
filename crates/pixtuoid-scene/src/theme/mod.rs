@@ -639,11 +639,11 @@ mod tests {
         }
     }
 
-    /// Text in a theme's own inks holds WCAG AA's text contrast
-    /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) on the card and on the
-    /// lit wall board, whose neon lightens the fill.
+    /// Every [`UiColors`] and [`ToolGlowColors`] ink holds WCAG AA's text contrast
+    /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) on the fills it is drawn
+    /// on: the card, the wall board its neon lightens, or both.
     #[test]
-    fn every_text_ink_reads_on_its_fill_in_every_theme() {
+    fn every_ui_and_tool_ink_reads_on_its_fills_in_every_theme() {
         use crate::floor::{NeonLevels, neon_look};
         use palette::color_difference::Wcag21RelativeContrast as _;
         for t in ALL_THEMES {

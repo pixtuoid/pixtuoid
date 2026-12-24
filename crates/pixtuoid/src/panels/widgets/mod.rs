@@ -31,7 +31,7 @@ use ratatui::widgets::{Block, Clear};
 use pixtuoid_scene::display::cells::{CARD_SHADOW, CellGrid};
 use pixtuoid_scene::theme::Theme;
 
-fn to_color(c: Rgb) -> Color {
+pub(crate) fn to_color(c: Rgb) -> Color {
     Color::Rgb(c.r, c.g, c.b)
 }
 

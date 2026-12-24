@@ -21,6 +21,7 @@ use pixtuoid_scene::hit::HoverTarget;
 use pixtuoid_scene::layout::Viewport;
 use pixtuoid_scene::look::{FloorPicture, Hits, Look, RenderInputs};
 
+use crate::panels::widgets::to_color;
 pub(crate) use crate::panels::widgets::{TooltipAt, paint_tooltip};
 pub(super) use crate::panels::widgets::{paint_footer, paint_host_text, star_area};
 pub(crate) use crate::panels::{FOOTER_ROWS, scene_rect};
@@ -213,11 +214,9 @@ fn paint_too_small_notice(
         }
         f.render_widget(
             ratatui::widgets::Paragraph::new(text.as_str()).style(
-                ratatui::style::Style::default().fg(Color::Rgb(
-                    theme.ui.tooltip_dim.r,
-                    theme.ui.tooltip_dim.g,
-                    theme.ui.tooltip_dim.b,
-                )),
+                ratatui::style::Style::default()
+                    .fg(to_color(theme.ui.tooltip_dim))
+                    .bg(to_color(theme.ui.tooltip_bg)),
             ),
             Rect {
                 x: (area.width - w) / 2,
