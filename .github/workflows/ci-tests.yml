@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       full:
-        description: 'False on a PR outside the merge queue: only the jobs without `if: inputs.full` run'
+        description: 'False on a PR outside the merge queue: no macOS leg runs and no coverage uploads'
         type: boolean
         required: true
 
@@ -13,7 +13,7 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  # Unit tests on every platform run on every PR push
+  # Unit tests run on every PR push, macOS's aside
   # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
   # preliminary step runs "linters, formatters, unit tests, basic compile
   # checks").
@@ -22,27 +22,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux
-            runner: ubuntu-latest
-            flag: unit
-            timeout: 25
+        platform:
+          - linux
           # Track windows-latest deliberately: this gate catches hosted-image
           # changes. It runs the Windows pipes the Linux entry compiles out, and
           # the full tier uploads their coverage.
-          - platform: windows
-            runner: windows-latest
-            flag: windows
-            timeout: 25
+          - windows
           # macos-latest is Apple Silicon, so it exercises that build; macOS diverges on BSD
           # CLI, launchd, and config paths, which the Linux entry compiles out.
-          - platform: macos
-            runner: macos-latest
-            flag: macos
-            timeout: 20
-    runs-on: ${{ matrix.runner }}
+          - macos
+        # Full tier only: a macOS job GitHub finds no runner for ends cancelled,
+        # which reds ci-gate, and the shortage can last days. An `include`
+        # naming macos would add the leg back, since it applies after `exclude`
+        # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstrategymatrixexclude).
+        exclude:
+          - platform: ${{ !inputs.full && 'macos' || '' }}
+    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu' || matrix.platform }}-latest
     # nextest owns per-test hang limits.
-    timeout-minutes: ${{ matrix.timeout }}
+    timeout-minutes: ${{ matrix.platform == 'macos' && 20 || 25 }}
     permissions:
       contents: read
       id-token: write
@@ -71,4 +68,4 @@ jobs:
         uses: pixtuoid/.github/.github/actions/upload-codecov@main
         with:
           file: codecov.json
-          flag: ${{ matrix.flag }}
+          flag: ${{ matrix.platform == 'linux' && 'unit' || matrix.platform }}
