@@ -266,11 +266,6 @@ pyright: (_npm ".")
 tsc: (_npm ".")
     node_modules/.bin/tsc -p tsconfig.json
 
-[doc('Fail on an npm `overrides` entry that no longer lifts a dependency, or holds one too low')]
-[group('rust')]
-npm-overrides: (_npm ".")
-    node scripts/npm-overrides.mjs
-
 # What each checker reads, by its own account: tsc's program, the files `pyright`
 # is handed and SHELL_SOURCES as the shell expands it for shellcheck. tsc lists
 # the plugins' project without its hosts' types installed, then exits 1.
@@ -399,7 +394,6 @@ lint: (_npm ".")
     run pyright just pyright             & pids+=($!)
     run tsc     just tsc                 & pids+=($!)
     run census  just lang-census         & pids+=($!)
-    run npmover just npm-overrides       & pids+=($!)
     run hookscrub just hook-scrub-selftest  & pids+=($!)
     run starhist just star-history-selftest & pids+=($!)
     run bmcbtn  just bmc-button-selftest  & pids+=($!)
@@ -1039,12 +1033,13 @@ stage-notices dir:
         cp "$notice" "$dest"
     done
 
-# The npm packages' tests, their only run before a tag-push, and every JS
-# plugin's selftest, which executes it against `plugin-contract.json`; a
-# selftest is found by its name, the one the census pairs with its plugin.
-[doc('Node tests: the npm generator and launcher, and every JS plugin selftest (CI)')]
+# The npm packages' tests, their only run before a tag-push, the check on each
+# manifest's `overrides`, and every JS plugin's selftest, which executes it
+# against `plugin-contract.json`; a selftest is found by its name, the one the
+# census pairs with its plugin.
+[doc('Node tests: the npm generator and launcher, npm `overrides`, and every JS plugin selftest (CI)')]
 [group('release')]
-npm-check:
+npm-check: (_npm ".")
     node --test 'npm/*.test.mjs' 'scripts/*.test.mjs'
 
 # ── meta ──────────────────────────────────────────────────────────
