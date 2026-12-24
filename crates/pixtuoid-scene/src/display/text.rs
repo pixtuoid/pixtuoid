@@ -467,14 +467,14 @@ mod tests {
         assert_eq!(kept(25, 3, 5..20), 25..25, "wholly past");
     }
 
-    /// The indicator's arrow is hollow and dim where no floor is its way:
-    /// both lit between floors, the down arrow out on the ground floor, the up
-    /// one on the top.
+    /// The indicator's arrow is dim where no floor is its way: both lit
+    /// between floors, the down arrow out on the ground floor, the up one on
+    /// the top.
     #[test]
     fn an_arrow_with_no_floor_its_way_is_dim() {
         use palette::color_difference::Wcag21RelativeContrast as _;
-        /// Below this the lit and the unlit arrow read as one ink at a glance.
-        const MIN_ARROW_CONTRAST: f32 = 2.5;
+        /// Below this the unlit arrow reads at a glance as the colour beside it.
+        const MIN_UNLIT_CONTRAST: f32 = 2.0;
         let layout =
             crate::layout::SceneLayout::compute(crate::layout::Viewport::full(160, 96), None, 0)
                 .expect("lays out");
@@ -490,17 +490,20 @@ mod tests {
                     .collect()
             };
             let lit = theme.ui.neon_brand;
-            let dim = lit.mix(crate::badge::badge_plate_colour(theme), UNLIT_ARROW);
+            let plate = crate::badge::badge_plate_colour(theme);
+            let dim = lit.mix(plate, UNLIT_ARROW);
             assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
             assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
             assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
             assert_eq!(arrows(0, 1), [(Icon::NoUp, dim), (Icon::NoDown, dim)]);
-            let contrast = lit.srgb().relative_contrast(dim.srgb());
-            assert!(
-                contrast >= MIN_ARROW_CONTRAST,
-                "{}: the unlit arrow is {contrast:.2}:1 from the lit one",
-                theme.name
-            );
+            for (beside, colour) in [("lit one", lit), ("plate", plate)] {
+                let contrast = dim.srgb().relative_contrast(colour.srgb());
+                assert!(
+                    contrast >= MIN_UNLIT_CONTRAST,
+                    "{}: the unlit arrow is {contrast:.2}:1 from the {beside}",
+                    theme.name
+                );
+            }
         }
     }
 
