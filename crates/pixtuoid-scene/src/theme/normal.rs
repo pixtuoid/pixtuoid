@@ -6,7 +6,6 @@ use super::*;
 pub static NORMAL: Theme = Theme {
     name: "normal",
     display_name: "Coworking",
-    kind: ThemeKind::Light,
     surface: SurfaceColors {
         wall: Rgb {
             r: 56,
@@ -532,12 +531,5 @@ pub static NORMAL: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         }, // copilot rose
-        openclaw: OPENCLAW_BRAND,
-        hermes: HERMES_BRAND,
-        omp: OMP_BRAND,
-        grok: GROK_BRAND,
-        kimi: KIMI_BRAND,
-        jcode: JCODE_BRAND,
-        dsh: DSH_BRAND,
     },
 };

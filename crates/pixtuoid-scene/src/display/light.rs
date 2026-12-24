@@ -279,9 +279,7 @@ pub(crate) fn tint_of(
         EmitterKind::NeonGlow => Some(crate::floor::neon_look(neon, theme).halo),
         // Dark themes only, as in the classic's
         // `pixel_painter::ambient::paint_ceiling_halos`: on a light one it reads as grime.
-        EmitterKind::MonitorHalo(work) => {
-            (theme.kind == crate::theme::ThemeKind::Dark).then(|| theme.tool_glow.for_work(work))
-        }
+        EmitterKind::MonitorHalo(work) => theme.is_dark().then(|| theme.tool_glow.for_work(work)),
     }
 }
 

@@ -10,8 +10,7 @@ use crate::theme::Theme;
 /// Each halo over a lit monitor, tinted by its tool. Dark themes only — on a
 /// light theme the warm tint reads as grime.
 pub(super) fn paint_ceiling_halos(buf: &mut RgbBuffer, theme: &Theme, halos: &[Emitter]) {
-    use crate::theme::ThemeKind;
-    if theme.kind != ThemeKind::Dark {
+    if !theme.is_dark() {
         return;
     }
     for halo in halos {
