@@ -370,9 +370,9 @@ pub(crate) static CATPPUCCIN: Theme = Theme {
             b: 178,
         },
         label_exiting: Rgb {
-            r: 127,
-            g: 132,
-            b: 156,
+            r: 130,
+            g: 135,
+            b: 159,
         },
         tooltip_bg: Rgb {
             r: 24,

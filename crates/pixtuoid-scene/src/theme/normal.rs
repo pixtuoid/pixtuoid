@@ -370,9 +370,9 @@ pub static NORMAL: Theme = Theme {
             b: 160,
         },
         label_exiting: Rgb {
-            r: 130,
-            g: 130,
-            b: 130,
+            r: 136,
+            g: 136,
+            b: 136,
         },
         tooltip_bg: Rgb {
             r: 20,

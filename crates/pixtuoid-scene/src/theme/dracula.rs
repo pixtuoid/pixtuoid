@@ -370,9 +370,9 @@ pub(crate) static DRACULA: Theme = Theme {
             b: 204,
         },
         label_exiting: Rgb {
-            r: 126,
-            g: 136,
-            b: 172,
+            r: 135,
+            g: 146,
+            b: 182,
         },
         tooltip_bg: Rgb {
             r: 30,
