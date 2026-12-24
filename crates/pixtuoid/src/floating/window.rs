@@ -1,6 +1,6 @@
 //! The `winit` window for `pixtuoid floating`.
 //!
-//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE frameless,
+//! `FloatingApp` is the `ApplicationHandler`: on `Resumed` it creates ONE
 //! always-on-top window + its GPU surface, renders the latest `watch`ed scene's
 //! cutaway at the pack's densest art, composes it with the chrome, and presents it
 //! upscaled a whole number of times ([`super::geometry::window_geometry`]).
@@ -23,7 +23,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
 use super::cadence::Due;
-use super::geometry::{DESKTOP_UNIT, Monitor};
+use super::geometry::{DESKTOP_UNIT, Monitor, Zoom};
 use super::offscreen::{OfficeRenderer, WindowFrame};
 use crate::config::{self, FloatingConfig};
 use pixtuoid_scene::cutaway::chrome_cell;
@@ -93,7 +93,7 @@ pub(crate) struct FloatingApp {
     /// REQUEST (not just the wait) has to be gated on it.
     clock: super::cadence::FrameClock,
     /// How far the office is zoomed from its automatic scale.
-    zoom: super::geometry::Zoom,
+    zoom: Zoom,
     /// The chrome over the office, each repainted only when it changed.
     overlays: super::overlays::OverlayLayers,
     window: Option<Arc<Window>>,
@@ -166,8 +166,7 @@ struct WindowOffice<'a> {
 
 impl crate::panels::Office for WindowOffice<'_> {
     /// Resize from the corner, hand the pointer what the frame on screen
-    /// shows under it (a click or a drag follows), or drag the frameless
-    /// window.
+    /// shows under it (a click or a drag follows), or drag the window.
     fn press(&mut self) {
         use super::offscreen::Press;
         let size = self.window.inner_size();
@@ -584,6 +583,17 @@ impl super::lifecycle::Redraw for FloatingApp {
     }
 }
 
+fn save_at_quit(
+    minimized: Option<bool>,
+    zoom: Zoom,
+    read_geometry: impl FnOnce() -> config::FloatingGeometry,
+) -> config::FloatingSave {
+    config::FloatingSave {
+        geometry: (minimized != Some(true)).then(read_geometry),
+        zoom,
+    }
+}
+
 impl super::lifecycle::Teardown for FloatingApp {
     /// Best-effort: a save error must not block quitting.
     fn persist(&mut self) {
@@ -592,17 +602,18 @@ impl super::lifecycle::Teardown for FloatingApp {
         let Some(window) = &self.window else {
             return;
         };
-        let scale = window.scale_factor();
-        let size = window.inner_size().to_logical::<u32>(scale);
-        let save = config::FloatingSave {
-            width: size.width,
-            height: size.height,
-            position: window
-                .outer_position()
-                .ok()
-                .map(|p| DESKTOP_UNIT.spot(p, scale)),
-            zoom: self.zoom,
-        };
+        let save = save_at_quit(window.is_minimized(), self.zoom, || {
+            let scale = window.scale_factor();
+            let size = window.inner_size().to_logical::<u32>(scale);
+            config::FloatingGeometry {
+                width: size.width,
+                height: size.height,
+                position: window
+                    .outer_position()
+                    .ok()
+                    .map(|p| DESKTOP_UNIT.spot(p, scale)),
+            }
+        });
         self.saves.save(move |path| {
             if let Err(e) = config::save_floating(path, &save) {
                 tracing::warn!(error = ?e, "pixtuoid floating: could not persist window geometry");
@@ -634,6 +645,27 @@ impl super::lifecycle::Teardown for FloatingApp {
     }
 }
 
+fn window_attributes(title_bar: bool) -> winit::window::WindowAttributes {
+    let attrs = Window::default_attributes()
+        .with_title("pixtuoid")
+        .with_decorations(title_bar)
+        .with_resizable(true)
+        .with_window_level(WindowLevel::AlwaysOnTop);
+    #[cfg(target_os = "macos")]
+    let attrs = {
+        use winit::platform::macos::WindowAttributesExtMacOS;
+        attrs.with_has_shadow(true).with_titlebar_hidden(!title_bar)
+    };
+    #[cfg(target_os = "windows")]
+    let attrs = {
+        use winit::platform::windows::WindowAttributesExtWindows;
+        // Keep the overlay unobtrusive but request a taskbar button to restore a minimized
+        // titled window.
+        attrs.with_skip_taskbar(!title_bar)
+    };
+    attrs
+}
+
 impl ApplicationHandler<FloatingEvent> for FloatingApp {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_some() {
@@ -641,11 +673,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         }
         let min = super::geometry::min_window(self.pack.max_density_variant());
         let size = LogicalSize::new(self.cfg.width, self.cfg.height);
-        let mut attrs = Window::default_attributes()
-            .with_title("pixtuoid")
-            .with_decorations(false)
-            .with_resizable(true)
-            .with_window_level(WindowLevel::AlwaysOnTop)
+        let mut attrs = window_attributes(self.cfg.title_bar)
             .with_inner_size(size)
             .with_min_inner_size(min);
         let monitors = event_loop.available_monitors().map(|m| Monitor {
@@ -653,22 +681,15 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             size: m.size(),
             scale: m.scale_factor(),
         });
-        // A spot on a since-disconnected monitor would open the frameless window unreachably.
-        if let Some(spot) = self.cfg.position
-            && DESKTOP_UNIT.on_a_monitor(spot, size, monitors)
-        {
-            attrs = attrs.with_position(DESKTOP_UNIT.place(spot));
-        }
-        #[cfg(target_os = "macos")]
-        {
-            use winit::platform::macos::WindowAttributesExtMacOS;
-            attrs = attrs.with_has_shadow(true).with_titlebar_hidden(true);
-        }
-        #[cfg(target_os = "windows")]
-        {
-            // No taskbar button — it's an ambient overlay, not a primary window.
-            use winit::platform::windows::WindowAttributesExtWindows;
-            attrs = attrs.with_skip_taskbar(true);
+        // A spot on a disconnected monitor would put the window out of reach.
+        let spot = self
+            .cfg
+            .position
+            .filter(|&spot| DESKTOP_UNIT.on_a_monitor(spot, size, monitors))
+            .map(|spot| DESKTOP_UNIT.place(spot));
+        if let Some(spot) = spot {
+            // Request the saved screen at creation, even when correcting the position below.
+            attrs = attrs.with_position(spot);
         }
         let window = match event_loop.create_window(attrs) {
             Ok(w) => Arc::new(w),
@@ -679,6 +700,12 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 return;
             }
         };
+        #[cfg(target_os = "macos")]
+        if let Some(spot) = spot {
+            // with_position places the content on macOS (winit 0.30.13,
+            // src/window.rs:237-241). Restore the outer corner to avoid title-bar drift.
+            window.set_outer_position(spot);
+        }
         let proxy = self.proxy.clone();
         let gpu = match super::gpu::Gpu::for_window(
             Arc::clone(&window),
@@ -845,6 +872,33 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quit_always_saves_zoom_and_skips_geometry_only_when_minimized() {
+        let zoom = Zoom::new(2);
+        let save = save_at_quit(Some(true), zoom, || panic!("read minimized geometry"));
+        assert_eq!((save.geometry, save.zoom), (None, zoom));
+
+        let geometry = config::FloatingGeometry {
+            width: 500,
+            height: 310,
+            position: Some(crate::floating::geometry::DesktopSpot { x: 12, y: 34 }),
+        };
+        for minimized in [Some(false), None] {
+            let save = save_at_quit(minimized, zoom, || geometry);
+            assert_eq!((save.geometry, save.zoom), (Some(geometry), zoom));
+        }
+    }
+
+    #[test]
+    fn the_title_bar_is_opt_in_and_keeps_the_office_on_top() {
+        for title_bar in [false, true] {
+            let attrs = window_attributes(title_bar);
+            assert_eq!(attrs.decorations, title_bar);
+            assert!(attrs.resizable);
+            assert_eq!(attrs.window_level, WindowLevel::AlwaysOnTop);
+        }
+    }
 
     /// A follow-on failure, as an invalid command buffer after the encoder
     /// error that caused it, never replaces the first, and only the first

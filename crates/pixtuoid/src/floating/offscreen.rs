@@ -180,7 +180,7 @@ impl OfficeRenderer {
     /// resize from the bottom-right corner, else the pointer's — on what the
     /// frame on screen shows there, a click or a drag follows ([`Pointer`]) —
     /// else, on the bare office or a fixture, or before a frame shows, drag
-    /// the frameless window.
+    /// the window.
     pub fn press_at(
         &mut self,
         cursor: (f64, f64),
@@ -361,7 +361,7 @@ fn hit_in(
 /// What a press on `under` affords, as its cursor, in CSS UI 3's names
 /// (<https://www.w3.org/TR/css-ui-3/#cursor>, which winit's `CursorIcon`
 /// takes): a hand where a click acts, an open hand on a figure a press only
-/// lifts, the resize arrow, else the arrow where a press drags the window.
+/// lifts, the resize arrow, else the move cursor where a press drags the window.
 fn cursor_for(
     under: Under<'_>,
     petting: Option<&pixtuoid_scene::pet::PetState>,
@@ -373,7 +373,7 @@ fn cursor_for(
         Under::Office(hit) => match Affordance::of(hit, petting) {
             Affordance { click: Some(_), .. } => CursorIcon::Pointer,
             Affordance { lift: Some(_), .. } => CursorIcon::Grab,
-            Affordance { .. } => CursorIcon::Default,
+            Affordance { .. } => CursorIcon::Move,
         },
     }
 }
@@ -1384,7 +1384,7 @@ mod tests {
 
     /// The pointer shows what a press there does, in CSS UI 3's names: a
     /// hand where a click acts, an open hand on a figure a press only lifts,
-    /// the resize arrow in the corner, and the arrow where a press drags the
+    /// the resize arrow in the corner, and the move cursor where a press drags the
     /// window.
     #[test]
     fn the_cursor_shows_what_a_press_there_does() {
@@ -1445,9 +1445,9 @@ mod tests {
             (
                 Under::Office(Some(SceneHit::Furniture("plant"))),
                 None,
-                CursorIcon::Default,
+                CursorIcon::Move,
             ),
-            (Under::Office(None), None, CursorIcon::Default),
+            (Under::Office(None), None, CursorIcon::Move),
         ] {
             assert_eq!(
                 cursor_for(under, petting),
@@ -1458,7 +1458,7 @@ mod tests {
         }
     }
 
-    /// Before a frame shows, a press anywhere drags the frameless window, the
+    /// Before a frame shows, a press anywhere drags the window, the
     /// corner included, and a move or release acts on nothing: a frame
     /// rendered but not yet presented shows nothing either.
     #[test]

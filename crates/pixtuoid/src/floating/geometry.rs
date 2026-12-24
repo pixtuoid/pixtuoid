@@ -76,11 +76,8 @@ impl DesktopUnit {
     /// Whether a `size` window saved at `spot` overlaps any of `monitors`,
     /// at the size it opens at on each.
     ///
-    /// Guards against restoring onto a now-disconnected monitor: frameless +
-    /// always-on-top + no taskbar means a fully off-screen window can never be dragged
-    /// back. An edge-touching window with a zero-area intersection does NOT count, and an EMPTY
-    /// monitor iterator returns `true` so we honor the saved position rather than
-    /// second-guessing the OS.
+    /// A fully off-screen window offers no drag target, even if its edge
+    /// touches a monitor. With no monitors reported, trust the saved position.
     pub(crate) fn on_a_monitor(
         self,
         spot: DesktopSpot,
@@ -106,7 +103,7 @@ impl DesktopUnit {
 }
 
 /// Is the cursor `(cx, cy)` within `corner_px` of the bottom-right corner of a `(w, h)`
-/// window? A left-press there resizes the frameless window (SouthEast); elsewhere it drags.
+/// window? A left-press there resizes the window (SouthEast); elsewhere it drags.
 pub(crate) fn near_resize_corner(cursor: (f64, f64), size: (u32, u32), corner_px: f64) -> bool {
     let (cx, cy) = cursor;
     let (w, h) = size;

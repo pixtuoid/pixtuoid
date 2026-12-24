@@ -94,14 +94,14 @@ qrcode       = { version = "0.15", default-features = false, features = ["std"],
 # The name a served line gives this machine, each OS's own friendly one.
 whoami       = { version = "2.1", default-features = false, features = ["std"], optional = true }
 # The `pixtuoid floating` desktop window (binary-only — pixtuoid-core stays
-# window-free): winit is the frameless always-on-top window + main-thread event
+# window-free): winit is the always-on-top window + main-thread event
 # loop, wgpu draws each frame's layers into it (`floating/gpu.rs`).
 #
 # This is winit's own default set with ONE substitution, so dropping
 # `default-features` must keep every other default verbatim — a missing one is a
-# Linux RUNTIME failure (no backend), not a build error. The substitution
-# `wayland-csd-adwaita` -> `-notitle` drops only that decoration's `ab_glyph`
-# title-text renderer, which `with_decorations(false)` never draws into.
+# Linux RUNTIME failure (no backend), not a build error. Keep the drag area
+# without pulling in a title-text renderer for client-side Wayland decorations
+# (winit 0.30.13 Cargo.toml:108-116).
 winit = { version = "0.30", default-features = false, features = [
     "rwh_06",
     "x11",
