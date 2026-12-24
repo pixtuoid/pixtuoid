@@ -10,7 +10,7 @@ nested `AGENTS.md` of each directory you touch. They hold the load-bearing
 architecture invariants and conventions. Many things that look like bugs are
 documented, intentional design, and AGENTS.md says what to read before
 changing one. Its rules about reviews, forks, the merge queue and the Roadmap
-are ours to follow.
+are ours to follow. If you use a coding agent, tell it to read this file too.
 
 ## Build & test
 
