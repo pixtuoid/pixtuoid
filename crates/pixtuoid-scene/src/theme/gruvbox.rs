@@ -535,40 +535,12 @@ pub(crate) static GRUVBOX: Theme = Theme {
             g: 0x7a,
             b: 0xb0,
         }, // copilot rose
-        openclaw: Rgb {
-            r: 0xff,
-            g: 0xaa,
-            b: 0x30,
-        }, // openclaw marigold (must clear claude-amber + opencode-red)
-        hermes: Rgb {
-            r: 0x68,
-            g: 0x58,
-            b: 0xe0,
-        }, // Hermes/Nous indigo (brand-constant; must clear reasonix-violet + codex-blue)
-        omp: Rgb {
-            r: 0x8a,
-            g: 0xc8,
-            b: 0x32,
-        }, // omp lime (brand-constant; must clear antigravity-green + codewhale-teal + claude-amber)
-        grok: Rgb {
-            r: 0x30,
-            g: 0xd0,
-            b: 0xe8,
-        }, // grok cyan (brand-constant; nearest neighbor codewhale-teal, and the site's chip transforms must clear WCAG AA)
-        kimi: Rgb {
-            r: 0xc4,
-            g: 0x46,
-            b: 0xfe,
-        }, // kimi electric violet (brand-constant; must clear every source on every theme)
-        jcode: Rgb {
-            r: 0x60,
-            g: 0xc0,
-            b: 0x80,
-        },
-        dsh: Rgb {
-            r: 0x4d,
-            g: 0x6b,
-            b: 0xfe,
-        }, // deepseek blue (brand-constant)
+        openclaw: OPENCLAW_BRAND,
+        hermes: HERMES_BRAND,
+        omp: OMP_BRAND,
+        grok: GROK_BRAND,
+        kimi: KIMI_BRAND,
+        jcode: JCODE_BRAND,
+        dsh: DSH_BRAND,
     },
 };

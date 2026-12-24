@@ -1,6 +1,7 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import docs from '../../src/docs.json' with { type: 'json' };
 import sourcesData from '../../src/sources.json' with { type: 'json' };
+import officeThemes from '../../src/themes.json' with { type: 'json' };
 import { readFileSync } from 'node:fs';
 import { BLOG_ROUTE, markdownPages, readingRoutes } from '../../config/blog.mjs';
 import { E2E_STAR_COUNT, REPO } from '../../config/github.mjs';
@@ -2698,6 +2699,42 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   await expect.poll(vibingShot, { timeout: 5_000 }).not.toBe(frozen);
   expect(errors()).toEqual([]);
 });
+
+for (const theme of VALID_THEMES) {
+  test(`every office-theme chip clears WCAG AA at rest and pressed, and retints the page: ${theme}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((t) => {
+      sessionStorage.setItem('pix-booted', '1');
+      localStorage.setItem('pix-theme', t);
+    }, theme);
+    await page.goto('./');
+    await settleReveals(page);
+    const chipOf = (id: string) => `[data-stage="vibing"] .osd__chip[data-theme="${id}"]`;
+    const grade = async (id: string, state: string) => {
+      // The pointer still lies on the chip it clicked, whose hover ink is not the state graded here.
+      await page.mouse.move(0, 0);
+      await settleAnimations(page);
+      const ratio = await paintedContrast(page, chipOf(id));
+      expect(
+        ratio,
+        `${theme}: the ${state} ${id} chip: WCAG 1.4.3 floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
+      ).toBeGreaterThanOrEqual(AA_TEXT);
+    };
+    for (const [i, { id, accent }] of officeThemes.entries()) {
+      // Another chip takes the press, so this one is graded at rest first.
+      await page.locator(chipOf(officeThemes.at(i - 1)!.id)).click();
+      await expect(page.locator(chipOf(id))).toHaveAttribute('aria-pressed', 'false');
+      await grade(id, 'resting');
+      await page.locator(chipOf(id)).click();
+      await expect(page.locator(chipOf(id))).toHaveAttribute('aria-pressed', 'true');
+      await grade(id, 'pressed');
+      expect(
+        await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'))
+      ).toBe(accent);
+    }
+  });
+}
 
 test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ page, browser }) => {
   const errors = watchErrors(page);

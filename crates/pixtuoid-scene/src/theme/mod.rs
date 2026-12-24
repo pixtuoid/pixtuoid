@@ -1,3 +1,4 @@
+mod aurora;
 mod catppuccin;
 mod cyberpunk;
 mod dracula;
@@ -7,6 +8,7 @@ mod tokyo_night;
 
 use crate::sprite::Rgb;
 
+pub(crate) use aurora::AURORA;
 pub(crate) use catppuccin::CATPPUCCIN;
 pub use cyberpunk::CYBERPUNK;
 pub(crate) use dracula::DRACULA;
@@ -310,6 +312,54 @@ pub(crate) struct ApplianceColors {
     pub(crate) coats: [Rgb; 3],
 }
 
+// The brand-constant source hues: every theme carries these seven as they are,
+// where the other seven are tuned per palette.
+
+/// OpenClaw marigold (the lobster): warm, clear of claude-amber and opencode-red.
+const OPENCLAW_BRAND: Rgb = Rgb {
+    r: 0xff,
+    g: 0xaa,
+    b: 0x30,
+};
+/// Hermes (Nous) indigo: clear of reasonix-violet and codex-blue.
+const HERMES_BRAND: Rgb = Rgb {
+    r: 0x68,
+    g: 0x58,
+    b: 0xe0,
+};
+/// omp lime: clear of antigravity-green, codewhale-teal and claude-amber.
+const OMP_BRAND: Rgb = Rgb {
+    r: 0x8a,
+    g: 0xc8,
+    b: 0x32,
+};
+/// Grok cyan: codewhale-teal is its nearest neighbour, and the site's chip
+/// transforms must clear WCAG AA in both page themes (a silver failed the day chip).
+const GROK_BRAND: Rgb = Rgb {
+    r: 0x30,
+    g: 0xd0,
+    b: 0xe8,
+};
+/// Kimi (Moonshot) electric violet.
+const KIMI_BRAND: Rgb = Rgb {
+    r: 0xc4,
+    g: 0x46,
+    b: 0xfe,
+};
+/// jcode green.
+const JCODE_BRAND: Rgb = Rgb {
+    r: 0x60,
+    g: 0xc0,
+    b: 0x80,
+};
+/// DeepSeek blue, the tightest neighbour: the source-separation floor and the
+/// site's badge-contrast sweep both gate it.
+const DSH_BRAND: Rgb = Rgb {
+    r: 0x4d,
+    g: 0x6b,
+    b: 0xfe,
+};
+
 /// Per-source badge hues — one color per registered source, drawn as a leading
 /// `[xx]` badge in the agent-dashboard popup and the Sources panel. Each theme
 /// supplies its own so the badge stays legible on `tooltip_bg`.
@@ -400,6 +450,7 @@ pub static ALL_THEMES: &[&Theme] = &[
     &TOKYO_NIGHT,
     &CATPPUCCIN,
     &GRUVBOX,
+    &AURORA,
 ];
 
 /// Resolve a theme by its `name` (the `--theme` value), or `None` if unknown.
@@ -481,6 +532,7 @@ mod tests {
         assert_eq!(TOKYO_NIGHT.kind, ThemeKind::Dark);
         assert_eq!(GRUVBOX.kind, ThemeKind::Dark);
         assert_eq!(CATPPUCCIN.kind, ThemeKind::Dark);
+        assert_eq!(AURORA.kind, ThemeKind::Dark);
     }
 
     #[test]
