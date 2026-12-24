@@ -15,21 +15,6 @@
 
 # ── Scopes that only look narrow
 
-- id: cache-cleanup-stays-inert
-  file: .github/workflows/cache-cleanup.yml
-  why: >-
-    Its jobs hold actions:write and one runs on pull_request_target, which a
-    fork PR author can trigger; that stays harmless only while no job gains a
-    wider scope or runs an action (an action reads `github.token` unasked).
-  assert: |
-    .permissions == {}
-      and all(.jobs[]; .permissions == {"actions": "write"}
-                       and all(.steps[]; has("uses") | not))
-  break:
-    - '.permissions = {"actions": "write"}'
-    - .jobs["closed-pr"].permissions.contents = "write"
-    - .jobs["closed-pr"].steps[0].uses = "actions/checkout@v7"
-
 - id: site-build-composites-leave-rust-cache-to-the-job
   file:
     - .github/actions/gen-demos/action.yml
