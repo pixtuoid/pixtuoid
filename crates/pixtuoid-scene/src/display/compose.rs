@@ -440,8 +440,6 @@ fn lights(
         layout,
         &moment.look,
         &crate::lighting::LightInputs {
-            agents: &frame.agents,
-            seated: &frame.seated_agents,
             indoor_scale: frame.indoor_scale,
             neon: frame.neon,
             beat: moment.timing.beat,
@@ -466,7 +464,6 @@ fn lights(
         .iter()
         .chain(&lights.floor_lamp)
         .chain(&lamps)
-        .chain(&lights.monitor_halos)
         .chain(std::iter::once(&lights.neon))
         .map(|&emitter| crate::display::light::ViewInputs {
             emitter,

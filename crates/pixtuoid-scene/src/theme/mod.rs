@@ -16,9 +16,6 @@ pub(crate) use gruvbox::GRUVBOX;
 pub use normal::NORMAL;
 pub(crate) use tokyo_night::TOKYO_NIGHT;
 
-/// The [`Rgb::lightness`] a light carpet starts at: midway from black to white.
-const LIGHT_CARPET: f32 = 0.5;
-
 /// A complete office color palette: nine role groups, plus the names it goes by.
 #[derive(Debug, Clone)]
 pub struct Theme {
@@ -47,12 +44,6 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// The tint of the halo a monitor showing `work` casts, or `None` over a light
-    /// carpet, where it reads as grime.
-    pub(crate) fn monitor_halo(&self, work: crate::lighting::ScreenWork) -> Option<Rgb> {
-        (self.surface.carpet_base.lightness() < LIGHT_CARPET).then(|| self.tool_glow.for_work(work))
-    }
-
     /// A source's hue by its 2-char label prefix, the idle label's for an
     /// unknown one.
     pub fn source_hue(&self, prefix: &str) -> Rgb {

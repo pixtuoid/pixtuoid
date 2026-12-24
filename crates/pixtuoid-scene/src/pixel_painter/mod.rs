@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use crate::pack::OfficeArt;
 use crate::sprite::format::Density;
 use crate::sprite::{Rgb, RgbBuffer};
-use pixtuoid_core::{AgentSlot, SceneState};
+use pixtuoid_core::SceneState;
 
 use crate::display::{Badge, Hover, Hovers, TextRun};
 #[cfg(test)]
@@ -191,7 +191,6 @@ impl<'a> PaintCtx<'a> {
 /// positional/lifecycle decision was made in `sim_step` — this pass only
 /// resolves presentation (theme colors, sprite pixels) and composites.
 pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
-    let agents: &[AgentSlot] = &frame.agents;
     let buf_h = ctx.layout.buf_h;
 
     let moment = Moment::resolve(ctx.sky, ctx.theme, frame.floor_place.altitude(), ctx.timing);
@@ -200,8 +199,6 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
         ctx.layout,
         look,
         &LightInputs {
-            agents,
-            seated: &frame.seated_agents,
             indoor_scale: frame.indoor_scale,
             neon: frame.neon,
             beat: ctx.timing.beat,

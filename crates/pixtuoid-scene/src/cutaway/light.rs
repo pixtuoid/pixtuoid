@@ -123,7 +123,7 @@ pub(crate) fn net_pass(
                 let here = l.lift_at(ax, ay);
                 if here > lift[i] {
                     lift[i] = here;
-                    tint[i] = l.tint();
+                    tint[i] = Some(l.tint());
                 }
             }
         }
@@ -222,7 +222,7 @@ fn overlaps(a: ArtRect, b: ArtRect) -> bool {
 mod tests {
     use super::*;
     use crate::display::light::AMBIENT_MAX_STEPS;
-    use crate::display::light::tests::{lamp, pen, view};
+    use crate::display::light::tests::{WARM, lamp, pen, view};
     use crate::display::pen::ArtPx;
     use crate::layout::Point;
 
@@ -249,10 +249,10 @@ mod tests {
         g: 96,
         b: 84,
     };
-    const WARM: Rgb = Rgb {
-        r: 255,
-        g: 214,
-        b: 150,
+    const COOL: Rgb = Rgb {
+        r: 120,
+        g: 160,
+        b: 255,
     };
 
     fn whole(w: u16, h: u16) -> ArtRect {
@@ -281,25 +281,27 @@ mod tests {
     #[test]
     fn a_lit_lamp_lifts_its_pool_at_night_and_nothing_past_it() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), Some(WARM), night);
+        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), WARM, night);
         let buf = lit_ground(&[&lamp], night);
         let luma = Rgb::lightness;
         assert!(luma(buf.get(10 * 4 + 1, 8 * 4 + 1)) > luma(night.on(FLOOR)));
         assert_eq!(buf.get(0, 0), night.on(FLOOR));
     }
 
-    /// A lit pixel is taken `lift − ambient` steps in one: never darkened, then
-    /// relit, which the ramp would not undo.
+    /// A lit pixel is taken `lift − ambient` steps in one, then tinted: never
+    /// darkened, then relit, which the ramp would not undo.
     #[test]
     fn a_lit_pixel_steps_once_by_its_net() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), None, night);
+        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), WARM, night);
         let buf = lit_ground(&[&lamp], night);
         let mut checked = 0;
         for ay in 0..64u16 {
             for ax in 0..160u16 {
                 let lift = lamp.lift_at(ax, ay);
-                let want = FLOOR.ramp(lift as i8 - night.steps() as i8);
+                let stepped = FLOOR.ramp(lift as i8 - night.steps() as i8);
+                let tint = f32::from(lift.min(TINT_MAX_STEPS)) * TINT_PER_STEP;
+                let want = stepped.mix(WARM, tint);
                 assert_eq!(buf.get(ax, ay), want, "({ax}, {ay}) lifted {lift}");
                 checked += usize::from(lift > 0);
             }
@@ -312,7 +314,7 @@ mod tests {
     #[test]
     fn a_light_paints_only_whole_steps_and_tint_stops() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), Some(WARM), night);
+        let lamp = view(&lamp(0.6, Point { x: 10, y: 8 }), WARM, night);
         let buf = lit_ground(&[&lamp], night);
         let allowed: std::collections::HashSet<Rgb> = (0..=AMBIENT_MAX_STEPS)
             .map(|l| net_colour(FLOOR, l, night, Some(WARM)))
@@ -332,16 +334,8 @@ mod tests {
     fn overlapping_lights_resolve_alike_in_any_order() {
         let night = Ambient::NIGHT;
         let (a, b) = (
-            view(&lamp(0.8, Point { x: 10, y: 8 }), Some(WARM), night),
-            view(
-                &lamp(0.8, Point { x: 14, y: 8 }),
-                Some(Rgb {
-                    r: 120,
-                    g: 160,
-                    b: 255,
-                }),
-                night,
-            ),
+            view(&lamp(0.8, Point { x: 10, y: 8 }), WARM, night),
+            view(&lamp(0.8, Point { x: 14, y: 8 }), COOL, night),
         );
         assert_eq!(
             lit_ground(&[&a, &b], night).as_slice(),
@@ -355,8 +349,8 @@ mod tests {
     fn a_rect_relit_alone_matches_the_whole_frame() {
         let night = Ambient::NIGHT;
         let (a, b) = (
-            view(&lamp(0.8, Point { x: 10, y: 8 }), Some(WARM), night),
-            view(&lamp(0.7, Point { x: 16, y: 9 }), None, night),
+            view(&lamp(0.8, Point { x: 10, y: 8 }), WARM, night),
+            view(&lamp(0.7, Point { x: 16, y: 9 }), COOL, night),
         );
         let full = lit_ground(&[&a, &b], night);
         let rect = ArtRect {
@@ -387,7 +381,7 @@ mod tests {
     #[test]
     fn a_glowing_pixel_is_its_own_light() {
         let night = Ambient::NIGHT;
-        let lamp = view(&lamp(1.0, Point { x: 10, y: 8 }), Some(WARM), night);
+        let lamp = view(&lamp(1.0, Point { x: 10, y: 8 }), WARM, night);
         let mut emission = Emission::new(160, 64);
         emission.set(41, 33, Glow::Emissive);
         emission.set(42, 33, Glow::Shaded);
