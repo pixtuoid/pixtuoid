@@ -373,9 +373,9 @@ pub(crate) static GRUVBOX: Theme = Theme {
             b: 132,
         },
         label_exiting: Rgb {
-            r: 150,
-            g: 135,
-            b: 120,
+            r: 157,
+            g: 142,
+            b: 126,
         },
         tooltip_bg: Rgb {
             r: 29,
@@ -393,9 +393,9 @@ pub(crate) static GRUVBOX: Theme = Theme {
             b: 147,
         },
         tooltip_dim: Rgb {
-            r: 146,
-            g: 131,
-            b: 116,
+            r: 160,
+            g: 145,
+            b: 130,
         },
         neon_brand: Rgb {
             r: 250,

@@ -310,8 +310,8 @@ pub static CYBERPUNK: Theme = Theme {
             b: 0,
         },
         agent: Rgb {
-            r: 180,
-            g: 0,
+            r: 191,
+            g: 36,
             b: 255,
         },
         grep: Rgb {
@@ -368,9 +368,9 @@ pub static CYBERPUNK: Theme = Theme {
             b: 210,
         },
         tooltip_dim: Rgb {
-            r: 100,
-            g: 90,
-            b: 140,
+            r: 132,
+            g: 122,
+            b: 174,
         },
         neon_brand: Rgb {
             r: 255,

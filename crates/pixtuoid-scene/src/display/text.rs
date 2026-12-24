@@ -123,6 +123,11 @@ pub(crate) const LABEL_GAP: u16 = 2;
 /// cell row clear of the badge.
 const BUBBLE_LIFT: u16 = 2 * crate::layout::CELL_ROWS;
 
+/// How far the floor indicator's arrow with no floor its way sinks into the
+/// plate. The pixel painters draw it with the lit arrow's art, so ink alone
+/// tells the two apart.
+const UNLIT_ARROW: f32 = 0.5;
+
 /// What shows of a run's box `len` long on one axis, set to start at `start`
 /// and kept to `area` there: moved off the area's near edge, and cut at its
 /// far one, so it starts where the run is set and may end short, or empty.
@@ -348,6 +353,9 @@ impl TextRun {
         floor: crate::floor::FloorPlace,
         theme: &Theme,
     ) -> Self {
+        let plate = crate::badge::badge_plate_colour(theme);
+        let lit = theme.ui.neon_brand;
+        let unlit = lit.mix(plate, UNLIT_ARROW);
         let door = layout.door;
         Self {
             at: Point {
@@ -360,13 +368,13 @@ impl TextRun {
                 .into_iter()
                 .map(|content| TextSpan {
                     ink: match content {
-                        Content::Icon(Icon::NoUp | Icon::NoDown) => theme.ui.tooltip_dim,
-                        _ => theme.ui.neon_brand,
+                        Content::Icon(Icon::NoUp | Icon::NoDown) => unlit,
+                        _ => lit,
                     },
                     content,
                 })
                 .collect(),
-            plate: Some(crate::badge::badge_plate_colour(theme)),
+            plate: Some(plate),
             ring: None,
             role: TextRole::Indicator,
         }
@@ -459,30 +467,44 @@ mod tests {
         assert_eq!(kept(25, 3, 5..20), 25..25, "wholly past");
     }
 
-    /// The indicator's arrow is hollow and dim where no floor is its way:
-    /// both lit between floors, the down arrow out on the ground floor, the up
-    /// one on the top.
+    /// The indicator's arrow is dim where no floor is its way: both lit
+    /// between floors, the down arrow out on the ground floor, the up one on
+    /// the top.
     #[test]
     fn an_arrow_with_no_floor_its_way_is_dim() {
-        let theme = &crate::theme::NORMAL;
+        use palette::color_difference::Wcag21RelativeContrast as _;
+        /// Below this the unlit arrow reads at a glance as the colour beside it.
+        const MIN_UNLIT_CONTRAST: f32 = 2.0;
         let layout =
             crate::layout::SceneLayout::compute(crate::layout::Viewport::full(160, 96), None, 0)
                 .expect("lays out");
-        let arrows = |floor, floors| -> Vec<(Icon, Rgb)> {
-            TextRun::indicator(&layout, crate::floor::FloorPlace::at(floor, floors), theme)
-                .spans
-                .into_iter()
-                .filter_map(|s| match s.content {
-                    Content::Icon(icon) => Some((icon, s.ink)),
-                    Content::Text(_) => None,
-                })
-                .collect()
-        };
-        let (lit, dim) = (theme.ui.neon_brand, theme.ui.tooltip_dim);
-        assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
-        assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
-        assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
-        assert_eq!(arrows(0, 1), [(Icon::NoUp, dim), (Icon::NoDown, dim)]);
+        for theme in crate::theme::ALL_THEMES {
+            let arrows = |floor, floors| -> Vec<(Icon, Rgb)> {
+                TextRun::indicator(&layout, crate::floor::FloorPlace::at(floor, floors), theme)
+                    .spans
+                    .into_iter()
+                    .filter_map(|s| match s.content {
+                        Content::Icon(icon) => Some((icon, s.ink)),
+                        Content::Text(_) => None,
+                    })
+                    .collect()
+            };
+            let lit = theme.ui.neon_brand;
+            let plate = crate::badge::badge_plate_colour(theme);
+            let dim = lit.mix(plate, UNLIT_ARROW);
+            assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
+            assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
+            assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
+            assert_eq!(arrows(0, 1), [(Icon::NoUp, dim), (Icon::NoDown, dim)]);
+            for (beside, colour) in [("lit one", lit), ("plate", plate)] {
+                let contrast = dim.srgb().relative_contrast(colour.srgb());
+                assert!(
+                    contrast >= MIN_UNLIT_CONTRAST,
+                    "{}: the unlit arrow is {contrast:.2}:1 from the {beside}",
+                    theme.name
+                );
+            }
+        }
     }
 
     #[test]

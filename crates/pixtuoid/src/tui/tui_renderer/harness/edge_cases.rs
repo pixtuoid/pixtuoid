@@ -34,6 +34,22 @@ fn a_terminal_under_the_layout_minimum_says_why_it_is_not_drawing() {
             text.contains(&format!("this is {cols}x{rows}")) || text.contains("min"),
             "{cols}x{rows}: and must name what it needs"
         );
+        // Its ink is legible on the theme's plate, not on whatever background
+        // the user's terminal has.
+        let plate = pixtuoid_scene::theme::NORMAL.ui.tooltip_bg;
+        let plate = ratatui::style::Color::Rgb(plate.r, plate.g, plate.b);
+        let row = text
+            .lines()
+            .position(|l| l.contains("too small"))
+            .expect("the notice's row") as u16;
+        for x in 0..cols {
+            let cell = &r.frame_buffer()[(x, row)];
+            assert!(
+                cell.symbol() == " " || cell.bg == plate,
+                "{cols}x{rows}: {:?} at column {x} is off the plate",
+                cell.symbol()
+            );
+        }
     }
 }
 

@@ -639,6 +639,97 @@ mod tests {
         }
     }
 
+    /// Every [`UiColors`] and [`ToolGlowColors`] ink holds WCAG AA's text contrast
+    /// (<https://www.w3.org/TR/WCAG22/#contrast-minimum>) on the theme's fills it
+    /// is drawn on: the card, the floating window's footer, and the wall board its
+    /// neon lightens. The TUI's footer sits on the terminal's own background.
+    #[test]
+    fn every_ui_and_tool_ink_reads_on_its_fills_in_every_theme() {
+        use crate::floor::{NeonLevels, neon_look};
+        use palette::color_difference::Wcag21RelativeContrast as _;
+        for t in ALL_THEMES {
+            // Destructured with NO `..`: a new ink must pick its fills here or
+            // this stops compiling.
+            let UiColors {
+                label_running,
+                label_ok,
+                label_requires_action,
+                label_warn,
+                label_idle,
+                label_exiting,
+                tooltip_bg,
+                tooltip_title,
+                tooltip_text,
+                tooltip_dim,
+                neon_brand,
+                neon_star,
+                neon_alert: _, // the tube's light, never an ink
+            } = t.ui;
+            let ToolGlowColors {
+                edit,
+                read,
+                bash,
+                agent,
+                grep,
+                default,
+            } = t.tool_glow;
+            let lit = |levels| neon_look(levels, t).interior;
+            let card = ("card", tooltip_bg);
+            let footer = ("floating footer", t.surface.bg_fallback);
+            let running = ("running board", lit(NeonLevels::RUNNING));
+            let alert = ("alert board", lit(NeonLevels::ALERT));
+            let graded = [
+                (
+                    &[card, footer, running, alert][..],
+                    &[
+                        ("label_running", label_running),
+                        ("label_requires_action", label_requires_action),
+                        ("label_warn", label_warn),
+                        ("label_idle", label_idle),
+                    ][..],
+                ),
+                (
+                    &[card, footer],
+                    &[
+                        ("label_exiting", label_exiting),
+                        ("edit", edit),
+                        ("read", read),
+                        ("bash", bash),
+                        ("agent", agent),
+                        ("grep", grep),
+                        ("default", default),
+                    ],
+                ),
+                (
+                    &[card, running, alert],
+                    &[("tooltip_dim", tooltip_dim), ("neon_brand", neon_brand)],
+                ),
+                (
+                    &[card],
+                    &[
+                        ("label_ok", label_ok),
+                        ("tooltip_title", tooltip_title),
+                        ("tooltip_text", tooltip_text),
+                    ],
+                ),
+                (&[running, alert], &[("neon_star", neon_star)]),
+            ];
+            for (fills, inks) in graded {
+                for (on, fill) in fills {
+                    for (role, ink) in inks {
+                        let (ink, fill) = (ink.srgb(), fill.srgb());
+                        assert!(
+                            ink.has_min_contrast_text(fill),
+                            "{}: {role} on the {on} is {:.2}:1",
+                            t.name,
+                            ink.relative_contrast(fill)
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn appliance_palette_is_legible_for_every_theme() {
         for t in ALL_THEMES {
