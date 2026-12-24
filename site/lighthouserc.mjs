@@ -5,12 +5,16 @@ const QUERY = '?theme=day';
 const MEDIAN = { aggregationMethod: 'median' };
 // What must never regress is held to its worst run: a median passes a check that failed one run.
 const EVERY_RUN = { aggregationMethod: 'pessimistic' };
+const REVEAL_BUDGET_MS = 6500;
 
 export default {
   ci: {
     collect: {
       staticDistDir: './dist',
       numberOfRuns: 5,
+      // A run otherwise ends once the page looks loaded, even under the boot splash, and then
+      // audits the splash and finds no mark (https://github.com/GoogleChrome/lighthouse/issues/3748).
+      settings: { pauseAfterLoadMs: REVEAL_BUDGET_MS },
       url: ['', ...readingRoutes()].map((route) => `http://localhost/${route}${QUERY}`),
     },
     assert: {
@@ -33,7 +37,10 @@ export default {
         interactive: ['error', { maxNumericValue: 3100, ...MEDIAN }],
         'total-blocking-time': ['error', { maxNumericValue: 200, ...MEDIAN }],
         'cumulative-layout-shift': ['error', { maxNumericValue: 0.1, ...MEDIAN }],
-        'user-timings:pixtuoid-revealed': ['error', { maxNumericValue: 6500, ...EVERY_RUN }],
+        'user-timings:pixtuoid-revealed': [
+          'error',
+          { maxNumericValue: REVEAL_BUDGET_MS, ...EVERY_RUN },
+        ],
       },
     },
   },
