@@ -474,9 +474,9 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           img.src = c.dataset.src;
           img.alt = c.dataset.alt;
           if (title) title.textContent = c.dataset.title;
-          st.classList.remove('retint-pulse');
+          st.classList.remove('swap-pulse');
           void st.offsetWidth;
-          st.classList.add('retint-pulse');
+          st.classList.add('swap-pulse');
           chips.forEach(function (x) {
             const on = x === c;
             x.classList.toggle('is-active', on);

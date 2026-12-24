@@ -4107,8 +4107,8 @@ fn the_cutaway_glows_only_around_its_sign() {
             .filter(|p| matches!(p.kind, PieceKind::Neon { .. }))
             .count();
         for light in list.lights() {
-            lamps += usize::from(light.view.is(crate::lighting::EmitterKind::DeskLamp));
-            let glow = light.view.is(crate::lighting::EmitterKind::NeonGlow);
+            lamps += usize::from(light.kind == crate::lighting::EmitterKind::DeskLamp);
+            let glow = light.kind == crate::lighting::EmitterKind::NeonGlow;
             assert!(!glow || signs == 1, "{hour}:00 glows with no sign");
             glows += usize::from(glow);
         }
@@ -4145,16 +4145,20 @@ fn the_neon_glow_takes_its_tubes_hue() {
             ..empty_frame(&layout)
         };
         let list = list_at(&frame, office, 23);
-        let hue = list.pieces().iter().find_map(|p| match p.kind {
-            PieceKind::Neon { hue, .. } => Some(hue),
-            _ => None,
-        });
+        let hue = list
+            .pieces()
+            .iter()
+            .find_map(|p| match p.kind {
+                PieceKind::Neon { hue, .. } => Some(hue),
+                _ => None,
+            })
+            .expect("the sign is drawn");
         let glow = list
             .lights()
             .iter()
-            .find(|l| l.view.is(crate::lighting::EmitterKind::NeonGlow))
+            .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
             .map(|l| l.view.tint());
-        assert_eq!(glow, hue, "{neon:?}");
+        assert_eq!(glow, Some(hue), "{neon:?}");
     }
 }
 
@@ -4214,7 +4218,7 @@ fn a_desk_lamp_pools_under_its_painted_bulb() {
         let lamps: Vec<(f32, f32)> = list
             .lights()
             .iter()
-            .filter(|l| l.view.is(crate::lighting::EmitterKind::DeskLamp))
+            .filter(|l| l.kind == crate::lighting::EmitterKind::DeskLamp)
             .map(|l| l.view.peak())
             .collect();
         assert_eq!(lamps.len(), bulbs.len(), "one pool a bulb");
@@ -4734,15 +4738,12 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
                 if margin.is_empty() {
                     continue;
                 }
-                let kind = [
-                    (EmitterKind::NeonGlow, "neon"),
-                    (EmitterKind::WindowSpill, "spill"),
-                    (EmitterKind::FloorLamp, "floor lamp"),
-                    (EmitterKind::DeskLamp, "desk lamp"),
-                ]
-                .into_iter()
-                .find_map(|(kind, name)| list.lights()[k].view.is(kind).then_some(name))
-                .expect("every light has a kind");
+                let kind = match list.lights()[k].kind {
+                    EmitterKind::NeonGlow => "neon",
+                    EmitterKind::WindowSpill => "spill",
+                    EmitterKind::FloorLamp => "floor lamp",
+                    EmitterKind::DeskLamp => "desk lamp",
+                };
                 crossed.insert(kind);
                 let light = list.lights_mut().remove(k);
                 let unlit = painted(&list, size);

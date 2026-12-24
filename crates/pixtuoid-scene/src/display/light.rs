@@ -113,10 +113,6 @@ pub(crate) struct LightView {
     lift: Vec<u8>,
     tint: Rgb,
     ambient: Ambient,
-    /// Where two lights lift a pixel alike, the lower rank lights it: a total
-    /// order on what the light is — its kind, where it stands and its tint —
-    /// so the list's order cannot decide.
-    rank: (u8, u16, u16, (u8, u8, u8)),
 }
 
 /// All [`LightView::of`] reads: two equal ones resolve equal views.
@@ -177,7 +173,6 @@ impl LightView {
                     lift,
                     tint,
                     ambient,
-                    rank: (rank_of(emitter.kind), x0, y0, (tint.r, tint.g, tint.b)),
                 },
             )
         })
@@ -194,12 +189,6 @@ impl LightView {
         }
     }
 
-    /// Whether it is a `kind`'s light.
-    #[cfg(test)]
-    pub(crate) fn is(&self, kind: EmitterKind) -> bool {
-        self.rank.0 == rank_of(kind)
-    }
-
     /// Each art pixel it lifts a step or more.
     #[cfg(test)]
     pub(crate) fn lit(&self) -> impl Iterator<Item = (u16, u16)> + '_ {
@@ -214,11 +203,6 @@ impl LightView {
     /// The colour it tints toward.
     pub(crate) fn tint(&self) -> Rgb {
         self.tint
-    }
-
-    /// The order it lights a tie in: the lower rank wins.
-    pub(crate) fn rank(&self) -> (u8, u16, u16, (u8, u8, u8)) {
-        self.rank
     }
 
     /// Where it lifts most, in art pixels: the middle of its brightest.
@@ -245,16 +229,6 @@ impl LightView {
             .get(usize::from(dy) * usize::from(self.w) + usize::from(dx))
             .copied()
             .unwrap_or(0)
-    }
-}
-
-/// An emitter kind's place in the light order ([`LightView::rank`]).
-fn rank_of(kind: EmitterKind) -> u8 {
-    match kind {
-        EmitterKind::WindowSpill => 0,
-        EmitterKind::FloorLamp => 1,
-        EmitterKind::DeskLamp => 2,
-        EmitterKind::NeonGlow => 3,
     }
 }
 

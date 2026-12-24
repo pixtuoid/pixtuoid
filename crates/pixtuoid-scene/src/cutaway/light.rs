@@ -93,17 +93,11 @@ pub(crate) fn net_pass(
     memo: &mut NetMemo,
     buf: &mut RgbBuffer,
 ) {
-    let mut lights: Vec<&LightView> = lights
-        .iter()
-        .copied()
-        .filter(|l| overlaps(l.rect(), rect))
-        .collect();
-    lights.sort_by_key(|l| l.rank());
     let (w, h) = (usize::from(rect.w.0), usize::from(rect.h.0));
-    // The first of the brightest, in rank order.
+    // The first of the brightest.
     let mut lift = vec![0u8; w * h];
     let mut tint: Vec<Option<Rgb>> = vec![None; w * h];
-    for l in &lights {
+    for l in lights.iter().filter(|l| overlaps(l.rect(), rect)) {
         let r = l.rect();
         let (x0, x1) = (
             r.x.0.max(rect.x.0),
@@ -325,21 +319,6 @@ mod tests {
             seen.is_subset(&allowed),
             "off-stop colours: {:?}",
             seen.difference(&allowed)
-        );
-    }
-
-    /// Where two lights lift a pixel alike, the same one lights it whatever order
-    /// they come in.
-    #[test]
-    fn overlapping_lights_resolve_alike_in_any_order() {
-        let night = Ambient::NIGHT;
-        let (a, b) = (
-            view(&lamp(0.8, Point { x: 10, y: 8 }), WARM, night),
-            view(&lamp(0.8, Point { x: 14, y: 8 }), COOL, night),
-        );
-        assert_eq!(
-            lit_ground(&[&a, &b], night).as_slice(),
-            lit_ground(&[&b, &a], night).as_slice()
         );
     }
 

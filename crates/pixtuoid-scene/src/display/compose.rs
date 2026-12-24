@@ -518,6 +518,8 @@ fn light_piece(inputs: &crate::display::light::ViewInputs) -> Option<LightPiece>
         span,
         fingerprint: h.finish(),
         view: std::sync::Arc::new(view),
+        #[cfg(test)]
+        kind: inputs.emitter.kind,
     })
 }
 
