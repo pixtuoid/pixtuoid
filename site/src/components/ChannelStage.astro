@@ -3,6 +3,7 @@ import {
   asset,
   type EnrichedShowcaseChannel,
   type EnrichedVariantGroup,
+  type LiveVariant,
   type ShowcaseVariant,
 } from '../consts';
 
@@ -27,7 +28,7 @@ const imgAlt = defVariant
 
 // The vibe a visitor should land on, per group.
 const DEFAULT_VARIANT_ID: Record<string, string> = { weather: 'clear', theme: 'normal' };
-function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
+function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
   const wanted = DEFAULT_VARIANT_ID[g.key];
   const preferred = wanted ? g.variants.find((v) => v.id === wanted) : undefined;
   return preferred ?? g.variants[0];
@@ -140,7 +141,7 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
           role="group"
           aria-label={g.label}
         >
-          {g.variants.map((v: ShowcaseVariant) => <button
+          {g.variants.map((v: LiveVariant) => <button
             class:list={['osd__chip', { 'is-active': v.id === def?.id }]}
             aria-pressed={v.id === def?.id ? 'true' : 'false'}
             {...{ [dataKey]: v.id }}
