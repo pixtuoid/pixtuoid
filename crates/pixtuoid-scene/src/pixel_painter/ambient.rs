@@ -7,15 +7,12 @@ use crate::lighting::{Emitter, EmitterKind};
 use crate::pixel_painter::background::paint_light;
 use crate::theme::Theme;
 
-/// Each halo over a lit monitor, tinted by its tool. Dark themes only — on a
-/// light theme the warm tint reads as grime.
+/// Each lit monitor's halo, where [`Theme::monitor_halo`] gives one.
 pub(super) fn paint_ceiling_halos(buf: &mut RgbBuffer, theme: &Theme, halos: &[Emitter]) {
-    if !theme.is_dark() {
-        return;
-    }
     for halo in halos {
-        if let EmitterKind::MonitorHalo(work) = halo.kind {
-            let color = theme.tool_glow.for_work(work);
+        if let EmitterKind::MonitorHalo(work) = halo.kind
+            && let Some(color) = theme.monitor_halo(work)
+        {
             paint_light(buf, halo, color);
         }
     }
