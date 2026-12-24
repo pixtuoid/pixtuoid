@@ -39,7 +39,8 @@ pub struct Theme {
     pub tool_glow: ToolGlowColors,
     /// Corridor-appliance colors (vending, printer, coat rack).
     pub(crate) appliance: ApplianceColors,
-    /// Per-CLI agent-badge hues.
+    /// The source badge hues this theme tunes; [`Self::source_hue`] gives any
+    /// source's.
     pub source: SourceColors,
 }
 

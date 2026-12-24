@@ -4,7 +4,7 @@ import {
   type EnrichedShowcaseChannel,
   type EnrichedVariantGroup,
   type LiveVariant,
-  type ShowcaseVariant,
+  type StillVariant,
 } from '../consts';
 
 const { channel: c, active } = Astro.props as {
@@ -16,8 +16,8 @@ const isLive = c.kind === 'live';
 // A channel omits `caption` when it would just restate its joined feature's
 // desc — one description, not a same-screen repeat.
 const description = c.caption ?? c.featureDesc;
-const defVariant: ShowcaseVariant | null = c.variants.length
-  ? (c.variants.find((v: ShowcaseVariant) => v.featured) ?? c.variants[0])
+const defVariant: StillVariant | null = c.variants.length
+  ? (c.variants.find((v: StillVariant) => v.featured) ?? c.variants[0])
   : null;
 const title = `pixtuoid — CH ${c.ch} ${c.label}` + (defVariant ? ` · ${defVariant.name}` : '');
 const imgAlt = defVariant
@@ -160,7 +160,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       role="group"
       aria-label={c.label.toLowerCase()}
     >
-      {c.variants.map((v: ShowcaseVariant) => <button
+      {c.variants.map((v: StillVariant) => <button
         class:list={['osd__chip', { 'is-active': v.id === defVariant!.id }]}
         aria-pressed={v.id === defVariant!.id ? 'true' : 'false'}
         data-src={asset(`demos/${v.src}`)}

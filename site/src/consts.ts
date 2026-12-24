@@ -95,7 +95,7 @@ export interface LiveVariant {
 }
 
 // A chip of a variant-set channel: the still it swaps in.
-export interface ShowcaseVariant {
+export interface StillVariant {
   id: string;
   name: string;
   src: string; // public/demos/-relative filename
@@ -121,7 +121,7 @@ export interface ShowcaseChannel {
   // or the static poster and the live canvas reframe on the crossfade.
   w?: number;
   h?: number;
-  variants?: ShowcaseVariant[];
+  variants?: StillVariant[];
   variantGroups?: VariantGroup[]; // live channel only
   timeSlider?: boolean; // live channel: exposes a time-of-day scrub control
   poster?: string; // live channel: public/demos/-relative static fallback image
@@ -172,7 +172,7 @@ export interface EnrichedVariantGroup {
 
 export interface EnrichedShowcaseChannel extends ShowcaseChannel {
   ch: string; // zero-padded channel number, from manifest order
-  variants: ShowcaseVariant[];
+  variants: StillVariant[];
   groups: EnrichedVariantGroup[];
   featureDesc: string; // joined features.json row's desc — dial accordion body + caption fallback
 }
@@ -182,7 +182,7 @@ const LIVE_VARIANTS: Record<VariantGroup['variantsRef'], LiveVariant[]> = {
   weather: WEATHERS,
 };
 
-export function showcaseVariants(c: ShowcaseChannel): ShowcaseVariant[] {
+export function showcaseVariants(c: ShowcaseChannel): StillVariant[] {
   return c.variants ?? [];
 }
 
