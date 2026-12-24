@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       full:
-        description: 'False on a PR outside the merge queue: no macOS leg runs and no coverage uploads'
+        description: 'False on a PR outside the merge queue: only the jobs without `if: inputs.full` run'
         type: boolean
         required: true
 
@@ -22,28 +22,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform:
-          - linux
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            flag: unit
+            timeout: 25
           # Track windows-latest deliberately: this gate catches hosted-image
           # changes. It runs the Windows pipes the Linux entry compiles out, and
           # the full tier uploads their coverage.
-          - windows
-          # macos-latest is Apple Silicon, so it exercises that build; macOS diverges on BSD
-          # CLI, launchd, and config paths, which the Linux entry compiles out.
-          - macos
-        # Full tier only: a macOS job GitHub finds no runner for ends cancelled,
-        # which reds ci-gate, and the shortage can last days. An `include`
-        # naming macos would add the leg back, since it applies after `exclude`
-        # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstrategymatrixexclude).
-        exclude:
-          - platform: ${{ !inputs.full && 'macos' || '' }}
-    runs-on: ${{ matrix.platform == 'linux' && 'ubuntu' || matrix.platform }}-latest
+          - platform: windows
+            runner: windows-latest
+            flag: windows
+            timeout: 25
+    runs-on: ${{ matrix.runner }}
     # nextest owns per-test hang limits.
-    timeout-minutes: ${{ matrix.platform == 'macos' && 20 || 25 }}
-    permissions:
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions: &permissions
       contents: read
       id-token: write
-    steps:
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -68,4 +65,25 @@ jobs:
         uses: pixtuoid/.github/.github/actions/upload-codecov@main
         with:
           file: codecov.json
-          flag: ${{ matrix.platform == 'linux' && 'unit' || matrix.platform }}
+          flag: ${{ matrix.flag }}
+
+  # Full tier only: GitHub cancels a macOS job no runner takes
+  # (`Job::unacquired` in crates/pixtuoid-core/src/harness/hermetic/issues.rs),
+  # which reds ci-gate.
+  test-macos:
+    name: macos-test
+    if: ${{ inputs.full }}
+    strategy:
+      # One row, for the keys `steps` reads.
+      matrix:
+        include:
+          # macos-latest is Apple Silicon, so it exercises that build; macOS diverges on BSD
+          # CLI, launchd, and config paths, which the Linux entry compiles out.
+          - platform: macos
+            runner: macos-latest
+            flag: macos
+            timeout: 20
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions: *permissions
+    steps: *steps

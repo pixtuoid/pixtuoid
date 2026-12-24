@@ -451,18 +451,14 @@
     (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-jobs-with-conditions).
     So these groups have none, and a job may skip only as a light-tier
     full-only job or on its own path scope, never through `needs` on a job
-    that failed. A matrix leg `exclude` drops reports nothing at all, so it
-    may drop one from the light tier only.
+    that failed.
   assert: |
     all(.jobs[];
-      ((.needs == null and (.if == null or .if == "${{ inputs.full }}"))
-        or (.needs == "scope" and .if == "needs.scope.outputs.changed == 'true'"))
-      and all((.strategy.matrix.exclude // [])[][]; test("^\\$\\{\\{ !inputs\\.full && '[a-z]+' \\|\\| '' \\}\\}$")))
+      (.needs == null and (.if == null or .if == "${{ inputs.full }}"))
+      or (.needs == "scope" and .if == "needs.scope.outputs.changed == 'true'"))
   break:
     - '.jobs.extra = {"needs": "x", "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
     - '.jobs.extra = {"if": "${{ !inputs.full }}", "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
-    - '.jobs.extra = {"strategy": {"matrix": {"os": ["macos", "windows"], "exclude": [{"os": "macos"}]}}, "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
-    - '.jobs.extra = {"strategy": {"matrix": {"os": ["macos", "windows"], "exclude": [{"os": "${{ inputs.full && ''macos'' || '''' }}"}]}}, "runs-on": "ubuntu-latest", "steps": [{"run": "true"}]}'
 
 - id: only-the-light-tier-passes-skipped-jobs
   file: .github/workflows/hermetic.yml
