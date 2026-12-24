@@ -112,7 +112,7 @@ jobs:
       - uses: pixtuoid/.github/.github/actions/setup-tools@main
         with:
           tools: just shfmt shellcheck yq jq gitleaks lychee uv ruff
-      # pyright and tsc.
+      # pyright, tsc and semver.
       - uses: ./.github/actions/setup-npm
         with:
           directory: .
@@ -128,6 +128,7 @@ jobs:
       - run: just pyright
       - run: just tsc
       - run: just lang-census
+      - run: just npm-overrides
       - uses: pixtuoid/.github/.github/actions/org-rules@main
       # The host install is the cost, so a PR that leaves every input of the
       # verdict alone skips it; path-changed treats a push as unchanged. Each

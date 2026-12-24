@@ -29,10 +29,6 @@ before changing the site:
 - Fonts are WOFF2 with `font-display: optional`, loaded before use: a preload,
   or for the captions' face OfficeBackdrop's boot. Never `swap`: Ubuntu cold
   visits reflow past the CLS budget, which `font-layout.spec.ts` reproduces.
-- Nothing gates a stale `overrides` entry, and `npm audit` cannot clear one
-  (the retired `chrome-launcher` pin guarded a chain no advisory covered). To
-  retire an entry, fresh-resolve `--package-lock-only` in a scratch dir with
-  and without it and diff the `packages` maps.
 
 ## Build inputs outside `site/`
 

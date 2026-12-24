@@ -266,6 +266,11 @@ pyright: (_npm ".")
 tsc: (_npm ".")
     node_modules/.bin/tsc -p tsconfig.json
 
+[doc('Fail on an npm `overrides` entry that no longer lifts a dependency, or holds one too low')]
+[group('rust')]
+npm-overrides: (_npm ".")
+    node scripts/npm-overrides.mjs
+
 # What each checker reads, by its own account: tsc's program, the files `pyright`
 # is handed and SHELL_SOURCES as the shell expands it for shellcheck. tsc lists
 # the plugins' project without its hosts' types installed, then exits 1.
@@ -394,6 +399,7 @@ lint: (_npm ".")
     run pyright just pyright             & pids+=($!)
     run tsc     just tsc                 & pids+=($!)
     run census  just lang-census         & pids+=($!)
+    run npmover just npm-overrides       & pids+=($!)
     run hookscrub just hook-scrub-selftest  & pids+=($!)
     run starhist just star-history-selftest & pids+=($!)
     run bmcbtn  just bmc-button-selftest  & pids+=($!)
