@@ -2211,6 +2211,8 @@ impl core::cmp::PartialEq for pixtuoid_scene::sprite::Rgb
 pub fn pixtuoid_scene::sprite::Rgb::eq(&self, &Self) -> bool
 impl core::fmt::Debug for pixtuoid_scene::sprite::Rgb
 pub fn pixtuoid_scene::sprite::Rgb::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for pixtuoid_scene::sprite::Rgb
+pub fn pixtuoid_scene::sprite::Rgb::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::hash::Hash for pixtuoid_scene::sprite::Rgb
 pub fn pixtuoid_scene::sprite::Rgb::hash<__H: core::hash::Hasher>(&self, &mut __H)
 impl core::marker::Copy for pixtuoid_scene::sprite::Rgb

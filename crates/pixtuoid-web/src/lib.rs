@@ -764,10 +764,6 @@ fn expand_rgba(rgba: &mut Vec<u8>, buf: &pixtuoid_scene::sprite::RgbBuffer) {
     }
 }
 
-fn hex(c: pixtuoid_scene::sprite::Rgb) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-}
-
 /// What [`Office::send_hook`] reports of one line.
 #[derive(Serialize)]
 struct Landed<'a> {
@@ -830,9 +826,9 @@ impl<'a> Label<'a> {
             x: badge.at.x,
             y: badge.at.y,
             text: badge.name.text(),
-            ring: hex(badge.marker),
-            ink: hex(badge.name.ink),
-            plate: hex(badge.plate),
+            ring: badge.marker.to_string(),
+            ink: badge.name.ink.to_string(),
+            plate: badge.plate.to_string(),
         }
     }
 }
@@ -868,7 +864,7 @@ impl Segment {
         Self {
             text: seg.text().to_owned(),
             lamp: matches!(&seg.content, pixtuoid_scene::display::Content::Icon(i) if i.is_lamp()),
-            color: hex(seg.tone.rgb(theme)),
+            color: seg.tone.rgb(theme).to_string(),
         }
     }
 
@@ -881,7 +877,7 @@ impl Segment {
         Self {
             text: segs.iter().map(|s| s.text()).collect(),
             lamp: false,
-            color: hex(tone.rgb(theme)),
+            color: tone.rgb(theme).to_string(),
         }
     }
 }
@@ -1037,7 +1033,7 @@ mod tests {
                 .expect("overlay_json is valid JSON");
         let labels = v["labels"].as_array().expect("labels");
         assert!(!labels.is_empty(), "the seated cast produced labels");
-        let cc = hex(NORMAL.source.claude_code);
+        let cc = NORMAL.source.claude_code.to_string();
         assert!(
             labels.iter().any(|l| l["ring"] == cc.as_str()),
             "the markers carry the cc badge hue: {v}"
@@ -1477,9 +1473,9 @@ mod tests {
                     "x": b.at.x,
                     "y": b.at.y,
                     "text": b.name.text(),
-                    "ring": hex(b.marker),
-                    "ink": hex(b.name.ink),
-                    "plate": hex(b.plate),
+                    "ring": b.marker.to_string(),
+                    "ink": b.name.ink.to_string(),
+                    "plate": b.plate.to_string(),
                 })
             })
             .collect();
@@ -1492,16 +1488,6 @@ mod tests {
             serde_json::json!({ "rim": rim, "ring_w": ring_w, "gap": gap }),
             "the site frames each label as the office does"
         );
-    }
-
-    #[test]
-    fn hex_writes_each_channel_as_two_lowercase_digits() {
-        let c = pixtuoid_scene::sprite::Rgb {
-            r: 1,
-            g: 0xab,
-            b: 0xff,
-        };
-        assert_eq!(hex(c), "#01abff");
     }
 
     #[test]

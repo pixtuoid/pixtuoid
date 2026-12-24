@@ -25,6 +25,13 @@ pub struct Rgb {
     pub b: u8,
 }
 
+/// `#rrggbb`, a CSS hex color.
+impl std::fmt::Display for Rgb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+    }
+}
+
 /// The share of the distance left to white or black one ramp level covers:
 /// small, so a material picks its ramp's contrast by how many levels it spans.
 const RAMP_LIGHTNESS_STEP: f32 = 0.1;
@@ -937,6 +944,11 @@ mod tests {
     #[test]
     fn a_hex_color_reads_red_first() {
         assert_eq!(Rgb::from_u32(0x28_2a_36), rgb(0x28, 0x2a, 0x36));
+    }
+
+    #[test]
+    fn a_color_prints_each_channel_as_two_lowercase_digits() {
+        assert_eq!(rgb(1, 0xab, 0xff).to_string(), "#01abff");
     }
 
     #[test]

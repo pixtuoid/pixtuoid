@@ -33,7 +33,7 @@ fn supported_badge_colors_match_the_normal_theme_source_hues() {
             .source
             .by_prefix(prefix)
             .unwrap_or_else(|| panic!("no NORMAL source hue for prefix {prefix:?}"));
-        let want = format!("#{:02x}{:02x}{:02x}", rgb.r, rgb.g, rgb.b);
+        let want = rgb.to_string();
         let got = row["badge_color"]
             .as_str()
             .unwrap_or_else(|| panic!("supported row {prefix:?} has no `badge_color`"));
