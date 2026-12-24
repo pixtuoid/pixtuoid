@@ -3,9 +3,7 @@
 //! theme and paints the shapes its own way; neither decides where a light falls
 //! or how bright it is.
 
-use std::collections::HashMap;
-
-use pixtuoid_core::state::{ActivityState, FloorLocalDeskIndex, ToolUse};
+use pixtuoid_core::state::{ActivityState, ToolUse};
 use pixtuoid_core::{AgentSlot, ToolKind};
 
 use crate::atmosphere::SkyTones;
@@ -54,22 +52,6 @@ impl DeskBulbs {
 }
 const _: () = assert!(DESK_LAMP_MAX < SCREEN_IDLE_MAX);
 
-/// A monitor halo's level.
-const MONITOR_HALO_INTENSITY: f32 = 0.8;
-/// The share of it the halo's centre gets.
-const MONITOR_HALO_SHARE: f32 = 0.4;
-/// The halo's column offset from the desk: the middle of the screen's glass.
-const MONITOR_HALO_DX: u16 = u16::midpoint(
-    *crate::layout::SCREEN_GLASS_COLS.start(),
-    *crate::layout::SCREEN_GLASS_COLS.end(),
-);
-/// The halo's footprint.
-const MONITOR_HALO_W: u16 = 5;
-const MONITOR_HALO_H: u16 = 2;
-/// The Manhattan distance from the halo's centre to its far corners, where it
-/// has faded out.
-const MONITOR_HALO_REACH: f32 = (MONITOR_HALO_W / 2 + MONITOR_HALO_H - 1) as f32;
-
 /// How far the neon halo reaches past its panel.
 pub(crate) const NEON_HALO_RADIUS: u16 = 7;
 /// Halo strength at the tube, full power, for the brand and the alert hue.
@@ -96,8 +78,6 @@ const SPILL_MAX_WIDEN: u16 = 3;
 pub(crate) enum EmitterKind {
     FloorLamp,
     DeskLamp,
-    /// Over a monitor lit by this work, and tinted by it.
-    MonitorHalo(ScreenWork),
     NeonGlow,
     WindowSpill,
 }
@@ -131,10 +111,6 @@ pub(crate) enum Light {
         top: u16,
         slant: f32,
     },
-    /// A [`MONITOR_HALO_W`]-wide, [`MONITOR_HALO_H`]-tall patch whose bottom
-    /// row holds `centre`, falling off by Manhattan distance from it; the
-    /// centre gets [`MONITOR_HALO_SHARE`] of the level.
-    Patch { centre: Point },
 }
 
 /// One light in the room this frame.
@@ -172,13 +148,6 @@ impl Emitter {
                 let clip = |x: i32| x.clamp(0, i32::from(u16::MAX)) as u16;
                 ((clip(min_x), top), (clip(max_x), top + SPILL_DEPTH))
             }
-            Light::Patch { centre } => {
-                let x0 = centre.x.saturating_sub(MONITOR_HALO_W / 2);
-                (
-                    (x0, centre.y.saturating_sub(MONITOR_HALO_H - 1)),
-                    (x0 + MONITOR_HALO_W, centre.y + 1),
-                )
-            }
         }
     }
 
@@ -193,7 +162,6 @@ impl Emitter {
                 let near = 1.0 - 1.0 / f32::from(reach);
                 self.strength * near * near
             }
-            Light::Patch { .. } => self.strength * MONITOR_HALO_SHARE,
             Light::Spill { .. } => self.strength,
         }
     }
@@ -207,8 +175,7 @@ impl Emitter {
     /// [`Self::level_at`] at any point, in layout units: a painter whose grid is
     /// finer than a layout cell samples each of its pixels where it lies, so a
     /// light's falloff steps with the art rather than in blocks a cell wide. A
-    /// spill's rows and a patch's footprint stay whole cells ([`unit_holding`]), the
-    /// shapes they are.
+    /// spill's rows stay whole cells ([`unit_holding`]), the shape they are.
     pub(crate) fn level_at_f(&self, x: f32, y: f32) -> Option<f32> {
         let strength = self.strength;
         match self.light {
@@ -244,19 +211,6 @@ impl Emitter {
                 let row = spill_rows(wx, w, slant).nth(usize::from(dy))?;
                 row.contains(&unit_holding(x))
                     .then(|| strength * (1.0 - f32::from(dy) / f32::from(SPILL_DEPTH)))
-            }
-            Light::Patch { centre } => {
-                let ((x0, y0), (x1, y1)) = self.bounds();
-                if !(i32::from(x0)..i32::from(x1)).contains(&unit_holding(x))
-                    || !(i32::from(y0)..i32::from(y1)).contains(&unit_holding(y))
-                {
-                    return None;
-                }
-                let dx = x - f32::from(x0);
-                // Under the centre's row but within its cell: as lit as the row.
-                let dy = (f32::from(centre.y) - y).max(0.0);
-                let dist = ((dx - f32::from(MONITOR_HALO_W / 2)).abs() + dy) / MONITOR_HALO_REACH;
-                Some((strength * (1.0 - dist).max(0.0) * MONITOR_HALO_SHARE).clamp(0.0, 1.0))
             }
         }
     }
@@ -297,8 +251,6 @@ pub(crate) struct Lights {
     pub(crate) floor_lamp: Option<Emitter>,
     /// Index-parallel to [`home_desks`](crate::layout::SceneLayout::home_desks).
     pub(crate) desks: Vec<DeskLights>,
-    /// Over each [`lit_screen`].
-    pub(crate) monitor_halos: Vec<Emitter>,
     /// The neon sign's halo on the wall around it.
     pub(crate) neon: Emitter,
     /// The sun through each window, left to right; none while it is down.
@@ -306,11 +258,7 @@ pub(crate) struct Lights {
 }
 
 /// What the lights depend on this frame besides the layout and the sky's [`SkyTones`].
-pub(crate) struct LightInputs<'a> {
-    /// This floor's agents (its projection).
-    pub(crate) agents: &'a [AgentSlot],
-    /// Whether each home desk's occupant sits there now.
-    pub(crate) seated: &'a HashMap<FloorLocalDeskIndex, bool>,
+pub(crate) struct LightInputs {
     /// The room's artificial-light level, which a vacant floor turns down.
     pub(crate) indoor_scale: f32,
     pub(crate) neon: NeonLevels,
@@ -325,7 +273,7 @@ pub(crate) struct LightInputs<'a> {
 
 impl Lights {
     /// The lights `layout` shows under `look`.
-    pub(crate) fn of(layout: &SceneLayout, look: &SkyTones, inputs: &LightInputs<'_>) -> Self {
+    pub(crate) fn of(layout: &SceneLayout, look: &SkyTones, inputs: &LightInputs) -> Self {
         let (darkness, indoor) = (look.darkness, inputs.indoor_scale);
         Self {
             floor_lamp: layout.floor_lamp_base().map(|centre| Emitter {
@@ -344,7 +292,6 @@ impl Lights {
                     desk_lights(at, facing, inputs.bulbs.at(facing), darkness, indoor)
                 })
                 .collect(),
-            monitor_halos: monitor_halos(layout, inputs),
             neon: Emitter {
                 kind: EmitterKind::NeonGlow,
                 light: {
@@ -482,17 +429,10 @@ pub(crate) fn screen_work(agent: &AgentSlot) -> Option<ScreenWork> {
     }
 }
 
-/// The work lighting the screen of a desk facing `facing`, whose occupant
-/// `agent` sits there right now (`seated`, so not mid-walk): `None` where the
-/// screen is dark, or shows us the monitor's back — a glow there would be
-/// light leaking out of a case. The one rule the screen glow and its halo
-/// share.
-pub(crate) fn lit_screen(agent: &AgentSlot, facing: Facing, seated: bool) -> Option<ScreenWork> {
-    screen_work(agent).filter(|_| seated && facing == Facing::North)
-}
-
-/// The glow of a desk's screen: its occupant's [`lit_screen`],
-/// tinted by the tool. Both profiles light screens from this.
+/// The glow of the screen of a desk facing `facing`: its occupant's
+/// [`screen_work`], tinted by the tool, while they sit there (`seated`, so not
+/// mid-walk). `None` where the screen shows us the monitor's back: a glow there
+/// would be light leaking out of a case. Both profiles light screens from this.
 pub(crate) fn desk_screen_glow(
     occupant: Option<&AgentSlot>,
     facing: crate::layout::Facing,
@@ -500,34 +440,9 @@ pub(crate) fn desk_screen_glow(
     theme: &crate::theme::Theme,
 ) -> Option<crate::sprite::Rgb> {
     occupant
-        .and_then(|a| crate::lighting::lit_screen(a, facing, seated))
+        .filter(|_| seated && facing == Facing::North)
+        .and_then(screen_work)
         .map(|work| theme.tool_glow.for_work(work))
-}
-
-/// One halo over each [`lit_screen`], on the row above its desk, clear of the
-/// monitor.
-fn monitor_halos(layout: &SceneLayout, inputs: &LightInputs<'_>) -> Vec<Emitter> {
-    inputs
-        .agents
-        .iter()
-        .filter(|agent| agent.exiting_at.is_none())
-        .filter_map(|agent| {
-            let local = agent.desk?.index;
-            let seated = inputs.seated.get(&local).copied().unwrap_or(false);
-            let desk = layout.home_desk(local)?;
-            let work = lit_screen(agent, desk.facing, seated)?;
-            Some(Emitter {
-                kind: EmitterKind::MonitorHalo(work),
-                light: Light::Patch {
-                    centre: Point {
-                        x: desk.at.x + MONITOR_HALO_DX,
-                        y: desk.at.y.saturating_sub(1),
-                    },
-                },
-                strength: MONITOR_HALO_INTENSITY,
-            })
-        })
-        .collect()
 }
 
 /// A 0..1 sine breath with trough `floor`. The ms reduce by INTEGER modulo

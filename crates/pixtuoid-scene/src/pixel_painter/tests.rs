@@ -20,6 +20,7 @@ use crate::sim::anchors::{
 use crate::sim::seat::{Seat, settle_seat};
 use crate::sim::{CharacterGlow, CharacterPlacement, SimInputs, SimStores, sim_step};
 use crate::sprite::Frame;
+use pixtuoid_core::AgentSlot;
 use pixtuoid_core::state::{ActivityState, FloorDesk, FloorLocalDeskIndex, ToolKind, ToolUse};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -1738,8 +1739,6 @@ fn queued(layout: &SceneLayout, frame: &SimFrame) -> Furnishings<'static> {
         layout,
         &crate::atmosphere::SkyTones::resolve(&ctx.sky, theme),
         &crate::lighting::LightInputs {
-            agents: &frame.agents,
-            seated: &frame.seated_agents,
             indoor_scale: frame.indoor_scale,
             neon: frame.neon,
             beat: ctx.timing.beat,
@@ -6083,8 +6082,6 @@ fn the_outside_reaches_only_the_glass() {
             &layout,
             &moment.look,
             &LightInputs {
-                agents: &frame.agents,
-                seated: &frame.seated_agents,
                 indoor_scale: frame.indoor_scale,
                 neon: frame.neon,
                 beat: timing.beat,

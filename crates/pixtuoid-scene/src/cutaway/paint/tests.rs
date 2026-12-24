@@ -4107,8 +4107,8 @@ fn the_cutaway_glows_only_around_its_sign() {
             .filter(|p| matches!(p.kind, PieceKind::Neon { .. }))
             .count();
         for light in list.lights() {
-            lamps += usize::from(light.view.is(crate::lighting::EmitterKind::DeskLamp));
-            let glow = light.view.is(crate::lighting::EmitterKind::NeonGlow);
+            lamps += usize::from(light.kind == crate::lighting::EmitterKind::DeskLamp);
+            let glow = light.kind == crate::lighting::EmitterKind::NeonGlow;
             assert!(!glow || signs == 1, "{hour}:00 glows with no sign");
             glows += usize::from(glow);
         }
@@ -4145,14 +4145,18 @@ fn the_neon_glow_takes_its_tubes_hue() {
             ..empty_frame(&layout)
         };
         let list = list_at(&frame, office, 23);
-        let hue = list.pieces().iter().find_map(|p| match p.kind {
-            PieceKind::Neon { hue, .. } => Some(hue),
-            _ => None,
-        });
+        let hue = list
+            .pieces()
+            .iter()
+            .find_map(|p| match p.kind {
+                PieceKind::Neon { hue, .. } => Some(hue),
+                _ => None,
+            })
+            .expect("the sign is drawn");
         let glow = list
             .lights()
             .iter()
-            .find(|l| l.view.is(crate::lighting::EmitterKind::NeonGlow))
+            .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
             .map(|l| l.view.tint());
         assert_eq!(glow, Some(hue), "{neon:?}");
     }
@@ -4214,7 +4218,7 @@ fn a_desk_lamp_pools_under_its_painted_bulb() {
         let lamps: Vec<(f32, f32)> = list
             .lights()
             .iter()
-            .filter(|l| l.view.is(crate::lighting::EmitterKind::DeskLamp))
+            .filter(|l| l.kind == crate::lighting::EmitterKind::DeskLamp)
             .map(|l| l.view.peak())
             .collect();
         assert_eq!(lamps.len(), bulbs.len(), "one pool a bulb");
@@ -4674,34 +4678,6 @@ fn a_sitter_over_a_screen_takes_the_rooms_light() {
     );
 }
 
-/// A full office on `viewport`: every desk seated at work, its room lit to
-/// the full.
-fn full_office(viewport: crate::layout::Viewport) -> (SceneLayout, SimFrame) {
-    let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
-    let mut frame = empty_frame(&layout);
-    let running = pixtuoid_core::state::ActivityState::Running {
-        item: Some(pixtuoid_core::state::ToolUse {
-            tool_use_id: None,
-            detail: None,
-            kind: pixtuoid_core::state::ToolKind::Edit,
-        }),
-    };
-    frame.agents = (0..layout.home_desks.len())
-        .map(|i| {
-            let id = pixtuoid_core::AgentId::from_transcript_path(&format!("/lit/{i}.jsonl"));
-            pixtuoid_core::AgentSlot {
-                desk: Some(pixtuoid_core::state::FloorDesk::new(0, i)),
-                ..crate::character::test_support::make_slot(id, running.clone())
-            }
-        })
-        .collect();
-    frame.seated_agents = (0..layout.home_desks.len())
-        .map(|i| (pixtuoid_core::state::FloorLocalDeskIndex(i), true))
-        .collect();
-    frame.neon = crate::floor::NeonLevels::RUNNING;
-    (layout, frame)
-}
-
 /// `list` painted whole on a fresh canvas.
 fn painted(list: &DisplayList<'_>, size: (u16, u16)) -> crate::sprite::RgbBuffer {
     let mut buf =
@@ -4711,10 +4687,10 @@ fn painted(list: &DisplayList<'_>, size: (u16, u16)) -> crate::sprite::RgbBuffer
 }
 
 /// Light carries across an inset's edge with no seam: under every inset of the
-/// sweep, wherever a light of a full office lifts the margin past the area
+/// sweep, wherever a light of the office lifts the margin past the area
 /// inside the insets, the frame lit by it differs there from the frame without
-/// it — every light by night, and the sun's spills slanting low. No desk lamp,
-/// monitor or floor lamp stands near enough an edge to reach past it.
+/// it — every light by night, and the sun's spills slanting low. No desk lamp
+/// or floor lamp stands near enough an edge to reach past it.
 #[test]
 fn every_light_crossing_an_inset_edge_lifts_the_margin() {
     use crate::lighting::EmitterKind;
@@ -4722,7 +4698,11 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
     let mut crossed: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
     for insets in crate::layout::SWEEP_INSETS {
         let viewport = crate::layout::inset_viewport(192, 160, insets);
-        let (layout, frame) = full_office(viewport);
+        let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
+        let frame = SimFrame {
+            neon: crate::floor::NeonLevels::RUNNING,
+            ..empty_frame(&layout)
+        };
         let inner = layout.inner;
         let outside = |(x, y): (u16, u16)| {
             x < inner.x || y < inner.y || x >= inner.right() || y >= inner.bottom()
@@ -4758,19 +4738,12 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
                 if margin.is_empty() {
                     continue;
                 }
-                let kind = [
-                    (EmitterKind::NeonGlow, "neon"),
-                    (EmitterKind::WindowSpill, "spill"),
-                    (EmitterKind::FloorLamp, "floor lamp"),
-                    (EmitterKind::DeskLamp, "desk lamp"),
-                    (
-                        EmitterKind::MonitorHalo(crate::lighting::ScreenWork::Turn),
-                        "monitor halo",
-                    ),
-                ]
-                .into_iter()
-                .find_map(|(kind, name)| list.lights()[k].view.is(kind).then_some(name))
-                .expect("every light has a kind");
+                let kind = match list.lights()[k].kind {
+                    EmitterKind::NeonGlow => "neon",
+                    EmitterKind::WindowSpill => "spill",
+                    EmitterKind::FloorLamp => "floor lamp",
+                    EmitterKind::DeskLamp => "desk lamp",
+                };
                 crossed.insert(kind);
                 let light = list.lights_mut().remove(k);
                 let unlit = painted(&list, size);

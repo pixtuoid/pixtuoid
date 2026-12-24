@@ -16,27 +16,13 @@ pub(crate) use gruvbox::GRUVBOX;
 pub use normal::NORMAL;
 pub(crate) use tokyo_night::TOKYO_NIGHT;
 
-/// Light vs Dark classification — drives effects that only look right on
-/// one or the other (e.g. ceiling halos read as soft glow on dark themes
-/// but as dirt smears on light themes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ThemeKind {
-    /// A light-background theme.
-    Light,
-    /// A dark-background theme.
-    Dark,
-}
-
-/// A complete office color palette: nine role groups, plus the names it goes by
-/// and its kind.
+/// A complete office color palette: nine role groups, plus the names it goes by.
 #[derive(Debug, Clone)]
 pub struct Theme {
     /// Theme id — the `--theme` value and the registry lookup key.
     pub name: &'static str,
     /// What a person reads for it: every picker, and the site's gallery row.
     pub display_name: &'static str,
-    /// Light vs dark classification.
-    pub(crate) kind: ThemeKind,
     /// Room-shell colors (walls, carpet, window frame).
     pub surface: SurfaceColors,
     /// Office-fixture colors (cubicles, runner, skyline, clock, shadow).
@@ -53,7 +39,8 @@ pub struct Theme {
     pub tool_glow: ToolGlowColors,
     /// Corridor-appliance colors (vending, printer, coat rack).
     pub(crate) appliance: ApplianceColors,
-    /// Per-CLI agent-badge hues.
+    /// The source badge hues this theme tunes; [`Self::source_hue`] gives any
+    /// source's.
     pub source: SourceColors,
 }
 
@@ -312,8 +299,8 @@ pub(crate) struct ApplianceColors {
     pub(crate) coats: [Rgb; 3],
 }
 
-// The brand-constant source hues: every theme carries these seven as they are,
-// where the other seven are tuned per palette.
+// The brand hues: these sources wear one in every theme, where `SourceColors`
+// holds the ones each palette tunes.
 
 /// OpenClaw marigold (the lobster): warm, clear of claude-amber and opencode-red.
 const OPENCLAW_BRAND: Rgb = Rgb {
@@ -360,9 +347,9 @@ const DSH_BRAND: Rgb = Rgb {
     b: 0xfe,
 };
 
-/// Per-source badge hues — one color per registered source, drawn as a leading
-/// `[xx]` badge in the agent-dashboard popup and the Sources panel. Each theme
-/// supplies its own so the badge stays legible on `tooltip_bg`.
+/// The source badge hues a theme tunes to its palette, drawn as a leading `[xx]`
+/// badge in the agent-dashboard popup and the Sources panel. The other sources
+/// wear their brand's hue ([`Self::by_prefix`]).
 #[derive(Debug, Clone)]
 pub struct SourceColors {
     /// Claude Code badge hue.
@@ -379,45 +366,9 @@ pub struct SourceColors {
     pub(crate) opencode: Rgb,
     /// Copilot badge hue.
     pub(crate) copilot: Rgb,
-    /// OpenClaw daemon badge hue.
-    pub(crate) openclaw: Rgb,
-    /// Hermes badge hue.
-    pub(crate) hermes: Rgb,
-    /// omp badge hue.
-    pub(crate) omp: Rgb,
-    /// Grok badge hue.
-    pub(crate) grok: Rgb,
-    /// Kimi badge hue.
-    pub(crate) kimi: Rgb,
-    /// DeepSeek Harness badge hue.
-    pub(crate) dsh: Rgb,
-    pub(crate) jcode: Rgb,
 }
 
 impl SourceColors {
-    /// All badge hues in declaration order — the ONE enumeration the legibility
-    /// guard and the count-pin test share, so a new source can't silently escape
-    /// the per-theme distinctness check.
-    #[cfg(test)]
-    pub(crate) fn all(&self) -> [Rgb; 14] {
-        [
-            self.claude_code,
-            self.codex,
-            self.reasonix,
-            self.antigravity,
-            self.codewhale,
-            self.opencode,
-            self.copilot,
-            self.openclaw,
-            self.hermes,
-            self.omp,
-            self.grok,
-            self.kimi,
-            self.dsh,
-            self.jcode,
-        ]
-    }
-
     /// Badge hue for a source's 2-char label prefix, or `None` for an unknown
     /// one. The arms are a hand-kept copy of the registry's authoritative
     /// `SourceDescriptor::label_prefix` values.
@@ -430,13 +381,13 @@ impl SourceColors {
             "cw" => self.codewhale,
             "oc" => self.opencode,
             "cp" => self.copilot,
-            "ok" => self.openclaw,
-            "hm" => self.hermes,
-            "om" => self.omp,
-            "gk" => self.grok,
-            "km" => self.kimi,
-            "ds" => self.dsh,
-            "jc" => self.jcode,
+            "ok" => OPENCLAW_BRAND,
+            "hm" => HERMES_BRAND,
+            "om" => OMP_BRAND,
+            "gk" => GROK_BRAND,
+            "km" => KIMI_BRAND,
+            "ds" => DSH_BRAND,
+            "jc" => JCODE_BRAND,
             _ => return None,
         })
     }
@@ -523,16 +474,6 @@ mod tests {
             "site/src/themes.json (id, name) rows must match ALL_THEMES (name, \
              display_name)"
         );
-    }
-
-    #[test]
-    fn dark_themes_marked_dark() {
-        assert_eq!(CYBERPUNK.kind, ThemeKind::Dark);
-        assert_eq!(DRACULA.kind, ThemeKind::Dark);
-        assert_eq!(TOKYO_NIGHT.kind, ThemeKind::Dark);
-        assert_eq!(GRUVBOX.kind, ThemeKind::Dark);
-        assert_eq!(CATPPUCCIN.kind, ThemeKind::Dark);
-        assert_eq!(AURORA.kind, ThemeKind::Dark);
     }
 
     #[test]
@@ -802,55 +743,31 @@ mod tests {
         // A 2-char badge on the tooltip must stand out by lightness alone.
         const MIN_BADGE_LIGHTNESS_GAP: f32 = 0.1;
         for t in ALL_THEMES {
-            let s = &t.source;
             let bg = t.ui.tooltip_bg;
-            let hues = s.all();
-            for (i, h) in hues.iter().enumerate() {
+            let hues: Vec<(&str, Rgb)> = pixtuoid_core::source::registry::REGISTRY
+                .iter()
+                .map(|d| {
+                    let hue = t.source.by_prefix(d.label_prefix).unwrap_or_else(|| {
+                        panic!("by_prefix has no arm for {} ({:?})", d.name, d.label_prefix)
+                    });
+                    (d.name, hue)
+                })
+                .collect();
+            for (i, &(name, hue)) in hues.iter().enumerate() {
                 assert!(
-                    h.lightness() >= bg.lightness() + MIN_BADGE_LIGHTNESS_GAP,
-                    "{}: source hue {i} too close to tooltip_bg",
+                    hue.lightness() >= bg.lightness() + MIN_BADGE_LIGHTNESS_GAP,
+                    "{}: {name}'s hue is too close to tooltip_bg",
                     t.name
                 );
-            }
-            for i in 0..hues.len() {
-                for j in (i + 1)..hues.len() {
-                    let d = manhattan(hues[i], hues[j]);
+                for &(other, other_hue) in &hues[i + 1..] {
+                    let d = manhattan(hue, other_hue);
                     assert!(
                         d >= MIN_SOURCE_HUE_DIST,
-                        "{}: source hues {i} and {j} too close ({d} < {MIN_SOURCE_HUE_DIST})",
+                        "{}: {name}'s and {other}'s hues are too close ({d} < {MIN_SOURCE_HUE_DIST})",
                         t.name
                     );
                 }
             }
-        }
-    }
-
-    // Without this count pin, a newly registered source with no SourceColors
-    // field escapes the distinctness guard above entirely.
-    #[test]
-    fn source_colors_cover_every_registered_source() {
-        use pixtuoid_core::source::registry;
-        assert_eq!(
-            NORMAL.source.all().len(),
-            registry::registered_source_names().count(),
-            "SourceColors has a different hue count than the registered sources — add the \
-             new source's field to SourceColors + all() (and a hue in every theme file)"
-        );
-    }
-
-    // The guards above pin the HUES, not the prefix STRINGS: a registry prefix
-    // RENAME that misses the matching `by_prefix` arm silently drops that
-    // source's badge to the idle fallback.
-    #[test]
-    fn by_prefix_accepts_every_registered_label_prefix() {
-        for d in pixtuoid_core::source::registry::REGISTRY {
-            assert!(
-                NORMAL.source.by_prefix(d.label_prefix).is_some(),
-                "theme::by_prefix has no arm for source {:?} label_prefix {:?} — its badge \
-                 would fall back to idle; add the arm (or align it with the registry rename)",
-                d.name,
-                d.label_prefix
-            );
         }
     }
 }

@@ -131,9 +131,9 @@ with `features.json`, whenever Astro loads the config.
   targeting `site` for each asset it shows, which `just gen-media --only site`
   renders. A `clip` channel's job is `"kind": "clip"`, named by its `asset`.
   No component changes.
-- **A new theme** is one row in `src/themes.json` and
-  `just gen-media --only site`. The chips, the counts, the retint and the
-  renders all pick it up.
+- **A new theme** is its file in `crates/pixtuoid-scene/src/theme/`, listed in
+  that module's `ALL_THEMES`, and one row in `src/themes.json`, which the chips
+  and the retint read. It needs no render: the live office draws it.
 
 ## Domain and deploy
 

@@ -6,7 +6,6 @@ use super::*;
 pub(crate) static DRACULA: Theme = Theme {
     name: "dracula",
     display_name: "Dracula",
-    kind: ThemeKind::Dark,
     surface: SurfaceColors {
         wall: Rgb {
             r: 40,
@@ -532,12 +531,5 @@ pub(crate) static DRACULA: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         }, // copilot rose
-        openclaw: OPENCLAW_BRAND,
-        hermes: HERMES_BRAND,
-        omp: OMP_BRAND,
-        grok: GROK_BRAND,
-        kimi: KIMI_BRAND,
-        jcode: JCODE_BRAND,
-        dsh: DSH_BRAND,
     },
 };

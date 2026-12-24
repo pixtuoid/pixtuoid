@@ -162,6 +162,9 @@ pub(crate) struct LightPiece {
     /// that keeps it for the next frame.
     pub(crate) view: std::sync::Arc<crate::display::light::LightView>,
     pub(crate) fingerprint: u64,
+    /// For a test to tell the lights apart.
+    #[cfg(test)]
+    pub(crate) kind: crate::lighting::EmitterKind,
 }
 
 impl Piece {
@@ -194,8 +197,8 @@ impl<'a> DisplayList<'a> {
         &mut self.pieces
     }
 
-    /// The room's lights, in no order that matters: a pixel's light is the
-    /// brightest's, ties to the lowest rank.
+    /// The room's lights: a pixel's light is the brightest's, ties to the
+    /// first.
     pub(crate) fn lights(&self) -> &[LightPiece] {
         &self.lights
     }
