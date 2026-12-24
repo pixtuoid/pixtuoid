@@ -811,7 +811,7 @@ code {
   0% {
     box-shadow:
       var(--shadow-lg),
-      0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+      0 0 0 0 color-mix(in srgb, var(--coral) 60%, transparent);
   }
   100% {
     box-shadow:

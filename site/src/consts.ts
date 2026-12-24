@@ -94,7 +94,10 @@ export interface LiveVariant {
   accent2?: string;
 }
 
-export interface ShowcaseVariant extends LiveVariant {
+// A chip of a variant-set channel: the still it swaps in.
+export interface ShowcaseVariant {
+  id: string;
+  name: string;
   src: string; // public/demos/-relative filename
   featured?: boolean; // default chip for its channel
 }

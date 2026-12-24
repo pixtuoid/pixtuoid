@@ -474,7 +474,6 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           img.src = c.dataset.src;
           img.alt = c.dataset.alt;
           if (title) title.textContent = c.dataset.title;
-          if (c.dataset.accent) st.style.setProperty('--accent', c.dataset.accent);
           st.classList.remove('retint-pulse');
           void st.offsetWidth;
           st.classList.add('retint-pulse');
