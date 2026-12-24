@@ -472,26 +472,36 @@ mod tests {
     /// one on the top.
     #[test]
     fn an_arrow_with_no_floor_its_way_is_dim() {
-        let theme = &crate::theme::NORMAL;
+        use palette::color_difference::Wcag21RelativeContrast as _;
+        /// Below this the lit and the unlit arrow read as one ink at a glance.
+        const MIN_ARROW_CONTRAST: f32 = 2.5;
         let layout =
             crate::layout::SceneLayout::compute(crate::layout::Viewport::full(160, 96), None, 0)
                 .expect("lays out");
-        let arrows = |floor, floors| -> Vec<(Icon, Rgb)> {
-            TextRun::indicator(&layout, crate::floor::FloorPlace::at(floor, floors), theme)
-                .spans
-                .into_iter()
-                .filter_map(|s| match s.content {
-                    Content::Icon(icon) => Some((icon, s.ink)),
-                    Content::Text(_) => None,
-                })
-                .collect()
-        };
-        let lit = theme.ui.neon_brand;
-        let dim = lit.mix(crate::badge::badge_plate_colour(theme), UNLIT_ARROW);
-        assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
-        assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
-        assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
-        assert_eq!(arrows(0, 1), [(Icon::NoUp, dim), (Icon::NoDown, dim)]);
+        for theme in crate::theme::ALL_THEMES {
+            let arrows = |floor, floors| -> Vec<(Icon, Rgb)> {
+                TextRun::indicator(&layout, crate::floor::FloorPlace::at(floor, floors), theme)
+                    .spans
+                    .into_iter()
+                    .filter_map(|s| match s.content {
+                        Content::Icon(icon) => Some((icon, s.ink)),
+                        Content::Text(_) => None,
+                    })
+                    .collect()
+            };
+            let lit = theme.ui.neon_brand;
+            let dim = lit.mix(crate::badge::badge_plate_colour(theme), UNLIT_ARROW);
+            assert_eq!(arrows(1, 3), [(Icon::Up, lit), (Icon::Down, lit)]);
+            assert_eq!(arrows(0, 3), [(Icon::Up, lit), (Icon::NoDown, dim)]);
+            assert_eq!(arrows(2, 3), [(Icon::NoUp, dim), (Icon::Down, lit)]);
+            assert_eq!(arrows(0, 1), [(Icon::NoUp, dim), (Icon::NoDown, dim)]);
+            let contrast = lit.srgb().relative_contrast(dim.srgb());
+            assert!(
+                contrast >= MIN_ARROW_CONTRAST,
+                "{}: the unlit arrow is {contrast:.2}:1 from the lit one",
+                theme.name
+            );
+        }
     }
 
     #[test]
