@@ -5,7 +5,7 @@
 // shell's `<article class="prose">`, so no per-page string can drift. A render
 // step that throws fails `astro build` by itself (the glob loader logs and
 // rethrows:
-// https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/content/loaders/glob.ts#L235-L238);
+// https://github.com/withastro/astro/blob/astro@7.5.2/packages/astro/src/content/loaders/glob.ts#L242-L245);
 // this is for the one that
 // returns nothing without throwing.
 //

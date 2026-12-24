@@ -25,6 +25,13 @@ pub struct Rgb {
     pub b: u8,
 }
 
+/// `#rrggbb`, a CSS hex color.
+impl std::fmt::Display for Rgb {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
+    }
+}
+
 /// The share of the distance left to white or black one ramp level covers:
 /// small, so a material picks its ramp's contrast by how many levels it spans.
 const RAMP_LIGHTNESS_STEP: f32 = 0.1;
@@ -67,6 +74,14 @@ impl Rgb {
         b: u8::MAX,
     };
     const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 };
+
+    /// The color `#rrggbb`, from `0xrrggbb`.
+    pub(crate) const fn from_u32(hex: u32) -> Self {
+        let [0, r, g, b] = hex.to_be_bytes() else {
+            panic!("a color has six hex digits");
+        };
+        Self { r, g, b }
+    }
 
     /// This color `level` steps along a hue-shifted ramp: lighter and warmer
     /// above zero, darker and cooler below, itself at zero.
@@ -924,6 +939,22 @@ mod tests {
 
     const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
         Rgb { r, g, b }
+    }
+
+    #[test]
+    fn a_hex_color_reads_red_first() {
+        assert_eq!(Rgb::from_u32(0x28_2a_36), rgb(0x28, 0x2a, 0x36));
+    }
+
+    #[test]
+    fn a_color_prints_each_channel_as_two_lowercase_digits() {
+        assert_eq!(rgb(1, 0xab, 0xff).to_string(), "#01abff");
+    }
+
+    #[test]
+    #[should_panic(expected = "six hex digits")]
+    fn a_seventh_hex_digit_is_refused() {
+        let _ = Rgb::from_u32(0x1_00_00_00);
     }
 
     /// The buffer's pixels as rows of 0/1 against `bg`.

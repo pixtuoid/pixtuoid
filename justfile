@@ -1033,12 +1033,13 @@ stage-notices dir:
         cp "$notice" "$dest"
     done
 
-# The npm packages' tests, their only run before a tag-push, and every JS
-# plugin's selftest, which executes it against `plugin-contract.json`; a
-# selftest is found by its name, the one the census pairs with its plugin.
-[doc('Node tests: the npm generator and launcher, and every JS plugin selftest (CI)')]
+# The npm packages' tests, their only run before a tag-push, the check on each
+# manifest's `overrides`, and every JS plugin's selftest, which executes it
+# against `plugin-contract.json`; a selftest is found by its name, the one the
+# census pairs with its plugin.
+[doc('Node tests: the npm generator and launcher, npm `overrides`, and every JS plugin selftest (CI)')]
 [group('release')]
-npm-check:
+npm-check: (_npm ".")
     node --test 'npm/*.test.mjs' 'scripts/*.test.mjs'
 
 # ── meta ──────────────────────────────────────────────────────────

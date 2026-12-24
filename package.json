@@ -1,10 +1,12 @@
 {
   "name": "pixtuoid-checkers",
   "private": true,
-  "description": "The type checkers `just lint` runs over the repo's JavaScript and Python.",
+  "description": "What the repo's checks install from npm: `just lint`'s type checkers, and the version comparison `just npm-check` uses.",
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/semver": "^7.8.0",
     "pyright": "^1.1.414",
+    "semver": "^7.8.6",
     "typescript": "^7.0.2"
   },
   "allowScripts": {

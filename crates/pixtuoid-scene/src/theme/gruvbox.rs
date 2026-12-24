@@ -8,531 +8,131 @@ pub(crate) static GRUVBOX: Theme = Theme {
     name: "gruvbox",
     display_name: "Gruvbox",
     surface: SurfaceColors {
-        wall: Rgb {
-            r: 40,
-            g: 40,
-            b: 40,
-        },
-        wall_trim: Rgb {
-            r: 80,
-            g: 73,
-            b: 69,
-        },
-        carpet_base: Rgb {
-            r: 60,
-            g: 56,
-            b: 54,
-        },
-        carpet_light: Rgb {
-            r: 80,
-            g: 73,
-            b: 69,
-        },
-        carpet_dark: Rgb {
-            r: 50,
-            g: 48,
-            b: 47,
-        },
-        window_frame: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        bg_fallback: Rgb {
-            r: 40,
-            g: 40,
-            b: 40,
-        },
+        wall: Rgb::from_u32(0x282828),
+        wall_trim: Rgb::from_u32(0x504945),
+        carpet_base: Rgb::from_u32(0x3c3836),
+        carpet_light: Rgb::from_u32(0x504945),
+        carpet_dark: Rgb::from_u32(0x32302f),
+        window_frame: Rgb::from_u32(0x1d2021),
+        bg_fallback: Rgb::from_u32(0x282828),
     },
     office: OfficeColors {
-        room_wall_trim_light: Rgb {
-            r: 102,
-            g: 92,
-            b: 84,
-        },
-        room_wall_trim_dark: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        runner_base: Rgb {
-            r: 70,
-            g: 60,
-            b: 45,
-        },
-        runner_stripe: Rgb {
-            r: 90,
-            g: 75,
-            b: 55,
-        },
-        runner_edge: Rgb {
-            r: 50,
-            g: 42,
-            b: 32,
-        },
-        neon_panel_bg: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        building_dark: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        building_light: Rgb {
-            r: 85,
-            g: 78,
-            b: 72,
-        },
+        room_wall_trim_light: Rgb::from_u32(0x665c54),
+        room_wall_trim_dark: Rgb::from_u32(0x1d2021),
+        runner_base: Rgb::from_u32(0x463c2d),
+        runner_stripe: Rgb::from_u32(0x5a4b37),
+        runner_edge: Rgb::from_u32(0x322a20),
+        neon_panel_bg: Rgb::from_u32(0x1d2021),
+        building_dark: Rgb::from_u32(0x1d2021),
+        building_light: Rgb::from_u32(0x554e48),
         city_lit_windows: [
-            Rgb {
-                r: 250,
-                g: 189,
-                b: 47,
-            },
-            Rgb {
-                r: 254,
-                g: 128,
-                b: 25,
-            },
-            Rgb {
-                r: 184,
-                g: 187,
-                b: 38,
-            },
+            Rgb::from_u32(0xfabd2f),
+            Rgb::from_u32(0xfe8019),
+            Rgb::from_u32(0xb8bb26),
         ],
-        city_dark_window: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        clock_rim: Rgb {
-            r: 168,
-            g: 153,
-            b: 132,
-        },
-        clock_face: Rgb {
-            r: 235,
-            g: 219,
-            b: 178,
-        },
-        clock_hand: Rgb {
-            r: 40,
-            g: 40,
-            b: 40,
-        },
-        shadow: Rgb {
-            r: 20,
-            g: 20,
-            b: 18,
-        },
+        city_dark_window: Rgb::from_u32(0x1d2021),
+        clock_rim: Rgb::from_u32(0xa89984),
+        clock_face: Rgb::from_u32(0xebdbb2),
+        clock_hand: Rgb::from_u32(0x282828),
+        shadow: Rgb::from_u32(0x141412),
     },
     lighting: LightingColors {
-        day_sky_a: Rgb {
-            r: 130,
-            g: 120,
-            b: 105,
-        },
-        day_sky_b: Rgb {
-            r: 155,
-            g: 140,
-            b: 125,
-        },
-        night_sky_a: Rgb {
-            r: 20,
-            g: 20,
-            b: 20,
-        },
-        night_sky_b: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        twilight_a: Rgb {
-            r: 254,
-            g: 128,
-            b: 25,
-        },
-        twilight_b: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
-        sun_spill: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
-        floor_lamp_halo: Rgb {
-            r: 254,
-            g: 128,
-            b: 25,
-        },
-        desk_lamp: Rgb {
-            r: 254,
-            g: 190,
-            b: 100,
-        },
-        night_tint: Rgb {
-            r: 18,
-            g: 18,
-            b: 16,
-        },
-        // Moon brightened toward blue: gruvbox's own aqua leans green and would
-        // not read as cool.
-        sun_core: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
-        moon_core: Rgb {
-            r: 110,
-            g: 160,
-            b: 170,
-        },
+        day_sky_a: Rgb::from_u32(0x827869),
+        day_sky_b: Rgb::from_u32(0x9b8c7d),
+        night_sky_a: Rgb::from_u32(0x141414),
+        night_sky_b: Rgb::from_u32(0x1d2021),
+        twilight_a: Rgb::from_u32(0xfe8019),
+        twilight_b: Rgb::from_u32(0xfabd2f),
+        sun_spill: Rgb::from_u32(0xfabd2f),
+        floor_lamp_halo: Rgb::from_u32(0xfe8019),
+        desk_lamp: Rgb::from_u32(0xfebe64),
+        night_tint: Rgb::from_u32(0x121210),
+        sun_core: Rgb::from_u32(0xfabd2f),
+        // Brightened toward blue: gruvbox's own aqua leans green and would not
+        // read as cool.
+        moon_core: Rgb::from_u32(0x6ea0aa),
     },
     furniture: FurnitureColors {
-        wood_top: Rgb {
-            r: 80,
-            g: 73,
-            b: 69,
-        },
-        wood_trim: Rgb {
-            r: 60,
-            g: 56,
-            b: 54,
-        },
-        rug_field: Rgb {
-            r: 70,
-            g: 45,
-            b: 35,
-        },
-        rug_trim: Rgb {
-            r: 50,
-            g: 30,
-            b: 22,
-        },
-        rug_accent: Rgb {
-            r: 254,
-            g: 128,
-            b: 25,
-        },
-        magazine: Rgb {
-            r: 131,
-            g: 165,
-            b: 152,
-        },
-        magazine_trim: Rgb {
-            r: 66,
-            g: 82,
-            b: 76,
-        },
-        chair_trim: Rgb {
-            r: 45,
-            g: 42,
-            b: 38,
-        },
-        coffee_cup: Rgb {
-            r: 168,
-            g: 153,
-            b: 132,
-        },
-        coffee_cup_shadow: Rgb {
-            r: 146,
-            g: 131,
-            b: 116,
-        },
-        tank_water: Rgb {
-            r: 0x2e,
-            g: 0x5a,
-            b: 0x66,
-        },
-        tank_water_line: Rgb {
-            r: 0x83,
-            g: 0xa5,
-            b: 0x98,
-        },
-        tank_fish: Rgb {
-            r: 0xfe,
-            g: 0x80,
-            b: 0x19,
-        },
-        tank_fish_alt: Rgb {
-            r: 0xcc,
-            g: 0x24,
-            b: 0x1d,
-        },
-        tank_plant: Rgb {
-            r: 0x98,
-            g: 0x97,
-            b: 0x1a,
-        },
-        paper: Rgb {
-            r: 0xeb,
-            g: 0xdb,
-            b: 0xb2,
-        },
-        paper_shade: Rgb {
-            r: 0xbd,
-            g: 0xae,
-            b: 0x93,
-        },
+        wood_top: Rgb::from_u32(0x504945),
+        wood_trim: Rgb::from_u32(0x3c3836),
+        rug_field: Rgb::from_u32(0x462d23),
+        rug_trim: Rgb::from_u32(0x321e16),
+        rug_accent: Rgb::from_u32(0xfe8019),
+        magazine: Rgb::from_u32(0x83a598),
+        magazine_trim: Rgb::from_u32(0x42524c),
+        chair_trim: Rgb::from_u32(0x2d2a26),
+        coffee_cup: Rgb::from_u32(0xa89984),
+        coffee_cup_shadow: Rgb::from_u32(0x928374),
+        tank_water: Rgb::from_u32(0x2e5a66),
+        tank_water_line: Rgb::from_u32(0x83a598),
+        tank_fish: Rgb::from_u32(0xfe8019),
+        tank_fish_alt: Rgb::from_u32(0xcc241d),
+        tank_plant: Rgb::from_u32(0x98971a),
+        paper: Rgb::from_u32(0xebdbb2),
+        paper_shade: Rgb::from_u32(0xbdae93),
     },
     effects: EffectColors {
-        monitor_frame_lit: Rgb {
-            r: 80,
-            g: 73,
-            b: 69,
-        },
-        monitor_idle: Rgb {
-            r: 56,
-            g: 84,
-            b: 96,
-        },
-        sleep_z: Rgb {
-            r: 131,
-            g: 165,
-            b: 152,
-        },
-        coffee_steam: Rgb {
-            r: 168,
-            g: 153,
-            b: 132,
-        },
-        walking_dust: Rgb {
-            r: 80,
-            g: 73,
-            b: 69,
-        },
-        requires_action_bubble: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
+        monitor_frame_lit: Rgb::from_u32(0x504945),
+        monitor_idle: Rgb::from_u32(0x385460),
+        sleep_z: Rgb::from_u32(0x83a598),
+        coffee_steam: Rgb::from_u32(0xa89984),
+        walking_dust: Rgb::from_u32(0x504945),
+        requires_action_bubble: Rgb::from_u32(0xfabd2f),
     },
     tool_glow: ToolGlowColors {
-        edit: Rgb {
-            r: 131,
-            g: 165,
-            b: 152,
-        },
-        read: Rgb {
-            r: 142,
-            g: 192,
-            b: 124,
-        },
-        bash: Rgb {
-            r: 254,
-            g: 128,
-            b: 25,
-        },
-        agent: Rgb {
-            r: 211,
-            g: 134,
-            b: 155,
-        },
-        grep: Rgb {
-            r: 184,
-            g: 187,
-            b: 38,
-        },
+        edit: Rgb::from_u32(0x83a598),
+        read: Rgb::from_u32(0x8ec07c),
+        bash: Rgb::from_u32(0xfe8019),
+        agent: Rgb::from_u32(0xd3869b),
+        grep: Rgb::from_u32(0xb8bb26),
         // Yellow, not the gruvbox blue: that one is byte-identical to `edit`, and
         // the remaining spare accents are all green-family.
-        default: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
+        default: Rgb::from_u32(0xfabd2f),
     },
     ui: UiColors {
-        label_running: Rgb {
-            r: 184,
-            g: 187,
-            b: 38,
-        },
-        label_ok: Rgb {
-            r: 184,
-            g: 187,
-            b: 38,
-        },
-        label_requires_action: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
-        label_warn: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
-        label_idle: Rgb {
-            r: 168,
-            g: 153,
-            b: 132,
-        },
-        label_exiting: Rgb {
-            r: 157,
-            g: 142,
-            b: 126,
-        },
-        tooltip_bg: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        tooltip_title: Rgb {
-            r: 235,
-            g: 219,
-            b: 178,
-        },
-        tooltip_text: Rgb {
-            r: 189,
-            g: 174,
-            b: 147,
-        },
-        tooltip_dim: Rgb {
-            r: 160,
-            g: 145,
-            b: 130,
-        },
-        neon_brand: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
-        neon_star: Rgb {
-            r: 254,
-            g: 128,
-            b: 25,
-        },
-        neon_alert: Rgb {
-            r: 251,
-            g: 73,
-            b: 52,
-        },
+        label_running: Rgb::from_u32(0xb8bb26),
+        label_ok: Rgb::from_u32(0xb8bb26),
+        label_requires_action: Rgb::from_u32(0xfabd2f),
+        label_warn: Rgb::from_u32(0xfabd2f),
+        label_idle: Rgb::from_u32(0xa89984),
+        label_exiting: Rgb::from_u32(0x9d8e7e),
+        tooltip_bg: Rgb::from_u32(0x1d2021),
+        tooltip_title: Rgb::from_u32(0xebdbb2),
+        tooltip_text: Rgb::from_u32(0xbdae93),
+        tooltip_dim: Rgb::from_u32(0xa09182),
+        neon_brand: Rgb::from_u32(0xfabd2f),
+        neon_star: Rgb::from_u32(0xfe8019),
+        neon_alert: Rgb::from_u32(0xfb4934),
     },
     appliance: ApplianceColors {
-        vending_body: Rgb {
-            r: 45,
-            g: 42,
-            b: 38,
-        },
-        vending_panel: Rgb {
-            r: 250,
-            g: 189,
-            b: 47,
-        },
+        vending_body: Rgb::from_u32(0x2d2a26),
+        vending_panel: Rgb::from_u32(0xfabd2f),
         vending_drinks: [
-            Rgb {
-                r: 254,
-                g: 128,
-                b: 25,
-            },
-            Rgb {
-                r: 142,
-                g: 192,
-                b: 124,
-            },
-            Rgb {
-                r: 184,
-                g: 187,
-                b: 38,
-            },
-            Rgb {
-                r: 211,
-                g: 134,
-                b: 155,
-            },
+            Rgb::from_u32(0xfe8019),
+            Rgb::from_u32(0x8ec07c),
+            Rgb::from_u32(0xb8bb26),
+            Rgb::from_u32(0xd3869b),
         ],
-        vending_trim: Rgb {
-            r: 180,
-            g: 135,
-            b: 85,
-        },
-        vending_dark: Rgb {
-            r: 29,
-            g: 32,
-            b: 33,
-        },
-        printer_body: Rgb {
-            r: 220,
-            g: 210,
-            b: 195,
-        },
-        printer_top: Rgb {
-            r: 70,
-            g: 65,
-            b: 60,
-        },
-        printer_glass: Rgb {
-            r: 131,
-            g: 165,
-            b: 152,
-        },
-        printer_paper: Rgb {
-            r: 240,
-            g: 235,
-            b: 225,
-        },
-        printer_tray: Rgb {
-            r: 145,
-            g: 135,
-            b: 125,
-        },
+        vending_trim: Rgb::from_u32(0xb48755),
+        vending_dark: Rgb::from_u32(0x1d2021),
+        printer_body: Rgb::from_u32(0xdcd2c3),
+        printer_top: Rgb::from_u32(0x46413c),
+        printer_glass: Rgb::from_u32(0x83a598),
+        printer_paper: Rgb::from_u32(0xf0ebe1),
+        printer_tray: Rgb::from_u32(0x91877d),
         coats: [
-            Rgb {
-                r: 240,
-                g: 140,
-                b: 80,
-            },
-            Rgb {
-                r: 131,
-                g: 165,
-                b: 152,
-            },
-            Rgb {
-                r: 235,
-                g: 200,
-                b: 140,
-            },
+            Rgb::from_u32(0xf08c50),
+            Rgb::from_u32(0x83a598),
+            Rgb::from_u32(0xebc88c),
         ],
     },
     source: SourceColors {
-        claude_code: Rgb {
-            r: 0xfe,
-            g: 0x80,
-            b: 0x19,
-        }, // gruvbox bright orange
-        codex: Rgb {
-            r: 0x83,
-            g: 0xa5,
-            b: 0x98,
-        }, // gruvbox aqua
-        reasonix: Rgb {
-            r: 0xd3,
-            g: 0x86,
-            b: 0x9b,
-        }, // gruvbox pink
-        antigravity: Rgb {
-            r: 0xb8,
-            g: 0xbb,
-            b: 0x26,
-        }, // gruvbox bright yellow-green
-        codewhale: Rgb {
-            r: 0x45,
-            g: 0xa0,
-            b: 0xa8,
-        }, // gruvbox teal
-        opencode: Rgb {
-            r: 0xfb,
-            g: 0x49,
-            b: 0x34,
-        }, // gruvbox red
-        copilot: Rgb {
-            r: 0xff,
-            g: 0x7a,
-            b: 0xb0,
-        }, // copilot rose
+        claude_code: Rgb::from_u32(0xfe8019), // gruvbox bright orange
+        codex: Rgb::from_u32(0x83a598),       // gruvbox bright blue
+        reasonix: Rgb::from_u32(0xd3869b),    // gruvbox bright purple
+        antigravity: Rgb::from_u32(0xb8bb26), // gruvbox bright green
+        codewhale: Rgb::from_u32(0x45a0a8),   // deep teal
+        opencode: Rgb::from_u32(0xfb4934),    // gruvbox bright red
+        copilot: Rgb::from_u32(0xff7ab0),     // copilot rose
     },
 };

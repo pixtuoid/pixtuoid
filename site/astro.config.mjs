@@ -177,15 +177,15 @@ export default defineConfig({
   markdown: {
     // excludeLangs keeps ```mermaid a RAW code node — the highlighter would
     // otherwise split the source into token spans the diagram plugin cannot read
-    // back (https://github.com/withastro/astro/blob/@astrojs/markdown-remark@7.3.9/packages/markdown/remark/src/index.ts#L140-L159).
+    // back (https://github.com/withastro/astro/blob/@astrojs/markdown-remark@7.4.0/packages/markdown/remark/src/index.ts#L143-L162).
     // Prism emits classes, not Shiki's inline style attributes
     // (https://docs.astro.build/en/guides/syntax-highlighting/#add-a-prism-stylesheet),
     // so it needs no CSP style hash.
     syntaxHighlight: { type: 'prism', excludeLangs: ['mermaid'] },
     // Astro 7 deprecated the legacy `markdown.rehypePlugins` key, a hard error
     // without @astrojs/markdown-remark
-    // (https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/core/config/validate.ts#L79-L84,
-    // https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/core/config/validate.ts#L106-L110):
+    // (https://github.com/withastro/astro/blob/astro@7.5.2/packages/astro/src/core/config/validate.ts#L79-L84,
+    // https://github.com/withastro/astro/blob/astro@7.5.2/packages/astro/src/core/config/validate.ts#L106-L110):
     // opt back into the remark/rehype pipeline explicitly — the diagram plugin needs it.
     processor: unified({
       rehypePlugins: [
