@@ -262,8 +262,8 @@ pub struct SimFrame {
     /// by paint BY DESIGN;
     /// `floor::FloorSession::step` is the lib-side consumer.
     pub(crate) poses: HashMap<AgentId, Option<Pose>>,
-    /// Per-desk "occupant is actually seated right now" (drives screen glow +
-    /// ceiling halos; exiting agents absent by construction).
+    /// Per-desk "occupant is actually seated right now" (drives the screen
+    /// glow; exiting agents absent by construction).
     pub(crate) seated_agents: HashMap<FloorLocalDeskIndex, bool>,
     /// Fully resolved character sprites for this tick, in agent order.
     pub characters: Vec<CharacterPlacement>,
@@ -383,8 +383,6 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         })
         .collect();
 
-    // Derived from the cached poses so the desk-cubicle screen glow and the
-    // ceiling halos share one gate.
     let seated_agents: HashMap<FloorLocalDeskIndex, bool> = agents
         .iter()
         .filter(|a| a.exiting_at.is_none())

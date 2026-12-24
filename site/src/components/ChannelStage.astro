@@ -3,7 +3,8 @@ import {
   asset,
   type EnrichedShowcaseChannel,
   type EnrichedVariantGroup,
-  type ShowcaseVariant,
+  type LiveVariant,
+  type StillVariant,
 } from '../consts';
 
 const { channel: c, active } = Astro.props as {
@@ -15,8 +16,8 @@ const isLive = c.kind === 'live';
 // A channel omits `caption` when it would just restate its joined feature's
 // desc — one description, not a same-screen repeat.
 const description = c.caption ?? c.featureDesc;
-const defVariant: ShowcaseVariant | null = c.variants.length
-  ? (c.variants.find((v: ShowcaseVariant) => v.featured) ?? c.variants[0])
+const defVariant: StillVariant | null = c.variants.length
+  ? (c.variants.find((v: StillVariant) => v.featured) ?? c.variants[0])
   : null;
 const title = `pixtuoid — CH ${c.ch} ${c.label}` + (defVariant ? ` · ${defVariant.name}` : '');
 const imgAlt = defVariant
@@ -27,7 +28,7 @@ const imgAlt = defVariant
 
 // The vibe a visitor should land on, per group.
 const DEFAULT_VARIANT_ID: Record<string, string> = { weather: 'clear', theme: 'normal' };
-function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
+function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
   const wanted = DEFAULT_VARIANT_ID[g.key];
   const preferred = wanted ? g.variants.find((v) => v.id === wanted) : undefined;
   return preferred ?? g.variants[0];
@@ -43,7 +44,6 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
   aria-labelledby={`dial-${c.id}`}
   data-stage={c.id}
   hidden={!active}
-  style={defVariant?.accent ? `--accent:${defVariant.accent}` : undefined}
 >
   <div class="terminal__bar">
     <span class="terminal__dot terminal__dot--r"></span>
@@ -140,7 +140,7 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
           role="group"
           aria-label={g.label}
         >
-          {g.variants.map((v: ShowcaseVariant) => <button
+          {g.variants.map((v: LiveVariant) => <button
             class:list={['osd__chip', { 'is-active': v.id === def?.id }]}
             aria-pressed={v.id === def?.id ? 'true' : 'false'}
             {...{ [dataKey]: v.id }}
@@ -160,16 +160,13 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
       role="group"
       aria-label={c.label.toLowerCase()}
     >
-      {c.variants.map((v: ShowcaseVariant) => <button
+      {c.variants.map((v: StillVariant) => <button
         class:list={['osd__chip', { 'is-active': v.id === defVariant!.id }]}
         aria-pressed={v.id === defVariant!.id ? 'true' : 'false'}
         data-src={asset(`demos/${v.src}`)}
         data-title={`pixtuoid — CH ${c.ch} ${c.label} · ${v.name}`}
         data-alt={`pixtuoid office — ${v.name} (${c.label.toLowerCase()})`}
-        data-accent={v.accent}
-        style={v.accent ? `--chip:${v.accent}` : undefined}
       >
-        {v.accent && <span class="osd__swatch" />}
         {v.name}
       </button>)}
     </div>
@@ -179,12 +176,11 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
 
 <style>
   .stage {
-    --accent: var(--coral);
-    border-color: color-mix(in srgb, var(--accent) 50%, var(--border-strong));
+    border-color: color-mix(in srgb, var(--coral) 50%, var(--border-strong));
     box-shadow:
       var(--shadow-lg),
-      0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent),
-      0 30px 80px color-mix(in srgb, var(--accent) 22%, transparent);
+      0 0 0 1px color-mix(in srgb, var(--coral) 22%, transparent),
+      0 30px 80px color-mix(in srgb, var(--coral) 22%, transparent);
     transition:
       box-shadow 0.45s ease,
       border-color 0.45s ease;
@@ -314,13 +310,13 @@ function defaultVariant(g: EnrichedVariantGroup): ShowcaseVariant | undefined {
   .vibing__time input[type='range']:focus-visible::-webkit-slider-thumb {
     box-shadow:
       0 0 0 3px var(--bg),
-      0 0 0 5px var(--accent),
+      0 0 0 5px var(--coral),
       var(--thumb-glow);
   }
   .vibing__time input[type='range']:focus-visible::-moz-range-thumb {
     box-shadow:
       0 0 0 3px var(--bg),
-      0 0 0 5px var(--accent);
+      0 0 0 5px var(--coral);
   }
   .vibing__ticks {
     display: flex;

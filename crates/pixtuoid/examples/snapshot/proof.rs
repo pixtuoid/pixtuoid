@@ -468,11 +468,9 @@ fn panel_body(
 /// The centre of the callout's dot for a desk whose top-left is `desk`; its
 /// row is the connector's and the label's anchor.
 fn callout_dot(desk: (i32, i32)) -> (i32, i32) {
-    // Clears the halo `paint_ceiling_halos` burns over a lit monitor, with a
-    // margin, so the connector/dot never sits inside the glow.
-    const GLOW_CLEARANCE: i32 = 24;
     const DOT_WEST_OF_DESK: i32 = 6;
-    (desk.0 - DOT_WEST_OF_DESK, desk.1 - GLOW_CLEARANCE)
+    const DOT_NORTH_OF_DESK: i32 = 24;
+    (desk.0 - DOT_WEST_OF_DESK, desk.1 - DOT_NORTH_OF_DESK)
 }
 
 pub(crate) fn compose_frame(

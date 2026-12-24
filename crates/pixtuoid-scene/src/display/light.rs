@@ -111,19 +111,15 @@ pub(crate) struct LightView {
     y: u16,
     w: u16,
     lift: Vec<u8>,
-    tint: Option<Rgb>,
+    tint: Rgb,
     ambient: Ambient,
-    /// Where two lights lift a pixel alike, the lower rank lights it: a total
-    /// order on what the light is — its kind, where it stands and its tint —
-    /// so the list's order cannot decide.
-    rank: (u8, u16, u16, (u8, u8, u8)),
 }
 
 /// All [`LightView::of`] reads: two equal ones resolve equal views.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ViewInputs {
     pub(crate) emitter: Emitter,
-    pub(crate) tint: Option<Rgb>,
+    pub(crate) tint: Rgb,
     pub(crate) ambient: Ambient,
     pub(crate) pen: Pen,
     /// The office's `buf_w`×`buf_h`, which clips it.
@@ -177,12 +173,6 @@ impl LightView {
                     lift,
                     tint,
                     ambient,
-                    rank: (
-                        rank_of(emitter.kind),
-                        x0,
-                        y0,
-                        tint.map_or((0, 0, 0), |t| (t.r, t.g, t.b)),
-                    ),
                 },
             )
         })
@@ -199,12 +189,6 @@ impl LightView {
         }
     }
 
-    /// Whether it is a `kind`'s light.
-    #[cfg(test)]
-    pub(crate) fn is(&self, kind: EmitterKind) -> bool {
-        self.rank.0 == rank_of(kind)
-    }
-
     /// Each art pixel it lifts a step or more.
     #[cfg(test)]
     pub(crate) fn lit(&self) -> impl Iterator<Item = (u16, u16)> + '_ {
@@ -217,13 +201,8 @@ impl LightView {
     }
 
     /// The colour it tints toward.
-    pub(crate) fn tint(&self) -> Option<Rgb> {
+    pub(crate) fn tint(&self) -> Rgb {
         self.tint
-    }
-
-    /// The order it lights a tie in: the lower rank wins.
-    pub(crate) fn rank(&self) -> (u8, u16, u16, (u8, u8, u8)) {
-        self.rank
     }
 
     /// Where it lifts most, in art pixels: the middle of its brightest.
@@ -253,35 +232,14 @@ impl LightView {
     }
 }
 
-/// An emitter kind's place in the light order ([`LightView::rank`]).
-fn rank_of(kind: EmitterKind) -> u8 {
-    match kind {
-        EmitterKind::WindowSpill => 0,
-        EmitterKind::FloorLamp => 1,
-        EmitterKind::DeskLamp => 2,
-        EmitterKind::MonitorHalo(_) => 3,
-        EmitterKind::NeonGlow => 4,
-    }
-}
-
-/// The colour a light of `kind` tints toward, or `None` for one that tints
-/// nothing.
-pub(crate) fn tint_of(
-    kind: EmitterKind,
-    theme: &Theme,
-    neon: crate::floor::NeonLevels,
-) -> Option<Rgb> {
+/// The colour a light of `kind` tints toward.
+pub(crate) fn tint_of(kind: EmitterKind, theme: &Theme, neon: crate::floor::NeonLevels) -> Rgb {
     let lighting = &theme.lighting;
     match kind {
-        EmitterKind::FloorLamp => Some(lighting.floor_lamp_halo),
-        EmitterKind::DeskLamp => Some(lighting.desk_lamp),
-        EmitterKind::WindowSpill => Some(lighting.sun_spill),
-        EmitterKind::NeonGlow => Some(crate::floor::neon_look(neon, theme).halo),
-        // Dark themes only, as in the classic's
-        // `pixel_painter::ambient::paint_ceiling_halos`: on a light one it reads as grime.
-        EmitterKind::MonitorHalo(work) => {
-            (theme.kind == crate::theme::ThemeKind::Dark).then(|| theme.tool_glow.for_work(work))
-        }
+        EmitterKind::FloorLamp => lighting.floor_lamp_halo,
+        EmitterKind::DeskLamp => lighting.desk_lamp,
+        EmitterKind::WindowSpill => lighting.sun_spill,
+        EmitterKind::NeonGlow => crate::floor::neon_look(neon, theme).halo,
     }
 }
 
@@ -292,6 +250,12 @@ pub(crate) mod tests {
     use crate::layout::Point;
     use crate::lighting::Light;
     use crate::render_scale::RenderScale;
+
+    pub(crate) const WARM: Rgb = Rgb {
+        r: 255,
+        g: 214,
+        b: 150,
+    };
 
     pub(crate) fn lamp(strength: f32, at: Point) -> Emitter {
         Emitter {
@@ -309,7 +273,7 @@ pub(crate) mod tests {
         Pen::new(RenderScale::new(4).expect("nonzero"), test_density(4)).expect("4 divides 4")
     }
 
-    fn inputs(emitter: Emitter, tint: Option<Rgb>, ambient: Ambient) -> ViewInputs {
+    fn inputs(emitter: Emitter, tint: Rgb, ambient: Ambient) -> ViewInputs {
         ViewInputs {
             emitter,
             tint,
@@ -319,7 +283,7 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn view(e: &Emitter, tint: Option<Rgb>, ambient: Ambient) -> LightView {
+    pub(crate) fn view(e: &Emitter, tint: Rgb, ambient: Ambient) -> LightView {
         LightView::of(&inputs(*e, tint, ambient))
             .expect("it lifts")
             .1
@@ -368,9 +332,9 @@ pub(crate) mod tests {
     fn a_light_lifts_the_night_room_to_daylight_and_the_day_room_a_step() {
         let night = Ambient::NIGHT;
         let bright = lamp(1.0, Point { x: 10, y: 8 });
-        let at_night = view(&bright, None, night);
+        let at_night = view(&bright, WARM, night);
         assert_eq!(at_night.lift.iter().max(), Some(&night.0));
-        let by_day = view(&bright, None, Ambient(0));
+        let by_day = view(&bright, WARM, Ambient(0));
         assert_eq!(by_day.lift.iter().max(), Some(&DAYLIGHT_LIFT));
     }
 
@@ -379,6 +343,6 @@ pub(crate) mod tests {
     #[test]
     fn a_light_with_no_solid_band_is_left_out() {
         let faint = lamp(0.1, Point { x: 10, y: 8 });
-        assert!(LightView::of(&inputs(faint, None, Ambient(0))).is_none());
+        assert!(LightView::of(&inputs(faint, WARM, Ambient(0))).is_none());
     }
 }

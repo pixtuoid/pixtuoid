@@ -6,7 +6,6 @@ use super::*;
 pub(crate) static AURORA: Theme = Theme {
     name: "aurora",
     display_name: "Aurora",
-    kind: ThemeKind::Dark,
     surface: SurfaceColors {
         wall: Rgb {
             r: 0x0e,
@@ -531,12 +530,5 @@ pub(crate) static AURORA: Theme = Theme {
             g: 0x68,
             b: 0xc4,
         },
-        openclaw: OPENCLAW_BRAND,
-        hermes: HERMES_BRAND,
-        omp: OMP_BRAND,
-        grok: GROK_BRAND,
-        kimi: KIMI_BRAND,
-        jcode: JCODE_BRAND,
-        dsh: DSH_BRAND,
     },
 };
