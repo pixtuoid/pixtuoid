@@ -7,7 +7,6 @@ use super::*;
 pub(crate) static GRUVBOX: Theme = Theme {
     name: "gruvbox",
     display_name: "Gruvbox",
-    kind: ThemeKind::Dark,
     surface: SurfaceColors {
         wall: Rgb {
             r: 40,
@@ -535,12 +534,5 @@ pub(crate) static GRUVBOX: Theme = Theme {
             g: 0x7a,
             b: 0xb0,
         }, // copilot rose
-        openclaw: OPENCLAW_BRAND,
-        hermes: HERMES_BRAND,
-        omp: OMP_BRAND,
-        grok: GROK_BRAND,
-        kimi: KIMI_BRAND,
-        jcode: JCODE_BRAND,
-        dsh: DSH_BRAND,
     },
 };

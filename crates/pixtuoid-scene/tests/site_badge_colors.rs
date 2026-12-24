@@ -1,6 +1,7 @@
-//! Pins the site manifest's per-CLI `badge_color` hexes to the NORMAL theme's
-//! `SourceColors` — the palette the site's live office renders with, since
-//! `pixtuoid-web` constructs its `Office` on `NORMAL`.
+//! Pins the site manifest's per-CLI `badge_color` hexes to the hue
+//! `SourceColors::by_prefix` gives each source in the NORMAL theme — the
+//! palette the site's live office renders with, since `pixtuoid-web`
+//! constructs its `Office` on `NORMAL`.
 //!
 //! Reads the manifest at RUNTIME because `include_str!` of a path outside the
 //! crate fails `cargo test` on the extracted .crate (no workspace tree).
@@ -38,7 +39,7 @@ fn supported_badge_colors_match_the_normal_theme_source_hues() {
             .unwrap_or_else(|| panic!("supported row {prefix:?} has no `badge_color`"));
         assert_eq!(
             got, want,
-            "sources.json badge_color for {prefix:?} drifted from theme::NORMAL.source"
+            "sources.json badge_color for {prefix:?} drifted from SourceColors::by_prefix"
         );
         checked += 1;
     }

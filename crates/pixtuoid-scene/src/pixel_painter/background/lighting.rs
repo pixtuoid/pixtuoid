@@ -364,8 +364,6 @@ mod tests {
             &layout,
             &crate::atmosphere::SkyTones::resolve(&sky, &crate::theme::NORMAL),
             &crate::lighting::LightInputs {
-                agents: &[],
-                seated: &std::collections::HashMap::new(),
                 indoor_scale: 1.0,
                 neon: NeonLevels::FLASH,
                 beat: Beat::at_ms(0),
@@ -373,22 +371,12 @@ mod tests {
                 text: crate::look::WorldText::Baked,
             },
         );
-        let patch = Emitter {
-            kind: EmitterKind::MonitorHalo(crate::lighting::ScreenWork::ToolUse(
-                pixtuoid_core::state::ToolKind::Edit,
-            )),
-            light: Light::Patch {
-                centre: Point { x: 60, y: 20 },
-            },
-            strength: 1.0,
-        };
         let emitters: Vec<Emitter> = lights
             .floor_lamp
             .iter()
             .chain(lights.desks.iter().map(|d| &d.lamp))
             .chain(std::iter::once(&lights.neon))
             .chain(&lights.spills)
-            .chain(std::iter::once(&patch))
             .copied()
             .collect();
         assert!(!lights.spills.is_empty() && lights.floor_lamp.is_some());

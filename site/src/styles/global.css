@@ -806,12 +806,11 @@ code {
   }
 }
 
-/* retint pulse on the theme preview */
-@keyframes retint-pulse {
+@keyframes swap-pulse {
   0% {
     box-shadow:
       var(--shadow-lg),
-      0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+      0 0 0 0 color-mix(in srgb, var(--coral) 60%, transparent);
   }
   100% {
     box-shadow:
@@ -819,8 +818,8 @@ code {
       0 0 0 24px transparent;
   }
 }
-.retint-pulse {
-  animation: retint-pulse 0.6s ease-out;
+.swap-pulse {
+  animation: swap-pulse 0.6s ease-out;
 }
 
 /* Dracula — hidden easter-egg theme (see site/README.md) */

@@ -6,7 +6,6 @@ use super::*;
 pub static CYBERPUNK: Theme = Theme {
     name: "cyberpunk",
     display_name: "Cyberpunk",
-    kind: ThemeKind::Dark,
     surface: SurfaceColors {
         wall: Rgb {
             r: 22,
@@ -510,12 +509,5 @@ pub static CYBERPUNK: Theme = Theme {
             g: 0x60,
             b: 0x9c,
         },
-        openclaw: OPENCLAW_BRAND,
-        hermes: HERMES_BRAND,
-        omp: OMP_BRAND,
-        grok: GROK_BRAND,
-        kimi: KIMI_BRAND,
-        jcode: JCODE_BRAND,
-        dsh: DSH_BRAND,
     },
 };

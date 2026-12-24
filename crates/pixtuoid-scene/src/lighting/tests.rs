@@ -1,5 +1,4 @@
 use crate::anim::Beat;
-use std::collections::HashMap;
 
 use super::*;
 use crate::display::pen::{ArtPx, layout_point, test_density};
@@ -79,8 +78,6 @@ fn lights_at(w: u16, h: u16, hour: u32, text: crate::look::WorldText) -> (SceneL
         &layout,
         &look,
         &LightInputs {
-            agents: &[],
-            seated: &HashMap::new(),
             indoor_scale: 1.0,
             neon: NeonLevels::RUNNING,
             beat: Beat::at_ms(0),
@@ -140,8 +137,6 @@ fn the_neon_halo_throws_the_signs_own_levels() {
             &layout,
             &look,
             &LightInputs {
-                agents: &[],
-                seated: &HashMap::new(),
                 indoor_scale: 1.0,
                 neon: levels,
                 beat,
@@ -210,88 +205,6 @@ fn a_spills_bounds_hold_every_row_whichever_way_it_leans() {
 }
 
 #[test]
-fn a_monitor_halo_hangs_over_each_lit_screen_only() {
-    let layout = SceneLayout::compute(
-        crate::layout::Viewport::full(192, 80),
-        Some(crate::layout::TEST_DEFAULT_DESKS),
-        0,
-    )
-    .expect("fits");
-    let facing = |i: usize| layout.home_desks[i].facing;
-    let north: Vec<usize> = (0..layout.home_desks.len())
-        .filter(|&i| facing(i) == Facing::North)
-        .collect();
-    let south = (0..layout.home_desks.len())
-        .find(|&i| facing(i) == Facing::South)
-        .expect("this layout seats both ways");
-    let [lit, walking, idle, ..] = north[..] else {
-        panic!("this layout needs three screens facing us: {north:?}");
-    };
-    let id = |p: &str| pixtuoid_core::AgentId::from_transcript_path(p);
-    // No tool detail: a screen lights for any tool call.
-    let running = pixtuoid_core::state::ActivityState::Running {
-        item: Some(ToolUse {
-            tool_use_id: None,
-            detail: None,
-            kind: pixtuoid_core::state::ToolKind::Edit,
-        }),
-    };
-    let at_desk = |path: &str, desk: usize, state: pixtuoid_core::state::ActivityState| {
-        let mut a = crate::character::test_support::make_slot(id(path), state);
-        a.desk = Some(pixtuoid_core::state::FloorDesk::new(0, desk));
-        a
-    };
-    let agents = [
-        at_desk("/lit.jsonl", lit, running.clone()),
-        at_desk("/walking.jsonl", walking, running.clone()),
-        at_desk(
-            "/idle.jsonl",
-            idle,
-            pixtuoid_core::state::ActivityState::Idle,
-        ),
-        at_desk("/back.jsonl", south, running),
-    ];
-    let seated = HashMap::from([
-        (FloorLocalDeskIndex(lit), true),
-        (FloorLocalDeskIndex(walking), false),
-        (FloorLocalDeskIndex(idle), true),
-        (FloorLocalDeskIndex(south), true),
-    ]);
-    let sky = Sky::at_with(crate::localclock::at_hour(0), Weather::Clear);
-    let lights = Lights::of(
-        &layout,
-        &SkyTones::resolve(&sky, &crate::theme::NORMAL),
-        &LightInputs {
-            agents: &agents,
-            seated: &seated,
-            indoor_scale: 1.0,
-            neon: NeonLevels::RUNNING,
-            beat: Beat::at_ms(0),
-            bulbs: crate::lighting::DeskBulbs::of(&crate::pack::test_office()),
-            text: crate::look::WorldText::Baked,
-        },
-    );
-    let kinds: Vec<_> = lights.monitor_halos.iter().map(|h| h.kind).collect();
-    assert_eq!(
-        kinds,
-        [EmitterKind::MonitorHalo(ScreenWork::ToolUse(
-            pixtuoid_core::state::ToolKind::Edit
-        ))],
-        "only the seated, mid-call agent at a screen facing us"
-    );
-    let desk = layout.home_desks[lit].at;
-    assert_eq!(
-        lights.monitor_halos[0].light,
-        Light::Patch {
-            centre: Point {
-                x: desk.x + MONITOR_HALO_DX,
-                y: desk.y - 1,
-            }
-        }
-    );
-}
-
-#[test]
 fn a_desk_lamp_is_lit_whichever_way_the_desk_seats_its_occupant() {
     use crate::layout::Facing;
     // A lamp is a FIXTURE on a wing (west, east on the back-turned desk), visible
@@ -335,7 +248,7 @@ fn an_emptied_floor_takes_both_desk_emitters_down_with_the_level() {
 }
 
 /// One of every shape, lit.
-fn every_shape() -> [Emitter; 4] {
+fn every_shape() -> [Emitter; 3] {
     let lit = |kind, light| Emitter {
         kind,
         light,
@@ -368,12 +281,6 @@ fn every_shape() -> [Emitter; 4] {
                 slant: 0.4,
             },
         ),
-        lit(
-            EmitterKind::MonitorHalo(ScreenWork::ToolUse(ToolKind::Read)),
-            Light::Patch {
-                centre: Point { x: 30, y: 20 },
-            },
-        ),
     ]
 }
 
@@ -381,7 +288,7 @@ fn every_shape() -> [Emitter; 4] {
 /// wildcard, so a new shape fails to compile until it is classified.
 fn is_whole_cell(light: &Light) -> bool {
     match light {
-        Light::Spill { .. } | Light::Patch { .. } => true,
+        Light::Spill { .. } => true,
         Light::Halo { .. } | Light::Glow { .. } => false,
     }
 }
@@ -473,7 +380,6 @@ fn a_lights_peak_is_its_brightest_cell() {
             top: 10,
             slant: 0.3,
         },
-        Light::Patch { centre: at(30, 20) },
     ];
     for light in lights {
         let e = Emitter {

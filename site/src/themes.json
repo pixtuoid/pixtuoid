@@ -9,8 +9,7 @@
     "id": "cyberpunk",
     "name": "Cyberpunk",
     "accent": "#ff5cc6",
-    "accent2": "#8be9fd",
-    "featured": true
+    "accent2": "#8be9fd"
   },
   {
     "id": "dracula",

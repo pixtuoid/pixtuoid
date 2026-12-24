@@ -6,7 +6,6 @@ use super::*;
 pub(crate) static TOKYO_NIGHT: Theme = Theme {
     name: "tokyo-night",
     display_name: "Tokyo Night",
-    kind: ThemeKind::Dark,
     surface: SurfaceColors {
         wall: Rgb {
             r: 26,
@@ -532,12 +531,5 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
             g: 0x5c,
             b: 0xc8,
         }, // copilot rose-magenta (tokyo-night's opencode is pink-red)
-        openclaw: OPENCLAW_BRAND,
-        hermes: HERMES_BRAND,
-        omp: OMP_BRAND,
-        grok: GROK_BRAND,
-        kimi: KIMI_BRAND,
-        jcode: JCODE_BRAND,
-        dsh: DSH_BRAND,
     },
 };
