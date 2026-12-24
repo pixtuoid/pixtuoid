@@ -83,7 +83,7 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         bash: Rgb::from_u32(0xe0af68),
         agent: Rgb::from_u32(0xbb9af7),
         grep: Rgb::from_u32(0x9ece6a),
-        // The palette's spare teal accent — its cyan is `read`.
+        // The palette's spare `green1`: its cyan is `read`.
         default: Rgb::from_u32(0x73daca),
     },
     ui: UiColors {
@@ -124,9 +124,9 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         ],
     },
     source: SourceColors {
-        claude_code: Rgb::from_u32(0xe0af68), // tokyo-night warm gold
-        codex: Rgb::from_u32(0x7dcfff),       // tokyo-night sky blue
-        reasonix: Rgb::from_u32(0xbb9af7),    // tokyo-night purple
+        claude_code: Rgb::from_u32(0xe0af68), // tokyo-night yellow
+        codex: Rgb::from_u32(0x7dcfff),       // tokyo-night cyan
+        reasonix: Rgb::from_u32(0xbb9af7),    // tokyo-night magenta
         antigravity: Rgb::from_u32(0x9ece6a), // tokyo-night green
         codewhale: Rgb::from_u32(0x2ac0b0),   // deep teal
         opencode: Rgb::from_u32(0xf7768e),    // tokyo-night red

@@ -62,12 +62,10 @@
     "web-vitals": "6.2.3"
   },
   "overrides": {
-    "esbuild": "0.28.1",
     "css-select": "^7.0.0",
     "css-what": "^8.1.0"
   },
   "allowScripts": {
-    "esbuild@0.28.1": true,
     "fsevents": false
   }
 }
