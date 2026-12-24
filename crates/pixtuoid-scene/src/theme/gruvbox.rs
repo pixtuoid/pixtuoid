@@ -47,9 +47,9 @@ pub(crate) static GRUVBOX: Theme = Theme {
         floor_lamp_halo: Rgb::from_u32(0xfe8019),
         desk_lamp: Rgb::from_u32(0xfebe64),
         night_tint: Rgb::from_u32(0x121210),
-        // Moon brightened toward blue: gruvbox's own aqua leans green and would
-        // not read as cool.
         sun_core: Rgb::from_u32(0xfabd2f),
+        // Brightened toward blue: gruvbox's own aqua leans green and would not
+        // read as cool.
         moon_core: Rgb::from_u32(0x6ea0aa),
     },
     furniture: FurnitureColors {

@@ -939,6 +939,12 @@ mod tests {
         assert_eq!(Rgb::from_u32(0x28_2a_36), rgb(0x28, 0x2a, 0x36));
     }
 
+    #[test]
+    #[should_panic(expected = "six hex digits")]
+    fn a_seventh_hex_digit_is_refused() {
+        let _ = Rgb::from_u32(0x1_00_00_00);
+    }
+
     /// The buffer's pixels as rows of 0/1 against `bg`.
     fn drawn(buf: &RgbBuffer, bg: Rgb) -> Vec<String> {
         (0..buf.height())
