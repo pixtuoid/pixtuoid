@@ -13,7 +13,7 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
-  # Unit tests on every platform run on every PR push
+  # Unit tests run on every PR push, macOS's aside
   # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
   # preliminary step runs "linters, formatters, unit tests, basic compile
   # checks").
@@ -34,19 +34,15 @@ jobs:
             runner: windows-latest
             flag: windows
             timeout: 25
-          # macos-latest is Apple Silicon, so it exercises that build; macOS diverges on BSD
-          # CLI, launchd, and config paths, which the Linux entry compiles out.
-          - platform: macos
-            runner: macos-latest
-            flag: macos
-            timeout: 20
     runs-on: ${{ matrix.runner }}
     # nextest owns per-test hang limits.
     timeout-minutes: ${{ matrix.timeout }}
-    permissions:
+    permissions: &permissions
       contents: read
       id-token: write
-    steps:
+    env:
+      COVERAGE_FLAG: ${{ matrix.flag }}
+    steps: &steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -59,7 +55,7 @@ jobs:
       # Only these legs compile their OS's own arms, so they lint them; ci-lint's
       # clippy job lints the linux leg's. First, so a lint failure costs no test run.
       - name: Clippy
-        if: matrix.platform != 'linux'
+        if: runner.os != 'Linux'
         run: just clippy
       # Both tiers run the instrumented suite: rust-cache keys a job's cache on
       # the job and toolchain, not the build, and a PR restores what main's full
@@ -71,4 +67,19 @@ jobs:
         uses: pixtuoid/.github/.github/actions/upload-codecov@main
         with:
           file: codecov.json
-          flag: ${{ matrix.flag }}
+          flag: ${{ env.COVERAGE_FLAG }}
+
+  # Full tier only: GitHub cancels a macOS job no runner takes
+  # (`Job::unacquired` in crates/pixtuoid-core/src/harness/hermetic/issues.rs),
+  # which reds ci-gate.
+  test-macos:
+    name: macos-test
+    if: ${{ inputs.full }}
+    # macos-latest is Apple Silicon, so it exercises that build; macOS diverges on BSD
+    # CLI, launchd, and config paths, which the Linux entry compiles out.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions: *permissions
+    env:
+      COVERAGE_FLAG: macos
+    steps: *steps

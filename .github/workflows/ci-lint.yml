@@ -153,8 +153,8 @@ jobs:
       - run: just bmc-button-selftest
       - run: just hermes-plugin-selftest
       # The capture-tree provenance rules are NOT here: they are Rust tests
-      # (`tests/sources/captures.rs`, #929) riding ci-tests.yml's three-platform
-      # `test` job instead of this job's one, and no toolchain in a lint job.
+      # (`tests/sources/captures.rs`, #929) riding ci-tests.yml's three
+      # platforms instead of this job's one, and no toolchain in a lint job.
       - run: just fixture-pii
       - run: just fixture-pii-selftest
 
