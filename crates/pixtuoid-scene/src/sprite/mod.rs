@@ -66,6 +66,14 @@ impl Rgb {
         g: u8::MAX,
         b: u8::MAX,
     };
+
+    /// The color a palette publishes as `#rrggbb`, from `0xrrggbb`.
+    pub(crate) const fn from_u32(hex: u32) -> Self {
+        let [0, r, g, b] = hex.to_be_bytes() else {
+            panic!("a color has six hex digits");
+        };
+        Self { r, g, b }
+    }
     const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 };
 
     /// This color `level` steps along a hue-shifted ramp: lighter and warmer
@@ -924,6 +932,11 @@ mod tests {
 
     const fn rgb(r: u8, g: u8, b: u8) -> Rgb {
         Rgb { r, g, b }
+    }
+
+    #[test]
+    fn a_hex_color_reads_red_first() {
+        assert_eq!(Rgb::from_u32(0x28_2a_36), rgb(0x28, 0x2a, 0x36));
     }
 
     /// The buffer's pixels as rows of 0/1 against `bg`.

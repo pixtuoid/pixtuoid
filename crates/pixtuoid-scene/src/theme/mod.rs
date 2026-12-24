@@ -303,49 +303,21 @@ pub(crate) struct ApplianceColors {
 // holds the ones each palette tunes.
 
 /// OpenClaw marigold (the lobster): warm, clear of claude-amber and opencode-red.
-const OPENCLAW_BRAND: Rgb = Rgb {
-    r: 0xff,
-    g: 0xaa,
-    b: 0x30,
-};
+const OPENCLAW_BRAND: Rgb = Rgb::from_u32(0xffaa30);
 /// Hermes (Nous) indigo: clear of reasonix-violet and codex-blue.
-const HERMES_BRAND: Rgb = Rgb {
-    r: 0x68,
-    g: 0x58,
-    b: 0xe0,
-};
+const HERMES_BRAND: Rgb = Rgb::from_u32(0x6858e0);
 /// omp lime: clear of antigravity-green, codewhale-teal and claude-amber.
-const OMP_BRAND: Rgb = Rgb {
-    r: 0x8a,
-    g: 0xc8,
-    b: 0x32,
-};
+const OMP_BRAND: Rgb = Rgb::from_u32(0x8ac832);
 /// Grok cyan: codewhale-teal is its nearest neighbour, and the site's chip
 /// transforms must clear WCAG AA in both page themes (a silver failed the day chip).
-const GROK_BRAND: Rgb = Rgb {
-    r: 0x30,
-    g: 0xd0,
-    b: 0xe8,
-};
+const GROK_BRAND: Rgb = Rgb::from_u32(0x30d0e8);
 /// Kimi (Moonshot) electric violet.
-const KIMI_BRAND: Rgb = Rgb {
-    r: 0xc4,
-    g: 0x46,
-    b: 0xfe,
-};
+const KIMI_BRAND: Rgb = Rgb::from_u32(0xc446fe);
 /// jcode green.
-const JCODE_BRAND: Rgb = Rgb {
-    r: 0x60,
-    g: 0xc0,
-    b: 0x80,
-};
+const JCODE_BRAND: Rgb = Rgb::from_u32(0x60c080);
 /// DeepSeek blue, the tightest neighbour: the source-separation floor and the
 /// site's badge-contrast sweep both gate it.
-const DSH_BRAND: Rgb = Rgb {
-    r: 0x4d,
-    g: 0x6b,
-    b: 0xfe,
-};
+const DSH_BRAND: Rgb = Rgb::from_u32(0x4d6bfe);
 
 /// The source badge hues a theme tunes to its palette, drawn as a leading `[xx]`
 /// badge in the agent-dashboard popup and the Sources panel. The other sources
