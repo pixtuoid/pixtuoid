@@ -128,10 +128,10 @@ pub(crate) static GRUVBOX: Theme = Theme {
     },
     source: SourceColors {
         claude_code: Rgb::from_u32(0xfe8019), // gruvbox bright orange
-        codex: Rgb::from_u32(0x83a598),       // gruvbox aqua
+        codex: Rgb::from_u32(0x83a598),       // gruvbox blue
         reasonix: Rgb::from_u32(0xd3869b),    // gruvbox pink
         antigravity: Rgb::from_u32(0xb8bb26), // gruvbox bright yellow-green
-        codewhale: Rgb::from_u32(0x45a0a8),   // gruvbox teal
+        codewhale: Rgb::from_u32(0x45a0a8),   // deep teal
         opencode: Rgb::from_u32(0xfb4934),    // gruvbox red
         copilot: Rgb::from_u32(0xff7ab0),     // copilot rose
     },

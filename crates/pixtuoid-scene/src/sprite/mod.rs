@@ -66,15 +66,15 @@ impl Rgb {
         g: u8::MAX,
         b: u8::MAX,
     };
+    const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 };
 
-    /// The color a palette publishes as `#rrggbb`, from `0xrrggbb`.
+    /// The color `#rrggbb`, from `0xrrggbb`.
     pub(crate) const fn from_u32(hex: u32) -> Self {
         let [0, r, g, b] = hex.to_be_bytes() else {
             panic!("a color has six hex digits");
         };
         Self { r, g, b }
     }
-    const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 };
 
     /// This color `level` steps along a hue-shifted ramp: lighter and warmer
     /// above zero, darker and cooler below, itself at zero.

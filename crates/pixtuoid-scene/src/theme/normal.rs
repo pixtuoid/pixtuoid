@@ -63,7 +63,6 @@ pub static NORMAL: Theme = Theme {
         tank_water: Rgb::from_u32(0x2e6f86),
         tank_water_line: Rgb::from_u32(0x9adbe8),
         tank_fish: Rgb::from_u32(0xe0862f),
-        // Distinct from the lobster's carapace reds, so the two read apart.
         tank_fish_alt: Rgb::from_u32(0xd94f1f),
         tank_plant: Rgb::from_u32(0x3f8f3a),
         paper: Rgb::from_u32(0xe6e2d4),
