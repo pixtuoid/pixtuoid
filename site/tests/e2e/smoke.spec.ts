@@ -1369,7 +1369,7 @@ test('WCAG 2.1.4: a page without the keyboard-shortcuts switch takes no characte
 
 test('crisp AA captions overlay the live office (name badges + neon board)', async ({ page }) => {
   const errors = watchErrors(page);
-  // Lighthouse's color-contrast (axe-core 4.14.0, axe.js:29626-29633, calculateBlendedForegroundColor)
+  // Lighthouse's color-contrast (axe-core 4.14.1, axe.js:29732-29739, calculateBlendedForegroundColor)
   // multiplies the text's alpha by its stacking contexts' opacity, so the captions never show at a partial one.
   await page.addInitScript(() => {
     const w = window as unknown as { __captionsOnAt?: string };
@@ -3235,9 +3235,9 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
   page,
 }) => {
   // The diagram's ink is SVG `fill`, which axe's color-contrast, Lighthouse's
-  // too (https://github.com/GoogleChrome/lighthouse/blob/v13.6.0/core/audits/accessibility/color-contrast.js#L29),
+  // too (https://github.com/GoogleChrome/lighthouse/blob/v13.8.0/core/audits/accessibility/color-contrast.js#L29),
   // never reads (axe-core reads `-webkit-text-fill-color` or `color`:
-  // https://github.com/dequelabs/axe-core/blob/v4.14.0/lib/commons/color/get-foreground-color.js#L76-L81),
+  // https://github.com/dequelabs/axe-core/blob/v4.14.1/lib/commons/color/get-foreground-color.js#L76-L81),
   // and its plate is the last <rect> before the <text> in its own <g>
   // (node fill, subgraph header, edge-label backing) — never a CSS background.
   // A <path> shape (diamond, stadium) would fall back to the frame and grade vacuously.
