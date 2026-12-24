@@ -32,6 +32,7 @@ kind = "dog"        # name omitted → "Office Dog"
 | `max-desks` | auto | The most desks a floor holds, 1 or more. Agents past that open another floor. Unset, the terminal's size decides; `0` is ignored with a warning. It applies to the `run` TUI: `pixtuoid floating` sizes its floors from its window. |
 | `look` | `"auto"` | Which office the TUI draws: see [The look](#the-look). |
 | `motion` | `"auto"` | How much of the office moves: see [Motion](#motion). |
+| `[floating] title-bar` | `false` | Request a dedicated drag area. See [The floating window](#the-floating-window). |
 | `[[pets]]` | every kind, default names | The office's pets: see [Pets](#pets). |
 
 ### The look
@@ -81,6 +82,23 @@ Each `[[pets]]` stanza adds one pet:
 Leave the section out for every pet, or set `pets = []` for none. Keep it last
 in the file, since it's a table section.
 
+### The floating window
+
+Drag the office where the pointer changes to the move cursor. For a dedicated
+drag area when agents fill the window, set this in `config.toml`:
+
+```toml
+[floating]
+title-bar = true
+```
+
+The default is frameless. Pixtuoid leaves this setting untouched on close.
+The [Wayland client-side decoration](https://github.com/rust-windowing/winit/blob/e9809ef54b18499bb4f2cac945719ecc2a61061b/Cargo.toml#L72-L74)
+is built without a title-text renderer.
+
+Desktop previews can show agent labels. If those are private, close the
+office before sharing your whole screen.
+
 ## Settings pixtuoid writes
 
 Don't edit these: pixtuoid rewrites them.
@@ -89,7 +107,7 @@ Don't edit these: pixtuoid rewrites them.
 |-----|---------------|
 | `last-seen-version` | The last version whose upgrade popup you've seen, so the popup shows once per upgrade. pixtuoid rewrites it when the popup shows, on first launch, or to repair a value it can't parse, not on every launch. |
 | `[sources]` | Which hookless CLI, Copilot CLI, is connected (`source-id = true`). Every other CLI is connected when pixtuoid's hooks are in its own config, so it never appears here. |
-| `[floating]` | The `pixtuoid floating` window's size, place and zoom, and its `title_bar` setting: see [The floating window](#the-floating-window). |
+| `[floating]` | The `pixtuoid floating` window's size, place and zoom. See [Floating window geometry and zoom](#floating-window-geometry-and-zoom). |
 | `[audio]` | Whether the office's sound is muted, and its volume: see [Sound](#sound). |
 
 Connecting or disconnecting a source rewrites `[sources]`, whether in the
@@ -98,26 +116,17 @@ Connecting or disconnecting a source rewrites `[sources]`, whether in the
 wizard offers the CLIs it detects. A disconnected source's characters stay
 hidden even while its transcripts are still on disk.
 
-### The floating window
+### Floating window geometry and zoom
 
-Drag the office where the pointer changes to the move cursor. If there is
-little space between agents, set `title_bar = true` under `[floating]` to
-request window controls and a dedicated drag area from the desktop. This also
-keeps an entry in the Windows taskbar or macOS Dock to restore a minimized
-window. The default, `false`, stays frameless.
-
-Desktop previews can show agent labels. If those are private, close the
-office before sharing your whole screen.
-
-`[floating]` also holds the window's `width`, `height`, `x` and `y`, rewritten
-when the window closes. `title_bar` is the one key there to edit: pixtuoid
-reads it and leaves it as written.
+`[floating]` holds the window's `width`, `height`, `x` and `y`, rewritten
+when the window closes.
 
 - A size too small for the office to lay out opens at the smallest one that
   does.
 - `x` and `y` are dropped when the OS can't report the window's position; the
   next launch lets the OS place it.
-- A window closed while minimized keeps the size and place it last saved.
+- If the window reports that it is minimized at quit, pixtuoid keeps the last
+  saved size and position and still saves zoom.
 - `zoom` is how many density steps the office is zoomed from its automatic
   scale: Cmd/Ctrl `+` and `-` change it, and Cmd/Ctrl `0` resets it. At zero
   zoom pixtuoid leaves the `zoom` key out of the file. The zoom holds where the

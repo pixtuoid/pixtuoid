@@ -81,7 +81,7 @@ pub(crate) struct FloatingConfigRaw {
     pub zoom: Option<i64>,
     /// The table's one key the user sets: a launcher starts `floating` with
     /// fixed args, so a flag would not reach its users.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "title-bar", default, skip_serializing_if = "Option::is_none")]
     pub title_bar: Option<bool>,
 }
 
@@ -427,35 +427,33 @@ pub(crate) fn save_flag_sources(
     })
 }
 
-/// What the floating window keeps of itself across runs: its frame and its
-/// zoom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FloatingSave {
-    /// `None` keeps the file's: a minimized window has no frame to restore.
-    pub(crate) frame: Option<FloatingFrame>,
+    /// `None` preserves the last saved size and position on a minimized quit.
+    pub(crate) geometry: Option<FloatingGeometry>,
     pub(crate) zoom: Zoom,
 }
 
-/// The floating window's logical size, and its position when the OS reports
-/// one.
+/// Keep the inner size separate from the outer position so decorations
+/// don't eat into the office on reopen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FloatingFrame {
+pub(crate) struct FloatingGeometry {
     pub(crate) width: u32,
     pub(crate) height: u32,
     pub(crate) position: Option<DesktopSpot>,
 }
 
 pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
-    let &FloatingSave { frame, zoom } = save;
+    let &FloatingSave { geometry, zoom } = save;
     update_config(path, |doc| {
         // No zoom is no key, as an unset one reads.
         let zoom = (zoom != Zoom::default()).then(|| i32::from(zoom.steps()));
         let mut keys = vec![("zoom", zoom)];
-        if let Some(FloatingFrame {
+        if let Some(FloatingGeometry {
             width,
             height,
             position,
-        }) = frame
+        }) = geometry
         {
             doc["floating"]["width"] = toml_edit::value(i64::from(width));
             doc["floating"]["height"] = toml_edit::value(i64::from(height));

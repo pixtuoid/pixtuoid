@@ -824,7 +824,7 @@ fn save_floating_roundtrips_geometry_and_preserves_other_settings() {
     save_floating(
         &path,
         &FloatingSave {
-            frame: Some(FloatingFrame {
+            geometry: Some(FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 12, y: 34 }),
@@ -852,7 +852,7 @@ fn save_floating_clears_stale_position_when_os_cannot_report_it() {
     save_floating(
         &path,
         &FloatingSave {
-            frame: Some(FloatingFrame {
+            geometry: Some(FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 12, y: 34 }),
@@ -864,7 +864,7 @@ fn save_floating_clears_stale_position_when_os_cannot_report_it() {
     save_floating(
         &path,
         &FloatingSave {
-            frame: Some(FloatingFrame {
+            geometry: Some(FloatingGeometry {
                 width: 500,
                 height: 360,
                 position: None,
@@ -905,7 +905,7 @@ fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
     save_floating(
         &path,
         &FloatingSave {
-            frame: Some(FloatingFrame {
+            geometry: Some(FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 1, y: 2 }),
@@ -921,7 +921,7 @@ fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
     save_floating(
         &path,
         &FloatingSave {
-            frame: Some(FloatingFrame {
+            geometry: Some(FloatingGeometry {
                 width: 480,
                 height: 320,
                 position: Some(DesktopSpot { x: 1, y: 2 }),
@@ -954,7 +954,7 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
     save_floating(
         &path,
         &FloatingSave {
-            frame: Some(FloatingFrame {
+            geometry: Some(FloatingGeometry {
                 width: 520,
                 height: 330,
                 position: None,
@@ -974,12 +974,12 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
 fn the_floating_title_bar_key_loads_and_survives_a_save() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
-    std::fs::write(&path, "[floating]\ntitle_bar = true\n").unwrap();
+    std::fs::write(&path, "[floating]\ntitle-bar = true\n").unwrap();
     assert!(resolve_floating(&load(&path, &mut Vec::new())).title_bar);
     save_floating(
         &path,
         &FloatingSave {
-            frame: Some(FloatingFrame {
+            geometry: Some(FloatingGeometry {
                 width: 520,
                 height: 330,
                 position: Some(DesktopSpot { x: 1, y: 2 }),
@@ -992,10 +992,10 @@ fn the_floating_title_bar_key_loads_and_survives_a_save() {
     assert_eq!((f.title_bar, f.width, f.height), (true, 520, 330));
 }
 
-/// A minimized window's quit: the frame it last saved stays, and the zoom
+/// A minimized window's quit: the last saved geometry stays, and the zoom
 /// changed before minimizing is still written.
 #[test]
-fn save_floating_without_a_frame_keeps_the_saved_one_and_writes_the_zoom() {
+fn save_floating_without_geometry_keeps_the_saved_geometry_and_writes_the_zoom() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(
@@ -1006,7 +1006,7 @@ fn save_floating_without_a_frame_keeps_the_saved_one_and_writes_the_zoom() {
     save_floating(
         &path,
         &FloatingSave {
-            frame: None,
+            geometry: None,
             zoom: Zoom::new(2),
         },
     )

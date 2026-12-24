@@ -23,7 +23,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
 use super::cadence::Due;
-use super::geometry::{DESKTOP_UNIT, Monitor, OPENING_CORNER};
+use super::geometry::{DESKTOP_UNIT, Monitor, Zoom};
 use super::offscreen::{OfficeRenderer, WindowFrame};
 use crate::config::{self, FloatingConfig};
 use pixtuoid_scene::cutaway::chrome_cell;
@@ -93,7 +93,7 @@ pub(crate) struct FloatingApp {
     /// REQUEST (not just the wait) has to be gated on it.
     clock: super::cadence::FrameClock,
     /// How far the office is zoomed from its automatic scale.
-    zoom: super::geometry::Zoom,
+    zoom: Zoom,
     /// The chrome over the office, each repainted only when it changed.
     overlays: super::overlays::OverlayLayers,
     window: Option<Arc<Window>>,
@@ -583,6 +583,17 @@ impl super::lifecycle::Redraw for FloatingApp {
     }
 }
 
+fn save_at_quit(
+    minimized: Option<bool>,
+    zoom: Zoom,
+    read_geometry: impl FnOnce() -> config::FloatingGeometry,
+) -> config::FloatingSave {
+    config::FloatingSave {
+        geometry: (minimized != Some(true)).then(read_geometry),
+        zoom,
+    }
+}
+
 impl super::lifecycle::Teardown for FloatingApp {
     /// Best-effort: a save error must not block quitting.
     fn persist(&mut self) {
@@ -591,12 +602,10 @@ impl super::lifecycle::Teardown for FloatingApp {
         let Some(window) = &self.window else {
             return;
         };
-        // A minimized window reports no frame to reopen at: 0x0 and an
-        // off-screen spot on Windows.
-        let frame = (window.is_minimized() != Some(true)).then(|| {
+        let save = save_at_quit(window.is_minimized(), self.zoom, || {
             let scale = window.scale_factor();
             let size = window.inner_size().to_logical::<u32>(scale);
-            config::FloatingFrame {
+            config::FloatingGeometry {
                 width: size.width,
                 height: size.height,
                 position: window
@@ -605,10 +614,6 @@ impl super::lifecycle::Teardown for FloatingApp {
                     .map(|p| DESKTOP_UNIT.spot(p, scale)),
             }
         });
-        let save = config::FloatingSave {
-            frame,
-            zoom: self.zoom,
-        };
         self.saves.save(move |path| {
             if let Err(e) = config::save_floating(path, &save) {
                 tracing::warn!(error = ?e, "pixtuoid floating: could not persist window geometry");
@@ -640,7 +645,6 @@ impl super::lifecycle::Teardown for FloatingApp {
     }
 }
 
-/// A decorated window can be minimized, so it needs a way back to the desktop.
 fn window_attributes(title_bar: bool) -> winit::window::WindowAttributes {
     let attrs = Window::default_attributes()
         .with_title("pixtuoid")
@@ -655,6 +659,8 @@ fn window_attributes(title_bar: bool) -> winit::window::WindowAttributes {
     #[cfg(target_os = "windows")]
     let attrs = {
         use winit::platform::windows::WindowAttributesExtWindows;
+        // Keep the overlay unobtrusive but request a taskbar button to restore a minimized
+        // titled window.
         attrs.with_skip_taskbar(!title_bar)
     };
     attrs
@@ -682,7 +688,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             .filter(|&spot| DESKTOP_UNIT.on_a_monitor(spot, size, monitors))
             .map(|spot| DESKTOP_UNIT.place(spot));
         if let Some(spot) = spot {
-            // Kept where `then_moves` too, so the window opens on its saved screen.
+            // Request the saved screen at creation, even when correcting the position below.
             attrs = attrs.with_position(spot);
         }
         let window = match event_loop.create_window(attrs) {
@@ -694,9 +700,10 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 return;
             }
         };
-        if let Some(spot) = spot
-            && OPENING_CORNER.then_moves()
-        {
+        #[cfg(target_os = "macos")]
+        if let Some(spot) = spot {
+            // with_position places the content on macOS (winit 0.30.13,
+            // src/window.rs:237-241). Restore the outer corner to avoid title-bar drift.
             window.set_outer_position(spot);
         }
         let proxy = self.proxy.clone();
@@ -867,7 +874,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_floating_frame_is_opt_in_and_keeps_the_office_on_top() {
+    fn quit_always_saves_zoom_and_skips_geometry_only_when_minimized() {
+        let zoom = Zoom::new(2);
+        let save = save_at_quit(Some(true), zoom, || panic!("read minimized geometry"));
+        assert_eq!((save.geometry, save.zoom), (None, zoom));
+
+        let geometry = config::FloatingGeometry {
+            width: 500,
+            height: 310,
+            position: Some(crate::floating::geometry::DesktopSpot { x: 12, y: 34 }),
+        };
+        for minimized in [Some(false), None] {
+            let save = save_at_quit(minimized, zoom, || geometry);
+            assert_eq!((save.geometry, save.zoom), (Some(geometry), zoom));
+        }
+    }
+
+    #[test]
+    fn the_title_bar_is_opt_in_and_keeps_the_office_on_top() {
         for title_bar in [false, true] {
             let attrs = window_attributes(title_bar);
             assert_eq!(attrs.decorations, title_bar);

@@ -1458,7 +1458,7 @@ mod tests {
         }
     }
 
-    /// Before a frame shows, a press anywhere drags the frameless window, the
+    /// Before a frame shows, a press anywhere drags the window, the
     /// corner included, and a move or release acts on nothing: a frame
     /// rendered but not yet presented shows nothing either.
     #[test]

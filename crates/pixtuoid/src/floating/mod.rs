@@ -68,8 +68,6 @@ pub(crate) fn run(
         let mut builder = EventLoop::<FloatingEvent>::with_user_event();
         #[cfg(target_os = "macos")]
         if !floating_cfg.title_bar {
-            // Keep the ambient window out of the Dock. A window with a
-            // minimize button keeps the default Dock entry for restoring it.
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder.with_activation_policy(ActivationPolicy::Accessory);
         }
