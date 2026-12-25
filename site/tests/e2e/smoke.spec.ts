@@ -63,9 +63,14 @@ function parseRgb(css: string): [number, number, number, number] {
   throw new Error(`unparseable color: ${css}`);
 }
 
-// The dimmer polls scrollY each animation frame: its target opacity lands a
-// frame or two after the scroll.
-const SCROLL_SETTLE_MS = 300;
+/** Brings `target` into view at once, and waits out the two frames in which the dimmer, which polls scrollY, follows. */
+async function settleInView(target: Locator): Promise<void> {
+  await target.evaluate(() => (document.documentElement.style.scrollBehavior = 'auto'));
+  await target.scrollIntoViewIfNeeded();
+  await target.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame);
+  });
+}
 
 /** The observer adds `.in` once, then unobserves — `.in` IS the settled state. */
 async function settleReveals(page: Page): Promise<void> {
@@ -155,8 +160,7 @@ async function officeGrounds(
     undefined,
     { timeout: 20_000 }
   );
-  await page.locator(selector).nth(nth).scrollIntoViewIfNeeded();
-  await page.waitForTimeout(SCROLL_SETTLE_MS);
+  await settleInView(page.locator(selector).nth(nth));
   const sampled = await page.evaluate(
     ([sel, i]) => {
       const live = document.getElementById('office-live') as HTMLCanvasElement;
@@ -246,10 +250,7 @@ async function paintedContrast(
 ): Promise<number> {
   // A `fade` block's opacity, read below, follows the scroll.
   const el = page.locator(selector).nth(nth);
-  if (await el.evaluate((n) => n.closest('[data-lit="fade"]') !== null)) {
-    await el.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(SCROLL_SETTLE_MS);
-  }
+  if (await el.evaluate((n) => n.closest('[data-lit="fade"]') !== null)) await settleInView(el);
   const { ink, chain } = await page.evaluate(
     ([sel, i, inkOf]) => {
       const el = document.querySelectorAll(sel)[i as number];
