@@ -103,6 +103,16 @@ pub(crate) fn ring_insets(run: &TextRun) -> Option<PlateInsets> {
     (run.align == Align::Over && run.ring.is_some()).then_some(BADGE_INSETS)
 }
 
+/// Whether a pixel painter fills `run`'s plate. A wall board's line lies on the
+/// sign's own pixels: on the base art's grid its lines stand closer than a glyph
+/// is tall, so a fill would cover the line above.
+pub(crate) fn on_plate(run: &TextRun) -> bool {
+    match run.align {
+        Align::Over | Align::Centre => true,
+        Align::Left | Align::Right => false,
+    }
+}
+
 /// A `w`×`h` rect on the art grid, centred on column `centre`, its top at row `top`.
 fn centred(centre: ArtPx, top: ArtPx, (w, h): (u16, u16)) -> ArtRect {
     ArtRect {
@@ -203,10 +213,10 @@ pub(crate) fn run_rect(run: &TextRun, pen: Pen) -> ArtRect {
 /// Where `run`'s line starts in `rect`, its [`run_rect`]: inside its ring and
 /// gap, else a plate's pad in.
 pub(crate) fn line_start(run: &TextRun, rect: ArtRect) -> (ArtPx, ArtPx) {
-    let (dx, dy) = match (ring_insets(run), run.align) {
-        (Some(insets), _) => (insets.line(), insets.line()),
-        (None, Align::Over | Align::Centre) => (PLATE_PAD, 0),
-        (None, Align::Left | Align::Right) => (0, 0),
+    let (dx, dy) = match ring_insets(run) {
+        Some(insets) => (insets.line(), insets.line()),
+        None if on_plate(run) => (PLATE_PAD, 0),
+        None => (0, 0),
     };
     (ArtPx(rect.x.0 + dx), ArtPx(rect.y.0 + dy))
 }

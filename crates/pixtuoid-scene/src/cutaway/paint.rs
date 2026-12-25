@@ -7,12 +7,12 @@ use crate::sprite::blit::blit_frame_scaled;
 
 use crate::atmosphere::Carpet;
 use crate::cutaway::shade::{Ramp, fill, slab};
-use crate::display::compose::kept_art;
 #[cfg(test)]
 use crate::display::compose::{art_size, desk_front_h};
+use crate::display::compose::{kept_art, on_plate};
 use crate::display::pen::{ArtPx, ArtRect, BufferPx, Pen};
 use crate::display::{
-    Align, Art, Backdrop, Content, Covering, DisplayList, Emits, Figure, Flip, Office, PieceKind,
+    Art, Backdrop, Content, Covering, DisplayList, Emits, Figure, Flip, Office, PieceKind,
     Recolours, Screen, Showing, StoodProp, TextRun, compose, desk_span, face_rows, line_start,
     ring_insets, run_rect,
 };
@@ -69,9 +69,9 @@ impl Screen {
     }
 }
 
-/// Paint `run`: its plate, if it has one, and its ring, then its spans end to
-/// end from its [line's start](line_start), each icon in `pack`'s art, cut to
-/// what of it shows ([`kept_art`]).
+/// Paint `run`: its plate, if it is set [on one](on_plate), and its ring, then
+/// its spans end to end from its [line's start](line_start), each icon in
+/// `pack`'s art, cut to what of it shows ([`kept_art`]).
 pub(crate) fn paint_run(run: &TextRun, (pack, pen): (&OfficeArt, Pen), buf: &mut RgbBuffer) {
     let (rect, shown) = kept_art(run_rect(run, pen), run.within, pen);
     let [xs, ys] = shown.map(|r| pen.buffer(ArtPx(r.start)).0..pen.buffer(ArtPx(r.end)).0);
@@ -85,9 +85,7 @@ fn paint_run_whole(
     (pack, pen): (&OfficeArt, Pen),
     buf: &mut RgbBuffer,
 ) {
-    // The wall board's lines lie on the sign's own pixels. In small art they
-    // stand closer than a glyph is tall, so a fill would cover the line above.
-    if matches!(run.align, Align::Over | Align::Centre) {
+    if on_plate(run) {
         pen.fill(buf, rect, run.plate);
     }
     if let (Some(insets), Some(ink)) = (ring_insets(run), run.ring) {

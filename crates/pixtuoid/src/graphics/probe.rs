@@ -612,7 +612,7 @@ mod tests {
             ("Bobcat 0.9.9", SIXEL, Some(Sixel), false),
             ("XTerm(415)", SIXEL, None, false),
             ("ghostty 1.4.0", KITTY, Some(Kitty), false),
-            ("Contour 0.8.0.9335", SIXEL, Some(Sixel), false),
+            ("contour 0.8.0.9335", SIXEL, Some(Sixel), false),
             ("Zellij(4602)", NOTHING, None, false),
         ];
         let tmux_client = TermEnv {
@@ -658,7 +658,7 @@ mod tests {
     #[test]
     fn a_terminal_without_a_protocol_that_animates_says_so_and_keeps_its_cell() {
         let cell = Some(CellSize { w: 9, h: 18 });
-        for (name, unanimated) in [("Warp(v0.2026.09.30)", true), ("Alacritty", false)] {
+        for (name, unanimated) in [("Warp(v0.2026.09.30)", true), ("Zellij(4602)", false)] {
             let d = detected(&answer(name, NOTHING), &TermEnv::default(), window_9x18());
             assert_eq!((d.protocol, d.cell, d.unanimated), (None, cell, unanimated));
         }

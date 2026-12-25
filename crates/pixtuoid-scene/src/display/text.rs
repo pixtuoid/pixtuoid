@@ -136,8 +136,8 @@ pub(crate) fn kept(start: u16, len: u16, area: std::ops::Range<u16>) -> std::ops
     start..start.saturating_add(len).min(area.end).max(start)
 }
 
-/// One line of text a frame shows: its spans laid end to end on `plate`. Its
-/// inks are resolved, so a painter reads no theme for it.
+/// One line of text a frame shows: its spans laid end to end. Its inks are
+/// resolved, so a painter reads no theme for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TextRun {
     /// The logical point it is placed by, as `align` says.
@@ -152,8 +152,9 @@ pub struct TextRun {
     pub within: Bounds,
     /// Its spans, in reading order.
     pub spans: Vec<TextSpan>,
-    /// The fill behind it, the image's own color included: a terminal shows
-    /// none of the image in a cell of text.
+    /// The fill behind it. A wall board's line has the sign's own color, for a
+    /// terminal, which shows none of the image in a cell of text; a pixel
+    /// painter leaves that fill out.
     pub plate: Rgb,
     /// A ring round a badge's text, inside its plate, in this ink.
     pub ring: Option<Rgb>,
