@@ -438,16 +438,16 @@ pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
         zoom,
     } = save;
     update_config(path, |doc| {
-        // Set-or-CLEAR. The default size and no zoom are no keys, as unset ones
-        // read, so a new default reaches whoever never resized the window. A
-        // `None` position means the OS couldn't report it (ALWAYS on Wayland, or
-        // a transient at close). Keeping the OLD coords would restore a
-        // stale/offscreen spot next launch, so the OS places the window.
+        // The default size and no zoom are no keys, as unset ones read, so a new
+        // default reaches whoever never resized the window.
         let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
         let zoomed = zoom != Zoom::default();
         for (key, val) in [
             ("width", resized.then(|| i64::from(width))),
             ("height", resized.then(|| i64::from(height))),
+            // `None` when the OS couldn't report the position (ALWAYS on Wayland,
+            // or a transient at close). Keeping the OLD coords would restore a
+            // stale/offscreen spot next launch, so the OS places the window.
             ("x", position.map(|p| i64::from(p.x))),
             ("y", position.map(|p| i64::from(p.y))),
             ("zoom", zoomed.then(|| i64::from(zoom.steps()))),

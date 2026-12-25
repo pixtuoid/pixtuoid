@@ -123,7 +123,6 @@ pub struct ScaledWindow {
 }
 
 impl ScaledWindow {
-    /// A `logical` window on a screen of `scale_factor`.
     pub fn on_screen(logical: LogicalSize<u32>, scale_factor: f64) -> Self {
         Self {
             physical: logical.to_physical(scale_factor),
@@ -133,12 +132,12 @@ impl ScaledWindow {
 }
 
 /// `window`'s natural physical px per office unit, held to one size in logical
-/// px on every screen: what keeps the office near `OFFICE_TARGET_H` units tall,
-/// so its art stays chunky, and at least what `density` takes on a 1x screen,
-/// so its text stays legible.
+/// px on every screen.
 fn natural_scale(window: ScaledWindow, density: Density) -> f64 {
+    // Few enough units tall that the art stays chunky.
     const OFFICE_TARGET_H: f64 = 180.0;
     let by_height = f64::from(window.physical.height) / OFFICE_TARGET_H;
+    // What the density takes on a 1x screen, where the text is legible.
     let legible = f64::from(density.get()) * window.scale_factor;
     by_height.max(legible)
 }
@@ -216,10 +215,9 @@ fn lays_out(scale: u16, density: Density, size: PhysicalSize<u32>) -> bool {
     office.w >= min.w && office.h >= min.h
 }
 
-/// [`natural_scale`] at the nearest multiple of the pack's `density`, the only
-/// scales its art draws whole at, so a unit can show somewhat larger or smaller
-/// than on another screen. Then stepped down to the largest scale whose
-/// office lays out, which a narrow or a small window's natural one may not.
+/// The scale `window` takes with no zoom: the multiple of the pack's `density`
+/// nearest its [`natural_scale`], or the largest under that whose office lays
+/// out, if any does.
 fn auto_scale(window: ScaledWindow, density: Density) -> u16 {
     let size = window.physical;
     let natural =
@@ -227,6 +225,8 @@ fn auto_scale(window: ScaledWindow, density: Density) -> u16 {
             .scale()
             .get();
     let d = density.get();
+    // The natural scale never reads the width, and the snap can go up, so a
+    // narrow or a small window's may lay out no office.
     std::iter::successors(Some(natural), |&s| s.checked_sub(d).filter(|&s| s >= d))
         .find(|&s| lays_out(s, density, size))
         .unwrap_or(natural)
@@ -563,7 +563,6 @@ mod tests {
         crate::config::FLOATING_DEFAULT_H,
     );
 
-    /// The default window on a screen of `factor`.
     fn default_window(factor: f64) -> ScaledWindow {
         ScaledWindow::on_screen(DEFAULT_SIZE, factor)
     }
@@ -609,11 +608,10 @@ mod tests {
 
     /// The default window on each screen, through winit's own logical-to-physical
     /// conversion: the test above feeds the SAME numbers to both sides, so it can
-    /// never see a UNITS mismatch (#803). MEASURED above the footer band. The
-    /// snap leaves the office larger at one factor and smaller at the next, so
-    /// no logical-side seed is sound.
+    /// never see a UNITS mismatch (#803).
     #[test]
     fn the_boot_seed_tracks_the_physical_window_not_the_logical_config() {
+        // MEASURED, the office above its footer band.
         let measured = [
             (1.00, 4, (180, 118), 20),
             (1.25, 4, (225, 149), 30),
@@ -767,7 +765,6 @@ mod tests {
         );
     }
 
-    /// No zoom is the automatic scale.
     #[test]
     fn no_zoom_is_the_automatic_scale() {
         let d = density();
@@ -829,8 +826,6 @@ mod tests {
         }
     }
 
-    /// A window too narrow for any scale to lay out keeps its natural scale,
-    /// as it did before the step down existed.
     #[test]
     fn a_window_nothing_lays_out_in_keeps_its_natural_scale() {
         let d = density();
