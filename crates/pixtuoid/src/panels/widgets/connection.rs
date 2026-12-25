@@ -261,10 +261,11 @@ fn connection_line(
     // A fixed 2-col slot — blank rather than absent, to keep the Live column
     // aligned. SEPARATE from the Connection column on purpose: ConnState is the
     // lifecycle, health is the sub-state it annotates.
-    let health_flag = if row.health.is_some() {
-        "\u{26a0} "
+    let (flag, flag_color) = if row.health.is_some() {
+        ("\u{26a0} ", theme.ui.label_warn)
     } else {
-        "  "
+        // A selected row fills its blanks with their ink.
+        ("  ", c_color)
     };
 
     let [marker, tag] = source_tag(row.label_prefix, theme);
@@ -275,10 +276,7 @@ fn connection_line(
         Span::raw(GAP),
         Span::styled(name_cell, base.fg(to_color(theme.ui.tooltip_text))),
         Span::styled(conn_cell, base.fg(to_color(c_color))),
-        Span::styled(
-            health_flag.to_string(),
-            base.fg(to_color(theme.ui.label_warn)),
-        ),
+        Span::styled(flag, base.fg(to_color(flag_color))),
         Span::styled(format!("{l_glyph} {l_text}"), base.fg(to_color(l_color))),
     ])
 }
@@ -342,6 +340,27 @@ mod tests {
                 .style
                 .add_modifier
                 .contains(Modifier::REVERSED)
+        );
+    }
+
+    /// Selected, a blank shows its ink as a block, so a healthy row's empty
+    /// flag slot takes none of a warning's.
+    #[test]
+    fn a_healthy_row_wears_no_warning() {
+        let r = row("codex", "cx", ConnState::Connected);
+        let live = LiveInfo::default();
+        let line = connection_line(
+            &r,
+            &live,
+            true,
+            SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
+            &NORMAL,
+        );
+        let warn = Some(to_color(NORMAL.ui.label_warn));
+        assert!(
+            line.spans.iter().all(|span| span.style.fg != warn),
+            "{line:?}"
         );
     }
 
