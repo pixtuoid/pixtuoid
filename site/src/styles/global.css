@@ -33,8 +33,10 @@
      retint / theme override can drag the focus affordance below WCAG 1.4.11's
      3:1 on the cream bg (https://www.w3.org/TR/WCAG22/#non-text-contrast). */
   --focus-ring: #a8431f;
+  --focus-ring-width: 2px;
   /* What the ring takes outside its control, offset included. A scroller's padding is at
-     least this, or it would clip the ring. */
+     least this, or it would clip the ring; a control that fills what clips it sets 0px,
+     which draws the ring inside it. */
   --focus-ring-room: 4px;
 
   /* Hardware tokens — the office's own screens/LEDs (promoted from the
@@ -284,14 +286,25 @@ a {
 
 /* Visible keyboard focus on every interactive control (WCAG 2.4.7,
    https://www.w3.org/TR/WCAG22/#focus-visible). */
+:focus-visible,
+.terminal:has(> video:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-room) - var(--focus-ring-width));
+}
 :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: calc(var(--focus-ring-room) - 2px);
+  /* Focus scrolls the ring into view too, not the control alone. */
+  scroll-margin: var(--focus-ring-room);
   border-radius: 3px;
+}
+/* The window's round corners would clip the ring, and inside the video its ink can't clear 3:1 on
+   every frame, so the window bears it. */
+.terminal > video:focus-visible {
+  outline: none;
 }
 /* In a lit block the office's ink shows on the office and on the theme's own plates, but not on
    a dark panel. */
-[data-lit] :focus-visible:not(.hw-panel *, .install__panel *) {
+[data-lit]
+  :is(:focus-visible, .terminal:has(> video:focus-visible)):not(.hw-panel *, .install__panel *) {
   --focus-ring: var(--office-ink);
 }
 
@@ -564,25 +577,21 @@ section {
    radial wash so a stalled scroll never shows low-contrast text. */
 [data-lit] {
   position: relative;
-  /* A full-width lit block's wash (::before, inset -8% horizontal) pokes 8% past
-     the viewport and widens the page (masked only by body's overflow-x:hidden).
-     Clip the horizontal bleed — it's off-screen on a full-bleed section, so zero
-     visual cost — while overflow-y stays visible so the vertical (-12%) glow
-     still washes above/below the text. `clip` (not hidden) adds no scroll
-     container and doesn't force overflow-y to auto. */
-  overflow-x: clip;
 }
 [data-lit]::before {
   content: '';
   position: absolute;
-  inset: -12% -8%;
+  inset: -12% 0;
   z-index: -1;
   pointer-events: none;
+  /* Drawn wider than its box, not in a box wider than the block: that one widens a phone's page,
+     and a clip on the block to stop it cuts a focus ring at the block's edge. */
   background: radial-gradient(
-    ellipse 90% 75% at 50% 55%,
-    color-mix(in srgb, var(--bg) 38%, transparent),
-    transparent 72%
-  );
+      ellipse 90% 75% at 50% 55%,
+      color-mix(in srgb, var(--bg) 38%, transparent),
+      transparent 72%
+    )
+    50% 0 / 116% 100% no-repeat;
 }
 
 /* ── Working Building primitives (§5) ──────────────────────────────────
@@ -629,8 +638,8 @@ section {
   }
   /* Thicker than the picked one's, since focus can land on that one. */
   :focus-visible {
-    outline-width: var(--focus-ring-room);
-    outline-offset: 0;
+    --focus-ring-width: 4px;
+    outline-width: var(--focus-ring-width);
   }
 }
 /* Guaranteed-legibility scrim for text overlapping the live office, so a

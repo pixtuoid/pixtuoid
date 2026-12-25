@@ -533,7 +533,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     display: grid;
     /* Two columns that share the panel: three max-content columns are wider than a phone's panel
        and the studio's right track at desktop widths, and run past it, under the office controls
-       or out of the section's overflow-x:clip, untappable. */
+       or off the screen, untappable. */
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.4rem 1rem;
     margin-top: 1.2rem;
@@ -621,8 +621,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
   .studio {
     display: grid;
     /* the single mobile column must shrink below its content's min-width, or a child
-       drags the grid past the viewport and the section's overflow-x:clip cuts off the
-       overflow with no scroll */
+       drags the grid past the viewport, where the body's overflow-x:hidden cuts it off
+       with no scroll */
     grid-template-columns: minmax(0, 1fr);
     gap: 1.4rem;
   }

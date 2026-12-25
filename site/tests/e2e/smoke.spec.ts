@@ -1,4 +1,12 @@
-import { devices, expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  devices,
+  expect,
+  test,
+  type JSHandle,
+  type Locator,
+  type Page,
+  type PageScreenshotOptions,
+} from '@playwright/test';
 import docs from '../../src/docs.json' with { type: 'json' };
 import sourcesData from '../../src/sources.json' with { type: 'json' };
 import officeThemes from '../../src/themes.json' with { type: 'json' };
@@ -286,8 +294,108 @@ async function paintedContrast(
     ...seeds.map((seed) => contrastRatio(paint(root, seed, true), paint(root, seed, false)))
   );
 }
+/** A screenshot drawn on a canvas in the page, where its pixels can be read: a window holds too many to send across. */
+async function drawnShot(
+  page: Page,
+  options?: PageScreenshotOptions
+): Promise<JSHandle<OffscreenCanvasRenderingContext2D>> {
+  return page.evaluateHandle(
+    async (png) => {
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
+      ctx.drawImage(bmp, 0, 0);
+      return ctx;
+    },
+    (await page.screenshot(options)).toString('base64')
+  );
+}
+
 /**
- * That `selector`'s first match shows a focus ring that clears WCAG 1.4.11
+ * The sides of the focused element's ring that show no part of their line, read off two shots, one without the
+ * ring's ink: a computed outline is the same whether a box clips it, a bar covers it or the window ends before it.
+ */
+async function ringSidesMissing(page: Page): Promise<string[]> {
+  const bearer = await page.evaluateHandle(() => {
+    let el = document.activeElement as HTMLElement;
+    // A video's window bears its ring.
+    while (getComputedStyle(el).outlineStyle === 'none' && el.parentElement) el = el.parentElement;
+    return el;
+  });
+  const ring = await bearer.evaluate((el) => {
+    const { outlineWidth, outlineOffset } = getComputedStyle(el);
+    const line = parseFloat(outlineWidth);
+    const room = line + parseFloat(outlineOffset);
+    // A link that wraps has one box per line.
+    const boxes = [...el.getClientRects()];
+    const bar = (selector: string) =>
+      document.querySelector(selector)?.getBoundingClientRect().height ?? 0;
+    return {
+      left: Math.min(...boxes.map((b) => b.left)) - room,
+      top: Math.min(...boxes.map((b) => b.top)) - room,
+      right: Math.max(...boxes.map((b) => b.right)) + room,
+      bottom: Math.max(...boxes.map((b) => b.bottom)) + room,
+      line,
+      room,
+      between: innerHeight - bar('.nav') - bar('#statusline'),
+    };
+  });
+  // Only what lies around the ring, since the rest of the page may change between the shots, with some to
+  // spare: the ring follows a child that focus shifts.
+  const { width, height } = page.viewportSize()!;
+  const x = Math.max(0, Math.floor(ring.left - ring.room));
+  const y = Math.max(0, Math.floor(ring.top - ring.room));
+  const clip = {
+    x,
+    y,
+    width: Math.min(width, Math.ceil(ring.right + ring.room)) - x,
+    height: Math.min(height, Math.ceil(ring.bottom + ring.room)) - y,
+  };
+  const sides = ['left', 'right', 'top', 'bottom'] as const;
+  if (clip.width <= 0 || clip.height <= 0) return [...sides];
+  const ink = (color: string) =>
+    bearer.evaluate((el, color) => {
+      document
+        .querySelectorAll<HTMLElement>('.backdrop')
+        .forEach((backdrop) => (backdrop.style.visibility = color && 'hidden'));
+      el.style.outlineColor = color;
+    }, color);
+  await ink('red');
+  const on = await drawnShot(page, { clip });
+  await ink('transparent');
+  const off = await drawnShot(page, { clip });
+  await ink('');
+  const seen = await page.evaluate(
+    ({ on, off, clip: { x, y, width, height } }) => {
+      const [ringed, bare] = [on, off].map(
+        (shot) => new Uint32Array(shot.getImageData(0, 0, width, height).data.buffer)
+      );
+      const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+      ringed.forEach((px, i) => {
+        if (px === bare[i]) return;
+        const at = { x: x + (i % width), y: y + Math.floor(i / width) };
+        box.left = Math.min(box.left, at.x);
+        box.top = Math.min(box.top, at.y);
+        box.right = Math.max(box.right, at.x + 1);
+        box.bottom = Math.max(box.bottom, at.y + 1);
+      });
+      return box;
+    },
+    { on, off, clip }
+  );
+  // An element taller than the room between the bars cannot show both its ends.
+  const owed = ring.bottom - ring.top > ring.between ? sides.slice(0, 2) : sides;
+  const short = {
+    left: seen.left - ring.left,
+    top: seen.top - ring.top,
+    right: ring.right - seen.right,
+    bottom: ring.bottom - seen.bottom,
+  };
+  return owed.filter((side) => short[side] >= ring.line);
+}
+
+/**
+ * That `selector`'s first match shows a focus ring, painted whole, that clears WCAG 1.4.11
  * (https://www.w3.org/TR/WCAG22/#non-text-contrast) against what it lies on. `label`
  * prefixes each failure message: give it the theme, the moment and the place, so a failure names its case.
  */
@@ -300,6 +408,10 @@ async function ringClears(page: Page, selector: string, label: string): Promise<
       return getComputedStyle(el).outlineStyle !== 'none';
     });
   expect(ringShown, `${label} ${selector}: no focus ring`).toBe(true);
+  // The page may still be scrolling to it.
+  await expect
+    .poll(() => ringSidesMissing(page), `${label} ${selector}: sides of its focus ring not painted`)
+    .toEqual([]);
   const ring = await paintedContrast(page, selector, 0, 'outlineColor');
   expect(
     ring,
@@ -642,14 +754,11 @@ for (const [width, height, deviceScaleFactor] of [
       await page.evaluate(
         () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
       );
-      const png = (await page.screenshot({ scale: 'device' })).toString('base64');
+      const shot = await drawnShot(page, { scale: 'device' });
       const split = await page.evaluate(
-        async ({ png, left, top, upscale }) => {
-          const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
-          const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-          const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
-          ctx.drawImage(bmp, 0, 0);
-          const { data, width, height } = ctx.getImageData(0, 0, bmp.width, bmp.height);
+        ({ shot, left, top, upscale }) => {
+          const { width, height } = shot.canvas;
+          const { data } = shot.getImageData(0, 0, width, height);
           const pixels = new Uint32Array(data.buffer);
           const at = (x: number, y: number) => pixels[y * width + x];
           let blocks = 0;
@@ -672,7 +781,7 @@ for (const [width, height, deviceScaleFactor] of [
           }
           return { blocks, mixed };
         },
-        { png, left: b.left, top: b.top, upscale: b.upscale }
+        { shot, left: b.left, top: b.top, upscale: b.upscale }
       );
       expect(split.blocks).toBeGreaterThan(1000);
       expect(split.mixed, `${split.mixed} of ${split.blocks} blocks split`).toBe(0);
@@ -3226,6 +3335,89 @@ test('a focused link is never wholly under the nav bar or the statusline', async
   expect(under).toEqual([]);
 });
 
+for (const [device, viewport] of [
+  ['desktop', { width: 1280, height: 720 }],
+  ['phone', { width: 390, height: 844 }],
+] as const) {
+  for (const path of ['./', './404.html', ...readingRoutes().map((route) => `./${route}`)]) {
+    test(`every tab stop shows its whole focus ring: ${path} on a ${device}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+      await page.goto(path);
+      await page.evaluate(() =>
+        document.querySelectorAll('details').forEach((d) => (d.open = true))
+      );
+      const cut: string[] = [];
+      let stops = 0;
+      const grade = async () => {
+        const stop = await page.evaluate(() => {
+          const el = document.activeElement!;
+          // Inside a video's own controls the browser draws its own indicator.
+          if (!el.matches(':focus-visible')) return null;
+          // Focus never scrolls sideways to a link that shows in part, as in a wide table on a phone
+          // (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/dom/element.cc#9221).
+          el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          return `${el.tagName}.${el.className} ${el.textContent!.trim().slice(0, 30)}`;
+        });
+        if (stop === null) return;
+        stops++;
+        const missing = await ringSidesMissing(page);
+        if (missing.length > 0) cut.push(`${stop}: ${missing.join(', ')}`);
+      };
+      for (;;) {
+        await page.keyboard.press('Tab');
+        if (await page.evaluate(() => document.activeElement === document.body)) break;
+        await grade();
+        // An arrow key alone reaches a tab's mates.
+        const mates = await page.evaluate(
+          () =>
+            document.activeElement!.closest('[role="tablist"]')?.querySelectorAll('[role="tab"]')
+              .length ?? 0
+        );
+        for (let i = 1; i < mates; i++) {
+          await page.keyboard.press('ArrowRight');
+          await grade();
+        }
+      }
+      const panels = await page
+        .locator('[aria-expanded="false"]:visible')
+        .evaluateAll((openers) => openers.map((el) => el.getAttribute('aria-controls')!));
+      for (const id of panels) {
+        await page.locator(`[aria-controls="${id}"]`).press('Enter');
+        const panel = page.locator(`#${id}`);
+        await expect(panel).toBeVisible();
+        for (const stop of await panel.locator('a, button').all()) {
+          await stop.evaluate((el) => el.focus({ focusVisible: true } as FocusOptions));
+          await grade();
+        }
+        await page.keyboard.press('Escape');
+      }
+      expect(stops, 'no tab stop walked').toBeGreaterThan(0);
+      expect(cut).toEqual([]);
+    });
+  }
+}
+
+for (const theme of VALID_THEMES) {
+  test(`a recording's window shows the whole focus ring of its video: ${theme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`./?theme=${theme}`);
+    const channel = page.locator('.dial__ch').first();
+    await channel.click();
+    const panel = `#${await channel.getAttribute('aria-controls')}`;
+    await page
+      .locator(`${panel} video`)
+      .evaluate((el) => el.focus({ focusVisible: true } as FocusOptions));
+    expect(await ringSidesMissing(page)).toEqual([]);
+    expect(await paintedContrast(page, panel, 0, 'outlineColor')).toBeGreaterThanOrEqual(
+      AA_NON_TEXT
+    );
+  });
+}
+
 test('at 400% zoom on a laptop every reveal still shows, and both office controls stay on screen', async ({
   page,
 }) => {
@@ -3531,7 +3723,12 @@ async function bareTextAndRingsClear(page: Page, label: string): Promise<void> {
     if (takesFocus) await ringClears(page, selector, label);
   }
   // A filled button on the same ground, then the dark panels, where the office's ink would not show.
-  for (const selector of ['.btn-primary', '.install__copy', '.tools__plaque-link'])
+  for (const selector of [
+    '.btn-primary',
+    '.install__panel.is-active pre',
+    '.install__copy',
+    '.tools__plaque-link',
+  ])
     await ringClears(page, selector, label);
 }
 
@@ -4563,21 +4760,19 @@ for (const viewport of [
       // uncovers here, so it cannot see the poster a ground-less bar would show.
       const inks = await links.evaluateAll((as) => as.map((a) => getComputedStyle(a).color));
       await links.evaluateAll((as) => as.forEach((a) => (a.style.visibility = 'hidden')));
-      const png = (await page.screenshot()).toString('base64');
-      const grounds = await links.evaluateAll(async (as, png) => {
-        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
-        const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
-        const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d')!;
-        ctx.drawImage(bmp, 0, 0);
-        return as.map((a) => {
-          const r = a.getBoundingClientRect();
-          const { data } = ctx.getImageData(r.left, r.top, r.width, r.height);
-          const seen = new Set<string>();
-          for (let p = 0; p < data.length; p += 4)
-            seen.add(`${data[p]},${data[p + 1]},${data[p + 2]}`);
-          return [...seen].map((s) => s.split(',').map(Number));
-        });
-      }, png);
+      const shot = await drawnShot(page);
+      const grounds = await links.evaluateAll(
+        (as, shot) =>
+          as.map((a) => {
+            const r = a.getBoundingClientRect();
+            const { data } = shot.getImageData(r.left, r.top, r.width, r.height);
+            const seen = new Set<string>();
+            for (let p = 0; p < data.length; p += 4)
+              seen.add(`${data[p]},${data[p + 1]},${data[p + 2]}`);
+            return [...seen].map((s) => s.split(',').map(Number));
+          }),
+        shot
+      );
       for (const [i, ground] of grounds.entries()) {
         const ink = parseRgb(inks[i]).slice(0, 3) as [number, number, number];
         const worst = Math.min(

@@ -200,7 +200,6 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
   .install__panel {
     display: none;
     position: relative;
-    overflow: hidden;
     border: 1px solid var(--chip-line);
     background: var(--screen);
     /* The code theme's inks (https://docs.astro.build/en/guides/syntax-highlighting/). */
@@ -216,6 +215,8 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     display: block;
   }
   .install__panel :global(pre) {
+    /* Inside the panel, whose dark ground the ring's ink is chosen for. */
+    --focus-ring-room: 0px;
     margin: 0;
     padding: clamp(1.2rem, 3vw, 2.2rem) clamp(1.2rem, 3.4vw, 2.6rem);
     overflow-x: auto;

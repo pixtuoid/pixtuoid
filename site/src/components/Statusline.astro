@@ -221,6 +221,11 @@ const FEED_ROTATE_MS = 6000;
     position: relative;
     flex: none;
   }
+  .sl__floor,
+  .sl__copy {
+    /* As tall as the bar, whose end is the window's. */
+    --focus-ring-room: 0px;
+  }
   .sl__floor {
     display: inline-flex;
     align-items: center;
@@ -238,6 +243,10 @@ const FEED_ROTATE_MS = 6000;
     color: var(--led);
     text-shadow: 0 0 6px var(--led-glow);
     letter-spacing: 0.05em;
+  }
+  .sl__floor .sl__digit {
+    /* Its larger font's line would make the button taller than the bar. */
+    line-height: 1;
   }
   .sl__name {
     color: var(--chip-ink);
@@ -398,7 +407,9 @@ const FEED_ROTATE_MS = 6000;
     gap: 0.35rem;
     background: none;
     border: 0;
-    padding: 0.2rem 0;
+    /* The margin cancels what the padding adds, so the ring's place moves nothing. */
+    padding: 0.2rem 0.3rem;
+    margin-inline: -0.3rem;
     font: inherit;
     color: var(--chip-ink);
     text-decoration: none;
