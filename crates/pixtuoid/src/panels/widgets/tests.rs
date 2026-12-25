@@ -863,20 +863,33 @@ fn wrap_options_wrap_first_fit_at_spaces_in_any_build() {
     );
 }
 
-/// `a_badge_cuts_no_wide_character_in_two`, for a card.
+/// `a_badge_cuts_no_wide_character_in_two`, for a card, on its first row, where
+/// it casts no shadow.
 #[test]
 fn a_card_cuts_no_wide_character_in_two() {
     use ratatui::{Terminal, backend::TestBackend};
     let theme = &pixtuoid_scene::theme::NORMAL;
     let card = Rect::new(5, 2, 6, 3);
+    let under = Color::Rgb(1, 2, 3);
     let mut term = Terminal::new(TestBackend::new(20, 10)).unwrap();
     term.draw(|f| {
-        f.buffer_mut()
-            .set_string(card.x - 1, 3, "\u{5ba2}", Style::default());
+        for x in [card.x - 1, card.right() - 1] {
+            f.buffer_mut()
+                .set_string(x, card.y, "\u{5ba2}", Style::default().bg(under));
+        }
         paint_card_backing(f, card, theme);
     })
     .unwrap();
     let buf = term.backend().buffer();
-    assert_eq!(buf[(card.x - 1, 3)].symbol(), " ");
-    assert_eq!(buf[(card.x, 3)].bg, to_color(theme.ui.tooltip_bg));
+    let shown = |x| (buf[(x, card.y)].symbol(), buf[(x, card.y)].bg);
+    assert_eq!(
+        [card.x - 1, card.x, card.right() - 1, card.right()].map(shown),
+        [
+            under,
+            to_color(theme.ui.tooltip_bg),
+            to_color(theme.ui.tooltip_bg),
+            under
+        ]
+        .map(|bg| (" ", bg))
+    );
 }

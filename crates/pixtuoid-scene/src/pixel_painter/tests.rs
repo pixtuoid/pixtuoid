@@ -2369,10 +2369,6 @@ fn furniture_painters_fill_exactly_their_rect_authority() {
         counter_size: crate::layout::COMPACT_COUNTER,
         kitchen_island: None,
     };
-    let meeting = crate::layout::MeetingRoom {
-        bounds: big,
-        trio: None,
-    };
     let painted_bbox = |f: &dyn Fn(&mut RgbBuffer)| -> Option<crate::layout::Bounds> {
         let mut buf = RgbBuffer::filled(120, 80, bg);
         f(&mut buf);
@@ -2397,7 +2393,11 @@ fn furniture_painters_fill_exactly_their_rect_authority() {
         })
     };
     let bin = pantry.trash_bin_rect().expect("fits");
-    let mat = meeting.doormat_rect().expect("fits");
+    let mat = crate::layout::Bounds {
+        width: 4,
+        height: 5,
+        ..big
+    };
     let cooler = pantry.water_cooler_rect().expect("fits");
     assert_eq!(
         painted_bbox(&|b| paint_trash_bin(b, bin)),
