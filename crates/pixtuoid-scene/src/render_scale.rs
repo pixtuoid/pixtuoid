@@ -87,9 +87,9 @@ impl RenderScale {
             .checked_add(1)
             .filter(|k| k.checked_mul(d.get()).is_some());
         let k = match above {
-            // `n/below < above/n` ⇔ `n² < below·above`, exact in `f64` for a
-            // whole `natural`; adjacent multiples `kd` and `(k+1)d` never tie
-            // there, since that needs `k(k+1)` to be a square.
+            // `natural/(below·step) < above·step/natural`
+            // ⇔ `natural² < below·step·above·step`, exact in `f64` for a whole
+            // `natural`; none over 0 ties, since `below·above` would be a square.
             Some(a) if natural * natural >= f64::from(below) * step * f64::from(a) * step => a,
             _ => below,
         };
