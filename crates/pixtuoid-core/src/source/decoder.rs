@@ -372,7 +372,8 @@ pub(crate) const TARGET_KEYS: [TargetKey; 6] = [
     TargetKey::Text("query"),
 ];
 
-/// The kind of a tool by its name, whichever CLI's: no name means two things.
+/// The kind of a tool by its name, whichever CLI's: no name here means two
+/// things among the CLIs' own tools.
 /// A CLI that renames the tool its `tool-run` scenario runs fails that
 /// scenario's next recording.
 pub(crate) fn tool_kind(tool: &str) -> ToolKind {
@@ -404,15 +405,16 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
         | "pwsh"
         | "shell"
         | "terminal"
+        // Codex's code mode, whose commands run inside it (`codex::CODE_MODE_TOOL`).
         | "exec"
         | "exec_command"
         | "monitor"
-        | "run"
         | "terminal_run"
+        | "terminal_send"
         | "run_command"
         | "run_terminal_command" => ToolKind::Bash,
         "grep" | "glob" | "rg" | "find" | "ast_grep" | "agentgrep" | "search_files"
-        | "grep_files" | "file_search" => ToolKind::Search,
+        | "grep_files" | "file_search" | "code_index" => ToolKind::Search,
         _ => ToolKind::Other,
     }
 }
@@ -1926,7 +1928,7 @@ mod tests {
             ("search_replace", ToolKind::Edit),
             ("ast_edit", ToolKind::Edit),
             ("delete_range", ToolKind::Edit),
-            ("Run", ToolKind::Bash),
+            ("exec", ToolKind::Bash),
             ("str_replace_editor", ToolKind::Edit),
             ("find", ToolKind::Search),
             ("view_image", ToolKind::Other),

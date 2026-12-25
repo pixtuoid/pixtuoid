@@ -122,7 +122,7 @@ Load-bearing — see `AGENTS.md` and the nested guides before changing:
 
 - The **`Source` trait** is the only seam for a transcript-bearing agent CLI;
   per-source format knowledge lives in that source's own decoders, but for its
-  tools' names (`decoder::tool_kind`) and the argument names CLIs share
+  tools' kinds (`decoder::tool_kind`) and the argument names CLIs share
   (`decoder::TARGET_KEYS`). Hook-only CLIs are the documented exception:
   registry rows with `transcript: None`, a custom hook decoder, and an install
   target.
