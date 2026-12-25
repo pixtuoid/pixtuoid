@@ -289,8 +289,7 @@ pub(super) struct Correlation {
     /// ends the child. Kept by id, since the call's start, and its end, can
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
-    /// The last [`Correlation::gc`]'s `now`.
-    last_gc: Option<SystemTime>,
+    last_gc_at: Option<SystemTime>,
 }
 
 #[cfg(test)]
@@ -311,7 +310,7 @@ impl Correlation {
             model_set_by_info,
             background,
             dispatched,
-            last_gc: _,
+            last_gc_at: _,
         } = self;
         [
             ("lifecycles", lifecycles.len()),
@@ -477,7 +476,7 @@ impl Correlation {
         // poll was missed. Judged on `now`, since the reducer reads no clock of
         // its own: `Instant::now` panics on wasm32.
         if self
-            .last_gc
+            .last_gc_at
             .replace(now)
             .is_some_and(|last| !is_fresh(now, last, DEFAULT_POLL_INTERVAL))
         {
