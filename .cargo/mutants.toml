@@ -1,9 +1,8 @@
 # cargo-mutants config (`just mutants`). Advisory: exclude only where a surviving
-# mutant is NOISE, never where it is killable. Rationale for each entry lives in
-# the commit that added it. `test_workspace` stays at its default, the mutated
-# package's tests plus pixtuoid-hook's (`additional_cargo_args` below), so the
-# binary's harness may kill a core/scene survivor: re-run it with
-# `--test-workspace=true` before acting on it. A
+# mutant is NOISE, never where it is killable. `test_workspace` stays at its
+# default, the mutated package's tests plus pixtuoid-hook's
+# (`additional_cargo_args` below), so the binary's harness may kill a core/scene
+# survivor: re-run it with `--test-workspace=true` before acting on it. A
 # `--timeout-multiplier` passed through keeps cargo-mutants' timeout above
 # nextest's `[profile.default] slow-timeout`, or a real hang files as `timeout`,
 # not `caught`.
@@ -14,16 +13,9 @@ additional_cargo_args = ["--package=pixtuoid-hook"]
 copy_vcs = true
 
 exclude_globs = [
-    # winit / async glue: no headless test can kill these. Shared with codecov.yml's
-    # ignore list — edit together. These five are that list's intersection, so a
-    # decision here is measured by NOTHING: move it out instead of widening (#827).
-    "crates/pixtuoid/src/main.rs",
-    "crates/pixtuoid/src/app/mod.rs",
-    "crates/pixtuoid/src/runtime/pipeline.rs",
-    "crates/pixtuoid/src/floating/mod.rs",
+    # winit glue: no headless test can build the window. codecov.yml ignores the
+    # file too, so a decision here is measured by NOTHING: move it out (#827).
     "crates/pixtuoid/src/floating/window.rs",
-    # tui/mod.rs + runtime/driver.rs are ignored by codecov but MUTATED here: they
-    # carry unit-tested decision layers.
     # Timing/FFI probes: a survivor here is a flaked test, not a missing assertion.
     "crates/pixtuoid-core/src/source/exit_watch.rs",
     "crates/pixtuoid-core/src/source/fd_probe.rs",
@@ -35,22 +27,20 @@ exclude_globs = [
 # `live_grok_session_ids`): its description is the killable twin's too, so the
 # regex would hide both.
 exclude_re = [
+    # The winit loop floating/window.rs above runs on.
+    'floating/mod\.rs.*replace run ->',
     # Equivalent mutants — each verified UNOBSERVABLE by hand, not merely untested.
-    'compute\.rs.*plant_ground_in_bounds',                      # targeted retain == clear-all in range
+    'compute\.rs.*plant_ground_in_bounds',                      # asked of a sealed office, which none is
     'jsonl/mod\.rs.*replace no_cwd_from_path ->',               # sole caller collapses both spellings
     # cfg(windows), as hook/windows.rs above.
     'tui/mod\.rs.*delete ! in setup_terminal',
-    # Reached under test, but only on a branch where the mutation is unobservable.
-    'unix\.rs.*replace vet_owned_tmp_path ->',   # tests hit only the no-op branch
-    'liveness\.rs.*replace ProbeSnapshot::from_open_fds ->',  # proc walk finds nothing under test
-    # #828: pure-substitution wrappers whose decision logic + pins live in the
-    # `_resolved` core one line down. Keep them substitutions — logic added here
-    # is unmeasurable, exactly as `vet_owned_tmp_path` above.
-    'hermes\.rs.*replace hermes_home ->',
+    # #828: pure substitutions into a tested core one line down. Keep them so:
+    # logic added here is unmeasurable.
+    'unix\.rs.*replace vet_owned_tmp_path ->',
     'grok/native\.rs.*replace grok_probe_root ->',
-    # #828: the `from_open_fds` family — under test the proc walk finds nothing,
-    # so `Some(empty)` is indistinguishable from the real answer. Pinned to the
-    # `Some(Default` spelling: each fn's `-> None` twin IS killable and caught.
+    # #828: the open-fd probes. Under test the proc walk finds nothing, so the
+    # empty answer is the real one. Pinned to that spelling: tests catch the rest.
+    'liveness\.rs.*replace ProbeSnapshot::from_open_fds -> Option<Self> with Some\(Default',
     'omp/native\.rs.*replace live_omp_session_ids -> Option<ProbeSnapshot> with Some\(Default',
     'codex/native\.rs.*replace live_codex_rollout_ids -> Option<ProbeSnapshot> with Some\(Default',
     'codex/native\.rs.*replace pid_for_session -> Option<i32> with None',

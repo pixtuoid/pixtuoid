@@ -57,11 +57,9 @@ ignore:
   - "docs/"
   - "*.md"
   # Not coverable headlessly - exercising these needs a real TTY / OS / display.
-  # `.cargo/mutants.toml` holds an overlapping but different list (neither is a
-  # subset): it still MUTATES the unit-tested decision layers inside tui/mod.rs +
-  # runtime/driver.rs, which stay WHOLLY ignored here. Keep the shared entries in
-  # sync. When a decision appears in one of these files, move it out rather than
-  # widening this list.
+  # `.cargo/mutants.toml` still MUTATES each but floating/window.rs, so a decision
+  # in one of the others is measured there; one in window.rs is measured by
+  # nothing: move it out.
   - "crates/pixtuoid/src/main.rs"               # binary entry: calls `pixtuoid::run`, reports its error
   - "crates/pixtuoid/src/app/mod.rs"            # arg-parse + dispatch + terminal preflights
   - "crates/pixtuoid/src/app/crash.rs"          # panic hook: terminal restore + crash.log (pure helpers stay unit-tested)
