@@ -627,6 +627,65 @@ fn the_entry_runs_the_epilogue_every_frame() {
     );
 }
 
+#[test]
+fn private_office_art_leaves_the_routed_doorway_open() {
+    use crate::layout::Facing;
+    use pixtuoid_core::state::FloorLocalDeskIndex;
+    let mut plan = SceneLayout::compute(Viewport::full(192, 156), None, 0).unwrap();
+    let seats: Vec<_> = (0..plan.home_desks.len())
+        .map(FloorLocalDeskIndex)
+        .collect();
+    plan.add_private_offices(&seats);
+    let (&seat, &b) = plan.private_desks.first_key_value().expect("a room fits");
+    assert_eq!(plan.home_desk(seat).unwrap().facing, Facing::South);
+    let blank = Rgb { r: 0, g: 0, b: 0 };
+    let mut clipped = RgbBuffer::filled(1, 1, blank);
+    crate::cutaway::private::paint(&mut clipped, b, u16::MAX);
+    assert_eq!(clipped.get(0, 0), blank);
+    for scale in [1, 4] {
+        let mut pixels = RgbBuffer::filled(plan.buf_w * scale, plan.buf_h * scale, blank);
+        crate::cutaway::private::paint(&mut pixels, b, scale);
+        let top = b.y + crate::layout::private::GLASS;
+        for x in b.x * scale..b.right() * scale {
+            let door = pixels.get(x, (top - 3) * scale) == blank;
+            assert_eq!(
+                door,
+                plan.is_walkable(x / scale, top),
+                "column {x} at {scale}x"
+            );
+        }
+    }
+}
+
+#[test]
+fn adding_and_removing_private_desks_repaints_both_looks() {
+    use pixtuoid_core::state::FloorLocalDeskIndex;
+    let (pack, scale) = bundled();
+    let t = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let empty = crate::floor::project_floor_scene(&SceneState::default(), 0);
+    for look in [
+        Look::HALF_BLOCKS,
+        Look::Cutaway {
+            scale,
+            text: WorldText::Hidden,
+        },
+    ] {
+        let mut floor = PerFloor::new(Arc::clone(&pack));
+        let mut office = PerOffice::new();
+        let mut draw = |plan| {
+            floor.ctx.set_private_desks(plan);
+            render(&mut floor, office.stores(), look, inputs(&empty, t)).unwrap();
+            floor.raster.pixels().unwrap().as_slice().to_vec()
+        };
+        let original = draw(vec![]);
+        let seats = || (0..8).map(FloorLocalDeskIndex).collect();
+        let changed = draw(seats());
+        assert_ne!(changed, original);
+        assert_eq!(draw(seats()), changed);
+        assert_eq!(draw(vec![]), original);
+    }
+}
+
 /// A floor that switches looks repaints the whole frame on each switch and keeps
 /// each look's raster, so switching back rebuilds nothing.
 #[test]

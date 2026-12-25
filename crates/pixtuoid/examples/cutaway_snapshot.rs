@@ -106,6 +106,9 @@ struct CutawayArgs {
     repos: Vec<String>,
     #[arg(long, default_value_t = 0)]
     floor: usize,
+    /// Try glass offices at these zero-based desk indices, e.g. --private-desks 0,3.
+    #[arg(long, value_delimiter = ',')]
+    private_desks: Vec<usize>,
 }
 
 fn main() -> Result<()> {
@@ -119,6 +122,7 @@ fn main() -> Result<()> {
         weather,
         repos,
         floor,
+        private_desks,
     } = CutawayArgs::parse();
     let (lw, lh) = logical.unwrap_or(DEFAULT_LOGICAL);
     let theme =
@@ -151,6 +155,12 @@ fn main() -> Result<()> {
     // from floor `--floor`'s projection, the building's top while `--agents`
     // fits one floor.
     let mut per_floor = PerFloor::new(Arc::clone(&pack));
+    per_floor.ctx.set_private_desks(
+        private_desks
+            .into_iter()
+            .map(pixtuoid_core::state::FloorLocalDeskIndex)
+            .collect(),
+    );
     let mut office = PerOffice::new();
     let floor_scene = project_floor_scene(&scene, floor);
     let rendered = pixtuoid_scene::look::render(

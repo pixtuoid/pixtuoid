@@ -12,7 +12,7 @@ use crate::pack::OfficeArt;
 use crate::physics::{WalkProfile, walk_arrived};
 use crate::sprite::Rgb;
 use pixtuoid_core::AgentId;
-use pixtuoid_core::state::{AgentSlot, SceneState};
+use pixtuoid_core::state::{AgentSlot, FloorLocalDeskIndex, SceneState};
 
 use crate::audio::{AudioCueTracker, AudioFrame};
 use crate::chitchat::{ActiveChitchat, VenueKey};
@@ -168,7 +168,9 @@ pub struct FloorCtx {
     /// The earliest change the last step scheduled
     /// ([`SelfChange`](crate::sim::SelfChange)).
     next_change: Option<SystemTime>,
-    /// Memo of the last per-frame layout, keyed by the ONLY inputs
+    /// Requested desks in floor order. A change invalidates the memo.
+    private_desks: Vec<FloorLocalDeskIndex>,
+    /// Memo of the last per-frame layout, keyed by the only inputs
     /// `SceneLayout::compute` reads on the frame path. Rebuilding it every
     /// frame re-allocs + re-stamps the walkable mask and re-runs the coarse BFS
     /// — the dominant fixed per-frame CPU, quadratic in buffer area.
@@ -195,6 +197,7 @@ impl FloorCtx {
             door_anim_max_ms: 0,
             off_beat: false,
             next_change: None,
+            private_desks: Vec::new(),
             layout_memo: None,
         }
     }
@@ -230,6 +233,19 @@ impl FloorCtx {
         }
     }
 
+    /// Request glass offices around selected front-facing desks on this floor.
+    /// Desks are tried in index order. Missing seats and partitions that would
+    /// overlap or cut off a route are skipped. An empty list restores the floor.
+    /// A changed plan refits the layout and its routes on the next frame.
+    pub fn set_private_desks(&mut self, mut seats: Vec<FloorLocalDeskIndex>) {
+        seats.sort_unstable();
+        seats.dedup();
+        if self.private_desks != seats {
+            self.private_desks = seats;
+            self.layout_memo = None;
+        }
+    }
+
     /// The per-frame layout — memoized `compute(viewport, None, seed)`, the ONE
     /// frame prologue every painter rides; a new one, at `now`, is
     /// [relaid](Self::relaid) first. Returns a cheap `Arc` handle so callers can
@@ -248,9 +264,9 @@ impl FloorCtx {
         {
             return Some(Arc::clone(l));
         }
-        let layout = Arc::new(crate::layout::SceneLayout::compute(
-            viewport, None, floor_seed,
-        )?);
+        let mut layout = crate::layout::SceneLayout::compute(viewport, None, floor_seed)?;
+        layout.add_private_offices(&self.private_desks);
+        let layout = Arc::new(layout);
         self.layout_memo = Some((key, Arc::clone(&layout)));
         self.relaid(&layout, now);
         Some(layout)

@@ -10,6 +10,35 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[test]
+fn private_desks_refit_once_and_keep_a_normal_floor_reversible() {
+    use pixtuoid_core::state::FloorLocalDeskIndex as Seat;
+    let mut ctx = FloorCtx::new();
+    let view = Viewport::full(192, 156);
+    let original = ctx.frame_layout(view, 0, t0()).unwrap();
+    let seats: Vec<_> = (0..original.home_desks.len()).map(Seat).collect();
+    ctx.set_private_desks(seats.clone());
+    let plan = ctx.frame_layout(view, 0, t0()).unwrap();
+    assert!(!plan.private_desks.is_empty());
+    assert_ne!(plan.walkable, original.walkable);
+    let mut again = seats.clone();
+    again.extend(seats.into_iter().rev());
+    ctx.set_private_desks(again);
+    assert!(Arc::ptr_eq(
+        &plan,
+        &ctx.frame_layout(view, 0, t0()).unwrap()
+    ));
+    ctx.set_private_desks(vec![Seat(usize::MAX)]);
+    let absent = ctx.frame_layout(view, 0, t0()).unwrap();
+    assert!(absent.private_desks.is_empty());
+    assert_eq!(absent.walkable, original.walkable);
+    ctx.set_private_desks(Vec::new());
+    assert_eq!(
+        ctx.frame_layout(view, 0, t0()).unwrap().reachable,
+        original.reachable
+    );
+}
+
+#[test]
 fn frame_layout_memo_matches_fresh_compute_across_hits_resizes_and_none() {
     let mut ctx = FloorCtx::new();
     let fresh =

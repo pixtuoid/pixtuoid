@@ -558,7 +558,8 @@ pub(crate) fn ground_shadow(
         ))
     };
     match *kind {
-        PieceKind::WallSeg { .. }
+        PieceKind::PrivateOffice { .. }
+        | PieceKind::WallSeg { .. }
         | PieceKind::Window { .. }
         | PieceKind::DeskFront { .. }
         | PieceKind::Hung { .. }
@@ -1124,6 +1125,15 @@ fn push_desk(
         crate::lighting::screen_idle(facing, moment.look.darkness, frame.indoor_scale),
         theme,
     );
+    if let Some(&bounds) = layout.private_desks.get(&i) {
+        // Only the shell. The chair, monitor, lamp and every desk prop keep
+        // their normal art, depth and lighting.
+        let shell = Span::new(bounds.x, bounds.y, bounds.width, bounds.height, 0);
+        order.push((
+            shell.with_depth(d.y.saturating_sub(3)),
+            PieceKind::PrivateOffice { bounds },
+        ));
+    }
     let span = desk_span(pack, desk, d, scale).with_depth(depth);
     order.push((
         span,

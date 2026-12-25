@@ -536,6 +536,7 @@ impl SceneLayout {
             cubicle_band: _,
             cubicle_aisle: _,
             home_desks,
+            private_desks: _,
             waypoints,
             plants,
             wall_decor,

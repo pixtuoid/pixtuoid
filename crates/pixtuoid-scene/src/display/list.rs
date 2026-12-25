@@ -302,6 +302,7 @@ pub(crate) fn fingerprint(kind: &PieceKind) -> u64 {
     let mut h = fingerprint_hasher();
     std::mem::discriminant(kind).hash(&mut h);
     match *kind {
+        PieceKind::PrivateOffice { bounds } => bounds.hash(&mut h),
         PieceKind::WallSeg { piece, rows, trim } => (piece, rows, trim).hash(&mut h),
         PieceKind::Desk { at, desk, screen } | PieceKind::DeskFront { at, desk, screen } => {
             (at, desk, screen).hash(&mut h);
@@ -388,7 +389,8 @@ impl PieceKind {
             | PieceKind::Animated { .. }
             | PieceKind::Hung { .. }
             | PieceKind::Door { .. } => Emits::ByArt,
-            PieceKind::WallSeg { .. }
+            PieceKind::PrivateOffice { .. }
+            | PieceKind::WallSeg { .. }
             | PieceKind::Chair { .. }
             | PieceKind::DeskProp(_)
             | PieceKind::DeskFront { .. }
@@ -439,6 +441,9 @@ pub(crate) enum PieceKind {
         /// bottom exclusive.
         rows: (u16, u16),
         trim: crate::glass::WallTrim,
+    },
+    PrivateOffice {
+        bounds: crate::layout::Bounds,
     },
     Desk {
         at: crate::layout::Point,
