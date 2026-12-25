@@ -254,7 +254,7 @@ impl std::io::Write for FrameOut {
     }
 }
 
-/// Enters raw mode + the alternate screen ATOMICALLY: a failure after raw mode is on rolls
+/// Enters the terminal modes ATOMICALLY: a failure after raw mode is on rolls
 /// the terminal all the way back, or the error path strands the user's shell echo-less
 /// and/or on the alt screen. `Terminal::new`'s `.size()` query can fail too.
 /// `_armed` proves the quit arms came first, as a signal past this point killing the
@@ -262,7 +262,7 @@ impl std::io::Write for FrameOut {
 ///
 /// # Errors
 ///
-/// If the Windows console lacks VT support, or enabling raw mode, the alternate screen, mouse capture or bracketed paste fails, or the terminal size query fails.
+/// If the Windows console lacks VT support, or entering a terminal mode or the terminal size query fails.
 pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     // On the WinAPI fallback (no VT), crossterm maps Color::Rgb to console attribute 0
     // and the office renders black-on-black invisible. Gate, don't degrade.
@@ -279,9 +279,10 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     // cursor motion only while it is on.
     let entered = execute!(out, EnterAlternateScreen, EnableMouseCapture);
     // Bracketed, a paste is one `Event::Paste`, which the event loop ignores; else it is
-    // typed keys, whose `q` quits and leaves the rest to the shell. Unix-only: crossterm's
-    // Windows reader has no such event
-    // (<https://github.com/crossterm-rs/crossterm/issues/737>).
+    // typed keys, whose `q` quits and leaves the rest to the shell. Unix-only: on Windows
+    // crossterm still reads it as keys (<https://github.com/crossterm-rs/crossterm/issues/737>),
+    // and Windows Terminal, told the mode is on, stops warning before a multi-line one
+    // (<https://github.com/microsoft/terminal/issues/13014>).
     #[cfg(unix)]
     let entered = entered.and_then(|()| execute!(out, crossterm::event::EnableBracketedPaste));
     if let Err(e) = entered {
@@ -308,7 +309,7 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
 ///
 /// # Errors
 ///
-/// If writing the graphics unwind, the bracketed-paste, mouse-capture, alternate-screen and cursor escapes, or `disable_raw` fails; every step still runs.
+/// If writing the graphics unwind or the mode and cursor escapes, or `disable_raw`, fails; every step still runs.
 pub(crate) fn unwind_terminal_modes<W: std::io::Write>(
     out: &mut W,
     disable_raw: impl FnOnce() -> std::io::Result<()>,

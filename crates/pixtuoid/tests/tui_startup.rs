@@ -27,16 +27,18 @@ const DA1: usize = 2;
 /// How far the terminal is: each reply lands this long after its query. Slower
 /// than a terrestrial round trip, the slow link the query budget is sized for.
 const LINK_RTT: Duration = Duration::from_millis(500);
+/// One length for every sequence the reader scans for, so that the tail it
+/// keeps holds any of them a read cuts.
+type ModeSequence = [u8; 8];
 /// crossterm's `EnterAlternateScreen`: the startup is past its queries.
 const ALT_SCREEN: &[u8] = b"\x1b[?1049h";
 /// crossterm's `LeaveAlternateScreen`, which only the office's teardown writes.
-const LEFT_ALT_SCREEN: &[u8] = b"\x1b[?1049l";
+const LEFT_ALT_SCREEN: &ModeSequence = b"\x1b[?1049l";
 /// Begin synchronized update, which only a frame writes.
-const FRAME: &[u8] = b"\x1b[?2026h";
-/// Bracketed paste set and reset, and what a paste is sent between while it is
-/// set (<https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>).
-const PASTE_SET: &[u8] = b"\x1b[?2004h";
-const PASTE_RESET: &[u8] = b"\x1b[?2004l";
+const FRAME: &ModeSequence = b"\x1b[?2026h";
+// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>
+const PASTE_SET: &ModeSequence = b"\x1b[?2004h";
+const PASTE_RESET: &ModeSequence = b"\x1b[?2004l";
 const PASTE_START: &[u8] = b"\x1b[200~";
 const PASTE_END: &[u8] = b"\x1b[201~";
 /// A size the office lays out in.
@@ -64,10 +66,8 @@ struct Seen {
     /// Replies not yet sent.
     pending: usize,
     started: bool,
-    /// Whether a frame came.
     painted: bool,
-    /// Whether bracketed paste is set.
-    brackets: bool,
+    bracketed_paste: bool,
 }
 
 /// What a run of the office showed.
@@ -200,7 +200,7 @@ impl Office {
                 while let Ok(n @ 1..) = reader.read(&mut chunk) {
                     wrote.fetch_add(n, Ordering::Relaxed);
                     tail.extend_from_slice(&chunk[..n]);
-                    let last = |seq: &[u8]| tail.windows(seq.len()).rposition(|w| w == seq);
+                    let last = |seq: &ModeSequence| tail.windows(seq.len()).rposition(|w| w == seq);
                     if last(LEFT_ALT_SCREEN).is_some() {
                         left.store(true, Ordering::Relaxed);
                     }
@@ -209,11 +209,11 @@ impl Office {
                         let mut s = seen.lock().expect("seen");
                         s.painted |= last(FRAME).is_some();
                         if set != reset {
-                            s.brackets = set > reset;
+                            s.bracketed_paste = set > reset;
                         }
                         s.started
                     };
-                    tail.drain(..tail.len().saturating_sub(LEFT_ALT_SCREEN.len()));
+                    tail.drain(..tail.len().saturating_sub(size_of::<ModeSequence>()));
                     if started {
                         continue;
                     }
@@ -269,9 +269,9 @@ impl Office {
         }
     }
 
-    /// Paste `text` as a terminal does: bracketed only while the office asks.
+    /// A terminal brackets a paste only while the office asks.
     fn paste(&self, text: &[u8]) {
-        let bytes = if self.seen.lock().expect("seen").brackets {
+        let bytes = if self.seen.lock().expect("seen").bracketed_paste {
             [PASTE_START, text, PASTE_END].concat()
         } else {
             text.to_vec()
@@ -502,8 +502,6 @@ fn a_reply_that_outlives_its_probe_is_read_by_the_next_one() {
     );
 }
 
-/// A paste is not the keys it spells: the office outlives a pasted `q`, takes
-/// the key typed after it, and leaves the terminal's pastes unbracketed.
 #[test]
 fn a_paste_never_reaches_the_office_as_keys() {
     let home = tempfile::tempdir().expect("home");
@@ -533,7 +531,7 @@ fn a_paste_never_reaches_the_office_as_keys() {
     let seen = Arc::clone(&office.seen);
     office.finish();
     assert!(
-        !seen.lock().expect("seen").brackets,
+        !seen.lock().expect("seen").bracketed_paste,
         "the office left bracketed paste set"
     );
 }
