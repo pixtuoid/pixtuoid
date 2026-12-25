@@ -64,7 +64,7 @@ pub(crate) static DRACULA: Theme = Theme {
         tank_water_line: Rgb::from_u32(0x8be9fd),
         tank_fish: Rgb::from_u32(0xffb86c),
         tank_fish_alt: Rgb::from_u32(0xff5555),
-        tank_plant: Rgb::from_u32(0x50fa7a),
+        tank_plant: Rgb::from_u32(0x50fa7b),
         paper: Rgb::from_u32(0xf0ecf4),
         paper_shade: Rgb::from_u32(0xc0bad0),
     },
