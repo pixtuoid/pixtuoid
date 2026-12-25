@@ -2669,10 +2669,13 @@ mod run {
             let r = report(&Versions::Pinned, None, &[], &[], &not_run(&every, true));
             assert!(
                 r.ends_with(
-                    "\nNot run here: opencode/cancel (its TUI was never run under ConPTY) \
+                    "\nNot run here: opencode/ask (its TUI was never run under ConPTY) \
+                     opencode/dismiss (its TUI was never run under ConPTY) \
+                     opencode/cancel (its TUI was never run under ConPTY) \
                      grok/permission (its TUI paints nothing under ConPTY) \
                      grok/two-turn (its TUI paints nothing under ConPTY) \
                      copilot/esc-refusal (its TUI was never run under ConPTY) \
+                     copilot/ask (its TUI was never run under ConPTY) \
                      openclaw/live (its tier waits on a Unix socket)\n"
                 ),
                 "{r}"

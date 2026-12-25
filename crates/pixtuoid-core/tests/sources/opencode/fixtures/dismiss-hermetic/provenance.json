@@ -1,0 +1,17 @@
+{
+  "origin": "recorded",
+  "cli": "opencode",
+  "version": "opencode v2.6.6",
+  "captured": "2026-12-25",
+  "command": "just hermetic --record opencode",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 1
+  },
+  "aimock": "1.59.2",
+  "script": "tests/sources/opencode/hermetic/dismiss.json",
+  "dropped": {
+    "os": "macos",
+    "at": {}
+  }
+}

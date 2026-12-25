@@ -375,6 +375,28 @@ fn a_code_mode_cell_s_gated_call_stands_until_its_resolution() {
     }
 }
 
+/// The default mode refuses a cell's question, and no line says so: the cell's
+/// next call shows its agent working.
+#[test]
+fn a_question_codex_refuses_in_a_cell_falls_at_the_cells_next_call() {
+    let run = Run::of("codex", "ask-refused-hermetic");
+    let calls: Vec<usize> = (run.hook_values.iter().enumerate())
+        .filter(|(_, v)| text(v, "/hook_event_name") == Some("PreToolUse"))
+        .map(|(line, _)| line)
+        .collect();
+    let [question, next] = calls[..] else {
+        panic!("{}: a question, then one call: {calls:?}", run.name);
+    };
+    run.each(|m| {
+        let after = |line: usize| {
+            let decoded = |s: &&Step| s.transport == Transport::Hook && s.line == line;
+            m.steps.iter().rfind(decoded).expect("its line decoded")
+        };
+        assert!(requires_action(after(question)), "{}: asked", run.name);
+        assert!(!requires_action(after(next)), "{}: refused", run.name);
+    });
+}
+
 /// Short of its root's end, nothing but its own turn's end walks a codex child
 /// out, so every order of its blocked stop's run leaves it exiting or gone.
 #[test]

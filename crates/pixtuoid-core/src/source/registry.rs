@@ -155,6 +155,10 @@ pub(crate) struct SourceCaps {
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.
     pub(crate) brackets_turns: bool,
+    /// Does no other call start while a call of its `asking_tools` is open, bar
+    /// the cases its row names, and can that call end unreported? Then its
+    /// agent's next pre-use ends it, which in those cases can be too early.
+    pub(crate) asking_calls_run_alone: bool,
 }
 
 /// What a subagent dispatch's end says about its child; where it says the
@@ -208,6 +212,7 @@ impl SourceCaps {
         child_end_inference: ChildEndInference::None,
         child_hooks_unnamed: false,
         brackets_turns: false,
+        asking_calls_run_alone: false,
     };
 
     /// The short-idle-reaper policy, derived: it pays off only where the sweep
@@ -420,6 +425,10 @@ pub(crate) enum SourceKind {
         /// transcript OR a hook — both `None` would decode nothing.
         hook: Option<HookDecoding>,
         caps: SourceCaps,
+        /// The tools whose call holds until a person answers, where no event
+        /// the decoder reads reports that wait: it raises the wait through
+        /// [`asked`](crate::source::decoder::asked).
+        asking_tools: &'static [&'static str],
         /// The focus-jump pid channel. Lives INSIDE `Agent` so a daemon can't
         /// carry one — a mascot isn't clickable.
         focus: FocusChannel,
@@ -509,6 +518,13 @@ impl SourceDescriptor {
         match &self.kind {
             SourceKind::Agent { hook, .. } => hook.as_ref(),
             SourceKind::Daemon { .. } => None,
+        }
+    }
+
+    pub(crate) fn asks(&self, tool: &str) -> bool {
+        match &self.kind {
+            SourceKind::Agent { asking_tools, .. } => asking_tools.contains(&tool),
+            SourceKind::Daemon { .. } => false,
         }
     }
 
