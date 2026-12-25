@@ -4494,6 +4494,9 @@ fn a_lifted_pet_rests_where_it_is_set_down() {
         set_down.x.abs_diff(held.x) <= 8 && set_down.y.abs_diff(held.y) <= 8,
         "on the floor near the drop: {set_down:?} vs held {held:?}"
     );
+    let unseen = Duration::from_millis(2 * crate::pose::STALE_RESUME_GAP_BASE_MS);
+    let back = pet_at(&mut session, t0 + Duration::from_millis(1_200) + unseen);
+    assert_eq!(back, later, "and a while undrawn leaves it there");
 }
 
 /// The App's office on a phone, `top_px` of its device pixels under the

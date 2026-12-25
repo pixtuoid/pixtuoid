@@ -548,7 +548,7 @@ impl SceneLayout {
             meeting_rooms,
             pantry,
             // Architecture, which the painters draw from `wall_pieces`; the
-            // pantry mat reads `doorways` through `pantry_entry_mat`.
+            // mats read `doorways` through `doormat` and `pantry_entry_mat`.
             room_walls: _,
             doorways: _,
             wall_pieces: _,
@@ -894,10 +894,23 @@ impl SceneLayout {
         }
     }
 
-    /// The mat outside meeting room `r`'s door, or `None` when the lounge's
-    /// side table or a plant stands over it: half hidden, it reads as a stain.
+    /// The mat in the doorway of meeting room `r`'s east wall, one column in
+    /// from the room, or `None` when the lounge's side table or a plant stands
+    /// over it: half hidden, it reads as a stain.
     fn doormat(&self, r: &MeetingRoom) -> Option<Bounds> {
-        let mat = r.doormat_rect()?;
+        const DOORMAT: Size = Size { w: 4, h: 5 };
+        let b = r.bounds;
+        let dw = self.doorways.iter().find(|d| {
+            d.start.x == b.right()
+                && d.end.x == b.right()
+                && (b.y..b.bottom()).contains(&u16::midpoint(d.start.y, d.end.y))
+        })?;
+        let mat = Bounds {
+            x: dw.start.x + 1,
+            y: u16::midpoint(dw.start.y, dw.end.y) - DOORMAT.h / 2,
+            width: DOORMAT.w,
+            height: DOORMAT.h,
+        };
         let side_table = self.lounge.as_ref().map(|l| {
             centred(
                 l.side_table,
