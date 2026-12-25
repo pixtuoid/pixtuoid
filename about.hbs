@@ -1,0 +1,14 @@
+The crates pixtuoid is built from, each under the text of its license. Where a
+crate packs no license file, its license's standard text stands here, and the
+crate's repository is given beside its name.
+{{#each licenses}}
+
+================================================================================
+{{{name}}}
+
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}{{#if crate.authors}}, by {{#each crate.authors}}{{{this}}}{{#unless @last}}, {{/unless}}{{/each}}{{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

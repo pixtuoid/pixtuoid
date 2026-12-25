@@ -1,0 +1,29 @@
+# `just crate-licenses` adds the licenses to accept from deny.toml, so they are
+# listed once. The keys are cargo-about's
+# (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/docs/src/cli/generate/config.md).
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Without these two entries, MIT's blank form would stand in for the copyright
+# lines both crates pack: cargo-about compares a whole file with one license
+# (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/licenses/scan.rs#L93-L95),
+# and these two files hold more than that.
+[libm.clarify]
+license = "MIT"
+
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+[dpi.clarify]
+license = "Apache-2.0 AND MIT"
+
+[[dpi.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
+
+[[dpi.clarify.files]]
+path = "LICENSE-LIBM-MIT"
+license = "MIT"
+checksum = "9eff396a99bafd208e7126602420d6864f6066c08b84485a5b032320a9c01997"

@@ -548,15 +548,26 @@
     These jobs build and publish with the release tokens in scope (see
     release-workflows-restore-no-cache), and most of mise.toml's tools are
     unpinned `latest`: past just, setup-cargo-just's default, nothing it
-    downloads runs here.
+    downloads runs here. release.yml's `notices` may run cargo-about: that
+    job's token only reads, and its one recipe compiles nothing and checks the
+    binary's sha256 first.
   assert: |
-    all(.jobs[].steps[]?;
-        if (.uses // "") | test("/setup-tools@") then .with.tools == "just"
-        elif (.uses // "") | test("/setup-cargo-just$") then (.with // {}) | has("tools") | not
-        else true end)
+    all(.jobs | to_entries[]; .key as $name | .value as $job
+        | all($job.steps[]?;
+            if (.uses // "") | test("/setup-tools@") then
+              .with.tools == "just"
+              or ($name == "notices"
+                  and .with.tools == "just github:EmbarkStudios/cargo-about"
+                  and $job.permissions == {contents: "read"}
+                  and [$job.steps[].run // empty] == ["just crate-licenses notices"])
+            elif (.uses // "") | test("/setup-cargo-just$") then (.with // {}) | has("tools") | not
+            else true end))
   break:
     - '(.jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
     - 'limit(1; .jobs[].steps[]? | select((.uses // "") | test("/setup-(tools@|cargo-just$)"))) |= (.with = ((.with // {}) + {tools: "just uv"}))'
+    - '.jobs.other = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
+    - '.jobs.notices = {permissions: {contents: "write"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}]}'
+    - '.jobs.notices = {permissions: {contents: "read"}, steps: [{uses: "pixtuoid/.github/.github/actions/setup-tools@main", with: {tools: "just github:EmbarkStudios/cargo-about"}}, {run: "just crate-licenses notices"}, {run: "just build"}]}'
 
 - id: release-publishes-after-ci-gate
   file: .github/workflows/release-plz.yml
@@ -591,12 +602,12 @@
     .jobs["ci-passed"].uses == "./.github/workflows/wait-ci-gate.yml"
       and (.jobs["ci-passed"] | has("if") | not)
       and .jobs["ci-passed"].permissions.checks == "read"
-      and .jobs.build.needs == "ci-passed"
+      and (.jobs.build.needs | index(["ci-passed"]) != null)
   break:
     - .jobs["ci-passed"].uses = "./.github/workflows/other.yml"
     - .jobs["ci-passed"].if = "${{ false }}"
     - del(.jobs["ci-passed"].permissions.checks)
-    - del(.jobs.build.needs)
+    - .jobs.build.needs -= ["ci-passed"]
 
 - id: the-ci-gate-wait-cannot-pass-unwaited
   file: .github/workflows/wait-ci-gate.yml
@@ -666,13 +677,13 @@
 - id: release-archives-stage-every-notice
   file: .github/workflows/release.yml
   why: >-
-    The binary embeds OFL-1.1 fonts, whose license must travel with every copy
-    (crates/*/fonts/), and the archives ship only what these steps stage; npm
-    repackages them. A missing notice fails nothing, and `just stage-notices`
-    globs every embedded font's, so each packaging step must call it.
+    The licenses of the fonts and crates inside the binary must travel with every
+    copy, and the archives ship only what these steps stage; npm repackages them.
+    An archive without them fails nothing, and `just stage-notices` collects them
+    all, so each packaging step must call it.
   assert: |
     [.jobs.build.steps[] | select((.name // "") | startswith("Package"))]
-    | length == 2 and all(.run | contains("just stage-notices \"$DIR\""))
+    | length == 2 and all(.run | contains("just stage-notices \"$DIR\" \"notices/${{ matrix.target }}.txt\""))
   break:
     - |
       (.jobs.build.steps[] | select(.name == "Package (Windows)") | .run)

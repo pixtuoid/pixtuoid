@@ -16,8 +16,11 @@ ignore = []
 [licenses]
 unused-allowed-license = "deny"
 allow = [
-    "MIT",
+    # First: of the licenses a crate offers, cargo-about takes the earliest here
+    # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/docs/src/cli/generate/config.md#the-accepted-field),
+    # and for a crate that packs no text, this one is whole without its author's name.
     "Apache-2.0",
+    "MIT",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "CC0-1.0",
@@ -26,12 +29,10 @@ allow = [
     "Zlib",
 ]
 exceptions = [
-    # Our own crates embed OFL fonts; scoped here so a third-party OFL crate
-    # still fails, since `just stage-notices` ships only our crates' font notices.
+    # Our own crates embed OFL fonts.
     { allow = ["OFL-1.1"], crate = "pixtuoid" },
     { allow = ["OFL-1.1"], crate = "pixtuoid-scene" },
-    # notify's hard dependency. BSL-1.0 asks for no notice in machine-executable
-    # form (https://www.boost.org/LICENSE_1_0.txt), so a binary ships none.
+    # notify's hard dependency.
     { allow = ["BSL-1.0"], crate = "xxhash-rust" },
 ]
 

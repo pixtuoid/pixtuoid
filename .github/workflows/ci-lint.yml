@@ -46,11 +46,20 @@ jobs:
       # cargo is enough — but cargo-deny DOES shell out to `cargo metadata`.
       - uses: pixtuoid/.github/.github/actions/setup-tools@main
         with:
-          tools: just cargo-deny
+          tools: just cargo-deny github:EmbarkStudios/cargo-about
       - run: just deny
-      # Both verdicts show: a red deny must not hide arch.
+      # Every verdict shows: a red deny must not hide the others.
       - if: ${{ !cancelled() }}
         run: just arch
+      # release.yml runs both only once a version is tagged, with the runner's own
+      # yq, as here.
+      - if: ${{ !cancelled() }}
+        run: |
+          licenses=$(mktemp -d)
+          just crate-licenses "$licenses"
+          for crates in "$licenses"/*.txt; do
+            just stage-notices "$(mktemp -d)" "$crates"
+          done
       # deny.toml's advisory policy shows its effect only over the whole graph;
       # a PR's new crates are dependency-review's.
       - uses: ./.github/actions/path-changed

@@ -16,7 +16,7 @@ import {
   rmSync,
   statSync,
 } from "node:fs";
-import { join, dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 // The launcher's own naming, so each package lands where it looks.
@@ -25,8 +25,10 @@ import { workspacePackageField } from "../site/config/workspace-package.mjs";
 
 const BINS = ["pixtuoid", "pixtuoid-hook"];
 // What the release archive carries beside the binaries (`just stage-notices`):
-// the license and every embedded font's notice, which travel with each copy.
+// the licenses, which travel with each copy.
 const NOTICES = ["LICENSE", "licenses"];
+// Those in `licenses` for what is compiled into a binary.
+const COMPILED_NOTICES = ["crates.txt", "rust-std.html"];
 
 // Must stay equal to release.yml's build matrix; npm/generate.test.mjs pins that,
 // so a missing target fails `just npm-check` instead of silently shipping nowhere.
@@ -59,12 +61,16 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
 /**
  * @param {string} from
  * @param {string} pkgDir
+ * @param {string[]} [but] the names of those left out
  */
-function copyNotices(from, pkgDir) {
+function copyNotices(from, pkgDir, but = []) {
   for (const notice of NOTICES) {
     const src = join(from, notice);
     if (!existsSync(src)) throw new Error(`missing ${notice} in ${from}`);
-    cpSync(src, join(pkgDir, notice), { recursive: true });
+    cpSync(src, join(pkgDir, notice), {
+      recursive: true,
+      filter: (file) => !but.includes(basename(file)),
+    });
   }
 }
 
@@ -120,8 +126,9 @@ for (const t of TARGETS) {
   console.log(`generated ${pkgName}@${version} (${files.join(", ")})`);
 }
 
-// The launcher ships no binary, but its license field names the fonts too.
-copyNotices(join(artifacts, TARGETS[0].rust), dirname(launcherPath));
+// The launcher ships no binary, so no crate's notice and not Rust's, but its
+// license field names the fonts too.
+copyNotices(join(artifacts, TARGETS[0].rust), dirname(launcherPath), COMPILED_NOTICES);
 // npm shows a package's own README on its page
 // (https://docs.npmjs.com/about-package-readme-files).
 copyFileSync(join(ROOT, "README.md"), join(dirname(launcherPath), "README.md"));

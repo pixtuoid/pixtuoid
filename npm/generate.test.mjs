@@ -32,7 +32,9 @@ const TARGETS = [
 ];
 
 // A release archive's notices as `just stage-notices` lays them out.
-const NOTICE_FILES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
+const LAUNCHER_NOTICES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
+const COMPILED_NOTICES = [join("licenses", "crates.txt"), join("licenses", "rust-std.html")];
+const NOTICE_FILES = [...LAUNCHER_NOTICES, ...COMPILED_NOTICES];
 
 // A stand-in binary: it records its parent's pid and name, argv and stdin where
 // $RECORD names, and fails, which the hook shim must not pass on.
@@ -159,8 +161,11 @@ test("stamps launcher + every platform package", (t) => {
       );
     }
   }
-  for (const f of NOTICE_FILES) {
+  for (const f of LAUNCHER_NOTICES) {
     assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
+  }
+  for (const f of COMPILED_NOTICES) {
+    assert.ok(!existsSync(join(npmDir, "pixtuoid", f)), `launcher has no binary for ${f}`);
   }
   assert.equal(
     readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
