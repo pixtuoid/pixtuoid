@@ -31,8 +31,6 @@ exclude_re = [
     'floating/mod\.rs.*replace run ->',
     # Equivalent: its sole caller collapses both spellings.
     'jsonl/mod\.rs.*replace no_cwd_from_path ->',
-    # Runs only on an office its decor cut in two; a sweep of layouts found none.
-    'compute\.rs.*plant_ground_in_bounds',
     # cfg(windows), as hook/windows.rs above.
     'tui/mod\.rs.*delete ! in setup_terminal',
     # Driving it would touch the real per-user dir, as its doc says (#828).

@@ -17,7 +17,7 @@ coverage:
 
 # Per-crate coverage VIEWS over the merged workspace uploads (a virtual path
 # split - no per-crate CI jobs), so a regression in one crate can't hide behind
-# the binary's untestable TTY paths. `informational`: a lens, not a gate.
+# the others. `informational`: a lens, not a gate.
 component_management:
   default_rules:
     statuses:

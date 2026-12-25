@@ -1883,6 +1883,28 @@ fn compute_waypoints(
 mod tests {
     use super::{FloorGeometry, FloorVariant};
 
+    /// Called directly: no known layout makes the #566 guard drop a plant.
+    #[test]
+    fn the_seal_selector_picks_only_a_plant_in_the_aisle() {
+        use super::plant_ground_in_bounds;
+        use crate::layout::{Bounds, PlantItem, PlantKind, Point};
+        let aisle = Bounds {
+            x: 20,
+            y: 40,
+            width: 60,
+            height: 20,
+        };
+        let picked = |y| {
+            let plant = PlantItem {
+                kind: PlantKind::Ficus,
+                pos: Point { x: 50, y },
+            };
+            plant_ground_in_bounds(&plant, &aisle)
+        };
+        assert!(picked(45), "it stands in the aisle");
+        assert!(!picked(80), "it stands south of the aisle");
+    }
+
     /// The lounge is kept exactly while its padded ground ends at or west of the
     /// door threshold's column: the scan finds the width where the east edge meets
     /// the column, which is kept, and the width below it, which is dropped.
