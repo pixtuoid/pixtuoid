@@ -107,7 +107,6 @@ fn beside(anchor: Point, size: Size, layout: &SceneLayout) -> Point {
     inside_insets(layout, Pivot::TopLeft, at, size)
 }
 
-/// The top-left of the requires-action mark [`beside`] a figure.
 pub(crate) fn mark_top_left(anchor: Point, layout: &SceneLayout) -> Point {
     let size = Size {
         w: REQUIRES_ACTION_MARK_1X.width(),

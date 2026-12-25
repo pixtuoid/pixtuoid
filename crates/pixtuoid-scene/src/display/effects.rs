@@ -153,7 +153,8 @@ const DUST: Glyph = Glyph::new(&[
     "#.#.#.#", //
 ]);
 
-/// `e`'s look at [`LOOK_DENSITY`], on its rider's `brow` or beside it.
+/// `e`'s look at [`LOOK_DENSITY`]: a cap on its rider's `brow`, the rest from
+/// where `e` is.
 fn dense_look(e: Effect, brow: Brow, inks: &Inks, emit: &mut impl FnMut(ArtPoint, i32, Rgb, f32)) {
     let d = i32::from(LOOK_DENSITY.get());
     match e.kind {
@@ -189,7 +190,7 @@ fn dense_look(e: Effect, brow: Brow, inks: &Inks, emit: &mut impl FnMut(ArtPoint
             stamp(DUST, x, y, emit, (inks.dust, 1.0));
         }
         EffectKind::SubagentCap(cap) => cap_look(cap, brow, emit),
-        // A creature's riders have no head, so `look` plots them as the classic
+        // A creature's riders have no brow, so `look` plots them as the classic
         // does; steam isn't drawn here.
         EffectKind::PetHeart | EffectKind::SteamPuff | EffectKind::MascotBubble => {}
     }

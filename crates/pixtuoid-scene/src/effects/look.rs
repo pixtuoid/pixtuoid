@@ -205,7 +205,7 @@ fn plot_sleep_z(plot: &mut impl FnMut(u16, u16, Rgb, f32), at: Point, phase_ms: 
         return;
     };
     let rise = (t * f32::from(SLEEP_Z_MAX_RISE)) as u16;
-    let z_y = at.y.saturating_sub(rise + 3);
+    let z_y = at.y.saturating_sub(rise + SLEEP_Z_1X.height());
     for (dx, dy) in SLEEP_Z_1X.inked() {
         plot(at.x + dx, z_y + dy, z_color, alpha);
     }

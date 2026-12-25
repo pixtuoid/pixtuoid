@@ -873,8 +873,8 @@ fn the_dense_looks_keep_their_places() {
     looks_keep_their_places(test_office().max_density_variant().get());
 }
 
-/// [`the_dense_looks_keep_their_places`] on the base art, which draws its own
-/// z beside the head.
+/// [`the_dense_looks_keep_their_places`] on the base art, which draws the shared
+/// looks.
 #[test]
 fn the_base_looks_keep_their_places() {
     looks_keep_their_places(1);
@@ -3207,7 +3207,7 @@ fn a_dressed_figure_at_a_top_insets_edge_keeps_its_hair_off_it() {
         .map(|i| pixtuoid_core::AgentId::from_transcript_path(&format!("/style/{i}.jsonl")))
         .find(|&id| {
             crate::character::dress_for(&base, id, walk.frame, walk.head, walk.density)
-                .is_some_and(|d| d.rise() > 0)
+                .is_some_and(|d| d.rise > 0)
         })
         .expect("a style whose hair rises over the frame");
     let (_, pack, frames, _) = sit_down_as(base.clone(), crate::layout::Facing::South, 0, id);

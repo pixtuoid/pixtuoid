@@ -64,7 +64,7 @@ pub(crate) const SLEEP_Z_RISE_MS: u64 = 2000;
 /// How long a sleep z takes to fade in at the head, its strongest once it has.
 pub(crate) const SLEEP_Z_FADE_IN_MS: u64 = 150;
 const SLEEP_Z_REST_MS: u64 = 400;
-const SLEEP_Z_CYCLE_MS: u64 = SLEEP_Z_RISE_MS + SLEEP_Z_REST_MS;
+pub(crate) const SLEEP_Z_CYCLE_MS: u64 = SLEEP_Z_RISE_MS + SLEEP_Z_REST_MS;
 
 /// The z over a sleeper, or `None` while it rests: `at` is its west column and
 /// the row its foot sets off from. The `seed` staggers sleepers so their z's

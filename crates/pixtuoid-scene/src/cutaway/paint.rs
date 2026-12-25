@@ -1306,7 +1306,7 @@ fn paint_door(at: Point, frame: usize, pack: &OfficeArt, scale: RenderScale, buf
 
 /// The neon sign over `at`. At base density its border is the tube, as the
 /// classic draws it; denser, the tube is a one-pixel lit core between two
-/// pixels of its hue.
+/// pixels of its `edge`.
 fn paint_neon(
     at: Bounds,
     [tube, edge, interior]: [crate::sprite::Rgb; 3],

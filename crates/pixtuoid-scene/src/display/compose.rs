@@ -558,8 +558,8 @@ fn bulb_at(
 /// Where a piece meets the ground, as the shadow it casts there: on the row under
 /// its south edge, a standing figure's under its feet. A sitter is grounded by
 /// what they sit on, which casts its own: a desk chair a sitter carries, under
-/// the chair. Walls, windows, the elevator and what hangs on a wall meet
-/// no ground.
+/// the chair. Walls, windows, the elevator, what hangs on a wall and what stands
+/// on a desk meet no ground.
 pub(crate) fn ground_shadow(
     span: Span,
     kind: &PieceKind,
@@ -1332,7 +1332,7 @@ fn push_characters(
         let hair = key
             .dress
             .as_ref()
-            .map_or(0, |d| d.rise().div_ceil(key.frame.density.get()))
+            .map_or(0, |d| d.rise.div_ceil(key.frame.density.get()))
             .min(at.y.saturating_sub(layout.inner.y));
         let top = crate::layout::Point {
             x: at.x,

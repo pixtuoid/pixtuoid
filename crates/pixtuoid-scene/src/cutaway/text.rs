@@ -7,7 +7,7 @@
 //! (`scripts/gen-fonts.py`); a symbol is an icon, not a glyph
 //! ([`paint_icon`]). [`grid`](super::grid) paints screen text in it too.
 
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::{compose, decompose_canonical};
 
 use crate::sprite::{Rgb, RgbBuffer};
 
@@ -80,21 +80,49 @@ fn by_hand(c: char) -> Option<Rows> {
     Some(art.map(|ink| ink << (u8::BITS - u32::from(GLYPH_W))))
 }
 
-/// What `cluster`'s `n` cells show, each glyph with the cells it takes. It is
-/// composed first ([UAX #15](https://www.unicode.org/reports/tr15/)'s NFC), since
-/// the font holds no combining marks. When its characters' own cells add up to
-/// `n`, each draws in its own: a letter whose accent composes with none, or a
-/// letter and a halfwidth sound mark. Otherwise, as with a VS16 heart or a ZWJ
-/// sequence, it is one box `n` cells wide.
-pub(crate) fn glyphs(cluster: &str, n: u16) -> impl Iterator<Item = (Rows, u16)> + '_ {
-    let own = |c: char| cells(c.encode_utf8(&mut [0; 4]));
-    let fits = cluster.nfc().map(own).sum::<u16>() == n;
-    let each = cluster
-        .nfc()
-        .filter(move |_| fits)
-        .map(move |c| (c, own(c)))
-        .filter(|&(_, k)| k > 0)
-        .map(move |(c, k)| (glyph(c).unwrap_or_else(|| tofu(k)), k));
+/// The characters `cluster` is drawn with. One the face lacks is taken apart into
+/// its letter and marks, a mark joins its letter where the face has the two as
+/// one, and any other is left out: the face has no mark alone. A shaper picks its
+/// glyphs so too
+/// ([HarfBuzz](https://github.com/harfbuzz/harfbuzz/blob/15.2.0/src/hb-ot-shape-normalize.cc#L47-L50)).
+/// Unicode's NFC would join a letter to marks the face lacks it with.
+fn spelled(cluster: &str) -> Vec<char> {
+    let mut drawn: Vec<char> = Vec::new();
+    let mut add = |c: char| {
+        let whole = drawn.last().and_then(|&letter| compose(letter, c));
+        if let Some(whole) = whole.filter(|&w| glyph(w).is_some()) {
+            drawn.pop();
+            drawn.push(whole);
+        } else if own_cells(c) > 0 {
+            drawn.push(c);
+        }
+    };
+    for c in cluster.chars() {
+        if glyph(c).is_some() {
+            add(c);
+        } else {
+            decompose_canonical(c, &mut add);
+        }
+    }
+    drawn
+}
+
+/// The cells `c` takes alone.
+fn own_cells(c: char) -> u16 {
+    cells(c.encode_utf8(&mut [0; 4]))
+}
+
+/// What `cluster`'s `n` cells show, each glyph with the cells it takes. When its
+/// [`spelled`] characters' own cells add up to `n`, each draws in its own, a
+/// halfwidth sound mark beside its letter. Otherwise, as with a VS16 heart or a
+/// ZWJ sequence, it is one box `n` cells wide.
+pub(crate) fn glyphs(cluster: &str, n: u16) -> impl Iterator<Item = (Rows, u16)> {
+    let chars = spelled(cluster);
+    let fits = chars.iter().map(|&c| own_cells(c)).sum::<u16>() == n;
+    let each = chars.into_iter().filter(move |_| fits).map(|c| {
+        let k = own_cells(c);
+        (glyph(c).unwrap_or_else(|| tofu(k)), k)
+    });
     each.chain((!fits).then(|| (tofu(n), n)))
 }
 
@@ -561,8 +589,6 @@ mod tests {
         );
     }
 
-    /// A name spelled decomposed, as a folder made through macOS's Foundation
-    /// is, draws as its composed form does.
     #[cfg(feature = "pixel-font")]
     #[test]
     fn a_decomposed_name_draws_as_its_composed_form() {
@@ -570,9 +596,21 @@ mod tests {
             ("\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}", "한글"),
             ("\u{30ab}\u{3099}\u{30a4}\u{30c8}\u{3099}", "ガイド"),
             ("cafe\u{301}", "café"),
+            ("Vie\u{323}\u{302}t", "Việt"),
         ] {
             assert_eq!(cells(decomposed), cells(composed), "{composed}");
             assert_eq!(ink(decomposed), ink(composed), "{composed}");
+        }
+    }
+
+    /// The font has no letter with a dot below, no `u` with a horn and no `d` with
+    /// a caron.
+    #[cfg(feature = "pixel-font")]
+    #[test]
+    fn a_letter_the_font_lacks_draws_with_the_accents_it_has() {
+        for (name, drawn) in [("Việt", "Viêt"), ("đường", "đuơng"), ("ďábel", "dábel")]
+        {
+            assert_eq!(ink(name), ink(drawn), "{name}");
         }
     }
 

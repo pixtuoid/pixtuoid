@@ -5435,14 +5435,8 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
                     mark.look(&mut |p, size, _, _| {
                         let (x, y) = (p.x * art, p.y * art);
                         for b in &badges {
-                            let [w, h] = [map.cell.w, map.cell.h].map(i32::from);
-                            let (left, top) = (i32::from(b.x) * w, i32::from(b.y) * h);
-                            let clear = x >= left + i32::from(b.w) * w
-                                || x + size * art <= left
-                                || y >= top + i32::from(b.h) * h
-                                || y + size * art <= top;
                             assert!(
-                                clear,
+                                !cells_cover(*b, map, (x, y, size * art)),
                                 "{terminal:?}, third {third}, {map:?}: ({x}, {y}) of {:?} is under {b:?}",
                                 mark.effect
                             );
@@ -5454,28 +5448,36 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
     }
 }
 
-/// How many squares of `z` there are, each `(x, y, side)` in `map`'s real
-/// pixels, and how many of them the cells of `badge` cover, its line as a
-/// terminal writes it.
+/// Whether `line`'s cells cover any of the square at `(x, y)`, its side third,
+/// all in `map`'s real pixels.
+fn cells_cover(
+    line: crate::display::cells::CellRect,
+    map: crate::display::cells::CellMap,
+    (x, y, side): (i32, i32, i32),
+) -> bool {
+    let [w, h] = [map.cell.w, map.cell.h].map(i32::from);
+    let (left, top) = (i32::from(line.x) * w, i32::from(line.y) * h);
+    let (right, bottom) = (left + i32::from(line.w) * w, top + i32::from(line.h) * h);
+    x < right && left < x + side && y < bottom && top < y + side
+}
+
+/// How many squares of `z` there are, each as [`cells_cover`] takes it, and how
+/// many of them the longest line `badge` can hold covers.
 fn z_under_its_badge(
     z: &[(i32, i32, i32)],
     badge: &crate::display::Badge,
     map: crate::display::cells::CellMap,
 ) -> (usize, usize) {
-    use crate::display::text::cells;
-    let marker = cells(crate::badge::BADGE_MARKER.encode_utf8(&mut [0; 4]));
-    let line = badge.line_at(marker + cells(badge.name.text()), map);
-    let [w, h] = [map.cell.w, map.cell.h].map(i32::from);
-    let (left, top) = (i32::from(line.x) * w, i32::from(line.y) * h);
-    let (right, bottom) = (left + i32::from(line.w) * w, top + i32::from(line.h) * h);
-    let under = z
-        .iter()
-        .filter(|&&(x, y, side)| x < right && left < x + side && y < bottom && top < y + side);
+    let line = badge.line_at(crate::badge::BADGE_CELLS, map);
+    let under = z.iter().filter(|&&square| cells_cover(line, map, square));
     (z.len(), under.count())
 }
 
+/// The frames of its z's cycle [`through_a_sleepers_z`] meets each sleeper at.
+const Z_STEPS: u64 = 24;
+
 /// `check` for one sleeper at a desk of each facing, named for its project,
-/// every 100 ms of its z's cycle: the frame, the layout and the pack, and the
+/// through its z's cycle: the frame, the layout and the pack, and the
 /// badge the classic hangs.
 fn through_a_sleepers_z(
     mut check: impl FnMut(&SimFrame, &SceneLayout, &OfficeArt, &crate::display::Badge),
@@ -5496,8 +5498,9 @@ fn through_a_sleepers_z(
             slot.label = "cc\u{b7}pixtuoid".into();
         }
         let mut owned = OwnedSimStores::new();
-        for step in 0..24u64 {
-            let at = now + std::time::Duration::from_millis(100 * step);
+        for step in 0..Z_STEPS {
+            let into = crate::effects::SLEEP_Z_CYCLE_MS * step / Z_STEPS;
+            let at = now + std::time::Duration::from_millis(into);
             let (frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, at);
             let drawn = paint_drawn(&owned, &scene, &layout, &pack, at, &frame);
             let [badge] = &drawn.badges[..] else {
@@ -5539,13 +5542,16 @@ fn a_terminal_s_badge_cells_leave_the_cutaway_s_z_whole() {
             let mut z = Vec::new();
             r.look(&mut |p, side, _, _| z.push((p.x * art, p.y * art, side * art)));
             let (all, under) = z_under_its_badge(&z, &list.badges()[0], map);
-            shown += usize::from(all > 0);
+            shown += u64::from(all > 0);
             if under > 0 {
                 hidden.push((r.effect.phase, format!("{under}/{all}")));
             }
         }
     });
-    assert!(shown > 24, "premise: both sleepers' z's were met: {shown}");
+    assert!(
+        shown > Z_STEPS,
+        "premise: more z's than one sleeper shows: {shown}"
+    );
     assert!(
         hidden.is_empty(),
         "the badge covers the z in {} of {shown} frames (ms into its rise, pixels): {hidden:?}",
@@ -5569,13 +5575,16 @@ fn a_terminal_s_badge_cells_leave_the_classic_s_z_whole() {
                 z.push((i32::from(x), i32::from(y), 1));
             });
             let (all, under) = z_under_its_badge(&z, badge, CellMap::HALF_BLOCK);
-            shown += usize::from(all > 0);
+            shown += u64::from(all > 0);
             if under > 0 {
                 hidden.push((e.phase, format!("{under}/{all}")));
             }
         }
     });
-    assert!(shown > 24, "premise: both sleepers' z's were met: {shown}");
+    assert!(
+        shown > Z_STEPS,
+        "premise: more z's than one sleeper shows: {shown}"
+    );
     assert!(
         hidden.is_empty(),
         "the badge covers the z in {} of {shown} frames (ms into its rise, pixels): {hidden:?}",
