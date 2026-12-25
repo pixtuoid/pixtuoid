@@ -1003,6 +1003,51 @@ fn duplicate_session_start_never_overwrites_established_cwd_or_label() {
     assert_eq!(&*slot.label, "cc·repo-a");
 }
 
+/// A desk its folder named goes by the new one, however the watcher sent the
+/// old name, and a title stays.
+#[test]
+fn a_moved_session_takes_its_new_folder_and_the_name_the_old_one_gave() {
+    for (name, want) in [
+        (None, "cc·repo-b"),
+        (Some("cc·repo-a"), "cc·repo-b"),
+        (Some("fix login"), "fix login"),
+    ] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let id = AgentId::from_parts("claude-code", "sess");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let moved = AgentEvent::Moved {
+            agent_id: id,
+            cwd: PathBuf::from("/Users/me/repo-b"),
+        };
+        r.apply(&mut scene, moved.clone(), t0, Transport::Jsonl);
+        assert!(scene.agents.is_empty(), "a move registers nobody");
+
+        let start = AgentEvent::SessionStart {
+            agent_id: id,
+            source: "claude-code".into(),
+            session_id: "sess".into(),
+            cwd: PathBuf::from("/Users/me/repo-a"),
+            parent_id: None,
+        };
+        r.apply(&mut scene, start, t0, Transport::Hook);
+        if let Some(label) = name {
+            let rename = AgentEvent::Rename {
+                agent_id: id,
+                label: label.into(),
+            };
+            r.apply(&mut scene, rename, t0, Transport::Jsonl);
+        }
+        // The CLIs repeat the line.
+        for _ in 0..2 {
+            r.apply(&mut scene, moved.clone(), t0, Transport::Jsonl);
+        }
+        let slot = scene.agents.get(&id).unwrap();
+        assert_eq!(&*slot.cwd, std::path::Path::new("/Users/me/repo-b"));
+        assert_eq!(&*slot.label, want);
+    }
+}
+
 #[test]
 fn backfill_does_not_clobber_a_renamed_label() {
     let mut scene = SceneState::uniform(4);

@@ -557,12 +557,10 @@ pub(super) async fn walk_jsonl(
             };
             emit_registration(path, source, decoders, seen, tx, head).await;
         }
-        if let Some(label) = (life.iter().rev()).find_map(|ev| match ev {
-            AgentEvent::Rename { agent_id, label } if *agent_id == own => Some(label),
-            _ => None,
-        }) && let Some(Sight::Claimed(registration)) = seen.lock().await.get_mut(path)
-        {
-            registration.label = Some(label.clone());
+        if let Some(Sight::Claimed(registration)) = seen.lock().await.get_mut(path) {
+            for ev in life.iter().filter(|ev| ev.agent_id() == own) {
+                follow(registration, ev, path, decoders);
+            }
         }
         // A read that registers nothing sends no `SessionStart` of its own, a
         // start a decoder bears (copilot's `session.resume`) refused as the
@@ -705,6 +703,25 @@ async fn emit_registration(
     let _ = tx.send((Transport::Jsonl, named)).await;
 }
 
+/// Take into `path`'s `registration` what `ev` says of its session since: a
+/// rename, or a move, whose folder names the session where the old one did.
+fn follow(registration: &mut Registration, ev: &AgentEvent, path: &Path, decoders: SourceDecoders) {
+    let AgentEvent::SessionStart { source, cwd, .. } = &mut registration.start else {
+        return;
+    };
+    match ev {
+        AgentEvent::Rename { label, .. } => registration.label = Some(label.clone()),
+        AgentEvent::Moved { cwd: to, .. } => {
+            let named_by = |cwd| (decoders.derive_label)(path, source, cwd);
+            if registration.label.as_deref() == Some(named_by(cwd).as_str()) {
+                registration.label = Some(named_by(to));
+            }
+            cwd.clone_from(to);
+        }
+        _ => {}
+    }
+}
+
 /// Read a file's first [`HEAD_BYTES`]. Returned raw because first-sight pulls
 /// TWO fields out of the same bytes (`cwd`, and the head label for a source
 /// that names its session there) — one read, not one per field.
@@ -763,8 +780,8 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span and re-emit what the skip buried: its
 /// IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a
-/// start or a keyed end, each child end, its last ultracode setting, and each
-/// agent's last model and level. Mid-attach to a delegating session whose backlog exceeds
+/// start or a keyed end, each child end, its last ultracode setting, its last
+/// move, and each agent's last model and level. Mid-attach to a delegating session whose backlog exceeds
 /// `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving the
 /// reducer no Task in flight: the parent never shows Delegating and the b1
 /// completion cascade never arms. A re-emitted start shows the turn the session
@@ -788,6 +805,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
+    let mut last_move = None;
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
     let parsed = crate::source::admit::lines(&buf)
@@ -826,6 +844,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
                 }
                 // No TTL ends ultracode, so a buried exit would leave it on.
                 AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
+                AgentEvent::Moved { .. } => last_move = Some(ev),
                 // Nothing else restores a buried model or level until the
                 // source names it again, and a line may name only one. Kept per
                 // agent: a copilot child writes into its root's file.
@@ -841,6 +860,11 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
                 _ => {}
             }
         }
+    }
+    if let Some(moved) = &last_move
+        && let Some(Sight::Claimed(registration)) = ctx.seen.lock().await.get_mut(path)
+    {
+        follow(registration, moved, path, decoders);
     }
     // A start precedes the dispatches of its turn, and an end follows them.
     let (start, end) = match last_bracket {
@@ -858,6 +882,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
         .chain(end)
         .chain(ended)
         .chain(last_ultracode)
+        .chain(last_move)
         .chain(info);
     for ev in start.into_iter().chain(rest) {
         debug!(path = ?path, event = ?ev, "re-emitting from the oversized tail");

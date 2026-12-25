@@ -264,6 +264,10 @@ fn resolve_claude_config_dir(
 const ASSISTANT: &str = "assistant";
 const USER: &str = "user";
 const ATTACHMENT: &str = "attachment";
+/// The folder `/cd` or an entered worktree took the session to
+/// (<https://code.claude.com/docs/en/permissions#move-the-session-to-another-directory>),
+/// written over and over. A line's own `cwd` also follows a Bash `cd`.
+const RELOCATED: &str = "relocated";
 const MESSAGE: &str = "message";
 
 /// The CC transcript types whose `message` payload this module decodes. CC's
@@ -378,6 +382,15 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
 
     if let Some(label) = attribution_label(obj) {
         out.push(AgentEvent::Rename { agent_id, label });
+    }
+
+    if ty == RELOCATED
+        && let Some(cwd) = required(source, RELOCATED, "relocatedCwd", |k| non_empty(obj, k))
+    {
+        out.push(AgentEvent::Moved {
+            agent_id,
+            cwd: cwd.into(),
+        });
     }
 
     if ty == ATTACHMENT

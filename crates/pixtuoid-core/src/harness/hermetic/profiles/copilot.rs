@@ -116,6 +116,17 @@ pub(crate) const PROFILE: Profile = Profile {
             },
         },
         Scenario {
+            name: "move",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: &[],
+            turn: Turn {
+                second: Some(Second::Prompt("/cd moved")),
+                seed: Some("move"),
+                ..Turn::PROFILE
+            },
+        },
+        Scenario {
             name: "effort",
             shape: Shape::ToolRun,
             surface: Surface::Headless,

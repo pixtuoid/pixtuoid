@@ -224,6 +224,16 @@ pub enum AgentEvent {
         /// The label, minted as a [`Rename`](Self::Rename)'s is.
         label: String,
     },
+    /// The session moved to another folder and runs on there (Claude Code's and
+    /// Copilot's `/cd`). A start that repeats never replaces a slot's folder;
+    /// this does, and the name the old folder gave it. An absent slot stays
+    /// absent.
+    Moved {
+        /// The agent that moved.
+        agent_id: AgentId,
+        /// The folder it works in now.
+        cwd: PathBuf,
+    },
     /// A parent's word that `agent_id` is its child and runs on past the
     /// dispatch that names it: that call's end is not its end, and a slot it
     /// registers later links under the parent. It links an unlinked
@@ -600,6 +610,7 @@ impl AgentEvent {
             AgentEvent::ModelInfo { agent_id, .. } => *agent_id,
             AgentEvent::ModelHint { agent_id, .. } => *agent_id,
             AgentEvent::Ultracode { agent_id, .. } => *agent_id,
+            AgentEvent::Moved { agent_id, .. } => *agent_id,
             AgentEvent::Usage { agent_id, .. } => *agent_id,
             AgentEvent::Backlog { agent_id, .. } => *agent_id,
         }
@@ -630,6 +641,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
+            | AgentEvent::Moved { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::Backlog { .. } => false,
         }
@@ -699,6 +711,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
+            | AgentEvent::Moved { .. }
             | AgentEvent::Backlog { .. } => (None, None),
         };
         MergeKeysMut { id, turn, parent }

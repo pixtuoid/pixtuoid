@@ -3,43 +3,46 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 14653693191930098719
+    agent_id: 16830428685356928131
     source: copilot
-    session_id: ea57347e-7721-4de2-a6e4-ddb2a4d45455
+    session_id: 94c5b750-0519-4282-9541-3b5c95151e1f
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
+- Moved:
+    agent_id: 16830428685356928131
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 14653693191930098719
+    agent_id: 16830428685356928131
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 14653693191930098719
-    fresh_tokens: 5665
-    reading_id: c5c5bf17-2185-4b12-963b-1a37f4325e6b
+    agent_id: 16830428685356928131
+    fresh_tokens: 14954
+    reading_id: 4a7306c6-2ba7-449f-b42f-be705d6d4709
 - ToolUseStart:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 16830428685356928131
+    tool_use_id: call_veiC8nAsaOzYq8Cu
     detail:
       Generic:
         display: "bash: rm NOTE.txt"
 - UserActionRequest:
-    agent_id: 14653693191930098719
+    agent_id: 16830428685356928131
     reason: "permission: shell"
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    tool_use_id: call_veiC8nAsaOzYq8Cu
 - ToolUseEnd:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 16830428685356928131
+    tool_use_id: call_veiC8nAsaOzYq8Cu
 - ToolUseEnd:
-    agent_id: 14653693191930098719
-    tool_use_id: call_uvQzcvYvimcR9eAC
+    agent_id: 16830428685356928131
+    tool_use_id: call_veiC8nAsaOzYq8Cu
 - ModelInfo:
-    agent_id: 14653693191930098719
+    agent_id: 16830428685356928131
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 14653693191930098719
-    fresh_tokens: 5698
-    reading_id: de1de3b4-9022-40af-8f1c-f75f3401f213
+    agent_id: 16830428685356928131
+    fresh_tokens: 15002
+    reading_id: 55f50902-6673-42e2-8e57-c615aaa539a4
 - SessionEnd:
-    agent_id: 14653693191930098719
+    agent_id: 16830428685356928131
     as_child: false

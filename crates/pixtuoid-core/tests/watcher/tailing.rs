@@ -1,15 +1,17 @@
-use std::time::Duration;
+use std::path::Path;
+use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use pixtuoid_core::Reducer;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Transport;
 
 use crate::{
-    TRAIL, collect_for, collect_until, copilot_start_line, copilot_tool_line, spawn_copilot,
-    starts_call,
+    TRAIL, Watched, append, collect_for, collect_until, copilot_start_line, copilot_tool_line,
+    spawn_copilot, starts_call, write_lines,
 };
 
 #[tokio::test]
@@ -219,5 +221,65 @@ async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
     })
     .await;
     std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o755)).unwrap();
+    handle.abort();
+}
+
+/// Copilot's `/cd`, `/worktree` and `/move` take the running session to another
+/// folder, which one line names (`ContextChangedEvent`, 1.0.129's
+/// `schemas/session-events.schema.json:7707`): the slot follows it, keeps it
+/// past the next read's repeated registration, and a restart reads it too.
+#[tokio::test]
+async fn a_moved_copilot_session_goes_by_its_new_folder() {
+    let dir = TempDir::new().unwrap();
+    let session_dir = dir.path().join("ses-abc");
+    tokio::fs::create_dir_all(&session_dir).await.unwrap();
+    let transcript = session_dir.join("events.jsonl");
+    write_lines(
+        &transcript,
+        &[
+            copilot_start_line("ses-abc", "/work/old"),
+            copilot_tool_line("before", "bash"),
+        ],
+    )
+    .await;
+    let watch = || {
+        let (tx, rx) = mpsc::channel(64);
+        let handle = spawn_copilot(dir.path().to_path_buf(), tx);
+        (handle, Watched::new(rx, Reducer::new(), SystemTime::now()))
+    };
+    let goes_by = |fold: &Watched| {
+        let slots: Vec<_> = fold.scene.agents.values().collect();
+        let [slot] = slots[..] else {
+            panic!("{} slots", slots.len());
+        };
+        (slot.cwd.to_path_buf(), slot.label.to_string())
+    };
+    let old = (Path::new("/work/old").to_path_buf(), "cp·old".to_owned());
+    let new = (Path::new("/work/new").to_path_buf(), "cp·new".to_owned());
+
+    let (handle, mut live) = watch();
+    live.until("the first folder", starts_call("before")).await;
+    assert_eq!(goes_by(&live), old);
+
+    let moved = serde_json::json!({
+        "type": "session.context_changed",
+        "data": { "cwd": "/work/new" }
+    });
+    let after = copilot_tool_line("after", "bash");
+    append(&transcript, &format!("{moved}\n{after}\n"));
+    live.until("the move", starts_call("after")).await;
+    assert_eq!(goes_by(&live), new, "the move");
+
+    append(
+        &transcript,
+        &format!("{}\n", copilot_tool_line("later", "bash")),
+    );
+    live.until("the read after it", starts_call("later")).await;
+    assert_eq!(goes_by(&live), new, "the read after it");
+    handle.abort();
+
+    let (handle, mut restarted) = watch();
+    restarted.until("a restart", starts_call("later")).await;
+    assert_eq!(goes_by(&restarted), new, "a restart");
     handle.abort();
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::AgentId;
-use crate::source::decoder::label_prefix_for;
+use crate::source::decoder::{derive_prefixed_label, label_prefix_for};
 use crate::source::registry::{ChildEndInference, SourceCaps};
 use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
@@ -190,6 +190,19 @@ fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
             slot.label = derived;
         }
     }
+}
+
+/// Take `slot` to `cwd`, and the name its old folder gave it to the new one's.
+/// The name is compared, not its provenance: the watcher sends a folder's name
+/// as a rename, like a title.
+fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
+    let old = derive_prefixed_label(&slot.source, &slot.cwd);
+    let new = crate::state::SlotLabel::cwd_derived(derive_prefixed_label(&slot.source, cwd));
+    if *slot.label == *old || slot.label.yields_to(&new) {
+        slot.label = new;
+    }
+    slot.cwd = Arc::from(cwd);
+    slot.unknown_cwd = false;
 }
 
 /// Link an existing `slot` under the `parent` [`Reducer::resolve_parent_link`]
@@ -560,6 +573,11 @@ impl Reducer {
                     && !self.corr.model_set_by_info.contains(&agent_id)
                 {
                     slot.model = Some(Arc::from(model));
+                }
+            }
+            AgentEvent::Moved { agent_id, cwd } => {
+                if let Some(slot) = scene.agents.get_mut(&agent_id) {
+                    move_slot(slot, &cwd);
                 }
             }
             AgentEvent::Ultracode { agent_id, on } => {

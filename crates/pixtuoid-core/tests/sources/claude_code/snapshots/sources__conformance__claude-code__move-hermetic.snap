@@ -1,0 +1,73 @@
+---
+source: crates/pixtuoid-core/tests/sources/conformance.rs
+expression: events
+---
+- ModelInfo:
+    agent_id: 14888208764911935443
+    model: claude-opus-5-5
+    effort: medium
+- Usage:
+    agent_id: 14888208764911935443
+    fresh_tokens: 10988
+    reading_id: msg_Dxytsx9-Ndor2OxO
+    copy_id: msg_Dxytsx9-Ndor2OxO
+- ToolUseStart:
+    agent_id: 14888208764911935443
+    tool_use_id: toolu_LFitcxwWtWVRTsbx
+    detail:
+      Generic:
+        display: "Read: NOTE.txt"
+    copy_id: toolu_LFitcxwWtWVRTsbx
+- ToolUseEnd:
+    agent_id: 14888208764911935443
+    tool_use_id: toolu_LFitcxwWtWVRTsbx
+- ModelInfo:
+    agent_id: 14888208764911935443
+    model: claude-opus-5-5
+    effort: medium
+- Usage:
+    agent_id: 14888208764911935443
+    fresh_tokens: 10991
+    reading_id: msg_FLY0gRwn-g6k_0e2
+    copy_id: msg_FLY0gRwn-g6k_0e2
+- Moved:
+    agent_id: 14888208764911935443
+    cwd: /private/tmp/pixtuoid-capture/proj/moved
+- Moved:
+    agent_id: 14888208764911935443
+    cwd: /private/tmp/pixtuoid-capture/proj/moved
+- SessionStart:
+    agent_id: 14888208764911935443
+    source: claude-code
+    session_id: 0b1ab5cf-2012-45e0-be02-6d8331edfce9
+    cwd: /private/tmp/pixtuoid-capture/proj
+    parent_id: ~
+- ModelHint:
+    agent_id: 14888208764911935443
+    model: claude-opus-5-5
+- Identity:
+    agent_id: 14888208764911935443
+    source: claude-code
+    session_id: 0b1ab5cf-2012-45e0-be02-6d8331edfce9
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUsePending:
+    agent_id: 14888208764911935443
+    tool_use_id: toolu_LFitcxwWtWVRTsbx
+    tool_name: Read
+- ToolUseStart:
+    agent_id: 14888208764911935443
+    tool_use_id: toolu_LFitcxwWtWVRTsbx
+    detail:
+      Generic:
+        display: "Read: NOTE.txt"
+- Identity:
+    agent_id: 14888208764911935443
+    source: claude-code
+    session_id: 0b1ab5cf-2012-45e0-be02-6d8331edfce9
+    cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUseEnd:
+    agent_id: 14888208764911935443
+    tool_use_id: toolu_LFitcxwWtWVRTsbx
+- SessionEnd:
+    agent_id: 14888208764911935443
+    as_child: false

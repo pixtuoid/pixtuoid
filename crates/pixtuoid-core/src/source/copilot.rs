@@ -177,6 +177,8 @@ pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
 
 const SESSION_START: &str = "session.start";
 const SESSION_RESUME: &str = "session.resume";
+/// Its `data` is the `context` a start carries.
+const SESSION_CONTEXT_CHANGED: &str = "session.context_changed";
 const TOOL_EXECUTION_START: &str = "tool.execution_start";
 const TOOL_EXECUTION_COMPLETE: &str = "tool.execution_complete";
 const PERMISSION_REQUESTED: &str = "permission.requested";
@@ -231,12 +233,28 @@ pub(crate) fn decode_copilot_line(
         }
         // The id rides the path: a resume keeps the sessionId, and its
         // `ResumeData` carries none.
-        SESSION_RESUME => vec![root_start(
-            root,
-            source,
-            &copilot_id_from_path(Path::new(transcript_path)),
-            data,
-        )],
+        SESSION_RESUME => {
+            let id = copilot_id_from_path(Path::new(transcript_path));
+            let start = root_start(root, source, &id, data);
+            // A session moved before it was resumed: its file opens on the old folder.
+            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Moved {
+                agent_id: root,
+                cwd,
+            });
+            std::iter::once(start).chain(moved).collect()
+        }
+        // `/cd`, `/worktree` and `/move`; also written, with the folder as it
+        // was, when only the branch changes (`ContextChangedEvent`, 1.0.129's
+        // `schemas/session-events.schema.json:7707`).
+        SESSION_CONTEXT_CHANGED => required(source, SESSION_CONTEXT_CHANGED, "cwd", |k| {
+            data.and_then(|d| str_at(d, k))
+        })
+        .map(|cwd| AgentEvent::Moved {
+            agent_id: root,
+            cwd: cwd.into(),
+        })
+        .into_iter()
+        .collect(),
         TOOL_EXECUTION_START => {
             let Some(d) = required(source, TOOL_EXECUTION_START, DATA, |k| obj.get(k)) else {
                 return vec![];
@@ -441,6 +459,7 @@ mod tests {
         for kind in [
             SESSION_START,
             SESSION_RESUME,
+            SESSION_CONTEXT_CHANGED,
             TOOL_EXECUTION_START,
             TOOL_EXECUTION_COMPLETE,
             PERMISSION_REQUESTED,
@@ -563,13 +582,15 @@ mod tests {
                     parent_id,
                     ..
                 },
+                AgentEvent::Moved { cwd: moved, .. },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(session_id, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
                 assert_eq!(cwd, Path::new(r"d:\contentforge-fullstack (1)"));
                 assert_eq!(*parent_id, None);
+                assert_eq!(moved, cwd, "the file opens on the folder it was moved from");
             }
-            other => panic!("expected one SessionStart, got {other:?}"),
+            other => panic!("expected a SessionStart and its move, got {other:?}"),
         }
     }
 

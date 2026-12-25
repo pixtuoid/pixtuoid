@@ -125,6 +125,7 @@ impl<'a> Fact<'a> {
             | AgentEvent::Identity { .. }
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::Ultracode { .. }
+            | AgentEvent::Moved { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::Backlog { .. } => return None,
         };

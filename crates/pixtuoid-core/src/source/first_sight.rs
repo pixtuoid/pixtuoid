@@ -54,11 +54,12 @@ impl Sight {
 /// reads no head.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Registration {
-    /// The [`first_sight_start`] its first sight built.
+    /// The [`first_sight_start`] its first sight built, in the folder a read
+    /// last decoded a move to.
     pub(crate) start: AgentEvent,
     /// The label its reads last gave the session: first sight's, then any
-    /// `Rename` a read decoded for it since. `None` in the harness, which builds
-    /// no `NativeTranscript` label deriver.
+    /// `Rename` or move a read decoded for it since. `None` in the harness, which
+    /// builds no `NativeTranscript` label deriver.
     pub(crate) label: Option<String>,
     /// Whether its source's [`MetaFile`](crate::source::decoder::MetaFile) was
     /// read for it, which happens once: a re-registration resends no word of

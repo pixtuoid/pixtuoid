@@ -242,9 +242,12 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let (obj, event) = (hook.obj, hook.event);
     let key = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, key);
+    // Empty in a conversation with no workspace, such as a standalone one in
+    // `agy remote-control`.
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
-        obj.get(k)?.as_array()?.first()?.as_str()
+        obj.get(k)?.as_array()
     })
+    .and_then(|paths| paths.first()?.as_str())
     .unwrap_or("");
     let identity = || {
         AgentEvent::identity(
@@ -535,6 +538,30 @@ mod tests {
                 assert_eq!(cwd, Path::new("/repo"));
             }
             other => panic!("expected a SessionStart and its Identity, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_conversation_with_no_workspace_names_no_folder_and_is_no_drift() {
+        for (paths, drifts) in [
+            (serde_json::json!([]), false),
+            (serde_json::json!("/repo"), true),
+        ] {
+            let extra = serde_json::json!({ "workspacePaths": paths });
+            let mut out = Vec::new();
+            let logs = crate::test_capture::capture_logs(|| {
+                out = test_decode(SOURCE_NAME, &hook("SessionStart", extra)).unwrap();
+            });
+            assert!(
+                matches!(&out[..], [AgentEvent::SessionStart { cwd, .. }, AgentEvent::Identity { cwd: None, .. }]
+                    if cwd.as_os_str().is_empty()),
+                "{out:?}"
+            );
+            assert_eq!(
+                logs.contains(crate::source::drift::TARGET),
+                drifts,
+                "{logs}"
+            );
         }
     }
 

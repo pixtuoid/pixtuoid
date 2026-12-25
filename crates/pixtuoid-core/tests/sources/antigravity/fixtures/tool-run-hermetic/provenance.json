@@ -6,7 +6,7 @@
   "command": "just hermetic --record antigravity",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 58
+    "blanked": 59
   },
   "aimock": "1.50.0",
   "script": "tests/sources/antigravity/hermetic/tool-run.json",

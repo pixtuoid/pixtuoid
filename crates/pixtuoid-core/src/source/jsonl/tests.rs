@@ -2544,6 +2544,48 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
     assert_eq!(settings, [false], "{events:?}");
 }
 
+/// A move buried in a skip is re-emitted, and the path's next registration
+/// sends the new folder and its name: a desk the idle sweep removed comes back
+/// from it.
+#[tokio::test]
+async fn an_oversized_backlog_keeps_its_last_move() {
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc-big.jsonl");
+    let mut body = oversized_body(&[moved("/work/b"), moved("/work/new")]);
+    tokio::fs::write(&path, &body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let decoders = SourceDecoders {
+        decode_line: crate::source::claude_code::decode_cc_line,
+        derive_label: |_, _, cwd| cwd.display().to_string(),
+        ..t_decoders()
+    };
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    let events = walk().await;
+    let moves: Vec<_> = (events.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::Moved { cwd, .. } => Some(cwd.as_path()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moves, [Path::new("/work/new")], "{events:?}");
+
+    let call = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
+    body.push_str(&format!("{call}\n"));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let again = walk().await;
+    let resent: Vec<_> = (again.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::SessionStart { cwd, .. } => cwd.to_str(),
+            AgentEvent::LabelHint { label, .. } => Some(label),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(resent, ["/work/new"; 2], "{again:?}");
+}
+
 /// A child's end its CLI recorded in its parent's transcript, a delivered
 /// notice, is re-emitted from a skipped span: nothing else would end the
 /// child before the stale sweep.
