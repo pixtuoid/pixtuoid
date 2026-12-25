@@ -19,7 +19,7 @@ use pixtuoid_scene::floor::REST_TICK;
 pub(crate) enum Due {
     /// Paint the frame that fell due at this instant.
     Paint(Instant),
-    /// Feed the audio without painting: the window is occluded.
+    /// Feed the audio without painting: nobody sees the window.
     Hear,
 }
 
@@ -27,10 +27,14 @@ pub(crate) struct FrameClock {
     next: Instant,
     /// Whether the frame last due was held back by the flash hold.
     retry: bool,
-    /// Whether the window is occluded ([`winit::event::WindowEvent::Occluded`]):
-    /// nothing paints, and the audio still hears the office each
-    /// [`REST_TICK`], as a resting office's paints feed it.
+    /// Whether the window is occluded ([`winit::event::WindowEvent::Occluded`])
+    /// or, on Windows, minimized: nothing paints, and the audio still hears the
+    /// office each [`REST_TICK`], as a resting office's paints feed it.
     occluded: bool,
+    /// Whether the last paint due waits for its redraw. On Wayland, where no
+    /// event names an occluded window, winit holds one back for as long as the
+    /// compositor shows nothing of it.
+    unanswered: bool,
 }
 
 impl FrameClock {
@@ -41,6 +45,7 @@ impl FrameClock {
             next: now,
             retry: false,
             occluded: false,
+            unanswered: false,
         }
     }
 
@@ -49,8 +54,14 @@ impl FrameClock {
     pub(crate) fn set_occluded(&mut self, occluded: bool, now: Instant) {
         self.occluded = occluded;
         if !occluded {
+            self.unanswered = false;
             self.next = now;
         }
+    }
+
+    /// The redraw a [`Due::Paint`] asked for has come.
+    pub(crate) fn answered(&mut self) {
+        self.unanswered = false;
     }
 
     /// Whether the window is occluded, where a redraw paints nothing.
@@ -73,7 +84,8 @@ impl FrameClock {
     /// [`OfficeSession::until_next_paint`]: pixtuoid_scene::floor::OfficeSession::until_next_paint
     pub(crate) fn poll(&mut self, now: Instant, until: Option<Duration>) -> (Option<Due>, Instant) {
         let retry = std::mem::take(&mut self.retry);
-        let wait = if self.occluded {
+        let unseen = self.occluded || self.unanswered;
+        let wait = if unseen {
             REST_TICK
         } else if retry {
             PAINT_FRAME
@@ -81,9 +93,10 @@ impl FrameClock {
             until.unwrap_or(PAINT_FRAME)
         };
         if now >= self.next {
-            let due = if self.occluded {
+            let due = if unseen {
                 Due::Hear
             } else {
+                self.unanswered = true;
                 Due::Paint(self.next)
             };
             self.next = now + wait;
@@ -111,6 +124,7 @@ mod tests {
         while elapsed <= span {
             if let (Some(Due::Paint(_)), _) = clock.poll(t0 + elapsed, until) {
                 painted.push(elapsed);
+                clock.answered();
             }
             elapsed += step;
         }
@@ -159,6 +173,7 @@ mod tests {
         let mut clock = FrameClock::new(t0);
         let rest = Duration::from_secs(1);
         assert!(clock.poll(t0, Some(rest)).0.is_some()); // a rest paint, armed a second out
+        clock.answered();
         let soon = Duration::from_millis(10);
         let (paint, deadline) = clock.poll(t0 + soon, None);
         assert!(
@@ -181,6 +196,7 @@ mod tests {
         let rest = Duration::from_secs(1);
         let mut clock = FrameClock::new(t0);
         assert!(clock.poll(t0, Some(rest)).0.is_some());
+        clock.answered();
         clock.retry();
         let soon = t0 + Duration::from_millis(1);
         assert_eq!(clock.poll(soon, Some(rest)), (None, soon + PAINT_FRAME));
@@ -196,6 +212,7 @@ mod tests {
         let t0 = Instant::now();
         let mut clock = FrameClock::new(t0);
         let (_, deadline) = clock.poll(t0, None);
+        clock.answered();
         assert!(
             clock
                 .poll(deadline - Duration::from_nanos(1), None)
@@ -207,6 +224,22 @@ mod tests {
             Some(Due::Paint(deadline)),
             "due when armed"
         );
+    }
+
+    #[test]
+    fn a_paint_whose_redraw_is_held_back_hears_until_it_comes() {
+        let t0 = Instant::now();
+        let mut clock = FrameClock::new(t0);
+        let (due, mut deadline) = clock.poll(t0, None);
+        assert_eq!(due, Some(Due::Paint(t0)));
+        for _ in 0..3 {
+            let now = deadline;
+            deadline = now + REST_TICK;
+            assert_eq!(clock.poll(now, None), (Some(Due::Hear), deadline));
+        }
+        clock.answered();
+        let shown = deadline - REST_TICK / 2;
+        assert_eq!(clock.poll(shown, None), (None, shown + PAINT_FRAME));
     }
 
     /// An occluded window paints nothing, however busy its office, but hears

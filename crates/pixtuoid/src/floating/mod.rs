@@ -71,6 +71,8 @@ pub(crate) fn run(
             // Accessory: no Dock icon, doesn't steal focus — an ambient companion.
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder.with_activation_policy(ActivationPolicy::Accessory);
+            // Its Cmd+H would hide an app that has nothing left to click.
+            builder.with_default_menu(false);
         }
         let event_loop = builder
             .build()

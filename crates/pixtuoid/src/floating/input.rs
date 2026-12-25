@@ -14,10 +14,11 @@ use pixtuoid_scene::theme::Theme;
 
 /// `key` with `mods` held as the TUI reads it; `None` for a key it binds
 /// nothing to, or a Cmd chord, which a terminal keeps for itself and never
-/// hands the TUI.
+/// hands the TUI, but macOS's Cmd+Q, which quits.
 pub(crate) fn key(key: &Key, mods: ModifiersState) -> Option<(KeyCode, KeyModifiers)> {
     if mods.super_key() {
-        return None;
+        let quits = cfg!(target_os = "macos") && *key == Key::Character("q".into());
+        return quits.then_some((crate::panels::keys::QUIT, KeyModifiers::NONE));
     }
     let code = match key {
         Key::Named(named) => match named {
@@ -290,8 +291,12 @@ mod tests {
         assert_eq!(key(&Key::Named(NamedKey::F1), none), None);
         assert_eq!(
             key(&Key::Character("q".into()), ModifiersState::SUPER),
-            None,
-            "Cmd+Q is the platform's, never the TUI's q"
+            cfg!(target_os = "macos").then_some((KeyCode::Char('q'), KeyModifiers::NONE)),
+            "Cmd+Q quits on macOS alone"
+        );
+        assert_eq!(
+            key(&Key::Character("h".into()), ModifiersState::SUPER),
+            None
         );
     }
 

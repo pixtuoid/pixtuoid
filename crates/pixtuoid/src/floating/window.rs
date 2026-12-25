@@ -316,7 +316,10 @@ impl FloatingApp {
             (self.cursor.x, self.cursor.y),
             (size.width, size.height),
             &self.ui.modal(),
-            self.ui.now(),
+            super::offscreen::Pressing {
+                scale_factor: window.scale_factor(),
+                now: self.ui.now(),
+            },
         );
         if self.cursor_icon != Some(icon) {
             self.cursor_icon = Some(icon);
@@ -735,7 +738,9 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         match event {
             FloatingEvent::SceneChanged => self.request_redraw(),
             FloatingEvent::GpuFailed(message) => {
-                let failure = anyhow::anyhow!(message).context("the floating window's GPU failed");
+                let failure = anyhow::anyhow!(message).context(
+                    "the floating window's GPU failed (start it again, or `pixtuoid run` shows the office in the terminal)",
+                );
                 if self.failure.fail(failure) {
                     event_loop.exit();
                 }
@@ -786,10 +791,21 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::Occluded(occluded) => self.clock.set_occluded(occluded, Instant::now()),
-            WindowEvent::RedrawRequested => super::lifecycle::redraw(self),
+            WindowEvent::RedrawRequested => {
+                self.clock.answered();
+                super::lifecycle::redraw(self);
+            }
             // Windows gives a maximized window a new factor and no new size
             // (winit-0.30.13 `windows/event_loop.rs:2237-2280`).
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                // A minimized window keeps a size, one no office fits, and
+                // winit sends it no `Occluded` on Windows.
+                if cfg!(windows)
+                    && let Some(window) = &self.window
+                {
+                    let minimized = window.is_minimized() == Some(true);
+                    self.clock.set_occluded(minimized, Instant::now());
+                }
                 self.request_redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -825,9 +841,9 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         }
     }
 
-    /// The loop is ending, by a quit or by AppKit's terminate, which exits the
-    /// process once this returns (winit-0.30.13 `macos/menu.rs:66-72` binds
-    /// Cmd-Q to it, `macos/app_state.rs:166-171`).
+    /// The loop is ending, by a quit or by AppKit's terminate, as a logout
+    /// sends, which exits the process once this returns (winit-0.30.13
+    /// `macos/app_state.rs:166-171`).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         super::lifecycle::tear_down(self);
     }
@@ -850,7 +866,10 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 self.jank.due_at(at);
                 self.request_redraw();
             }
-            Some(Due::Hear) => self.hear(),
+            Some(Due::Hear) => {
+                self.jank.spend_due();
+                self.hear();
+            }
             None => {}
         }
     }
