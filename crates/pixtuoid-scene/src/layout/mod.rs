@@ -601,8 +601,8 @@ impl SceneLayout {
     ///
     /// # Panics
     ///
-    /// If the office is still sealed once the #566 guard has dropped every
-    /// decor that can seal it: a layout bug no production floor seed is known to reach.
+    /// If the office is still sealed without the decor the #566 guard drops: a
+    /// layout bug no production floor seed is known to reach.
     pub fn compute(viewport: Viewport, max_desks: Option<usize>, floor_seed: u64) -> Option<Self> {
         compute::compute(viewport, max_desks, floor_seed)
     }

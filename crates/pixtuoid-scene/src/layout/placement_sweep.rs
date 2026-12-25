@@ -1297,7 +1297,7 @@ fn short_band_connectivity_boundary_scan() {
 /// Step-1 width sweep across the degradation band, running BOTH connectivity
 /// predicates at that resolution — the discrete `SWEEP_SIZES` grid can't cover
 /// every width, and a sealed pocket at a width it skips ships silently. Heights
-/// span the tall floors where the aisle-seal manifests.
+/// span the tall floors where the aisle-seal manifested.
 #[test]
 fn narrow_band_connectivity_boundary_scan() {
     let mut v = Vec::new();

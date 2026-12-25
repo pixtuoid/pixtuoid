@@ -669,32 +669,19 @@ pub(super) fn compute(
     };
 
     let mut walkable = build_mask(&plants, &wall_decor);
-    // Connectivity guard (#566): a decorative plant may NEVER disconnect the office. The
-    // flood runs on EVERY compute — the check IS the guard, a net for ANY sealing decor.
+    // Connectivity guard (#566), on EVERY compute: an office its scatter plants or its
+    // floor-standing wall decor may have severed lays out without either.
     let mut reach = connected(&walkable);
     if reach.is_none() {
-        // The pocket cells sit ACROSS the drain from the seal-causing plant, so target
-        // by "settled into the aisle", not "borders the pocket".
-        plants.retain(|p| !plant_ground_in_bounds(p, &plan.cubicle_aisle));
+        plants.clear();
+        wall_decor.retain(|d| !d.kind.stands_on_floor());
         walkable = build_mask(&plants, &wall_decor);
         reach = connected(&walkable);
-        // Next rung — only a wall decor that TOUCHES THE FLOOR can seal a lane, so drop
-        // those (by footprint, not by kind) before the drastic clear-all-plants.
-        if reach.is_none() {
-            wall_decor.retain(|d| !d.kind.stands_on_floor());
-            walkable = build_mask(&plants, &wall_decor);
-            reach = connected(&walkable);
-        }
-        if reach.is_none() {
-            plants.clear();
-            walkable = build_mask(&plants, &wall_decor);
-            reach = connected(&walkable);
-        }
     }
     let reachable = reach.expect(
         "#566 connectivity guard: a pocket (or a coarse-unroutable home desk) survived \
-         dropping every scatter plant AND every floor-standing wall decor — a new NON-decor \
-         seal cause needs its own fix",
+         dropping every scatter plant AND every floor-standing wall decor — a seal from \
+         anything else needs its own fix",
     );
 
     // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
@@ -1227,26 +1214,6 @@ pub(super) fn unreachable_walkable_cells(mask: &WalkableMask, seed: Point) -> Ve
         .flat_map(|y| (0..w).map(move |x| Point { x, y }))
         .filter(|p| mask.is_walkable(p.x, p.y) && !seen[idx(p.x, p.y)])
         .collect()
-}
-
-/// Does scatter plant `p`'s ground rect fall inside `b` (the cubicle aisle)? A
-/// plant `settle_plant` relocated onto an obstacle's aisle row lands here and can
-/// plug the drain — THE seal-causer selector for the #566 connectivity guard.
-fn plant_ground_in_bounds(p: &PlantItem, b: &Bounds) -> bool {
-    let def = furniture_def(p.kind.furniture());
-    let Some(ground) = def.ground_rect(Pivot::Center, p.pos) else {
-        return false;
-    };
-    super::placement::rects_overlap(
-        ground,
-        (
-            Point { x: b.x, y: b.y },
-            Size {
-                w: b.width,
-                h: b.height,
-            },
-        ),
-    )
 }
 
 /// The [`POD_SIDE`]-square pod lattice over the cubicle band.
@@ -1882,28 +1849,6 @@ fn compute_waypoints(
 #[cfg(test)]
 mod tests {
     use super::{FloorGeometry, FloorVariant};
-
-    /// Called directly: no known layout makes the #566 guard drop a plant.
-    #[test]
-    fn the_seal_selector_picks_only_a_plant_in_the_aisle() {
-        use super::plant_ground_in_bounds;
-        use crate::layout::{Bounds, PlantItem, PlantKind, Point};
-        let aisle = Bounds {
-            x: 20,
-            y: 40,
-            width: 60,
-            height: 20,
-        };
-        let picked = |y| {
-            let plant = PlantItem {
-                kind: PlantKind::Ficus,
-                pos: Point { x: 50, y },
-            };
-            plant_ground_in_bounds(&plant, &aisle)
-        };
-        assert!(picked(45), "it stands in the aisle");
-        assert!(!picked(61), "only its leaves reach over the aisle");
-    }
 
     /// The lounge is kept exactly while its padded ground ends at or west of the
     /// door threshold's column: the scan finds the width where the east edge meets
