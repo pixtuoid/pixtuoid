@@ -57,7 +57,6 @@ function scaffold(t, { skip, skipNotices } = {}) {
         version: "0.0.0",
         license: "MIT",
         repository: { type: "git", url: "git+https://example/x.git" },
-        homepage: "https://example/x",
         // A target since dropped: the generator owns the whole list.
         optionalDependencies: { "@pixtuoid/cli-retired": "0.0.0" },
       },
@@ -117,6 +116,8 @@ test("stamps launcher + every platform package", (t) => {
     workspacePackageField(cargoToml, "description"),
     "the launcher's description is the workspace's tagline",
   );
+  const homepage = workspacePackageField(cargoToml, "homepage");
+  assert.equal(launcher.homepage, homepage, "the launcher's homepage is the workspace's");
   assert.deepEqual(
     Object.keys(launcher.optionalDependencies).sort(),
     TARGETS.map((tg) => `@pixtuoid/cli-${tg.pkg}`).sort(),
@@ -138,6 +139,7 @@ test("stamps launcher + every platform package", (t) => {
     assert.ok(existsSync(pkgPath), `${name} package.json written`);
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     assert.equal(pkg.version, "1.2.3");
+    assert.equal(pkg.homepage, homepage);
     assert.deepEqual(pkg.os, [tg.os]);
     assert.deepEqual(pkg.cpu, [tg.cpu]);
 
