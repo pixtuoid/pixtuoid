@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { conforms, rowsOf } from "../src/conforms.ts";
+import { conforms, notesOf, rowsOf } from "../src/conforms.ts";
 
 const schema = (name) => JSON.parse(readFileSync(new URL(`../contract/${name}.schema.json`, import.meta.url), "utf8"));
 const sourceStatus = schema("source-status");
@@ -49,4 +49,10 @@ test("rowsOf returns conforming rows and throws the skew error on anything else"
     () => rowsOf(JSON.stringify([{ id: "codex", outcome: "partial" }]), outcomeRow, "sources --json"),
     skew,
   );
+});
+
+test("a change's notes are the stderr lines under its id", () => {
+  const stderr = "WARN pixtuoid: codex: a log line\ncodex: ⚠ off PATH\ncodex-x: not ours\ncodex: restart it\n";
+  assert.deepEqual(notesOf(stderr, "codex"), ["⚠ off PATH", "restart it"]);
+  assert.deepEqual(notesOf("", "codex"), []);
 });
