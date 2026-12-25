@@ -867,18 +867,19 @@ test('reduced motion shows the hero copy, and motion brings the lights back', as
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await expect(hero).toHaveCSS('opacity', '1');
 
-  // Switched on while the copy is parked.
+  // Motion comes back, so the lights follow the scroll again.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(hero).toHaveCSS('opacity', '1');
   await toInstall();
   await expect(hero).toHaveCSS('opacity', '0.001');
   const dimmer = page.locator('#dimmer');
   const lit = await dimmer.evaluate((el) => getComputedStyle(el).opacity);
+
+  // Reduced while the copy is faded, then motion again at the same scroll position.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(hero).toHaveCSS('opacity', '1');
   await expect(hero).toHaveCSS('transform', 'none');
   await expect(dimmer).not.toHaveCSS('opacity', lit);
-
-  // Switched off at the same scroll position.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(dimmer).toHaveCSS('opacity', lit);
 });
@@ -2393,7 +2394,7 @@ test('un-reducing motion mid-session rolls the office in again, it does not snap
   page,
 }) => {
   // Frame-accumulated progress that SURVIVES the de-live leaves rt >= 1, so the
-  // office blits its settled frame and SNAPS. Nothing else here un-reduces.
+  // office blits its settled frame and SNAPS.
   const errors = watchErrors(page);
   const captionsOn = () =>
     page.evaluate(() => !!document.getElementById('office-overlay')?.classList.contains('is-on'));
