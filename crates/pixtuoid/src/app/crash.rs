@@ -64,7 +64,7 @@ pub(crate) fn install_crash_hook() {
         let saved_note = match saved {
             Ok(()) => format!(
                 "\x20 Full backtrace saved to {dim}{path}{off}\n\
-                 \x20 {dim}(attach it if the reviewer asks, without the paths and names you'd rather not post){off}\n\n"
+                 \x20 {dim}(attach it if asked, without the paths and names you'd rather not post){off}\n\n"
             ),
             Err(e) => format!(
                 "\x20 Couldn't save the full backtrace to {dim}{path}{off}: {}\n\n",
@@ -96,9 +96,10 @@ fn extract_panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
     "unknown panic".to_string()
 }
 
-/// Short enough to bring a signed-out reader to the form. Their way there is a
-/// login link that encodes this one again, and on 2026-12-25 GitHub still took it
-/// for a link of this length with every character of the text escaped.
+/// Low enough for a signed-out user, who reaches the form through a login link
+/// that encodes this one again: GitHub refuses a URL past a limit it doesn't state
+/// (<https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue#creating-an-issue-from-a-url-query>).
+/// Measured on 2026-12-25 with every character of the text escaped.
 const MAX_URL_LEN: usize = 4000;
 
 /// Ends a trace the link has no room for.
@@ -385,6 +386,11 @@ mod tests {
             !stderr.contains(PAYLOAD) && !stderr.contains('\u{202e}'),
             "{stderr:?}"
         );
+        // The payload is in the message and in the state dir's name.
+        let link = stderr.lines().find(|line| line.contains("/issues/new?"));
+        let link = link.expect("the notice has the link");
+        assert!(link.contains("title=Crash%20at%20"), "{link}");
+        assert!(!link.contains("pwned"), "{link}");
 
         // A reader-gone pipe, not a closed fd: std swallows EBADF on stderr.
         let (reader, writer) = std::io::pipe().unwrap();
@@ -436,10 +442,18 @@ mod tests {
             .split('&')
             .map(|param| param.split_once('=').unwrap())
             .collect();
-        assert!(params.contains(&("template", FORM)), "{url}");
-        for (name, _) in params {
+        let logs = percent_encode(&format!(
+            "{}/{}\nfile.rs:1:1\n\nbt\n",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ));
+        let title = percent_encode("Crash at file.rs:1:1");
+        let fields = [("version", "0.4.0"), ("logs", &logs)];
+        assert_eq!(params[..2], [("template", FORM), ("title", &title)]);
+        assert_eq!(params[2..], fields);
+        for (name, _) in fields {
             assert!(
-                matches!(name, "template" | "title") || text_fields.contains(&name),
+                text_fields.contains(&name),
                 "{FORM} has no text field `{name}`: {text_fields:?}"
             );
         }
