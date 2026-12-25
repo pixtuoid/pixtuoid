@@ -712,8 +712,8 @@ fn assert_no_violations(what: &str, violations: Vec<String>) {
 }
 
 /// [`assert_no_violations`] of what `check` finds on each of `floors`, split
-/// across the cores that nextest reserves for each sweep calling this
-/// (`threads-required` in .config/nextest.toml).
+/// across the cores. A sweep that calls this is named in .config/nextest.toml,
+/// whose `threads-required` reserves them for it.
 fn assert_no_violations_across_cores<T: Sync>(
     what: &str,
     floors: &[T],
@@ -986,7 +986,7 @@ fn no_route_around_a_wall_corner_cuts_through_it(
 #[test]
 #[cfg_attr(
     coverage,
-    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn no_route_on_a_short_floor_passes_through_a_wall() {
     let floors: Vec<(u16, u16, u64)> = (super::compute::MIN_LAYOUT_H..=WALL_SCAN_TOP_H)
@@ -1345,7 +1345,7 @@ fn short_band_connectivity_boundary_scan() {
 #[test]
 #[cfg_attr(
     coverage,
-    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn narrow_band_connectivity_boundary_scan() {
     let seeds = bare_seeds();
@@ -2317,7 +2317,7 @@ fn the_routing_grid_tiles_from_the_floors_origin() {
 #[test]
 #[cfg_attr(
     coverage,
-    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn the_route_sweeps_hold_inside_insets() {
     let offices: Vec<(Viewport, u64)> = inset_offices().collect();
@@ -2349,7 +2349,7 @@ fn the_route_sweeps_hold_inside_insets() {
 #[test]
 #[cfg_attr(
     coverage,
-    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+    ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn no_jittered_leg_crosses_blocked_floor() {
     use crate::pathfind::{AStarRouter, Router};
