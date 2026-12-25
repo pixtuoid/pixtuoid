@@ -3,39 +3,36 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 5834935299932698711
+    agent_id: 7143245290567543308
     source: copilot
-    session_id: 330815d7-a300-49cc-b53a-bc7bddd5c0bd
+    session_id: 57ea4f26-8d7c-4c6a-8c13-cc3c13a91cab
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
-- Moved:
-    agent_id: 5834935299932698711
-    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 5834935299932698711
+    agent_id: 7143245290567543308
     model: gpt-4.1
     effort: high
 - Usage:
-    agent_id: 5834935299932698711
-    fresh_tokens: 14953
-    reading_id: d35f9cfa-e0a7-4a34-9a8d-e7bdad300283
+    agent_id: 7143245290567543308
+    fresh_tokens: 5664
+    reading_id: 2093afb3-789a-4869-ba57-941bf5dea69a
 - ToolUseStart:
-    agent_id: 5834935299932698711
-    tool_use_id: call_e8iZM4rnd4swAvM2
+    agent_id: 7143245290567543308
+    tool_use_id: call_3C2KaxVmeVcxNYZI
     detail:
       Generic:
         display: "view: NOTE.txt"
 - ToolUseEnd:
-    agent_id: 5834935299932698711
-    tool_use_id: call_e8iZM4rnd4swAvM2
+    agent_id: 7143245290567543308
+    tool_use_id: call_3C2KaxVmeVcxNYZI
 - ModelInfo:
-    agent_id: 5834935299932698711
+    agent_id: 7143245290567543308
     model: gpt-4.1
     effort: high
 - Usage:
-    agent_id: 5834935299932698711
-    fresh_tokens: 14955
-    reading_id: 26a68ccb-adb7-4321-872a-330b421bde76
+    agent_id: 7143245290567543308
+    fresh_tokens: 5652
+    reading_id: 2948ebfa-f2c4-4b05-bfff-d0b25bdbed9a
 - SessionEnd:
-    agent_id: 5834935299932698711
+    agent_id: 7143245290567543308
     as_child: false

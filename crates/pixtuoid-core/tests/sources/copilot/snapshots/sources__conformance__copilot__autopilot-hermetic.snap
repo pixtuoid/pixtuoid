@@ -3,50 +3,47 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 5649115648693969101
+    agent_id: 6842383312903977255
     source: copilot
-    session_id: 5432e8e9-6995-4d44-a859-f2bc85c51737
+    session_id: fa84c3e5-dc52-4e93-9422-d54385449df6
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
-- Moved:
-    agent_id: 5649115648693969101
-    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
-    agent_id: 5649115648693969101
+    agent_id: 6842383312903977255
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 5649115648693969101
-    fresh_tokens: 16919
-    reading_id: 90cd53a2-b845-4472-bc41-0fcc4c050478
+    agent_id: 6842383312903977255
+    fresh_tokens: 7277
+    reading_id: 5dbc231d-04ba-4611-b9dd-9636d62a47fc
 - ToolUseStart:
-    agent_id: 5649115648693969101
-    tool_use_id: call_KqN4K_eUTNDuOkxr
+    agent_id: 6842383312903977255
+    tool_use_id: call_Pb1KobR3IkyUb4EM
     detail:
       Generic:
         display: "view: NOTE.txt"
 - ToolUseEnd:
-    agent_id: 5649115648693969101
-    tool_use_id: call_KqN4K_eUTNDuOkxr
+    agent_id: 6842383312903977255
+    tool_use_id: call_Pb1KobR3IkyUb4EM
 - ModelInfo:
-    agent_id: 5649115648693969101
+    agent_id: 6842383312903977255
     model: gpt-4.1
     effort: ~
 - Usage:
-    agent_id: 5649115648693969101
-    fresh_tokens: 16928
-    reading_id: ee34ebb7-909c-48c9-8ca7-c7fe580a19fd
+    agent_id: 6842383312903977255
+    fresh_tokens: 7271
+    reading_id: 83e67694-7649-4c64-b4ae-c464e50fddec
 - ToolUseStart:
-    agent_id: 5649115648693969101
-    tool_use_id: call_YyMSacBEwBGqfTkV
+    agent_id: 6842383312903977255
+    tool_use_id: call_h8pDwcSx8McoljMk
     detail:
       Generic:
         display: task_complete
 - ToolUseEnd:
-    agent_id: 5649115648693969101
-    tool_use_id: call_YyMSacBEwBGqfTkV
+    agent_id: 6842383312903977255
+    tool_use_id: call_h8pDwcSx8McoljMk
 - TurnEnd:
-    agent_id: 5649115648693969101
+    agent_id: 6842383312903977255
 - SessionEnd:
-    agent_id: 5649115648693969101
+    agent_id: 6842383312903977255
     as_child: false
