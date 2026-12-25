@@ -207,6 +207,7 @@ pub(crate) fn paint_tooltip(
         return;
     };
     super::cast_drop_shadow(f, clipped);
+    super::blank_cut_halves(f.buffer_mut(), clipped);
     super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), clipped);
 }
 
@@ -693,6 +694,44 @@ mod tests {
             [left - 1, left + 4].map(|x| buf[(x, row)].bg),
             [plate, plate]
         );
+    }
+
+    /// The same for a tooltip: all of it shows over wide characters, whichever
+    /// column they start on.
+    #[test]
+    fn a_tooltip_cuts_no_wide_character_in_two() {
+        let shown = |from: u16| -> Vec<(u16, u16)> {
+            let mut term = Terminal::new(TestBackend::new(81, 12)).unwrap();
+            term.draw(|f| {
+                let scene_rect = f.area();
+                for y in scene_rect.top()..scene_rect.bottom() {
+                    let row = "\u{5ba2}".repeat(40);
+                    f.buffer_mut()
+                        .set_string(from, y, row, super::Style::default());
+                }
+                let at = TooltipAt {
+                    mx: 40,
+                    my: 8,
+                    scene_rect,
+                };
+                paint_coffee_tooltip(f, at, &theme::NORMAL);
+            })
+            .unwrap();
+            let card = super::to_color(theme::NORMAL.ui.tooltip_bg);
+            let buf = term.backend().buffer();
+            let on_card = |&p: &ratatui::layout::Position| buf[p].bg == card;
+            buf.area
+                .positions()
+                .filter(on_card)
+                .map(Into::into)
+                .collect()
+        };
+        let (even, odd) = (shown(0), shown(1));
+        assert!(
+            even.iter().all(|&(x, _)| x > 0),
+            "premise: it has a left edge"
+        );
+        assert_eq!(even, odd);
     }
 
     /// A badge's text centres on its anchor, the sprite's top-centre.

@@ -209,7 +209,6 @@ fn blank_cut_halves(buf: &mut ratatui::buffer::Buffer, area: Rect) {
 /// (`panel::RESERVED_FOOTER_ROWS`) is only half the rule — the silhouette is offset a row
 /// further DOWN.
 fn cast_drop_shadow(f: &mut ratatui::Frame<'_>, area: Rect) {
-    blank_cut_halves(f.buffer_mut(), area);
     let bounds = crate::panels::scene_rect(f.area());
     let sx = area.x.saturating_add(SHADOW_OFFSET);
     let sy = area.y.saturating_add(SHADOW_OFFSET);
@@ -227,6 +226,7 @@ fn cast_drop_shadow(f: &mut ratatui::Frame<'_>, area: Rect) {
 /// same [`cast_drop_shadow`].
 fn paint_card_backing(f: &mut ratatui::Frame<'_>, area: Rect, theme: &Theme) {
     cast_drop_shadow(f, area);
+    blank_cut_halves(f.buffer_mut(), area);
     f.render_widget(Clear, area);
     f.render_widget(
         Block::default().style(Style::default().bg(to_color(theme.ui.tooltip_bg))),
