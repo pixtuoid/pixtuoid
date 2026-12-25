@@ -7,68 +7,81 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
+# Two jobs, by what they set up: each job takes one of the org's runners
+# (https://docs.github.com/en/actions/reference/limits), and waits for it.
 jobs:
-  fmt:
-    name: rustfmt
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-cargo-just
-        with:
-          enable-cache: 'false'
-      - run: just fmt-check
-
-  clippy:
-    name: clippy
+  hygiene:
+    name: hygiene
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-alsa
-      - uses: ./.github/actions/setup-cargo-just
-      - run: just clippy
-
-  deny:
-    name: cargo-deny
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
-      # No setup-cargo-just: nothing compiles here, so the runner's preinstalled
-      # cargo is enough — but cargo-deny DOES shell out to `cargo metadata`.
-      - uses: pixtuoid/.github/.github/actions/setup-tools@main
+      # `just lint` starts every check at once, several of them through cargo, so
+      # the toolchain is installed first. No cache: main, the one place a cache
+      # saves, compiles nothing here.
+      - uses: ./.github/actions/setup-cargo-just
         with:
-          tools: just cargo-deny
-      - run: just deny
-      # Both verdicts show: a red deny must not hide arch.
+          enable-cache: 'false'
+          tools: just shfmt shellcheck yq jq gitleaks lychee uv ruff cargo-deny github:bnjbvr/cargo-machete
+      - uses: ./.github/actions/setup-npm
+        with:
+          directory: .
+      - run: just lint
+      # Every check from here on runs whatever failed before it: a step without an
+      # `if` is skipped once one is red.
       - if: ${{ !cancelled() }}
-        run: just arch
+        uses: pixtuoid/.github/.github/actions/workflow-lint@main
+      - if: ${{ !cancelled() }}
+        uses: pixtuoid/.github/.github/actions/org-rules@main
+      # Generated-file freshness is formatter-class, so every PR push runs it
+      # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
+      # preliminary step runs "linters, formatters, unit tests, basic compile
+      # checks").
+      - name: Generated-file drift
+        id: generated
+        if: ${{ !cancelled() }}
+        run: just gen-check
+      # gen-icons-check's overlays.
+      - name: Upload drift overlays
+        if: ${{ failure() && steps.generated.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-drift-diffs
+          path: target/gen-check-diff/
+          retention-days: 7
+          if-no-files-found: ignore
+      - if: ${{ !cancelled() }}
+        run: just npm-check
+      # The host install is the cost, so a PR that leaves every input of the
+      # verdict alone skips it; path-changed treats a push as unchanged. Each
+      # host's pin sits in its source module, which a bump PR moves.
+      - uses: ./.github/actions/path-changed
+        id: plugin-types
+        if: ${{ !cancelled() }}
+        with:
+          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm site/package.json
+      # `bump plugin-types` names each host at its pin.
+      - if: ${{ !cancelled() && steps.plugin-types.outputs.changed == 'true' }}
+        run: just plugin-types
       # deny.toml's advisory policy shows its effect only over the whole graph;
-      # a PR's new crates are dependency-review's.
+      # a PR's new crates are the dependency review's.
       - uses: ./.github/actions/path-changed
         id: policy
+        if: ${{ !cancelled() }}
         with:
           paths: deny.toml
-      - if: steps.policy.outputs.changed == 'true'
+      - if: ${{ !cancelled() && steps.policy.outputs.changed == 'true' }}
         run: just deny-advisories
-
-  # Judges only the dependencies a PR adds or changes, in every manifest the
-  # dependency graph reads: an advisory published against code the PR leaves
-  # alone is Dependabot alerts' to report, not this PR's to fail on.
-  dependency-review:
-    name: dependency review
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+      # Judges only the dependencies a PR adds or changes, in every manifest the
+      # dependency graph reads: an advisory published against code the PR leaves
+      # alone is Dependabot alerts' to report, not this PR's to fail on.
+      - if: ${{ !cancelled() }}
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           # A devDependency builds what ships (astro builds the site), and an
           # entry the graph can't scope fails closed rather than going unjudged.
@@ -83,156 +96,24 @@ jobs:
           base-ref: ${{ github.event.pull_request.base.sha || github.sha }}
           head-ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-  machete:
-    name: unused deps
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # cargo-machete parses manifests and does not need a Rust toolchain.
-      - uses: pixtuoid/.github/.github/actions/setup-tools@main
-        with:
-          tools: just github:bnjbvr/cargo-machete
-      - run: just machete
-
-  # The `just lint` recipes no other job runs, so a skipped local preflight can't land their break.
-  hygiene:
-    name: hygiene
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - uses: pixtuoid/.github/.github/actions/setup-tools@main
-        with:
-          tools: just shfmt shellcheck yq jq gitleaks lychee uv ruff
-      # pyright and tsc.
-      - uses: ./.github/actions/setup-npm
-        with:
-          directory: .
-      - run: just toolchain-ceiling
-      - run: just shfmt-check
-      - run: just shellcheck
-      - uses: pixtuoid/.github/.github/actions/workflow-lint@main
-      - run: just ci-observability
-      - run: just wire-frozen
-      - run: just wire-frozen-selftest
-      - run: just links
-      - run: just ruff
-      - run: just pyright
-      - run: just tsc
-      - run: just lang-census
-      - uses: pixtuoid/.github/.github/actions/org-rules@main
-      # The host install is the cost, so a PR that leaves every input of the
-      # verdict alone skips it; path-changed treats a push as unchanged. Each
-      # host's pin sits in its source module, which a bump PR moves.
-      - uses: ./.github/actions/path-changed
-        id: plugin-types
-        with:
-          paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm site/package.json
-      - if: steps.plugin-types.outputs.changed == 'true'
-        uses: ./.github/actions/setup-npm
-        with:
-          directory: crates/pixtuoid/src/install
-      # `bump plugin-types` names each host at its pin. No cache: main, the one
-      # place a cache saves, never runs this.
-      - if: steps.plugin-types.outputs.changed == 'true'
-        uses: ./.github/actions/setup-cargo-just
-        with:
-          enable-cache: 'false'
-      - if: steps.plugin-types.outputs.changed == 'true'
-        run: just plugin-types
-      - run: just hook-scrub-selftest
-      - run: just star-history-selftest
-      - run: just bmc-button-selftest
-      - run: just hermes-plugin-selftest
-      # The capture-tree provenance rules are NOT here: they are Rust tests
-      # (`tests/sources/captures.rs`, #929) riding ci-tests.yml's three
-      # platforms instead of this job's one, and no toolchain in a lint job.
-      - run: just fixture-pii
-      - run: just fixture-pii-selftest
-
-  node-tests:
-    name: node tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-npm
-        with:
-          directory: .
-      - uses: pixtuoid/.github/.github/actions/setup-tools@main
-        with:
-          tools: just
-      - run: just npm-check
-
-  # Generated-file freshness is formatter-class, so every PR push runs it
-  # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
-  # preliminary step runs "linters, formatters, unit tests, basic compile
-  # checks").
-  generated:
-    name: generated drift
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: mise.toml
-      - uses: pixtuoid/.github/.github/actions/setup-tools@main
-        with:
-          tools: just uv
-      - name: Generated-file drift
-        run: just gen-check
-      # gen-icons-check's overlays.
-      - name: Upload drift overlays
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: generated-drift-diffs
-          path: target/gen-check-diff/
-          retention-days: 7
-          if-no-files-found: ignore
-
-  # cargo-public-api complements release-plz's semver check: that one classifies
-  # compatibility on the release PR, this golden shows the exact public surface
-  # change at review time.
-  api-surface:
-    name: api-surface
+  rust:
+    name: clippy · docs · api-surface
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          prefix-key: v1-rust
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: pixtuoid/.github/.github/actions/setup-tools@main
-        with:
-          tools: just yq cargo:cargo-public-api
-      - run: just api-surface-check
-
-  # rustdoc warnings and doctests are invisible to clippy and nextest.
-  docs:
-    name: docs
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: ./.github/actions/setup-alsa
       - uses: ./.github/actions/setup-cargo-just
-      - run: just doc-check
+        with:
+          tools: just yq cargo:cargo-public-api
+      - run: just clippy
+      # rustdoc warnings and doctests are invisible to clippy and nextest.
+      - if: ${{ !cancelled() }}
+        run: just doc-check
+      # cargo-public-api complements release-plz's semver check: that one classifies
+      # compatibility on the release PR, this golden shows the exact public surface
+      # change at review time.
+      - if: ${{ !cancelled() }}
+        run: just api-surface-check
