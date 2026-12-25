@@ -786,7 +786,11 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::Occluded(occluded) => self.clock.set_occluded(occluded, Instant::now()),
             WindowEvent::RedrawRequested => super::lifecycle::redraw(self),
-            WindowEvent::Resized(_) => self.request_redraw(),
+            // Windows gives a maximized window a new factor and no new size
+            // (winit-0.30.13 `windows/event_loop.rs:2273-2280`).
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                self.request_redraw();
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = position;
                 self.cursor_in = true;

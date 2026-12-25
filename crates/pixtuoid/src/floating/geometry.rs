@@ -132,14 +132,15 @@ impl WindowSize {
     }
 }
 
-/// The window's natural real pixels per logical unit: what keeps the office
-/// near `OFFICE_TARGET_H` units tall, so its art stays chunky and legible.
-/// Min 1.
-pub(crate) fn office_scale(win_h: u32) -> u32 {
-    const OFFICE_TARGET_H: u32 = 180;
-    (f64::from(win_h) / f64::from(OFFICE_TARGET_H))
-        .round()
-        .max(1.0) as u32
+/// `window`'s natural real px per logical unit, which is as many points on
+/// every screen: what keeps the office near `OFFICE_TARGET_H` units tall, so
+/// its art stays chunky, and at least what `density` takes on a 1x screen, so
+/// its text stays legible.
+fn natural_scale(window: WindowSize, density: Density) -> u16 {
+    const OFFICE_TARGET_H: f64 = 180.0;
+    let by_height = f64::from(window.physical.height) / OFFICE_TARGET_H;
+    let legible = f64::from(density.get()) * window.scale_factor;
+    by_height.max(legible).round() as u16
 }
 
 /// How far the window is zoomed from its automatic scale, in steps of the
@@ -215,16 +216,16 @@ fn lays_out(scale: u16, density: Density, size: PhysicalSize<u32>) -> bool {
     office.w >= min.w && office.h >= min.h
 }
 
-/// `office_scale` fitted to the pack's `density` and never below it, so the
-/// window never falls back to the classic, then stepped down to the largest
-/// scale whose office lays out: `office_scale` reads the height alone, so a
-/// narrow window's would not fit across.
+/// [`natural_scale`] at the nearest multiple of the pack's `density`, the only
+/// scales its art draws whole at, so a fractional scale factor shows a unit
+/// somewhat larger or smaller. Then stepped down to the largest scale whose
+/// office lays out, which a narrow or a small window's natural one may not.
 fn auto_scale(window: WindowSize, density: Density) -> u16 {
     let size = window.physical;
-    let natural = u16::try_from(office_scale(size.height)).unwrap_or(u16::MAX);
-    let natural = PixelFit::at_least_density(natural, density, px_size(size))
-        .scale()
-        .get();
+    let natural =
+        PixelFit::at_least_density(natural_scale(window, density), density, px_size(size))
+            .scale()
+            .get();
     let d = density.get();
     std::iter::successors(Some(natural), |&s| s.checked_sub(d).filter(|&s| s >= d))
         .find(|&s| lays_out(s, density, size))
@@ -500,14 +501,18 @@ mod tests {
         assert!(!near_resize_corner((100.0, 595.0), size, 18.0));
     }
 
+    /// A tall window's height sets the scale, a short one's density does.
     #[test]
-    fn office_scale_keeps_the_office_chunky_and_never_zero() {
-        assert_eq!(office_scale(180), 1);
-        assert_eq!(office_scale(360), 2);
-        assert_eq!(office_scale(720), 4);
-        // Never 0 — redraw divides by it.
-        assert_eq!(office_scale(90), 1);
-        assert_eq!(office_scale(0), 1);
+    fn the_natural_scale_is_the_heights_or_the_densitys() {
+        let d = density();
+        let natural =
+            |h, factor| natural_scale(WindowSize::on_screen(LogicalSize::new(1, h), factor), d);
+        assert_eq!(natural(1440, 1.0), 8);
+        assert_eq!(natural(1440, 2.0), 16);
+        for h in [0, 180, 360] {
+            assert_eq!(natural(h, 1.0), d.get(), "{h}");
+            assert_eq!(natural(h, 2.0), 2 * d.get(), "{h}");
+        }
     }
 
     /// The footer's band holds no office: the fit stops above it, a pointer
@@ -551,6 +556,16 @@ mod tests {
     /// The scale factors a screen commonly has.
     const FACTORS: [f64; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
 
+    const DEFAULT_SIZE: LogicalSize<u32> = LogicalSize::new(
+        crate::config::FLOATING_DEFAULT_W,
+        crate::config::FLOATING_DEFAULT_H,
+    );
+
+    /// The default window on a screen of `factor`.
+    fn default_window(factor: f64) -> WindowSize {
+        WindowSize::on_screen(DEFAULT_SIZE, factor)
+    }
+
     #[test]
     fn the_smallest_window_seats_every_floor_at_any_scale_factor() {
         let min = min_window(density());
@@ -590,58 +605,65 @@ mod tests {
         );
     }
 
-    /// Crosses the logical/physical boundary using winit's own conversion, at scale
-    /// factors where the two disagree — the test above feeds the SAME numbers to both
-    /// sides, so it can never see a UNITS mismatch (#803).
+    /// The default window on each screen, through winit's own logical-to-physical
+    /// conversion: the test above feeds the SAME numbers to both sides, so it can
+    /// never see a UNITS mismatch (#803). MEASURED above the footer band. The
+    /// snap leaves the office larger at one factor and smaller at the next, so
+    /// no logical-side seed is sound.
     #[test]
     fn the_boot_seed_tracks_the_physical_window_not_the_logical_config() {
-        let logical = LogicalSize::new(
-            crate::config::FLOATING_DEFAULT_W,
-            crate::config::FLOATING_DEFAULT_H,
-        );
-        // The logical size read as physical — the defect.
-        let as_if_physical = boot_capacities_for_window(
-            window_1x(logical.width, logical.height),
-            density(),
-            Zoom::default(),
-        );
-
-        // MEASURED offices for the default 480×320 logical window, above its
-        // footer band. `office_scale` ROUNDS before the density fit, so the
-        // office is NOT monotone in sf — no logical-side seed is sound.
         let measured = [
-            (1.00_f64, (120u32, 73u32), 6usize),
-            (1.25, (150, 93), 12),
-            (1.50, (180, 113), 20),
-            (1.75, (210, 133), 24),
-            (2.00, (240, 153), 30),
-            (3.00, (360, 233), 80),
+            (1.00, 4, (180, 118), 20),
+            (1.25, 4, (225, 149), 30),
+            (1.50, 8, (135, 88), 9),
+            (1.75, 8, (157, 103), 12),
+            (2.00, 8, (180, 119), 20),
+            (3.00, 12, (180, 120), 20),
         ];
-        for (sf, want_buf, want_floor0) in measured {
-            let window = WindowSize::on_screen(logical, sf);
-            let office = window_geometry(window, density(), Zoom::default()).logical();
-            assert_eq!(
-                (u32::from(office.w), u32::from(office.h)),
-                want_buf,
-                "office at {sf}× of {logical:?}"
-            );
+        for (factor, scale, office, floor0) in measured {
+            let window = default_window(factor);
+            let at = window_geometry(window, density(), Zoom::default());
+            assert_eq!(at.scale().get(), scale, "scale at {factor}x");
+            let Size { w, h } = at.logical();
+            assert_eq!((w, h), office, "office at {factor}x");
             assert_eq!(
                 boot_capacities_for_window(window, density(), Zoom::default())[0],
-                want_floor0,
-                "floor-0 seed at {sf}×"
+                floor0,
+                "floor-0 seed at {factor}x"
             );
         }
-        let at_2x = boot_capacities_for_window(
-            WindowSize::on_screen(logical, 2.0),
-            density(),
-            Zoom::default(),
-        );
-        assert!(
-            at_2x[0] > as_if_physical[0],
-            "logical-as-physical under-seeds at 2×: {} vs the real {}",
-            as_if_physical[0],
-            at_2x[0],
-        );
+    }
+
+    /// A unit, and so the text on it, is as large on every screen as the
+    /// window asks for on a 1x one. The art's whole multiples snap it, within
+    /// √2 by ratio, and a whole factor never snaps it under its 1x size.
+    #[test]
+    fn a_unit_is_as_large_on_every_screen_but_for_the_snap() {
+        let d = f64::from(density().get());
+        for logical in [
+            DEFAULT_SIZE,
+            LogicalSize::new(1440, 900),
+            LogicalSize::new(2560, 1440),
+        ] {
+            let asked = f64::from(natural_scale(
+                WindowSize::on_screen(logical, 1.0),
+                density(),
+            ));
+            for factor in FACTORS {
+                let window = WindowSize::on_screen(logical, factor);
+                let at = window_geometry(window, density(), Zoom::default());
+                let points = f64::from(at.scale().get()) / factor;
+                let off = (points / asked).max(asked / points);
+                assert!(
+                    off <= std::f64::consts::SQRT_2,
+                    "{logical:?} at {factor}x: {points} points a unit, {asked} asked"
+                );
+                assert!(
+                    factor.fract() != 0.0 || points >= d,
+                    "{logical:?} at {factor}x: {points} points a unit, {d} at 1x"
+                );
+            }
+        }
     }
 
     #[test]
@@ -693,9 +715,8 @@ mod tests {
 
     /// One fixture per divergence class: the derived sub-floor window is the only one that
     /// can catch a re-introduced `cap == 0 → FALLBACK_DESKS` fallback (the other two have
-    /// capacity on every floor), and 853×480 (`office_scale` 3) is the one
-    /// whose capacity moves under a few px of one-sided buffer drift — the other two
-    /// absorb it.
+    /// capacity on every floor), and 853×480 is the one whose capacity moves under a few
+    /// px of one-sided buffer drift — the other two absorb it.
     #[test]
     fn the_first_redraws_publish_agrees_with_the_boot_seed() {
         // DERIVED as in the sibling above, which reds by name if this stops seeding zero.
@@ -751,12 +772,9 @@ mod tests {
     fn no_zoom_is_the_automatic_scale() {
         let d = density();
         for (w, h) in [(3840u32, 2160u32), (960, 640), (1280, 720)] {
-            let auto = PixelFit::at_least_density(
-                u16::try_from(office_scale(h)).expect("small"),
-                d,
-                Size { w: 1, h: 1 },
-            );
-            let at = window_geometry(window_1x(w, h), d, Zoom::default());
+            let window = window_1x(w, h);
+            let auto = PixelFit::at_least_density(natural_scale(window, d), d, Size { w: 1, h: 1 });
+            let at = window_geometry(window, d, Zoom::default());
             assert_eq!(at.scale(), auto.scale(), "{w}x{h}");
         }
     }
@@ -766,19 +784,20 @@ mod tests {
     #[test]
     fn a_zoom_step_is_one_density_step() {
         let d = density().get();
-        let window = window_1x(3840, 2160);
-        let scale = |steps| {
-            window_geometry(window, density(), Zoom::new(steps))
-                .scale()
-                .get()
-        };
-        let auto = scale(0);
-        assert_eq!(scale(1), auto + d);
-        assert_eq!(scale(-1), auto - d);
-        assert_eq!(scale(i8::MIN), d, "never below the density");
-        for steps in i8::MIN..=i8::MAX {
-            let s = zoom_scale(window, density(), Zoom::new(steps));
-            assert!(s >= d && s.is_multiple_of(d), "zoom {steps} draws {s}");
+        for window in [window_1x(3840, 2160), default_window(2.0)] {
+            let scale = |steps| {
+                window_geometry(window, density(), Zoom::new(steps))
+                    .scale()
+                    .get()
+            };
+            let auto = scale(0);
+            assert_eq!(scale(1), auto + d);
+            assert_eq!(scale(-1), auto - d);
+            assert_eq!(scale(i8::MIN), d, "never below the density");
+            for steps in i8::MIN..=i8::MAX {
+                let s = zoom_scale(window, density(), Zoom::new(steps));
+                assert!(s >= d && s.is_multiple_of(d), "zoom {steps} draws {s}");
+            }
         }
     }
 
@@ -816,11 +835,7 @@ mod tests {
     fn a_window_nothing_lays_out_in_keeps_its_natural_scale() {
         let d = density();
         let window = window_1x(min_window(d).width - 1, 1200);
-        let natural = PixelFit::at_least_density(
-            u16::try_from(office_scale(window.physical.height)).expect("small"),
-            d,
-            Size { w: 1, h: 1 },
-        );
+        let natural = PixelFit::at_least_density(natural_scale(window, d), d, Size { w: 1, h: 1 });
         assert!(natural.scale().get() > d.get(), "a step down was possible");
         assert_eq!(
             window_geometry(window, d, Zoom::default()).scale(),

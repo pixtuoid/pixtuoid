@@ -130,9 +130,9 @@ pub(crate) fn run(
 ///
 /// `run` genuinely cannot do better: winit 0.30 exposes `primary_monitor` only
 /// on `ActiveEventLoop`, which does not exist until `run_app` is already
-/// driving, and `office_scale` ROUNDS, so no conservative logical-side seed is
-/// sound either — the buffer for one logical size is NOT monotone in the scale
-/// factor.
+/// driving, and the scale SNAPS to the art's density, so no conservative
+/// logical-side seed is sound either — the buffer for one logical size is NOT
+/// monotone in the scale factor.
 ///
 /// The accepted cost: the hook socket binds AFTER window + surface creation
 /// rather than before the event loop. A hook landing inside that window fails to

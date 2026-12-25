@@ -927,6 +927,37 @@ fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
     );
 }
 
+/// The default size is no key, so a later release's default reaches whoever
+/// never resized the window; one resized back to it reads the same.
+#[test]
+fn save_floating_writes_a_size_and_drops_the_default_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    let save = |width, height| {
+        let save = FloatingSave {
+            width,
+            height,
+            position: None,
+            zoom: Zoom::default(),
+        };
+        save_floating(&path, &save).unwrap();
+        let f = resolve_floating(&load(&path, &mut Vec::new()));
+        assert_eq!((f.width, f.height), (width, height));
+        std::fs::read_to_string(&path).unwrap()
+    };
+    let has_a_size = |text: &str| text.contains("width") || text.contains("height");
+    let untouched = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
+    assert!(!has_a_size(&untouched), "{untouched}");
+    // One side off the default is a size of its own, kept whole.
+    let taller = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H + 1);
+    assert!(
+        taller.contains("width") && taller.contains("height"),
+        "{taller}"
+    );
+    let back = save(FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
+    assert!(!has_a_size(&back), "{back}");
+}
+
 /// A release that still wrote `[floating] opacity` left it in the file: it
 /// loads, reads no setting, and a geometry save keeps it.
 #[test]

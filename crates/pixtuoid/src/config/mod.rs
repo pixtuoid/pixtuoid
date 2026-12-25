@@ -62,8 +62,8 @@ pub(crate) struct AppConfig {
 
 /// Default `pixtuoid floating` window size (logical px); the window's own
 /// minimum is the pack's (`floating::geometry::min_window`).
-pub const FLOATING_DEFAULT_W: u32 = 480;
-pub const FLOATING_DEFAULT_H: u32 = 320;
+pub const FLOATING_DEFAULT_W: u32 = 720;
+pub const FLOATING_DEFAULT_H: u32 = 500;
 
 #[derive(Debug, Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct FloatingConfigRaw {
@@ -438,20 +438,22 @@ pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
         zoom,
     } = save;
     update_config(path, |doc| {
-        doc["floating"]["width"] = toml_edit::value(i64::from(width));
-        doc["floating"]["height"] = toml_edit::value(i64::from(height));
-        // Set-or-CLEAR x/y: a `None` means the OS couldn't report the position
-        // (ALWAYS on Wayland, or a transient at close). Keeping the OLD coords
-        // would restore a stale/offscreen spot next launch, so drop the keys and
-        // let the OS place the window. No zoom is no key, as an unset one reads.
-        let zoom = (zoom != Zoom::default()).then(|| i32::from(zoom.steps()));
+        // Set-or-CLEAR. The default size and no zoom are no keys, as unset ones
+        // read, so a new default reaches whoever never resized the window. A
+        // `None` position means the OS couldn't report it (ALWAYS on Wayland, or
+        // a transient at close). Keeping the OLD coords would restore a
+        // stale/offscreen spot next launch, so the OS places the window.
+        let resized = (width, height) != (FLOATING_DEFAULT_W, FLOATING_DEFAULT_H);
+        let zoomed = zoom != Zoom::default();
         for (key, val) in [
-            ("x", position.map(|p| p.x)),
-            ("y", position.map(|p| p.y)),
-            ("zoom", zoom),
+            ("width", resized.then(|| i64::from(width))),
+            ("height", resized.then(|| i64::from(height))),
+            ("x", position.map(|p| i64::from(p.x))),
+            ("y", position.map(|p| i64::from(p.y))),
+            ("zoom", zoomed.then(|| i64::from(zoom.steps()))),
         ] {
             match val {
-                Some(v) => doc["floating"][key] = toml_edit::value(i64::from(v)),
+                Some(v) => doc["floating"][key] = toml_edit::value(v),
                 // `as_table_like_mut`, not `as_table_mut`: `floating` serializes as
                 // an INLINE table, for which the standard-table accessor returns
                 // None and the key would never drop.
