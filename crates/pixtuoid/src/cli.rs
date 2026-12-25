@@ -203,16 +203,19 @@ pub(crate) enum Cmd {
         #[command(flatten)]
         output: JsonArgs,
     },
-    /// Connect sources: install pixtuoid's hooks, or save a hookless one as on.
+    /// Connect one or more sources: install pixtuoid's hooks.
     ///
-    /// A running office reflects it on its next launch.
+    /// A source that takes no hooks is saved as on instead. A running office reflects it
+    /// on its next launch.
     Connect {
         #[command(flatten)]
         sources: SourceIdArgs,
         #[command(flatten)]
         output: JsonArgs,
     },
-    /// Disconnect sources: remove pixtuoid's hooks, or save a hookless one as off.
+    /// Disconnect one or more sources: remove pixtuoid's hooks.
+    ///
+    /// A source that takes no hooks is saved as off instead.
     Disconnect {
         #[command(flatten)]
         sources: SourceIdArgs,
