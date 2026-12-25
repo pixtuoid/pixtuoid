@@ -92,11 +92,10 @@ Don't edit these: pixtuoid rewrites them.
 | `[floating]` | The `pixtuoid floating` window's size, place and zoom: see [The floating window](#the-floating-window). |
 | `[audio]` | Whether the office's sound is muted, and its volume: see [Sound](#sound). |
 
-Connecting or disconnecting a source rewrites `[sources]`, whether in the
-**Sources panel** (`s`) or with `pixtuoid connect`, `disconnect`,
-`sources set` or `setup --yes`. While nothing is connected, the onboarding
-wizard offers the CLIs it detects. A disconnected source's characters stay
-hidden even while its transcripts are still on disk.
+Connect or disconnect a CLI in the **Sources panel** (`s`), or with `pixtuoid
+connect`, `disconnect`, `sources set` or `setup --yes`. While nothing is
+connected, the onboarding wizard offers the CLIs it detects. A disconnected
+source's characters stay hidden even while its transcripts are still on disk.
 
 ### The floating window
 

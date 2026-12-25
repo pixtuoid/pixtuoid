@@ -51,9 +51,7 @@ fn sources_json_lists_every_source_in_an_isolated_home() {
 fn a_failing_connect_emits_the_outcome_rows_and_exits_nonzero() {
     let home = tempfile::tempdir().expect("tempdir");
     // Block claude-code's hook install deterministically: its plugin dir as a
-    // regular FILE makes writing the hooks file error, while the pixtuoid config
-    // beside it still writes — so connect reaches the install step, fails it,
-    // and rolls the flag back.
+    // regular FILE makes writing the hooks file error.
     let pixtuoid_config = home.path().join(".config").join("pixtuoid");
     std::fs::create_dir_all(&pixtuoid_config).expect("pixtuoid config dir");
     std::fs::write(pixtuoid_config.join("claude-plugin"), b"not a directory")

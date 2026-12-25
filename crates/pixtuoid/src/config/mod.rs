@@ -388,25 +388,20 @@ pub(crate) fn save_version(path: &Path, version: &str) -> Result<()> {
     })
 }
 
-/// Rewrite `[sources]` as exactly the `ids` that are on once `change` applies,
+/// Rewrite `[sources]` as exactly the `ids` that are on once `changed` is as given,
 /// each `= true`, dropping the table when none is. The current flags are read
 /// under the config lock, so a concurrent writer's change survives.
-pub(crate) fn save_flag_sources(
-    path: &Path,
-    ids: &[&str],
-    change: Option<(&str, bool)>,
-) -> Result<()> {
+pub(crate) fn save_flag_sources(path: &Path, ids: &[&str], changed: (&str, bool)) -> Result<()> {
     update_config(path, |doc| {
         let mut table = toml_edit::Table::new();
         for &sid in ids {
-            let on = match change {
-                Some((id, want)) if id == sid => want,
-                _ => {
-                    doc.get("sources")
-                        .and_then(|s| s.get(sid))
-                        .and_then(toml_edit::Item::as_bool)
-                        == Some(true)
-                }
+            let on = if sid == changed.0 {
+                changed.1
+            } else {
+                doc.get("sources")
+                    .and_then(|s| s.get(sid))
+                    .and_then(toml_edit::Item::as_bool)
+                    == Some(true)
             };
             if on {
                 table[sid] = toml_edit::value(true);

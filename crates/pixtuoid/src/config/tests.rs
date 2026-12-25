@@ -990,13 +990,18 @@ fn save_flag_sources_replaces_the_table_and_keeps_the_rest_of_the_file() {
     let p = dir.path().join("config.toml");
     std::fs::write(
         &p,
-        "# hand-tuned\ntheme = \"normal\"\nfuture-key = 1\n\n[sources]\nclaude-code = true\n\n[[pets]]\nkind = \"cat\"\n",
+        "# hand-tuned\ntheme = \"normal\"\nfuture-key = 1\n\n[sources]\nclaude-code = true\nantigravity = true\n\n[[pets]]\nkind = \"cat\"\n",
     )
     .unwrap();
 
-    save_flag_sources(&p, &["copilot", "antigravity"], Some(("copilot", true))).unwrap();
+    save_flag_sources(&p, &["copilot", "antigravity"], ("copilot", true)).unwrap();
     let cfg = load(&p, &mut Vec::new());
-    assert_eq!(cfg.sources, [("copilot".to_string(), true)].into());
+    assert_eq!(
+        cfg.sources,
+        ["antigravity", "copilot"]
+            .map(|s| (s.to_string(), true))
+            .into()
+    );
     assert_eq!(cfg.theme.as_deref(), Some("normal"), "theme survives");
     assert_eq!(
         cfg.pets,
@@ -1010,7 +1015,9 @@ fn save_flag_sources_replaces_the_table_and_keeps_the_rest_of_the_file() {
     assert!(after.contains("# hand-tuned"), "comment survives");
     assert!(after.contains("future-key = 1"), "unknown key survives");
 
-    save_flag_sources(&p, &["copilot", "antigravity"], Some(("copilot", false))).unwrap();
+    for id in ["copilot", "antigravity"] {
+        save_flag_sources(&p, &["copilot", "antigravity"], (id, false)).unwrap();
+    }
     let after = std::fs::read_to_string(&p).unwrap();
     assert!(
         !after.contains("[sources]"),

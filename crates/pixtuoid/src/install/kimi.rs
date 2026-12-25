@@ -133,14 +133,14 @@ fn flag_marker() -> String {
     format!("{SOURCE_FLAG}{SOURCE_NAME}")
 }
 
-/// A `[[hooks]]` entry is OURS iff its `command` carries the kimi source marker.
-/// Kimi's config forbids the `_pixtuoid` sentinel (module doc), so this
-/// command-substring test replaces it. Both platform forms are checked so a
-/// config synced across OSes still round-trips. Keyed on the SOURCE-specific
-/// marker, not the shim basename, so it never removes a different pixtuoid
-/// source's entry.
+/// A `[[hooks]]` entry is OURS iff its `command` runs the shim and carries the kimi
+/// source marker, in place of the `_pixtuoid` sentinel Kimi's config forbids (module
+/// doc). The marker alone is not ours: another program can take the same flag. Nor is
+/// the shim: a different pixtuoid source's entry runs it too. Both platform forms are
+/// checked so a config synced across OSes still round-trips.
 fn is_managed_command(command: &str) -> bool {
-    command.contains(&env_marker()) || command.contains(&flag_marker())
+    crate::install::hook_cmd::invokes_shim(command)
+        && (command.contains(&env_marker()) || command.contains(&flag_marker()))
 }
 
 fn is_managed_entry(entry: &toml_edit::Table) -> bool {
@@ -374,6 +374,15 @@ command = "terminal-notifier -message done"
         let arr = v["hooks"].as_array().unwrap();
         assert_eq!(arr.len(), 1, "only the user's own hook remains");
         assert_eq!(arr[0]["command"].as_str(), Some("my-own-hook"));
+    }
+
+    #[test]
+    fn another_programs_kimi_hook_is_never_ours() {
+        let user = "[[hooks]]\nevent = \"Stop\"\ncommand = \"codeisland-bridge --source kimi\"\n";
+        assert!(!merge_uninstall(user).unwrap().changed);
+        let installed = merge_install(user, CMD).unwrap();
+        let cleaned = merge_uninstall(&installed.content).unwrap();
+        assert_eq!(parse(&cleaned.content), parse(user));
     }
 
     #[test]
