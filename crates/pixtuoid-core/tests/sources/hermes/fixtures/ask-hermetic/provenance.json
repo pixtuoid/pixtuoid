@@ -1,0 +1,17 @@
+{
+  "origin": "recorded",
+  "cli": "hermes",
+  "version": "Hermes Agent v1.0.8 (2026.9.24) · stable · local a6a705983d77",
+  "captured": "2026-12-25",
+  "command": "just hermetic --record hermes",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 1
+  },
+  "aimock": "1.59.2",
+  "script": "tests/sources/hermes/hermetic/ask.json",
+  "dropped": {
+    "os": "macos",
+    "at": {}
+  }
+}

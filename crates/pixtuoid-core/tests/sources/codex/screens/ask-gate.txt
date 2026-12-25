@@ -1,0 +1,39 @@
+ 
+  >_ OpenAI Codex (v0.179.0)
+     /private/tmp/pixtuoid-run-8JDvqG/pixtuoid-capture/proj
+ 
+                                                                                                                        
+› Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                    
+                                                                                                                        
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+ 
+  Question 1/1 (1 unanswered)
+  Which file should I read?
+ 
+  › 1. NOTE.txt           The note                                                                                    
+    2. README.md          The readme
+    3. None of the above  Optionally, add details in notes (tab)
+ 
+  tab to add notes | enter to submit answer | esc to interrupt

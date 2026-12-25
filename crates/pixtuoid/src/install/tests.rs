@@ -1566,22 +1566,11 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                     "{}: {line}",
                     t.name
                 );
-                // Against the refusal's own chain, so a cut dropped at the call
-                // site reds here; on the toml rows that chain runs past its
-                // first line, which leaves the pin a cut to catch.
                 let Primary::Config { merge_install, .. } = t.primary else {
                     panic!("{}: a config primary", t.name)
                 };
-                let uncut = format!("{:#}", merge_install(content, "/unused").unwrap_err());
-                if refusal == by_toml {
-                    assert!(uncut.lines().count() > 1, "{}: {uncut}", t.name);
-                }
-                assert_eq!(
-                    *line,
-                    format!("a connect fails: {}", crate::strip_first_line(&uncut)),
-                    "{}",
-                    t.name
-                );
+                let refused = merge_install(content, "/unused").unwrap_err();
+                assert_eq!(*line, format!("a connect fails: {refused:#}"), "{}", t.name);
                 assert_eq!(v.repair(), verify::Repair::ByHand, "{}", t.name);
             }
             // The refusal replaces the defects the content showed, which are its
@@ -1598,6 +1587,50 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                 )
             );
         })
+    });
+}
+
+/// No edit of another CLI's config quotes what it can't parse: the faulty line can
+/// hold an API key, and a connect or disconnect prints the error.
+#[test]
+fn a_config_no_edit_can_parse_is_never_quoted() {
+    const KEYS: [&str; 2] = ["made-up-key", "99999999999999999999"];
+    let broken = [
+        "[a]\nkey = \"old\"\nkey = \"made-up-key\"\n",
+        "key = made-up-key\n",
+        "key = \"made-up-key\n",
+        // Past `u64`, where the reason `toml` gives quotes the value.
+        "key = 99999999999999999999\n",
+        "{\"key\": \"made-up-key\" \"b\": 1}",
+        "{\"key\": made-up-key}",
+        "{\"key\": \"made-up-key",
+        "key: \"made-up-key\n",
+        "key: 'made-up-key' b\n",
+        "key: @made-up-key\n",
+    ];
+    let quotes = |text: &str| KEYS.iter().any(|key| text.contains(key));
+    assert!(broken.iter().all(|doc| quotes(doc)));
+    let check = |name: &str, edit: &dyn Fn(&str) -> anyhow::Result<MergeOutcome>| {
+        let refusals: Vec<String> = broken
+            .iter()
+            .filter_map(|doc| edit(doc).err())
+            .map(|e| format!("{e:?}"))
+            .collect();
+        assert!(!refusals.is_empty(), "{name}: every document parsed");
+        for said in refusals {
+            assert!(!quotes(&said), "{name}: {said}");
+        }
+    };
+    with_owned_homes(|| {
+        for t in crate::install::TARGETS {
+            if let Primary::Config { merge_install, .. } = t.primary {
+                check(t.name, &|doc| merge_install(doc, "/unused"));
+                check(t.name, &|doc| t.primary.uninstall(doc));
+            }
+            if let Some(config) = t.host().and_then(|host| host.shim_hooks.as_ref()) {
+                check(t.name, &|doc| (config.strip)(doc));
+            }
+        }
     });
 }
 
@@ -2370,19 +2403,20 @@ fn a_connect_without_the_host_cli_leaves_the_legacy_hooks() {
 }
 
 /// Each host reads its own state file: absent is not registered, and one it cannot
-/// parse is an error rather than a guess.
+/// parse is an error rather than a guess, which never quotes the file.
 #[test]
 fn a_host_state_file_absent_reads_unregistered_and_unparsable_errs() {
     with_fake_hosts(|_| {
         for (t, state, unparsable) in [
-            (&CODEX, codex_config(), "not = = toml [[["),
-            (&REASONIX, reasonix_packages(), "{not json"),
-            (&HERMES, hermes_config(), "plugins: [unclosed\n"),
+            (&CODEX, codex_config(), "key = = \"made-up-key\" [[["),
+            (&REASONIX, reasonix_packages(), "{\"key\": made-up-key"),
+            (&HERMES, hermes_config(), "plugins: [made-up-key\n"),
         ] {
             let is_registered = t.host().unwrap().is_registered;
             assert!(!is_registered().unwrap(), "{}: absent", t.name);
             std::fs::write(&state, unparsable).unwrap();
-            assert!(is_registered().is_err(), "{}: unparsable", t.name);
+            let said = format!("{:?}", is_registered().unwrap_err());
+            assert!(!said.contains("made-up-key"), "{}: {said}", t.name);
         }
         std::fs::write(
             reasonix_packages(),

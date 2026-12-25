@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::AgentId;
-use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required};
+use crate::source::decoder::{
+    MAX_DECODED_FIELD_CHARS, PathKind, asked, ellipsize, non_empty, required,
+};
 use crate::source::registry::{
     ChildEndInference, FocusChannel, SourceCaps, SourceDescriptor, SourceKind, Transcript,
 };
@@ -69,7 +71,12 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::TaskDrain,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
+        // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,
+        // `#L15312-L15325`).
+        asking_tools: &["ask_user", "exit_plan_mode"],
         focus: FocusChannel::Unsupported,
     },
     #[cfg(feature = "native")]
@@ -249,12 +256,15 @@ pub(crate) fn decode_copilot_line(
             let tool_name =
                 required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k)).unwrap_or("");
             let detail = copilot_tool_detail(tool_name, d.get("arguments"));
-            vec![AgentEvent::ToolUseStart {
+            let mut evs = vec![AgentEvent::ToolUseStart {
                 agent_id: acting,
                 tool_use_id: Some(tool_call_id.to_string()),
                 detail: Some(detail),
                 copy_id: None,
-            }]
+            }];
+            let keys = RequestKeys::ended_by(Some(tool_call_id));
+            evs.extend(asked(source, acting, tool_name, keys, None));
+            evs
         }
         TOOL_EXECUTION_COMPLETE => {
             let Some(d) = required(source, TOOL_EXECUTION_COMPLETE, DATA, |k| obj.get(k)) else {
@@ -281,14 +291,12 @@ pub(crate) fn decode_copilot_line(
             vec![AgentEvent::user_action_request(
                 acting,
                 Some(reason),
-                RequestKeys {
-                    // The gated call (#951), so its own end resolves the wait.
-                    tool_use_id: request
+                // The gated call (#951), so its own end resolves the wait.
+                RequestKeys::ended_by(
+                    request
                         .and_then(|p| str_at(p, TOOL_CALL_ID))
-                        .filter(|id| !id.is_empty())
-                        .map(str::to_owned),
-                    ..RequestKeys::default()
-                },
+                        .filter(|id| !id.is_empty()),
+                ),
             )]
         }
         // A refusal ends the gated call: a denial's `tool.execution_complete`
@@ -610,6 +618,21 @@ mod tests {
             ),
             other => panic!("expected Generic ToolUseStart with target, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_plan_up_for_approval_waits_on_its_call() {
+        let line = json!({
+            "type": "tool.execution_start",
+            "data": {"toolCallId": "c1", "toolName": "exit_plan_mode", "arguments": {}},
+            "id": "a", "timestamp": "t", "parentId": null,
+        });
+        let evs = decode(&line.to_string());
+        assert!(
+            evs.iter().any(|e| matches!(e,
+                AgentEvent::UserActionRequest { tool_use_id: Some(t), .. } if t == "c1")),
+            "{evs:?}"
+        );
     }
 
     #[test]

@@ -26,6 +26,17 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Renders,
 };
 
+/// Enter locks the choice, and the last lock submits
+/// (`hermes_cli/cli_modal_mixin.py:1076-1091` at v1.1.1).
+const TUI_ASK: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "Other (type your answer)",
+        keys: &[tui::Key::Enter],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::hermes::SOURCE_NAME,
     // Its build refuses a wheel (`setup.py:37`), so no index carries a
@@ -113,6 +124,19 @@ telemetry:
                 "on_session_start",
                 "pre_tool_call",
                 "pre_approval_request",
+                "post_tool_call",
+                "on_session_end",
+                "on_session_finalize",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "ask",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_ASK },
+            expects: &[
+                "on_session_start",
+                "pre_tool_call",
                 "post_tool_call",
                 "on_session_end",
                 "on_session_finalize",
