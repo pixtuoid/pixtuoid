@@ -22,9 +22,10 @@ foreach ($fixed in $false, $true) {
   "runas exit $LASTEXITCODE"
   for ($i = 0; $i -lt 60 -and -not (Test-Path "$dir\done.txt"); $i++) { Start-Sleep 1 }
   "== fixed=$fixed, elevated doctor"
-  & "$dir\bin\pixtuoid.exe" doctor | Select-String -Pattern 'hooks|instance|denied|connect' | ForEach-Object Line
+  & "$dir\bin\pixtuoid.exe" doctor | Select-String -Pattern '\] hooks|shim|instance|connect,' | ForEach-Object Line
   "== fixed=$fixed, restricted doctor"
-  Get-Content "$dir\asked.txt" -ErrorAction Continue | Select-Object -First 14
+  Get-Content "$dir\asked.txt" -ErrorAction Continue |
+    Select-String -Pattern '544|Mandatory Label|\] hooks|shim|instance|connect,' | ForEach-Object Line
   Stop-Process -Id $office.Id
   Start-Sleep 1
 }

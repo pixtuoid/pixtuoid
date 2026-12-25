@@ -10,20 +10,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: probe-f7
+  group: probe-f7-2
   cancel-in-progress: true
 
 jobs:
   tests:
     runs-on: windows-latest
     timeout-minutes: 45
-    env:
-      TESTS: >-
-        a_version_probe_reads_its_cli_whatever_it_leaves_running
-        a_command_turns_on_its_consoles_color_codes
-        the_hook_pipe_is_for_our_user_only
-        another_user_is_not_us
-        an_append_to_a_published_omp_transcript_decodes_before_the_poll
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,22 +24,12 @@ jobs:
       - uses: ./.github/actions/setup-cargo-just
         with:
           tools: just aqua:nextest-rs/nextest/cargo-nextest
-      - name: Without the fixes
-        shell: bash
-        continue-on-error: true
-        run: just test -p pixtuoid -p pixtuoid-core --no-fail-fast $TESTS
-      - name: With the fixes
-        shell: bash
-        continue-on-error: true
-        env:
-          PROBE_FIXED: 1
-        run: just test -p pixtuoid -p pixtuoid-core --no-fail-fast $TESTS
       - name: The omp append, ten times
         shell: bash
         continue-on-error: true
         run: |
           for i in 1 2 3 4 5 6 7 8 9 10; do
-            just test -p pixtuoid-core an_append_to_a_published_omp_transcript 2>&1 | grep -E 'PASS|FAIL|TRY' | head -1
+            just test -p pixtuoid-core an_append_to_a_published_omp_transcript native_watch 2>&1 | grep -E ' (PASS|FAIL|TRY)' || true
           done
       - name: Build the pair
         shell: bash
@@ -54,25 +37,3 @@ jobs:
       - name: An elevated office and a restricted shell
         shell: pwsh
         run: scripts\probe-f7\pipe.ps1
-
-  openclaw:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    env:
-      PROBE_FIXED: 1
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-cargo-just
-        with:
-          shared-key: hermetic
-          tools: just uv
-      - uses: ./.github/actions/setup-npm
-        with:
-          directory: crates/pixtuoid-core/tests/sources/hermetic/aimock
-      - shell: bash
-        run: just hermetic openclaw
-      - if: always()
-        shell: bash
-        run: cat target/hermetic/runs/report.md target/hermetic/runs/verdicts.json

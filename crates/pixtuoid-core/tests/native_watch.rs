@@ -309,10 +309,9 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 /// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>).
 /// Each source's own poll is `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
 ///
-/// Not on Windows: NTFS reports a held-open file's writes "when the last
-/// handle to a file object is closed"
-/// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>), and
-/// the open-fd probe the tail's release rides is a no-op there.
+/// Not on Windows, where first lines written to a file already held open wait for the
+/// poll: only a claimed transcript is looked at sooner, which
+/// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds.
 #[cfg(unix)]
 mod held_open {
     use std::io::Write;
