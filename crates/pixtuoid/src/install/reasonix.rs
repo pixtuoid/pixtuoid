@@ -226,6 +226,11 @@ const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Reasonix always
     // embeds the absolute path, so the flag changes nothing here.
+    //
+    // Reasonix would run a quoted path on Windows
+    // (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/batch_command_windows.go#L30-L33>);
+    // the bare form, which refuses a path with no 8.3 name, is the one every shell
+    // host shares.
     shell_hook_command(merge::hook_path_str(resolved)?, SOURCE_NAME)
 }
 
