@@ -1290,6 +1290,54 @@ mod tests {
         }
     }
 
+    /// `t2`'s `Stop` hook can keep `t2` going, and the cell `t1` started waits on.
+    #[test]
+    fn a_stop_answers_no_wait_of_an_earlier_turns_cell() {
+        for t2_asks_too in [false, true] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.ends_turn(ROOT, "t1");
+            office.prompts("t2");
+            office.starts_turn(ROOT, "t2");
+            office.pre_uses("exec-1", "t1");
+            office.requests_approval(false, "t1");
+            if t2_asks_too {
+                office.pre_uses("call-2", "t2");
+                office.requests_approval(false, "t2");
+            }
+            office.hook("Stop", false, json!({TURN_ID: "t2"}));
+            assert!(office.asks(ROOT), "the cell waits, t2 asks: {t2_asks_too}");
+            office.ends_turn(ROOT, "t2");
+            assert!(!office.asks(ROOT), "t2 is over, t2 asks: {t2_asks_too}");
+        }
+    }
+
+    /// A cell's command that asks nothing, seen before or after the running
+    /// turn's own approval, holds no wait.
+    #[test]
+    fn a_running_turns_answer_waits_for_no_cells_command() {
+        for cell_first in [true, false] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.ends_turn(ROOT, "t1");
+            office.prompts("t2");
+            office.starts_turn(ROOT, "t2");
+            if cell_first {
+                office.pre_uses("exec-1", "t1");
+            }
+            office.pre_uses("call-2", "t2");
+            office.requests_approval(false, "t2");
+            if !cell_first {
+                office.pre_uses("exec-1", "t1");
+            }
+            office.post_uses("call-2", "t2");
+            assert!(
+                !office.asks(ROOT),
+                "answered, the cell's first: {cell_first}"
+            );
+        }
+    }
+
     /// A question asks the user whoever decides its turn's approvals, one that
     /// shares its wait with an approval included.
     #[test]

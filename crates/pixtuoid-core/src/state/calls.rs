@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use crate::AgentId;
 use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
+use crate::state::turns::Scope;
 use crate::state::{ToolKind, ToolUse, TurnKey};
 
 /// How far a call got. An end outranks every open step, so no fact of its
@@ -35,12 +36,8 @@ enum Phase {
 /// What a fact says of its call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fact<'a> {
-    /// It is about to run, under its tool's wire name, where its wire names it,
-    /// and the turn that runs it, where that is known.
-    PreUse {
-        tool_name: Option<&'a str>,
-        turn: Option<&'a TurnKey>,
-    },
+    /// It is about to run, under its tool's wire name, where its wire names it.
+    PreUse { tool_name: Option<&'a str> },
     /// It started, under its copy id where its wire names one.
     Start {
         copy: Option<&'a CopyId>,
@@ -80,13 +77,11 @@ impl<'a> Fact<'a> {
             AgentEvent::ToolUsePending {
                 tool_use_id,
                 tool_name,
-                turn,
                 ..
             } => (
                 tool_use_id,
                 Fact::PreUse {
                     tool_name: tool_name.as_deref(),
-                    turn: turn.as_ref(),
                 },
             ),
             AgentEvent::UserActionRequest {
@@ -243,8 +238,7 @@ impl Call {
 struct Registration {
     /// Its tool's wire name, which a request naming that tool binds it by.
     tool_name: Option<Arc<str>>,
-    /// The turn that runs it.
-    turn: Option<TurnKey>,
+    scope: Option<Scope>,
     /// What its first start shows, and that start's place among its agent's.
     shows: Option<(u64, ToolUse)>,
     /// The transports its pre-use and starts came on.
@@ -353,20 +347,20 @@ impl Calls {
         self.pending.retain(|c| **c != *call);
     }
 
-    /// `call`, open, met `fact` on `on` while `open_turn` is open: a pre-use or
-    /// start registers it pending and merges what it says. Whether it is a
-    /// start on a transport none of the call's starts came on before; `None`
-    /// for a fact that registers nothing.
+    /// `call`, open, met `fact` on `on` in `scope`: a pre-use or start registers
+    /// it pending and merges what it says. Whether it is a start on a transport
+    /// none of the call's starts came on before; `None` for a fact that
+    /// registers nothing.
     fn register(
         &mut self,
         call: &str,
         fact: Fact<'_>,
         on: Transport,
-        open_turn: Option<&TurnKey>,
+        scope: Option<Scope>,
     ) -> Option<bool> {
-        let (tool_name, turn, detail) = match fact {
-            Fact::PreUse { tool_name, turn } => (tool_name, turn.or(open_turn), None),
-            Fact::Start { detail, .. } => (None, open_turn, Some(detail)),
+        let (tool_name, detail) = match fact {
+            Fact::PreUse { tool_name } => (tool_name, None),
+            Fact::Start { detail, .. } => (None, Some(detail)),
             Fact::Gate(_) | Fact::Resume | Fact::End => return None,
         };
         let Self {
@@ -385,8 +379,8 @@ impl Calls {
         }
         // A call first seen while no turn was open (an oversized skip, a late
         // attach) takes the turn a later fact names.
-        if p.turn.is_none() {
-            p.turn = turn.cloned();
+        if p.scope.is_none() {
+            p.scope = scope;
         }
         if !p.seen_on.contains(&on) {
             p.seen_on.push(on);
@@ -413,7 +407,8 @@ pub(crate) struct PendingCall<'a> {
     pub(crate) call: &'a Arc<str>,
     /// Its tool's wire name.
     pub(crate) tool_name: Option<&'a str>,
-    turn: Option<&'a TurnKey>,
+    /// Its [`Scope::wire`].
+    pub(crate) wire: Option<&'a TurnKey>,
     seen_on: &'a [Transport],
 }
 
@@ -432,24 +427,23 @@ pub(crate) struct CallLedger {
 }
 
 impl CallLedger {
-    /// `agent`'s `call` met `fact` on `on`, while `open_turn` is the agent's
-    /// open turn. A start under a copy id its ended record never held, while
-    /// it holds another, opens the call's next generation, and a held copy id
-    /// is that call's replay. A pre-use or start registers its open call
-    /// pending whatever its rise: a start decoded after its gate (#242) is
-    /// below its record's phase, yet its call runs.
+    /// `agent`'s `call` met `fact` on `on`, in `scope`. A start under a copy id
+    /// its ended record never held, while it holds another, opens the call's
+    /// next generation, and a held copy id is that call's replay. A pre-use or
+    /// start registers its open call pending whatever its rise: a start decoded
+    /// after its gate (#242) is below its record's phase, yet its call runs.
     pub(crate) fn observe(
         &mut self,
         agent: AgentId,
         call: &str,
         fact: Fact<'_>,
         on: Transport,
-        open_turn: Option<&TurnKey>,
+        scope: Option<Scope>,
     ) -> Observed {
         let calls = self.calls.entry(agent).or_default();
         let mut observed = calls.advance(call, fact);
         if !observed.ended
-            && let Some(first_here) = calls.register(call, fact, on, open_turn)
+            && let Some(first_here) = calls.register(call, fact, on, scope)
         {
             observed.registered = true;
             observed.first_here = first_here;
@@ -475,7 +469,8 @@ impl CallLedger {
         };
         let closed: Vec<Arc<str>> = (calls.pending.iter())
             .filter(|call| {
-                (calls.by_id.get(*call)).is_some_and(|r| closes(r.registration.turn.as_ref()))
+                (calls.by_id.get(*call))
+                    .is_some_and(|r| closes(r.registration.scope.as_ref().map(|s| &s.runs)))
             })
             .cloned()
             .collect();
@@ -515,20 +510,20 @@ impl CallLedger {
                 (!p.outlived_turn).then_some(PendingCall {
                     call,
                     tool_name: p.tool_name.as_deref(),
-                    turn: p.turn.as_ref(),
+                    wire: p.scope.as_ref().map(|s| &s.wire),
                     seen_on: &p.seen_on,
                 })
             })
         })
     }
 
-    /// [`Self::pending`], in `turn` alone.
+    /// [`Self::pending`], those the wire puts in `turn` alone.
     pub(crate) fn pending_in<'a>(
         &'a self,
         agent: &AgentId,
         turn: Option<&'a TurnKey>,
     ) -> impl Iterator<Item = PendingCall<'a>> + use<'a> {
-        self.pending(agent).filter(move |p| p.turn == turn)
+        self.pending(agent).filter(move |p| p.wire == turn)
     }
 
     /// What `agent`'s `call`'s first start showed, while it has not ended.
@@ -605,10 +600,7 @@ mod tests {
         TurnKey::Id(k.into())
     }
 
-    const PRE_USE: Fact<'static> = Fact::PreUse {
-        tool_name: None,
-        turn: None,
-    };
+    const PRE_USE: Fact<'static> = Fact::PreUse { tool_name: None };
 
     fn start(copy: Option<&CopyId>) -> Fact<'_> {
         Fact::Start { copy, detail: None }
@@ -851,13 +843,9 @@ mod tests {
         let mut ledger = CallLedger::default();
         let bash = Fact::PreUse {
             tool_name: Some("Bash"),
-            turn: None,
         };
-        assert!(
-            !ledger
-                .observe(agent(), "a", bash, HOOK, Some(&t1))
-                .first_here
-        );
+        let scope = Some(Scope::of(&t1));
+        assert!(!ledger.observe(agent(), "a", bash, HOOK, scope).first_here);
         assert!(
             ledger
                 .observe(agent(), "a", start(None), HOOK, None)
@@ -888,13 +876,13 @@ mod tests {
         let task = ToolDetail::Task;
         let mut ledger = CallLedger::default();
         for (call, open) in [("a", Some(&t1)), ("b", Some(&t2)), ("c", None)] {
-            ledger.observe(agent(), call, start(None), HOOK, open);
+            ledger.observe(agent(), call, start(None), HOOK, open.map(Scope::of));
         }
         let dispatch = Fact::Start {
             copy: None,
             detail: Some(&task),
         };
-        ledger.observe(agent(), "task", dispatch, HOOK, Some(&t1));
+        ledger.observe(agent(), "task", dispatch, HOOK, Some(Scope::of(&t1)));
         let pending = |ledger: &CallLedger, turn| -> Vec<String> {
             let mut calls: Vec<String> = (ledger.pending_in(&agent(), turn))
                 .map(|p| p.call.to_string())

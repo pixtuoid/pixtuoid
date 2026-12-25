@@ -491,6 +491,7 @@ impl Reducer {
                 parent_tool_use_id,
                 reviewer_may_decide,
             } => {
+                let scope = self.corr.turns.scope(&agent_id, turn.as_ref());
                 self.apply_user_action_request(
                     scene,
                     agent_id,
@@ -498,7 +499,7 @@ impl Reducer {
                     Raise {
                         call: tool_use_id.as_deref(),
                         tool_name: tool_name.as_deref(),
-                        turn: turn.as_ref(),
+                        scope: scope.as_ref(),
                         from,
                         parent: parent_tool_use_id.as_deref(),
                         reviewer_may_decide,
@@ -664,17 +665,17 @@ impl Reducer {
         }
 
         let observed = match Fact::of(event) {
-            Some((call, mut fact)) => {
+            Some((call, fact)) => {
                 // Its record would outlive any slot to forget it with.
                 if !scene.agents.contains_key(&id) {
                     return Preprocessed::Drop;
                 }
-                let turns = &self.corr.turns;
-                if let Fact::PreUse { turn, .. } = &mut fact {
-                    *turn = turns.runs_in(&id, *turn);
-                }
-                let open = turns.open(&id);
-                let observed = self.corr.calls.observe(id, call, fact, from, open);
+                let wire = match event {
+                    AgentEvent::ToolUsePending { turn, .. } => turn.as_ref(),
+                    _ => None,
+                };
+                let scope = self.corr.turns.scope(&id, wire);
+                let observed = self.corr.calls.observe(id, call, fact, from, scope);
                 if observed.registered {
                     self.corr.action_requests.join(id, call, &self.corr.calls);
                 }
@@ -1047,24 +1048,14 @@ impl Reducer {
     ) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
             let turns = &self.corr.turns;
-            let own = raise.turn.or(turns.open(&agent_id));
-            if raise.reviewer_may_decide && own.is_some_and(|t| turns.is_reviewed(&agent_id, t)) {
+            let reviewed = (raise.scope).is_some_and(|s| turns.is_reviewed(&agent_id, &s.wire));
+            if raise.reviewer_may_decide && reviewed {
                 return;
             }
-            let turn = turns.runs_in(&agent_id, raise.turn);
             let requires_action = matches!(slot.state, ActivityState::RequiresAction { .. });
-            self.corr.action_requests.raise(
-                agent_id,
-                Raise {
-                    turn,
-                    // Its own turn's reviewer decides, and one that already
-                    // gave way to another has said who.
-                    reviewer_may_decide: raise.reviewer_may_decide && own == turn,
-                    ..raise
-                },
-                requires_action,
-                &self.corr.calls,
-            );
+            self.corr
+                .action_requests
+                .raise(agent_id, raise, requires_action, &self.corr.calls);
             fsm::enter_requires_action(slot, reason.map(Arc::<str>::from), now);
         }
     }

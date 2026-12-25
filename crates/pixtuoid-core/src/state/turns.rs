@@ -48,6 +48,26 @@ pub(crate) enum End {
     Stale,
 }
 
+/// The turns a call or a request belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Scope {
+    /// The one its wire names, else the open one: a request binds the calls of
+    /// the same one, and only that turn's own word answers it.
+    pub(crate) wire: TurnKey,
+    /// The one that runs it, whose end ends it.
+    pub(crate) runs: TurnKey,
+}
+
+impl Scope {
+    /// Of what runs in `turn`, which its wire names.
+    pub(crate) fn of(turn: &TurnKey) -> Self {
+        Self {
+            wire: turn.clone(),
+            runs: turn.clone(),
+        }
+    }
+}
+
 /// Every agent's turns.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TurnLedger {
@@ -172,27 +192,26 @@ impl TurnLedger {
         self.named.get(id).filter(|key| self.opens(*id, key))
     }
 
-    /// The turn that runs what `id`'s wire puts in its turn `key`: `key`, or,
-    /// once that began, the turn its hooks named or its transcript opened since;
-    /// the open one for a wire that names none. A codex cell's call names the
-    /// turn that started the cell
-    /// (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51`), but runs only
-    /// while a turn samples (`codex-rs/core/src/session/turn.rs:2287-2291`),
-    /// which holds its approval (`codex-rs/core/src/session/mod.rs:3827-3854`)
-    /// and drops it at its end
-    /// (`codex-rs/core/src/session/input_queue.rs:475-481`), all at rust-v0.179.0.
-    pub(crate) fn runs_in<'a>(
-        &'a self,
-        id: &AgentId,
-        key: Option<&'a TurnKey>,
-    ) -> Option<&'a TurnKey> {
+    /// The turns of what `id`'s wire puts in its turn `wire`, or in none.
+    pub(crate) fn scope(&self, id: &AgentId, wire: Option<&TurnKey>) -> Option<Scope> {
         let open = self.open(id);
-        let Some(key) = key else {
-            return open;
+        let Some(wire) = wire else {
+            return open.map(Scope::of);
         };
-        let began = open == Some(key) || self.is_closed(*id, key);
+        // A codex cell's call names the turn that started the cell
+        // (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51`), but is
+        // dispatched only while a turn samples
+        // (`codex-rs/core/src/session/turn.rs:2287-2291`), which holds its
+        // approval (`codex-rs/core/src/session/mod.rs:3827-3854`) and drops it
+        // at its end (`codex-rs/core/src/session/input_queue.rs:475-481`), all
+        // at rust-v0.179.0. So one that began runs in the turn the hooks named
+        // or the transcript opened since.
+        let began = open == Some(wire) || self.is_closed(*id, wire);
         let since = self.named(id).or(open).filter(|_| began);
-        Some(since.unwrap_or(key))
+        Some(Scope {
+            wire: wire.clone(),
+            runs: since.unwrap_or(wire).clone(),
+        })
     }
 
     /// `id`'s CLI decides the approvals of its turn `key` itself.

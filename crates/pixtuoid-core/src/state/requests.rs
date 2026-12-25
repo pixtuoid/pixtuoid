@@ -10,6 +10,7 @@ use crate::AgentId;
 use crate::source::{Resolution, Transport};
 use crate::state::TurnKey;
 use crate::state::calls::{CallLedger, PendingCall};
+use crate::state::turns::Scope;
 
 /// What an end names.
 #[derive(Clone, Copy, Debug)]
@@ -25,21 +26,19 @@ pub(crate) enum Ended<'a> {
     Turn {
         turn: Option<&'a TurnKey>,
         /// What came under a turn already over, before any sign of the turn
-        /// that runs it ([`TurnLedger::runs_in`]), ends with whichever ends next:
+        /// that runs it ([`Scope::runs`]), ends with whichever ends next:
         /// codex starts one on another agent's message, which fires no prompt hook
         /// (`codex-rs/core/src/tasks/mod.rs:621-628`,
         /// `codex-rs/core/src/hook_runtime.rs:819-822` at rust-v0.179.0).
-        ///
-        /// [`TurnLedger::runs_in`]: crate::state::turns::TurnLedger::runs_in
         closed: Option<&'a HashSet<TurnKey>>,
         turnless: bool,
     },
 }
 
 impl Ended<'_> {
-    /// Whether it ends what `scope` scopes: that turn, or what no turn scoped.
-    pub(crate) fn closes(&self, scope: Option<&TurnKey>) -> bool {
-        match (self, scope) {
+    /// Whether it ends what `runs` runs, or, for `None`, what no turn scoped.
+    pub(crate) fn closes(&self, runs: Option<&TurnKey>) -> bool {
+        match (self, runs) {
             (Ended::Turn { turn, closed, .. }, Some(t)) => {
                 Some(t) == *turn || closed.is_some_and(|closed| closed.contains(t))
             }
@@ -62,15 +61,14 @@ enum Seen<'a> {
     ChildResumed(&'a CallLedger),
 }
 
-/// A raise as the wire gives it, its turn already scoped.
+/// A raise as the wire gives it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Raise<'a> {
     /// The call the wire names.
     pub(crate) call: Option<&'a str>,
     /// The tool the wire names.
     pub(crate) tool_name: Option<&'a str>,
-    /// The turn that runs it.
-    pub(crate) turn: Option<&'a TurnKey>,
+    pub(crate) scope: Option<&'a Scope>,
     pub(crate) from: Transport,
     /// The call that dispatched the one it names, when the wire names it.
     pub(crate) parent: Option<&'a str>,
@@ -105,10 +103,14 @@ struct ActionRequest {
     members: Vec<Member>,
     /// A raise named its call on the wire.
     named: bool,
-    /// The tools its raises naming no call named: its keys to their pending
-    /// calls in its turn.
-    tool_names: Vec<Arc<str>>,
-    turn: Option<TurnKey>,
+    /// The tools its raises naming no call named, each in the turn its raise's
+    /// wire named: its keys to their pending calls.
+    tools: Vec<(Arc<str>, Option<TurnKey>)>,
+    /// The turn its raises' wire names, whose own word answers it: `None` once
+    /// two name different ones, as neither turn's word answers both.
+    wire: Option<TurnKey>,
+    /// The turn that runs it.
+    runs: Option<TurnKey>,
     raised_on: Transport,
     /// The CLI's own reviewer may decide every raise of it.
     reviewer_may_decide: bool,
@@ -132,10 +134,10 @@ impl ActionRequest {
     /// raised it, its call's first there or one naming no call, is the agent
     /// working again.
     fn is_keyless(&self) -> bool {
-        self.members.is_empty() && self.tool_names.is_empty()
+        self.members.is_empty() && self.tools.is_empty()
     }
 
-    /// The pending calls of its turn it holds by the name of their tool, which
+    /// The pending calls it holds by their turn and the name of their tool, which
     /// neither Claude Code's hooks nor codex's rewrite: Claude Code's may
     /// replace a call's input alone
     /// (<https://code.claude.com/docs/en/hooks#pretooluse-decision-control>,
@@ -148,9 +150,9 @@ impl ActionRequest {
         id: &AgentId,
         calls: &'a CallLedger,
     ) -> impl Iterator<Item = PendingCall<'a>> + use<'a> {
-        calls.pending_in(id, self.turn.as_ref()).filter(|p| {
-            p.tool_name
-                .is_some_and(|name| self.tool_names.iter().any(|t| &**t == name))
+        calls.pending(id).filter(|p| {
+            (self.tools.iter())
+                .any(|(name, turn)| p.tool_name == Some(name.as_ref()) && p.wire == turn.as_ref())
         })
     }
 
@@ -175,8 +177,8 @@ pub(crate) struct ActionRequests {
 impl ActionRequests {
     /// `id` raised a request over `calls`. `requires_action` is whether one
     /// already stands: a second raise keeps the first one's members and
-    /// identity, and adds only the calls its own key binds. A raise for another
-    /// turn replaces it: a thread runs one turn at a time, so the standing
+    /// identity, and adds only the calls its own key binds. A raise another turn
+    /// runs replaces it: a thread runs one turn at a time, so the standing
     /// request's turn is over, and its lagging ends must not answer this one.
     pub(crate) fn raise(
         &mut self,
@@ -185,16 +187,19 @@ impl ActionRequests {
         requires_action: bool,
         calls: &CallLedger,
     ) {
+        let wire = raise.scope.map(|s| &s.wire);
+        let runs = raise.scope.map(|s| &s.runs);
         let standing = self.open.get(&id).filter(|req| {
             requires_action
-                && !matches!((&req.turn, raise.turn), (Some(standing), Some(new)) if standing != new)
+                && !matches!((&req.runs, runs), (Some(standing), Some(new)) if standing != new)
         });
         if standing.is_none() {
             let mut fresh = ActionRequest {
                 members: Vec::new(),
                 named: false,
-                tool_names: Vec::new(),
-                turn: raise.turn.cloned(),
+                tools: Vec::new(),
+                wire: wire.cloned(),
+                runs: runs.cloned(),
                 raised_on: raise.from,
                 reviewer_may_decide: raise.reviewer_may_decide,
             };
@@ -204,7 +209,7 @@ impl ActionRequests {
             // while the human still decides (#951).
             if raise.call.is_none() && raise.tool_name.is_none() {
                 let mut seen_here = calls
-                    .pending_in(&id, raise.turn)
+                    .pending_in(&id, wire)
                     .filter(|p| p.seen_on(raise.from));
                 if let (Some(sole), None) = (seen_here.next(), seen_here.next()) {
                     fresh.holds(sole.call, false, None);
@@ -216,13 +221,17 @@ impl ActionRequests {
             return;
         };
         req.reviewer_may_decide &= raise.reviewer_may_decide;
+        if req.wire.as_ref() != wire {
+            req.wire = None;
+        }
         // The strongest key the raise gives: the call it names, else the tool.
         if let Some(call) = raise.call {
             req.holds(&Arc::from(call), true, raise.parent);
             req.named = true;
         } else if let Some(name) = raise.tool_name {
-            if !req.tool_names.iter().any(|t| &**t == name) {
-                req.tool_names.push(Arc::from(name));
+            let tool = (Arc::from(name), wire.cloned());
+            if !req.tools.contains(&tool) {
+                req.tools.push(tool);
             }
             let bound: Vec<Arc<str>> = req
                 .by_name(&id, calls)
@@ -352,10 +361,10 @@ impl ActionRequests {
             Seen::Resolved(Resolution::Approved(c)) => self.names(id, c) && req.is_last_member(c),
             // Reasonix: its prompt and its tool's end both name no call.
             Seen::End(Ended::Unnamed, from) => from == Transport::Hook && !req.named,
-            Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(req.turn.as_ref()),
-            Seen::Resolved(Resolution::Turn(k)) => req.turn.as_ref() == Some(k),
+            Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(req.runs.as_ref()),
+            Seen::Resolved(Resolution::Turn(k)) => req.wire.as_ref() == Some(k),
             Seen::Resolved(Resolution::Reviewer(k)) => {
-                req.reviewer_may_decide && req.turn.as_ref() == Some(k)
+                req.reviewer_may_decide && req.wire.as_ref() == Some(k)
             }
             // The child resumed, unless a member is the parent's own call.
             Seen::ChildResumed(calls) => req
@@ -425,10 +434,11 @@ mod tests {
     }
 
     impl Agent {
-        /// `call`'s pre-use, scoped to `turn`.
+        /// `call`'s pre-use, in `turn`.
         fn pre_use_in(&mut self, (call, tool_name, on): PreUse, turn: Option<&TurnKey>) {
-            let fact = Fact::PreUse { tool_name, turn };
-            self.calls.observe(id(), call, fact, on, None);
+            let fact = Fact::PreUse { tool_name };
+            self.calls
+                .observe(id(), call, fact, on, turn.map(Scope::of));
             self.reqs.join(id(), call, &self.calls);
         }
 
@@ -468,7 +478,7 @@ mod tests {
         Raise {
             call,
             tool_name,
-            turn: None,
+            scope: None,
             from,
             parent: None,
             reviewer_may_decide: false,
@@ -552,10 +562,10 @@ mod tests {
         for (call, t) in [("a", "t1"), ("b", "t1"), ("c", "t0")] {
             agent.pre_use_in((call, Some("Bash"), HOOK), Some(&turn(t)));
         }
-        let t1 = turn("t1");
+        let t1 = Scope::of(&turn("t1"));
         agent.raise(
             Raise {
-                turn: Some(&t1),
+                scope: Some(&t1),
                 ..raise(None, Some("Bash"), HOOK)
             },
             false,
@@ -651,11 +661,12 @@ mod tests {
         let named = || raised(vec![], raise(Some("x"), None, HOOK));
         let bound = || raised(vec![("x", None, HOOK)], raise(None, None, HOOK));
         let keyless = |from| raised(vec![], raise(None, None, from));
+        let scope = Scope::of(&t1);
         let scoped = || {
             let mut agent = Agent::default();
             agent.raise(
                 Raise {
-                    turn: Some(&t1),
+                    scope: Some(&scope),
                     ..raise(None, Some("Bash"), HOOK)
                 },
                 false,
@@ -849,19 +860,20 @@ mod tests {
     #[test]
     fn a_raise_for_another_turn_replaces_the_standing_request() {
         let (n, m) = (turn("n"), turn("m"));
-        let scoped = |call, t| Raise {
-            turn: Some(t),
+        let (in_n, in_m) = (Scope::of(&n), Scope::of(&m));
+        let scoped = |call, scope| Raise {
+            scope: Some(scope),
             ..raise(Some(call), None, HOOK)
         };
         let mut agent = Agent::default();
-        agent.raise(scoped("xn", &n), false);
-        agent.raise(scoped("xn2", &n), true);
+        agent.raise(scoped("xn", &in_n), false);
+        agent.raise(scoped("xn2", &in_n), true);
         assert_eq!(
             agent.members(),
             ["xn", "xn2"],
             "the same turn's raise joins"
         );
-        agent.raise(scoped("xm", &m), true);
+        agent.raise(scoped("xm", &in_m), true);
         assert_eq!(agent.members(), ["xm"]);
         assert!(!agent.resolves(Seen::End(turn_end(Some(&n)), JSONL)));
         assert!(agent.resolves(Seen::End(turn_end(Some(&m)), JSONL)));

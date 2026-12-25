@@ -137,7 +137,8 @@ pub enum AgentEvent {
         /// the wire carries none, which binds by no name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_name: Option<String>,
-        /// The turn the call runs in, when the wire names it.
+        /// The turn the wire names, which can be over: a codex cell's call names
+        /// the one that started the cell.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
     },
@@ -188,7 +189,8 @@ pub enum AgentEvent {
         /// naming no call holds that tool's pending calls.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_name: Option<String>,
-        /// The turn the request blocks, when the wire names it.
+        /// The turn the wire names, which can be over, as
+        /// [`ToolUsePending`](Self::ToolUsePending)'s can.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
         /// Which of its call's waits this is, where one call can wait more than
@@ -384,7 +386,7 @@ pub struct RequestKeys {
     pub tool_use_id: Option<String>,
     /// The gated tool's wire name.
     pub tool_name: Option<String>,
-    /// The turn the request blocks.
+    /// The turn, which can be over, as [`AgentEvent::ToolUsePending`]'s can.
     pub turn: Option<TurnKey>,
     /// Which of its call's waits this is, where one call can wait more than once.
     pub(crate) request_id: Option<String>,
