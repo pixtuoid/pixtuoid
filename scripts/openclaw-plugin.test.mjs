@@ -19,7 +19,7 @@ const HOLD_MS = 100;
 
 /**
  * @param {import("node:test").TestContext} t
- * @param {{ shim?: "recorder" | "missing", holdMs?: number }} [options]
+ * @param {Parameters<typeof render>[2]} [options]
  */
 async function renderPlugin(t, options) {
   const rendered = await render(t, SOURCE, options);
@@ -82,13 +82,16 @@ test("registers exactly the contract's events", async (t) => {
   assertRegisters(SOURCE, load(plugin).registered);
 });
 
-test("an unspawnable shim never throws into the gateway", async (t) => {
-  // A moved binary dangles the baked shim path, which `spawn` reports as an event.
-  const { outFile, plugin } = await renderPlugin(t, { shim: "missing" });
-  const host = loadInGateway(plugin);
-  host.lifecycle("r", { phase: "start" });
-  assert.deepEqual(await recorded(outFile), []);
-});
+// A moved or broken binary behind the baked path. The runner fails on an error
+// nobody handles (https://nodejs.org/docs/v26.14.0/api/test.html#extraneous-asynchronous-activity).
+for (const shim of /** @type {const} */ (["missing", "throwing"])) {
+  test(`a ${shim} shim never throws into the gateway`, async (t) => {
+    const { outFile, plugin } = await renderPlugin(t, { shim });
+    const host = loadInGateway(plugin);
+    host.lifecycle("r", { phase: "start" });
+    assert.deepEqual(await recorded(outFile), []);
+  });
+}
 
 test("forwards named ids and outcomes, never content", { skip: !POSIX }, async (t) => {
   const { outFile, plugin } = await renderPlugin(t);

@@ -589,7 +589,7 @@ pub(crate) const OPENCLAW: Target = Target {
         verify_schema: crate::install::openclaw::verify_schema,
         beside: Some(crate::install::openclaw::plugin_artifacts),
         #[cfg(test)]
-        no_owned_route: "a gateway start loads a plugin that isn't bundled only when the user's config enables it (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/plugins/gateway-startup-plugin-activation.ts#L231)",
+        no_owned_route: "a gateway start loads an `onStartup` plugin that isn't bundled only when the user's config enables it (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/plugins/gateway-startup-plugin-plan.ts#L239-L241)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // openclaw.json is created by OpenClaw itself; probe its own dir so

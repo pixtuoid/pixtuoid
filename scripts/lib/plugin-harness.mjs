@@ -55,10 +55,12 @@ let bust = 0;
  * `source`'s template rendered with a shim and imported fresh, so module state
  * never leaks between cases. The recorder appends each call's argv, stdin and
  * begin/end marks to files; `holdMs` keeps each call open so overlapping calls
- * interleave their marks; `"missing"` bakes a path that does not exist.
+ * interleave their marks; `"missing"` bakes a path that does not exist, which
+ * `spawn` reports as an event, and `"throwing"` one through a file, on which it
+ * throws.
  * @param {TestContext} t
  * @param {string} source
- * @param {{ shim?: "recorder" | "missing", holdMs?: number }} [options]
+ * @param {{ shim?: "recorder" | "missing" | "throwing", holdMs?: number }} [options]
  */
 export async function render(t, source, { shim = "recorder", holdMs = 0 } = {}) {
   const root = await mkdtemp(join(tmpdir(), `pixtuoid-${source}-plugin-`));
@@ -77,7 +79,8 @@ export async function render(t, source, { shim = "recorder", holdMs = 0 } = {}) 
   const outFile = join(root, "payloads.ndjson");
   const argvFile = join(root, "argv.txt");
   const traceFile = join(root, "trace.txt");
-  const hookPath = join(root, shim === "missing" ? "absent-hook" : "recorder-hook");
+  const entry = join(root, `index${extname(file)}`);
+  const hookPath = { recorder: join(root, "recorder-hook"), missing: join(root, "absent-hook"), throwing: join(entry, "hook") }[shim];
   if (shim === "recorder") {
     const hold = holdMs ? `sleep ${holdMs / 1000}\n` : "";
     await writeFile(
@@ -89,7 +92,6 @@ export async function render(t, source, { shim = "recorder", holdMs = 0 } = {}) 
     );
     await chmod(hookPath, 0o755);
   }
-  const entry = join(root, `index${extname(file)}`);
   await writeFile(entry, template.replace(contract.hook_placeholder, JSON.stringify(hookPath)));
   bust += 1;
   const module = await import(`${pathToFileURL(entry)}?v=${bust}`);
