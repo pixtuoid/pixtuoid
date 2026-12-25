@@ -142,6 +142,7 @@ clap               = { version = "4", features = ["derive"] }
 palette            = { version = "0.7", default-features = false, features = ["libm"] }
 libm               = "0.2"
 jiff               = { version = "1", default-features = false, features = ["std"] }
+wgpu               = { version = "30", default-features = false }
 foldhash           = { version = "0.2", default-features = false }
 image              = { version = "0.25", default-features = false, features = ["png"] }
 libc               = "0.2"

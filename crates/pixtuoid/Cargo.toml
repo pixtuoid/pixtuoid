@@ -110,8 +110,8 @@ winit = { version = "0.30", default-features = false, features = [
     "wayland-csd-adwaita-notitle",
 ] }
 # wgpu's default set minus `webgpu`, a browser backend a native window never
-# takes; `gles` is the old-driver and software fallback.
-wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan", "gles"] }
+# takes, and `gles`, which only the non-macOS Unix table below adds.
+wgpu = { workspace = true, features = ["std", "parking_lot", "wgsl", "metal", "dx12", "vulkan"] }
 # Blocks on wgpu's async adapter and device requests, once at window creation.
 pollster = "1"
 clap_complete = "4.6.5"
@@ -170,6 +170,12 @@ x11rb = "0.13"
 # caller's tokio runtime with no thread of its own.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus = { version = "6.2", default-features = false, features = ["tokio", "proxy"], optional = true }
+# `gles` draws the floating window where no Vulkan driver is installed. Windows
+# has a software adapter for that behind `dx12`
+# (https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp),
+# and there `gles` makes `pixtuoid.exe` import `opengl32.dll`, which Server Core
+# lacks (https://github.com/tangency-labs/solidcraft/issues/14971).
+wgpu = { workspace = true, features = ["gles"] }
 
 # GetShortPathNameW, to try the DOS 8.3 short form of a hook path that grok would
 # otherwise hand a shell.
