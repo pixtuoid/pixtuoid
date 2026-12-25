@@ -3543,7 +3543,6 @@ fn with_a_shim_on_path<R>(f: impl FnOnce(&std::path::Path) -> R) -> R {
     temp_env::with_vars(env, || f(bin.path()))
 }
 
-/// Another package manager, or a removed Node version, takes every baked path at once.
 #[test]
 fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
     with_owned_homes(|| {
