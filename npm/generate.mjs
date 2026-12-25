@@ -77,10 +77,8 @@ launcher.optionalDependencies = {};
 // so a host no target ships keeps its working install.
 launcher.os = [...new Set(TARGETS.map((t) => t.os))];
 launcher.cpu = [...new Set(TARGETS.map((t) => t.cpu))];
-const cargoToml = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), "..", "Cargo.toml"),
-  "utf8",
-);
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const cargoToml = readFileSync(join(ROOT, "Cargo.toml"), "utf8");
 launcher.description = workspacePackageField(cargoToml, "description");
 launcher.homepage = workspacePackageField(cargoToml, "homepage");
 
@@ -124,6 +122,9 @@ for (const t of TARGETS) {
 
 // The launcher ships no binary, but its license field names the fonts too.
 copyNotices(join(artifacts, TARGETS[0].rust), dirname(launcherPath));
+// npm shows a package's own README on its page
+// (https://docs.npmjs.com/about-package-readme-files).
+copyFileSync(join(ROOT, "README.md"), join(dirname(launcherPath), "README.md"));
 launcher.version = version;
 writeFileSync(launcherPath, JSON.stringify(launcher, null, 2) + "\n");
 console.log(`stamped launcher pixtuoid@${version} (${TARGETS.length} optionalDependencies)`);

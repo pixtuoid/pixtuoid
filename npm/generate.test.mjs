@@ -162,6 +162,11 @@ test("stamps launcher + every platform package", (t) => {
   for (const f of NOTICE_FILES) {
     assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
   }
+  assert.equal(
+    readFileSync(join(npmDir, "pixtuoid", "README.md"), "utf8"),
+    readFileSync(join(dirname(SCRIPT), "..", "README.md"), "utf8"),
+    "the launcher's npm page is the repository's README",
+  );
 });
 
 test("throws when a target's archive lacks the notices", (t) => {

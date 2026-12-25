@@ -210,7 +210,9 @@ jobs:
     # Publisher records name it, so no other job can publish.
     environment: release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Mostly npm's scan of the platform packages. Past it the launcher stays
+    # unpublished, so `latest` is still the release before, and a re-run finishes.
+    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write # npm provenance (`npm publish --provenance`)
@@ -272,9 +274,19 @@ jobs:
               printf '%s\n' "$out"; echo "::error::${name} publish failed"; return 1
             fi
           }
-          # Platform packages first so the launcher's optionalDependencies always
-          # resolve to already-live versions. The `./` prefix is load-bearing:
-          # `npm publish npm/pixtuoid` parses the path as a GitHub `owner/repo`
-          # shorthand and tries to `git ls-remote` it.
+          # The `./` prefix is load-bearing: `npm publish npm/pixtuoid` parses the
+          # path as a GitHub `owner/repo` shorthand and tries to `git ls-remote` it.
           for dir in ./npm/@pixtuoid/cli-*; do publish_one "$dir"; done
+          # npm scans a version before anyone can install it
+          # (https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/),
+          # and an install goes on without an optional dependency it can't find
+          # (https://docs.npmjs.com/cli/v11/configuring-npm/package-json#optionaldependencies),
+          # so a launcher live before its platform package installs no program.
+          for dir in ./npm/@pixtuoid/cli-*; do
+            name=$(node -p "require('./${dir}/package.json').name")
+            until npm view "${name}@${VERSION}" version >/dev/null 2>&1; do
+              echo "waiting for ${name}@${VERSION} to go live"
+              sleep 15
+            done
+          done
           publish_one ./npm/pixtuoid
