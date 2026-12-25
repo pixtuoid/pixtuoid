@@ -202,15 +202,21 @@ impl TileCutaway {
         Some(fitted)
     }
 
-    /// The plan's cell, as [`crate::graphics::probe`] reads it, until a font
-    /// zoom moves the window's from [`Self::first_window_cell`].
-    fn cell_under(&mut self, window: Option<WindowSize>) -> CellSize {
+    /// `window`'s cell, kept as [`Self::first_window_cell`] if it is the first.
+    pub(crate) fn saw_window(&mut self, window: Option<WindowSize>) -> Option<CellSize> {
         let read = window.and_then(CellSize::of_window);
         // VS Code's pty has no pixels before its first resize, which can come
         // after the probe
         // (<https://unpkg.com/node-pty@1.2.0-beta.19/src/unix/pty.cc>,
         // <https://github.com/microsoft/vscode/blob/1.151.1/src/vs/workbench/contrib/terminal/browser/terminalInstance.ts#L2095-L2151>).
         self.first_window_cell = self.first_window_cell.or(read);
+        read
+    }
+
+    /// The plan's cell, as [`crate::graphics::probe`] reads it, until a font
+    /// zoom moves the window's from [`Self::first_window_cell`].
+    fn cell_under(&mut self, window: Option<WindowSize>) -> CellSize {
+        let read = self.saw_window(window);
         match read {
             Some(cell)
                 if read != self.first_window_cell

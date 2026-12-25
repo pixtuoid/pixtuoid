@@ -785,6 +785,11 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
 
     /// One frame of `scene`, whichever path draws it: what it was drawn under.
     fn draw_frame(&mut self, scene: &SceneState, now: SystemTime) -> Result<Option<FrameNote>> {
+        let window = self.window_size();
+        // Whatever this frame draws, or a zoom before the first switch is missed.
+        if let Some(cutaway) = &mut self.cutaway {
+            cutaway.saw_window(window);
+        }
         let term_size = self.terminal.size()?;
         let full_rect = Rect::from((Position::ORIGIN, term_size));
         let look = self.look;
@@ -792,7 +797,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             cutaway.begin_frame();
             let scene_area = crate::tui::renderer::scene_rect(full_rect);
             let drawn = cutaway
-                .fit_to(scene_area, self.window_size())
+                .fit_to(scene_area, window)
                 .map(|fitted| self.render_cutaway(&mut cutaway, fitted, term_size, scene, now));
             self.cutaway = Some(cutaway);
             if let Some(drawn) = drawn {

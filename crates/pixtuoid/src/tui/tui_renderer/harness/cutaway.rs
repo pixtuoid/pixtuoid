@@ -613,7 +613,8 @@ fn the_plans_cell_holds_until_the_windows_moves() {
 
 /// Where the probe's window had no pixels, a run that starts in the classic
 /// reads the window's cell with its first frame, as one starting in the cutaway
-/// does: a font zoom before the first switch refits it to the zoomed cell.
+/// does, though it has room for the footer alone: a font zoom before the first
+/// switch refits it to the zoomed cell.
 #[test]
 fn a_zoom_before_the_first_switch_to_the_cutaway_is_still_a_zoom() {
     let (cols, rows) = crate::tui::renderer::min_terminal_size();
@@ -621,14 +622,15 @@ fn a_zoom_before_the_first_switch_to_the_cutaway_is_still_a_zoom() {
     r.set_look(LookKind::Classic).expect("start in the classic");
     let scene = office();
     let cadence = ImageProtocol::Sixel.cadence();
+    r.terminal.backend_mut().resize(cols, 1);
     r.render(&scene, t0()).expect("render");
-    // As the loop does once a floor is laid out.
-    r.seat_extents();
+    assert!(r.cached_layout().is_none(), "no floor is laid out");
     let zoomed = CellSize {
         w: CELL.w * 2,
         h: CELL.h * 2,
     };
     r.terminal.backend_mut().zoom(zoomed);
+    r.terminal.backend_mut().resize(cols, rows);
     r.render(&scene, t0() + cadence).expect("render");
     wire.take();
     r.set_look(LookKind::Cutaway).expect("switch");
