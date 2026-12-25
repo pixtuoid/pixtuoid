@@ -1022,9 +1022,38 @@ const WALL_SCAN_RIGHT_W: u16 = 240;
 /// walls against the grid.
 const WALL_SCAN_W_STEP: usize = 23;
 
+/// Walkable cells NOT reachable from `seed` by 4-connected flood (a sealed
+/// pocket). None when `seed` itself is blocked: it can't judge connectivity.
+fn unreachable_walkable_cells(mask: &WalkableMask, seed: Point) -> Vec<Point> {
+    let (w, h) = (mask.width(), mask.height());
+    if !mask.is_walkable(seed.x, seed.y) {
+        return Vec::new();
+    }
+    let idx = |x: u16, y: u16| y as usize * w as usize + x as usize;
+    let mut seen = vec![false; w as usize * h as usize];
+    let mut stack = vec![seed];
+    seen[idx(seed.x, seed.y)] = true;
+    while let Some(p) = stack.pop() {
+        for (dx, dy) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
+            let (nx, ny) = (i32::from(p.x) + dx, i32::from(p.y) + dy);
+            if nx < 0 || ny < 0 || nx >= i32::from(w) || ny >= i32::from(h) {
+                continue;
+            }
+            let (nx, ny) = (nx as u16, ny as u16);
+            if !seen[idx(nx, ny)] && mask.is_walkable(nx, ny) {
+                seen[idx(nx, ny)] = true;
+                stack.push(Point { x: nx, y: ny });
+            }
+        }
+    }
+    (0..h)
+        .flat_map(|y| (0..w).map(move |x| Point { x, y }))
+        .filter(|p| mask.is_walkable(p.x, p.y) && !seen[idx(p.x, p.y)])
+        .collect()
+}
+
 /// The door threshold is walkable AND every walkable pixel is reachable from it
-/// (4-connected), through the PRODUCTION `unreachable_walkable_cells` so the
-/// guard and its test can't drift. The threshold-walkable check is SEPARATE:
+/// (4-connected). The threshold-walkable check is SEPARATE:
 /// `unreachable_walkable_cells` returns empty on a BLOCKED seed, so without it a
 /// sealed threshold passes vacuously.
 fn walkable_is_one_connected_region(w: u16, h: u16, seed: u64, l: &SceneLayout) -> Vec<String> {
@@ -1035,7 +1064,7 @@ fn walkable_is_one_connected_region(w: u16, h: u16, seed: u64, l: &SceneLayout) 
             "{w}x{h} seed {seed}: door threshold {start:?} is not walkable"
         ));
     }
-    let pocket = super::compute::unreachable_walkable_cells(&l.walkable, start);
+    let pocket = unreachable_walkable_cells(&l.walkable, start);
     if !pocket.is_empty() {
         v.push(format!(
             "{w}x{h} seed {seed}: {} walkable px unreachable from the door (a sealed \
@@ -1499,11 +1528,6 @@ fn the_width_floor_stands_no_whiteboard() {
             .iter()
             .any(|d| matches!(d.kind, super::WallDecor::Whiteboard)),
         "a lone pod column has no spot that hides nothing"
-    );
-    assert_eq!(
-        l.plants.len(),
-        2,
-        "the two far-south plants survive — the guard spends nothing here"
     );
 }
 

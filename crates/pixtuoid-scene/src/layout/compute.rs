@@ -572,7 +572,7 @@ pub(super) fn compute(
         }
     }
 
-    let mut wall_decor = place_wall_decor(&plan, door, &desk_art, &pod_decor);
+    let wall_decor = place_wall_decor(&plan, door, &desk_art, &pod_decor);
 
     // The island pushes its 4 slots BEFORE the shelf's — the push order the goldens pin.
     let kitchen_island = plan.pantry.and_then(|pr| {
@@ -620,69 +620,26 @@ pub(super) fn compute(
     }
 
     let wall_pieces = rooms::walls::wall_pieces(&room_walls, &doorways, plan.top_margin);
-    let build_mask = |plants: &[PlantItem], wall_decor: &[WallDecorItem]| {
-        mask::build_walkable_mask(&mask::MaskObstacles {
-            buf_w,
-            buf_h,
-            inner,
-            top_margin: plan.top_margin,
-            home_desks: &desk_points,
-            meeting_rooms: &plan.meeting_rooms,
-            kitchen_island,
-            waypoints: &waypoints,
-            plants,
-            floor_lamp: lounge.map(|l| l.floor_lamp),
-            lounge_side_table: lounge.map(|l| l.side_table),
-            fish_tank: lounge.and_then(|l| l.fish_tank),
-            wall_decor,
-            pod_decor: &pod_decor,
-            wall_pieces: &wall_pieces,
-            pantry_counter_size: plan.pantry_counter_size,
-        })
-    };
-    // The door, where agents enter, so always in the main component.
-    let conn_seed = door_threshold;
-
-    // ROUTER granularity, not just the pixel flood's — a ≤3 px channel is
-    // pixel-connected and coarse-IMPASSABLE (#566).
-    // The router's reach of a connected `mask`; `None` while it is severed.
-    let connected = |mask: &WalkableMask| -> Option<ReachSet> {
-        if !unreachable_walkable_cells(mask, conn_seed).is_empty() {
-            return None;
-        }
-        let reach = ReachSet::from_mask(mask, conn_seed);
-        // South is where the demotion pass below retreats, so a reachable south seat
-        // proves no decor arrangement strands a desk.
-        let stranded = desk_points.iter().any(|&d| {
-            let chair = desk_walk_anchor_facing(d, crate::layout::Facing::South, inner);
-            approach_point(
-                Furniture::Desk,
-                chair,
-                Facing::South,
-                plan.pantry_counter_size,
-                mask,
-                chair,
-                &reach,
-            ) == chair
-        });
-        (!stranded).then_some(reach)
-    };
-
-    let mut walkable = build_mask(&plants, &wall_decor);
-    // Connectivity guard (#566), on EVERY compute: an office its scatter plants or its
-    // floor-standing wall decor may have severed lays out without either.
-    let mut reach = connected(&walkable);
-    if reach.is_none() {
-        plants.clear();
-        wall_decor.retain(|d| !d.kind.stands_on_floor());
-        walkable = build_mask(&plants, &wall_decor);
-        reach = connected(&walkable);
-    }
-    let reachable = reach.expect(
-        "#566 connectivity guard: a pocket (or a coarse-unroutable home desk) survived \
-         dropping every scatter plant AND every floor-standing wall decor — a seal from \
-         anything else needs its own fix",
-    );
+    let walkable = mask::build_walkable_mask(&mask::MaskObstacles {
+        buf_w,
+        buf_h,
+        inner,
+        top_margin: plan.top_margin,
+        home_desks: &desk_points,
+        meeting_rooms: &plan.meeting_rooms,
+        kitchen_island,
+        waypoints: &waypoints,
+        plants: &plants,
+        floor_lamp: lounge.map(|l| l.floor_lamp),
+        lounge_side_table: lounge.map(|l| l.side_table),
+        fish_tank: lounge.and_then(|l| l.fish_tank),
+        wall_decor: &wall_decor,
+        pod_decor: &pod_decor,
+        wall_pieces: &wall_pieces,
+        pantry_counter_size: plan.pantry_counter_size,
+    });
+    // From the door, where agents enter, so always in the main component.
+    let reachable = ReachSet::from_mask(&walkable, door_threshold);
 
     // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
     let home_desks: Vec<HomeDesk> = pod_desks
@@ -1182,38 +1139,6 @@ fn plant_spot_clear(
         return false;
     }
     first_blocking_waypoint(kind, pos, waypoints).is_none()
-}
-
-/// Walkable cells NOT reachable from `seed` by 4-connected flood (a sealed
-/// pocket). Empty when the office is one region OR when `seed` itself is blocked
-/// — a bad seed can't judge connectivity, so the guard stays a no-op rather than
-/// falsely condemning every cell.
-pub(super) fn unreachable_walkable_cells(mask: &WalkableMask, seed: Point) -> Vec<Point> {
-    let (w, h) = (mask.width(), mask.height());
-    if !mask.is_walkable(seed.x, seed.y) {
-        return Vec::new();
-    }
-    let idx = |x: u16, y: u16| y as usize * w as usize + x as usize;
-    let mut seen = vec![false; w as usize * h as usize];
-    let mut stack = vec![seed];
-    seen[idx(seed.x, seed.y)] = true;
-    while let Some(p) = stack.pop() {
-        for (dx, dy) in [(0i32, -1i32), (0, 1), (-1, 0), (1, 0)] {
-            let (nx, ny) = (i32::from(p.x) + dx, i32::from(p.y) + dy);
-            if nx < 0 || ny < 0 || nx >= i32::from(w) || ny >= i32::from(h) {
-                continue;
-            }
-            let (nx, ny) = (nx as u16, ny as u16);
-            if !seen[idx(nx, ny)] && mask.is_walkable(nx, ny) {
-                seen[idx(nx, ny)] = true;
-                stack.push(Point { x: nx, y: ny });
-            }
-        }
-    }
-    (0..h)
-        .flat_map(|y| (0..w).map(move |x| Point { x, y }))
-        .filter(|p| mask.is_walkable(p.x, p.y) && !seen[idx(p.x, p.y)])
-        .collect()
 }
 
 /// The [`POD_SIDE`]-square pod lattice over the cubicle band.

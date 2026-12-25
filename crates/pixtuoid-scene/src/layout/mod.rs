@@ -598,11 +598,6 @@ impl SceneLayout {
     /// its physical capacity, `Some(n)` caps at `n` for deterministic
     /// tests/snapshots. The pod grid geometry is always the room's true
     /// capacity regardless of the cap.
-    ///
-    /// # Panics
-    ///
-    /// If the office is still sealed without the decor the #566 guard drops: a
-    /// layout bug no production floor seed is known to reach.
     pub fn compute(viewport: Viewport, max_desks: Option<usize>, floor_seed: u64) -> Option<Self> {
         compute::compute(viewport, max_desks, floor_seed)
     }
