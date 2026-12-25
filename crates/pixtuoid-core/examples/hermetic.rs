@@ -2660,6 +2660,7 @@ mod run {
                     "background-subagent",
                     "subagent-stop-hook",
                     "permission",
+                    "subagent-permission",
                     "model-error",
                     "ask-user",
                     "two-turn"
@@ -2673,8 +2674,10 @@ mod run {
                      opencode/dismiss (its TUI was never run under ConPTY) \
                      opencode/cancel (its TUI was never run under ConPTY) \
                      grok/permission (its TUI paints nothing under ConPTY) \
+                     grok/subagent-permission (its TUI paints nothing under ConPTY) \
                      grok/two-turn (its TUI paints nothing under ConPTY) \
                      copilot/esc-refusal (its TUI was never run under ConPTY) \
+                     copilot/approve (its TUI was never run under ConPTY) \
                      copilot/cancel (its TUI was never run under ConPTY) \
                      copilot/ask (its TUI was never run under ConPTY) \
                      openclaw/live (its tier waits on a Unix socket)\n"

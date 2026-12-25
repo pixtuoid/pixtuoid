@@ -394,6 +394,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("claude-code", "subagent-busy-parent-hermetic"),
     ("claude-code", "subagent-hermetic"),
     ("claude-code", "subagent-interrupt-hermetic"),
+    ("claude-code", "subagent-permission-hermetic"),
     ("claude-code", "subagent-stop-hook-fg-hermetic"),
     ("claude-code", "subagent-stop-hook-hermetic"),
     ("claude-code", "workflow-hermetic"),
@@ -406,6 +407,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("dsh", "subagent-hermetic"),
     ("grok", "background-subagent-hermetic"),
     ("grok", "subagent-hermetic"),
+    ("grok", "subagent-permission-hermetic"),
     ("grok", "subagent-stop-hook-hermetic"),
     ("hermes", "subagent-hermetic"),
     ("omp", "approve-hermetic"),
@@ -683,6 +685,16 @@ const ID_FAMILIES: &[IdFamily] = &[
         renamed: &[(
             "ses_eabb87c3cffeVHXkPkR0sAM6MD",
             "ses_eab5376a1ffezRy0f5TzOmUH7a",
+        )],
+    },
+    IdFamily {
+        name: "opencode-permission",
+        key: None,
+        pattern: r"per_[0-9A-Za-z]{26}",
+        seen_in: "opencode/fixtures/permission-hermetic",
+        renamed: &[(
+            "per_2ae6fb88a001q3ETqMZ3RCLZAw",
+            "per_2af00c87f001Iy8vK5Gx82BR1J",
         )],
     },
     IdFamily {

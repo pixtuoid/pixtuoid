@@ -204,6 +204,9 @@ pub(crate) enum Shape {
     /// A turn whose tool call waits on an approval: the slot waits on it, then
     /// the gated call ends, or its turn where the call never started.
     Permission,
+    /// A [`Shape::Subagent`] turn whose child's call waits on an approval: the
+    /// child waits, and nobody beside it.
+    ChildPermission,
     /// A turn that hands a file read to a child session: the parent delegates,
     /// the child registers as its child and reads, and both end.
     Subagent,
@@ -243,6 +246,7 @@ impl Shape {
                 Self::ModelError => true,
                 Self::ToolRun
                 | Self::Permission
+                | Self::ChildPermission
                 | Self::Subagent
                 | Self::Fleet
                 | Self::ChildError
@@ -261,6 +265,7 @@ impl Shape {
         match self {
             Self::ToolRun
             | Self::Permission
+            | Self::ChildPermission
             | Self::Subagent
             | Self::Fleet
             | Self::ModelError
@@ -278,7 +283,7 @@ impl Shape {
             Self::ToolRun | Self::Subagent | Self::Fleet | Self::ChildError | Self::ChildCancel => {
                 "running("
             }
-            Self::Permission => "requires_action",
+            Self::Permission | Self::ChildPermission => "requires_action",
             Self::ModelError | Self::Succession | Self::Cancel | Self::ModelSwitch => "idle",
         }
     }
@@ -286,7 +291,7 @@ impl Shape {
     /// How a TUI run answers its turn.
     pub(crate) const fn answer(self) -> tui::Answer {
         match self {
-            Self::Permission => tui::Answer::Gate {
+            Self::Permission | Self::ChildPermission => tui::Answer::Gate {
                 shown: self.shown(),
             },
             Self::Cancel => tui::Answer::Cancel { shown: None },
@@ -1412,7 +1417,9 @@ mod tests {
     fn a_permission_script_calls_no_tool_after_its_gated_call() {
         // A retried tool raises a dialog its row does not list, which the driver never answers.
         for p in PROFILES {
-            for s in p.scenarios.iter().filter(|s| s.shape == Shape::Permission) {
+            for s in (p.scenarios.iter())
+                .filter(|s| [Shape::Permission, Shape::ChildPermission].contains(&s.shape))
+            {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
@@ -1576,11 +1583,10 @@ mod tests {
         // the note alone.
         const QUESTIONS: &[&str] = &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
         for p in PROFILES {
-            for s in p
-                .scenarios
-                .iter()
-                .filter(|s| s.shape == Shape::Permission && !QUESTIONS.contains(&s.name))
-            {
+            for s in p.scenarios.iter().filter(|s| {
+                [Shape::Permission, Shape::ChildPermission].contains(&s.shape)
+                    && !QUESTIONS.contains(&s.name)
+            }) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )

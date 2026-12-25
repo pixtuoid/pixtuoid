@@ -30,14 +30,15 @@ use crate::install::{io, merge};
 /// command bakes `--event <name>` and the shim builds the payload from env;
 /// `false` events (the subagent observer hooks) are forwarded RAW on stdin.
 ///
-/// `session_idle` ends a turn or a wait, so turn_end and session_busy are
-/// absent, as are mode_change / on_error / shell_env (no lifecycle meaning).
+/// `session_idle` ends each turn, so turn_end is absent, as are mode_change /
+/// on_error / shell_env (no lifecycle meaning).
 pub(crate) const CODEWHALE_EVENTS: &[(&str, bool)] = &[
     ("session_start", true),
     ("message_submit", true),
     ("tool_call_before", true),
     ("tool_call_after", true),
     ("waiting_for_user", true),
+    ("session_busy", true),
     ("session_idle", true),
     ("session_end", true),
     ("subagent_spawn", false),
@@ -814,6 +815,7 @@ command = "echo hi"
                 ("tool_call_before", true),
                 ("tool_call_after", true),
                 ("waiting_for_user", true),
+                ("session_busy", true),
                 ("session_idle", true),
                 ("session_end", true),
                 ("subagent_spawn", false),

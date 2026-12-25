@@ -8,9 +8,10 @@
 //! ends its request, and a call's first start on a transport
 //! ([`ActionRequests::start`](crate::state::requests::ActionRequests::start)).
 //! A fact that does not raise its record otherwise only merges idempotently (its
-//! registration, its count flag), so a fact applied twice applies once. Its
-//! registration is all the agent's requests bind, its settle shows and its
-//! delegation reads of the call.
+//! registration, its count flag), so a fact applied twice applies once, but for a
+//! repeated start, which makes its call its agent's [`Calls::last_started`] once
+//! more. Its registration is all the agent's requests bind, its settle shows and
+//! its delegation reads of the call.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -95,7 +96,12 @@ impl<'a> Fact<'a> {
                 ..
             } => (id, Fact::Resume),
             AgentEvent::UserActionResolved {
-                by: Resolution::Turn(_) | Resolution::Reviewer(_),
+                by:
+                    Resolution::Turn(_)
+                    | Resolution::Reviewer(_)
+                    | Resolution::Answered
+                    | Resolution::SubagentStarted
+                    | Resolution::Elicitation,
                 ..
             }
             | AgentEvent::ToolUseStart {
@@ -258,6 +264,12 @@ struct Calls {
     pending: Vec<Arc<str>>,
     /// The place of the next call to start.
     next_start: u64,
+    /// The call that started last, over or not, until [`CallLedger::answer`] or
+    /// [`CallLedger::answer_dispatch`] clears it. A repeated start counts: grok
+    /// announces a call again once it has rewritten its arguments, and asks after
+    /// that
+    /// (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/tool_calls.rs#L1684-L1698>).
+    last_started: Option<Arc<str>>,
 }
 
 impl Calls {
@@ -365,6 +377,7 @@ impl Calls {
             by_id,
             pending,
             next_start,
+            last_started,
         } = self;
         let key = Arc::clone(by_id.get_key_value(call)?.0);
         if !pending.contains(&key) {
@@ -386,6 +399,7 @@ impl Calls {
         let Some(detail) = detail else {
             return Some(false);
         };
+        *last_started = Some(Arc::clone(&key));
         // A call's first start makes it the newest in flight.
         if p.shows.is_none() {
             p.shows = Some((*next_start, ToolUse::started(Some(key), detail)));
@@ -543,6 +557,32 @@ impl CallLedger {
             .filter_map(|call| calls.by_id.get(call)?.registration.shows.as_ref())
             .max_by_key(|(at, _)| *at)?;
         Some(item.clone())
+    }
+
+    /// `agent` was answered ([`Resolution::Answered`]): no call of its is
+    /// [`unanswered`](Self::unanswered) until one starts.
+    pub(crate) fn answer(&mut self, agent: &AgentId) {
+        if let Some(calls) = self.calls.get_mut(agent) {
+            calls.last_started = None;
+        }
+    }
+
+    /// [`Self::answer`] where the [`unanswered`](Self::unanswered) call is a
+    /// Task's dispatch, which it returns.
+    pub(crate) fn answer_dispatch(&mut self, agent: &AgentId) -> Option<Arc<str>> {
+        let Calls {
+            by_id,
+            last_started,
+            ..
+        } = self.calls.get_mut(agent)?;
+        last_started.take_if(|call| by_id.get(call).is_some_and(Call::is_task_in_flight))
+    }
+
+    /// The call that started last on `agent`, a repeated start included, while it
+    /// is in flight and no answer came since.
+    pub(crate) fn unanswered(&self, agent: &AgentId) -> Option<Arc<str>> {
+        let call = self.calls.get(agent)?.last_started.as_ref()?;
+        self.in_flight(agent, call).map(|_| Arc::clone(call))
     }
 
     /// Whether `call` is a Task `agent` dispatched that has not ended.

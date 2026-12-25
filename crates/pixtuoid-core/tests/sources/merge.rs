@@ -576,6 +576,10 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         AgentEvent::TurnEnd { turn: None, .. } => vec![Unkeyed::TurnEnd],
         AgentEvent::UserActionRequest {
             tool_use_id: None, ..
+        }
+        | AgentEvent::UserActionResolved {
+            by: Resolution::Answered | Resolution::SubagentStarted | Resolution::Elicitation,
+            ..
         } => vec![Unkeyed::Wait],
         AgentEvent::ToolUseStart {
             tool_use_id: None, ..

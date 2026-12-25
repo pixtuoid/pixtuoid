@@ -31,6 +31,17 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Renders,
 };
 
+/// [`TUI`] answering its dialog "Yes", the choice it opens on
+/// (`claude_code/screens/gate.txt`).
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "Do you want to proceed?",
+        keys: &[tui::Key::Enter],
+        dwell: std::time::Duration::from_secs(7),
+    }],
+    ..TUI
+};
+
 /// What every delegating run that returns fires of the hooks pixtuoid registers.
 const SUBAGENT_HOOKS: &[&str] = &[
     "SessionStart",
@@ -263,6 +274,23 @@ pub(crate) const PROFILE: Profile = Profile {
             ],
             turn: Turn::PROFILE,
         },
+        // Its `Notification` names the session alone, where its
+        // `PermissionRequest` names the subagent.
+        Scenario {
+            name: "subagent-permission",
+            shape: Shape::ChildPermission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "SubagentStart",
+                "PermissionRequest",
+                "Notification",
+                "PostToolUse",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
     ],
     script_vars: &[],
     not_yet: &[],
@@ -276,6 +304,7 @@ pub(crate) const PROFILE: Profile = Profile {
         "parentAgentId",
         "elicitation_dialog",
         "elicitation_url_dialog",
+        "elicitation_response",
         "agent_needs_input",
         "quota_auto_resume_stale",
         "idle_prompt",

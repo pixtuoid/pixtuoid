@@ -797,7 +797,8 @@ fn judge(
         | Shape::ModelError
         | Shape::Cancel
         | Shape::ModelSwitch => 1,
-        Shape::Subagent
+        Shape::ChildPermission
+        | Shape::Subagent
         | Shape::Fleet
         | Shape::ChildError
         | Shape::ChildCancel
@@ -820,6 +821,23 @@ fn judge(
             manifest.capture.note_survived,
             findings,
         ),
+        Shape::ChildPermission => {
+            permission(
+                &events,
+                waits,
+                scenario.waits(),
+                manifest.capture.note_survived,
+                findings,
+            );
+            subagent(
+                &events,
+                &reaches,
+                p.descriptor().caps().child_end_inference,
+                ChildStart::Called,
+                findings,
+            );
+            child_waited(&events, &reaches, waits, scenario.waits(), findings);
+        }
         Shape::Subagent => subagent(
             &events,
             &reaches,
@@ -847,12 +865,14 @@ fn judge(
     if p.descriptor().caps().brackets_turns {
         bracketed(p, scenario, &events, &reached, findings);
     }
-    let owed = if scenario.shape == Shape::Permission {
-        scenario.waits()
-    } else {
-        1
+    let prefix = format!("{}\u{b7}", p.descriptor().label_prefix);
+    let (who, owed) = match scenario.shape {
+        Shape::Permission => (prefix.as_str(), scenario.waits()),
+        // The child waits under its own label.
+        Shape::ChildPermission => ("", scenario.waits()),
+        _ => (prefix.as_str(), 1),
     };
-    judge_scene(p, scene, scenario.shape.shown(), owed, findings);
+    judge_scene(scene, who, scenario.shape.shown(), owed, findings);
     asks_nobody(scenario, scene, findings);
     new_types(
         p,
@@ -1135,6 +1155,43 @@ enum ChildStart {
     Scripted,
 }
 
+/// The question of a child's call was the child's wait, and no one's beside it.
+fn child_waited(
+    events: &[AgentEvent],
+    reaches: &[(AgentId, Reach)],
+    waits: usize,
+    owed: usize,
+    findings: &mut Vec<(Label, String)>,
+) {
+    let children = children_of(events);
+    let asked = |child: &AgentId| reaches.contains(&(*child, Reach::RequiresAction));
+    if !children.iter().any(|(child, _)| asked(child)) {
+        findings.push((Label::Fail, "the child never waited".into()));
+    }
+    if waits > owed {
+        findings.push((
+            Label::Fail,
+            format!("{waits} wait(s) for {owed} question(s): one beside the child"),
+        ));
+    }
+}
+
+/// Each (child, parent) a run's events name.
+fn children_of(events: &[AgentEvent]) -> BTreeSet<(AgentId, AgentId)> {
+    let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
+    events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::SessionStart {
+                agent_id,
+                parent_id: Some(parent),
+                ..
+            } if parent != agent_id && ids.contains(parent) => Some((*agent_id, *parent)),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Each (child, parent) of a delegating run, once what every delegation shows
 /// is judged: the child registered under its parent and ended, and the parent
 /// went Delegating where a call dispatched the child.
@@ -1145,18 +1202,7 @@ fn delegated(
     child_start: ChildStart,
     findings: &mut Vec<(Label, String)>,
 ) -> BTreeSet<(AgentId, AgentId)> {
-    let ids: BTreeSet<_> = events.iter().map(AgentEvent::agent_id).collect();
-    let children: BTreeSet<(AgentId, AgentId)> = events
-        .iter()
-        .filter_map(|e| match e {
-            AgentEvent::SessionStart {
-                agent_id,
-                parent_id: Some(parent),
-                ..
-            } if parent != agent_id && ids.contains(parent) => Some((*agent_id, *parent)),
-            _ => None,
-        })
-        .collect();
+    let children = children_of(events);
     let tasks: BTreeSet<(AgentId, &str)> = events
         .iter()
         .filter_map(|e| match e {
@@ -1396,37 +1442,36 @@ fn switched(events: &[AgentEvent], findings: &mut Vec<(Label, String)>) {
 }
 
 /// The scene a headless pixtuoid painted, and every drift breadcrumb it logged.
-/// The agent must be seen in the `shown` state its shape is about, and every
-/// agent, a child under its own label included, gone once the run's last step
-/// exited: every profiled CLI's clean exit, or its server's stop, ends its
-/// sprites, whether by an end event, a drain or a process's death, so one left
-/// standing is a session pixtuoid lost track of. `owed` is how many times
-/// the scene must show an agent rise into `shown`.
+/// An agent whose label starts with `who` must be seen in the `shown` state its
+/// shape is about, and every agent, a child under its own label included, gone
+/// once the run's last step exited: every profiled CLI's clean exit, or its
+/// server's stop, ends its sprites, whether by an end event, a drain or a
+/// process's death, so one left standing is a session pixtuoid lost track of.
+/// `owed` is how many times the scene must show one rise into `shown`.
 fn judge_scene(
-    p: &Profile,
     scene: &str,
+    who: &str,
     shown: &str,
     owed: usize,
     findings: &mut Vec<(Label, String)>,
 ) {
-    let prefix = format!("{}\u{b7}", p.descriptor().label_prefix);
     let frames = agent_rosters(scene);
     let mut rises = 0;
     let mut was = false;
     for f in &frames {
-        let now = holds(f, &prefix, shown);
+        let now = holds(f, who, shown);
         rises += usize::from(now && !was);
         was = now;
     }
     if rises == 0 {
         findings.push((
             Label::Fail,
-            format!("the scene never showed a {prefix} agent {shown}"),
+            format!("the scene never showed a {who} agent {shown}"),
         ));
     } else if rises < owed {
         findings.push((
             Label::Fail,
-            format!("the scene showed a {prefix} agent {shown} {rises} time(s), short of {owed}"),
+            format!("the scene showed a {who} agent {shown} {rises} time(s), short of {owed}"),
         ));
     }
     if frames.last().is_some_and(|last| !last.starts_with(']')) {
@@ -1461,6 +1506,7 @@ pub(super) fn settled(shape: Shape) -> Option<&'static str> {
         // `TurnFailed` latches it (`crate::source::daemon`).
         Shape::ModelError => Some("degraded"),
         Shape::Permission
+        | Shape::ChildPermission
         | Shape::Subagent
         | Shape::Fleet
         | Shape::ChildError
@@ -2024,6 +2070,38 @@ mod tests {
             "{:?}",
             v.findings()
         );
+    }
+
+    /// The child waits under its own label, whenever that reaches it.
+    #[test]
+    fn a_childs_wait_is_its_own_and_no_one_elses() {
+        let scene = "agents=[cc\u{b7}proj@0:running(Delegating), \
+                     general-purpose@1:requires_action(permission)]\n\
+                     agents=[] daemons=[]\n";
+        let asks = |v: &Value| v["hook_event_name"] == "PermissionRequest";
+        for (case, finding) in [
+            ("the child's", None),
+            ("its parent's in its place", Some("the child never waited")),
+            ("its parent's too", Some("beside the child")),
+        ] {
+            let d = recorded("claude-code", "subagent-permission", scene);
+            reorder_hooks(d.path(), |lines| {
+                let at = lines.iter().position(asks).expect("the child's request");
+                let mut parents = lines[at].clone();
+                parents["session_id"] = lines[0]["session_id"].clone();
+                parents.as_object_mut().expect("a hook").remove("agent_id");
+                match case {
+                    "its parent's in its place" => lines[at] = parents,
+                    "its parent's too" => lines.insert(at, parents),
+                    _ => {}
+                }
+            });
+            let v = verify(d.path()).expect("verify");
+            match finding {
+                None => assert_eq!(v.label(), Label::Pass, "{:?}", v.findings()),
+                Some(f) => assert!(has(&v, Label::Fail, f), "{case}: {:?}", v.findings()),
+            }
+        }
     }
 
     #[test]

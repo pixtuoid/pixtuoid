@@ -1,8 +1,8 @@
 //! The agents' open user-action requests (a slot's `RequiresAction`), a record
 //! for each raise, with the two rules every event meets them through: which of
-//! the call ledger's pending calls a raise holds on (the call it names, its
-//! tool's, or the sole one by deduction), and `answered_by`, which event answers
-//! it.
+//! the call ledger's pending calls a raise holds on (its tool's, or the sole one
+//! by deduction) where it has no id to wait under, and `answered_by`, which
+//! event answers it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,8 +18,8 @@ use crate::state::turns::{CallTurns, Closing};
 pub(crate) enum Seen<'a> {
     /// A call started, on this transport.
     Start(Transport),
-    /// A tool or a form (opencode) ended: the call or form it names, or `None`
-    /// where its wire names none (Reasonix's PostToolUse).
+    /// A call or a question ended: the id it names, or `None` where its wire
+    /// names none (`source/reasonix.rs`'s).
     End(Option<&'a str>),
     TurnEnd(Closing<'a>),
     /// A Task's end that drained it.
@@ -33,31 +33,37 @@ pub(crate) enum Seen<'a> {
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Raise<'a> {
-    /// The call the wire names.
-    pub(crate) call: Option<&'a str>,
+    /// The id it waits under: its call's, or its own. Where the wire gives none,
+    /// the call its [`Asker`](crate::source::Asker) finds.
+    pub(crate) id: Option<&'a str>,
     /// The tool the wire names.
     pub(crate) tool_name: Option<&'a str>,
     /// Its own turn and the one that runs it, where
     /// [`TurnLedger::place`](super::turns::TurnLedger::place) puts it.
     pub(crate) turns: Option<&'a CallTurns>,
     pub(crate) from: Transport,
-    /// The call that dispatched the one it names, when the wire names it.
+    /// The call that dispatched the one it names, or that the question it names
+    /// is about, when the wire names it.
     pub(crate) parent: Option<&'a str>,
     /// The CLI's own reviewer may decide it.
     pub(crate) reviewer_may_decide: bool,
+    /// It is an elicitation whose wire gives it no id.
+    pub(crate) elicitation: bool,
     /// The [`UserActionRequest`](crate::AgentEvent::UserActionRequest)'s.
     pub(crate) reason: Option<&'a str>,
 }
 
-/// The calls a raise holds on, its members, by the strongest key its wire gives.
+/// What a raise holds on, its members, by the strongest key it has.
 #[derive(Debug, Clone)]
 enum Key {
-    /// The call it names.
-    Call {
-        call: Arc<str>,
-        /// The call that dispatched it, whose end ends it too: omp closes an
-        /// interrupted eval's nested requests with the eval's tool result alone
-        /// (`session/tool-approval-records.ts:30-36` at v19.1.0).
+    /// The id it waits under.
+    Id {
+        id: Arc<str>,
+        /// The call that dispatched it, or that it asks about, whose end ends it
+        /// too: omp closes an interrupted eval's nested requests with the eval's
+        /// tool result alone (`session/tool-approval-records.ts:30-36` at v19.1.0),
+        /// and opencode an interrupted question with nothing of its own
+        /// (<https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/permission.ts#L369-L377>).
         parent: Option<Arc<str>>,
     },
     /// The pending calls, in its own turn, of the tool it names: neither Claude
@@ -85,20 +91,21 @@ struct ActionRequest {
     key: Key,
     turns: Option<CallTurns>,
     reviewer_may_decide: bool,
+    elicitation: bool,
     reason: Option<Arc<str>>,
 }
 
 impl ActionRequest {
     fn members(&self) -> &[Arc<str>] {
         match &self.key {
-            Key::Call { call, .. } => std::slice::from_ref(call),
+            Key::Id { id, .. } => std::slice::from_ref(id),
             Key::Tool { calls, .. } => calls,
             Key::Bare { call, .. } => call.as_slice(),
         }
     }
 
-    fn names_its_call(&self) -> bool {
-        matches!(self.key, Key::Call { .. })
+    fn has_id(&self) -> bool {
+        matches!(self.key, Key::Id { .. })
     }
 
     /// Takes the pending call `p` in where the tool it names binds it.
@@ -116,10 +123,7 @@ impl ActionRequest {
     /// not.
     fn release(&mut self, call: &str) -> bool {
         match &mut self.key {
-            Key::Call {
-                call: named,
-                parent,
-            } => **named == *call || parent.as_deref() == Some(call),
+            Key::Id { id, parent } => **id == *call || parent.as_deref() == Some(call),
             Key::Tool { calls, .. } => {
                 let held = calls.len();
                 calls.retain(|c| **c != *call);
@@ -144,20 +148,24 @@ impl ActionRequest {
                 matches!(self.key, Key::Bare { call: None, raised_on } if raised_on == on)
             }
             Seen::End(Some(c)) => self.release(c),
-            // A subagent returning leaves its request, but answers no prompt a
-            // deduction bound it to (#152).
+            // A subagent's return takes its Task off the request that holds it,
+            // and answers that request only where it waits under an id (#152).
             Seen::Drained(task) => {
                 let ends = self.release(task);
-                ends && self.names_its_call()
+                ends && self.has_id()
             }
             // Reasonix: its prompt and its tool's end both name no call.
-            Seen::End(None) => !self.names_its_call(),
+            Seen::End(None) => !self.has_id(),
             Seen::TurnEnd(closing) => closing.closes(self.turns.as_ref()),
             Seen::Resolved(Resolution::Approved(c)) => {
-                matches!(&self.key, Key::Call { call, .. } if **call == **c)
+                matches!(&self.key, Key::Id { id, .. } if **id == **c)
             }
             Seen::Resolved(Resolution::Turn(k)) => is_own(k),
             Seen::Resolved(Resolution::Reviewer(k)) => self.reviewer_may_decide && is_own(k),
+            Seen::Resolved(Resolution::Answered) => !self.elicitation,
+            // The reducer turns it into its dispatch's `Approved`.
+            Seen::Resolved(Resolution::SubagentStarted) => false,
+            Seen::Resolved(Resolution::Elicitation) => self.elicitation,
             // The child resumed, unless it holds on the parent's own call.
             Seen::ChildResumed(calls) => {
                 (self.members().iter()).all(|c| calls.is_task_in_flight(id, c))
@@ -196,9 +204,9 @@ impl ActionRequests {
             });
         }
         let reason = raise.reason.map(Arc::from);
-        let key = match (raise.call, raise.tool_name) {
-            (Some(call), _) => Key::Call {
-                call: Arc::from(call),
+        let key = match (raise.id, raise.tool_name) {
+            (Some(wait), _) => Key::Id {
+                id: Arc::from(wait),
                 parent: raise.parent.map(Arc::from),
             },
             (None, Some(name)) => Key::Tool {
@@ -210,8 +218,10 @@ impl ActionRequests {
                 // `PermissionRequest` raised, and alone has its text
                 // (`claude_code/fixtures/permission-hermetic`). Kept, it would
                 // wait past that prompt's answer, for the agent's next start.
-                if let Some(newest) = open.last_mut() {
-                    newest.reason = reason;
+                if !raise.elicitation
+                    && let Some(prompt) = open.iter_mut().rfind(|req| !req.elicitation)
+                {
+                    prompt.reason = reason;
                     return;
                 }
                 // A deduction, not a key, so it draws only from the calls seen on
@@ -231,6 +241,7 @@ impl ActionRequests {
             key,
             turns: raise.turns.cloned(),
             reviewer_may_decide: raise.reviewer_may_decide,
+            elicitation: raise.elicitation,
             reason,
         };
         calls.pending(&id).for_each(|p| req.join(&p));
@@ -248,12 +259,19 @@ impl ActionRequests {
         }
     }
 
-    /// Whether `seen` ends `id`'s wait: each request it answers goes.
+    /// Whether `seen` ends `id`'s wait: each request it answers goes, but a
+    /// [`Resolution::Elicitation`] takes the oldest alone.
     pub(crate) fn answer(&mut self, id: AgentId, seen: Seen<'_>) -> bool {
         let Some(open) = self.open.get_mut(&id) else {
             return false;
         };
-        open.retain_mut(|req| !req.answered_by(&id, seen));
+        if matches!(seen, Seen::Resolved(Resolution::Elicitation)) {
+            if let Some(oldest) = open.iter_mut().position(|req| req.answered_by(&id, seen)) {
+                open.remove(oldest);
+            }
+        } else {
+            open.retain_mut(|req| !req.answered_by(&id, seen));
+        }
         let none_left = open.is_empty();
         if none_left {
             self.open.remove(&id);
@@ -356,12 +374,13 @@ mod tests {
         from: Transport,
     ) -> Raise<'static> {
         Raise {
-            call,
+            id: call,
             tool_name,
             turns: None,
             from,
             parent: None,
             reviewer_may_decide: false,
+            elicitation: false,
             reason: None,
         }
     }
@@ -658,6 +677,18 @@ mod tests {
                 bound(),
                 Seen::Resolved(&stopped),
                 false,
+            ),
+            (
+                "an answer naming nothing, a call named",
+                named(),
+                Seen::Resolved(&Resolution::Answered),
+                true,
+            ),
+            (
+                "an answer naming nothing, nothing named",
+                keyless(),
+                Seen::Resolved(&Resolution::Answered),
+                true,
             ),
             (
                 "an id-less end, nothing named",

@@ -51,6 +51,7 @@ const FORWARDED = [
   "session.tool.success",
   "session.tool.failed",
   "permission.asked",
+  "permission.replied",
   "form.created",
   "form.replied",
   "form.cancelled",
@@ -74,6 +75,7 @@ const allowlisted = (data: Data | undefined) => ({
   name: data?.name,
   action: data?.action,
   source: data?.source && { id: data.source.id },
+  requestID: data?.requestID,
 })
 // Only a form's `metadata` is copied: a tool's can hold the user's answers
 // (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/tool/plugin/question.ts#L109).

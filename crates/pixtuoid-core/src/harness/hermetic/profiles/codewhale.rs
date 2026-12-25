@@ -118,6 +118,7 @@ trust_level = "trusted"
                 "message_submit",
                 "tool_call_before",
                 "waiting_for_user",
+                "session_busy",
                 "tool_call_after",
                 "session_idle",
                 "session_end",

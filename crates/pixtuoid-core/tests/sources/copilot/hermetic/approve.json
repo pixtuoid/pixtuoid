@@ -1,0 +1,14 @@
+{
+  "fixtures": [
+    {
+      "match": {"hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "{shell_tool}", "arguments": {"command": "tee COPY.txt < NOTE.txt", "description": "Copy the note"}}]},
+      "latency": 300
+    },
+    {
+      "match": {"toolResultContains": "{note}"},
+      "response": {"content": "approved"},
+      "latency": 300
+    }
+  ]
+}

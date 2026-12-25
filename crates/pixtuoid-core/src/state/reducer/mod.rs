@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 use crate::AgentId;
 use crate::source::decoder::label_prefix_for;
 use crate::source::registry::{ChildEndInference, SourceCaps};
-use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
+use crate::source::{AgentEvent, Asker, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
 use crate::state::fsm::SettleCtx;
@@ -495,6 +495,13 @@ impl Reducer {
                 }
             }
             AgentEvent::UserActionRequest { .. } if !observed.is_none_or(|o| o.rose) => {}
+            // The call it gates is over, so nobody is asked any more: the
+            // listener serves hooks concurrently, and this one came last.
+            AgentEvent::UserActionRequest {
+                agent_id,
+                parent_tool_use_id: Some(gated),
+                ..
+            } if self.corr.calls.has_ended(&agent_id, &gated) => {}
             AgentEvent::UserActionRequest {
                 agent_id,
                 reason,
@@ -504,22 +511,27 @@ impl Reducer {
                 request_id: _,
                 parent_tool_use_id,
                 reviewer_may_decide,
+                elicitation,
+                asker,
             } => {
-                let turns = self.corr.turns.place(&agent_id, turn.as_ref());
-                self.apply_user_action_request(
-                    scene,
-                    agent_id,
-                    Raise {
-                        call: tool_use_id.as_deref(),
-                        tool_name: tool_name.as_deref(),
-                        turns: turns.as_ref(),
-                        from,
-                        parent: parent_tool_use_id.as_deref(),
-                        reviewer_may_decide,
-                        reason: reason.as_deref(),
-                    },
-                    now,
-                );
+                if let Some((agent_id, about)) = self.who_asks(scene, agent_id, asker) {
+                    let turns = self.corr.turns.place(&agent_id, turn.as_ref());
+                    self.apply_user_action_request(
+                        scene,
+                        agent_id,
+                        Raise {
+                            id: tool_use_id.as_deref().or(about.as_deref()),
+                            tool_name: tool_name.as_deref(),
+                            turns: turns.as_ref(),
+                            from,
+                            parent: parent_tool_use_id.as_deref(),
+                            reviewer_may_decide,
+                            elicitation,
+                            reason: reason.as_deref(),
+                        },
+                        now,
+                    );
+                }
             }
             AgentEvent::UserActionResolved { agent_id, by } => {
                 self.apply_user_action_resolved(scene, agent_id, &by, now);
@@ -1003,6 +1015,43 @@ impl Reducer {
         pending.map(|p| p.call.to_string()).collect()
     }
 
+    /// The agent that raises a request whose wire names `named`, and the call
+    /// `asker` says it is about; `None` where an agent below already raised it.
+    fn who_asks(
+        &self,
+        scene: &SceneState,
+        named: AgentId,
+        asker: Asker,
+    ) -> Option<(AgentId, Option<Arc<str>>)> {
+        let tree = || scope::ScopeTree::of(&scene.agents);
+        let present = |slot: &AgentSlot| slot.exiting_at.is_none();
+        match asker {
+            Asker::Named => Some((named, None)),
+            // A request the wire raises in no other way (a sandboxed command's
+            // network host, https://code.claude.com/docs/en/hooks#permissionrequest)
+            // is dropped too while an agent below asks: nothing tells it apart.
+            Asker::NamedOrBelow => {
+                let asks = |slot: &AgentSlot| present(slot) && requires_action(slot);
+                let asked_below = tree().ancestors_of(asks).contains(&named);
+                (!asked_below).then_some((named, None))
+            }
+            Asker::SoleUnanswered => {
+                let below = tree().descendants_of(|slot| slot.agent_id == named);
+                let mut unanswered = (below.into_iter().chain([named]))
+                    .filter(|id| scene.agents.get(id).is_some_and(present))
+                    .filter_map(|id| Some((id, self.corr.calls.unanswered(&id)?)));
+                Some(match (unanswered.next(), unanswered.next()) {
+                    (Some((agent, call)), None) => (agent, Some(call)),
+                    // Of several, nothing says which asks, the order of their
+                    // calls included: their prompts open one at a time, each with
+                    // its notice
+                    // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-workspace/src/permission/manager/mod.rs#L1361-L1371>).
+                    _ => (named, None),
+                })
+            }
+        }
+    }
+
     fn apply_user_action_request(
         &mut self,
         scene: &mut SceneState,
@@ -1031,8 +1080,17 @@ impl Reducer {
         by: &Resolution,
         now: SystemTime,
     ) {
-        if let Resolution::Reviewer(turn) = by {
-            self.corr.turns.review(agent_id, turn.clone());
+        match by {
+            Resolution::Reviewer(turn) => self.corr.turns.review(agent_id, turn.clone()),
+            Resolution::Answered => self.corr.calls.answer(&agent_id),
+            Resolution::SubagentStarted => {
+                if let Some(dispatch) = self.corr.calls.answer_dispatch(&agent_id) {
+                    let approved = Resolution::Approved(dispatch.to_string());
+                    self.apply_user_action_resolved(scene, agent_id, &approved, now);
+                }
+                return;
+            }
+            Resolution::Turn(_) | Resolution::Approved(_) | Resolution::Elicitation => {}
         }
         if !(self.corr.action_requests).answer(agent_id, Seen::Resolved(by)) {
             return;
@@ -1672,11 +1730,11 @@ impl Reducer {
     fn sweep_stale(&mut self, scene: &mut SceneState, now: SystemTime) {
         let agents = &scene.agents;
         let tree = scope::ScopeTree::of(agents);
-        let requires_action =
-            |slot: &AgentSlot| matches!(slot.state, ActivityState::RequiresAction { .. });
         // A node gated by a `RequiresAction` relative is blocked with it, not dead: a
-        // subagent under a requires-action parent (its own permission event can land
-        // there, leaving it Running), or a parent over a requires-action subagent.
+        // subagent under a requires-action parent (Claude Code reports the network
+        // host its sandboxed command asks for on the session,
+        // https://code.claude.com/docs/en/hooks#permissionrequest), or a parent
+        // over a requires-action subagent.
         let under_requires_action = tree.descendants_of(requires_action);
         let over_requires_action = tree.ancestors_of(requires_action);
         // A vouched ancestor's DELEGATED subtree inherits it: the probe
@@ -1774,6 +1832,10 @@ impl Reducer {
 struct WireIds<'a> {
     own: Option<&'a str>,
     copy: Option<&'a CopyId>,
+}
+
+fn requires_action(slot: &AgentSlot) -> bool {
+    matches!(slot.state, ActivityState::RequiresAction { .. })
 }
 
 #[cfg(test)]

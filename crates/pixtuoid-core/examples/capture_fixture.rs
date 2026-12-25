@@ -1586,9 +1586,12 @@ mod recorder {
                     std::fs::write(to, text).expect("write");
                 }
             }
+            let committed = Provenance::read(&sources_root().join(&fixture).join(PROVENANCE));
+            let committed = committed.expect("its record");
             let mut over = serde_json::json!({
                 "origin": "recorded",
                 "version": dsh_version(),
+                "sentinel_reads": committed.recorded().sentinel_reads,
                 "deidentified": {"method": "decoder-allowlist", "blanked": 0},
                 "aimock": AIMOCK,
                 "script": format!("tests/sources/dsh/hermetic/{scenario}.json"),

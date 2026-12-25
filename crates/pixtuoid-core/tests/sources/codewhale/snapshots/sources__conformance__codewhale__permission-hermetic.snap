@@ -3,50 +3,66 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
     source: codewhale
-    session_id: sess_098c6e50
+    session_id: sess_831b0836
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - SessionStart:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
     source: codewhale
-    session_id: sess_098c6e50
+    session_id: sess_831b0836
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
     source: codewhale
-    session_id: sess_098c6e50
+    session_id: sess_831b0836
+    cwd: /private/tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 6884426839746492614
+    by: Answered
+- Identity:
+    agent_id: 6884426839746492614
+    source: codewhale
+    session_id: sess_831b0836
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:
-    agent_id: 6844771791757003711
-    tool_use_id: f0448ba5-41e4-40e1-984b-d19e9d9ba894
+    agent_id: 6884426839746492614
+    tool_use_id: 53acc343-4c96-45e8-81ea-0df4e1f73da7
     detail:
       Generic:
         display: "bash: rm NOTE.txt"
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
     source: codewhale
-    session_id: sess_098c6e50
+    session_id: sess_831b0836
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
     source: codewhale
-    session_id: sess_098c6e50
+    session_id: sess_831b0836
+    cwd: /private/tmp/pixtuoid-capture/proj
+- UserActionResolved:
+    agent_id: 6884426839746492614
+    by: Answered
+- Identity:
+    agent_id: 6884426839746492614
+    source: codewhale
+    session_id: sess_831b0836
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 6844771791757003711
-    tool_use_id: f0448ba5-41e4-40e1-984b-d19e9d9ba894
+    agent_id: 6884426839746492614
+    tool_use_id: 53acc343-4c96-45e8-81ea-0df4e1f73da7
 - Identity:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
     source: codewhale
-    session_id: sess_098c6e50
+    session_id: sess_831b0836
     cwd: /private/tmp/pixtuoid-capture/proj
 - TurnEnd:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
 - SessionEnd:
-    agent_id: 6844771791757003711
+    agent_id: 6884426839746492614
     as_child: false

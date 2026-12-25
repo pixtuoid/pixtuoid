@@ -1248,8 +1248,9 @@ fn stale_sweep_spares_subagent_blocked_under_a_requires_action_parent() {
         t0 + Duration::from_secs(1),
         Transport::Hook,
     );
-    // The child's tool needs permission, but CC's Notification hook lands on
-    // the PARENT.
+    // The child's sandboxed command asks for a network host, which CC reports
+    // for the session alone, in a `Notification`
+    // (https://code.claude.com/docs/en/hooks#permissionrequest).
     user_action_request(
         &mut r,
         &mut scene,

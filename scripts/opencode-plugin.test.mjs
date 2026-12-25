@@ -24,6 +24,8 @@ const FULL = {
   name: "bash",
   action: "bash",
   source: { id: "s", input: "SECRET_ARGUMENT" },
+  requestID: "per_1",
+  reply: "SECRET_REPLY",
   metadata: { kind: "question", name: "SECRET_NAME", tool: { id: "c1", messageID: "SECRET_MESSAGE" } },
   title: "SECRET_TITLE",
   content: "SECRET_OUTPUT",

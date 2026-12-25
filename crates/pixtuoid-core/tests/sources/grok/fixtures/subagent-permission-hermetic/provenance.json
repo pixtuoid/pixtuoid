@@ -1,0 +1,33 @@
+{
+  "origin": "recorded",
+  "cli": "grok",
+  "version": "grok 2.0.25 (d45bc0d81417, public 1.0.116) [unified]",
+  "captured": "2026-12-25",
+  "command": "just hermetic --record grok",
+  "deidentified": {
+    "method": "decoder-allowlist",
+    "blanked": 215
+  },
+  "aimock": "1.59.2",
+  "script": "tests/sources/grok/hermetic/subagent-permission.json",
+  "dropped": {
+    "os": "macos",
+    "at": {}
+  },
+  "sentinel_reads": {
+    "hook-payloads.jsonl": [
+      "10:/cwd",
+      "11:/cwd",
+      "14:/cwd",
+      "1:/cwd",
+      "2:/cwd",
+      "3:/cwd",
+      "4:/cwd",
+      "5:/cwd",
+      "6:/cwd",
+      "7:/cwd",
+      "8:/cwd",
+      "9:/cwd"
+    ]
+  }
+}

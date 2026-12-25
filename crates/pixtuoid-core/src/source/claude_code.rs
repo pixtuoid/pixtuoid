@@ -20,7 +20,7 @@ use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
     SourceKind, ToolIdKey, Transcript,
 };
-use crate::source::{AgentEvent, CopyId, RequestKeys};
+use crate::source::{AgentEvent, Asker, CopyId, RequestKeys, Resolution};
 
 #[cfg(feature = "native")]
 mod native;
@@ -172,27 +172,41 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
     };
     let agent_id = AgentId::from_parts(hook.source, &session_id);
     let identity = || hook_identity(agent_id, hook.source, &session_id, hook.obj);
-    let wait = || {
+    let wait = |asker, elicitation| {
         AgentEvent::user_action_request(
             agent_id,
             non_empty(hook.obj, "message").map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
-            RequestKeys::default(),
+            RequestKeys {
+                asker,
+                elicitation,
+                ..RequestKeys::default()
+            },
         )
     };
     Ok(match kind {
-        "permission_prompt"
-        | "elicitation_dialog"
-        | "elicitation_url_dialog"
-        | "quota_auto_resume_stale" => vec![identity(), wait()],
+        // Some seconds after the `PermissionRequest` that names a subagent
+        // (<https://code.claude.com/docs/en/hooks#permissionrequest>), it names
+        // the session alone (`claude_code/fixtures/subagent-permission-hermetic`).
+        "permission_prompt" => vec![identity(), wait(Asker::NamedOrBelow, false)],
+        "elicitation_dialog" | "elicitation_url_dialog" => {
+            vec![identity(), wait(Asker::Named, true)]
+        }
+        "quota_auto_resume_stale" => vec![identity(), wait(Asker::Named, false)],
         // Agent view sends it for another session's wait, so it registers none.
-        "agent_needs_input" => vec![wait()],
+        "agent_needs_input" => vec![wait(Asker::Named, false)],
+        "elicitation_response" => vec![
+            identity(),
+            AgentEvent::UserActionResolved {
+                agent_id,
+                by: Resolution::Elicitation,
+            },
+        ],
         // No other hook pixtuoid registers (`install::claude::EVENTS`) says a
         // turn is over.
         "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
         "auth_success"
         | "auth_storage_failure"
         | "elicitation_complete"
-        | "elicitation_response"
         | "agent_completed"
         | "quota_auto_resume_fired"
         | "quota_auto_resume_disabled"
@@ -880,7 +894,6 @@ mod tests {
             "auth_success",
             "auth_storage_failure",
             "elicitation_complete",
-            "elicitation_response",
             "agent_completed",
             "quota_auto_resume_fired",
             "quota_auto_resume_disabled",

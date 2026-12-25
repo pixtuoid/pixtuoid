@@ -228,6 +228,11 @@ pub(crate) fn decode_copilot_line(
         Some(aid) => AgentId::from_parts(source, aid),
         None => root,
     };
+    let request_id = |event| {
+        required(source, event, "requestId", |k| {
+            non_empty(data?.as_object()?, k)
+        })
+    };
 
     match kind {
         SESSION_START => {
@@ -292,30 +297,24 @@ pub(crate) fn decode_copilot_line(
             vec![AgentEvent::user_action_request(
                 acting,
                 Some(reason),
-                // The gated call (#951), so its own end resolves the wait.
-                RequestKeys::ended_by(
-                    request
-                        .and_then(|p| str_at(p, TOOL_CALL_ID))
-                        .filter(|id| !id.is_empty()),
-                ),
+                RequestKeys {
+                    parent_tool_use_id: request
+                        .and_then(|p| non_empty(p.as_object()?, TOOL_CALL_ID))
+                        .map(str::to_owned),
+                    ..RequestKeys::ended_by(request_id(PERMISSION_REQUESTED))
+                },
             )]
         }
-        // A refusal ends the gated call: a denial's `tool.execution_complete`
-        // follows, a cancel's (Esc at the prompt) never does, and the second
-        // end is a no-op. An approved call ends on its own.
-        PERMISSION_COMPLETED => {
-            let approved = data
-                .and_then(|d| d.get("result"))
-                .and_then(|r| str_at(r, "kind"))
-                .is_some_and(|k| k.starts_with("approved"));
-            match data.and_then(|d| str_at(d, TOOL_CALL_ID)) {
-                Some(id) if !approved && !id.is_empty() => vec![AgentEvent::ToolUseEnd {
-                    agent_id: acting,
-                    tool_use_id: Some(id.to_owned()),
-                }],
-                _ => vec![],
-            }
-        }
+        // Whatever the outcome: a granted call runs on, and a refused one ends by
+        // its own `tool.execution_complete`, or by the `abort` of an Esc
+        // (`copilot/fixtures/esc-refusal-hermetic`).
+        PERMISSION_COMPLETED => request_id(PERMISSION_COMPLETED)
+            .map(|id| AgentEvent::ToolUseEnd {
+                agent_id: acting,
+                tool_use_id: Some(id.to_owned()),
+            })
+            .into_iter()
+            .collect(),
         SUBAGENT_STARTED => {
             let Some(child_key) = copilot_child_key(obj, data) else {
                 return vec![];
@@ -786,7 +785,8 @@ mod tests {
     }
 
     #[test]
-    fn a_permission_waits_on_its_call_and_a_refusal_ends_it() {
+    fn a_permission_waits_under_its_own_id_until_it_is_completed() {
+        let request = "8c508e21-0a6c-4a06-8824-3930476499ea";
         let req = r#"{"type":"permission.requested","data":{"requestId":"8c508e21-0a6c-4a06-8824-3930476499ea","permissionRequest":{"kind":"shell","toolCallId":"call_K8WLZkwufHsI9bTvkZmMKec2","fullCommandText":"cat /etc/hostname","intention":"Print /etc/hostname contents","commands":[{"identifier":"cat","readOnly":true}],"possiblePaths":["/etc/hostname"],"possibleUrls":[],"hasWriteFileRedirection":false,"canOfferSessionApproval":true},"promptRequest":{"kind":"path","accessKind":"shell","paths":["/etc/hostname"],"toolCallId":"call_K8WLZkwufHsI9bTvkZmMKec2"}},"id":"1f975691-a108-4d6f-924b-d48263d46274","timestamp":"2026-06-14T21:35:55.637Z","parentId":"e0a534c6-d548-4def-b0bd-316c83efe5fd"}"#;
         match &decode(req)[..] {
             [
@@ -794,47 +794,37 @@ mod tests {
                     agent_id,
                     reason: Some(reason),
                     tool_use_id,
+                    parent_tool_use_id,
                     ..
                 },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert!(reason.contains("shell"), "reason names the gate: {reason}");
+                assert_eq!(tool_use_id.as_deref(), Some(request));
                 assert_eq!(
-                    tool_use_id.as_deref(),
+                    parent_tool_use_id.as_deref(),
                     Some("call_K8WLZkwufHsI9bTvkZmMKec2"),
-                    "the wait names the call it gates"
+                    "the call it gates ends it too"
                 );
             }
             other => panic!("expected UserActionRequest, got {other:?}"),
         }
         let approved = r#"{"type":"permission.completed","data":{"requestId":"8c508e21-0a6c-4a06-8824-3930476499ea","toolCallId":"call_K8WLZkwufHsI9bTvkZmMKec2","result":{"kind":"approved"}},"id":"8123a44a-3471-4262-9191-b3cddaf5224d","timestamp":"2026-06-14T21:35:58.218Z","parentId":"1f975691-a108-4d6f-924b-d48263d46274"}"#;
-        assert!(
-            decode(approved).is_empty(),
-            "approved → no event (the call ends on its own)"
-        );
-
-        // The REAL refusals: the interactive reject, the non-interactive
-        // no-rule auto-deny, and Esc at the prompt (1.0.98).
-        for (refused, call) in [
-            (
-                r#"{"type":"permission.completed","data":{"requestId":"954afe31-559a-4afc-9eb6-13e30cf48aea","toolCallId":"call_nf1RvU9GxssNg2g7WtPgHqQ4","result":{"kind":"denied-interactively-by-user"}},"id":"60dae716-c76c-45e2-84e1-c3248ce3790c","timestamp":"2026-06-14T21:38:43.086Z","parentId":"5240af45-3ad2-4bf7-bc37-83c329c9c2ea"}"#,
-                "call_nf1RvU9GxssNg2g7WtPgHqQ4",
-            ),
-            (
-                r#"{"type":"permission.completed","data":{"requestId":"eab9bd2c-ca42-4ab6-8567-1c11906500a6","toolCallId":"toolu_bdrk_015JoceQkzNKnLkeCj5NaLzT","result":{"kind":"denied-no-approval-rule-and-could-not-request-from-user"}},"id":"2cc6bffe-6443-4d8b-9765-dbfeda13c4de","timestamp":"2026-06-14T21:27:17.209Z","parentId":"c113f81d-6f12-4080-bd13-8613526543dc"}"#,
-                "toolu_bdrk_015JoceQkzNKnLkeCj5NaLzT",
-            ),
-            (
-                r#"{"type":"permission.completed","data":{"requestId":"b310d4e0-1e0e-4600-955d-871b5a951e13","toolCallId":"call_-Dbzv4Ev_Get6cFh","result":{"kind":"cancelled","reason":"Session aborted"}},"id":"f36f04ef-3c73-4b7e-88a0-f00c036e2185","timestamp":"2026-10-18T08:09:01.252Z","parentId":"571e3185-d040-4403-b319-738711e0bb62"}"#,
-                "call_-Dbzv4Ev_Get6cFh",
-            ),
+        // An approval, the interactive reject, the non-interactive no-rule
+        // auto-deny, and Esc at the prompt (1.0.98).
+        for kind in [
+            "approved",
+            "denied-interactively-by-user",
+            "denied-no-approval-rule-and-could-not-request-from-user",
+            "cancelled",
         ] {
-            match &decode(refused)[..] {
-                [AgentEvent::ToolUseEnd { tool_use_id, .. }] => {
-                    assert_eq!(tool_use_id.as_deref(), Some(call), "{refused}");
-                }
-                other => panic!("a refusal must end the gated call, got {other:?}"),
-            }
+            let line = approved.replace(r#""kind":"approved""#, &format!(r#""kind":"{kind}""#));
+            let evs = decode(&line);
+            assert!(
+                matches!(&evs[..], [AgentEvent::ToolUseEnd { agent_id, tool_use_id: Some(id) }]
+                    if *agent_id == root() && id == request),
+                "{kind}: {evs:?}"
+            );
         }
     }
 

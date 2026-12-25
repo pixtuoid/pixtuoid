@@ -29,6 +29,17 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Unverified,
 };
 
+/// [`TUI`] answering its dialog "Yes", the choice it opens on
+/// (`copilot/screens/gate.txt`).
+const TUI_APPROVE: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "Do you want to run this command?",
+        keys: &[tui::Key::Enter],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
 const TUI_ASK: tui::Tui = tui::Tui {
     gates: &[tui::Gate {
         shows: "Copilot needs information.",
@@ -162,6 +173,13 @@ pub(crate) const PROFILE: Profile = Profile {
             name: "esc-refusal",
             shape: Shape::Permission,
             surface: Surface::Tui { row: &TUI },
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "approve",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_APPROVE },
             expects: &[],
             turn: Turn::PROFILE,
         },

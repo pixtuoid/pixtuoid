@@ -118,11 +118,11 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         copy_id: Option<CopyId>,
     },
-    /// A tool call finished, or a wait keyed on a form's id ended (opencode).
+    /// A tool call finished, or a wait keyed on a question's own id ended.
     ToolUseEnd {
         /// The acting agent.
         agent_id: AgentId,
-        /// The id that ended: the call's, or the form's.
+        /// The id that ended: the call's, or the question's.
         tool_use_id: Option<String>,
     },
     /// A call about to run, named by its tool: a pending call a request can
@@ -182,7 +182,8 @@ pub enum AgentEvent {
         reason: Option<String>,
         /// The id whose end answers it: the gated call's, when the wire names
         /// one (omp `tool_approval_requested`, kimi `tool_call_id`), or the
-        /// form's, when its answer names that (opencode `form.created`).
+        /// question's own, when its answer names that (opencode
+        /// `permission.asked`, dsh `approval_asked`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_use_id: Option<String>,
         /// The gated tool's wire name, when the wire names one: a request
@@ -198,8 +199,9 @@ pub enum AgentEvent {
         /// under an id it met is a replay (omp `tool_approval_requested`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<String>,
-        /// The call that dispatched the gated one, when the wire names it:
-        /// its end answers the request too (omp's eval-dispatched calls).
+        /// The call that dispatched the gated one (omp's eval-dispatched
+        /// calls), or that a question under its own id is about, when the wire
+        /// names it: its end answers the request too.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent_tool_use_id: Option<String>,
         /// The wire leaves open whether the user or the CLI's own reviewer
@@ -207,10 +209,19 @@ pub enum AgentEvent {
         /// does (codex's `PermissionRequest`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         reviewer_may_decide: bool,
+        /// An elicitation whose wire gives it no id (Claude Code's and grok's
+        /// `elicitation_dialog`): another prompt's answer is not its answer, since
+        /// one dialog can wait behind the other
+        /// (<https://code.claude.com/docs/en/hooks#notification>).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        elicitation: bool,
+        /// Who asks, where that may not be `agent_id`.
+        #[serde(default, skip_serializing_if = "Asker::is_named")]
+        asker: Asker,
     },
-    /// A signal that answers those of the agent's standing requests it names; a
-    /// [`Resolution::Reviewer`] answers its turn's later approvals too. It ends
-    /// no item.
+    /// A signal that answers those of the agent's standing requests its
+    /// [`Resolution`] says; a [`Resolution::Reviewer`] answers its turn's later
+    /// approvals too. It ends no item.
     UserActionResolved {
         /// The agent whose requests this answers.
         agent_id: AgentId,
@@ -383,7 +394,7 @@ pub enum AgentEvent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestKeys {
-    /// The gated call's id, or the form's where its end names that.
+    /// The gated call's id, or the question's own where its answer names that.
     pub tool_use_id: Option<String>,
     /// The gated tool's wire name.
     pub tool_name: Option<String>,
@@ -391,10 +402,14 @@ pub struct RequestKeys {
     pub turn: Option<TurnKey>,
     /// Which of its call's waits this is, where one call can wait more than once.
     pub(crate) request_id: Option<String>,
-    /// The call that dispatched the gated one.
+    /// The call that dispatched the gated one, or that the question is about.
     pub parent_tool_use_id: Option<String>,
     /// Whether the CLI's own reviewer may decide it in the user's place.
     pub(crate) reviewer_may_decide: bool,
+    /// Whether it is an elicitation whose wire gives it no id.
+    pub(crate) elicitation: bool,
+    /// Who asks.
+    pub(crate) asker: Asker,
 }
 
 impl RequestKeys {
@@ -407,8 +422,35 @@ impl RequestKeys {
     }
 }
 
-/// What answered an agent's request: an approval of one call, the whole turn
-/// it blocked, or the word that the user doesn't decide it.
+/// Who raises a [`AgentEvent::UserActionRequest`]: its wire can name a session
+/// for a request of one of that session's subagents. The decoder of a CLI named
+/// below has the source.
+///
+/// `#[non_exhaustive]`: keeps adding an asker non-breaking.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum Asker {
+    /// The agent the event names.
+    #[default]
+    Named,
+    /// That agent or one below it, which then raised the same request in its own
+    /// name before (Claude Code's `permission_prompt`).
+    NamedOrBelow,
+    /// The only one, of that agent and those below it, whose last call to start
+    /// is in flight and was not answered since, about that call; that agent where
+    /// none or several have one. For a wire that asks about each call before it
+    /// announces the next (grok's `permission_prompt`).
+    SoleUnanswered,
+}
+
+impl Asker {
+    fn is_named(&self) -> bool {
+        *self == Self::Named
+    }
+}
+
+/// What answered an agent's request. The decoder of a CLI named below has the
+/// source.
 ///
 /// `#[non_exhaustive]`: keeps adding a resolution non-breaking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -417,11 +459,22 @@ pub enum Resolution {
     /// The turn stopped with nothing left pending (codex's `Stop`).
     Turn(TurnKey),
     /// The user approved the call its wait named, which runs on (omp's
-    /// `tool_approval_resolved`, dsh's `approval_decided`).
+    /// `tool_approval_resolved`).
     Approved(String),
     /// The CLI's own reviewer decides this turn's approvals, those still to
     /// come included (codex's `turn_context`).
     Reviewer(TurnKey),
+    /// The user answered what the agent asked, an elicitation aside, on a wire
+    /// that names no question (codewhale's `session_busy`, grok's next call).
+    Answered,
+    /// A subagent of the agent's started, on a wire that doesn't name its
+    /// dispatch (grok's `subagent_start`): [`Self::Approved`] for the agent's last
+    /// call to start, where that is a dispatch in flight, not answered since.
+    SubagentStarted,
+    /// The user answered the agent's oldest elicitation: its wire names none, and
+    /// the others wait behind the one on screen (Claude Code's
+    /// `elicitation_response`, <https://code.claude.com/docs/en/hooks#notification>).
+    Elicitation,
 }
 
 /// An id unique across every transcript of its source, so a line repeating it
@@ -592,6 +645,8 @@ impl AgentEvent {
             request_id,
             parent_tool_use_id,
             reviewer_may_decide,
+            elicitation,
+            asker,
         } = keys;
         AgentEvent::UserActionRequest {
             agent_id,
@@ -602,6 +657,8 @@ impl AgentEvent {
             request_id,
             parent_tool_use_id,
             reviewer_may_decide,
+            elicitation,
+            asker,
         }
     }
 
@@ -695,6 +752,8 @@ impl AgentEvent {
                 request_id: _,
                 parent_tool_use_id,
                 reviewer_may_decide: _,
+                elicitation: _,
+                asker: _,
             } => {
                 parent = parent_tool_use_id.as_mut();
                 (tool_use_id.as_mut(), turn.as_mut())
@@ -702,6 +761,9 @@ impl AgentEvent {
             AgentEvent::UserActionResolved { agent_id: _, by } => match by {
                 Resolution::Approved(id) => (Some(id), None),
                 Resolution::Turn(turn) | Resolution::Reviewer(turn) => (None, Some(turn)),
+                Resolution::Answered | Resolution::SubagentStarted | Resolution::Elicitation => {
+                    (None, None)
+                }
             },
             AgentEvent::TurnStart { agent_id: _, turn }
             | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),

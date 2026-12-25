@@ -21,9 +21,9 @@
 //! - **[`AgentEvent::UserActionRequest`].** `waiting_for_user` fires as an approval prompt opens, a
 //!   question is asked or a goal continuation parks (`docs/HOOKS.md:255`); its
 //!   `reason` rides stdin (`:258-259`), which env-mode never reads, so every wait
-//!   reads alike. `session_idle` fires as a turn or a wait settles to idle
-//!   (`crates/tui/src/tui/ui/observer_hooks.rs:178-196`): the end of a wait no
-//!   tool end resolves.
+//!   reads alike. An answer the turn goes on after fires `session_busy`, and one
+//!   that leaves nothing to do `session_idle`
+//!   (`crates/tui/src/tui/ui/observer_hooks.rs:178-196`).
 //!
 //! - **Exit profile.** `session_end` fires on a graceful shutdown
 //!   (`docs/HOOKS.md:243`). An ABRUPT exit fires none — the shim resolves
@@ -43,7 +43,7 @@ use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
     SourceCaps, SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 
 /// The CodeWhale CLI source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "codewhale";
@@ -195,10 +195,19 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         // Its exit hook is submitted at least one loop pass later, and both drain one FIFO across
         // `OBSERVER_DISPATCH_WORKERS` threads (`event_loop.rs:2384`, `observer_hooks.rs:178-196`,
         // `hooks/executor.rs:1189-1250`), so only a cancel pending as the dialog opens can land
-        // this after its exit; the next tool start, `session_idle` or end clears that RequiresAction.
+        // this after its exit; the next `session_busy`, `session_idle` or end clears that
+        // RequiresAction.
         "waiting_for_user" => vec![
             identity(),
             AgentEvent::user_action_request(agent_id, None, RequestKeys::default()),
+        ],
+        // Each turn's opening fires it too, when nothing waits (`docs/HOOKS.md:257`).
+        "session_busy" => vec![
+            identity(),
+            AgentEvent::UserActionResolved {
+                agent_id,
+                by: Resolution::Answered,
+            },
         ],
         "session_idle" => vec![identity(), AgentEvent::turn_end(agent_id)],
         "session_end" => vec![AgentEvent::SessionEnd {

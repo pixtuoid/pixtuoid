@@ -24,7 +24,8 @@
       "registers": [
         "on_session_start",
         "pre_tool_call",
-        "pre_approval_request",
+        "on_human_input_request",
+        "on_human_input_resolved",
         "post_tool_call",
         "on_session_end",
         "on_session_finalize",
@@ -36,7 +37,8 @@
         "cwd",
         "tool_name",
         "tool_call_id",
-        "description",
+        "request_id",
+        "kind",
         "model",
         "parent_session_id",
         "child_session_id"
@@ -60,7 +62,9 @@
         "session_start",
         "session_switch",
         "session_branch",
-        "session_shutdown"
+        "session_shutdown",
+        "plan_review_requested",
+        "plan_review_resolved"
       ]
     },
     {
@@ -89,6 +93,7 @@
         "session.tool.success",
         "session.tool.failed",
         "permission.asked",
+        "permission.replied",
         "form.created",
         "form.replied",
         "form.cancelled"
@@ -102,7 +107,8 @@
         "name",
         "action",
         "source.id",
-        "metadata.kind"
+        "metadata.kind",
+        "requestID"
       ],
       "turn_key": "turn"
     }
