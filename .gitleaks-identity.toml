@@ -51,9 +51,6 @@ regex = '''Bearer\s+[A-Za-z0-9._~+/=-]{20,}'''
 [[rules]]
 id = "pixtuoid-foreign-home"
 description = "A home path outside the /Users/dev redaction placeholder"
-# Both separators: the one capture carrying a real Windows `cwd` cannot be
-# re-recorded (the recorder is Unix-only), so a forward-slash-only rule is blind
-# to exactly the tree that can never be regenerated.
 regex = '''(?:/(?:Users|home)/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+'''
   [[rules.allowlists]]
   regexTarget = "match"

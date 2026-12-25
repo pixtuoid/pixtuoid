@@ -62,8 +62,7 @@ flowchart TB
   takes the socket when that owner exits.
 - **Time.** `Reducer::tick` sweeps stale slots on the driver's
   `SWEEP_TICK_INTERVAL_SECS` tick, and `SceneSink::publish` sends each changed
-  scene as a fresh `Arc<SceneState>` on a `watch` channel, which the renderer
-  borrows without a lock.
+  scene as a fresh `Arc<SceneState>` on a `watch` channel.
 - **A gateway.** A daemon creates no agent slot and writes no transcript: the
   `HookRouter` decodes its payloads with the source's own `presence_decoder`
   and pushes `PresenceMsg { key: DaemonInstanceKey, delta }` onto a sibling

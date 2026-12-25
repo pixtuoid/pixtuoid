@@ -538,7 +538,8 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
         drift,
         look: plan.cutaway().map(|_| plan.start()),
     });
-    renderer.warm(&scene_rx.borrow().clone(), ui.now());
+    let boot = scene_rx.borrow().clone();
+    renderer.warm(&boot, ui.now());
     let mut cap_sweep = FloorCapacitySweep::new();
 
     let mut fired = None;

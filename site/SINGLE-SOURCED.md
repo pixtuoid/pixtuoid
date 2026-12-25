@@ -30,9 +30,9 @@ Notes no gate carries:
   ONE `FLOORS` manifest (`src/floors.json`, numbered in `config/floors.mjs`); the statusline's lift and
   scrollspy read it. `#features` is an anchor-compat shim atop the merged studio
   band. `data-keys-scope="channels"` on `#showcase` claims digits locally.
-- `__GH_STARS__` is a build-time `vite.define`, null on offline builds — every
-  consumer omits its ★ segment on null (`config/plaque-stars.mjs` is the
-  plaque's display authority, unit-tested on the null arm).
+- `__GH_STARS__` is a build-time `vite.define`, null on offline builds: a
+  consumer then omits its ★ segment, but the plaque keeps the bare star
+  (`config/plaque-stars.mjs`, unit-tested on the null arm).
 
 ## Sharp edges (each pinned; don't "simplify")
 

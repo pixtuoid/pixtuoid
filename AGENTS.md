@@ -195,8 +195,7 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
     `pub(crate)` for the rest.
   - `#[doc(hidden)] pub` is an escape hatch for a mechanism, not a contract. No
     public signature names one (`just api-surface` fails on it), and nothing an
-    out-of-workspace painter reads is one: the iOS App, which builds against
-    the published crates.
+    out-of-workspace painter, the iOS App, reads is one.
   - The binary's lib has one `pub mod`: the `#[doc(hidden)]` `pixtuoid::dev`
     facade its examples, tests and benches reach it through.
 - **Keep state updated as events arrive**; never derive it by scanning the
@@ -235,8 +234,8 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
 2. **Agent events flow through one channel**, `mpsc::Sender<(Transport, AgentEvent)>`. Producers tag their own events; what the reducer reads the `Transport` tag for is `Transport`'s doc. Daemon presence rides a separate `AgentId`-free channel (`PresenceMsg { key: DaemonInstanceKey, delta }`) and never enters `Reducer::apply`.
 3. **The `Source` trait is the only seam** for a transcript-bearing CLI; per-source format knowledge lives in that source's decoder. The exceptions are hook-only CLIs (the registry rows with `transcript: None`): see [`CONTRIBUTING.md`](docs/CONTRIBUTING.md#adding-a-new-agent-cli) step 3.
 4. **Hook install writes through symlinks** (`resolve_symlink` in `install/io.rs`), which stow-managed configs depend on. Windows keeps the bounded rename-retry.
-5. **The hook shim never blocks the agent CLI**: it always exits 0, silently. The send bound (pixtuoid-hook's `transport::WRITE_TIMEOUT`) is watchdog-enforced on both platforms. Shim coverage is child-process level only.
-6. **The walkable mask is the ground footprint only.** Sprite size never moves a sim position: the sprite fit (`keep_sprite_inside`) adjusts only a placement's paint top-left (#912).
+5. **The hook shim never blocks the agent CLI**: it always exits 0, silently. The send bound (pixtuoid-hook's `transport::WRITE_TIMEOUT`) is watchdog-enforced on both platforms.
+6. **The walkable mask is the ground footprint only.** The sprite fit (`keep_sprite_inside`) moves a placement, never a sim position (#912).
 
 ## Ownership by crate
 

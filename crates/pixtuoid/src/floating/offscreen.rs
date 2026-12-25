@@ -487,7 +487,7 @@ mod tests {
             (160 * d, 96 * d),
             "the office at its densest art"
         );
-        // `ensure_size` pre-fills with `bg_fallback` (non-black) BEFORE the painter runs,
+        // `resize_fill` pre-fills with `bg_fallback` (non-black) BEFORE the painter runs,
         // so "any non-black pixel" would pass even if the painter no-op'd.
         let bg = theme.surface.bg_fallback;
         assert!(

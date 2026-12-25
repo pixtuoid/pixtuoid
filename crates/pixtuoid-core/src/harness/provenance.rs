@@ -31,8 +31,7 @@ pub struct Recorded {
     pub captured: NonEmpty,
     /// What recorded it.
     pub command: NonEmpty,
-    /// The scenario's own story, and any hand edit since, which nothing in the
-    /// bytes shows.
+    /// Any hand edit after the recording, which nothing in the bytes shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<NonEmpty>,
     /// What the strip did to the bytes.

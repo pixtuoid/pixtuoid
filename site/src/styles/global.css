@@ -408,12 +408,6 @@ h3 {
   padding-inline: var(--container-pad-x);
 }
 section {
-  /* compression (§4): the pre-redesign clamp(3.2rem, 7vw, 6rem) carried
-     30–39% empty scroll (audit top12 #9); the merged studio band + retired gap
-     do the heavy lifting, this trims the per-section breathing to match.
-     Tightened a second notch (4rem → 3rem ceiling) toward the measured
-     scroll-budget pin below — see that spec for why 6.5vh itself isn't the
-     final number. */
   padding-block: clamp(1.6rem, 5vw, 3rem);
 }
 .section-head {
@@ -605,22 +599,6 @@ section {
   color: var(--led);
   text-shadow: 0 0 6px var(--led-glow);
 }
-/* Guaranteed-legibility scrim for text overlapping the live office, so a
-   stalled scroll can never show low-contrast copy regardless of the dimmer's
-   state. Styled as the site's own crisp terminal-panel idiom (same grammar as
-   .card/.terminal's hairline-bordered surface, not the hardware-fixed
-   .hw-panel — the scrim TRACKS the site theme, so its border does too):
-   near-opaque --scrim background, a 1px --border-strong hairline, sharp
-   corners (pixel aesthetic, no --radius). No blur halo — a #U3-era review
-   found a soft glow read as a murky smudge over the office pixels; a flat
-   bordered plate reads as an intentional card instead. margin-inline cancels
-   the padding so the TEXT stays left-aligned with its siblings (h1, eyebrow,
-   CTA row) — only the plate's edge insets around it. Both sides read the
-   SAME --scrim-pad-x custom property (not two independent literals), so a
-   caller needing a tighter plate overrides just that one property and the
-   cancellation stays exact — no way for padding and margin to desync again
-   (#wb-3: a raw padding override left the margin canceling the OLD 0.75em,
-   pushing text ~7px past the edge). */
 /* Every bare muted-text surface over the office rides the hero's tuned inks
    (day LIGHTENS the composite, night DARKENS it — stock --fg-muted clears
    neither extreme; see --office-ink's doc comment above). Lens B measured the
@@ -634,6 +612,10 @@ section[data-lit] .section-head .eyebrow {
   color: var(--office-ink-accent);
 }
 
+/* Guaranteed-legibility plate for text overlapping the live office, whatever the
+   dimmer's state. margin-inline cancels the padding, so the text stays
+   left-aligned with its siblings; both read --scrim-pad-x, so a caller that
+   overrides it keeps the two equal. */
 .text-scrim {
   --scrim-pad-x: 0.75em;
   background: var(--scrim);
@@ -654,8 +636,7 @@ section[data-lit] .section-head .eyebrow {
 }
 /* the closing hold reads at a shorter beat — the caption (and wb-2's install
    line) sit low, so 55svh keeps the emotional hold without a full empty screen
-   (tightened a second notch from 80svh toward the scroll-budget pin below —
-   the caption is position:absolute off the bottom edge, so this height is
+   (the caption is position:absolute off the bottom edge, so this height is
    pure held-air, never a content floor). Hold #1 (the "real thing" gap)
    deliberately KEEPS the full-viewport base. */
 .office-gap--closer {

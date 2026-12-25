@@ -26,9 +26,11 @@ before changing the site:
     `smoke.spec.ts` sweeps; don't double Lighthouse's collect list per theme.
   - The office's worker fetches its wasm, which Lighthouse's simulation drops,
     so `just gen-wasm-check` alone gates the wasm (#1124).
-- Fonts are WOFF2 with `font-display: optional`, loaded before use: a preload,
-  or for the captions' face OfficeBackdrop's boot. Never `swap`: Ubuntu cold
-  visits reflow past the CLS budget, which `font-layout.spec.ts` reproduces.
+- The faces `src/styles/fonts.css` declares are WOFF2 with
+  `font-display: optional`; `Base.astro` preloads the regular text faces, and
+  OfficeBackdrop's boot loads the captions' face. Never `swap` there: Ubuntu
+  cold visits reflow past the CLS budget, which `font-layout.spec.ts`
+  reproduces.
 
 ## Build inputs outside `site/`
 

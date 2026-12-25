@@ -124,7 +124,7 @@ A trust boundary is any of:
 - the `serve` listener and its pairing store;
 - config writes or install targets;
 - path, home, process, permission or credential handling;
-- transcript, hook, JSONL, pack or asset ingestion.
+- transcript, hook or JSONL ingestion.
 
 When the diff touches none, the summary says so. Otherwise report only a
 concrete attack or invariant-breaking sequence against:
@@ -146,8 +146,8 @@ concrete attack or invariant-breaking sequence against:
      arbitration cannot steal a live owner's socket; both the `unix.rs` and
      `windows.rs` arms hold (Windows runs only in CI, outside mutation
      testing); and a test pins each guard.
-3. **Untrusted input** (hook payloads, transcripts, JSONL, paths, pack data, a
-   network peer's bytes): sanitized where it enters, never at each use site;
+3. **Untrusted input** (hook payloads, transcripts, JSONL, paths, a network
+   peer's bytes): sanitized where it enters, never at each use site;
    bounded, validated, and skipped without panicking.
 4. **Credentials and subprocesses**: no secret in a command or log, no
    untrusted code in a secret-bearing process, and no argument spliced into a
