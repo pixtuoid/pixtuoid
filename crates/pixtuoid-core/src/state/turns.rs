@@ -48,7 +48,7 @@ pub(crate) enum End {
 }
 
 /// Every agent's open turn, closed turns and hook-named turn.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
     closed: HashMap<AgentId, HashSet<TurnKey>>,

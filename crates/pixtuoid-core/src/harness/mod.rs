@@ -829,7 +829,7 @@ pub struct Fold {
 
 /// A seeded transcript's claim and its head: the first read stands in for the
 /// file head the watcher reads back.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Sighted {
     sight: Sight,
     head: Vec<u8>,
@@ -925,6 +925,34 @@ impl Fold {
             dir.display(),
             held.display()
         );
+    }
+
+    /// Whether each later read, event and tick folds here as in `other`.
+    fn folds_alike(&self, other: &Self) -> bool {
+        let Self {
+            reducer,
+            driven:
+                Driven {
+                    scene,
+                    // The rest records steps already folded, and no later one folds
+                    // by it.
+                    events: _,
+                    presence: _,
+                    seeds: _,
+                    lines: _,
+                    unparseable: _,
+                    decode_errors: _,
+                    reaches: _,
+                    waits: _,
+                    breadcrumbs: _,
+                },
+            sights,
+            capture,
+        } = self;
+        reducer.folds_alike(&other.reducer)
+            && *scene == other.driven.scene
+            && *sights == other.sights
+            && *capture == other.capture
     }
 
     /// Advance to `at` with no line: past a grace window, its sweep fires.

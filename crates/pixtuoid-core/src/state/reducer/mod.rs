@@ -334,6 +334,21 @@ impl Reducer {
         self
     }
 
+    /// Whether each later event folds here as in `other`, on equal scenes.
+    #[cfg(feature = "harness")]
+    pub(crate) fn folds_alike(&self, other: &Self) -> bool {
+        let Self {
+            corr,
+            pending_b1_cascades,
+            next_label_n,
+            // It dates `SceneState::today`, which the scenes compare.
+            day_of: _,
+        } = self;
+        *corr == other.corr
+            && *pending_b1_cascades == other.pending_b1_cascades
+            && *next_label_n == other.next_label_n
+    }
+
     /// Run the GC + exit-sweep without applying an event. Must be called
     /// periodically so exiting slots are reclaimed, deferred cascades fire and a
     /// day that has passed is retired even when no event arrives to drive `apply`.

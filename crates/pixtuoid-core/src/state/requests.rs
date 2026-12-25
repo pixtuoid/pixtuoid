@@ -67,7 +67,7 @@ pub(crate) struct Raise<'a> {
     pub(crate) parent: Option<&'a str>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Member {
     call: Arc<str>,
     /// The wire named it, so its approval answers for it (#951), and a
@@ -86,7 +86,7 @@ impl Member {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct ActionRequest {
     /// The calls it holds on. Its last member's end, or the end of the call
     /// that dispatched it, means the prompt was answered; a parallel call's
@@ -154,7 +154,7 @@ impl ActionRequest {
 
 /// Every agent's open request. A request lives until an event answers it or
 /// its slot goes; whether it stands is the slot's `RequiresAction`.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct ActionRequests {
     open: HashMap<AgentId, ActionRequest>,
 }

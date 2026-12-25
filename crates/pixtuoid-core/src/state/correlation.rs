@@ -64,7 +64,7 @@ pub const PROOF_OF_LIFE_TTL: Duration = DEFAULT_POLL_INTERVAL
     .saturating_add(HALF_A_POLL);
 
 /// The ends and parent link that decide what may create or revive an id.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub(super) struct Lifecycle {
     /// The last APPLIED parent link.
     pub(super) parent_id: Option<AgentId>,
@@ -117,7 +117,7 @@ pub(super) enum LinkedLife {
 /// Per agent, the wire ids already counted. Nested (not `(AgentId, String)`-keyed)
 /// so a membership probe borrows `&str` without allocating and a life's eviction
 /// is one `remove`.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Counted(HashMap<AgentId, HashSet<String>>);
 
 impl Counted {
@@ -161,7 +161,7 @@ pub const COPY_RETENTION: Duration = Duration::from_hours(24);
 /// counting it. An id is kept while any reader lives and for
 /// [`COPY_RETENTION`] after the last one's slot goes: a slot's end releases its
 /// ids rather than dropping them.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct CopyHolders {
     ids: HashMap<SourceCopy, Readers>,
     held: HashMap<AgentId, HashSet<SourceCopy>>,
@@ -170,7 +170,7 @@ pub(super) struct CopyHolders {
 }
 
 /// Who counts one [`CopyId`], and who holds it now.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Readers {
     /// The one that counted it, whose re-read in any life is its own again.
     counter: AgentId,
@@ -248,7 +248,7 @@ impl CopyHolders {
 /// map: PASSIVE cross-event memory (consulted to interpret a later event)
 /// lives here; ARMED actions that mutate the scene on a schedule
 /// (`pending_b1_cascades` and its fire pass) stay on `Reducer`.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(super) struct Correlation {
     /// One record per id, outliving its slot, read by
     /// [`Reducer::authorizes`](super::reducer::Reducer::authorizes).

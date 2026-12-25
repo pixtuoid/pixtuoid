@@ -174,7 +174,7 @@ pub(crate) struct Observed {
     pub(crate) drained: bool,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct Call {
     phase: Phase,
     /// The copy ids its starts named, one per generation.
@@ -239,7 +239,7 @@ impl Call {
 }
 
 /// What an open call's pre-use and starts said of it.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct Registration {
     /// Its tool's wire name, which a request naming that tool binds it by.
     tool_name: Option<Arc<str>>,
@@ -257,7 +257,7 @@ struct Registration {
 }
 
 /// One agent's calls.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 struct Calls {
     by_id: HashMap<Arc<str>, Call>,
     /// The calls a pre-use or start registered that have not ended, oldest
@@ -425,7 +425,7 @@ impl PendingCall<'_> {
 
 /// Every agent's calls, each kept for its slot's life: a replay of any age
 /// meets its call's record.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct CallLedger {
     calls: HashMap<AgentId, Calls>,
 }

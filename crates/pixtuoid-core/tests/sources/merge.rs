@@ -9,7 +9,7 @@ use std::sync::Arc;
 use pixtuoid_core::harness::merge::{Merged, Merges, Step};
 use pixtuoid_core::harness::{Drive, Driven, HOOK_PAYLOADS, WireLine, assert_skipped_eventless};
 use pixtuoid_core::source::{AgentEvent, Resolution, registry};
-use pixtuoid_core::state::TurnKey;
+use pixtuoid_core::state::{SceneState, TurnKey};
 use pixtuoid_core::{ActivityState, AgentId, ToolUse, Transport};
 use serde_json::Value;
 
@@ -74,18 +74,30 @@ impl Run {
     }
 
     /// `check` over every order the run's lines can arrive in, folded one at a
-    /// time, never collected, as a run's orders outgrow memory. Returns how
-    /// many there were.
-    fn each(&self, mut check: impl FnMut(&Merged)) -> usize {
+    /// time, never collected, as a run's orders outgrow memory.
+    fn each(&self, mut check: impl FnMut(&Merged)) {
         let merges = self.merges().expect("its transcript carries a write stamp");
-        let mut orders = 0;
+        let mut merged = false;
         for m in merges {
             m.driven.assert_clean(&self.name);
             check(&m);
-            orders += 1;
+            merged = true;
         }
-        assert!(orders > 0, "{}: no order to merge in", self.name);
-        orders
+        assert!(merged, "{}: no order to merge in", self.name);
+    }
+
+    /// [`Merges::walk`] over the same orders.
+    fn walk<S: Clone + Default + PartialEq>(
+        &self,
+        step: impl FnMut(&mut S, &Step, &[(Transport, usize)]),
+        end: impl FnMut(&S, &SceneState, &[(Transport, usize)]),
+    ) {
+        let merges = || self.merges().expect("its transcript carries a write stamp");
+        let first = merges().next();
+        let first = first.unwrap_or_else(|| panic!("{}: no order to merge in", self.name));
+        // One order speaks for all of them: they share their decoding.
+        first.driven.assert_clean(&self.name);
+        merges().walk(step, end);
     }
 
     /// The raw line a step's event decoded from.
@@ -387,19 +399,17 @@ fn a_codex_child_leaves_on_its_own_turn_end_in_every_order() {
     let root_end = line_of(&run.hooks, "SessionEnd", false);
     run.hooks.truncate(root_end);
     run.hook_values.truncate(root_end);
-    run.each(|m| {
-        let order = m.arrivals();
-        assert!(
-            ever_slotted(m).contains(&child),
-            "{}: {order:?} never registered the child",
-            run.name
-        );
-        assert!(
-            (m.driven.scene.agents.get(&child)).is_none_or(|s| s.exiting_at.is_some()),
-            "{}: {order:?} left the child working",
-            run.name
-        );
-    });
+    run.walk(
+        |held: &mut bool, s, _| *held |= s.event.agent_id() == child && s.state.is_some(),
+        |held, scene, order| {
+            assert!(held, "{}: {order:?} never registered the child", run.name);
+            assert!(
+                (scene.agents.get(&child)).is_none_or(|s| s.exiting_at.is_some()),
+                "{}: {order:?} left the child working",
+                run.name
+            );
+        },
+    );
 }
 
 /// What an order leaves of a slot that the order must not decide: whether it
@@ -419,9 +429,9 @@ struct Final {
     ultracode: bool,
 }
 
-/// Each slot `m` left, by agent.
-fn finals(m: &Merged) -> BTreeMap<AgentId, Final> {
-    let slots = m.driven.scene.agents.iter();
+/// Each slot an order left in `scene`, by agent.
+fn finals(scene: &SceneState) -> BTreeMap<AgentId, Final> {
+    let slots = scene.agents.iter();
     slots
         .map(|(&agent, slot)| {
             let state = match &slot.state {
@@ -447,12 +457,6 @@ fn finals(m: &Merged) -> BTreeMap<AgentId, Final> {
             (agent, last)
         })
         .collect()
-}
-
-/// Each agent `m` held a slot for at some step.
-fn ever_slotted(m: &Merged) -> BTreeSet<AgentId> {
-    let held = m.steps.iter().filter(|s| s.state.is_some());
-    held.map(|s| s.event.agent_id()).collect()
 }
 
 /// Folds `these`, one order's [`finals`], into `seen`, the earlier orders',
@@ -639,44 +643,60 @@ fn every_two_transport_capture_decodes_each_unkeyed_fact_from_one_transport() {
     assert!(hooked && transcribed, "a transport decodes no unkeyed fact");
 }
 
-/// Asserts that no step of `m`'s order after an end of a call shows that
-/// call or raises a wait from a gate naming it, and returns whether a fact of
-/// a call applied after its end.
-fn assert_ended_calls_stay_ended(run: &Run, m: &Merged) -> bool {
-    let mut ended: BTreeSet<(AgentId, &str)> = BTreeSet::new();
-    let mut before: BTreeMap<AgentId, Option<&ActivityState>> = BTreeMap::new();
-    let mut echoed = false;
-    let raised =
-        |s: Option<&ActivityState>| matches!(s, Some(ActivityState::RequiresAction { .. }));
-    for s in &m.steps {
+/// What the walk keeps of a run's steps so far.
+#[derive(Clone, Default, PartialEq)]
+struct Past {
+    /// Each call an end of which applied.
+    ended: BTreeSet<(AgentId, String)>,
+    /// Each agent its last step left waiting.
+    raised: BTreeSet<AgentId>,
+    /// Each agent a step found holding a slot.
+    slotted: BTreeSet<AgentId>,
+}
+
+impl Past {
+    /// Takes in `s`, the last step of `order`, asserting that it shows no ended
+    /// call and raises no wait from a gate naming one. Returns whether it is a
+    /// fact of an ended call.
+    fn take(&mut self, run: &Run, s: &Step, order: &[(Transport, usize)]) -> bool {
         let agent = s.event.agent_id();
-        let was = before.insert(agent, s.state.as_ref()).flatten();
-        match &s.event {
+        let waits = requires_action(s);
+        let waited = if waits {
+            !self.raised.insert(agent)
+        } else {
+            self.raised.remove(&agent)
+        };
+        if s.state.is_some() {
+            self.slotted.insert(agent);
+        }
+        let ended = |call: &String| self.ended.contains(&(agent, call.clone()));
+        let echoed = match &s.event {
             AgentEvent::ToolUseStart {
                 tool_use_id: Some(call),
                 ..
-            } => echoed |= ended.contains(&(agent, call.as_str())),
-            AgentEvent::ToolUseEnd {
-                tool_use_id: Some(call),
-                ..
-            } => {
-                ended.insert((agent, call.as_str()));
-            }
+            } => ended(call),
             AgentEvent::UserActionRequest {
                 tool_use_id: Some(call),
                 ..
-            } if ended.contains(&(agent, call.as_str())) => {
-                echoed = true;
+            } if ended(call) => {
                 assert!(
-                    raised(was) || !raised(s.state.as_ref()),
-                    "{}: {:?} line {} raised a wait from a gate of {call}, which ended",
+                    waited || !waits,
+                    "{}: {:?} line {} raised a wait from a gate of {call}, which ended: {order:?}",
                     run.name,
                     s.transport,
                     s.line
                 );
+                true
             }
-            _ => {}
-        }
+            AgentEvent::ToolUseEnd {
+                tool_use_id: Some(call),
+                ..
+            } => {
+                self.ended.insert((agent, call.clone()));
+                false
+            }
+            _ => false,
+        };
         if let Some(ActivityState::Running {
             item:
                 Some(ToolUse {
@@ -686,23 +706,23 @@ fn assert_ended_calls_stay_ended(run: &Run, m: &Merged) -> bool {
         }) = &s.state
         {
             assert!(
-                !ended.contains(&(agent, &**shown)),
-                "{}: {:?} line {} ({:?}) shows {shown}, which ended",
+                !self.ended.contains(&(agent, shown.to_string())),
+                "{}: {:?} line {} ({:?}) shows {shown}, which ended: {order:?}",
                 run.name,
                 s.transport,
                 s.line,
                 s.event
             );
         }
+        echoed
     }
-    echoed
 }
 
 /// Every order of every recorded run of a two-transport source ends alike, and
 /// shows no call again once an end of it applied; some order applies a fact of
 /// an ended call after its end. A source with no write stamp proves nothing, nor
-/// does a run whose lines admit one order. One walk folds each order once for
-/// both checks.
+/// does a run whose lines admit one order. It walks the states the orders pass
+/// through, as the orders themselves multiply with each line a re-record adds.
 #[test]
 fn every_order_of_a_two_transport_run_ends_alike() {
     let mut unstamped = Vec::new();
@@ -725,32 +745,30 @@ fn every_order_of_a_two_transport_run_ends_alike() {
             continue;
         }
         for run in &runs {
+            let orders = run.merges().map_or(0, |m| m.take(2).count());
+            assert_eq!(orders, 2, "{}: one order", run.name);
             let mut first = None;
-            let orders = run.each(|m| {
-                echoed |= assert_ended_calls_stay_ended(run, m);
-                match &mut first {
-                    None => first = Some((m.arrivals(), ever_slotted(m), finals(m))),
-                    Some((order, held, seen)) => {
+            run.walk(
+                |past: &mut Past, s, order| echoed |= past.take(run, s, order),
+                |past, scene, order| match &mut first {
+                    None => first = Some((order.to_vec(), past.slotted.clone(), finals(scene))),
+                    Some((lead, held, seen)) => {
                         assert_eq!(
-                            ever_slotted(m),
-                            *held,
-                            "{}: {:?} registers otherwise than {order:?}",
+                            past.slotted, *held,
+                            "{}: {order:?} registers otherwise than {lead:?}",
                             run.name,
-                            m.arrivals()
                         );
-                        let differ = fold_finals(seen, finals(m));
+                        let differ = fold_finals(seen, finals(scene));
                         assert!(
                             differ.is_empty(),
-                            "{}: {:?} leaves {differ:?} otherwise than the orders before it, \
-                             the first {order:?}:\n{:?}\n{seen:?}",
+                            "{}: {order:?} leaves {differ:?} otherwise than the orders before \
+                             it, the first {lead:?}:\n{:?}\n{seen:?}",
                             run.name,
-                            m.arrivals(),
-                            finals(m)
+                            finals(scene)
                         );
                     }
-                }
-            });
-            assert!(orders >= 2, "{}: one order", run.name);
+                },
+            );
         }
     }
     assert!(

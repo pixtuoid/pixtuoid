@@ -12,6 +12,7 @@
 //! bytes.
 
 use std::borrow::Borrow;
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
 
@@ -24,7 +25,7 @@ use super::{
 };
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
-use crate::state::ActivityState;
+use crate::state::{ActivityState, SceneState};
 use crate::{AgentEvent, Transport};
 
 /// One event a merge applied.
@@ -422,6 +423,106 @@ impl Merges {
     }
 }
 
+/// One state a prefix of some order leaves.
+#[derive(Clone)]
+struct Reached<S> {
+    fold: Fold,
+    last: SystemTime,
+    seen: S,
+    /// The first prefix found to leave it.
+    order: Vec<(Transport, usize)>,
+}
+
+/// The states that prefixes of the same lines leave, by their scene's `Debug`
+/// text, so a new one is compared only with those it can equal.
+type Cell<S> = BTreeMap<String, Vec<Reached<S>>>;
+
+impl<S: Clone + PartialEq> Reached<S> {
+    /// The state after `w`, joined to `cell` unless one there has its future.
+    fn advance(
+        &self,
+        transport: Transport,
+        w: &Written,
+        cell: &mut Cell<S>,
+        step: &mut impl FnMut(&mut S, &Step, &[(Transport, usize)]),
+    ) {
+        let (mut next, mut steps) = (self.clone(), Vec::new());
+        arrive(&mut next.fold, &mut steps, &mut next.last, transport, w);
+        next.order.push((transport, w.line));
+        for s in &steps {
+            step(&mut next.seen, s, &next.order);
+        }
+        // `folds_alike` passes over the rest, and it would be cloned at each step.
+        next.fold.driven = Driven {
+            scene: next.fold.driven.scene,
+            ..Driven::empty()
+        };
+        // It only adds up, and no fold reads it.
+        for slot in next.fold.driven.scene.agents.values_mut() {
+            slot.running_ms = 0;
+        }
+        let alike = cell
+            .entry(format!("{:?}", next.fold.driven.scene))
+            .or_default();
+        if !(alike.iter()).any(|r| r.seen == next.seen && r.fold.folds_alike(&next.fold)) {
+            alike.push(next);
+        }
+    }
+}
+
+impl Merges {
+    /// Folds each state the orders pass through once, not once per order
+    /// through it: prefixes of the same lines whose folds fold alike and whose `S`
+    /// are equal have one future. `step` takes each step into `S`, and `end` each
+    /// state the orders end in, both with an order that leads there. A scene's
+    /// `running_ms` reads 0.
+    pub fn walk<S: Clone + Default + PartialEq>(
+        self,
+        mut step: impl FnMut(&mut S, &Step, &[(Transport, usize)]),
+        mut end: impl FnMut(&S, &SceneState, &[(Transport, usize)]),
+    ) {
+        if self.next.is_none() {
+            return;
+        }
+        let start = Reached {
+            fold: Fold::default(),
+            last: SystemTime::UNIX_EPOCH,
+            seen: S::default(),
+            order: Vec::new(),
+        };
+        // The states the transcript lines so far leave, by how many hooks came.
+        let mut row: Vec<Cell<S>> = vec![Cell::new(); self.hooks.len() + 1];
+        row[0].insert(String::new(), vec![start]);
+        let bounds = self.bounds.iter().copied();
+        let lines = self.transcript.iter().map(Some).chain([None]);
+        for (line, (fewest, most)) in lines.zip(bounds.chain([(0, self.hooks.len())])) {
+            for (taken, hook) in self.hooks.iter().enumerate().take(most) {
+                let (before, after) = row.split_at_mut(taken + 1);
+                for from in before[taken].values().flatten() {
+                    from.advance(Transport::Hook, hook, &mut after[0], &mut step);
+                }
+            }
+            let Some(line) = line else { break };
+            let mut below = vec![Cell::new(); row.len()];
+            for (from, to) in row.iter().zip(&mut below).take(most + 1).skip(fewest) {
+                for from in from.values().flatten() {
+                    from.advance(Transport::Jsonl, line, to, &mut step);
+                }
+            }
+            row = below;
+        }
+        for mut last in row
+            .pop()
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, states)| states)
+        {
+            last.fold.tick(last.last + CASCADE_TICK);
+            end(&last.seen, &last.fold.driven.scene, &last.order);
+        }
+    }
+}
+
 /// `w` folded as `transport` delivered it, at the latest arrival yet: a line
 /// read past a later-written one still lands after it.
 fn arrive(
@@ -598,6 +699,8 @@ pub fn calls_after_child_end(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use serde_json::json;
 
     use super::*;
@@ -856,6 +959,37 @@ mod tests {
                 .collect();
             assert_eq!(jsonl, [0, 1], "{order:?}");
         }
+    }
+
+    /// The walk loses no state an order ends in, invents none, and folds what
+    /// orders share once.
+    #[test]
+    fn the_walk_ends_in_the_states_the_orders_end_in() {
+        let hooks = [
+            hook("SessionStart", 1_000),
+            hook("PreToolUse", 2_000),
+            hook("PostToolUse", 3_000),
+        ];
+        let lines = [call(1_500), output(2_500)];
+        let merges = || drive().merges(&hooks, &lines).expect("codex merges");
+        let (mut ends, mut steps) = (BTreeSet::new(), 0);
+        for mut merged in merges() {
+            steps += merged.steps.len();
+            for slot in merged.driven.scene.agents.values_mut() {
+                slot.running_ms = 0;
+            }
+            ends.insert(format!("{:?}", merged.driven.scene));
+        }
+        let (mut walked, mut taken) = (BTreeSet::new(), 0);
+        merges().walk(
+            |(): &mut (), _, _| taken += 1,
+            |(), scene, _| {
+                walked.insert(format!("{scene:?}"));
+            },
+        );
+        assert_eq!(walked, ends);
+        assert!(ends.len() > 1, "the orders end in one state: {ends:?}");
+        assert!(taken < steps, "{taken} steps walked of {steps}");
     }
 
     #[test]
