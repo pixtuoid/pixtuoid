@@ -211,7 +211,7 @@ pub enum FixtureKind {
         /// Its room.
         room: usize,
     },
-    /// The doormat outside a meeting room.
+    /// The doormat in a meeting room's doorway.
     Doormat {
         /// Its room.
         room: usize,
