@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result};
 use crossterm::cursor::Show;
 use crossterm::event::{
-    DisableBracketedPaste, DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyCode,
-    KeyEventKind, MouseButton, MouseEventKind,
+    DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableFocusChange,
+    EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind, MouseButton, MouseEventKind,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -281,7 +281,11 @@ impl std::io::Write for FrameOut {
 /// # Errors
 ///
 /// If the Windows console lacks VT support, or entering a terminal mode or the terminal size query fails.
-pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
+pub(crate) fn setup_terminal(
+    out: FrameOut,
+    plan: crate::graphics::Plan,
+    _armed: &QuitArms,
+) -> Result<Term> {
     // On the WinAPI fallback (no VT), crossterm maps Color::Rgb to console attribute 0
     // and the office renders black-on-black invisible. Gate, don't degrade.
     #[cfg(windows)]
@@ -303,6 +307,11 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     // (<https://github.com/microsoft/terminal/blob/105bb39c99541ebe0e3a52ba4e8815b6d2bac2b9/doc/cascadia/profiles.schema.json#L2523-L2525>).
     #[cfg(unix)]
     let entered = entered.and_then(|()| execute!(out, crossterm::event::EnableBracketedPaste));
+    let entered = if plan.cutaway().is_some_and(|c| c.route.tmux()) {
+        entered.and_then(|()| execute!(out, EnableFocusChange))
+    } else {
+        entered
+    };
     if let Err(e) = entered {
         let _ = unwind_terminal_modes(&mut out, disable_raw_mode);
         return Err(e.into());
@@ -351,6 +360,7 @@ fn unwind_after<W: std::io::Write>(
         .and_then(|()| out.write_all(prelude));
     let seq = execute!(
         out,
+        DisableFocusChange,
         DisableBracketedPaste,
         DisableMouseCapture,
         LeaveAlternateScreen
@@ -537,7 +547,7 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
     // Asked before raw mode is on: the query takes the terminal's own for
     // its reply.
     let out = FrameOut::new(stdout(), crate::term::query_sync_output());
-    let term = setup_terminal(out.clone(), &arms)?;
+    let term = setup_terminal(out.clone(), plan, &arms)?;
     let (tell, mut quit) = tokio::sync::oneshot::channel();
     // A task of its own: a terminal that reads no more holds the loop, and the
     // restore after it, in a write for good.
@@ -639,6 +649,15 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                         },
                         now,
                     ),
+                    // Asked for only where tmux carries the tiles: under
+                    // `allow-passthrough on` it drops a hidden pane's
+                    // (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough),
+                    // and a terminal attached since holds none. It reports the
+                    // focus on an attach
+                    // (https://github.com/tmux/tmux/blob/3.8a/server-client.c#L454-L470),
+                    // and on a window switch with `focus-events on`
+                    // (https://github.com/tmux/tmux/blob/3.8a/session.c#L516-L520).
+                    Event::FocusGained => renderer.forget_frame(),
                     _ => {}
                 },
                 Some(arrived) = landed.recv() => crate::panels::land(&mut ui, arrived),

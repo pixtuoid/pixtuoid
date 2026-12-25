@@ -382,7 +382,8 @@ pub(crate) enum ClassicReason {
     /// A SIXEL or iTerm2 image sent through tmux's passthrough bypasses tmux
     /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>): tmux never holds it, so a pane or window
     /// switch redraws the pane without it. kitty's Unicode placeholders are ordinary cells tmux stores
-    /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
+    /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>), and the
+    /// event loop sends their images again once the pane has the focus.
     TmuxNeedsKitty(ImageProtocol),
     /// The terminal has a protocol, but its cell has no [`cutaway_fit`].
     CellTooSmall {
@@ -742,8 +743,10 @@ impl ClassicReason {
                     names.join("/")
                 )
             }
+            // `all`, since `on` drops what a hidden pane sends, and `-p`, this
+            // pane alone (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
             Self::TmuxPassthroughOff => "inside tmux with allow-passthrough off — \
-                 `set -g allow-passthrough on` lets kitty graphics through"
+                 `tmux set -p allow-passthrough all` lets this pane's kitty graphics through"
                 .to_string(),
             Self::NoCutawayProtocol => {
                 let names: Vec<&str> = <ImageProtocol as clap::ValueEnum>::value_variants()
@@ -1906,8 +1909,8 @@ mod tests {
                 look(LookMode::Auto),
                 Probe::TmuxPassthroughOff,
                 BUNDLED,
-                "inside tmux with allow-passthrough off — `set -g allow-passthrough on` lets \
-                 kitty graphics through",
+                "inside tmux with allow-passthrough off — `tmux set -p allow-passthrough all` \
+                 lets this pane's kitty graphics through",
             ),
             (
                 LOCAL,

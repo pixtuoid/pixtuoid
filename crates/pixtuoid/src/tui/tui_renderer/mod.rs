@@ -374,7 +374,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         self.frame_out = Some(out);
     }
 
-    /// Paint and send the next frame whole, for the pacing bench's worst case.
+    /// Paint and send the next frame whole.
     pub(crate) fn forget_frame(&mut self) {
         for floor in self.session.floors_mut() {
             floor.raster.forget_shown();

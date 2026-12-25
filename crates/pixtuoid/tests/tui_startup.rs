@@ -2,8 +2,9 @@
 //! startup queries, types and pastes.
 #![cfg(unix)]
 
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -14,11 +15,16 @@ mod common;
 /// Each startup query the terminal answers, with the reply of a truecolor
 /// terminal that keeps synchronized output (DECRQSS, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions>;
 /// DECRQM and DA1, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
-/// The SGR reply's text ends in `m`, the office's mute key.
-const ANSWERS: [(&[u8], &[u8]); 3] = [
+/// The SGR reply's text ends in `m`, the office's mute key. The last is the
+/// graphics probe's inside tmux, which doubles its ESC, by kitty's replies.
+const ANSWERS: [(&[u8], &[u8]); 4] = [
     (b"\x1bP$qm\x1b\\", b"\x1bP1$r0;48;2;1;2;3m\x1b\\"),
     (b"\x1b[?2026$p", b"\x1b[?2026;2$y"),
     (b"\x1b[c", b"\x1b[?62;22c"),
+    (
+        b"\x1b\x1b[5n",
+        b"\x1bP>|kitty(0.51.1)\x1b\\\x1b_Gi=31;OK\x1b\\\x1b[6;41;17t\x1b[0n",
+    ),
 ];
 /// [`ANSWERS`]' rows.
 const DECRQSS: usize = 0;
@@ -40,6 +46,10 @@ const PASTE_SET: &ModeSequence = b"\x1b[?2004h";
 const PASTE_RESET: &ModeSequence = b"\x1b[?2004l";
 const PASTE_START: &[u8] = b"\x1b[200~";
 const PASTE_END: &[u8] = b"\x1b[201~";
+// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-FocusIn_FocusOut>
+const FOCUS_SET: &ModeSequence = b"\x1b[?1004h";
+const FOCUS_RESET: &ModeSequence = b"\x1b[?1004l";
+const FOCUS_IN: &[u8] = b"\x1b[I";
 /// A size the office lays out in.
 const SIZE: PtySize = PtySize {
     rows: 40,
@@ -135,7 +145,7 @@ struct Office {
     /// Set, the terminal stops reading at its next read, its pty still open.
     stalled: Arc<AtomicBool>,
     /// Every byte the office has written.
-    wrote: Arc<AtomicUsize>,
+    wrote: Arc<Mutex<Vec<u8>>>,
     /// Whether it has left the alternate screen.
     left: Arc<AtomicBool>,
     scanner: std::thread::JoinHandle<()>,
@@ -187,7 +197,7 @@ impl Office {
         let mut reader = pty.master.try_clone_reader().expect("pty reader");
         let closed = Arc::new(AtomicBool::new(false));
         let stalled = Arc::new(AtomicBool::new(false));
-        let wrote = Arc::new(AtomicUsize::new(0));
+        let wrote = Arc::new(Mutex::new(Vec::new()));
         let left = Arc::new(AtomicBool::new(false));
         let scanner = {
             let (seen, send, closed, stalled, wrote, left) = (
@@ -206,7 +216,7 @@ impl Office {
                 while !stalled.load(Ordering::Relaxed)
                     && let Ok(n @ 1..) = reader.read(&mut chunk)
                 {
-                    wrote.fetch_add(n, Ordering::Relaxed);
+                    wrote.lock().expect("wrote").extend_from_slice(&chunk[..n]);
                     tail.extend_from_slice(&chunk[..n]);
                     let last = |seq: &ModeSequence| tail.windows(seq.len()).rposition(|w| w == seq);
                     if last(LEFT_ALT_SCREEN).is_some() {
@@ -386,13 +396,13 @@ fn a_hung_connect_leaves_the_office_live_and_a_quit_takes_its_cli() {
             "its hooks, written first"
         );
 
-        let painted = office.wrote.load(Ordering::Relaxed);
+        let painted = office.wrote.lock().expect("wrote").len();
         office
             .master
             .resize(PtySize { cols: 100, ..SIZE })
             .expect("resize");
         wait_for("a repaint while the CLI hangs", || {
-            office.wrote.load(Ordering::Relaxed) > painted
+            office.wrote.lock().expect("wrote").len() > painted
         });
 
         let quit_at = Instant::now();
@@ -577,4 +587,54 @@ fn a_paste_never_reaches_the_office_as_keys() {
         !seen.lock().expect("seen").bracketed_paste,
         "the office left bracketed paste set"
     );
+}
+
+/// tmux drops what a hidden pane sends, and a terminal attached to it since
+/// holds none of what was sent before: on the focus tmux then reports, the
+/// office sends every picture again, though paused it changes none.
+#[test]
+fn a_focus_regained_inside_tmux_sends_every_picture_again() {
+    let home = tempfile::tempdir().expect("home");
+    seed_config(home.path());
+    let mut run = common::isolated(&["run", "--look", "cutaway"], home.path());
+    run.env("TMUX", "/nowhere,1,0");
+    let mut office = Office::start(run, Duration::ZERO, reply);
+    // Past the discard of what the startup left, so the key is read.
+    wait_for("a frame", || office.seen.lock().expect("seen").painted);
+    let type_in = |office: &Office, bytes: &[u8]| {
+        (office.send)
+            .send((Instant::now(), bytes.to_vec(), false))
+            .expect("type");
+    };
+    type_in(&office, b"p");
+    std::thread::sleep(RETYPE);
+
+    let pictures = |wrote: &[u8]| -> BTreeSet<String> {
+        let wrote = String::from_utf8_lossy(wrote);
+        let placed = wrote.split("a=T,U=1,i=").skip(1);
+        placed
+            .filter_map(|rest| Some(rest.split_once(',')?.0.to_string()))
+            .collect()
+    };
+    let (every, before) = {
+        let wrote = office.wrote.lock().expect("wrote");
+        (pictures(&wrote), wrote.len())
+    };
+    assert!(
+        !every.is_empty(),
+        "premise: it draws through kitty's images"
+    );
+    type_in(&office, FOCUS_IN);
+    wait_for("every picture again", || {
+        pictures(&office.wrote.lock().expect("wrote")[before..]).is_superset(&every)
+    });
+
+    office.type_until(b"q", "the office to quit on q", |office| {
+        office.exited().is_some()
+    });
+    let wrote = Arc::clone(&office.wrote);
+    office.finish();
+    let wrote = wrote.lock().expect("wrote");
+    let last = |seq: &ModeSequence| wrote.windows(seq.len()).rposition(|w| w == seq);
+    assert!(last(FOCUS_SET).is_some() && last(FOCUS_SET) < last(FOCUS_RESET));
 }
