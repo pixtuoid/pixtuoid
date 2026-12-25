@@ -330,16 +330,15 @@ impl OutsideCache {
         weather: GlassWeather,
     ) -> Views {
         let drawn = OutsideKey::of(moment, wall, density, weather);
-        let (run, glass_h) = drawn.wall.glass();
-        let glass = (run.end - run.start, glass_h);
+        let glass = crate::clouds::Glass::of(&drawn.wall);
         if let Some(last) = &self.last
             && last.key == drawn
         {
-            crate::clouds::Clouds::draw_ahead(moment, glass, density, &mut self.clouds);
+            crate::clouds::Clouds::draw_ahead(moment, &glass, density, &mut self.clouds);
             return last.views.clone();
         }
         let outside = Outside::of(&drawn, pack, theme, &mut self.clouds);
-        crate::clouds::Clouds::draw_ahead(moment, glass, density, &mut self.clouds);
+        crate::clouds::Clouds::draw_ahead(moment, &glass, density, &mut self.clouds);
         if let Some(last) = &mut self.last
             && last.painted == outside
         {
@@ -413,7 +412,7 @@ impl Outside {
             sky: SkyView::of(&outlook, wall, theme),
             clouds: crate::clouds::Clouds::of(
                 &outlook,
-                (run.end - run.start, glass_h),
+                &crate::clouds::Glass::of(wall),
                 density,
                 &panes,
                 clouds,
@@ -896,7 +895,11 @@ pub(crate) mod tests {
         assert!(drawn > 0, "an overcast deck draws its masses");
         let later = noon + std::time::Duration::from_secs(60);
         let _ = pixels(&forced(later), &mut cache);
-        assert_eq!(cache.clouds.len(), drawn, "a drift redrew a mass");
+        let redrawn = cache.clouds.len() - drawn;
+        assert!(
+            redrawn <= 1,
+            "a drift redrew {redrawn} masses, not only the sun's"
+        );
     }
 
     #[test]
