@@ -252,7 +252,8 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
         // The rollout never persists an approval (`codex-rs/rollout/src/policy.rs:198-204`
         // at rust-v0.172.0), so this is its only signal. A `write_stdin`
         // prompt names its own call (`core/src/tools/approvals.rs:200-226`),
-        // which no `PreToolUse` announces.
+        // which no `PreToolUse` announces. It runs before codex picks who
+        // decides, and says nothing of it (`:628-650` at rust-v0.179.0).
         CallHook::PermissionRequest => vec![
             identity(),
             AgentEvent::user_action_request(
@@ -266,6 +267,7 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
                         .map(str::to_owned),
                     tool_name: tool_name(),
                     turn,
+                    decider_unnamed: true,
                     ..RequestKeys::default()
                 },
             ),
@@ -440,14 +442,23 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
         // only refreshes on Some.
         (TURN_CONTEXT, _) => {
-            let model = payload
-                .and_then(|p| p.get("model"))
-                .and_then(|m| m.as_str());
-            let effort = payload
-                .and_then(|p| p.get("effort"))
-                .and_then(|e| e.as_str());
-            AgentEvent::model_info(agent_id, model, effort)
-                .into_iter()
+            let field = |key| payload.and_then(|p| p.get(key));
+            let model = field("model").and_then(Value::as_str);
+            let effort = field("effort").and_then(Value::as_str);
+            // Codex's own reviewer decides under both
+            // (`codex-rs/ext/guardian-reviewer/src/routing.rs:64-72` at rust-v0.179.0).
+            let reviewed = field("approvals_reviewer").is_some_and(|r| r == "auto_review")
+                && field("approval_policy")
+                    .is_some_and(|p| p == "on-request" || p.get("granular").is_some());
+            let turn = reviewed
+                .then(|| payload.and_then(|p| turn_of(p, TURN_CONTEXT)))
+                .flatten();
+            let decided = turn.map(|turn| AgentEvent::UserActionResolved {
+                agent_id,
+                by: Resolution::Reviewer(turn),
+            });
+            (AgentEvent::model_info(agent_id, model, effort).into_iter())
+                .chain(decided)
                 .collect()
         }
         _ => vec![],
@@ -1025,6 +1036,181 @@ mod tests {
                 tool_use_id: Some(c), .. }] if c == "call_stdin"),
             "a write_stdin prompt names its own call: {stdin:?}"
         );
+    }
+
+    /// One office reading codex's hooks and rollout lines in the order given.
+    struct Office {
+        reducer: crate::Reducer,
+        scene: crate::SceneState,
+    }
+
+    impl Office {
+        fn new() -> Self {
+            let mut office = Self {
+                reducer: crate::Reducer::new(),
+                scene: crate::SceneState::uniform(4),
+            };
+            office.hook("SessionStart", false, json!({"source": "startup"}));
+            office
+        }
+
+        fn apply(&mut self, events: Vec<AgentEvent>, from: crate::Transport) {
+            for event in events {
+                let now = std::time::SystemTime::UNIX_EPOCH;
+                self.reducer.apply(&mut self.scene, event, now, from);
+            }
+        }
+
+        fn hook(&mut self, event: &str, child: bool, extra: Value) {
+            self.apply(hook(event, child, extra), crate::Transport::Hook);
+        }
+
+        fn line(&mut self, thread: &str, outer: &str, payload: Value) {
+            let path = format!("/x/rollout-1-{thread}.jsonl");
+            let line = json!({"type": outer, "payload": payload});
+            let read = decode_codex_line(&path, SOURCE_NAME, line);
+            self.apply(read, crate::Transport::Jsonl);
+        }
+
+        fn starts_turn(&mut self, thread: &str, turn: &str) {
+            let payload = json!({"type": "task_started", TURN_ID: turn});
+            self.line(thread, EVENT_MSG, payload);
+        }
+
+        fn turn_context(&mut self, thread: &str, turn: &str, policy: &Value, reviewer: &str) {
+            let payload = json!({TURN_ID: turn, "cwd": "/repo", "model": "gpt-5.5",
+                                 "approval_policy": policy, "approvals_reviewer": reviewer});
+            self.line(thread, TURN_CONTEXT, payload);
+        }
+
+        fn requests_approval(&mut self, child: bool, turn: &str) {
+            let gated = json!({TURN_ID: turn, "tool_name": "Bash",
+                               "tool_input": {"command": "git push"}});
+            self.hook("PermissionRequest", child, gated);
+        }
+
+        fn asks(&self, thread: &str) -> bool {
+            let id = AgentId::from_parts(SOURCE_NAME, thread);
+            let state = &self.scene.agents[&id].state;
+            matches!(state, crate::ActivityState::RequiresAction { .. })
+        }
+    }
+
+    #[test]
+    fn a_turn_codexs_own_reviewer_decides_never_asks_for_the_user() {
+        let granular = json!({"granular": {"sandbox_approval": true, "rules": true,
+                                           "mcp_elicitations": true}});
+        for (policy, reviewer, asks) in [
+            (json!("on-request"), "user", true),
+            (json!("untrusted"), "auto_review", true),
+            (json!("on-request"), "auto_review", false),
+            (granular, "auto_review", false),
+        ] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.turn_context(ROOT, "t1", &policy, reviewer);
+            office.requests_approval(false, "t1");
+            assert_eq!(office.asks(ROOT), asks, "{policy} decided by {reviewer}");
+        }
+    }
+
+    /// The hook lands anywhere among its turn's lines, which keep their order.
+    #[test]
+    fn codexs_own_reviewer_answers_its_turn_whenever_the_hook_lands() {
+        for lands in 0..3 {
+            let mut office = Office::new();
+            for at in 0..3 {
+                if at == lands {
+                    office.requests_approval(false, "t1");
+                }
+                match at {
+                    0 => office.starts_turn(ROOT, "t1"),
+                    1 => office.turn_context(ROOT, "t1", &json!("on-request"), "auto_review"),
+                    _ => {}
+                }
+            }
+            assert!(!office.asks(ROOT), "after {lands} lines");
+        }
+    }
+
+    /// A turn whose line is unread may be one the user decides, whether its hook
+    /// lands before or after the line of the turn ahead of it.
+    #[test]
+    fn codexs_own_reviewer_decides_no_later_turn() {
+        let on_request = json!("on-request");
+        for hook_ahead in [false, true] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            if hook_ahead {
+                office.requests_approval(false, "t2");
+            }
+            office.turn_context(ROOT, "t1", &on_request, "auto_review");
+            office.starts_turn(ROOT, "t2");
+            if !hook_ahead {
+                office.requests_approval(false, "t2");
+            }
+            assert!(office.asks(ROOT), "t2's line is unread: {hook_ahead}");
+            office.turn_context(ROOT, "t2", &on_request, "user");
+            assert!(office.asks(ROOT), "the user decides t2: {hook_ahead}");
+        }
+    }
+
+    /// A cell outlives its turn, and what it asks then still names that turn.
+    #[test]
+    fn codexs_own_reviewer_decides_a_turn_past_its_end() {
+        let on_request = json!("on-request");
+        let mut office = Office::new();
+        for turn in ["t1", "t2"] {
+            office.starts_turn(ROOT, turn);
+            office.turn_context(ROOT, turn, &on_request, "auto_review");
+        }
+        office.requests_approval(false, "t1");
+        assert!(!office.asks(ROOT));
+    }
+
+    /// A question asks the user whoever decides its turn's approvals, one that
+    /// shares its wait with an approval included.
+    #[test]
+    fn codexs_own_reviewer_answers_no_question() {
+        let line: fn(&mut Office) =
+            |office| office.turn_context(ROOT, "t1", &json!("on-request"), "auto_review");
+        let approval: fn(&mut Office) = |office| office.requests_approval(false, "t1");
+        let question: fn(&mut Office) = |office| {
+            let asked = json!({TURN_ID: "t1", "tool_use_id": "q1",
+                               "tool_name": "request_user_input", "tool_input": {}});
+            office.hook("PreToolUse", false, asked);
+        };
+        for (order, steps) in [
+            ("line, question, approval", [line, question, approval]),
+            ("question, approval, line", [question, approval, line]),
+            ("approval, question, line", [approval, question, line]),
+        ] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            for step in steps {
+                step(&mut office);
+            }
+            assert!(office.asks(ROOT), "{order}");
+        }
+    }
+
+    /// A child's hook names its root's `session_id`, but its own turn and
+    /// thread, whose rollout has its own line.
+    #[test]
+    fn a_child_goes_by_whether_codexs_own_reviewer_decides_its_own_turn() {
+        let on_request = json!("on-request");
+        for (root, child) in [("user", "auto_review"), ("auto_review", "user")] {
+            let mut office = Office::new();
+            let prompt = json!({TURN_ID: "c1", "prompt": "CHILD-TASK"});
+            office.hook("UserPromptSubmit", true, prompt);
+            for (thread, turn, reviewer) in [(ROOT, "t1", root), (CHILD, "c1", child)] {
+                office.starts_turn(thread, turn);
+                office.turn_context(thread, turn, &on_request, reviewer);
+            }
+            office.requests_approval(true, "c1");
+            assert_eq!(office.asks(CHILD), child == "user", "the child's {child}");
+            assert!(!office.asks(ROOT), "the root asked for nothing");
+        }
     }
 
     #[test]

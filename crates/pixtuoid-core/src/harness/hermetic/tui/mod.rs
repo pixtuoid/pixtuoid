@@ -1277,7 +1277,7 @@ mod tests {
     fn each_row_takes_the_prompt_and_ends_the_turn_its_run_recorded_as_it_answers() {
         const CODEX_TURN_ONE: &str = screen!("codex", "turn-one");
         const GROK_TURN_ONE: &str = screen!("grok", "turn-one");
-        let recorded: [(&str, &str, &str, &[&str]); 33] = [
+        let recorded: [(&str, &str, &str, &[&str]); 34] = [
             (
                 "claude-code",
                 "model-switch",
@@ -1313,6 +1313,12 @@ mod tests {
             // The same dialog as the refused one's, answered otherwise.
             ("codex", "approve", CODEX_BOOT, &[CODEX_GATE]),
             ("codex", "ask", CODEX_BOOT, &[screen!("codex", "ask-gate")]),
+            (
+                "codex",
+                "auto-review",
+                CODEX_BOOT,
+                &[screen!("codex", "auto-reviewed")],
+            ),
             (
                 "codex",
                 "policy-deny",

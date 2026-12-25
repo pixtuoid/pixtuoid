@@ -99,7 +99,7 @@ impl<'a> Fact<'a> {
                 ..
             } => (id, Fact::Resume),
             AgentEvent::UserActionResolved {
-                by: Resolution::Turn(_),
+                by: Resolution::Turn(_) | Resolution::Reviewer(_),
                 ..
             }
             | AgentEvent::ToolUseStart {

@@ -199,6 +199,11 @@ pub enum AgentEvent {
         /// its end answers the request too (omp's eval-dispatched calls).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent_tool_use_id: Option<String>,
+        /// The wire leaves open whether the user or the CLI's own reviewer
+        /// decides: a [`Resolution::Reviewer`] of its turn says the reviewer
+        /// does (codex's `PermissionRequest`).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        decider_unnamed: bool,
     },
     /// A signal that answers the agent's standing request, if one stands; it
     /// ends no item.
@@ -384,6 +389,8 @@ pub struct RequestKeys {
     pub(crate) request_id: Option<String>,
     /// The call that dispatched the gated one.
     pub parent_tool_use_id: Option<String>,
+    /// Whether the CLI's own reviewer may decide it in the user's place.
+    pub(crate) decider_unnamed: bool,
 }
 
 impl RequestKeys {
@@ -396,8 +403,8 @@ impl RequestKeys {
     }
 }
 
-/// What answered an agent's request: an approval of one call, or the whole
-/// turn it blocked.
+/// What answered an agent's request: an approval of one call, the whole turn
+/// it blocked, or the word that the user doesn't decide it.
 ///
 /// `#[non_exhaustive]`: keeps adding a resolution non-breaking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,6 +415,9 @@ pub enum Resolution {
     /// The user approved the call its wait named, which runs on (omp's
     /// `tool_approval_resolved`, dsh's `approval_decided`).
     Approved(String),
+    /// The CLI's own reviewer decides this turn's approvals, those still to
+    /// come included (codex's `turn_context`).
+    Reviewer(TurnKey),
 }
 
 /// An id unique across every transcript of its source, so a line repeating it
@@ -577,6 +587,7 @@ impl AgentEvent {
             turn,
             request_id,
             parent_tool_use_id,
+            decider_unnamed,
         } = keys;
         AgentEvent::UserActionRequest {
             agent_id,
@@ -586,6 +597,7 @@ impl AgentEvent {
             turn,
             request_id,
             parent_tool_use_id,
+            decider_unnamed,
         }
     }
 
@@ -678,13 +690,14 @@ impl AgentEvent {
                 // Its call's record scopes it, under the call's own id.
                 request_id: _,
                 parent_tool_use_id,
+                decider_unnamed: _,
             } => {
                 parent = parent_tool_use_id.as_mut();
                 (tool_use_id.as_mut(), turn.as_mut())
             }
             AgentEvent::UserActionResolved { agent_id: _, by } => match by {
                 Resolution::Approved(id) => (Some(id), None),
-                Resolution::Turn(turn) => (None, Some(turn)),
+                Resolution::Turn(turn) | Resolution::Reviewer(turn) => (None, Some(turn)),
             },
             AgentEvent::TurnStart { agent_id: _, turn }
             | AgentEvent::TurnNamed { agent_id: _, turn } => (None, Some(turn)),

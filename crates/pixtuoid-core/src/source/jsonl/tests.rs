@@ -9,7 +9,8 @@ use crate::AgentId;
 use crate::source::claude_code::{cc_activity_recency, decode_cc_line};
 use crate::source::decoder::{HeadVerdict, PathKind, default_id_from_path, every_path_a_session};
 use crate::source::first_sight::{Registration, first_sight_start};
-use crate::source::{AgentEvent, Transport};
+use crate::source::{AgentEvent, Resolution, Transport};
+use crate::state::TurnKey;
 
 fn snap(pairs: &[(&str, i32)]) -> ProbeSnapshot {
     let mut s = ProbeSnapshot::default();
@@ -2542,6 +2543,40 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
         })
         .collect();
     assert_eq!(settings, [false], "{events:?}");
+}
+
+/// Codex says once, as a turn starts, that its own reviewer decides it: skipped,
+/// the turn's approvals would each ask for the user.
+#[tokio::test]
+async fn oversized_attach_re_emits_the_last_turn_codexs_own_reviewer_decides() {
+    let context = |turn: &str| {
+        serde_json::json!({"type": "turn_context", "payload": {"turn_id": turn,
+            "approval_policy": "on-request", "approvals_reviewer": "auto_review"}})
+        .to_string()
+            + "\n"
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("codex-big.jsonl");
+    tokio::fs::write(&path, oversized_body(&[context("t1"), context("t2")]))
+        .await
+        .unwrap();
+    let (cursors, seen) = Default::default();
+    let events = walk_once_with(
+        &path,
+        Duration::from_secs(3600),
+        crate::source::codex::decode_codex_line,
+        &cursors,
+        &seen,
+    )
+    .await;
+    let reviewed: Vec<&Resolution> = (events.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::UserActionResolved { by, .. } => Some(by),
+            _ => None,
+        })
+        .collect();
+    let t2 = Resolution::Reviewer(TurnKey::Id("t2".into()));
+    assert_eq!(reviewed, [&t2], "{events:?}");
 }
 
 /// A child's end its CLI recorded in its parent's transcript, a delivered

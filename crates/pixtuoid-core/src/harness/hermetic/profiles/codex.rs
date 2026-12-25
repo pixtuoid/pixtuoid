@@ -520,8 +520,9 @@ trust_level = "trusted"
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    // A `write_stdin` approval and a plugin's install, which no shape scripts.
-    not_yet_literals: &["approval_id", "request_plugin_install"],
+    // A `write_stdin` approval, a granular approval policy and a plugin's
+    // install, which no shape scripts.
+    not_yet_literals: &["approval_id", "granular", "request_plugin_install"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

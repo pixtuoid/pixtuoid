@@ -92,6 +92,7 @@ expression: events
     tool_name: Bash
     turn:
       Id: 01a28ea7-8e00-7012-9bdc-88a41ae9975a
+    decider_unnamed: true
 - SessionStart:
     agent_id: 16246963215885520734
     source: codex
@@ -123,6 +124,7 @@ expression: events
     tool_name: Bash
     turn:
       Id: 01a28ea7-a255-7da1-a85e-03592a8ff127
+    decider_unnamed: true
 - SessionEnd:
     agent_id: 16246963215885520734
     as_child: false

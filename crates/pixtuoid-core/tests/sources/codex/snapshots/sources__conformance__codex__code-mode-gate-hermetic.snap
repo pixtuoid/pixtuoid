@@ -67,6 +67,7 @@ expression: events
     tool_name: Bash
     turn:
       Id: 01a28ea8-87b5-7573-8dd1-da402ccec1db
+    decider_unnamed: true
 - SessionEnd:
     agent_id: 17492382384645034677
     as_child: false

@@ -71,6 +71,7 @@ expression: events
     tool_name: Bash
     turn:
       Id: 01a28ea7-e52b-7451-94bd-d6799f72dfff
+    decider_unnamed: true
 - Identity:
     agent_id: 13395698013768618865
     source: codex

@@ -15,7 +15,7 @@ use crate::source::first_sight::{
     first_sight_start, holds_life, last_life, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
-use crate::source::{AgentEvent, TaggedSender, Transport};
+use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
 
 use super::health::FailureLatch;
 use super::liveness::{probe_admits, revouch_gated_files};
@@ -795,6 +795,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
+    let mut last_reviewer = None;
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
     let parsed = crate::source::admit::lines(&buf)
@@ -833,6 +834,11 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
                 }
                 // No TTL ends ultracode, so a buried exit would leave it on.
                 AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
+                // Buried, it would leave each approval of its turn asking.
+                AgentEvent::UserActionResolved {
+                    by: Resolution::Reviewer(_),
+                    ..
+                } => last_reviewer = Some(ev),
                 // Nothing else restores a buried model or level until the
                 // source names it again, and a line may name only one. Kept per
                 // agent: a copilot child writes into its root's file.
@@ -865,6 +871,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
         .chain(end)
         .chain(ended)
         .chain(last_ultracode)
+        .chain(last_reviewer)
         .chain(info);
     for ev in start.into_iter().chain(rest) {
         debug!(path = ?path, event = ?ev, "re-emitting from the oversized tail");

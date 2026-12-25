@@ -489,6 +489,7 @@ impl Reducer {
                 turn,
                 request_id: _,
                 parent_tool_use_id,
+                decider_unnamed,
             } => {
                 self.apply_user_action_request(
                     scene,
@@ -500,6 +501,7 @@ impl Reducer {
                         turn: turn.as_ref(),
                         from,
                         parent: parent_tool_use_id.as_deref(),
+                        decider_unnamed,
                     },
                     now,
                 );
@@ -1041,14 +1043,15 @@ impl Reducer {
         now: SystemTime,
     ) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let open = self.corr.turns.open(&agent_id).cloned();
+            let turns = &self.corr.turns;
+            let turn = raise.turn.or(turns.open(&agent_id));
+            if raise.decider_unnamed && turn.is_some_and(|t| turns.is_reviewed(&agent_id, t)) {
+                return;
+            }
             let requires_action = matches!(slot.state, ActivityState::RequiresAction { .. });
             self.corr.action_requests.raise(
                 agent_id,
-                Raise {
-                    turn: raise.turn.or(open.as_ref()),
-                    ..raise
-                },
+                Raise { turn, ..raise },
                 requires_action,
                 &self.corr.calls,
             );
@@ -1065,6 +1068,9 @@ impl Reducer {
         by: &Resolution,
         now: SystemTime,
     ) {
+        if let Resolution::Reviewer(turn) = by {
+            self.corr.turns.review(agent_id, turn.clone());
+        }
         let resolved =
             self.corr
                 .action_requests

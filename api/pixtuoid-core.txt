@@ -1071,6 +1071,7 @@ pub pixtuoid_core::source::AgentEvent::Usage::fresh_tokens: u64
 pub pixtuoid_core::source::AgentEvent::Usage::reading_id: core::option::Option<alloc::string::String>
 #[non_exhaustive] pub pixtuoid_core::source::AgentEvent::UserActionRequest
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::UserActionRequest::decider_unnamed: bool
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>
@@ -1107,6 +1108,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::AgentEve
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::AgentEvent
 #[non_exhaustive] pub enum pixtuoid_core::source::Resolution
 pub pixtuoid_core::source::Resolution::Approved(alloc::string::String)
+pub pixtuoid_core::source::Resolution::Reviewer(pixtuoid_core::state::TurnKey)
 pub pixtuoid_core::source::Resolution::Turn(pixtuoid_core::state::TurnKey)
 impl core::clone::Clone for pixtuoid_core::source::Resolution
 pub fn pixtuoid_core::source::Resolution::clone(&self) -> Self
@@ -1871,6 +1873,7 @@ pub pixtuoid_core::AgentEvent::Usage::fresh_tokens: u64
 pub pixtuoid_core::AgentEvent::Usage::reading_id: core::option::Option<alloc::string::String>
 #[non_exhaustive] pub pixtuoid_core::AgentEvent::UserActionRequest
 pub pixtuoid_core::AgentEvent::UserActionRequest::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::UserActionRequest::decider_unnamed: bool
 pub pixtuoid_core::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>

@@ -1,8 +1,9 @@
-//! The agents' turns: the one turn each has open, the turns its slot has closed
-//! and the turn its hooks last named, and the rules a [`AgentEvent::TurnStart`],
-//! [`AgentEvent::TurnEnd`] or [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a start of another turn proves
-//! the open one ended, and so does another turn's end where one ordered stream
-//! carries both brackets ([`Brackets::OneStream`]).
+//! The agents' turns: the one turn each has open, the turns its slot has closed,
+//! those its CLI's own reviewer decides and the turn its hooks last named, and
+//! the rules a [`AgentEvent::TurnStart`], [`AgentEvent::TurnEnd`] or
+//! [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a
+//! start of another turn proves the open one ended, and so does another turn's
+//! end where one ordered stream carries both brackets ([`Brackets::OneStream`]).
 //!
 //! [`AgentEvent::TurnStart`]: crate::AgentEvent::TurnStart
 //! [`AgentEvent::TurnEnd`]: crate::AgentEvent::TurnEnd
@@ -60,6 +61,13 @@ pub(crate) struct TurnLedger {
     ///
     /// [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
     named: HashMap<AgentId, TurnKey>,
+    /// The turns whose approvals each agent's CLI decides itself
+    /// ([`Resolution::Reviewer`]): several, since a codex cell can ask under
+    /// the turn that started it after that turn is over
+    /// (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51` at rust-v0.179.0).
+    ///
+    /// [`Resolution::Reviewer`]: crate::source::Resolution::Reviewer
+    reviewed: HashMap<AgentId, HashSet<TurnKey>>,
 }
 
 impl TurnLedger {
@@ -71,8 +79,10 @@ impl TurnLedger {
             closed,
             newest,
             named,
+            reviewed,
         } = self;
-        open.len() + closed.values().map(HashSet::len).sum::<usize>() + newest.len() + named.len()
+        let sets = closed.values().chain(reviewed.values());
+        open.len() + sets.map(HashSet::len).sum::<usize>() + newest.len() + named.len()
     }
 
     /// Whether a start of `id`'s turn `key` opens it, not [`Start::Stale`].
@@ -160,6 +170,16 @@ impl TurnLedger {
         self.named.get(id).filter(|key| self.opens(*id, key))
     }
 
+    /// `id`'s CLI decides the approvals of its turn `key` itself.
+    pub(crate) fn review(&mut self, id: AgentId, key: TurnKey) {
+        self.reviewed.entry(id).or_default().insert(key);
+    }
+
+    /// Whether `id`'s CLI decides the approvals of its turn `key` itself.
+    pub(crate) fn is_reviewed(&self, id: &AgentId, key: &TurnKey) -> bool {
+        self.reviewed.get(id).is_some_and(|keys| keys.contains(key))
+    }
+
     /// The slot went, or revived: the life's turns are over, so its open turn
     /// closes. Closed turns, the newest position and a named turn still to
     /// open stay until [`Self::retain`] drops the slot, so a revived slot
@@ -177,6 +197,7 @@ impl TurnLedger {
         self.closed.retain(|id, _| keep(id));
         self.newest.retain(|id, _| keep(id));
         self.named.retain(|id, _| keep(id));
+        self.reviewed.retain(|id, _| keep(id));
     }
 
     fn close(&mut self, id: AgentId, key: TurnKey) {

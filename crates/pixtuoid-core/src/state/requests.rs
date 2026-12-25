@@ -65,6 +65,8 @@ pub(crate) struct Raise<'a> {
     pub(crate) from: Transport,
     /// The call that dispatched the one it names, when the wire names it.
     pub(crate) parent: Option<&'a str>,
+    /// The CLI's own reviewer may decide it.
+    pub(crate) decider_unnamed: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +101,8 @@ struct ActionRequest {
     tool_names: Vec<Arc<str>>,
     turn: Option<TurnKey>,
     raised_on: Transport,
+    /// The CLI's own reviewer may decide every raise of it.
+    decider_unnamed: bool,
 }
 
 impl ActionRequest {
@@ -183,6 +187,7 @@ impl ActionRequests {
                 tool_names: Vec::new(),
                 turn: raise.turn.cloned(),
                 raised_on: raise.from,
+                decider_unnamed: raise.decider_unnamed,
             };
             // The sole pending call is a deduction, not a key, so only a fresh
             // request the wire gave no key draws it, and only from the calls
@@ -201,6 +206,7 @@ impl ActionRequests {
         let Some(req) = self.open.get_mut(&id) else {
             return;
         };
+        req.decider_unnamed &= raise.decider_unnamed;
         // The strongest key the raise gives: the call it names, else the tool.
         if let Some(call) = raise.call {
             req.holds(&Arc::from(call), true, raise.parent);
@@ -299,7 +305,7 @@ impl ActionRequests {
                     req.members.retain(|m| &*m.call != c);
                 }
             }
-            Resolution::Approved(_) | Resolution::Turn(_) => {}
+            Resolution::Approved(_) | Resolution::Turn(_) | Resolution::Reviewer(_) => {}
         }
         if resolved {
             self.open.remove(&id);
@@ -339,6 +345,9 @@ impl ActionRequests {
             Seen::End(Ended::Unnamed, from) => from == Transport::Hook && !req.named,
             Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(req.turn.as_ref()),
             Seen::Resolved(Resolution::Turn(k)) => req.turn.as_ref() == Some(k),
+            Seen::Resolved(Resolution::Reviewer(k)) => {
+                req.decider_unnamed && req.turn.as_ref() == Some(k)
+            }
             // The child resumed, unless a member is the parent's own call.
             Seen::ChildResumed(calls) => req
                 .members
@@ -453,6 +462,7 @@ mod tests {
             turn: None,
             from,
             parent: None,
+            decider_unnamed: false,
         }
     }
 
