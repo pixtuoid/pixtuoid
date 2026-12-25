@@ -5,7 +5,7 @@
 use super::cadence::{Due, FrameClock};
 use crate::jank::Jank;
 
-/// What a redraw touches, from the pass of the loop that asks for it.
+/// What [`wake`] and [`redraw`] touch.
 pub(super) trait Redraw {
     fn clock(&mut self) -> &mut FrameClock;
     fn jank(&mut self) -> &mut Jank;
@@ -18,9 +18,8 @@ pub(super) trait Redraw {
     fn recursor(&mut self);
 }
 
-/// What a pass of the loop does about `due`. Hearing means no redraw is coming
-/// for a paint already due, so its due is spent: the one that comes in the end
-/// is not late.
+/// What a pass of the loop does about `due`. A hearing spends the due of a
+/// paint whose redraw hasn't come, so that redraw is not late when it does.
 pub(super) fn wake(app: &mut impl Redraw, due: Due) {
     match due {
         Due::Paint(at) => {
@@ -36,8 +35,8 @@ pub(super) fn wake(app: &mut impl Redraw, due: Due) {
 
 /// One redraw: the frame, unless the window is occluded, then the cursor it
 /// leaves under the pointer. Every way `paint` returns before it records, or
-/// is skipped, skips `record`, the only thing that spends a scheduled
-/// redraw's due, so it is spent here.
+/// is skipped, skips `record`, which would have spent a scheduled redraw's
+/// due, so it is spent here.
 pub(super) fn redraw(app: &mut impl Redraw) {
     app.clock().answered();
     if !app.clock().occluded() {
@@ -192,7 +191,7 @@ mod tests {
         let logged = crate::test_capture::capture(|| {
             let t0 = Instant::now();
             let mut app = Fake::new(t0);
-            app.jank.due_at(t0);
+            wake(&mut app, Due::Paint(t0));
             redraw(&mut app);
             app.jank.finish(t0);
         });
