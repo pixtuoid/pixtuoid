@@ -31,10 +31,10 @@ expression: events
     fresh_tokens: 10991
     reading_id: msg_FLY0gRwn-g6k_0e2
     copy_id: msg_FLY0gRwn-g6k_0e2
-- Moved:
+- Folder:
     agent_id: 14888208764911935443
     cwd: /private/tmp/pixtuoid-capture/proj/moved
-- Moved:
+- Folder:
     agent_id: 14888208764911935443
     cwd: /private/tmp/pixtuoid-capture/proj/moved
 - SessionStart:

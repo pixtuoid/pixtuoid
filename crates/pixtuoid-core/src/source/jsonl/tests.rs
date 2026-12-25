@@ -2566,7 +2566,7 @@ async fn an_oversized_backlog_keeps_its_last_move() {
     let folders = |events: &[(Transport, AgentEvent)]| -> Vec<PathBuf> {
         (events.iter())
             .filter_map(|(_, e)| match e {
-                AgentEvent::SessionStart { cwd, .. } | AgentEvent::Moved { cwd, .. } => {
+                AgentEvent::SessionStart { cwd, .. } | AgentEvent::Folder { cwd, .. } => {
                     Some(cwd.clone())
                 }
                 _ => None,
@@ -4848,7 +4848,7 @@ mod backlog {
     fn sent(event: &AgentEvent) -> Sent {
         match event {
             AgentEvent::SessionStart { .. } => Start,
-            AgentEvent::Moved { .. } => Folder,
+            AgentEvent::Folder { .. } => Folder,
             AgentEvent::Rename { .. } => Rename,
             AgentEvent::LabelHint { .. } => Hint,
             AgentEvent::Usage { .. } => Usage,

@@ -1006,6 +1006,9 @@ pub pixtuoid_core::source::AgentEvent::Dispatched
 pub pixtuoid_core::source::AgentEvent::Dispatched::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Dispatched::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Dispatched::tool_use_id: alloc::string::String
+pub pixtuoid_core::source::AgentEvent::Folder
+pub pixtuoid_core::source::AgentEvent::Folder::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::Folder::cwd: std::path::PathBuf
 pub pixtuoid_core::source::AgentEvent::Identity
 pub pixtuoid_core::source::AgentEvent::Identity::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Identity::cwd: core::option::Option<std::path::PathBuf>
@@ -1022,9 +1025,6 @@ pub pixtuoid_core::source::AgentEvent::ModelInfo
 pub pixtuoid_core::source::AgentEvent::ModelInfo::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::ModelInfo::effort: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::ModelInfo::model: core::option::Option<alloc::string::String>
-pub pixtuoid_core::source::AgentEvent::Moved
-pub pixtuoid_core::source::AgentEvent::Moved::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::source::AgentEvent::Moved::cwd: std::path::PathBuf
 pub pixtuoid_core::source::AgentEvent::ParentLink
 pub pixtuoid_core::source::AgentEvent::ParentLink::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::ParentLink::parent_id: pixtuoid_core::id::AgentId
@@ -1811,6 +1811,9 @@ pub pixtuoid_core::AgentEvent::Dispatched
 pub pixtuoid_core::AgentEvent::Dispatched::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Dispatched::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Dispatched::tool_use_id: alloc::string::String
+pub pixtuoid_core::AgentEvent::Folder
+pub pixtuoid_core::AgentEvent::Folder::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::Folder::cwd: std::path::PathBuf
 pub pixtuoid_core::AgentEvent::Identity
 pub pixtuoid_core::AgentEvent::Identity::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Identity::cwd: core::option::Option<std::path::PathBuf>
@@ -1827,9 +1830,6 @@ pub pixtuoid_core::AgentEvent::ModelInfo
 pub pixtuoid_core::AgentEvent::ModelInfo::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::ModelInfo::effort: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::ModelInfo::model: core::option::Option<alloc::string::String>
-pub pixtuoid_core::AgentEvent::Moved
-pub pixtuoid_core::AgentEvent::Moved::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::AgentEvent::Moved::cwd: std::path::PathBuf
 pub pixtuoid_core::AgentEvent::ParentLink
 pub pixtuoid_core::AgentEvent::ParentLink::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::ParentLink::parent_id: pixtuoid_core::id::AgentId

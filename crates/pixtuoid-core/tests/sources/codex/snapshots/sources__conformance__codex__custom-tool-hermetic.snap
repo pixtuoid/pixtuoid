@@ -6,6 +6,9 @@ expression: events
     agent_id: 7824030386881770660
     turn:
       Id: 01a28ea5-a749-7483-9100-a551c9d39243
+- Folder:
+    agent_id: 7824030386881770660
+    cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
     agent_id: 7824030386881770660
     model: gpt-5.5

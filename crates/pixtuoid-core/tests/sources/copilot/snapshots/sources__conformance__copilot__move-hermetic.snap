@@ -34,10 +34,10 @@ expression: events
     agent_id: 6331448951234153111
     fresh_tokens: 17987
     reading_id: 3cb29503-66ba-4e39-b777-2123e0e6af31
-- Moved:
+- Folder:
     agent_id: 6331448951234153111
     cwd: /private/tmp/pixtuoid-capture/proj/moved
-- Moved:
+- Folder:
     agent_id: 6331448951234153111
     cwd: /private/tmp/pixtuoid-capture/proj/moved
 - SessionEnd:

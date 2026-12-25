@@ -1118,7 +1118,7 @@ mod tests {
             source: Arc::from("claude-code"),
             session_id: Arc::from(format!("session-of-{name}")),
             cwd: Arc::from(Path::new(&format!("/Users/someone/work/{name}"))),
-            label: SlotLabel::cwd_derived(format!("cc·{name}")),
+            label: SlotLabel::derived(format!("cc·{name}")),
             state,
             state_started_at: at(AT - 2_000),
             last_event_at: at(AT - 1_000),

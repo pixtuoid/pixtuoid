@@ -572,7 +572,7 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         .collect(),
         AgentEvent::ModelHint { .. } => vec![Unkeyed::ModelHint],
         AgentEvent::Ultracode { .. } => vec![Unkeyed::Ultracode],
-        AgentEvent::Moved { .. } => vec![Unkeyed::Folder],
+        AgentEvent::Folder { .. } => vec![Unkeyed::Folder],
         AgentEvent::Rename { .. } => vec![Unkeyed::Label],
         AgentEvent::TurnStart { .. } => vec![Unkeyed::TurnStart],
         AgentEvent::TurnEnd { turn: None, .. } => vec![Unkeyed::TurnEnd],

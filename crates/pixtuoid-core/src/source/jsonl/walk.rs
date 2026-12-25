@@ -444,7 +444,7 @@ pub(super) async fn walk_jsonl(
                 None => HeadFields::default(),
             }
         });
-        // #222: read before the registration, which takes its moves, and sent
+        // #222: read before the registration, which takes its folder, and sent
         // after it. Only when registered — JSONL events for an unknown id are
         // reducer no-ops.
         if head.is_some() || matches!(seen.lock().await.get(path), Some(Sight::Claimed(_))) {
@@ -664,9 +664,8 @@ async fn emit_registration(
             .await
             .insert(path.to_path_buf(), Sight::Claimed(registration));
     }
-    // Before it is sent: a moved session's head names its first folder, and a
-    // desk renamed by that one would keep the name through the moves the read
-    // replays.
+    // Before it is sent, so a desk goes straight to the folder and the name the
+    // read ends on, not through its head's.
     let registration = match seen.lock().await.get_mut(path) {
         Some(Sight::Claimed(registration)) => {
             registration.follow(said);
@@ -677,20 +676,10 @@ async fn emit_registration(
     if !registers {
         return;
     }
-    let AgentEvent::SessionStart { cwd, .. } = &registration.start else {
-        return;
-    };
     let agent_id = registration.start.agent_id();
-    // A hook can have made the slot first, in the folder a `cd` took Claude Code
-    // to (`cwd`, <https://code.claude.com/docs/en/hooks#common-input-fields>),
-    // which a start never replaces.
-    let folder = (!cwd.as_os_str().is_empty()).then(|| AgentEvent::Moved {
-        agent_id,
-        cwd: cwd.clone(),
-    });
     // The session's own name beats its folder's, which every concurrent session
     // in a repo shares.
-    let label = (registration.label).or_else(|| (decoders.path_label)?(path));
+    let label = (registration.label.clone()).or_else(|| (decoders.path_label)?(path));
     let named = label.map(|label| match claimed {
         // A `Rename` on every live read would clobber a name another producer
         // gave the session since, which `Registration.label` never holds.
@@ -698,10 +687,7 @@ async fn emit_registration(
         // A first sight renames even a slot a hook created first.
         false => AgentEvent::Rename { agent_id, label },
     });
-    for ev in [Some(registration.start), folder, named]
-        .into_iter()
-        .flatten()
-    {
+    for ev in registration.sent().chain(named) {
         let _ = tx.send((Transport::Jsonl, ev)).await;
     }
 }
@@ -765,7 +751,7 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 /// Tail-scan an oversized skipped span for what the skip buried, for [`resend`]
 /// to send: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn
 /// bracket, a start or a keyed end, each child end, its last ultracode setting,
-/// its last move, and each agent's last model and level. Mid-attach to a
+/// its last folder, and each agent's last model and level. Mid-attach to a
 /// delegating session whose backlog exceeds `MAX_PENDING_BYTES` never decodes
 /// the in-flight dispatch line, leaving the reducer no Task in flight: the
 /// parent never shows Delegating and the b1 completion cascade never arms. A
@@ -775,7 +761,7 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 ///
 /// Tail-window geometry guarantees no false leak: a completion is always LATER
 /// in the file than its start, so any windowed start's completion is also in
-/// the window. A dispatch or a move whose every line is buried deeper than
+/// the window. A dispatch or a folder whose every line is buried deeper than
 /// [`SKIP_RESCAN_BYTES`] stays skipped — bounded, documented residual.
 ///
 /// Everything else `decode_line` emits is DISCARDED: this is a seeding scan,
@@ -793,7 +779,7 @@ async fn rescan_skipped_tail(
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
-    let mut last_move = None;
+    let mut last_folder = None;
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
     let parsed = crate::source::admit::lines(&buf)
@@ -832,7 +818,7 @@ async fn rescan_skipped_tail(
                 }
                 // No TTL ends ultracode, so a buried exit would leave it on.
                 AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
-                AgentEvent::Moved { .. } => last_move = Some(ev),
+                AgentEvent::Folder { .. } => last_folder = Some(ev),
                 // Nothing else restores a buried model or level until the
                 // source names it again, and a line may name only one. Kept per
                 // agent: a copilot child writes into its root's file.
@@ -865,7 +851,7 @@ async fn rescan_skipped_tail(
         .chain(end)
         .chain(ended)
         .chain(last_ultracode)
-        .chain(last_move)
+        .chain(last_folder)
         .chain(info);
     start.into_iter().chain(rest).collect()
 }

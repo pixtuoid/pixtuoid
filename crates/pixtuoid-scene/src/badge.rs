@@ -66,8 +66,8 @@ pub const BADGE_CELLS: u16 = DESK_W + BADGE_OVERHANG;
 const BADGE_OVERHANG: u16 = 4;
 
 /// `agent`'s [`BadgeInk`]. Its marker reads the agent's source, never its
-/// label, which a cwd-less agent wears as a bare prefix and a rename as its
-/// own name.
+/// label, which a cwd-less agent wears as a placeholder or a bare prefix and a
+/// rename as its own name.
 pub fn badge_ink(agent: &AgentSlot, theme: &Theme) -> BadgeInk {
     let name = tone_of(agent).rgb(theme);
     let hue = descriptor_for(&agent.source).and_then(|d| theme.source.by_prefix(d.label_prefix));

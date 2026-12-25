@@ -956,7 +956,7 @@ impl Fold {
         self.driven.events.push(event);
     }
 
-    /// The seed `drive` leads `life` with, one life of a read of `lines`, when
+    /// What `drive` leads `life` with, one life of a read of `lines`, when
     /// `drive` is seeded and [`Sight::registers`] admits it, else `None`. A
     /// seeded `drive`'s claim then follows `life`'s verdict.
     fn registration<S: AsRef<str>>(
@@ -965,7 +965,7 @@ impl Fold {
         own: Option<AgentId>,
         lines: &[Option<S>],
         life: &[AgentEvent],
-    ) -> Option<AgentEvent> {
+    ) -> Option<Registration> {
         let id = own.filter(|_| drive.seeded)?;
         let verdict = last_life(life, id);
         let read = joined(lines.iter().flatten());
@@ -992,7 +992,7 @@ impl Fold {
             claim.follow(life);
             claim
         });
-        let seed = (claim.as_ref().filter(|_| registers)).map(|claim| claim.start.clone());
+        let sent = claim.clone().filter(|_| registers);
         let sight = match (verdict, claim) {
             (Some(Life::Ended), _) => Sight::Ended,
             (_, Some(claim)) => Sight::Claimed(claim),
@@ -1005,7 +1005,7 @@ impl Fold {
                 new.insert(Sighted { sight, head });
             }
         }
-        seed
+        sent
     }
 
     /// `None` is a line whose bytes are not UTF-8, so not JSON either.
@@ -1055,10 +1055,13 @@ impl Fold {
         };
         let mut fed = Vec::new();
         for life in lives {
-            fed.extend(
-                self.registration(drive, own, lines, &life)
-                    .map(Delivered::Seed),
+            let registration = self.registration(drive, own, lines, &life);
+            // The stand-in is no folder its head named, so it moves no desk a
+            // hook made.
+            let seed = (registration.into_iter().flat_map(Registration::sent)).filter(
+                |ev| !matches!(ev, AgentEvent::Folder { cwd, .. } if cwd == Path::new(SEED_CWD)),
             );
+            fed.extend(seed.map(Delivered::Seed));
             fed.extend(life.into_iter().map(Delivered::Wire));
         }
         fed.extend(self.meta_file(drive, own).into_iter().map(Delivered::Wire));
@@ -1348,7 +1351,8 @@ mod tests {
         let linked = slots(&fold);
         assert!(matches!(linked[..], [(_, Some(_))]), "{linked:?}");
         fold.feed(&child, [wire(&call)], at);
-        assert_eq!(fold.driven().seeds.len(), 2, "a child's feed showing life");
+        // Each registration is a start and its folder.
+        assert_eq!(fold.driven().seeds.len(), 4, "a child's feed showing life");
         assert_eq!(slots(&fold), linked);
     }
 
@@ -1413,7 +1417,7 @@ mod tests {
             .collect();
         assert_eq!(
             (lifecycle, d.seeds.len()),
-            (vec!["start", "start", "end"], 1)
+            (vec!["start", "start", "end"], 2)
         );
         let walked_out = d
             .scene
@@ -1515,6 +1519,32 @@ mod tests {
             matches!(seed, AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/work/new")),
             "{seed:?}"
         );
+    }
+
+    /// A hook that made the desk first names the folder a `cd` took Claude Code
+    /// to; the transcript's own replaces it, as the watcher's registration does.
+    #[test]
+    fn a_seeds_folder_replaces_the_one_a_hook_named() {
+        let path = "/h/.claude/projects/-repo/0b1e.jsonl";
+        let hook = serde_json::json!({
+            "hook_event_name": "SessionStart",
+            "session_id": "0b1e",
+            "transcript_path": path,
+            "cwd": "/repo/sub",
+            "_pixtuoid_source": "claude-code",
+        });
+        let line = serde_json::json!({
+            "type": "user",
+            "cwd": "/repo",
+            "message": {"role": "user", "content": "hi"},
+        });
+        let mut fold = Fold::default();
+        fold.feed(&Drive::hooks(), [wire(&hook)], default_now());
+        let transcript = Drive::transcript("claude-code", path).unwrap().seeded();
+        fold.feed(&transcript, [wire(&line)], default_now());
+        let slots = fold.finish().scene.agents;
+        let desks: Vec<_> = (slots.values()).map(|s| (&*s.cwd, &*s.label)).collect();
+        assert_eq!(desks, [(Path::new("/repo"), "cc·repo")]);
     }
 
     /// One feed holding a life, its own end and a life after it registers the

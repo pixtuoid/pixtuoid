@@ -1006,7 +1006,7 @@ fn duplicate_session_start_never_overwrites_established_cwd_or_label() {
 /// A desk its folder named goes by the new one, and a rename stays, even one
 /// that spells the old folder's name.
 #[test]
-fn a_moved_session_takes_its_new_folder_and_the_name_the_old_one_gave() {
+fn a_new_folder_renames_only_a_desk_its_folder_named() {
     for (name, want) in [
         (None, "cc·repo-b"),
         (Some("cc·repo-a"), "cc·repo-a"),
@@ -1016,7 +1016,7 @@ fn a_moved_session_takes_its_new_folder_and_the_name_the_old_one_gave() {
         let mut r = Reducer::new();
         let id = AgentId::from_parts("claude-code", "sess");
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let moved = AgentEvent::Moved {
+        let moved = AgentEvent::Folder {
             agent_id: id,
             cwd: PathBuf::from("/Users/me/repo-b"),
         };

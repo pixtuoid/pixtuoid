@@ -433,10 +433,10 @@ mod tests {
     fn rename_is_idempotent_but_always_refreshes_liveness() {
         let t0 = SystemTime::now();
         let mut s = running(t0);
-        rename(&mut s, "cc·repo".into(), t0 + Duration::from_secs(1));
+        rename(&mut s, "cc·repo", t0 + Duration::from_secs(1));
         assert_eq!(&*s.label, "cc·repo");
         assert_eq!(s.last_event_at, t0 + Duration::from_secs(1));
-        rename(&mut s, "code-explorer".into(), t0 + Duration::from_secs(2));
+        rename(&mut s, "code-explorer", t0 + Duration::from_secs(2));
         assert_eq!(&*s.label, "code-explorer");
         assert_eq!(s.last_event_at, t0 + Duration::from_secs(2));
     }
@@ -445,8 +445,8 @@ mod tests {
     fn a_rename_to_a_placeholders_own_text_makes_it_a_real_name() {
         let t0 = SystemTime::now();
         let mut s = running(t0);
-        s.label = crate::state::SlotLabel::ordinal_ghost("cc#1");
-        rename(&mut s, "cc#1".into(), t0);
-        assert!(!s.label.is_upgradable());
+        s.label = crate::state::SlotLabel::derived("cc#1");
+        rename(&mut s, "cc#1", t0);
+        assert!(s.label.is_renamed());
     }
 }

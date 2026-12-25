@@ -1450,7 +1450,7 @@ mod tests {
             other => panic!("expected one Rename, got {other:?}"),
         }
         // The slot exists from birth and omp leaves SUBAGENT titles empty
-        // forever — renaming to a blank would wipe the deriver's label.
+        // forever — renaming to a blank would wipe the name its path gave it.
         for blank in [
             r#"{"type":"title","v":1,"title":"","source":null,"updatedAt":"t","pad":"   "}"#,
             r#"{"type":"title","v":1,"source":"auto","updatedAt":"t","pad":"   "}"#,

@@ -392,7 +392,7 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     if ty == RELOCATED
         && let Some(cwd) = required(source, RELOCATED, "relocatedCwd", |k| non_empty(obj, k))
     {
-        out.push(AgentEvent::Moved {
+        out.push(AgentEvent::Folder {
             agent_id,
             cwd: cwd.into(),
         });

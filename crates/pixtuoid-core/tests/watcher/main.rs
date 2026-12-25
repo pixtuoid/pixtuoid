@@ -253,7 +253,7 @@ fn a_first_sight_ends(
         true => closes(event),
         false => match event {
             AgentEvent::SessionStart { cwd, .. } => cwd.as_os_str().is_empty(),
-            _ => matches!(event, AgentEvent::Moved { .. }),
+            _ => matches!(event, AgentEvent::Folder { .. }),
         },
     }
 }

@@ -163,17 +163,12 @@ struct IdentityCtx<'a> {
 }
 
 /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
-/// established one, and name the desk by it while a placeholder does.
+/// established one.
 fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
     if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
-        && let Some(named) =
-            crate::source::decoder::cwd_basename_label(label_prefix_for(&slot.source), cwd)
+        && crate::state::SlotLabel::from_folder(&slot.source, cwd).is_some()
     {
-        slot.cwd = Arc::<std::path::Path>::from(cwd);
-        slot.unknown_cwd = false;
-        if slot.label.is_upgradable() {
-            slot.label = crate::state::SlotLabel::cwd_derived(named);
-        }
+        move_slot(slot, cwd);
     }
 }
 
@@ -561,7 +556,7 @@ impl Reducer {
                     slot.model = Some(Arc::from(model));
                 }
             }
-            AgentEvent::Moved { agent_id, cwd } => {
+            AgentEvent::Folder { agent_id, cwd } => {
                 if let Some(slot) = scene.agents.get_mut(&agent_id) {
                     move_slot(slot, &cwd);
                 }
@@ -1473,21 +1468,15 @@ impl Reducer {
             session_id,
             cwd,
         } = ctx;
-        // A hook-only source has no JSONL Rename — its prefix is minted here.
-        let prefix = label_prefix_for(source);
-        // The cwd is hook/transcript CONTENT — the `cwd_basename_label`
-        // chokepoint caps the label at the decode boundary.
-        let named = crate::source::decoder::cwd_basename_label(prefix, cwd);
+        let named = crate::state::SlotLabel::from_folder(source, cwd);
         let has_cwd = named.is_some();
-        let label = match named {
-            Some(l) => crate::state::SlotLabel::cwd_derived(l),
-            None => {
-                // Only an unknown-cwd ghost consumes an ordinal, so labels stay
-                // contiguous instead of skipping the preceding named sessions.
-                self.next_label_n += 1;
-                crate::state::SlotLabel::ordinal_ghost(format!("{prefix}#{}", self.next_label_n))
-            }
-        };
+        let label = named.unwrap_or_else(|| {
+            // Only an unknown-cwd ghost consumes an ordinal, so labels stay
+            // contiguous instead of skipping the preceding named sessions.
+            self.next_label_n += 1;
+            let prefix = label_prefix_for(source);
+            crate::state::SlotLabel::derived(format!("{prefix}#{}", self.next_label_n))
+        });
         // Same-cwd sessions are disambiguated at render time, not with a `·xxxx`.
         scene.agents.insert(
             agent_id,

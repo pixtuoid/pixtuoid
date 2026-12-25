@@ -43,7 +43,7 @@ expression: events
     session_id: 8d71ac62-8450-42af-a4ff-38b4c2596694
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
-- Moved:
+- Folder:
     agent_id: 5793395193457082766
     cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:

@@ -166,17 +166,14 @@ impl ToolUse {
     }
 }
 
-/// How an [`AgentSlot`]'s display label came to be — recorded at mint time so
-/// whether a later label replaces it doesn't rest on string-shape sniffing. One
-/// variant per REAL mint site.
+/// How an [`AgentSlot`]'s display label came to be, recorded at mint time so
+/// whether a later label replaces it doesn't rest on string-shape sniffing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LabelProvenance {
-    /// Monotonic `{prefix}#N` ordinal minted with no cwd — no information, upgradable.
-    OrdinalGhost,
-    /// Derived from the cwd basename (`cc·repo`-style) — real information, which
-    /// follows the session to another folder.
-    CwdDerived,
-    /// Externally supplied display name (subagent name, a rename) — real information.
+    /// Its folder's name, or a placeholder where that names nothing: it follows
+    /// the session to another folder, and any rename replaces it.
+    Derived,
+    /// Externally supplied display name (subagent name, a rename).
     Renamed,
 }
 
@@ -206,22 +203,22 @@ impl SlotLabel {
         }
     }
 
-    pub(crate) fn ordinal_ghost(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::OrdinalGhost)
+    pub(crate) fn derived(text: impl Into<Arc<str>>) -> Self {
+        Self::new(text, LabelProvenance::Derived)
     }
 
-    pub(crate) fn cwd_derived(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::CwdDerived)
+    /// The name the folder `cwd` gives `source`'s agent, or `None` when `cwd` has
+    /// no last part.
+    pub(crate) fn from_folder(source: &str, cwd: &Path) -> Option<Self> {
+        let prefix = crate::source::decoder::label_prefix_for(source);
+        crate::source::decoder::cwd_basename_label(prefix, cwd).map(Self::derived)
     }
 
     /// The name the folder `cwd` gives `source`'s agent: the bare prefix when
     /// `cwd` has no last part.
     pub fn of_folder(source: &str, cwd: &Path) -> Self {
-        let prefix = crate::source::decoder::label_prefix_for(source);
-        Self::cwd_derived(
-            crate::source::decoder::cwd_basename_label(prefix, cwd)
-                .unwrap_or_else(|| prefix.to_string()),
-        )
+        Self::from_folder(source, cwd)
+            .unwrap_or_else(|| Self::derived(crate::source::decoder::label_prefix_for(source)))
     }
 
     pub(crate) fn renamed(text: impl Into<Arc<str>>) -> Self {
@@ -231,11 +228,6 @@ impl SlotLabel {
     /// The label text as a shared handle (for cheap clones into UI rows).
     pub fn text(&self) -> Arc<str> {
         Arc::clone(&self.text)
-    }
-
-    /// Whether this label is a placeholder, which any later label replaces.
-    pub(crate) fn is_upgradable(&self) -> bool {
-        self.provenance == LabelProvenance::OrdinalGhost
     }
 
     /// Whether a rename gave this label, which only another replaces.
@@ -264,7 +256,7 @@ impl std::fmt::Display for SlotLabel {
     }
 }
 
-/// Test-fixture convenience: a plain string reads as a non-upgradable `Renamed`
+/// Test-fixture convenience: a plain string reads as a `Renamed`
 /// label. Production mint sites use the explicit constructors.
 impl From<&str> for SlotLabel {
     fn from(text: &str) -> Self {

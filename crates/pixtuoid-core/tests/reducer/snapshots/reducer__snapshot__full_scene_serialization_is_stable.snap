@@ -10,7 +10,7 @@ agents:
     cwd: /proj
     label:
       text: cc·proj
-      provenance: CwdDerived
+      provenance: Derived
     state:
       Running:
         item:
@@ -44,7 +44,7 @@ agents:
     cwd: /wind
     label:
       text: cc·wind
-      provenance: CwdDerived
+      provenance: Derived
     state: Idle
     state_started_at:
       secs_since_epoch: 7
@@ -75,7 +75,7 @@ agents:
     cwd: /other
     label:
       text: cx·other
-      provenance: CwdDerived
+      provenance: Derived
     state:
       RequiresAction:
         reason: "permission: Bash"
@@ -106,7 +106,7 @@ agents:
     cwd: /idle
     label:
       text: cc·idle
-      provenance: CwdDerived
+      provenance: Derived
     state: Idle
     state_started_at:
       secs_since_epoch: 5
@@ -135,7 +135,7 @@ agents:
     cwd: /proj
     label:
       text: cc·proj
-      provenance: CwdDerived
+      provenance: Derived
     state:
       Running:
         item:

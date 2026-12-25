@@ -424,16 +424,23 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         // `turn_context` opens every turn carrying the model and, on reasoning
         // turns only, the effort — both RAW verbatim, last-seen-wins, so a
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
-        // only refreshes on Some.
+        // only refreshes on Some. Its folder is the session's, as Codex's own list
+        // reads it (`codex-rs/rollout/src/recorder.rs:2253-2269` at
+        // rust-v0.179.0): a resume elsewhere writes no second `session_meta`.
         (TURN_CONTEXT, _) => {
+            let folder = required(SOURCE_NAME, TURN_CONTEXT, "cwd", |k| non_empty(payload?, k));
             let model = payload
                 .and_then(|p| p.get("model"))
                 .and_then(|m| m.as_str());
             let effort = payload
                 .and_then(|p| p.get("effort"))
                 .and_then(|e| e.as_str());
-            AgentEvent::model_info(agent_id, model, effort)
-                .into_iter()
+            let folder = folder.map(|cwd| AgentEvent::Folder {
+                agent_id,
+                cwd: cwd.into(),
+            });
+            (folder.into_iter())
+                .chain(AgentEvent::model_info(agent_id, model, effort))
                 .collect()
         }
         _ => vec![],

@@ -179,6 +179,7 @@ pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
         .get("context")?
         .get("cwd")?
         .as_str()
+        .filter(|cwd| !cwd.is_empty())
         .map(PathBuf::from)
 }
 
@@ -246,7 +247,7 @@ pub(crate) fn decode_copilot_line(
             let id = copilot_id_from_path(Path::new(transcript_path));
             let start = root_start(root, source, &id, data);
             // A session moved before it was resumed: its file opens on the old folder.
-            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Moved {
+            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Folder {
                 agent_id: root,
                 cwd,
             });
@@ -257,9 +258,9 @@ pub(crate) fn decode_copilot_line(
         // also written, with the folder as it was, when only the branch changes
         // (`ContextChangedEvent`, 1.0.129's `schemas/session-events.schema.json:7707`).
         SESSION_CONTEXT_CHANGED => required(source, SESSION_CONTEXT_CHANGED, "cwd", |k| {
-            data.and_then(|d| str_at(d, k))
+            non_empty(data?.as_object()?, k)
         })
-        .map(|cwd| AgentEvent::Moved {
+        .map(|cwd| AgentEvent::Folder {
             agent_id: root,
             cwd: cwd.into(),
         })
@@ -583,7 +584,7 @@ mod tests {
                     parent_id,
                     ..
                 },
-                AgentEvent::Moved { cwd: moved, .. },
+                AgentEvent::Folder { cwd: moved, .. },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(session_id, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
@@ -592,6 +593,18 @@ mod tests {
                 assert_eq!(moved, cwd, "the file opens on the folder it was moved from");
             }
             other => panic!("expected a SessionStart and its move, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_folder_moves_no_session() {
+        for line in [
+            r#"{"type":"session.context_changed","data":{"cwd":""}}"#,
+            r#"{"type":"session.resume","data":{"context":{"cwd":""}}}"#,
+        ] {
+            let moves = |ev: &AgentEvent| matches!(ev, AgentEvent::Folder { .. });
+            let events = decode(line);
+            assert!(!events.iter().any(moves), "{line}: {events:?}");
         }
     }
 
