@@ -69,7 +69,8 @@ test(
     ])) {
       writeFileSync(bin, script);
       chmodSync(bin, mode);
-      const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir });
+      // An exported `errexit` reaches the launcher's shell too, where that is bash.
+      const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir, SHELLOPTS: "errexit" });
       assert.equal(r.status, 0, script);
       assert.equal(r.stdout + r.stderr, "", script);
     }

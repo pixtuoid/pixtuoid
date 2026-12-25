@@ -24,7 +24,7 @@ try {
   // The native shim takes its nearest ancestor that isn't a shell for the agent
   // CLI, so a shell may wait for it here and a Node process may not. The shell
   // exits 0 even where the shim is damaged and gets killed.
-  become("/bin/sh", ["-c", '"$0" "$@"; exit 0', bin, ...args]);
+  become("/bin/sh", ["-c", '"$0" "$@" || exit 0', bin, ...args]);
   require("child_process").spawnSync(bin, args, {
     stdio: "inherit",
     shell: false,
