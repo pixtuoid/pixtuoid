@@ -1444,8 +1444,8 @@ fn judge_scene(
 fn asks_nobody(scenario: &Scenario, scene: &str, findings: &mut Vec<(Label, String)>) {
     let raises_none = matches!(scenario.surface, Surface::Tui { .. })
         && !matches!(scenario.shape.answer(), tui::Answer::Gate { .. });
-    let waiting = format!(":{}", Shape::Permission.shown());
-    if raises_none && agent_rosters(scene).iter().any(|f| f.contains(&waiting)) {
+    let waits = |roster: &&str| holds(roster, "", Shape::Permission.shown());
+    if raises_none && agent_rosters(scene).iter().any(waits) {
         findings.push((
             Label::Fail,
             "an agent waited on the user in a turn that asks nobody".into(),
@@ -2033,8 +2033,8 @@ mod tests {
         assert_eq!(v.label(), Label::Pass, "{:?}", v.findings());
     }
 
-    /// Its scene judges it: its hooks alone raise the request its rollout's
-    /// word drops.
+    /// Only the scene judges it: each transport is driven alone, and the hooks
+    /// raise the request that the rollout's `Resolution::Reviewer` drops.
     #[test]
     fn a_tui_turn_that_raises_no_dialog_fails_on_an_agent_that_waits() {
         let asked = CX_SCENE.replacen("idle", "requires_action(permission)", 1);

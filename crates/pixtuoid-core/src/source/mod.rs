@@ -208,10 +208,11 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         reviewer_may_decide: bool,
     },
-    /// A signal that answers the agent's standing request, if one stands; it
-    /// ends no item.
+    /// A signal that answers the agent's standing request, if one stands; a
+    /// [`Resolution::Reviewer`] answers its turn's later ones too. It ends no
+    /// item.
     UserActionResolved {
-        /// The agent whose request this answers, if one stands.
+        /// The agent whose requests this answers.
         agent_id: AgentId,
         /// What answered it.
         by: Resolution,
