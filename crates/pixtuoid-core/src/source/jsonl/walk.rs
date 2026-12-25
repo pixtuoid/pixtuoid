@@ -773,8 +773,8 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span and re-emit what the skip buried: its
 /// IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a
-/// start or a keyed end, each child end, its last ultracode setting, the last
-/// turn its CLI's own reviewer decides, and each agent's last model and level.
+/// start or a keyed end, each child end, its last ultracode setting, each turn
+/// its CLI's own reviewer decides, and each agent's last model and level.
 /// Mid-attach to a delegating session whose backlog exceeds
 /// `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving the
 /// reducer no Task in flight: the parent never shows Delegating and the b1
@@ -799,7 +799,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
-    let mut last_reviewer = None;
+    let mut reviewers: Vec<AgentEvent> = Vec::new();
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
     let parsed = crate::source::admit::lines(&buf)
@@ -842,7 +842,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
                 AgentEvent::UserActionResolved {
                     by: Resolution::Reviewer(_),
                     ..
-                } => last_reviewer = Some(ev),
+                } => reviewers.push(ev),
                 // Nothing else restores a buried model or level until the
                 // source names it again, and a line may name only one. Kept per
                 // agent: a copilot child writes into its root's file.
@@ -875,7 +875,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
         .chain(end)
         .chain(ended)
         .chain(last_ultracode)
-        .chain(last_reviewer)
+        .chain(reviewers)
         .chain(info);
     for ev in start.into_iter().chain(rest) {
         debug!(path = ?path, event = ?ev, "re-emitting from the oversized tail");

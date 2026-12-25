@@ -2546,9 +2546,10 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
 }
 
 /// Only a turn's `turn_context` lines say codex's own reviewer decides it:
-/// skipped, the turn's approvals would each ask for the user.
+/// skipped, the turn's approvals would each ask for the user, those of a cell
+/// that outlives it too.
 #[tokio::test]
-async fn oversized_attach_re_emits_the_last_turn_codexs_own_reviewer_decides() {
+async fn oversized_attach_re_emits_each_turn_codexs_own_reviewer_decides() {
     let context = |turn: &str| {
         serde_json::json!({"type": "turn_context", "payload": {"turn_id": turn,
             "approval_policy": "on-request", "approvals_reviewer": "auto_review"}})
@@ -2575,8 +2576,8 @@ async fn oversized_attach_re_emits_the_last_turn_codexs_own_reviewer_decides() {
             _ => None,
         })
         .collect();
-    let t2 = Resolution::Reviewer(TurnKey::Id("t2".into()));
-    assert_eq!(reviewed, [&t2], "{events:?}");
+    let [t1, t2] = ["t1", "t2"].map(|turn| Resolution::Reviewer(TurnKey::Id(turn.into())));
+    assert_eq!(reviewed, [&t1, &t2], "{events:?}");
 }
 
 /// A child's end its CLI recorded in its parent's transcript, a delivered

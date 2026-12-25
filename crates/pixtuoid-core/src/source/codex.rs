@@ -1266,36 +1266,73 @@ mod tests {
     }
 
     /// Two waits of the turn running, one of them a cell's an earlier turn
-    /// started: answering one leaves the other.
+    /// started: answering one leaves the other, the running turn's start read
+    /// before both or, with no prompt to name it, between them.
     #[test]
     fn a_cells_wait_and_its_running_turns_own_stand_together() {
         let waits = [("exec-1", "t1"), ("call-2", "t2")];
         for order in [[0, 1], [1, 0]] {
-            for answers in [[0, 1], [1, 0]] {
+            for (answers, prompted) in [
+                ([0, 1], true),
+                ([1, 0], true),
+                ([0, 1], false),
+                ([1, 0], false),
+            ] {
+                let case = format!("raised {order:?}, prompted: {prompted}");
                 let mut office = Office::new();
                 office.starts_turn(ROOT, "t1");
                 office.ends_turn(ROOT, "t1");
-                office.prompts("t2");
-                office.starts_turn(ROOT, "t2");
+                if prompted {
+                    office.prompts("t2");
+                    office.starts_turn(ROOT, "t2");
+                }
                 for (call, turn) in order.map(|i: usize| waits[i]) {
                     office.pre_uses(call, turn);
                     office.requests_approval(false, turn);
+                    office.starts_turn(ROOT, "t2");
                 }
                 let [first, last] = answers.map(|i: usize| waits[i]);
                 office.post_uses(first.0, first.1);
-                assert!(office.asks(ROOT), "{last:?} waits, raised {order:?}");
+                assert!(office.asks(ROOT), "{last:?} waits, {case}");
                 office.post_uses(last.0, last.1);
-                assert!(!office.asks(ROOT), "both ran, raised {order:?}");
+                assert!(!office.asks(ROOT), "both ran, {case}");
             }
         }
     }
 
+    /// Two turns' waits, both raised before either turn's line is read: each
+    /// line answers its own turn's.
+    #[test]
+    fn codexs_own_reviewer_answers_each_turns_half_of_a_shared_wait() {
+        let on_request = json!("on-request");
+        for order in [["t1", "t2"], ["t2", "t1"]] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.prompts("t2");
+            for turn in order {
+                office.pre_uses(&format!("call-{turn}"), turn);
+                office.requests_approval(false, turn);
+            }
+            office.turn_context(ROOT, "t1", &on_request, "auto_review");
+            assert!(office.asks(ROOT), "t2's line is unread, raised {order:?}");
+            office.ends_turn(ROOT, "t1");
+            office.starts_turn(ROOT, "t2");
+            office.turn_context(ROOT, "t2", &on_request, "auto_review");
+            assert!(!office.asks(ROOT), "both are read, raised {order:?}");
+        }
+    }
+
     /// `t2`'s `Stop` hook can keep `t2` going, and the cell `t1` started waits
-    /// on, whether `t2` asks too, before or after it.
+    /// on, whether `t2` asks too, before or after it: until the cell's call or
+    /// `t2` ends.
     #[test]
     fn a_stop_answers_no_wait_of_an_earlier_turns_cell() {
         let (cell, own) = (("exec-1", "t1"), ("call-2", "t2"));
-        for asks in [&[cell][..], &[cell, own], &[own, cell]] {
+        let calls = [&[cell][..], &[cell, own], &[own, cell]];
+        for (asks, runs) in calls
+            .into_iter()
+            .flat_map(|asks| [(asks, true), (asks, false)])
+        {
             let mut office = Office::new();
             office.starts_turn(ROOT, "t1");
             office.ends_turn(ROOT, "t1");
@@ -1307,8 +1344,15 @@ mod tests {
             }
             office.hook("Stop", false, json!({TURN_ID: "t2"}));
             assert!(office.asks(ROOT), "the cell waits, raised {asks:?}");
-            office.ends_turn(ROOT, "t2");
-            assert!(!office.asks(ROOT), "t2 is over, raised {asks:?}");
+            if runs {
+                office.post_uses(cell.0, cell.1);
+            } else {
+                office.ends_turn(ROOT, "t2");
+            }
+            assert!(
+                !office.asks(ROOT),
+                "the cell's call ran: {runs}, raised {asks:?}"
+            );
         }
     }
 
@@ -1339,28 +1383,30 @@ mod tests {
     }
 
     /// A question asks the user whoever decides its turn's approvals, one that
-    /// shares its wait with an approval included.
+    /// shares its wait with an approval included, and its answer leaves none.
     #[test]
     fn codexs_own_reviewer_answers_no_question() {
         let line: fn(&mut Office) =
             |office| office.turn_context(ROOT, "t1", &json!("on-request"), "auto_review");
         let approval: fn(&mut Office) = |office| office.requests_approval(false, "t1");
-        let question: fn(&mut Office) = |office| {
-            let asked = json!({TURN_ID: "t1", "tool_use_id": "q1",
-                               "tool_name": "request_user_input", "tool_input": {}});
-            office.hook("PreToolUse", false, asked);
-        };
-        for (order, steps) in [
-            ("line, question, approval", [line, question, approval]),
-            ("question, approval, line", [question, approval, line]),
-            ("approval, question, line", [approval, question, line]),
-        ] {
+        let asked = json!({TURN_ID: "t1", "tool_use_id": "q1",
+                           "tool_name": "request_user_input", "tool_input": {}});
+        let question = |office: &mut Office| office.hook("PreToolUse", false, asked.clone());
+        let orders: [(&str, [&dyn Fn(&mut Office); 3]); 3] = [
+            ("line, question, approval", [&line, &question, &approval]),
+            ("question, approval, line", [&question, &approval, &line]),
+            ("approval, question, line", [&approval, &question, &line]),
+        ];
+        for (order, steps) in orders {
             let mut office = Office::new();
             office.starts_turn(ROOT, "t1");
+            office.pre_uses("call-1", "t1");
             for step in steps {
                 step(&mut office);
             }
             assert!(office.asks(ROOT), "{order}");
+            office.hook("PostToolUse", false, asked.clone());
+            assert!(!office.asks(ROOT), "answered: {order}");
         }
     }
 

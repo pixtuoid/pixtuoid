@@ -209,8 +209,8 @@ pub enum AgentEvent {
         reviewer_may_decide: bool,
     },
     /// A signal that answers the agent's standing request, if one stands; a
-    /// [`Resolution::Reviewer`] answers its turn's later ones too. It ends no
-    /// item.
+    /// [`Resolution::Reviewer`] answers its turn's later approvals too. It ends
+    /// no item.
     UserActionResolved {
         /// The agent whose requests this answers.
         agent_id: AgentId,

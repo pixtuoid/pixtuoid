@@ -463,14 +463,17 @@ impl CallLedger {
     /// The turns of `agent`'s that `closes` names ended, and their pending
     /// calls with them, but a Task, whose subagent runs on past its turn: it
     /// leaves the turn's requests and stays in flight until its own end.
-    pub(crate) fn end_turn(&mut self, agent: &AgentId, closes: impl Fn(Option<&TurnKey>) -> bool) {
+    pub(crate) fn end_turn(
+        &mut self,
+        agent: &AgentId,
+        closes: impl Fn(Option<&CallTurns>) -> bool,
+    ) {
         let Some(calls) = self.calls.get_mut(agent) else {
             return;
         };
         let closed: Vec<Arc<str>> = (calls.pending.iter())
             .filter(|call| {
-                (calls.by_id.get(*call))
-                    .is_some_and(|r| closes(r.registration.turns.as_ref().map(|t| &t.runs)))
+                (calls.by_id.get(*call)).is_some_and(|r| closes(r.registration.turns.as_ref()))
             })
             .cloned()
             .collect();
@@ -890,7 +893,7 @@ mod tests {
             calls.sort();
             calls
         };
-        ledger.end_turn(&agent(), |t| t == Some(&t1));
+        ledger.end_turn(&agent(), |t| t == Some(&CallTurns::of(&t1)));
         assert_eq!(pending(&ledger, Some(&t1)), Vec::<String>::new());
         assert!(
             !observe(&mut ledger, "a", Fact::End).rose,

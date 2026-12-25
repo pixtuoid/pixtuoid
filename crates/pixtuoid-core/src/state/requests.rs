@@ -1,7 +1,8 @@
-//! The agents' open user-action requests (a slot's `RequiresAction`), with the
-//! two rules every event meets them through: which of the call ledger's pending
-//! calls a request holds (the call its raise names, the sole one by deduction,
-//! its tools' by `by_name`), and `resolves`, which event answers it.
+//! The agents' open user-action requests (a slot's `RequiresAction`), a record
+//! for each raise, with the two rules every event meets them through: which of
+//! the call ledger's pending calls a raise holds on (the call it names, its
+//! tool's, or the sole one by deduction), and `answered_by`, which event answers
+//! it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -25,25 +26,28 @@ pub(crate) enum Ended<'a> {
     /// it names none, or its start went unseen.
     Turn {
         turn: Option<&'a TurnKey>,
-        /// What came under a turn already over, before any sign of the turn
-        /// that runs it ([`CallTurns::runs`]), ends with whichever ends next:
-        /// codex starts one on another agent's message, which fires no prompt hook
-        /// (`codex-rs/core/src/tasks/mod.rs:621-628`,
-        /// `codex-rs/core/src/hook_runtime.rs:819-822` at rust-v0.179.0).
         closed: Option<&'a HashSet<TurnKey>>,
         turnless: bool,
     },
 }
 
 impl Ended<'_> {
-    /// Whether it ends what `runs` runs, or, for `None`, what no turn scoped.
-    pub(crate) fn closes(&self, runs: Option<&TurnKey>) -> bool {
-        match (self, runs) {
-            (Ended::Turn { turn, closed, .. }, Some(t)) => {
-                Some(t) == *turn || closed.is_some_and(|closed| closed.contains(t))
-            }
-            (Ended::Turn { turnless, .. }, None) => *turnless,
-            (Ended::Call(_) | Ended::Unnamed, _) => false,
+    /// Whether it ends what belongs to `turns`, or, for `None`, what no turn
+    /// scoped.
+    pub(crate) fn closes(&self, turns: Option<&CallTurns>) -> bool {
+        let Ended::Turn {
+            turn,
+            closed,
+            turnless,
+        } = self
+        else {
+            return false;
+        };
+        let over = |t| closed.is_some_and(|closed| closed.contains(t));
+        match turns {
+            None => *turnless,
+            Some(CallTurns { runs: Some(t), .. }) => Some(t) == *turn || over(t),
+            Some(CallTurns { own, runs: None }) => over(own),
         }
     }
 }
@@ -55,6 +59,8 @@ enum Seen<'a> {
     Start(Transport),
     /// An end, and the transport it arrived on.
     End(Ended<'a>, Transport),
+    /// A Task's end that drained it.
+    Drained(&'a str),
     Resolved(&'a Resolution),
     /// An unnamed child's event, dropped while its parent's Tasks are in
     /// flight: the child resumed.
@@ -76,110 +82,111 @@ pub(crate) struct Raise<'a> {
     pub(crate) reviewer_may_decide: bool,
 }
 
+/// The strongest key a raise gives to the calls it holds on.
 #[derive(Debug, Clone)]
-struct Member {
-    call: Arc<str>,
-    /// The wire named it, so its approval answers for it (#951), and a
-    /// drained Task answers for it alone (#152).
-    named: bool,
-    /// The call that dispatched it, whose end ends it too: omp closes an
-    /// interrupted eval's nested requests with the eval's tool result alone
-    /// (`session/tool-approval-records.ts:30-36` at v19.1.0).
-    parent: Option<Arc<str>>,
+enum Key {
+    /// The call it names.
+    Call {
+        /// The call that dispatched it, whose end ends it too: omp closes an
+        /// interrupted eval's nested requests with the eval's tool result alone
+        /// (`session/tool-approval-records.ts:30-36` at v19.1.0).
+        parent: Option<Arc<str>>,
+    },
+    /// The tool it names, whose pending calls of its own turn it holds on:
+    /// neither Claude Code's hooks nor codex's rewrite a tool's name. Claude
+    /// Code's may replace a call's input alone
+    /// (<https://code.claude.com/docs/en/hooks#pretooluse-decision-control>,
+    /// <https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>),
+    /// and codex's outputs name no tool
+    /// (`codex-rs/hooks/schema/generated/pre-tool-use.command.output.schema.json:12-43`,
+    /// `permission-request.command.output.schema.json:12-40` at rust-v0.171.0).
+    Tool(Arc<str>),
+    /// None: it holds on the sole pending call, if there is one.
+    Bare,
 }
 
-impl Member {
-    /// Whether `call`'s end ends it: its own, or its parent's.
-    fn ended_by(&self, call: &str) -> bool {
-        &*self.call == call || self.parent.as_deref() == Some(call)
-    }
-}
-
+/// A raise no event answered yet.
 #[derive(Debug, Clone)]
 struct ActionRequest {
-    /// The calls it holds on. Its last member's end, or the end of the call
-    /// that dispatched it, means the prompt was answered; a parallel call's
-    /// end is neither, so it cannot.
-    members: Vec<Member>,
-    /// A raise named its call on the wire.
-    named: bool,
-    /// The tools its raises naming no call named, each with its raise's own
-    /// turn: its keys to their pending calls.
-    tools: Vec<(Arc<str>, Option<TurnKey>)>,
-    /// Its raises' own turn, whose word answers it: `None` once two differ, as
-    /// neither turn's word answers both.
-    own: Option<TurnKey>,
-    /// The turn that runs it.
-    runs: Option<TurnKey>,
+    key: Key,
+    /// The last one's end means the prompt was answered, which a parallel
+    /// call's does not.
+    calls: Vec<Arc<str>>,
+    turns: Option<CallTurns>,
     raised_on: Transport,
-    /// The CLI's own reviewer may decide every raise of it.
     reviewer_may_decide: bool,
 }
 
 impl ActionRequest {
-    fn member(&self, call: &str) -> Option<&Member> {
-        self.members.iter().find(|m| &*m.call == call)
+    fn holds(&self, call: &str) -> bool {
+        self.calls.iter().any(|c| **c == *call)
     }
 
-    fn is_last_member(&self, call: &str) -> bool {
-        matches!(&self.members[..], [m] if &*m.call == call)
-    }
-
-    /// Whether `call`'s end leaves it holding no call.
-    fn ended_by(&self, call: &str) -> bool {
-        !self.members.is_empty() && self.members.iter().all(|m| m.ended_by(call))
+    fn names_its_call(&self) -> bool {
+        matches!(self.key, Key::Call { .. })
     }
 
     /// The wire gave no key to bind it by, so a start on the transport that
     /// raised it, its call's first there or one naming no call, is the agent
     /// working again.
     fn is_keyless(&self) -> bool {
-        self.members.is_empty() && self.tools.is_empty()
+        self.calls.is_empty() && matches!(self.key, Key::Bare)
     }
 
-    /// The pending calls it holds by their turn and the name of their tool, which
-    /// neither Claude Code's hooks nor codex's rewrite: Claude Code's may
-    /// replace a call's input alone
-    /// (<https://code.claude.com/docs/en/hooks#pretooluse-decision-control>,
-    /// <https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>),
-    /// and codex's outputs name no tool
-    /// (`codex-rs/hooks/schema/generated/pre-tool-use.command.output.schema.json:12-43`,
-    /// `permission-request.command.output.schema.json:12-40` at rust-v0.171.0).
-    fn by_name<'a>(
-        &'a self,
-        id: &AgentId,
-        calls: &'a CallLedger,
-    ) -> impl Iterator<Item = PendingCall<'a>> + use<'a> {
-        calls.pending(id).filter(|p| {
-            (self.tools.iter())
-                .any(|(name, turn)| p.tool_name == Some(name.as_ref()) && p.own == turn.as_ref())
-        })
+    /// Whether the tool it names binds the pending call `p`.
+    fn binds(&self, p: &PendingCall<'_>) -> bool {
+        matches!(&self.key, Key::Tool(name) if p.tool_name == Some(name.as_ref()))
+            && p.own == self.turns.as_ref().map(|t| &t.own)
+            && !self.holds(p.call)
     }
 
-    fn holds(&mut self, call: &Arc<str>, named: bool, parent: Option<&str>) {
-        if self.member(call).is_none() {
-            self.members.push(Member {
-                call: Arc::clone(call),
-                named,
-                parent: parent.map(Arc::from),
-            });
+    /// `call` ended, so it holds on it no longer: whether that ends it.
+    fn ends_with(&mut self, call: &str) -> bool {
+        let held = self.holds(call);
+        self.calls.retain(|c| **c != *call);
+        let ends_its_call =
+            matches!(&self.key, Key::Call { parent } if parent.as_deref() == Some(call));
+        ends_its_call || (held && self.calls.is_empty())
+    }
+
+    /// Whether `seen` answers it, one of `id`'s.
+    fn answered_by(&mut self, id: &AgentId, seen: Seen<'_>) -> bool {
+        let is_own = |k: &TurnKey| self.turns.as_ref().is_some_and(|t| t.own == *k);
+        match seen {
+            // Only a request the wire gave no key takes a start: a member's own
+            // start answers nothing, and an approval resumes by its own fact.
+            // The other transport's copy of a queued call can land while the
+            // human still decides (#951).
+            Seen::Start(on) => self.is_keyless() && on == self.raised_on,
+            Seen::End(Ended::Call(c), _) => self.ends_with(c),
+            // A subagent returning leaves its request, but answers no prompt a
+            // deduction bound it to (#152).
+            Seen::Drained(task) => self.ends_with(task) && self.names_its_call(),
+            // Reasonix: its prompt and its tool's end both name no call.
+            Seen::End(Ended::Unnamed, from) => from == Transport::Hook && !self.names_its_call(),
+            Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(self.turns.as_ref()),
+            Seen::Resolved(Resolution::Approved(c)) => self.names_its_call() && self.holds(c),
+            Seen::Resolved(Resolution::Turn(k)) => is_own(k),
+            Seen::Resolved(Resolution::Reviewer(k)) => self.reviewer_may_decide && is_own(k),
+            // The child resumed, unless it holds on the parent's own call.
+            Seen::ChildResumed(calls) => {
+                (self.calls.iter()).all(|c| calls.is_task_in_flight(id, c))
+            }
         }
     }
 }
 
-/// Every agent's open request. A request lives until an event answers it or
-/// its slot goes; whether it stands is the slot's `RequiresAction`.
+/// Every agent's open requests: an agent has an entry while one is left. A
+/// request lives until an event answers it or its slot goes; whether the wait
+/// stands is the slot's `RequiresAction`.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ActionRequests {
-    open: HashMap<AgentId, ActionRequest>,
+    open: HashMap<AgentId, Vec<ActionRequest>>,
 }
 
 impl ActionRequests {
     /// `id` raised a request over `calls`. `requires_action` is whether one
-    /// already stands: a second raise keeps the first one's members and
-    /// identity, and adds only the calls its own key binds. A raise another turn
-    /// runs replaces it: a thread runs one turn at a time, so the standing
-    /// request's turn is over, and its lagging ends must not answer this one.
+    /// already stands.
     pub(crate) fn raise(
         &mut self,
         id: AgentId,
@@ -187,89 +194,97 @@ impl ActionRequests {
         requires_action: bool,
         calls: &CallLedger,
     ) {
+        let open = self.open.entry(id).or_default();
+        if !requires_action {
+            open.clear();
+        }
+        // A thread runs one turn at a time, so what another turn was seen to
+        // run is over.
+        if let Some(runs) = raise.turns.and_then(|t| t.runs.as_ref()) {
+            open.retain(|req| {
+                (req.turns.as_ref().and_then(|t| t.runs.as_ref()))
+                    .is_none_or(|standing| standing == runs)
+            });
+        }
+        let mut req = ActionRequest {
+            key: match (raise.call, raise.tool_name) {
+                (Some(_), _) => Key::Call {
+                    parent: raise.parent.map(Arc::from),
+                },
+                (None, Some(name)) => Key::Tool(Arc::from(name)),
+                (None, None) => Key::Bare,
+            },
+            calls: raise.call.map(Arc::from).into_iter().collect(),
+            turns: raise.turns.cloned(),
+            raised_on: raise.from,
+            reviewer_may_decide: raise.reviewer_may_decide,
+        };
         let own = raise.turns.map(|t| &t.own);
-        let runs = raise.turns.map(|t| &t.runs);
-        let standing = self.open.get(&id).filter(|req| {
-            requires_action
-                && !matches!((&req.runs, runs), (Some(standing), Some(new)) if standing != new)
-        });
-        if standing.is_none() {
-            let mut fresh = ActionRequest {
-                members: Vec::new(),
-                named: false,
-                tools: Vec::new(),
-                own: own.cloned(),
-                runs: runs.cloned(),
-                raised_on: raise.from,
-                reviewer_may_decide: raise.reviewer_may_decide,
-            };
-            // The sole pending call is a deduction, not a key, so only a fresh
-            // request the wire gave no key draws it, and only from the calls
-            // seen on its transport: the other's copy of a queued call can land
-            // while the human still decides (#951).
-            if raise.call.is_none() && raise.tool_name.is_none() {
+        match req.key {
+            Key::Call { .. } => {}
+            Key::Tool(_) => {
+                let bound = calls.pending(&id).filter(|p| req.binds(p));
+                req.calls = bound.map(|p| Arc::clone(p.call)).collect();
+            }
+            // A deduction, not a key, so it draws only from the calls seen on
+            // its transport: the other's copy of a queued call can land while
+            // the human still decides (#951).
+            Key::Bare => {
                 let mut seen_here = calls.pending_in(&id, own).filter(|p| p.seen_on(raise.from));
                 if let (Some(sole), None) = (seen_here.next(), seen_here.next()) {
-                    fresh.holds(sole.call, false, None);
+                    req.calls.push(Arc::clone(sole.call));
                 }
             }
-            self.open.insert(id, fresh);
         }
-        let Some(req) = self.open.get_mut(&id) else {
+        // One prompt can send two signals, as Claude Code's `Notification`, which
+        // names nothing, follows its `PermissionRequest`. Two that hold on one
+        // call end with it, but nothing would answer the bare one.
+        if matches!(req.key, Key::Bare) && !open.is_empty() {
             return;
-        };
-        req.reviewer_may_decide &= raise.reviewer_may_decide;
-        if req.own.as_ref() != own {
-            req.own = None;
         }
-        // The strongest key the raise gives: the call it names, else the tool.
-        if let Some(call) = raise.call {
-            req.holds(&Arc::from(call), true, raise.parent);
-            req.named = true;
-        } else if let Some(name) = raise.tool_name {
-            let tool = (Arc::from(name), own.cloned());
-            if !req.tools.contains(&tool) {
-                req.tools.push(tool);
-            }
-            let bound: Vec<Arc<str>> = req
-                .by_name(&id, calls)
-                .map(|p| Arc::clone(p.call))
-                .collect();
-            for call in &bound {
-                req.holds(call, false, None);
+        open.retain(|standing| !standing.is_keyless());
+        open.push(req);
+    }
+
+    /// A pre-use or start registered `call` pending: the requests naming its
+    /// tool bind it now, so a pre-use delivered after its request still joins
+    /// (#242).
+    pub(crate) fn join(&mut self, id: AgentId, call: &str, calls: &CallLedger) {
+        if let Some(open) = self.open.get_mut(&id)
+            && let Some(p) = calls.pending(&id).find(|p| **p.call == *call)
+        {
+            for req in open.iter_mut().filter(|req| req.binds(&p)) {
+                req.calls.push(Arc::clone(p.call));
             }
         }
     }
 
-    /// A pre-use or start registered `call` pending: the standing request
-    /// binds it now by the tools its raises named, so a pre-use delivered
-    /// after its request still joins (#242).
-    pub(crate) fn join(&mut self, id: AgentId, call: &str, calls: &CallLedger) {
-        let Some(req) = self.open.get_mut(&id) else {
-            return;
+    /// Whether `seen` answers the last of `id`'s requests, while they stand:
+    /// each it answers goes.
+    fn answer(&mut self, id: AgentId, seen: Seen<'_>, requires_action: bool) -> bool {
+        let Some(open) = self.open.get_mut(&id).filter(|_| requires_action) else {
+            return false;
         };
-        let joins = (req.by_name(&id, calls))
-            .find(|p| &**p.call == call)
-            .map(|p| Arc::clone(p.call));
-        if let Some(call) = joins {
-            req.holds(&call, false, None);
+        open.retain_mut(|req| !req.answered_by(&id, seen));
+        let none_left = open.is_empty();
+        if none_left {
+            self.open.remove(&id);
         }
+        none_left
     }
 
     /// A start on `on` that raised its call's record, its call's first start
     /// there, or one naming no call: whether the slot runs it, else it only
     /// counts. `requires_action` is whether a request stands.
     pub(crate) fn start(&mut self, id: AgentId, requires_action: bool, on: Transport) -> bool {
-        let resolved = !requires_action || self.resolves(&id, Seen::Start(on));
-        if resolved {
+        if !requires_action {
             self.open.remove(&id);
+            return true;
         }
-        resolved
+        self.answer(id, Seen::Start(on), requires_action)
     }
 
-    /// An end on `from`: whether it answers the standing request. A call's
-    /// end retires that call whether or not it answered (a denial, or a
-    /// parallel call that was a member too).
+    /// An end on `from`: whether it answers the last standing request.
     pub(crate) fn end(
         &mut self,
         id: AgentId,
@@ -277,117 +292,37 @@ impl ActionRequests {
         from: Transport,
         requires_action: bool,
     ) -> bool {
-        let resolved = requires_action && self.resolves(&id, Seen::End(ended, from));
-        if let Ended::Call(c) = ended {
-            self.retire(&id, c);
-        }
-        if resolved {
-            self.open.remove(&id);
-        }
-        resolved
+        self.answer(id, Seen::End(ended, from), requires_action)
     }
 
-    /// Whether `id`'s request names `call` on the wire.
-    fn names(&self, id: &AgentId, call: &str) -> bool {
-        self.open
-            .get(id)
-            .and_then(|req| req.member(call))
-            .is_some_and(|m| m.named)
+    /// A drained Task's end, as [`Self::end`].
+    pub(crate) fn drained(&mut self, id: AgentId, task: &str, requires_action: bool) -> bool {
+        self.answer(id, Seen::Drained(task), requires_action)
     }
 
-    /// A drained Task's end, as [`Self::end`], answering only a request that
-    /// [names](Self::names) it: a subagent returning answers no prompt a
-    /// deduction bound it to (#152).
-    pub(crate) fn drained(
-        &mut self,
-        id: AgentId,
-        task: &str,
-        from: Transport,
-        requires_action: bool,
-    ) -> bool {
-        let named = self.names(&id, task);
-        self.end(id, Ended::Call(task), from, requires_action && named)
-    }
-
-    /// An answer that ends no item: whether it answers the standing request.
+    /// An answer that ends no item: whether it answers the last standing
+    /// request.
     pub(crate) fn resolved(&mut self, id: AgentId, by: &Resolution, requires_action: bool) -> bool {
-        let resolved = requires_action && self.resolves(&id, Seen::Resolved(by));
-        match by {
-            // An answered member leaves its request, so a replayed approval
-            // answers nothing; an approved call runs on, so it leaves only the
-            // request.
-            Resolution::Approved(c) if self.names(&id, c) => {
-                if let Some(req) = self.open.get_mut(&id) {
-                    req.members.retain(|m| &*m.call != c);
-                }
-            }
-            Resolution::Approved(_) | Resolution::Turn(_) | Resolution::Reviewer(_) => {}
-        }
-        if resolved {
-            self.open.remove(&id);
-        }
-        resolved
+        self.answer(id, Seen::Resolved(by), requires_action)
     }
 
     /// An unnamed child's event dropped while `id`'s Tasks in `calls` are in
-    /// flight: whether it answers the standing request, which it then closes.
+    /// flight: whether it answers the last standing request.
     pub(crate) fn child_resumed(
         &mut self,
         id: AgentId,
         calls: &CallLedger,
         requires_action: bool,
     ) -> bool {
-        let resolved = requires_action && self.resolves(&id, Seen::ChildResumed(calls));
-        if resolved {
-            self.open.remove(&id);
-        }
-        resolved
-    }
-
-    /// Whether `seen` answers `id`'s standing request.
-    fn resolves(&self, id: &AgentId, seen: Seen<'_>) -> bool {
-        let Some(req) = self.open.get(id) else {
-            return false;
-        };
-        match seen {
-            // Only a request the wire gave no key takes a start: a member's own
-            // start answers nothing, and an approval resumes by its own fact.
-            // The other transport's copy of a queued call can land while the
-            // human still decides (#951).
-            Seen::Start(on) => req.is_keyless() && on == req.raised_on,
-            Seen::End(Ended::Call(c), _) => req.ended_by(c),
-            Seen::Resolved(Resolution::Approved(c)) => self.names(id, c) && req.is_last_member(c),
-            // Reasonix: its prompt and its tool's end both name no call.
-            Seen::End(Ended::Unnamed, from) => from == Transport::Hook && !req.named,
-            Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(req.runs.as_ref()),
-            Seen::Resolved(Resolution::Turn(k)) => req.own.as_ref() == Some(k),
-            Seen::Resolved(Resolution::Reviewer(k)) => {
-                req.reviewer_may_decide && req.own.as_ref() == Some(k)
-            }
-            // The child resumed, unless a member is the parent's own call.
-            Seen::ChildResumed(calls) => req
-                .members
-                .iter()
-                .all(|m| calls.is_task_in_flight(id, &m.call)),
-        }
+        self.answer(id, Seen::ChildResumed(calls), requires_action)
     }
 
     pub(crate) fn is_member(&self, id: &AgentId, call: &str) -> bool {
-        self.open
-            .get(id)
-            .is_some_and(|req| req.member(call).is_some())
-    }
-
-    /// `call` ended: it is no longer a member, nor are the calls it
-    /// dispatched.
-    pub(crate) fn retire(&mut self, id: &AgentId, call: &str) {
-        if let Some(req) = self.open.get_mut(id) {
-            req.members.retain(|m| !m.ended_by(call));
-        }
+        (self.open.get(id)).is_some_and(|open| open.iter().any(|req| req.holds(call)))
     }
 
     /// The slot's life ended, by its removal or a resurrect in place: its
-    /// request with it.
+    /// requests with it.
     pub(crate) fn end_life(&mut self, id: &AgentId) {
         self.open.remove(id);
     }
@@ -400,7 +335,7 @@ impl ActionRequests {
     /// How many requests stand.
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.open.len()
+        self.open.values().map(Vec::len).sum()
     }
 }
 
@@ -456,15 +391,12 @@ mod tests {
         }
 
         fn members(&self) -> Vec<&str> {
-            self.reqs.open[&id()]
-                .members
-                .iter()
-                .map(|m| &*m.call)
-                .collect()
+            let held = self.reqs.open[&id()].iter().flat_map(|req| &req.calls);
+            held.map(|call| &**call).collect()
         }
 
         fn resolves(&self, seen: Seen<'_>) -> bool {
-            self.reqs.resolves(&id(), seen)
+            self.reqs.clone().answer(id(), seen, true)
         }
     }
 
@@ -596,7 +528,7 @@ mod tests {
             "a raise with no key changes nothing"
         );
         assert_eq!(
-            agent.reqs.open[&id()].raised_on,
+            agent.reqs.open[&id()][0].raised_on,
             HOOK,
             "and keeps the transport that raised it"
         );
@@ -612,6 +544,31 @@ mod tests {
             ["a", "y", "e", "f"],
             "each raise's tool stays a key"
         );
+    }
+
+    /// One prompt's two signals are one wait: Claude Code's `PermissionRequest`
+    /// and its `Notification`, which names nothing, in either order, and codex's
+    /// two `PermissionRequest`s for one call.
+    #[test]
+    fn a_prompts_second_signal_adds_no_wait() {
+        let (bare, tool) = (raise(None, None, HOOK), raise(None, Some("Bash"), HOOK));
+        let named = raise(Some("a"), Some("Bash"), HOOK);
+        for (first, second) in [
+            (tool, bare),
+            (bare, tool),
+            (tool, tool),
+            (named, named),
+            (tool, named),
+            (named, tool),
+        ] {
+            let calls = vec![("a", Some("Bash"), HOOK), ("b", Some("Read"), HOOK)];
+            let mut agent = raised(calls, first);
+            agent.raise(second, true);
+            assert!(
+                agent.reqs.end(id(), Ended::Call("a"), HOOK, true),
+                "{first:?}, then {second:?}"
+            );
+        }
     }
 
     /// A raise naming its call binds that call alone, whichever side of it
@@ -850,7 +807,7 @@ mod tests {
             assert_eq!(agent.resolves(seen), want, "{what}");
         }
         assert!(
-            !ActionRequests::default().resolves(&id(), Seen::End(turn_end(None), HOOK)),
+            !ActionRequests::default().answer(id(), Seen::End(turn_end(None), HOOK), true),
             "no request, nothing to answer"
         );
     }
@@ -913,7 +870,7 @@ mod tests {
     fn a_drained_member_bound_by_deduction_answers_nothing() {
         let mut agent = raised_over_a_task(raise(None, None, HOOK));
         assert_eq!(agent.members(), ["task"], "premise: bound by deduction");
-        assert!(!agent.reqs.drained(id(), "task", HOOK, true));
+        assert!(!agent.reqs.drained(id(), "task", true));
         assert!(agent.reqs.contains(&id()), "#152: the request is kept");
     }
 

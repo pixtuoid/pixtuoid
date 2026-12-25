@@ -987,7 +987,7 @@ impl Reducer {
         };
         self.corr
             .calls
-            .end_turn(&agent_id, |turn| ended.closes(turn));
+            .end_turn(&agent_id, |turns| ended.closes(turns));
         let requires_action = is_requires_action(scene, agent_id);
         self.corr
             .action_requests
@@ -1590,7 +1590,6 @@ impl Reducer {
                 ..
             } = event
         {
-            self.corr.action_requests.retire(&id, call);
             self.corr.calls.end(&id, call);
         }
         if suppress
@@ -1649,7 +1648,6 @@ impl Reducer {
                 let answered = self.corr.action_requests.drained(
                     *agent_id,
                     tuid,
-                    from,
                     is_requires_action(scene, *agent_id),
                 );
                 let none_left = !self.corr.calls.any_task_in_flight(agent_id);

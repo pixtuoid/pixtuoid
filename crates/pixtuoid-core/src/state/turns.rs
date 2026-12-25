@@ -54,8 +54,12 @@ pub(crate) struct CallTurns {
     /// The one its wire names, else the open one: a request binds the calls of
     /// the same one, and only that turn's own word answers it.
     pub(crate) own: TurnKey,
-    /// The one that runs it, whose end ends it.
-    pub(crate) runs: TurnKey,
+    /// The one seen to run it, whose end ends it. `None` once its own turn is
+    /// over with no sign of the next, and whichever ends next ends it: codex
+    /// starts one on another agent's message, which fires no prompt hook
+    /// (`codex-rs/core/src/tasks/mod.rs:621-628`,
+    /// `codex-rs/core/src/hook_runtime.rs:819-822` at rust-v0.179.0).
+    pub(crate) runs: Option<TurnKey>,
 }
 
 impl CallTurns {
@@ -63,7 +67,7 @@ impl CallTurns {
     pub(crate) fn of(turn: &TurnKey) -> Self {
         Self {
             own: turn.clone(),
-            runs: turn.clone(),
+            runs: Some(turn.clone()),
         }
     }
 }
@@ -207,10 +211,14 @@ impl TurnLedger {
         // at rust-v0.179.0. So one that began runs in the turn the hooks named
         // or the transcript opened since.
         let began = open == Some(wire) || self.is_closed(*id, wire);
-        let since = self.named(id).or(open).filter(|_| began);
+        let runs = if began {
+            self.named(id).or(open)
+        } else {
+            Some(wire)
+        };
         Some(CallTurns {
             own: wire.clone(),
-            runs: since.unwrap_or(wire).clone(),
+            runs: runs.cloned(),
         })
     }
 
