@@ -478,7 +478,7 @@ impl HostCli {
     }
 
     /// [`Self::run`] under `limit`.
-    fn run_within(self, args: &[&std::ffi::OsStr], limit: Duration) -> Result<String> {
+    pub(crate) fn run_within(self, args: &[&std::ffi::OsStr], limit: Duration) -> Result<String> {
         let Self { command, .. } = self;
         let cli = self.require()?;
         // The real CLI would register and remove plugins in the developer's own
@@ -514,7 +514,12 @@ impl HostCli {
     }
 }
 
-/// How long a host CLI may run before it is killed: two of Claude Code's own
+/// How long a run that only asks may take, a shim's, a CLI's `--version` or its
+/// plugin list: far past the shim's own send bound, whose clock starts only once it
+/// runs, since a first launch can stall in the OS before that.
+pub(crate) const CHECK_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long a host CLI may take to change its plugins: two of Claude Code's own
 /// marketplace git timeouts, a refresh and the re-clone that follows its
 /// failure (`CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS`,
 /// `CLAUDE_CODE_PLUGIN_KEEP_MARKETPLACE_ON_FAILURE`:

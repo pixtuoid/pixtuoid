@@ -194,11 +194,12 @@ pub(crate) fn save_audio_muted(path: &Path, muted: bool) -> Result<()> {
 }
 
 pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
-    // Quantize to the footer's percent vocabulary before widening — a raw
-    // f32→f64 writes float noise (0.949999988079071) into a hand-edited file.
-    let percent = (volume * 100.0).round() / 100.0;
+    // Quantize to the footer's percent vocabulary, and divide only once widened:
+    // an f32 fraction writes float noise (0.949999988079071) into a hand-edited
+    // file.
+    let percent = f64::from((volume * 100.0).round());
     update_config(path, |doc| {
-        doc["audio"]["volume"] = toml_edit::value(f64::from(percent));
+        doc["audio"]["volume"] = toml_edit::value(percent / 100.0);
     })
 }
 
@@ -298,6 +299,41 @@ pub(crate) fn load(path: &Path, warnings: &mut Vec<String>) -> AppConfig {
             AppConfig::default()
         }
     }
+}
+
+/// What a launch reads from config.toml and its flags.
+pub(crate) struct Settings {
+    pub(crate) theme: &'static pixtuoid_scene::theme::Theme,
+    pub(crate) desk_cap: Option<usize>,
+    pub(crate) pets: Vec<pixtuoid_scene::pet::Pet>,
+    pub(crate) look: crate::graphics::LookMode,
+    pub(crate) motion: MotionMode,
+    pub(crate) audio: AudioConfig,
+    pub(crate) floating: FloatingConfig,
+}
+
+/// Every setting resolved, so `doctor`, which passes no flags, lists each warning a
+/// launch prints.
+///
+/// # Errors
+///
+/// [`resolve_theme`]'s.
+pub(crate) fn resolve(
+    config: &AppConfig,
+    cli_theme: Option<&str>,
+    cli_max_desks: Option<usize>,
+    cli_look: Option<crate::graphics::LookMode>,
+    warnings: &mut Vec<String>,
+) -> Result<Settings> {
+    Ok(Settings {
+        theme: resolve_theme(config, cli_theme, warnings)?,
+        desk_cap: resolve_desk_cap(config, cli_max_desks, warnings),
+        pets: resolve_pets(config, warnings),
+        look: resolve_look(config, cli_look, warnings),
+        motion: resolve_motion(config, warnings),
+        audio: resolve_audio(config),
+        floating: resolve_floating(config),
+    })
 }
 
 /// Load-modify-write under ONE advisory lock held across the whole

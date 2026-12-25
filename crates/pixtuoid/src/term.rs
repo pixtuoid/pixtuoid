@@ -28,6 +28,9 @@ fn colorterm_is_truecolor(colorterm: Option<&str>) -> bool {
     matches!(colorterm, Some(v) if v.contains("truecolor") || v.contains("24bit"))
 }
 
+/// The variable that silences the truecolor warning.
+pub(crate) const NO_WARN_ENV: &str = "PIXTUOID_NO_TRUECOLOR_WARN";
+
 /// The values of `$PIXTUOID_NO_TRUECOLOR_WARN` that suppress the warning,
 /// case-insensitive and trimmed.
 const SUPPRESS_TOKENS: [&str; 4] = ["1", "true", "yes", "on"];

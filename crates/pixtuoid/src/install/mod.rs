@@ -411,13 +411,14 @@ fn shim_to_bake(installed: verify::ShimRef) -> verify::ShimRef {
     }
 }
 
-/// Whether nothing is at `shim`, a path no file can have included: a name the platform
-/// refuses, or one under a file. A path that only can't be read isn't gone.
+/// Whether no program is at `shim`: nothing, a folder, or a path no file can have, as a
+/// name the platform refuses or one under a file. A path that only can't be read isn't
+/// gone.
 fn shim_is_gone(shim: &std::path::Path) -> bool {
-    use std::io::ErrorKind::{InvalidFilename, NotADirectory};
-    match shim.try_exists() {
-        Ok(there) => !there,
-        Err(e) => matches!(e.kind(), InvalidFilename | NotADirectory),
+    use std::io::ErrorKind::{InvalidFilename, NotADirectory, NotFound};
+    match std::fs::metadata(shim) {
+        Ok(there) => there.is_dir(),
+        Err(e) => matches!(e.kind(), NotFound | InvalidFilename | NotADirectory),
     }
 }
 

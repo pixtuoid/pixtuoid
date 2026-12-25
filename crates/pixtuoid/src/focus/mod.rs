@@ -7,9 +7,12 @@
 //! reaches pid 1, remote agent, activation denied, unsupported compositor — is a
 //! SILENT no-op with a `tracing::debug!` breadcrumb.
 //!
-//! KNOWN common miss (#538): an agent inside a terminal MULTIPLEXER. The
-//! multiplexer SERVER is daemonized and owns no GUI surface, so the walk
-//! dead-ends at pid 1.
+//! KNOWN common miss (#538): an agent under a session SERVER that is no child of
+//! the app showing it, so the walk dead-ends at pid 1. A terminal MULTIPLEXER's is
+//! daemonized. iTerm2's own is iTerm2's child
+//! (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
+//! until an update or a crash ends the iTerm2 that started it. Codex's shared
+//! app-server is one too, so its source names no pid for a session in it.
 //!
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
@@ -302,6 +305,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_click_looks_up_claude_code_and_codex_pids_where_their_env_points() {
         let home = tempfile::tempdir().expect("home");

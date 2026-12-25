@@ -87,7 +87,7 @@ Don't edit these: pixtuoid rewrites them.
 
 | Key | What it holds |
 |-----|---------------|
-| `last-seen-version` | The last version whose upgrade popup you've seen, so the popup shows once per upgrade. pixtuoid rewrites it when the popup shows, on first launch, or to repair a value it can't parse, not on every launch. |
+| `last-seen-version` | The last version whose upgrade popup you've seen, so the popup shows at most once per upgrade. pixtuoid rewrites it when the popup shows, on first launch, or to repair a value it can't parse, not on every launch. |
 | `[sources]` | Which hookless CLI, Copilot CLI, is connected (`source-id = true`). Every other CLI is connected when pixtuoid's hooks are in its own config, so it never appears here. |
 | `[floating]` | The `pixtuoid floating` window's size, place and zoom: see [The floating window](#the-floating-window). |
 | `[audio]` | Whether the office's sound is muted, and its volume: see [Sound](#sound). |
@@ -96,7 +96,9 @@ Connecting or disconnecting a source rewrites `[sources]`, whether in the
 **Sources panel** (`s`) or with `pixtuoid connect`, `disconnect`,
 `sources set` or `setup --yes`. While nothing is connected, the onboarding
 wizard offers the CLIs it detects. A disconnected source's characters stay
-hidden even while its transcripts are still on disk.
+hidden even while its transcripts are still on disk. An office that is already
+open, `pixtuoid serve` included, follows a change made anywhere but in itself
+only after a restart.
 
 ### The floating window
 

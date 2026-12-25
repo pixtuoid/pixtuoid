@@ -635,9 +635,9 @@ pub fn footer_warning(
     Some(format!("decode drift: {prefixes} — run `pixtuoid doctor`"))
 }
 
-/// Whether this version's popup shows, stamping
-/// `current` as `last_seen_version` in the config at `config_path` at boot, so the popup
-/// shows at most once per upgrade however the run exits. The config's warnings
+/// Whether this version's popup shows: only once `current` is saved as
+/// `last_seen_version` in the config at `config_path`, at boot, so the popup shows
+/// at most once per upgrade however the run exits. The config's warnings
 /// are dropped: `main`'s pre-altscreen pass already surfaced them.
 fn resolve_version_popup(config_path: &std::path::Path, current: &semver::Version) -> bool {
     let cfg = crate::config::load(config_path, &mut Vec::new());
@@ -646,6 +646,7 @@ fn resolve_version_popup(config_path: &std::path::Path, current: &semver::Versio
         && let Err(e) = crate::config::save_version(config_path, &current.to_string())
     {
         tracing::warn!(error = ?e, "failed to persist version");
+        return false;
     }
     decision.should_show_popup
 }
@@ -929,6 +930,27 @@ mod tests {
         crate::config::save_version(&path, "0.0.1").expect("seed an old version");
         assert!(!boot(&path, WelcomeUi::from_ids(&["codex"])));
         assert_eq!(stamped(&path).as_deref(), Some(env!("CARGO_PKG_VERSION")));
+    }
+
+    /// A version the config can't take stays unseen, so its popup waits for a start
+    /// that saves it: shown now, it would come back at every start.
+    #[test]
+    fn a_version_that_cannot_be_saved_does_not_pop_up() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let path = tmp.path().join("config.toml");
+        crate::config::save_version(&path, "0.19.0").expect("seed an old version");
+        let pops_up = || {
+            let current = semver::Version::new(0, 20, 0);
+            boot_at(&path, WelcomeUi::from_detected(&[]), &current)
+                .modal()
+                .version_popup_open
+        };
+        // Refuses the save as a read-only folder does, and holds for root and on Windows.
+        let held = crate::install::io::lock_config(&path).expect("the config's lock");
+        assert!(!pops_up(), "the version could not be saved");
+        drop(held);
+        assert!(pops_up(), "the first start that saves it");
+        assert!(!pops_up(), "only once");
     }
 
     /// The picker opens on the look the run started in.

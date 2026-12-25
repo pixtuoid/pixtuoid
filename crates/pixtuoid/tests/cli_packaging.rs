@@ -269,23 +269,33 @@ fn home_reading_commands_exit_0_when_their_reader_leaves() {
     }
 }
 
-/// `doctor` reads `run`'s `look` setting, so a typo in it is one of
-/// doctor's config warnings, as it is `run`'s.
 #[cfg(unix)]
 #[test]
-fn doctor_warns_on_an_unknown_look_setting() {
+fn doctor_lists_every_config_warning_a_launch_prints() {
     let home = tempfile::TempDir::new().expect("tempdir");
     let config = home.path().join(".config/pixtuoid");
     std::fs::create_dir_all(&config).expect("config dir");
-    std::fs::write(config.join("config.toml"), "look = \"clasic\"\n").expect("config");
+    std::fs::write(
+        config.join("config.toml"),
+        "theme = \"Dracula\"\nmax-desks = 0\nlook = \"clasic\"\nmotion = \"off\"\n\n\
+         [[pets]]\nkind = \"rabbit\"\n",
+    )
+    .expect("config");
     let out = common::isolated(&["doctor"], home.path())
         .output()
         .expect("run pixtuoid");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        stdout.contains("unknown look \"clasic\" in config"),
-        "{stdout}"
-    );
+    let missing: Vec<&str> = [
+        "unknown theme \"Dracula\"",
+        "max-desks = 0 in config",
+        "unknown look \"clasic\"",
+        "unknown motion \"off\"",
+        "unknown pet `kind` \"rabbit\"",
+    ]
+    .into_iter()
+    .filter(|warning| !stdout.contains(*warning))
+    .collect();
+    assert!(missing.is_empty(), "{missing:?} not in:\n{stdout}");
 }
 
 /// The tracing sink's own report of a failed write is an `eprintln!` onto the
@@ -616,6 +626,32 @@ fn doctor_never_spawns_a_version_probe_for_a_cli_it_has_no_evidence_of() {
     assert!(
         !spawned.exists(),
         "doctor ran an undetected opencode's --version"
+    );
+}
+
+/// A CLI's own runtime can run a project's code when it starts there, as Bun runs a
+/// `bunfig.toml`'s `preload`.
+#[cfg(unix)]
+#[test]
+fn doctor_probes_versions_from_the_home_not_the_folder_it_is_typed_in() {
+    let home = tempfile::TempDir::new().expect("tempdir");
+    let project = tempfile::TempDir::new().expect("tempdir");
+    std::fs::create_dir_all(home.path().join(".codex")).expect("codex home");
+    std::fs::write(home.path().join(".codex/config.toml"), "").expect("codex config");
+    let bin = home.path().join(".fake-bin");
+    std::fs::create_dir_all(&bin).expect("fake bin dir");
+    let ran_in = home.path().join("ran-in");
+    fake_cli(&bin, "codex", &format!("pwd -P > '{}'", ran_in.display()));
+    let out = doctor(home.path(), &hook::private_endpoint(home.path(), "none"))
+        .env("PATH", path_to(&bin))
+        .current_dir(project.path())
+        .output()
+        .expect("run pixtuoid doctor");
+    assert!(out.status.success(), "{out:?}");
+    let ran_in = std::fs::read_to_string(&ran_in).expect("the probe ran");
+    assert_eq!(
+        std::path::Path::new(ran_in.trim_end()),
+        home.path().canonicalize().expect("canonical home")
     );
 }
 

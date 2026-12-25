@@ -114,7 +114,9 @@ fn save_audio_volume_persists_the_nudged_level() {
     let path = dir.path().join("config.toml");
     std::fs::write(&path, "[audio]\nmuted = false\n").unwrap();
     save_audio_volume(&path, 0.65).unwrap();
-    let cfg: AppConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("volume = 0.65\n"), "{text}");
+    let cfg: AppConfig = toml::from_str(&text).unwrap();
     let a = resolve_audio(&cfg);
     assert!((a.volume - 0.65).abs() < 1e-6);
     assert!(!a.muted, "the sibling muted key survives");

@@ -390,8 +390,7 @@ pub(crate) struct NativeTranscript {
 
 /// A source's click-time pid lookup: a point query against the CLI's live
 /// state, never a transcript scan, riding the recycle-guarded probe, which is
-/// why a transcript family's pid is never taken from the shim parent. A
-/// non-unix build resolves nothing (focus silently no-ops).
+/// why a transcript family's pid is never taken from the shim parent.
 #[cfg(feature = "native")]
 #[derive(Debug, Clone, Copy)]
 pub struct FocusProbe {
@@ -497,10 +496,11 @@ impl SourceDescriptor {
         }
     }
 
-    /// Its click-time pid lookup.
+    /// Its click-time pid lookup, `None` in a non-unix build, whose every
+    /// `pid_for_session` finds nothing.
     #[cfg(feature = "native")]
     pub fn focus_probe(&self) -> Option<&FocusProbe> {
-        self.native.focus_probe.as_ref()
+        self.native.focus_probe.as_ref().filter(|_| cfg!(unix))
     }
 
     /// The hook-decoding spec (`None` for a daemon and for a transcript-only
@@ -784,7 +784,7 @@ mod tests {
 
     /// The binary's focus dispatch reads no channel, so a `TranscriptProbe`
     /// source without a probe would silently never focus.
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", unix))]
     #[test]
     fn every_transcript_probe_source_has_a_focus_probe() {
         for d in REGISTRY {
