@@ -666,6 +666,7 @@ mod tests {
             fit,
             route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
             cell,
+            window_cell: None,
             chosen: crate::graphics::Chosen::Answer,
         });
         let seed = resolve_boot_caps(None, Some(cutaway), || term(cols, rows));
@@ -699,6 +700,7 @@ mod tests {
                 fit,
                 route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
                 cell,
+                window_cell: None,
                 chosen: crate::graphics::Chosen::Answer,
             }),
         };

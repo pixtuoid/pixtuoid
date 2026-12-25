@@ -76,7 +76,7 @@ impl Fitted {
 pub(crate) struct TileCutaway {
     /// The plan's cell.
     planned: CellSize,
-    /// The window's cell on the first frame that read one.
+    /// The window's cell as the probe read it, else as the first frame did.
     first_window_cell: Option<CellSize>,
     density: Density,
     route: crate::graphics::Route,
@@ -150,12 +150,13 @@ impl TileCutaway {
     pub(crate) fn new(
         fit: PixelFit,
         cell: CellSize,
+        window_cell: Option<CellSize>,
         route: crate::graphics::Route,
         out: Sink,
     ) -> Self {
         Self {
             planned: cell,
-            first_window_cell: None,
+            first_window_cell: window_cell,
             density: fit.density(),
             route,
             base: kitty::process_base(),
@@ -177,9 +178,7 @@ impl TileCutaway {
 
     /// Fit the office over `scene`'s cells in a `window`; `None` while its cell
     /// has no [`cutaway_fit`], when classic paints.
-    /// Every frame fits, a refused one too: any change re-sends every tile,
-    /// since a resize clears the screen ratatui redraws, a new cell cuts a new
-    /// grid, and classic paints over the image.
+    /// Every frame fits, a refused one too.
     pub(crate) fn fit_to(&mut self, scene: Rect, window: Option<WindowSize>) -> Option<Fitted> {
         let cell = self.cell_under(window);
         let Some(fit) = cutaway_fit(cell, scene.as_size(), self.density) else {
@@ -192,6 +191,8 @@ impl TileCutaway {
             return None;
         };
         let fitted = Fitted { scene, cell, fit };
+        // Any change re-sends every tile: a resize clears the screen ratatui
+        // redraws, a new cell cuts a new grid, and classic paints over the image.
         if self.fitted != Some(fitted) {
             self.tiles = Tiles::new(self.route.protocol(), cell, fit);
         }
@@ -200,15 +201,14 @@ impl TileCutaway {
     }
 
     /// The plan's cell, as [`crate::graphics::probe`] reads it, until a font
-    /// zoom moves the window's from what it read on the first frame.
+    /// zoom moves the window's from [`Self::first_window_cell`].
     fn cell_under(&mut self, window: Option<WindowSize>) -> CellSize {
-        self.saw_window(window);
-        self.cell_at(window)
-    }
-
-    /// [`Self::cell_under`] once its baseline is read.
-    fn cell_at(&self, window: Option<WindowSize>) -> CellSize {
         let read = window.and_then(CellSize::of_window);
+        // VS Code's pty has no pixels before its first resize, which can come
+        // after the probe
+        // (<https://unpkg.com/node-pty@1.2.0-beta.19/src/unix/pty.cc>,
+        // <https://github.com/microsoft/vscode/blob/1.151.1/src/vs/workbench/contrib/terminal/browser/terminalInstance.ts#L2095-L2151>).
+        self.first_window_cell = self.first_window_cell.or(read);
         match read {
             Some(cell)
                 if read != self.first_window_cell
@@ -222,39 +222,32 @@ impl TileCutaway {
 
     /// Whether a `window` that divides into another cell still has the plan's,
     /// as Ghostty's may after a resize that adds no row: it holds its cells at
-    /// that size and not one more. So may one zoomed by a pixel, but where a
-    /// window is whole cells it then divides evenly, so an even one is a zoom.
-    /// tmux's is always even
-    /// (<https://github.com/tmux/tmux/blob/3.8a/window.c#L610-L611>), which says
-    /// nothing there.
+    /// that size and not one more.
     fn only_resized(&self, window: WindowSize) -> bool {
         let (cells, px) = (window.columns_rows, window.pixels);
         let holds = |cell: u16, cells: u16, px: u16| {
             let [cell, cells, px] = [cell, cells, px].map(u32::from);
             (cell * cells..cell * (cells + 1)).contains(&px)
         };
+        // After a zoom of a pixel it can hold them too, but a window of whole
+        // cells then divides evenly.
         let evenly = px.width.is_multiple_of(cells.width) && px.height.is_multiple_of(cells.height);
         holds(self.planned.w, cells.width, px.width)
             && holds(self.planned.h, cells.height, px.height)
+            // tmux's is always even
+            // (<https://github.com/tmux/tmux/blob/3.8a/window.c#L610-L611>), which
+            // says nothing.
             && (self.route.tmux() || !evenly)
     }
 
     /// The office it lays out over `scene` in a `window`, or, where its cell
     /// has no fit, the last office it fit.
     pub(crate) fn seat_office(&mut self, scene: Rect, window: Option<WindowSize>) -> Size {
-        self.saw_window(window);
-        if let Some(fit) = cutaway_fit(self.cell_at(window), scene.as_size(), self.density) {
+        let cell = self.cell_under(window);
+        if let Some(fit) = cutaway_fit(cell, scene.as_size(), self.density) {
             self.seats = fit.logical();
         }
         self.seats
-    }
-
-    /// Keep the cell of the first `window` that reports pixels: the baseline a
-    /// font zoom moves from.
-    pub(crate) fn saw_window(&mut self, window: Option<WindowSize>) {
-        if self.first_window_cell.is_none() {
-            self.first_window_cell = window.and_then(CellSize::of_window);
-        }
     }
 
     /// What draws its frames, on the terminal `half_blocks` names: its

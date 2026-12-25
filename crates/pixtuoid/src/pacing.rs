@@ -224,6 +224,7 @@ pub fn renderer(
             Some(crate::tui::cutaway::TileCutaway::new(
                 fit,
                 cell,
+                None,
                 crate::graphics::Route::direct(image, false),
                 Box::new(out.clone()),
             )),

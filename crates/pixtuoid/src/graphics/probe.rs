@@ -252,6 +252,7 @@ fn detected(answer: &Answer, hints: &EnvHints, window: Option<WindowSize>) -> De
         protocol: pick.map(Pick::protocol),
         named: pick == Some(Pick::Iterm2(Iterm2Sign::Name)),
         cell: answered.or(divided),
+        window_cell: divided,
         tmux,
         unanimated: animates.is_empty(),
         shm: false,
@@ -431,7 +432,7 @@ mod tests {
     }
 
     /// The cell each terminal's tiles are cut for, from its reply to the probe
-    /// and the windows of a run, the first the probe's too.
+    /// and the windows of a run, the first the probe's.
     #[test]
     fn the_cutaway_is_cut_for_the_terminals_cell() {
         const ITERM2: &[u8] =
@@ -448,30 +449,50 @@ mod tests {
         let density = pixtuoid_scene::pack::load_bundled_pack()
             .expect("the bundled pack loads")
             .max_density_variant();
-        type Frame = (WindowSize, (u16, u16));
-        let runs: [(&str, EnvHints, &[u8], &[Frame]); 13] = [
+        /// `None` where the probe read the window and no frame did.
+        type Frame = (WindowSize, Option<(u16, u16)>);
+        let runs: [(&str, EnvHints, &[u8], &[Frame]); 17] = [
             (
                 "iTerm2 answers in points, then moves to a 1x screen",
                 iterm2(),
                 ITERM2,
                 &[
-                    (window((120, 36), (1680, 1224)), (14, 34)),
-                    (window((120, 36), (840, 612)), (7, 17)),
+                    (window((120, 36), (1680, 1224)), Some((14, 34))),
+                    (window((120, 36), (840, 612)), Some((7, 17))),
+                ],
+            ),
+            (
+                "iTerm2 moves to a 1x screen before the first frame",
+                iterm2(),
+                ITERM2,
+                &[
+                    (window((120, 36), (1680, 1224)), None),
+                    (window((120, 36), (840, 612)), Some((7, 17))),
+                ],
+            ),
+            (
+                "Ghostty zooms in before the first frame",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), None),
+                    (window((80, 24), (1680, 1200)), Some((21, 50))),
                 ],
             ),
             (
                 "Ghostty counts 35 px below its last row",
                 ghostty(),
                 GHOSTTY,
-                &[(window((100, 30), (1709, 1265)), (17, 41))],
+                &[(window((100, 30), (1709, 1265)), Some((17, 41)))],
             ),
             (
                 "Ghostty is resized by less than a row",
                 ghostty(),
                 GHOSTTY,
                 &[
-                    (window((100, 30), (1700, 1230)), (17, 41)),
-                    (window((100, 30), (1700, 1265)), (17, 41)),
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 30), (1700, 1265)), Some((17, 41))),
+                    (window((100, 30), (1709, 1260)), Some((17, 41))),
                 ],
             ),
             (
@@ -479,9 +500,9 @@ mod tests {
                 ghostty(),
                 GHOSTTY,
                 &[
-                    (window((100, 30), (1700, 1230)), (17, 41)),
-                    (window((94, 28), (1700, 1265)), (18, 45)),
-                    (window((100, 30), (1700, 1265)), (17, 41)),
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((94, 28), (1700, 1265)), Some((18, 45))),
+                    (window((100, 30), (1700, 1265)), Some((17, 41))),
                 ],
             ),
             (
@@ -489,8 +510,17 @@ mod tests {
                 ghostty(),
                 GHOSTTY,
                 &[
-                    (window((100, 30), (1700, 1230)), (17, 41)),
-                    (window((100, 29), (1700, 1230)), (17, 42)),
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 29), (1700, 1230)), Some((17, 42))),
+                ],
+            ),
+            (
+                "Ghostty's font grows a pixel wider and no taller",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((94, 30), (1700, 1230)), Some((18, 41))),
                 ],
             ),
             (
@@ -498,29 +528,30 @@ mod tests {
                 hints("foot", "foot"),
                 FOOT,
                 &[
-                    (window((100, 30), (1700, 1230)), (17, 41)),
-                    (window((100, 29), (1700, 1218)), (17, 42)),
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 29), (1700, 1218)), Some((17, 42))),
                 ],
             ),
             (
                 "rio's new tab beside a split counts 42 px of margin too many",
                 hints("xterm-rio", "rio"),
                 RIO,
-                &[(window((100, 36), (1700, 1266)), (17, 34))],
+                &[(window((100, 36), (1700, 1266)), Some((17, 34)))],
             ),
             (
                 "VS Code rounds a cell of 8.5x17.5 CSS px",
                 vscode(),
                 VSCODE,
-                &[(window((100, 30), (850, 525)), (9, 18))],
+                &[(window((100, 30), (850, 525)), Some((9, 18)))],
             ),
             (
-                "VS Code sets its window's pixels late",
+                "VS Code sets its window's pixels late, then zooms in",
                 vscode(),
                 VSCODE,
                 &[
-                    (window((100, 30), (0, 0)), (9, 18)),
-                    (window((100, 30), (850, 525)), (9, 18)),
+                    (window((100, 30), (0, 0)), Some((9, 18))),
+                    (window((100, 30), (850, 525)), Some((9, 18))),
+                    (window((85, 25), (850, 525)), Some((10, 21))),
                 ],
             ),
             (
@@ -528,8 +559,8 @@ mod tests {
                 tmux(),
                 GHOSTTY,
                 &[
-                    (window((100, 30), (1600, 960)), (17, 41)),
-                    (window((90, 30), (1440, 960)), (17, 41)),
+                    (window((100, 30), (1600, 960)), Some((17, 41))),
+                    (window((90, 30), (1440, 960)), Some((17, 41))),
                 ],
             ),
             (
@@ -537,23 +568,32 @@ mod tests {
                 tmux(),
                 GHOSTTY,
                 &[
-                    (window((100, 30), (1600, 960)), (17, 41)),
-                    (window((100, 30), (1700, 1260)), (17, 41)),
+                    (window((100, 30), (1600, 960)), Some((17, 41))),
+                    (window((100, 30), (1700, 1260)), Some((17, 41))),
+                ],
+            ),
+            (
+                "tmux's terminal, Ghostty, is resized by less than a row",
+                tmux(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 30), (1700, 1260)), Some((17, 41))),
                 ],
             ),
             (
                 "tmux keeps the cell of the 2x screen it left",
                 tmux(),
                 GHOSTTY_AT_1X,
-                &[(window((100, 30), (1700, 1230)), (8, 20))],
+                &[(window((100, 30), (1700, 1230)), Some((8, 20)))],
             ),
             (
                 "tmux's terminal zooms in",
                 tmux(),
                 GHOSTTY,
                 &[
-                    (window((100, 30), (1700, 1230)), (17, 41)),
-                    (window((80, 24), (1680, 1200)), (21, 50)),
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((80, 24), (1680, 1200)), Some((21, 50))),
                 ],
             ),
         ];
@@ -562,22 +602,22 @@ mod tests {
             assert!(reader.feed(reply), "{run}");
             let boot = frames.first().map(|(window, _)| *window);
             let d = detected(&reader.answer(), &hints, boot);
-            let cell = d.cell.expect("a cell");
             let scene = ratatui::layout::Rect::new(0, 0, 80, 24);
-            let fit = crate::graphics::cutaway_fit(cell, scene.as_size(), density);
+            let kitty = Some(ImageProtocol::Kitty);
+            let plan =
+                crate::graphics::resolve(kitty, Probe::Answered(d), density, scene.as_size());
+            let plan = plan.cutaway().expect("a cutaway");
             let mut cutaway = crate::tui::cutaway::TileCutaway::new(
-                fit.expect("fits"),
-                cell,
-                crate::graphics::Route::direct(ImageProtocol::Kitty, d.tmux),
+                plan.fit,
+                plan.cell,
+                plan.window_cell,
+                plan.route,
                 Box::new(std::io::sink()),
             );
-            for (frame, (window, (w, h))) in frames.iter().enumerate() {
+            for (frame, (window, cell)) in frames.iter().enumerate() {
+                let Some((w, h)) = *cell else { continue };
                 let fitted = cutaway.fit_to(scene, Some(*window)).expect("fits");
-                assert_eq!(
-                    fitted.cell,
-                    CellSize { w: *w, h: *h },
-                    "{run}, frame {frame}"
-                );
+                assert_eq!(fitted.cell, CellSize { w, h }, "{run}, frame {frame}");
             }
         }
     }
@@ -828,6 +868,7 @@ mod tests {
             Probe::Answered(Detected {
                 protocol: Some(ImageProtocol::Iterm2),
                 cell: Some(CellSize { w: 9, h: 18 }),
+                window_cell: Some(CellSize { w: 9, h: 18 }),
                 tmux: false,
                 unanimated: false,
                 named: true,

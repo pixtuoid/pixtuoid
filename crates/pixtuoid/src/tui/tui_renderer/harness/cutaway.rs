@@ -170,6 +170,7 @@ fn armed(
             TileCutaway::new(
                 fit(cols, rows),
                 CELL,
+                None,
                 crate::graphics::Route::direct(protocol, false),
                 Box::new(out),
             )
@@ -586,6 +587,7 @@ fn the_plans_cell_holds_until_the_windows_moves() {
         fit: fit(cols, rows),
         route: crate::graphics::Route::direct(ImageProtocol::Sixel, false),
         cell: CELL,
+        window_cell: None,
         chosen: crate::graphics::Chosen::Answer,
     });
     let office = plan
@@ -610,7 +612,7 @@ fn the_plans_cell_holds_until_the_windows_moves() {
     assert!(wire.take().contains(&whole_tile(CELL)), "zoomed back");
 }
 
-/// A run that starts in the classic reads the window's cell from its first
+/// A run that starts in the classic reads the window's cell with its first
 /// frame, as one starting in the cutaway does: a font zoom before the first
 /// switch to the cutaway refits it to the zoomed cell.
 #[test]
@@ -621,6 +623,8 @@ fn a_zoom_before_the_first_switch_to_the_cutaway_is_still_a_zoom() {
     let scene = office();
     let cadence = ImageProtocol::Sixel.cadence();
     r.render(&scene, t0()).expect("render");
+    // As the loop does after each frame.
+    r.seat_extents();
     let zoomed = CellSize {
         w: CELL.w * 2,
         h: CELL.h * 2,
@@ -659,6 +663,7 @@ fn a_first_frame_with_no_pixels_does_not_pose_as_the_windows_baseline() {
         fit: fit(cols, rows),
         route: crate::graphics::Route::direct(ImageProtocol::Sixel, false),
         cell: CELL,
+        window_cell: None,
         chosen: crate::graphics::Chosen::Answer,
     });
     let office = plan
@@ -1375,6 +1380,7 @@ fn shared_memory_carries_the_tiles_the_escapes_would() {
             Some(TileCutaway::new(
                 fit(cols, rows),
                 CELL,
+                None,
                 crate::graphics::Route::of(ImageProtocol::Kitty, false, shm),
                 Box::new(out),
             )),
@@ -1577,6 +1583,7 @@ fn kitty_transmits_before_the_flush_and_sixel_after() {
                 TileCutaway::new(
                     fit(120, 40),
                     CELL,
+                    None,
                     crate::graphics::Route::direct(protocol, false),
                     Box::new(wire.clone()),
                 )
@@ -2144,6 +2151,7 @@ fn the_pacing_label_follows_what_drew_each_frame() {
         Some(TileCutaway::new(
             fit(140, 60),
             CELL,
+            None,
             crate::graphics::Route::direct(ImageProtocol::Kitty, true),
             Box::new(out),
         )),
@@ -2262,6 +2270,7 @@ fn a_named_classic_boots_in_the_classic_with_the_cutaway_at_hand() {
         fit: fit(140, 60),
         route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
         cell: CELL,
+        window_cell: None,
         chosen: crate::graphics::Chosen::Answer,
     };
     let scene = office();
@@ -2317,6 +2326,7 @@ fn seats_never_outnumber_the_desks_of_a_look_to_return_to() {
         Some(TileCutaway::new(
             fit,
             cell,
+            None,
             crate::graphics::Route::direct(ImageProtocol::Kitty, false),
             Box::new(out),
         )),

@@ -423,6 +423,8 @@ pub(crate) struct CutawayPlan {
     pub(crate) route: Route,
     /// The cell the scale was fitted to.
     pub(crate) cell: CellSize,
+    /// [`Detected::window_cell`].
+    pub(crate) window_cell: Option<CellSize>,
     /// What named the protocol.
     pub(crate) chosen: Chosen,
 }
@@ -564,6 +566,8 @@ pub(crate) struct Detected {
     /// The terminal's cell, from its answer or its window, `None` when neither
     /// gives one.
     pub(crate) cell: Option<CellSize>,
+    /// The window's cell at the probe, which a font zoom is told from.
+    pub(crate) window_cell: Option<CellSize>,
     /// Whether this process runs inside tmux — from the environment, not the
     /// terminal's answer.
     pub(crate) tmux: bool,
@@ -698,6 +702,7 @@ pub(crate) fn resolve(
         fit,
         route: Route::of(protocol, d.tmux, d.shm),
         cell,
+        window_cell: d.window_cell,
         chosen: if forced.is_some() {
             Chosen::Forced
         } else if d.named {
@@ -851,6 +856,7 @@ impl Plan {
                 route,
                 cell,
                 chosen,
+                ..
             }) => {
                 let (protocol, tmux, medium) = (route.protocol(), route.tmux(), route.medium());
                 let shape = protocol.tile();
@@ -1119,6 +1125,7 @@ mod tests {
         Probe::Answered(Detected {
             protocol,
             cell: Some(cell),
+            window_cell: None,
             tmux,
             unanimated: false,
             named: false,
@@ -1318,6 +1325,7 @@ mod tests {
                 route,
                 cell,
                 chosen,
+                ..
             }) = got
             else {
                 panic!("{protocol:?}: {got:?}");
@@ -1698,6 +1706,7 @@ mod tests {
                 Probe::Answered(Detected {
                     protocol: Some(ImageProtocol::Kitty),
                     cell: None,
+                    window_cell: None,
                     tmux: false,
                     unanimated: false,
                     named: false,
@@ -1909,6 +1918,7 @@ mod tests {
                 Probe::Answered(Detected {
                     protocol: None,
                     cell: Some(CELL_8X16),
+                    window_cell: None,
                     tmux: false,
                     unanimated: true,
                     named: false,
@@ -1924,6 +1934,7 @@ mod tests {
                 Probe::Answered(Detected {
                     protocol: Some(ImageProtocol::Kitty),
                     cell: None,
+                    window_cell: None,
                     tmux: false,
                     unanimated: false,
                     named: false,
@@ -1992,6 +2003,7 @@ mod tests {
             Probe::Answered(Detected {
                 protocol: Some(ImageProtocol::Kitty),
                 cell: Some(CELL_8X16),
+                window_cell: None,
                 tmux,
                 unanimated: false,
                 named: false,
@@ -2029,6 +2041,7 @@ mod tests {
         let probe = Probe::Answered(Detected {
             protocol: None,
             cell: Some(CELL_8X16),
+            window_cell: None,
             tmux: false,
             unanimated: true,
             named: false,
