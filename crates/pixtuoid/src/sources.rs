@@ -2220,7 +2220,6 @@ mod tests {
         own_step: None,
         pickup: Pickup::NextStart,
         registers: Vec::new,
-        consumes: &[],
     };
 
     #[test]
