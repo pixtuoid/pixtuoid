@@ -5444,6 +5444,135 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
     }
 }
 
+/// How many squares of `z` there are, each `(x, y, side)` in `map`'s real
+/// pixels, and how many of them the cells of `badge` cover, its line as a
+/// terminal writes it.
+fn z_under_its_badge(
+    z: &[(i32, i32, i32)],
+    badge: &crate::display::Badge,
+    map: crate::display::cells::CellMap,
+) -> (usize, usize) {
+    use crate::display::text::cells;
+    let marker = cells(crate::badge::BADGE_MARKER.encode_utf8(&mut [0; 4]));
+    let line = badge.line_at(marker + cells(badge.name.text()), map);
+    let [w, h] = [map.cell.w, map.cell.h].map(i32::from);
+    let (left, top) = (i32::from(line.x) * w, i32::from(line.y) * h);
+    let (right, bottom) = (left + i32::from(line.w) * w, top + i32::from(line.h) * h);
+    let under = z
+        .iter()
+        .filter(|&&(x, y, side)| x < right && left < x + side && y < bottom && top < y + side);
+    (z.len(), under.count())
+}
+
+/// `check` for one sleeper at a desk of each facing, named for its project,
+/// every 100 ms of its z's cycle: the frame, the layout and the pack, and the
+/// badge the classic hangs.
+fn through_a_sleepers_z(
+    mut check: impl FnMut(&SimFrame, &SceneLayout, &OfficeArt, &crate::display::Badge),
+) {
+    use crate::layout::Facing;
+    for facing in [Facing::South, Facing::North] {
+        let (mut scene, layout, now, pack) = seated_at_every_desk((160, 96));
+        let desk = layout
+            .home_desks
+            .iter()
+            .position(|d| d.facing == facing)
+            .expect("a desk of each facing");
+        scene
+            .agents
+            .retain(|_, s| s.desk == Some(FloorDesk::new(0, desk)));
+        for slot in scene.agents.values_mut() {
+            slot.state = ActivityState::Idle;
+            slot.label = "cc\u{b7}pixtuoid".into();
+        }
+        let mut owned = OwnedSimStores::new();
+        for step in 0..24u64 {
+            let at = now + std::time::Duration::from_millis(100 * step);
+            let (frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, at);
+            let drawn = paint_drawn(&owned, &scene, &layout, &pack, at, &frame);
+            let [badge] = &drawn.badges[..] else {
+                panic!("one agent, one badge: {:?}", drawn.badges)
+            };
+            check(&frame, &layout, &pack, badge);
+        }
+    }
+}
+
+/// In the cutaway a terminal's own cells, which carry the badge there, leave a
+/// sleeper's z whole however far it has risen.
+#[test]
+fn a_terminal_s_badge_cells_leave_the_cutaway_s_z_whole() {
+    use crate::display::cells::{CellMap, CellPx};
+    use crate::render_scale::RenderScale;
+    let theme = crate::theme::theme_by_name("normal").expect("normal theme");
+    let map = CellMap {
+        scale: 8,
+        cell: CellPx { w: 8, h: 16 },
+    };
+    let (mut shown, mut hidden) = (0, Vec::new());
+    through_a_sleepers_z(|frame, layout, pack, _| {
+        let office = crate::display::Office {
+            layout,
+            pack,
+            theme,
+            scale: RenderScale::new(map.scale).expect("nonzero"),
+        };
+        let list = crate::display::compose::tests::list_at(frame, office, 12);
+        let art = i32::from(map.scale / pack.max_density_variant().get());
+        for piece in list.pieces() {
+            let crate::display::PieceKind::Effect(r) = &piece.kind else {
+                continue;
+            };
+            if r.effect.kind != crate::effects::EffectKind::SleepZ {
+                continue;
+            }
+            let mut z = Vec::new();
+            r.look(&mut |p, side, _, _| z.push((p.x * art, p.y * art, side * art)));
+            let (all, under) = z_under_its_badge(&z, &list.badges()[0], map);
+            shown += usize::from(all > 0);
+            if under > 0 {
+                hidden.push((r.effect.phase, format!("{under}/{all}")));
+            }
+        }
+    });
+    assert!(shown > 24, "premise: both sleepers' z's were met: {shown}");
+    assert!(
+        hidden.is_empty(),
+        "the badge covers the z in {} of {shown} frames (ms into its rise, pixels): {hidden:?}",
+        hidden.len()
+    );
+}
+
+/// The same on the classic's half-blocks.
+#[test]
+fn a_terminal_s_badge_cells_leave_the_classic_s_z_whole() {
+    use crate::display::cells::CellMap;
+    use crate::effects::EffectKind;
+    use crate::effects::look::{Inks, plot_effect};
+    let inks = Inks::of(crate::theme::theme_by_name("normal").expect("normal theme"));
+    let (mut shown, mut hidden) = (0, Vec::new());
+    through_a_sleepers_z(|frame, _, _, badge| {
+        let effects = &frame.characters[0].effects;
+        for e in effects.iter().filter(|e| e.kind == EffectKind::SleepZ) {
+            let mut z = Vec::new();
+            plot_effect(e, &inks, &mut |x, y, _, _| {
+                z.push((i32::from(x), i32::from(y), 1));
+            });
+            let (all, under) = z_under_its_badge(&z, badge, CellMap::HALF_BLOCK);
+            shown += usize::from(all > 0);
+            if under > 0 {
+                hidden.push((e.phase, format!("{under}/{all}")));
+            }
+        }
+    });
+    assert!(shown > 24, "premise: both sleepers' z's were met: {shown}");
+    assert!(
+        hidden.is_empty(),
+        "the badge covers the z in {} of {shown} frames (ms into its rise, pixels): {hidden:?}",
+        hidden.len()
+    );
+}
+
 /// A typist keys on the art its seat resolves to: a back-turned desk plays
 /// `typing_back`'s own loop, which a pack may time apart from `typing`'s.
 #[test]

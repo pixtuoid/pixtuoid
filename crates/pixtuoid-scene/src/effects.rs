@@ -61,13 +61,21 @@ pub(crate) struct Effect {
 /// How long a sleep z rises, fading, before it rests unseen for
 /// [`SLEEP_Z_REST_MS`].
 pub(crate) const SLEEP_Z_RISE_MS: u64 = 2000;
+/// How long a sleep z takes to fade in at the head, its strongest once it has.
+pub(crate) const SLEEP_Z_FADE_IN_MS: u64 = 150;
 const SLEEP_Z_REST_MS: u64 = 400;
 const SLEEP_Z_CYCLE_MS: u64 = SLEEP_Z_RISE_MS + SLEEP_Z_REST_MS;
 
-/// The z over a sleeper whose head is at `at`, or `None` while it rests. The
-/// `seed` staggers sleepers so their z's don't rise in lockstep.
+/// The z over a sleeper, or `None` while it rests: `at` is its west column and
+/// the row its foot sets off from. The `seed` staggers sleepers so their z's
+/// don't rise in lockstep.
 pub(crate) fn sleep_z(at: Point, seed: u64, beat: Beat) -> Option<Effect> {
-    let phase = beat.ms().wrapping_add(seed % SLEEP_Z_CYCLE_MS) % SLEEP_Z_CYCLE_MS;
+    let phase = if beat.is_rest() {
+        // The first moment it shows whole: staggered, some would rest unseen.
+        SLEEP_Z_FADE_IN_MS
+    } else {
+        beat.ms().wrapping_add(seed % SLEEP_Z_CYCLE_MS) % SLEEP_Z_CYCLE_MS
+    };
     (phase < SLEEP_Z_RISE_MS).then_some(Effect {
         kind: EffectKind::SleepZ,
         at,
@@ -232,6 +240,19 @@ mod tests {
             sleep_z(AT, seed, at_ms(0)),
             "a whole cycle of seed changes nothing"
         );
+    }
+
+    /// Held wherever its seed puts it in the loop, a sleeper would keep a
+    /// moment that shows no z for as long as the office rests.
+    #[test]
+    fn at_rest_every_sleeper_shows_its_z() {
+        let rest = crate::anim::Motion::Still.beat(std::time::SystemTime::UNIX_EPOCH);
+        let unseen = (0..SLEEP_Z_CYCLE_MS)
+            .filter(|&seed| {
+                sleep_z(AT, seed, rest).is_none_or(|z| look::sleep_z_fade(z.phase).is_none())
+            })
+            .count();
+        assert_eq!(unseen, 0, "seeds of {SLEEP_Z_CYCLE_MS} with no z at rest");
     }
 
     #[test]

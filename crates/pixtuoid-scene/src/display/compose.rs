@@ -424,7 +424,7 @@ fn push_creatures(frame: &SimFrame, office: Office<'_>, order: &mut Vec<(Span, P
         for &effect in effects {
             let riding = crate::display::effects::Riding {
                 effect,
-                head: None,
+                brow: None,
                 pen,
                 inks: crate::effects::look::Inks::of(theme),
             };
@@ -1351,14 +1351,20 @@ fn push_characters(
         let mut riders = riders(
             c,
             &key,
-            crate::display::effects::Head::of(&key, &base, at),
+            crate::display::effects::Brow::of(&key, &base, at),
             scale,
             crate::effects::look::Inks::of(theme),
         );
-        // The sim hung it from the classic's badge; hair and breath move this one.
+        // The sim hung them from the classic's badge; hair and breath move this one.
         for r in &mut riders {
-            if matches!(r.effect.kind, EffectKind::RequiresActionMark { .. }) {
-                r.effect.at = crate::sim::anchors::mark_top_left(anchor, layout);
+            match r.effect.kind {
+                EffectKind::RequiresActionMark { .. } => {
+                    r.effect.at = crate::sim::anchors::mark_top_left(anchor, layout);
+                }
+                EffectKind::SleepZ => {
+                    r.effect.at = crate::sim::anchors::sleep_z_foot(anchor, layout);
+                }
+                _ => {}
             }
         }
         // Dust lies on the ground under its walker; the rest ride over them.
@@ -1391,11 +1397,10 @@ fn push_characters(
     carried
 }
 
-/// `c`'s effects riding `head`, on the grid of the frame `key` draws at `scale`, in `inks`.
 fn riders(
     c: &crate::sim::CharacterPlacement,
     key: &crate::character::CharacterKey,
-    head: Option<crate::display::effects::Head>,
+    brow: Option<crate::display::effects::Brow>,
     scale: RenderScale,
     inks: crate::effects::look::Inks,
 ) -> Vec<crate::display::effects::Riding> {
@@ -1405,7 +1410,7 @@ fn riders(
         .iter()
         .map(|&effect| crate::display::effects::Riding {
             effect,
-            head,
+            brow,
             pen,
             inks,
         })

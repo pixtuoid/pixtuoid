@@ -892,6 +892,10 @@ fn looks_keep_their_places(s: u16) {
         scale,
     };
     let mut frame = capped(frames.last().expect("a seated frame").clone(), &pack);
+    for agent in &mut frame.agents {
+        // An ordinary name, whose badge is wider than its figure.
+        agent.label = "cc·pixtuoid".into();
+    }
     let cap = frame.characters[0].effects[0];
     for c in &mut frame.characters {
         c.effects = every_effect(c.top_left);
@@ -1099,87 +1103,6 @@ fn a_strike_lifts_the_room_and_its_glass_most() {
         assert!(
             bolted > 0,
             "at scale {s} the bolt lit no glass past the room"
-        );
-    }
-}
-
-/// A rider's head, which the z floats beside, is its figure's top painted row
-/// over its head mark's column, turned with the figure, at the density the art
-/// is drawn at and at the base art's, for a sitter whose hair rises off their
-/// frame's top.
-#[test]
-fn a_riders_head_is_its_figures_top_row() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let densest = RenderScale::from(test_office().max_density_variant());
-    let (layout, pack, mut frame) = (0..64)
-        .find_map(|i| {
-            let id = pixtuoid_core::AgentId::from_transcript_path(&format!("/rider/{i}.jsonl"));
-            let (layout, pack, frames, _) =
-                sit_down_as(test_office(), crate::layout::Facing::South, 2, id);
-            let frame = frames.last()?.clone();
-            let c = frame.characters.first()?;
-            let agent = &frame.agents[c.agent_idx];
-            let pose = crate::character::SpritePose::of(c, agent, theme);
-            let crest = crate::character::character_key(pose, agent, &pack, densest)
-                .dress
-                .map(|d| d.crest);
-            crest
-                .is_some_and(|crest| crest != 0)
-                .then_some((layout, pack, frame))
-        })
-        .expect("premise: a style moves the hair's top off the frame's");
-    for (scale, flip) in [RenderScale::ONE, densest]
-        .into_iter()
-        .flat_map(|s| [(s, false), (s, true)])
-    {
-        for c in &mut frame.characters {
-            c.effects = vec![crate::effects::subagent_cap(c.top_left, EVERY_CAP)];
-            c.flip_x = flip;
-        }
-        let office = Office {
-            layout: &layout,
-            pack: &pack,
-            theme,
-            scale,
-        };
-        let list = list_at(&frame, office, 12);
-        let figure = list
-            .pieces()
-            .iter()
-            .find(|p| matches!(p.kind, PieceKind::Character { .. }))
-            .expect("the figure");
-        let [a, b] =
-            painted_over_two_fills(&figure.kind, &layout, &pack, &Recolours::of(theme), scale);
-        let top = (0..a.height())
-            .find(|&y| (0..a.width()).any(|x| a.get(x, y) != UNDER[0] || b.get(x, y) != UNDER[1]))
-            .expect("the figure paints");
-        let riding = list
-            .pieces()
-            .iter()
-            .find_map(|p| match p.kind {
-                PieceKind::Effect(riding) => Some(riding),
-                _ => None,
-            })
-            .expect("the rider");
-        let head = match riding.head.expect("a head to float beside") {
-            crate::display::effects::Head::Base(head)
-            | crate::display::effects::Head::Dressed { crest: head, .. } => head,
-        };
-        let top = riding.pen.art_of_buffer(crate::display::pen::BufferPx(top));
-        assert_eq!(head.y, i32::from(top.0), "at scale {}", scale.get());
-        let c = &frame.characters[0];
-        let art = crate::pack::densest_frame(&pack, c.anim_name, c.frame_idx, scale);
-        let (d, mark) = (art.density.get(), art.head.expect("a head mark").x);
-        let x = if flip {
-            art.logical.0 * d - 1 - mark
-        } else {
-            mark
-        };
-        assert_eq!(
-            head.x,
-            i32::from(c.top_left.x * d + x),
-            "at scale {}, flipped: {flip}",
-            scale.get()
         );
     }
 }

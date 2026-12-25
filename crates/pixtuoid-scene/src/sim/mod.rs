@@ -35,7 +35,7 @@ use crate::walk::WalkState;
 
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::pack::{desk_art, desk_art_top};
-use anchors::{badge_anchor, inside_insets, mark_top_left, with_breath};
+use anchors::{badge_anchor, inside_insets, mark_top_left, sleep_z_foot, with_breath};
 use seat::{Seat, settle_seat};
 
 pub(crate) mod anchors;
@@ -578,16 +578,17 @@ fn pet_placement(
     };
     let size = pack_frame_size(pack, anim_name, frame_idx);
     let pos = inside_insets(layout, Pivot::Center, at, size);
+    let flip = walk.heads_west() != drawn_west;
     Some(PetPlacement {
         kind,
         pos,
         sort_row: creature_row(pos, size.h, walk.carried()),
-        flip: walk.heads_west() != drawn_west,
+        flip,
         anim_name,
         frame_idx,
         effects: pet_effects(
             kind,
-            pos,
+            (pos, size, flip),
             anim_name,
             petted.map(|p| if hearts_rise { p.elapsed_ms(now) } else { 0 }),
             beat,
@@ -599,20 +600,31 @@ fn pet_placement(
 /// Staggers the pet's sleep z off every sleeper's at its desk.
 const PET_SLEEP_Z_SEED: u64 = 0xCAFE;
 
-/// What rides on a `kind` pet at `pos` drawn as `anim_name`: hearts while it
-/// is being petted, `petted_ms` in, else a z while it sleeps.
+/// What rides on a `kind` pet centred at `pos`, its `anim_name` frame `size` big
+/// and mirrored when `flip`: hearts while it is being petted, `petted_ms` in,
+/// else a z over its head while it sleeps.
 pub(crate) fn pet_effects(
     kind: PetKind,
-    pos: Point,
+    (pos, size, flip): (Point, Size, bool),
     anim_name: Piece,
     petted_ms: Option<u64>,
     beat: Beat,
 ) -> Vec<Effect> {
     match petted_ms {
         Some(ms) => effects::pet_hearts(pos, ms).collect(),
-        None if anim_name == kind.sleep_anim() => effects::sleep_z(pos, PET_SLEEP_Z_SEED, beat)
-            .into_iter()
-            .collect(),
+        None if anim_name == kind.sleep_anim() => {
+            let Point { x, y } =
+                crate::layout::anchored_top_left(Pivot::Center, pos, size.w, size.h);
+            // Its sleep is drawn with the head at the west end.
+            let past_the_head = size.w.saturating_sub(effects::look::SLEEP_Z_1X.width());
+            let at = Point {
+                x: x + if flip { past_the_head } else { 0 },
+                y,
+            };
+            effects::sleep_z(at, PET_SLEEP_Z_SEED, beat)
+                .into_iter()
+                .collect()
+        }
         None => Vec::new(),
     }
 }
@@ -838,10 +850,10 @@ pub(crate) struct Cues {
 }
 
 /// What rides on the figure whose frame stands at `top_left` this tick, in
-/// paint order: dust underfoot, the `cap` it wears, then a sleeper's z or a
-/// waiter's `mark`.
+/// paint order: dust underfoot, the `cap` it wears, then a sleeper's z off
+/// `z_foot` or a waiter's `mark`.
 pub(crate) fn character_effects(
-    top_left: Point,
+    (top_left, z_foot): (Point, Point),
     cues: Cues,
     (cap, mark): (Option<Effect>, Option<Effect>),
     beat: Beat,
@@ -854,7 +866,7 @@ pub(crate) fn character_effects(
     out.extend(cap);
     out.extend(
         cues.sleep_seed
-            .and_then(|seed| effects::sleep_z(top_left, seed, beat)),
+            .and_then(|seed| effects::sleep_z(z_foot, seed, beat)),
     );
     out.extend(mark);
     out
@@ -1142,7 +1154,8 @@ pub(crate) fn resolve_characters(
             let at = mark_top_left(p.label_anchor, layout);
             effects::requires_action_mark(at, pack.inner().character_outline())
         });
-        p.effects = character_effects(p.top_left, *cues, (cap, mark), beat);
+        let z_foot = sleep_z_foot(p.label_anchor, layout);
+        p.effects = character_effects((p.top_left, z_foot), *cues, (cap, mark), beat);
     }
 
     (
@@ -1354,10 +1367,11 @@ mod tests {
             sleep_seed: Some(0),
             planted_foot: Some(0),
         };
-        let kinds: Vec<K> = character_effects(at, cues, (Some(cap), Some(mark)), Beat::at_ms(0))
-            .iter()
-            .map(|e| e.kind)
-            .collect();
+        let kinds: Vec<K> =
+            character_effects((at, at), cues, (Some(cap), Some(mark)), Beat::at_ms(0))
+                .iter()
+                .map(|e| e.kind)
+                .collect();
         assert_eq!(kinds, [K::WalkingDust, cap.kind, K::SleepZ, mark.kind]);
     }
 

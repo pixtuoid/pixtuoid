@@ -1310,6 +1310,51 @@ mod tests {
         assert!(slept > 0, "with every agent idle a resting pet sleeps");
     }
 
+    /// A sleeping pet's z rises clear of its art, over the half its head is on:
+    /// its sleep is drawn with the head at the west end.
+    #[test]
+    fn a_sleeping_pets_z_rises_over_its_head() {
+        use crate::effects::look::{Inks, plot_effect};
+        use crate::layout::{Pivot, anchored_top_left};
+        let inks = Inks::of(&crate::theme::NORMAL);
+        let pack = test_pack();
+        let scene = SceneState::default();
+        for &kind in PetKind::ALL {
+            let pet = Pet::defaulted(kind);
+            let mut office = Office::new(192, 80);
+            let (mut west, mut east) = (0, 0);
+            for ms in (0..PET_REST_MS * 40).step_by(500) {
+                let p = office
+                    .frame(&scene, Some(&pet), None, ms)
+                    .pet
+                    .expect("drawn");
+                if p.anim_name != kind.sleep_anim() {
+                    continue;
+                }
+                let size = crate::sim::pack_frame_size(&pack, p.anim_name, p.frame_idx);
+                let art = anchored_top_left(Pivot::Center, p.pos, size.w, size.h);
+                let half = size.w / 2;
+                let head =
+                    art.x + if p.flip { half } else { 0 }..art.x + half * (1 + u16::from(p.flip));
+                for e in &p.effects {
+                    plot_effect(e, &inks, &mut |x, y, _, _| {
+                        *(if p.flip { &mut east } else { &mut west }) += 1;
+                        assert!(
+                            head.contains(&x) && y < art.y,
+                            "{kind:?} at +{ms}ms: the z paints ({x}, {y}), off its head's \
+                             columns {head:?} over row {}",
+                            art.y
+                        );
+                    });
+                }
+            }
+            assert!(
+                west > 0 && east > 0,
+                "{kind:?} sleeps facing both ways: {west}/{east}"
+            );
+        }
+    }
+
     /// Whether `p` faces east as it is drawn.
     fn drawn_facing_east(pack: &OfficeArt, p: &crate::sim::PetPlacement) -> bool {
         faces_east(pack, &pack.piece(p.anim_name).frames()[p.frame_idx]) != p.flip

@@ -154,7 +154,7 @@ mod tests {
     }
 
     fn top_lit(buf: &RgbBuffer, head: Point, bg: Rgb) -> Option<(u16, Rgb)> {
-        let zx = head.x + 5;
+        let zx = head.x;
         (0..head.y).find_map(|y| {
             let p = buf.get(zx, y);
             (p != bg).then_some((y, p))
@@ -165,7 +165,7 @@ mod tests {
     fn sleep_z_dims_as_it_rises_then_rests() {
         let head = Point { x: 20, y: 30 };
         let bg = Rgb { r: 0, g: 0, b: 0 };
-        let zx = head.x + 5;
+        let zx = head.x;
 
         let low = render(head, 200);
         let low_px = low.get(zx, head.y - 3);
