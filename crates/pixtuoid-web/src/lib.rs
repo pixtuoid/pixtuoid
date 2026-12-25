@@ -356,8 +356,8 @@ impl Office {
             w: px(px_w),
             h: px(px_h),
         };
-        let natural = px(px_h.saturating_add(FRAMING_UNITS_H / 2) / FRAMING_UNITS_H)
-            .max(MIN_UPSCALE.saturating_mul(d));
+        let natural = (f64::from(px_h) / f64::from(FRAMING_UNITS_H))
+            .max(f64::from(MIN_UPSCALE.saturating_mul(d)));
         let natural = PixelFit::at_least_density(natural, density, surface)
             .scale()
             .get();
@@ -985,15 +985,28 @@ mod tests {
 
     #[test]
     fn a_laptop_frames_the_office_near_its_target_height() {
+        assert_eq!(fit_of(&office(), (1440, 900)), (180, 113, 8));
+    }
+
+    /// Up to 8K, a surface twice as wide as it is tall takes the whole upscale
+    /// nearest by ratio to `FRAMING_UNITS_H` units tall, `MIN_UPSCALE` at the
+    /// least, wherever the office lays out at it.
+    #[test]
+    fn every_height_takes_the_nearest_whole_upscale() {
         let o = office();
-        assert_eq!(fit_of(&o, (1440, 900)), (180, 113, 8));
-        // The nearest whole upscale keeps the framing within the √2 `PixelFit`'s
-        // ratio rule allows, wherever neither floor binds.
-        for &(pw, ph) in SURFACES {
-            let (_, uh, s) = fit_of(&o, (pw, ph));
-            if s > u32::from(MIN_UPSCALE) * u32::from(o.fit.density().get()) {
-                let (lo, hi) = (uh.min(FRAMING_UNITS_H), uh.max(FRAMING_UNITS_H));
-                assert!(hi * hi <= 2 * lo * lo, "{pw}x{ph}: {uh} units tall");
+        let d = u32::from(o.fit.density().get());
+        for ph in 1..=4320u32 {
+            let pw = 2 * ph;
+            let exact = f64::from(ph) / f64::from(FRAMING_UNITS_H);
+            let asked = exact.max(f64::from(u32::from(MIN_UPSCALE) * d));
+            let off = |s: u32| (f64::from(s) / asked).max(asked / f64::from(s));
+            let nearest = (1..=16)
+                .map(|upscale| upscale * d)
+                .min_by(|&a, &b| off(a).total_cmp(&off(b)))
+                .expect("sixteen upscales");
+            if lays_out((pw.div_ceil(nearest), ph.div_ceil(nearest))) {
+                let (_, _, s) = fit_of(&o, (pw, ph));
+                assert_eq!(s, nearest, "{pw}x{ph} asks for {asked} px a unit");
             }
         }
     }
