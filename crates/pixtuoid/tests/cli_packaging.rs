@@ -389,9 +389,10 @@ fn built_shim() -> std::path::PathBuf {
     shim
 }
 
-/// A CI runner has these DLLs ([the VC++ runtime](https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md#microsoft-visual-c)
-/// installed, OpenGL from Windows), so a binary that needs one still starts there
-/// and only its import table shows it.
+/// A CI runner has these DLLs, [the VC++ runtime](https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md#microsoft-visual-c)
+/// installed and [OpenGL's](https://learn.microsoft.com/en-us/windows/win32/api/wingdi/nf-wingdi-wglcreatecontext#requirements)
+/// from Windows, so a binary that needs one still starts there and only its
+/// import table shows it.
 #[cfg(all(windows, target_env = "msvc"))]
 #[test]
 fn neither_binary_imports_the_vc_runtime_or_opengl() {
