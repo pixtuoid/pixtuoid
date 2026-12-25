@@ -20,16 +20,10 @@
 //
 // GATEWAY IDENTITY (`gatewayPort`): OpenClaw supports several isolated gateways
 // per host, each on its own base port, so the port is the runtime identity
-// pixtuoid keys a mascot on. `gateway_start`'s REAL bound port is the only
-// authoritative source — a `--port` override reaches NEITHER
-// `api.config.gateway.port` NOR `OPENCLAW_GATEWAY_PORT` — and only a gateway's
-// process gets one. `openclaw agent exec` loads this plugin too, and runs a turn's
-// hooks in a process of its own
-// (https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/agent.md?plain=1#L39,
-// https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/agent.md?plain=1#L63),
-// so a port guessed there books that turn on a gateway that had no part in it.
-// Nothing is sent until a hook carries the port; a reload that first loads or
-// replaces this plugin replays `gateway_start` for it
+// pixtuoid keys a mascot on. `gateway_start`'s REAL bound port is its only
+// source: a `--port` override reaches NEITHER `api.config.gateway.port` NOR
+// `OPENCLAW_GATEWAY_PORT`. A reload that first loads or replaces this plugin
+// replays the hook for it
 // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
 // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L210-L219,
 // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L370-L383).
@@ -56,30 +50,8 @@ const HOOK_PATH = "{{HOOK_PATH_JSON}}";
 // below is the run's outcome, so nothing downstream can read the ambiguous one.
 const ALLOW = /** @type {const} */ (["runId", "sessionId"]);
 
-const MAX_TCP_PORT = 65535;
-
-// The bound port of the gateway this process is, `null` while no hook has said so.
-/** @type {number | null} */
-let gatewayPort = null;
-
-/**
- * @param {unknown} n
- * @returns {n is number}
- */
-function validPort(n) {
-  return Number.isInteger(n) && /** @type {number} */ (n) > 0 && /** @type {number} */ (n) <= MAX_TCP_PORT;
-}
-
-/**
- * @param {HookEvent | undefined} ev
- * @param {HookContext | undefined} ctx
- */
-function notePort(ev, ctx) {
-  const observed = [ev && ev.port, ctx && ctx.port];
-  for (const p of observed) {
-    if (validPort(p)) gatewayPort = p;
-  }
-}
+/** @type {number | undefined} */
+let gatewayPort;
 
 // The runs whose LATEST model call failed — on the embedded runner the only place a
 // provider failure shows
@@ -117,8 +89,14 @@ function noteModelCall(ev) {
  */
 function forward(type, ev, ctx) {
   try {
-    notePort(ev, ctx);
-    if (gatewayPort === null) return;
+    if (type === "gateway_start") gatewayPort = ev?.port;
+    // No fallback port: `openclaw agent exec` loads this plugin and runs a turn's
+    // hooks in a process of its own
+    // (https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/agent.md?plain=1#L39,
+    // https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/agent.md?plain=1#L63),
+    // so a port read from the config or the environment would show that turn on a
+    // gateway that never ran it.
+    if (gatewayPort === undefined) return;
     /** @type {Record<string, unknown>} */
     const payload = { type };
     for (const k of ALLOW) {

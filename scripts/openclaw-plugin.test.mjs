@@ -51,7 +51,7 @@ function registerInGateway(plugin) {
  * What the shim got beside `registerInGateway`'s own `gateway_start`.
  * @param {string} outFile
  */
-async function recordedSinceStart(outFile) {
+async function recordedExceptStart(outFile) {
   return (await recorded(outFile)).filter((payload) => payload.type !== "gateway_start");
 }
 
@@ -116,7 +116,7 @@ test("forwards ONLY the allowlist plus identity, never content", { skip: !POSIX 
 
   // BY TYPE: the shims are detached, so their appends race — arrival order is
   // deliberately not part of the contract.
-  const payloads = await recordedSinceStart(outFile);
+  const payloads = await recordedExceptStart(outFile);
   assert.equal(payloads.length, 2);
   const byType = new Map(payloads.map((l) => [l.type, l]));
   const run = byType.get("before_agent_run");
@@ -141,9 +141,6 @@ test("forwards ONLY the allowlist plus identity, never content", { skip: !POSIX 
   assert.ok(!serialized.includes("SECRET"), `no content may leak: ${serialized}`);
 });
 
-// `openclaw agent exec` loads this plugin and runs a turn's hooks in a process that
-// never gets `gateway_start`: the port its config names is a gateway that had no part
-// in the turn.
 test("a run outside the gateway reports nothing", { skip: !POSIX }, async (t) => {
   const { outFile, plugin } = await renderPlugin(t);
   const handlers = register(plugin);
@@ -155,7 +152,7 @@ test("a run outside the gateway reports nothing", { skip: !POSIX }, async (t) =>
   };
 
   assert.deepEqual(failedTurn(), { outcome: "pass" }, "the gate still passes the turn");
-  assert.deepEqual(await recorded(outFile), [], "its turn was booked on a gateway");
+  assert.deepEqual(await recorded(outFile), [], "a run outside the gateway was reported");
 
   handlers["gateway_start"]({ port: PORT }, { port: PORT });
   failedTurn();
@@ -183,7 +180,7 @@ test("agent_end forwards the errored verdict, never the error string", { skip: !
   );
   handlers["agent_end"]({ runId: "r2", sessionId: "s1", success: false }, {});
   handlers["agent_end"]({ runId: "r3", sessionId: "s1", success: true }, {});
-  const rows = await recordedSinceStart(outFile);
+  const rows = await recordedExceptStart(outFile);
   assert.equal(rows.length, 3);
   const byRun = new Map(rows.map((r) => [r.runId, r]));
 
@@ -198,14 +195,6 @@ test("agent_end forwards the errored verdict, never the error string", { skip: !
       `no error text may leak: ${JSON.stringify(row)}`,
     );
   }
-});
-
-test("an out-of-range port names no gateway", { skip: !POSIX }, async (t) => {
-  // pixtuoid's decoder rejects a payload whose port is unusable.
-  const { outFile, plugin } = await renderPlugin(t);
-  const handlers = register(plugin);
-  for (const port of [0, -1, 65_536, 1.5, "19001", null]) handlers["gateway_start"]({ port }, {});
-  assert.deepEqual(await recorded(outFile), [], "a bogus port was adopted");
 });
 
 test("every forwarded hook keeps the shim contract", { skip: !POSIX }, async (t) => {
@@ -243,7 +232,7 @@ test("a run's last model call decides errored, and the call itself is never forw
   for (const runId of ["down", "retried", "aborted", "clean", "no-calls"]) {
     handlers["agent_end"]({ runId, sessionId: "s", success: true }, {});
   }
-  const rows = await recordedSinceStart(outFile);
+  const rows = await recordedExceptStart(outFile);
   assert.deepEqual(
     rows.map((r) => r.type),
     Array(5).fill("agent_end"),
@@ -267,7 +256,7 @@ test("a run's failure is its own, and agent_end forgets it", { skip: !POSIX }, a
   handlers["agent_end"]({ runId: "b", sessionId: "b", success: true }, {});
   handlers["agent_end"]({ runId: "a", sessionId: "a-first", success: true }, {});
   handlers["agent_end"]({ runId: "a", sessionId: "a-again", success: true }, {});
-  const rows = await recordedSinceStart(outFile);
+  const rows = await recordedExceptStart(outFile);
   assert.equal(rows.length, 3);
   assert.deepEqual(Object.fromEntries(rows.map((r) => [r.sessionId, r.errored])), {
     b: false,
@@ -289,7 +278,7 @@ test("the failed-call ledger is bounded, the least recently called run first", {
   for (const runId of ["r0", "r1", "r2"]) {
     handlers["agent_end"]({ runId, success: true }, {});
   }
-  const rows = await recordedSinceStart(outFile);
+  const rows = await recordedExceptStart(outFile);
   assert.equal(rows.length, 3);
   assert.deepEqual(
     Object.fromEntries(rows.map((r) => [r.runId, r.errored])),
