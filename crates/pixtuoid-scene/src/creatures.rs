@@ -249,6 +249,9 @@ pub(crate) struct CreatureWalk {
     /// The roams begun: the next destination is draw `roams + 1`.
     roams: u64,
     advanced_at: SystemTime,
+    /// Whether its last step sideways was to the west: the way a pet faces on a
+    /// stretch straight up or down, at rest and in hand.
+    heads_west: bool,
 }
 
 impl CreatureWalk {
@@ -263,6 +266,7 @@ impl CreatureWalk {
             seed,
             roams: 0,
             advanced_at: now,
+            heads_west: true,
         }
     }
 
@@ -294,6 +298,11 @@ impl CreatureWalk {
     /// Whether it is on a leg at `now`.
     pub(crate) fn walks_at(&self, now: SystemTime) -> bool {
         self.stance(now).is_some_and(|s| s.walking.is_some())
+    }
+
+    /// Whether a pet on this walk faces west.
+    pub(crate) fn heads_west(&self) -> bool {
+        self.heads_west
     }
 
     /// Whether a pointer holds it.
@@ -391,19 +400,33 @@ impl CreatureWalk {
         })
     }
 
-    /// Re-seated at its latest draw on `layout` from `now`, its points stale,
-    /// rather than replaying the walks that would have taken it there.
-    pub(crate) fn reseat(&mut self, layout: &SceneLayout, now: SystemTime) {
-        self.phase = match self.phase {
-            Phase::Leaving(_) | Phase::Gone => Phase::Gone,
+    /// At rest from `now` where it stands or where its walk was heading, and
+    /// gone if that was out: a walk nobody saw end is not replayed.
+    fn settle(&mut self, now: SystemTime) {
+        let at = match &self.phase {
+            Phase::Leaving(_) | Phase::Gone => {
+                self.phase = Phase::Gone;
+                return;
+            }
             // the pointer still holds it
-            Phase::Carried { at } => Phase::Carried { at },
-            _ => Phase::Resting {
-                at: walkable_target(layout, self.seed, self.roams),
-                since: now,
-                walked_ms: 0,
-            },
+            Phase::Carried { .. } => return,
+            Phase::Resting { at, .. } => *at,
+            Phase::Walking(w) => w.to,
         };
+        self.phase = Phase::Resting {
+            at,
+            since: now,
+            walked_ms: 0,
+        };
+    }
+
+    /// [Settled](Self::settle) at its latest draw on a new `layout`, on which
+    /// a point of the last one may lie in furniture.
+    pub(crate) fn reseat(&mut self, layout: &SceneLayout, now: SystemTime) {
+        self.settle(now);
+        if let Phase::Resting { at, .. } = &mut self.phase {
+            *at = walkable_target(layout, self.seed, self.roams);
+        }
     }
 
     /// Advanced to `timing`; `None` once a leaving creature is out.
@@ -412,7 +435,7 @@ impl CreatureWalk {
     /// the beat ([`Phase::Resting`]): a still tier starts none, while a walk
     /// under way finishes on the wall clock. Unadvanced past
     /// [`STALE_RESUME_GAP_BASE_MS`] its floor was off screen, and it
-    /// [re-seats](Self::reseat).
+    /// [settles](Self::settle).
     pub(crate) fn step(
         &mut self,
         roam: Roam,
@@ -421,7 +444,7 @@ impl CreatureWalk {
     ) -> Option<Stance> {
         let Timing { now, beat } = timing;
         if elapsed_ms(now, self.advanced_at) > STALE_RESUME_GAP_BASE_MS {
-            self.reseat(ground.layout, now);
+            self.settle(now);
         }
         self.advanced_at = now;
         match &self.phase {
@@ -457,7 +480,13 @@ impl CreatureWalk {
                     Phase::Walking,
                 );
         }
-        self.stance(now)
+        let stance = self.stance(now)?;
+        if let Some(segment) = stance.walking
+            && segment.to().x != segment.from().x
+        {
+            self.heads_west = segment.to().x < segment.from().x;
+        }
+        Some(stance)
     }
 
     /// This rest's length, about [`Roam::rest_ms`] and seeded per roam so two
@@ -799,7 +828,7 @@ mod tests {
 
     /// The walker's own ground: a walking creature is always on a cell its
     /// router routes, and a resting one on clear floor no sprite paints over,
-    /// from its home, through its roams, and re-seated after its floor was
+    /// from its home, through its roams, and settled after its floor was
     /// off screen; the narrow offices whose walls close off pockets too.
     #[test]
     fn a_creature_walks_routed_ground_and_rests_on_clear_floor() {
@@ -920,8 +949,8 @@ mod tests {
         );
     }
 
-    /// A floor back on screen after a while re-seats its creatures where they
-    /// would rest, rather than replaying the walks it missed.
+    /// A floor back on screen after a while settles its creatures where they
+    /// stood or were heading, rather than replaying the walks it missed.
     #[test]
     fn an_off_screen_floor_resumes_without_replaying_its_walks() {
         let pack = test_pack();
@@ -943,7 +972,7 @@ mod tests {
         assert_eq!(
             first.at,
             walkable_target(&l, 5, roams),
-            "re-seated at its latest draw"
+            "settled where it stood or was heading"
         );
         assert!(
             resumed
@@ -1272,6 +1301,86 @@ mod tests {
             "the walks sampled head both ways: {west}/{east}"
         );
         assert!(slept > 0, "with every agent idle a resting pet sleeps");
+    }
+
+    /// Whether `p` faces east as it is drawn.
+    fn drawn_facing_east(pack: &OfficeArt, p: &crate::sim::PetPlacement) -> bool {
+        faces_east(pack, &pack.piece(p.anim_name).frames()[p.frame_idx]) != p.flip
+    }
+
+    /// A pet that stops goes on facing the way it walked.
+    #[test]
+    fn a_pet_that_stops_faces_where_it_walked() {
+        use crate::character::test_support::make_slot;
+        use pixtuoid_core::AgentId;
+        let pack = test_pack();
+        let mut office = Office::new(192, 80);
+        // somebody at work, so the cat sits, its eye open
+        let id = AgentId::from_transcript_path("/works.jsonl");
+        let mut scene = SceneState::uniform(4);
+        scene
+            .agents
+            .insert(id, make_slot(id, ActivityState::Running { item: None }));
+        let cat = Pet::defaulted(PetKind::Cat);
+        let mut walked = None;
+        let (mut west, mut east) = (0, 0);
+        for ms in (0..600_000).step_by(PAINT_FRAME_MS as usize) {
+            let p = office
+                .frame(&scene, Some(&cat), None, ms)
+                .pet
+                .expect("drawn");
+            let facing = drawn_facing_east(&pack, &p);
+            if p.anim_name == PetKind::Cat.walk_anim().piece() {
+                walked = Some(facing);
+                continue;
+            }
+            assert_eq!(p.anim_name, PetKind::Cat.sit_anim(), "premise: it sits");
+            let Some(walked) = walked.take() else {
+                continue;
+            };
+            assert_eq!(
+                facing, walked,
+                "facing east, as it stopped at +{ms}ms and as it last walked"
+            );
+            if walked { east += 1 } else { west += 1 }
+        }
+        assert!(
+            west > 0 && east > 0,
+            "the stops sampled end walks both ways: {west}/{east}"
+        );
+    }
+
+    /// A pet petted on its way goes on facing the way it walked.
+    #[test]
+    fn a_petted_pet_faces_where_it_walked() {
+        let pack = test_pack();
+        let mut office = Office::new(192, 80);
+        let scene = SceneState::default();
+        let dog = Pet::defaulted(PetKind::Dog);
+        let walking_at = (0..300_000)
+            .step_by(PAINT_FRAME_MS as usize)
+            .find(|&ms| {
+                let p = office
+                    .frame(&scene, Some(&dog), None, ms)
+                    .pet
+                    .expect("drawn");
+                p.anim_name == PetKind::Dog.walk_anim().piece() && drawn_facing_east(&pack, &p)
+            })
+            .expect("the dog walks east");
+        let ms = walking_at + PAINT_FRAME_MS;
+        let petting = PetState {
+            petted_at: at(ms),
+            kind: PetKind::Dog,
+        };
+        let p = office
+            .frame(&scene, Some(&dog), Some(&petting), ms)
+            .pet
+            .expect("drawn");
+        assert_eq!(p.anim_name, PetKind::Dog.sit_anim(), "premise: it sits");
+        assert!(
+            drawn_facing_east(&pack, &p),
+            "petted, it turned to the west"
+        );
     }
 
     fn lobsters(f: &SimFrame) -> Vec<(Point, Piece)> {
@@ -1679,13 +1788,19 @@ mod tests {
 
     /// Whether `f`'s eye (the bundled pack's `e`) sits east of its middle.
     fn faces_east(pack: &OfficeArt, f: &crate::sprite::Frame) -> bool {
-        let eye = pack.palette().get('e').flatten();
+        sits_east(pack, 'e', f)
+    }
+
+    /// Whether what `f` draws in `key` sits, on the whole, east of its middle.
+    fn sits_east(pack: &OfficeArt, key: char, f: &crate::sprite::Frame) -> bool {
+        let ink = pack.palette().get(key).flatten();
         let xs: Vec<u32> = (0..f.height())
             .flat_map(|y| (0..f.width()).map(move |x| (x, y)))
-            .filter(|&(x, y)| f.get(x, y).copied().flatten() == eye)
+            .filter(|&(x, y)| f.get(x, y).copied().flatten() == ink)
             .map(|(x, _)| u32::from(x))
             .collect();
-        !xs.is_empty() && xs.iter().sum::<u32>() * 2 > xs.len() as u32 * u32::from(f.width())
+        assert!(!xs.is_empty(), "nothing drawn in {key}");
+        xs.iter().sum::<u32>() * 2 > xs.len() as u32 * u32::from(f.width())
     }
 
     /// Every pet's walk faces east, the way `sim::pet_placement` flips it west. (Its
@@ -1741,6 +1856,28 @@ mod tests {
             let master = &pack.inner().variants_of(kind.walk_anim().piece())[&n];
             for (i, f) in master.frames().iter().enumerate() {
                 assert!(faces_east(&pack, f), "{name} {i} faces west");
+            }
+        }
+    }
+
+    /// Every pet's rest master faces west, the way `sim::pet_placement` flips
+    /// it east: told by the dark of its nose and its shut eye (the bundled
+    /// pack's `u`), since a sleeper shows no `e`.
+    #[test]
+    fn every_pet_rest_master_faces_west() {
+        let pack = test_pack();
+        let n = pack.max_density_variant();
+        for rest in PetKind::ALL
+            .iter()
+            .flat_map(|k| [k.sit_anim(), k.sleep_anim()])
+        {
+            let master = &pack.inner().variants_of(rest)[&n];
+            for (i, f) in master.frames().iter().enumerate() {
+                assert!(
+                    !sits_east(&pack, 'u', f),
+                    "{}@{n}x {i} faces east",
+                    rest.name()
+                );
             }
         }
     }
