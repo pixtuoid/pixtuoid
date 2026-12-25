@@ -4327,10 +4327,11 @@ BUILDINGS = {
 
 
 # ---- the creatures: each species' master placed by hand at `S`, its 1x read from it
-# Every frame faces east: `sim::pet_placement` flips a walk heading west. A master is
-# the art itself, key by key; the 1x frame is that master read block by block
-# (`creature_cell`), with `CREATURE_FIXES` setting the cells the reading gets
-# wrong, so the classic and the cutaway draw one animal.
+# A pet's walks face east and its rests west: `sim::pet_placement` turns each to
+# where the pet last headed. A master is the art itself, key by key; the 1x frame
+# is that master read block by block (`creature_cell`), with `CREATURE_FIXES`
+# setting the cells the reading gets wrong, so the classic and the cutaway draw
+# one animal.
 CAT_FUR, CAT_FUR_SH, CAT_FUR_LT, CAT_DARK, CAT_PALE = "t", "ţ", "Ţ", "u", "w"
 DOG_COAT_SH, DOG_COAT_LT, DOG_TONGUE = "ƭ", "Ƭ", "R"
 SHELL, SHELL_SH, SHELL_LT, CLAW, CLAW_SH, CLAW_LT = "o", "ȼ", "Ȼ", "A", "ǩ", "Ǩ"
