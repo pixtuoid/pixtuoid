@@ -15,7 +15,8 @@ expression: events
     tool_use_id: call_00U9Npw2v_2rMBk7
     detail:
       Generic:
-        display: exec
+        tool: exec
+        target: ~
 - ToolUseEnd:
     agent_id: 11512229085509696556
     tool_use_id: call_00U9Npw2v_2rMBk7
@@ -28,7 +29,8 @@ expression: events
     tool_use_id: call_hermetic_wait_cell_1
     detail:
       Generic:
-        display: wait
+        tool: wait
+        target: ~
 - ToolUseEnd:
     agent_id: 11512229085509696556
     tool_use_id: call_hermetic_wait_cell_1

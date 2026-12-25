@@ -24,7 +24,8 @@ expression: events
     tool_use_id: 47a0fc9c-6ff1-4626-8976-44cfb36118e6
     detail:
       Generic:
-        display: "read: NOTE.txt"
+        tool: read
+        target: NOTE.txt
 - Identity:
     agent_id: 17860704927872092810
     source: codewhale

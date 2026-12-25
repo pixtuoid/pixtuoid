@@ -1277,7 +1277,7 @@ mod tests {
     fn each_row_takes_the_prompt_and_ends_the_turn_its_run_recorded_as_it_answers() {
         const CODEX_TURN_ONE: &str = screen!("codex", "turn-one");
         const GROK_TURN_ONE: &str = screen!("grok", "turn-one");
-        let recorded: [(&str, &str, &str, &[&str]); 29] = [
+        let recorded: [(&str, &str, &str, &[&str]); 35] = [
             (
                 "claude-code",
                 "model-switch",
@@ -1318,6 +1318,7 @@ mod tests {
             ),
             // The same dialog as the refused one's, answered otherwise.
             ("codex", "approve", CODEX_BOOT, &[CODEX_GATE]),
+            ("codex", "ask", CODEX_BOOT, &[screen!("codex", "ask-gate")]),
             (
                 "codex",
                 "policy-deny",
@@ -1326,6 +1327,19 @@ mod tests {
             ),
             ("codex", "code-mode-gate", CODEX_BOOT, &[CODEX_GATE]),
             ("codex", "code-mode-approve", CODEX_BOOT, &[CODEX_GATE]),
+            (
+                "opencode",
+                "ask",
+                OPENCODE_BOOT,
+                &[screen!("opencode", "ask-gate")],
+            ),
+            // The same dialog, answered otherwise.
+            (
+                "opencode",
+                "dismiss",
+                OPENCODE_BOOT,
+                &[screen!("opencode", "ask-gate")],
+            ),
             (
                 "opencode",
                 "cancel",
@@ -1337,6 +1351,12 @@ mod tests {
                 "permission",
                 screen!("kimi", "boot"),
                 &[screen!("kimi", "gate")],
+            ),
+            (
+                "kimi",
+                "ask",
+                screen!("kimi", "boot"),
+                &[screen!("kimi", "ask-gate")],
             ),
             (
                 "kimi",
@@ -1375,6 +1395,12 @@ mod tests {
                 &[screen!("copilot", "gate")],
             ),
             (
+                "copilot",
+                "ask",
+                screen!("copilot", "boot"),
+                &[screen!("copilot", "ask-gate")],
+            ),
+            (
                 "omp",
                 "approve",
                 OMP_BOOT,
@@ -1402,6 +1428,12 @@ mod tests {
                 "permission",
                 screen!("hermes", "boot"),
                 &[screen!("hermes", "gate")],
+            ),
+            (
+                "hermes",
+                "ask",
+                screen!("hermes", "boot"),
+                &[screen!("hermes", "ask-gate")],
             ),
             (
                 "codewhale",

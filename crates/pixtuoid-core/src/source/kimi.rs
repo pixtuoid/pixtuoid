@@ -80,7 +80,15 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (kimi-code@2.2.0 `agentExternalHooksService.ts:301-313`).
             child_hooks_unnamed: true,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        // The call awaits its answer, and no approval precedes it
+        // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:167`,
+        // `packages/agent-core-v2/src/agent/permissionPolicy/policies/default-tool-approve.ts:22`).
+        // `ExitPlanMode` asks through an approval, a `PermissionRequest`
+        // (`packages/agent-core-v2/src/features/plan/exitPlanModeReview.ts:34`), all at
+        // `@moonshot-ai/kimi-code@2.10.1`.
+        asking_tools: &["AskUserQuestion"],
         // kimi-code 2.2.0 spawns every hook with `shell: true`, which Node runs as
         // `/bin/sh -c` on Unix and `%ComSpec%` on Windows
         // (`packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts:66-67`,

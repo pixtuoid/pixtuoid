@@ -15,7 +15,8 @@ expression: events
     tool_use_id: call_PWoPvIOXDMB3_CAP
     detail:
       Generic:
-        display: exec_command
+        tool: exec_command
+        target: ~
 - ToolUseEnd:
     agent_id: 8893558640550562189
     tool_use_id: call_PWoPvIOXDMB3_CAP

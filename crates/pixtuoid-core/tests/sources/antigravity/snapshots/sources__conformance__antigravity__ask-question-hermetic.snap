@@ -2,9 +2,16 @@
 source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
+- ToolUseStart:
+    agent_id: 1391326449640429644
+    tool_use_id: ag-2
+    detail:
+      Generic:
+        tool: ask_question
+        target: ~
 - UserActionRequest:
     agent_id: 1391326449640429644
-    reason: asking permission
+    reason: ask_question
     tool_use_id: ag-2
 - ToolUseEnd:
     agent_id: 1391326449640429644
@@ -25,9 +32,16 @@ expression: events
     source: antigravity
     session_id: 45218f15-c9d9-440a-9304-19d54ab968a2
     cwd: /private/tmp/pixtuoid-capture/proj
+- ToolUseStart:
+    agent_id: 1391326449640429644
+    tool_use_id: ag-2
+    detail:
+      Generic:
+        tool: ask_question
+        target: ~
 - UserActionRequest:
     agent_id: 1391326449640429644
-    reason: asking permission
+    reason: ask_question
     tool_use_id: ag-2
 - Identity:
     agent_id: 1391326449640429644

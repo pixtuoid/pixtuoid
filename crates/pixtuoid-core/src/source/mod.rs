@@ -151,11 +151,11 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         copy_id: Option<CopyId>,
     },
-    /// A tool call finished.
+    /// A tool call finished, or a wait keyed on a form's id ended (opencode).
     ToolUseEnd {
         /// The acting agent.
         agent_id: AgentId,
-        /// The completing tool call's id (pairs with its `ToolUseStart`).
+        /// The id that ended: the call's, or the form's.
         tool_use_id: Option<String>,
     },
     /// A call about to run, named by its tool: a pending call a request can
@@ -211,8 +211,9 @@ pub enum AgentEvent {
         /// the wire carries none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
-        /// The gated call's id, when the wire names one (omp
-        /// `tool_approval_requested`, kimi `tool_call_id`).
+        /// The id whose end answers it: the gated call's, when the wire names
+        /// one (omp `tool_approval_requested`, kimi `tool_call_id`), or the
+        /// form's, when its answer names that (opencode `form.created`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_use_id: Option<String>,
         /// The gated tool's wire name, when the wire names one: a request
@@ -222,9 +223,9 @@ pub enum AgentEvent {
         /// The turn the request blocks, when the wire names it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
-        /// The request's own id, where one call can wait more than once: a
-        /// request under an id its call never met waits again, and one under
-        /// an id it met is a replay (omp `tool_approval_requested`).
+        /// Which of its call's waits this is, where one call can wait more than
+        /// once: a request under an id its call never met waits again, and one
+        /// under an id it met is a replay (omp `tool_approval_requested`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<String>,
         /// The call that dispatched the gated one, when the wire names it:
@@ -416,16 +417,26 @@ pub enum AgentEvent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestKeys {
-    /// The gated call's id.
+    /// The gated call's id, or the form's where its end names that.
     pub tool_use_id: Option<String>,
     /// The gated tool's wire name.
     pub tool_name: Option<String>,
     /// The turn the request blocks.
     pub turn: Option<TurnKey>,
-    /// The request's own id.
+    /// Which of its call's waits this is, where one call can wait more than once.
     pub(crate) request_id: Option<String>,
     /// The call that dispatched the gated one.
     pub parent_tool_use_id: Option<String>,
+}
+
+impl RequestKeys {
+    /// The keys of a request one id's end answers, or of one naming nothing.
+    pub(crate) fn ended_by(id: Option<&str>) -> Self {
+        Self {
+            tool_use_id: id.map(str::to_owned),
+            ..Self::default()
+        }
+    }
 }
 
 /// What answered an agent's request: an approval of one call, or the whole

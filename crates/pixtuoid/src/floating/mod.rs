@@ -130,9 +130,9 @@ pub(crate) fn run(
 ///
 /// `run` genuinely cannot do better: winit 0.30 exposes `primary_monitor` only
 /// on `ActiveEventLoop`, which does not exist until `run_app` is already
-/// driving, and `office_scale` ROUNDS, so no conservative logical-side seed is
-/// sound either — the buffer for one logical size is NOT monotone in the scale
-/// factor.
+/// driving, and the scale SNAPS to the art's density, so no conservative
+/// logical-side seed is sound either — the buffer for one logical size is NOT
+/// monotone in the scale factor.
 ///
 /// The accepted cost: the hook socket binds AFTER window + surface creation
 /// rather than before the event loop. A hook landing inside that window fails to
@@ -168,14 +168,14 @@ impl PipelineBoot {
     /// two background consumers that need the event-loop proxy.
     pub(crate) fn spawn(
         self,
-        window_size: winit::dpi::PhysicalSize<u32>,
+        window: geometry::ScaledWindow,
         density: pixtuoid_scene::sprite::format::Density,
         zoom: geometry::Zoom,
     ) -> LivePipeline {
         let _guard = self.rt.enter(); // spawn_pipeline's internal spawns need it
-        let boot_caps = geometry::boot_capacities_for_window(window_size, density, zoom);
+        let boot_caps = geometry::boot_capacities_for_window(window, density, zoom);
         tracing::debug!(
-            ?window_size,
+            ?window,
             floor0_desks = boot_caps[0],
             "pixtuoid floating: seeding desk capacity from the real window"
         );

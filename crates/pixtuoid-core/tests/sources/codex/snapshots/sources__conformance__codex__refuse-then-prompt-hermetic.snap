@@ -15,7 +15,8 @@ expression: events
     tool_use_id: call_YaSeG8C4FvZq8Y0M
     detail:
       Generic:
-        display: exec_command
+        tool: exec_command
+        target: ~
 - ToolUseEnd:
     agent_id: 16246963215885520734
     tool_use_id: call_YaSeG8C4FvZq8Y0M
@@ -40,7 +41,8 @@ expression: events
     tool_use_id: call_q00D7QlbxdgDEygc
     detail:
       Generic:
-        display: exec_command
+        tool: exec_command
+        target: ~
 - ToolUseEnd:
     agent_id: 16246963215885520734
     tool_use_id: call_q00D7QlbxdgDEygc

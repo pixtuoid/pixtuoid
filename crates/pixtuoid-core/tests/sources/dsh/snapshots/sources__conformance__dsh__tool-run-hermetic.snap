@@ -40,7 +40,8 @@ expression: events
     tool_use_id: toolu_HqHOtMfT_sOufvWv
     detail:
       Generic:
-        display: read
+        tool: read
+        target: ~
 - Identity:
     agent_id: 9744418850020880908
     source: dsh

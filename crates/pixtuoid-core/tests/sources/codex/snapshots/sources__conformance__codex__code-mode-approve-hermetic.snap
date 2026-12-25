@@ -15,7 +15,8 @@ expression: events
     tool_use_id: call_toynGbnNNVW25R8-
     detail:
       Generic:
-        display: "exec: exec_command"
+        tool: exec
+        target: exec_command
 - ToolUseEnd:
     agent_id: 7054230494872439190
     tool_use_id: call_toynGbnNNVW25R8-

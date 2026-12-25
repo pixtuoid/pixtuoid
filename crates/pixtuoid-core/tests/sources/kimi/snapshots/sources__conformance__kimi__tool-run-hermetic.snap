@@ -26,7 +26,8 @@ expression: events
     tool_use_id: call_lnI3Zmu-VHs8MLwX
     detail:
       Generic:
-        display: "Read: NOTE.txt"
+        tool: Read
+        target: NOTE.txt
 - Identity:
     agent_id: 16049385609316231162
     source: kimi

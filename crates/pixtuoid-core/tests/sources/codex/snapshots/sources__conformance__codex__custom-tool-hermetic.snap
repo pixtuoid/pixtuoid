@@ -15,7 +15,8 @@ expression: events
     tool_use_id: call_o-Vj-i63JXg5gx8f
     detail:
       Generic:
-        display: apply_patch
+        tool: apply_patch
+        target: ~
 - ToolUseEnd:
     agent_id: 7824030386881770660
     tool_use_id: call_o-Vj-i63JXg5gx8f

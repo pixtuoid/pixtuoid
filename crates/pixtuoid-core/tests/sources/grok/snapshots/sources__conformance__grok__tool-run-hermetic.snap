@@ -34,7 +34,8 @@ expression: events
     tool_use_id: call_6Rqk4xdmdUp9agdX
     detail:
       Generic:
-        display: "read_file: NOTE.txt"
+        tool: read_file
+        target: NOTE.txt
 - Identity:
     agent_id: 1085317899222588917
     source: grok

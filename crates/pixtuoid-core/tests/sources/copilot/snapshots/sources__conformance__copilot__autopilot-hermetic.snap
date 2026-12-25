@@ -21,7 +21,8 @@ expression: events
     tool_use_id: call_Pb1KobR3IkyUb4EM
     detail:
       Generic:
-        display: "view: NOTE.txt"
+        tool: view
+        target: NOTE.txt
 - ToolUseEnd:
     agent_id: 6842383312903977255
     tool_use_id: call_Pb1KobR3IkyUb4EM
@@ -38,7 +39,8 @@ expression: events
     tool_use_id: call_h8pDwcSx8McoljMk
     detail:
       Generic:
-        display: task_complete
+        tool: task_complete
+        target: ~
 - ToolUseEnd:
     agent_id: 6842383312903977255
     tool_use_id: call_h8pDwcSx8McoljMk

@@ -31,6 +31,18 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Renders,
 };
 
+/// The second Enter submits the review that follows the answer
+/// (`apps/kimi-code/src/tui/components/dialogs/question-dialog.ts:479-483`,
+/// `:526-534` at `@moonshot-ai/kimi-code@2.10.1`).
+const TUI_ASK: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "↵ choose",
+        keys: &[tui::Key::Enter, tui::Key::Enter],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::kimi::SOURCE_NAME,
     package: Package::Npm("@moonshot-ai/kimi-code"),
@@ -86,6 +98,19 @@ pub(crate) const PROFILE: Profile = Profile {
                 "PreToolUse",
                 "PermissionRequest",
                 "PostToolUseFailure",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "ask",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_ASK },
+            expects: &[
+                "SessionStart",
+                "PreToolUse",
+                "PostToolUse",
                 "Stop",
                 "SessionEnd",
             ],

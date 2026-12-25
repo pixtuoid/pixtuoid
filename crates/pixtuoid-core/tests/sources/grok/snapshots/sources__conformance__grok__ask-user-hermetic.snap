@@ -34,7 +34,8 @@ expression: events
     tool_use_id: call_ULqKBmYe8w5vzIYr
     detail:
       Generic:
-        display: ask_user_question
+        tool: ask_user_question
+        target: ~
 - Identity:
     agent_id: 11508489433569837047
     source: grok

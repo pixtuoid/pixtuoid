@@ -21,7 +21,8 @@ expression: events
     tool_use_id: call_R5pCzZB1aTKp-pMb
     detail:
       Generic:
-        display: "view: NOTE.txt"
+        tool: view
+        target: NOTE.txt
 - ToolUseEnd:
     agent_id: 5793395193457082766
     tool_use_id: call_R5pCzZB1aTKp-pMb

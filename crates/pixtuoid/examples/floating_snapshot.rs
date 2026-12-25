@@ -4,8 +4,8 @@
 //! compositor the window's GPU frames are held to.
 //!
 //! Usage: `cargo run --release --example floating_snapshot -- <out.png> [WxH] [OPTIONS]`,
-//! e.g. `... -- /tmp/f.png --agents 6` (`config::FLOATING_DEFAULT_{W,H}` × `RETINA_SCALE_FACTOR`),
-//! `... -- /tmp/f.png 960x640`.
+//! e.g. `... -- /tmp/f.png --agents 6` (the default window on a 2x screen),
+//! `... -- /tmp/f.png 900x600 --scale-factor 1.5`.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,12 +14,13 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use image::{Rgb as ImgRgb, RgbImage};
-use pixtuoid::dev::{OfficeRenderer, WindowFrame, XrgbSurface, window_geometry};
+use pixtuoid::dev::{OfficeRenderer, ScaledWindow, WindowFrame, XrgbSurface, window_geometry};
 use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::cutaway::chrome_cell;
 use pixtuoid_scene::floor::{Conditions, FloorInputs, PetInputs};
 use pixtuoid_scene::theme::theme_by_name;
+use winit::dpi::LogicalSize;
 
 /// The two `cc` labels are a DELIBERATE collision, so the snapshot exercises the
 /// `·xxxx` suffix as well as every label tone.
@@ -103,14 +104,19 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
     }
 }
 
-/// A window point, in px.
+/// A window point, in physical px, as the PNG's.
 type Point = (f64, f64);
 
 #[derive(Debug, Parser)]
 struct FloatingArgs {
     out: PathBuf,
+    /// The window's logical size, as `[floating]` holds it; the default
+    /// window's when absent.
     #[arg(value_name = "WxH", value_parser = pixtuoid::dev::parse_size)]
     size: Option<(u16, u16)>,
+    /// The screen's scale factor: the PNG is the window's physical px.
+    #[arg(long, value_name = "N", default_value_t = 2.0)]
+    scale_factor: f64,
     #[arg(long, default_value = "normal")]
     theme: String,
     #[arg(long, default_value_t = 0)]
@@ -141,7 +147,7 @@ struct FloatingArgs {
 }
 
 fn parse_point(s: &str) -> Result<Point, String> {
-    pixtuoid::dev::parse_pair(s, ',', "X,Y window px")
+    pixtuoid::dev::parse_pair(s, ',', "X,Y physical px")
 }
 
 fn parse_drag(s: &str) -> Result<(Point, Point), String> {
@@ -155,6 +161,7 @@ fn main() -> Result<()> {
     let FloatingArgs {
         out,
         size,
+        scale_factor,
         theme: theme_name,
         agents: n_agents,
         hover,
@@ -164,14 +171,14 @@ fn main() -> Result<()> {
         panel,
         zoom,
     } = FloatingArgs::parse();
-    const RETINA_SCALE_FACTOR: u32 = 2;
-    let size = match size {
-        Some(size) => size,
-        None => (
-            u16::try_from(pixtuoid::dev::FLOATING_DEFAULT_W * RETINA_SCALE_FACTOR)?,
-            u16::try_from(pixtuoid::dev::FLOATING_DEFAULT_H * RETINA_SCALE_FACTOR)?,
+    let logical = size.map_or(
+        LogicalSize::new(
+            pixtuoid::dev::FLOATING_DEFAULT_W,
+            pixtuoid::dev::FLOATING_DEFAULT_H,
         ),
-    };
+        LogicalSize::from,
+    );
+    let window = ScaledWindow::on_screen(logical, scale_factor);
     let zoom = pixtuoid::dev::Zoom::new(zoom);
 
     let theme =
@@ -179,12 +186,8 @@ fn main() -> Result<()> {
     let pack = std::sync::Arc::new(pixtuoid_scene::pack::load_bundled_pack()?);
     let now = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
 
-    let (win_w, win_h) = (u32::from(size.0), u32::from(size.1));
-    let at = window_geometry(
-        winit::dpi::PhysicalSize::new(win_w, win_h),
-        pack.max_density_variant(),
-        zoom,
-    );
+    let (win_w, win_h) = window.physical.into();
+    let at = window_geometry(window, pack.max_density_variant(), zoom);
     let office = at.logical();
     let desks = pixtuoid::dev::floor_caps_for_buffer(office.w, office.h);
     let mut scene = SceneState::new(desks);
@@ -221,14 +224,10 @@ fn main() -> Result<()> {
     render(&mut renderer, now);
     let mut now = now;
     if let Some((from, to)) = drag {
-        let window = (win_w, win_h);
         renderer.press_at(
             from,
-            window,
-            pixtuoid::dev::Pressing {
-                scale_factor: 1.0,
-                now,
-            },
+            (win_w, win_h),
+            pixtuoid::dev::Pressing { scale_factor, now },
         );
         if !renderer.pointer_moved(to) {
             return Err(anyhow!("--drag lifted nothing at {from:?}"));
@@ -319,6 +318,7 @@ mod tests {
     fn no_flags_parse_as_the_defaults() {
         let args = parse(&[]).unwrap();
         assert_eq!((args.size, args.agents, args.zoom), (None, 0, 0));
+        assert_eq!(args.scale_factor, 2.0);
         assert_eq!((args.hover, args.drag, args.drop_after), (None, None, None));
         assert_eq!(
             (args.pet, args.panel, args.theme.as_str()),

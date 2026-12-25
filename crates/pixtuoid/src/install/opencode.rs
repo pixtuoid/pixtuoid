@@ -3,9 +3,9 @@
 //! opencode has no config-level shell hook (and SQLite-only sessions, no
 //! tailable transcript), so pixtuoid drops a plugin file at
 //! `<opencode-config>/plugins/pixtuoid.ts`, which opencode auto-discovers. The
-//! plugin pipes the session/tool/permission event stream into the
-//! `pixtuoid-hook` shim on stdin; the shim's absolute path is baked in
-//! (JSON-escaped) at install time from the `opencode_plugin.ts` template.
+//! plugin pipes the events it forwards into the `pixtuoid-hook` shim on stdin; the
+//! shim's absolute path is baked in (JSON-escaped) at install time from the
+//! `opencode_plugin.ts` template.
 //!
 //! The plugin FILE is the target's owned primary, so install renders the whole
 //! file and a disconnect replaces it with a sentinel-free no-op plugin: the

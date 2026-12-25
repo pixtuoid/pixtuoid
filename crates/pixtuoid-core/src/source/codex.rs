@@ -15,8 +15,8 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    every_path_a_session, generic_tool_detail, hook_identity, hook_tool_id_key, hook_tool_name,
-    make_tool_detail, non_empty, required,
+    asked, every_path_a_session, generic_tool_detail, hook_identity, hook_tool_id_key,
+    hook_tool_name, make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
@@ -85,7 +85,32 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::OwnTurnEnd,
             child_hooks_unnamed: false,
             brackets_turns: true,
+            // An asking call holds alone (`codex-rs/core/src/tools/parallel.rs:347-358`)
+            // the lock its model response's direct calls share
+            // (`codex-rs/core/src/session/turn.rs:2107-2111`) or the one for calls
+            // cells make during it
+            // (`codex-rs/core/src/tools/code_mode/delegate.rs:208-218`), and a
+            // call's pre-use hook fires inside its lock
+            // (`codex-rs/core/src/tools/registry.rs:950`). A cell holds the first
+            // alone too (`codex-rs/tools/src/tool_executor.rs:135-137`), and
+            // neither its call, a `wait` nor the response ends while a question is
+            // open (`codex-rs/core/src/tools/code_mode/execute_handler.rs:153`,
+            // `codex-rs/core/src/tools/code_mode/wait_handler.rs:212`,
+            // `codex-rs/core/src/session/turn.rs:4163-4181`). Only a cell that
+            // yielded breaks this: it can ask after the model went on, or have a
+            // call on another lock than a question's. The default mode refuses
+            // every question unless a feature is on
+            // (`codex-rs/tools/src/tool_config.rs:6-15`), and a failed call fires
+            // no `PostToolUse` (`codex-rs/core/src/tools/registry.rs:1132-1136`);
+            // all at rust-v0.180.0.
+            asking_calls_run_alone: true,
         },
+        // Each awaits its answer
+        // (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
+        // `codex-rs/core/src/tools/handlers/request_user_input.rs:80-86`), and the
+        // rollout leaves out the event that says so
+        // (`codex-rs/rollout/src/policy.rs:214-215`), all at rust-v0.179.0.
+        asking_tools: &["request_plugin_install", "request_user_input"],
         focus: FocusChannel::TranscriptProbe,
     },
     #[cfg(feature = "native")]
@@ -201,14 +226,26 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
     let tool_name = || hook_tool_name(obj, SOURCE_NAME, event);
     Ok(match kind {
         CallHook::PreToolUse => {
-            let tool_name = tool_name();
-            let pending = call().map(|tool_use_id| AgentEvent::ToolUsePending {
-                agent_id,
-                tool_use_id,
-                tool_name,
-                turn,
-            });
-            [identity()].into_iter().chain(pending).collect()
+            let mut evs = vec![identity()];
+            if let Some(tool_use_id) = call() {
+                let tool_name = tool_name();
+                // Not the rollout's call: a code-mode cell's nested one never reaches it.
+                let wait = tool_name.as_deref().and_then(|tool| {
+                    let keys = RequestKeys {
+                        turn: turn.clone(),
+                        ..RequestKeys::ended_by(Some(&tool_use_id))
+                    };
+                    asked(SOURCE_NAME, agent_id, tool, keys, None)
+                });
+                evs.push(AgentEvent::ToolUsePending {
+                    agent_id,
+                    tool_use_id,
+                    tool_name,
+                    turn,
+                });
+                evs.extend(wait);
+            }
+            evs
         }
         CallHook::PostToolUse => {
             let ran = call().map(|c| AgentEvent::ToolUseEnd {
@@ -915,6 +952,22 @@ mod tests {
                 tool_use_id: Some(c), detail: Some(d), .. }] if c == CALL && d.is_task()),
             "{evs:?}"
         );
+    }
+
+    #[test]
+    fn an_asking_tool_waits_on_the_call_its_pre_use_names() {
+        const TURN: &str = "01a14e36-7827-7f92-a603-b700dc3aa71c";
+        for tool in ["request_plugin_install", "request_user_input"] {
+            let call = json!({"tool_name": tool, "tool_use_id": "exec-1"});
+            let evs = hook("PreToolUse", false, call);
+            assert!(
+                matches!(&evs[..], [AgentEvent::Identity { .. }, AgentEvent::ToolUsePending { .. },
+                    AgentEvent::UserActionRequest {
+                        tool_use_id: Some(c), turn: Some(TurnKey::Id(t)), .. }]
+                    if c == "exec-1" && &**t == TURN),
+                "{tool}: {evs:?}"
+            );
+        }
     }
 
     #[test]

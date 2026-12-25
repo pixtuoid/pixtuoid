@@ -15,7 +15,7 @@ agents:
       Running:
         item:
           tool_use_id: task-1
-          detail: Delegating
+          detail: Task
           kind: Task
     state_started_at:
       secs_since_epoch: 1
@@ -140,7 +140,10 @@ agents:
       Running:
         item:
           tool_use_id: tool-9
-          detail: Read · src/main.rs
+          detail:
+            Generic:
+              tool: Read
+              target: src/main.rs
           kind: Read
     state_started_at:
       secs_since_epoch: 2

@@ -22,7 +22,8 @@ expression: events
     tool_use_id: call_Y_uniaFJX_vY_jgd
     detail:
       Generic:
-        display: "terminal: rm -rf NOTE.txt"
+        tool: terminal
+        target: rm -rf NOTE.txt
 - Identity:
     agent_id: 4824340281109286048
     source: hermes

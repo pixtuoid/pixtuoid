@@ -15,7 +15,8 @@ expression: events
     tool_use_id: call_qBPXH5WyYUUXsMQ5
     detail:
       Generic:
-        display: "exec: exec_command"
+        tool: exec
+        target: exec_command
 - ToolUseEnd:
     agent_id: 17492382384645034677
     tool_use_id: call_qBPXH5WyYUUXsMQ5

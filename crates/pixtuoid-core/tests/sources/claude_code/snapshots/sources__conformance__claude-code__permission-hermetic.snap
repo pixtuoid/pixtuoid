@@ -16,7 +16,8 @@ expression: events
     tool_use_id: toolu_hVjA8DtiKpRo56fP
     detail:
       Generic:
-        display: "Bash: rm NOTE.txt"
+        tool: Bash
+        target: rm NOTE.txt
     copy_id: toolu_hVjA8DtiKpRo56fP
 - ToolUseEnd:
     agent_id: 12576223906390596905
@@ -44,7 +45,8 @@ expression: events
     tool_use_id: toolu_hVjA8DtiKpRo56fP
     detail:
       Generic:
-        display: "Bash: rm NOTE.txt"
+        tool: Bash
+        target: rm NOTE.txt
 - Identity:
     agent_id: 12576223906390596905
     source: claude-code

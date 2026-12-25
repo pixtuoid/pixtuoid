@@ -27,6 +27,15 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Unverified,
 };
 
+const TUI_ASK: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        shows: "Copilot needs information.",
+        keys: &[tui::Key::Enter],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::copilot::SOURCE_NAME,
     package: Package::Npm("@github/copilot"),
@@ -166,6 +175,13 @@ pub(crate) const PROFILE: Profile = Profile {
             turn: Turn::PROFILE,
         },
         Scenario {
+            name: "ask",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_ASK },
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
             name: "subagent",
             shape: Shape::Subagent,
             surface: Surface::Headless,
@@ -194,7 +210,8 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: |_| None,
     not_yet_fields: &[],
-    not_yet_literals: &[],
+    // A plan's approval, which no shape scripts.
+    not_yet_literals: &["exit_plan_mode"],
     // A `subagent.started` child runs in-process, in the parent's transcript,
     // and no event of it names a cwd.
     children_inherit_cwd: true,

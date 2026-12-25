@@ -21,7 +21,8 @@ expression: events
     tool_use_id: call_3C2KaxVmeVcxNYZI
     detail:
       Generic:
-        display: "view: NOTE.txt"
+        tool: view
+        target: NOTE.txt
 - ToolUseEnd:
     agent_id: 7143245290567543308
     tool_use_id: call_3C2KaxVmeVcxNYZI
