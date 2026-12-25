@@ -325,7 +325,8 @@ pub(crate) fn shim_command(shim: &std::path::Path, source: &str) -> std::process
 /// The HARD issue for owned files that differ from this binary's render, and the state
 /// it read, `None` when it couldn't. Each launch rewrites them ([`converge`]), so the
 /// boot warning shows it only when that failed. A missing file is the primary's read or
-/// [`verify_beside`]'s to report.
+/// [`verify_beside`]'s to report, and a gone shim [`check_shim_binary`]'s, so the render
+/// bakes the shim the files name, gone or not.
 fn verify_owned_drift(
     t: &Target,
     files: target::OwnedFiles,
@@ -333,7 +334,7 @@ fn verify_owned_drift(
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> Option<OwnedState> {
-    let state = match owned_state(files, t.hook_command, primary) {
+    let state = match owned_state(files, t.hook_command, primary, std::convert::identity) {
         Ok(state) => state,
         Err(e) => {
             notes.push(format!(
@@ -364,24 +365,24 @@ pub(crate) enum OwnedState {
     Current,
     /// Each file that differs or is missing, with what this binary renders for it.
     Differs(Vec<(PathBuf, String)>),
-    /// The first file is gone or no longer gives back its shim, so only a reconnect
-    /// knows what to bake.
+    /// No shim to bake: the first file is gone or gives none back, so only a reconnect
+    /// knows which, or nothing is at the one it names and [`located_shim`] finds none.
     Unknown,
 }
 
-/// Compare `files` byte for byte with this binary's render, re-rendered with the shim
-/// the install baked, so a build run from elsewhere (a worktree) never re-points a
-/// real plugin at its own shim.
+/// Compare `files` byte for byte with this binary's render, baked with what `bake` makes
+/// of the shim they name.
 pub(crate) fn owned_state(
     files: target::OwnedFiles,
     hook_command: target::HookCommand,
     primary: &std::path::Path,
+    bake: fn(verify::ShimRef) -> verify::ShimRef,
 ) -> Result<OwnedState> {
     let located = files.render(primary, io::HOOK_BIN)?;
     let Some((entry, _)) = located.first() else {
         return Ok(OwnedState::Unknown);
     };
-    let shim = files.installed_shim(&io::read_config(entry)?);
+    let shim = bake(files.installed_shim(&io::read_config(entry)?));
     let Some(hook) = rehook(hook_command, &shim)? else {
         return Ok(OwnedState::Unknown);
     };
@@ -395,6 +396,29 @@ pub(crate) fn owned_state(
     } else {
         OwnedState::Differs(differs)
     })
+}
+
+/// The shim to bake into files that bake `installed`: that one while it is there, so a
+/// build run from elsewhere (a worktree) never re-points a real plugin at its own, else
+/// the one [`located_shim`] finds, since no hook runs from a path nothing is at.
+fn shim_to_bake(installed: verify::ShimRef) -> verify::ShimRef {
+    match installed {
+        verify::ShimRef::Absolute(p) if shim_is_gone(&p) => (located_shim().ok())
+            // `PIXTUOID_HOOK` may name nothing either.
+            .filter(|p| !shim_is_gone(p))
+            .map_or(verify::ShimRef::Unknown, verify::ShimRef::Absolute),
+        kept => kept,
+    }
+}
+
+/// Whether nothing is at `shim`, a path no file can have included: a name the platform
+/// refuses, or one under a file. A path that only can't be read isn't gone.
+fn shim_is_gone(shim: &std::path::Path) -> bool {
+    use std::io::ErrorKind::{InvalidFilename, NotADirectory};
+    match shim.try_exists() {
+        Ok(there) => !there,
+        Err(e) => matches!(e.kind(), InvalidFilename | NotADirectory),
+    }
 }
 
 /// What a convergence did to a target's owned files.
@@ -424,7 +448,8 @@ fn converge_files(
     primary: &std::path::Path,
 ) -> Result<Option<Converged>> {
     let mut done = Converged::default();
-    let stale = match owned_state(files, hook_command, primary)? {
+    let state = || owned_state(files, hook_command, primary, shim_to_bake);
+    let stale = match state()? {
         OwnedState::Differs(stale) => stale,
         OwnedState::Current => return Ok(Some(done)),
         OwnedState::Unknown => return Ok(None),
@@ -432,7 +457,7 @@ fn converge_files(
     for (p, _) in stale {
         // Re-derived under the lock: a concurrent connect may have re-pointed the shim.
         let wrote = write_owned_file(&p, || {
-            Ok(match owned_state(files, hook_command, primary)? {
+            Ok(match state()? {
                 OwnedState::Differs(now) => now.into_iter().find(|(q, _)| *q == p).map(|(_, w)| w),
                 OwnedState::Current | OwnedState::Unknown => None,
             })
@@ -455,9 +480,9 @@ pub(crate) fn put_back(rewritten: &[(PathBuf, String)]) -> Result<()> {
     Ok(())
 }
 
-/// The hook command this binary writes for an installed shim: an explicit path
-/// stays explicit and a PATH-resolved bare name stays bare, while the command's
-/// shape is this binary's.
+/// The hook command this binary writes for `shim`: a path is embedded, as a connect
+/// embeds an explicit one, and a PATH-resolved bare name stays bare, while the
+/// command's shape is this binary's.
 fn rehook(hook_command: target::HookCommand, shim: &verify::ShimRef) -> Result<Option<String>> {
     Ok(match shim {
         verify::ShimRef::Absolute(p) => Some(hook_command(p, true)?),
@@ -500,8 +525,10 @@ fn missing_artifact_issue(missing: &[PathBuf]) -> Vec<String> {
 /// differently.
 pub(crate) fn check_shim_binary(p: &std::path::Path, issues: &mut Vec<String>) {
     let shown = crate::display_path(p);
-    if !p.exists() {
+    if shim_is_gone(p) {
         issues.push(format!("shim binary missing: {shown}"));
+    } else if let Err(e) = std::fs::metadata(p) {
+        issues.push(format!("shim binary unreadable: {shown} ({e})"));
     } else if !is_executable(p) {
         issues.push(format!("shim binary not executable: {shown}"));
     }
@@ -569,13 +596,13 @@ fn resolve_hook_binary_from(
     if let Some(p) = env_hook {
         let origin = io::HOOK_OVERRIDE_ENV;
         let p = absolute_hook_override(p)?;
-        if !p.exists() {
+        if shim_is_gone(&p) {
             // tracing, not println!: install runs under the TUI alt-screen, where a stdout
             // write corrupts the frame. `?` escapes — `connect`/`setup` route to RAW stderr.
             tracing::warn!(
                 %origin,
                 path = ?p,
-                "hook binary does not exist yet; the hook will fail until it does"
+                "hook binary does not exist yet; connect again once it does"
             );
         }
         return Ok((p, true));
