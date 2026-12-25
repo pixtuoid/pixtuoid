@@ -37,7 +37,6 @@ exclude_re = [
     # #828: pure substitutions into a tested core one line down. Keep them so:
     # logic added here is unmeasurable.
     'unix\.rs.*replace vet_owned_tmp_path ->',
-    'grok/native\.rs.*replace grok_probe_root ->',
     # #828: the open-fd probes. Under test the proc walk finds nothing, so the
     # empty answer is the real one. Pinned to that spelling: tests catch the rest.
     'liveness\.rs.*replace ProbeSnapshot::from_open_fds -> Option<Self> with Some\(Default',

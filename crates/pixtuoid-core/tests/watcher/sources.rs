@@ -316,6 +316,67 @@ async fn grok_source_run_registers_a_transcript_with_its_recorded_cwd() {
     handle.abort();
 }
 
+/// Run `source` until it vouches for `session_id`. Only the probe its `run`
+/// hands the watcher sends a `ProofOfLife`.
+#[cfg(unix)]
+async fn run_until_vouched(source: impl Source, session_id: &str) {
+    fast_watch();
+    let expected = pixtuoid_core::AgentId::from_parts(source.name(), session_id);
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
+    let handle = tokio::spawn(Box::new(source).run(tx));
+    collect_until(
+        &mut rx,
+        "the run's own probe should vouch",
+        |e| matches!(e, AgentEvent::ProofOfLife { agent_id } if *agent_id == expected),
+    )
+    .await;
+    handle.abort();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn claude_code_source_run_vouches_for_a_session_its_registry_lists() {
+    let home = TempDir::new().unwrap();
+    let projects_root = home.path().join("projects");
+    let registry = home.path().join("sessions");
+    std::fs::create_dir(&projects_root).unwrap();
+    std::fs::create_dir(&registry).unwrap();
+    // The probe refuses a pid that started long before its entry's `startedAt`,
+    // as this process may have.
+    let mut child = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let started_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let entry = serde_json::json!({
+        "pid": child.id(), "sessionId": "ses-live", "startedAt": started_at, "status": "idle"
+    });
+    std::fs::write(registry.join("live.json"), entry.to_string()).unwrap();
+
+    run_until_vouched(ClaudeCodeSource { projects_root }, "ses-live").await;
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn grok_source_run_vouches_for_a_session_its_registry_lists() {
+    let dir = TempDir::new().unwrap();
+    // The name by which the source knows grok's home wherever it sits.
+    let home = dir.path().join(".grok");
+    let projects_root = home.join("agent-host").join("projects");
+    std::fs::create_dir_all(&projects_root).unwrap();
+    let entries = serde_json::json!([
+        { "session_id": "ses-live", "pid": std::process::id(), "cwd": "/repo" }
+    ]);
+    std::fs::write(home.join("active_sessions.json"), entries.to_string()).unwrap();
+
+    run_until_vouched(GrokSource { projects_root }, "ses-live").await;
+}
+
 #[tokio::test]
 async fn omp_source_run_watches_profile_roots_beside_the_primary() {
     use pixtuoid_core::AgentId;
