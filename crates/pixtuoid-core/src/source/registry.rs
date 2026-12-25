@@ -155,8 +155,9 @@ pub(crate) struct SourceCaps {
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.
     pub(crate) brackets_turns: bool,
-    /// Does no other call start while a call of its `asking_tools` is open,
-    /// and can that call end unreported? Then its agent's next pre-use ends it.
+    /// Does no other call start while a call of its `asking_tools` is open, bar
+    /// the cases its row names, and can that call end unreported? Then its
+    /// agent's next pre-use ends it, which in those cases can be too early.
     pub(crate) asking_calls_run_alone: bool,
 }
 
