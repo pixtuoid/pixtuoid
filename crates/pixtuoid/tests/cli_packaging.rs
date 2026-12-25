@@ -398,7 +398,8 @@ fn built_shim() -> std::path::PathBuf {
 fn neither_binary_imports_the_vc_runtime_or_opengl() {
     for exe in [env!("CARGO_BIN_EXE_pixtuoid").into(), built_shim()] {
         let image = std::fs::read(&exe).expect("read the binary");
-        // The import table keeps whatever case each library declares.
+        // An import comes in either case: `pixtuoid.exe` has `kernel32.dll` and
+        // `KERNEL32.dll`.
         let image = String::from_utf8_lossy(&image).to_ascii_lowercase();
         for (dll, cause) in [
             ("vcruntime140", "did `.cargo/config.toml`'s flags reach it?"),
