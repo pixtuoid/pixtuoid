@@ -27,8 +27,7 @@ const DA1: usize = 2;
 /// How far the terminal is: each reply lands this long after its query. Slower
 /// than a terrestrial round trip, the slow link the query budget is sized for.
 const LINK_RTT: Duration = Duration::from_millis(500);
-/// One length for every sequence the reader scans for, so that the tail it
-/// keeps holds any of them a read cuts.
+/// Of one length, so that the reader's `tail` holds any that a read cuts.
 type ModeSequence = [u8; 8];
 /// crossterm's `EnterAlternateScreen`: the startup is past its queries.
 const ALT_SCREEN: &[u8] = b"\x1b[?1049h";

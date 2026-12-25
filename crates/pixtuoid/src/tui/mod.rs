@@ -281,8 +281,8 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     // Bracketed, a paste is one `Event::Paste`, which the event loop ignores; else it is
     // typed keys, whose `q` quits and leaves the rest to the shell. Unix-only: on Windows
     // crossterm still reads it as keys (<https://github.com/crossterm-rs/crossterm/issues/737>),
-    // and Windows Terminal, told the mode is on, stops warning before a multi-line one
-    // (<https://github.com/microsoft/terminal/issues/13014>).
+    // and by default Windows Terminal stops warning before a multi-line one while the mode is on
+    // (<https://github.com/microsoft/terminal/blob/105bb39c99541ebe0e3a52ba4e8815b6d2bac2b9/doc/cascadia/profiles.schema.json#L2523-L2525>).
     #[cfg(unix)]
     let entered = entered.and_then(|()| execute!(out, crossterm::event::EnableBracketedPaste));
     if let Err(e) = entered {
