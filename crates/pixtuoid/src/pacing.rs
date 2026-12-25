@@ -1,8 +1,8 @@
 //! The frame-pacing bench's way into the real TUI painter: a renderer over
 //! ratatui's own crossterm encoder and, for an image protocol, the real tile
 //! sink, both writing into a [`Wire`] that counts bytes and the time spent
-//! writing them. Mechanism for `examples/pacing.rs` and `snapshot --pixel`'s
-//! fit, not a contract.
+//! writing them. Mechanism for this crate's benches and examples, not a
+//! contract.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -222,9 +222,13 @@ pub fn renderer(
         r.set_looks(
             enum_map::EnumMap::default(),
             Some(crate::tui::cutaway::TileCutaway::new(
-                fit,
-                cell,
-                crate::graphics::Route::direct(image, false),
+                crate::graphics::CutawayPlan {
+                    fit,
+                    route: crate::graphics::Route::direct(image, false),
+                    cell,
+                    window_cell: None,
+                    chosen: crate::graphics::Chosen::Forced,
+                },
                 Box::new(out.clone()),
             )),
             pixtuoid_scene::look::LookKind::Cutaway,
