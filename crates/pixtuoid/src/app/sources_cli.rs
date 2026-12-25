@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::Path;
 
 use crate::config;
-use crate::sources::{self, Made, SourceChange};
+use crate::sources::{self, ConnState, Made, OutcomeRow, SourceChange};
 use anyhow::Result;
 
 /// `pixtuoid setup [--yes]` — the headless onboarding twin. Without `--yes` it is
@@ -57,14 +57,13 @@ pub(crate) fn run_sources_list(json: bool) -> Result<()> {
         writeln!(out, "{}", serde_json::to_string_pretty(&rows)?)?;
     } else {
         for r in &rows {
-            let (mark, state) = if r.connected {
-                ('\u{25cf}', "connected") // ●
-            } else if r.cli_present {
-                ('\u{25cb}', "disconnected") // ○
-            } else {
-                ('\u{00b7}', "not installed") // ·
+            let state = sources::conn_state(!r.cli_present, r.connected);
+            let mark = match state {
+                ConnState::Connected => '\u{25cf}',    // ●
+                ConnState::Disconnected => '\u{25cb}', // ○
+                ConnState::NoCli { .. } => '\u{00b7}', // ·
             };
-            writeln!(out, "{mark} {:<16} {state}", r.id)?;
+            writeln!(out, "{mark} {:<16} {}", r.id, state.word())?;
             if let Some(h) = &r.health {
                 writeln!(out, "    {h}")?;
             }
@@ -114,19 +113,15 @@ fn report_batch(rows: &[SourceChange], json: bool) -> Result<()> {
 /// envelope the Raycast extension parses back — and say whether a row failed,
 /// DERIVED from the rows printed so the two can't disagree.
 fn emit_outcomes(rows: &[SourceChange], json: bool) -> Result<bool> {
-    let wire: Vec<sources::OutcomeRow> = rows
+    let wire: Vec<OutcomeRow> = rows
         .iter()
-        .map(|(id, done)| sources::OutcomeRow::new(id, done))
+        .map(|(id, done)| OutcomeRow::new(id, done))
         .collect();
     let mut out = crate::cli_stdout();
     if json {
         writeln!(out, "{}", serde_json::to_string_pretty(&wire)?)?;
-        let mut err = std::io::stderr();
-        for note in json_notes(rows) {
-            let _ = writeln!(err, "{note}");
-        }
     } else {
-        for line in text_lines(rows) {
+        for line in text_lines(&wire) {
             writeln!(out, "{line}")?;
         }
     }
@@ -138,31 +133,16 @@ fn emit_outcomes(rows: &[SourceChange], json: bool) -> Result<bool> {
 /// The ONE human (non-`--json`) form of a batch: each row as `id: token`, with
 /// the failure detail appended, and under it what its change still asks of the
 /// user or warns of.
-fn text_lines(rows: &[SourceChange]) -> Vec<String> {
+fn text_lines(rows: &[OutcomeRow]) -> Vec<String> {
     let mut lines = Vec::new();
-    for (id, done) in rows {
-        let row = sources::OutcomeRow::new(id, done);
+    for row in rows {
         lines.push(match &row.message {
             Some(m) => format!("{}: {}: {m}", row.id, row.outcome),
             None => format!("{}: {}", row.id, row.outcome),
         });
-        for note in done.iter().flat_map(|made| made.changed().notes()) {
-            lines.push(format!("  \u{21b3} {note}"));
-        }
+        lines.extend(row.notes.iter().map(|note| format!("  \u{21b3} {note}")));
     }
     lines
-}
-
-/// A `--json` batch's notes, for stderr: in the envelope `message` means
-/// FAILURE, so a note there would change its meaning.
-fn json_notes(rows: &[SourceChange]) -> Vec<String> {
-    rows.iter()
-        .flat_map(|(id, done)| {
-            done.iter()
-                .flat_map(|made| made.changed().notes())
-                .map(move |note| format!("{id}: {note}"))
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -174,8 +154,8 @@ mod tests {
     fn outcome_envelope_is_the_id_outcome_raycast_contract() {
         let connected = Made::new("codewhale", true, WireOutcome::Connected, false, None, None);
         let rows = vec![
-            sources::OutcomeRow::new("codewhale", &Ok(connected)),
-            sources::OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom"))),
+            OutcomeRow::new("codewhale", &Ok(connected)),
+            OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom"))),
         ];
         assert_eq!(
             serde_json::to_string(&rows).unwrap(),
@@ -189,48 +169,28 @@ mod tests {
     #[test]
     fn a_changes_notes_ride_under_its_row() {
         let step = "restart it";
-        let rows: Vec<SourceChange> = vec![
-            (
-                "dsh",
-                Ok(Made::new(
-                    "dsh",
-                    true,
-                    WireOutcome::Connected,
-                    true,
-                    Some(step),
-                    None,
-                )),
-            ),
-            (
-                "codex",
-                Ok(Made::new(
-                    "codex",
-                    false,
-                    WireOutcome::Disconnected,
-                    false,
-                    None,
-                    Some("codex"),
-                )),
-            ),
-            ("kimi", Err(anyhow::anyhow!("boom"))),
-        ];
-        assert_eq!(
-            text_lines(&rows),
-            [
-                "dsh: connected".to_owned(),
-                "  \u{21b3} \u{26a0} pixtuoid-hook not on PATH".to_owned(),
-                format!("  \u{21b3} {step}"),
-                "codex: disconnected".to_owned(),
-                "  \u{21b3} \u{26a0} plugin left registered (codex not on PATH)".to_owned(),
-                "kimi: failed: boom".to_owned(),
-            ]
+        let dsh = Made::new("dsh", true, WireOutcome::Connected, true, Some(step), None);
+        let codex = Made::new(
+            "codex",
+            false,
+            WireOutcome::Disconnected,
+            false,
+            None,
+            Some("codex"),
         );
         assert_eq!(
-            json_notes(&rows),
+            text_lines(&[
+                OutcomeRow::new("dsh", &Ok(dsh)),
+                OutcomeRow::new("codex", &Ok(codex)),
+                OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom"))),
+            ]),
             [
-                "dsh: \u{26a0} pixtuoid-hook not on PATH".to_owned(),
-                format!("dsh: {step}"),
-                "codex: \u{26a0} plugin left registered (codex not on PATH)".to_owned(),
+                "dsh: connected",
+                "  \u{21b3} \u{26a0} pixtuoid-hook not on PATH",
+                "  \u{21b3} restart it",
+                "codex: disconnected",
+                "  \u{21b3} \u{26a0} plugin left registered (codex not on PATH)",
+                "kimi: failed: boom",
             ]
         );
     }
@@ -239,24 +199,14 @@ mod tests {
     /// sessions the user already restarted.
     #[test]
     fn a_change_with_nothing_to_say_is_its_row_alone() {
-        let rows: Vec<SourceChange> = vec![
-            (
-                "dsh",
-                Ok(Made::new("dsh", true, WireOutcome::NoOp, false, None, None)),
-            ),
-            (
-                "claude-code",
-                Ok(Made::new(
-                    "claude-code",
-                    true,
-                    WireOutcome::Connected,
-                    false,
-                    None,
-                    None,
-                )),
-            ),
-        ];
-        assert_eq!(text_lines(&rows), ["dsh: no_op", "claude-code: connected"]);
-        assert!(json_notes(&rows).is_empty());
+        let row =
+            |id, outcome| OutcomeRow::new(id, &Ok(Made::new(id, true, outcome, false, None, None)));
+        assert_eq!(
+            text_lines(&[
+                row("dsh", WireOutcome::NoOp),
+                row("claude-code", WireOutcome::Connected),
+            ]),
+            ["dsh: no_op", "claude-code: connected"]
+        );
     }
 }

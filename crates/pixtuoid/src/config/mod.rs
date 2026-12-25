@@ -189,7 +189,7 @@ impl SaveOutcome {
 
 pub(crate) fn save_audio_muted(path: &Path, muted: bool) -> Result<()> {
     update_config(path, |doc| {
-        doc["audio"]["muted"] = toml_edit::value(muted);
+        set(&mut doc["audio"]["muted"], muted);
     })
 }
 
@@ -198,7 +198,7 @@ pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
     // f32→f64 writes float noise (0.949999988079071) into a hand-edited file.
     let percent = (volume * 100.0).round() / 100.0;
     update_config(path, |doc| {
-        doc["audio"]["volume"] = toml_edit::value(f64::from(percent));
+        set(&mut doc["audio"]["volume"], f64::from(percent));
     })
 }
 
@@ -355,6 +355,18 @@ where
     ))
 }
 
+/// Set `item` to `value` for an [`update_config`] save. toml_edit holds a line's trailing
+/// comment on its value
+/// (<https://github.com/toml-rs/toml/blob/v0.25.21/crates/toml_edit/src/repr.rs#L185-L187>),
+/// so the comment moves to the new one.
+fn set(item: &mut toml_edit::Item, value: impl Into<toml_edit::Value>) {
+    let mut value = value.into();
+    if let Some(old) = item.as_value() {
+        *value.decor_mut() = old.decor().clone();
+    }
+    *item = toml_edit::Item::Value(value);
+}
+
 /// Save the appearance picker's commit: `theme`, and the look `picked`
 /// where the picker offered one. The look is written as the mode
 /// [`LookMode::picking`](crate::graphics::LookMode::picking) makes of the
@@ -366,7 +378,7 @@ pub(crate) fn save_appearance(
     picked: Option<pixtuoid_scene::look::LookKind>,
 ) -> Result<()> {
     update_config(path, |doc| {
-        doc["theme"] = toml_edit::value(theme);
+        set(&mut doc["theme"], theme);
         let Some(picked) = picked else {
             return;
         };
@@ -377,45 +389,27 @@ pub(crate) fn save_appearance(
             .unwrap_or_default();
         let target = persisted.picking(picked);
         if target != persisted {
-            doc["look"] = toml_edit::value(target.to_string());
+            set(&mut doc["look"], target.to_string());
         }
     })
 }
 
 pub(crate) fn save_version(path: &Path, version: &str) -> Result<()> {
     update_config(path, |doc| {
-        doc["last-seen-version"] = toml_edit::value(version);
+        set(&mut doc["last-seen-version"], version);
     })
 }
 
-/// Rewrite `[sources]` as exactly the `ids` that are on once `change` applies,
-/// each `= true`, dropping the table when none is. The current flags are read
-/// under the config lock, so a concurrent writer's change survives.
-pub(crate) fn save_flag_sources(
-    path: &Path,
-    ids: &[&str],
-    change: Option<(&str, bool)>,
-) -> Result<()> {
+/// Set `sid`'s flag in `[sources]`, where one that is off is no key.
+pub(crate) fn save_source_flag(path: &Path, sid: &str, on: bool) -> Result<()> {
     update_config(path, |doc| {
-        let mut table = toml_edit::Table::new();
-        for &sid in ids {
-            let on = match change {
-                Some((id, want)) if id == sid => want,
-                _ => {
-                    doc.get("sources")
-                        .and_then(|s| s.get(sid))
-                        .and_then(toml_edit::Item::as_bool)
-                        == Some(true)
-                }
-            };
-            if on {
-                table[sid] = toml_edit::value(true);
-            }
-        }
-        if table.is_empty() {
-            doc.as_table_mut().remove("sources");
-        } else {
-            doc["sources"] = toml_edit::Item::Table(table);
+        if on {
+            set(&mut doc["sources"][sid], true);
+        } else if let Some(flags) = doc
+            .get_mut("sources")
+            .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            flags.remove(sid);
         }
     })
 }
@@ -453,7 +447,7 @@ pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
             ("zoom", zoomed.then(|| i64::from(zoom.steps()))),
         ] {
             match val {
-                Some(v) => doc["floating"][key] = toml_edit::value(v),
+                Some(v) => set(&mut doc["floating"][key], v),
                 // `as_table_like_mut`, not `as_table_mut`: `floating` serializes as
                 // an INLINE table, for which the standard-table accessor returns
                 // None and the key would never drop.

@@ -1,6 +1,5 @@
 import { getPreferenceValues } from "@raycast/api";
 import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +10,7 @@ import type { SourceStatus } from "./contract";
 import type { OutcomeRow } from "./contract-outcome";
 import { rowsOf } from "./conforms";
 import { LaunchFailedError, launchUntilReady } from "./launch";
+import { adoptShellPath, isExecutable, onPath } from "./path";
 // Pinned against the binary by `cli_packaging`'s `the_floating_launch_contract_holds`.
 import floatingLaunch from "../contract/floating-launch.json";
 import outcomeRowSchema from "../contract/outcome-row.schema.json";
@@ -42,55 +42,19 @@ function expandTilde(p: string): string {
   return p;
 }
 
-function isExecutable(p: string): boolean {
-  try {
-    accessSync(p, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-let cachedAutoDetect: string | undefined;
+let shellPathAdopted: Promise<void> | undefined;
 
 /**
- * Resolve the pixtuoid binary. Raycast runs extensions in a Node subprocess
- * with a MINIMAL PATH (no Homebrew / Cargo / npm-global dirs), so a bare
- * `pixtuoid` lookup fails for most installs — we resolve an absolute path.
- * The preference is re-read every call so changing it + Refresh takes effect
- * immediately; only the EXPENSIVE auto-detect is memoized for the process's life.
+ * Resolve the pixtuoid binary, on the `PATH` this process then runs it with.
+ * Only asking the shell for that `PATH` is memoized for the process's life: the
+ * preference is re-read and the dirs are searched on every call, so setting the
+ * one or installing into the other + Refresh takes effect immediately.
  */
 export async function resolveBinary(): Promise<string> {
-  const { binaryPath } = getPreferenceValues<Preferences>();
-  if (binaryPath && binaryPath.trim()) {
-    const p = expandTilde(binaryPath.trim());
-    if (isExecutable(p)) return p;
-    throw new BinaryNotFoundError();
-  }
-
-  if (cachedAutoDetect) return cachedAutoDetect;
-
-  const shell = process.env.SHELL || "/bin/zsh";
-  try {
-    const { stdout } = await pExecFile(shell, ["-lc", "command -v pixtuoid"], {
-      timeout: 5000,
-    });
-    const p = stdout.trim();
-    if (p && isExecutable(p)) return (cachedAutoDetect = p);
-  } catch {
-    // Login-shell resolution failed (e.g. non-interactive guard) — fall through.
-  }
-
-  const candidates = [
-    "/opt/homebrew/bin/pixtuoid",
-    "/usr/local/bin/pixtuoid",
-    join(homedir(), ".cargo", "bin", "pixtuoid"),
-    join(homedir(), ".local", "bin", "pixtuoid"),
-  ];
-  for (const c of candidates) {
-    if (isExecutable(c)) return (cachedAutoDetect = c);
-  }
-
+  await (shellPathAdopted ??= adoptShellPath(process.env.SHELL || "/bin/zsh"));
+  const chosen = getPreferenceValues<Preferences>().binaryPath?.trim();
+  const p = chosen ? expandTilde(chosen) : onPath("pixtuoid");
+  if (p && isExecutable(p)) return p;
   throw new BinaryNotFoundError();
 }
 

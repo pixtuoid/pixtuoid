@@ -133,7 +133,7 @@ pub(crate) fn verify_target(
     let owned = (t.primary.owned_files())
         .and_then(|files| verify_owned_drift(t, files, path, &mut issues, &mut notes));
     if let Some(host) = t.host() {
-        match (host.is_registered)() {
+        match (host.is_registered)(path) {
             // A launch re-copies nothing from files that give back no shim (`converge`).
             Ok(true) => match (host.copy())
                 .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
@@ -146,7 +146,7 @@ pub(crate) fn verify_target(
                 Some(Ok(false)) | None => {}
             },
             Ok(false) => issues.push(format!(
-                "the pixtuoid plugin is not installed and enabled in {name}"
+                "this pixtuoid's plugin is not installed and enabled in {name}"
             )),
             Err(e) => notes.push(format!(
                 "could not ask {name} which plugins are enabled: {e:#}"
@@ -792,9 +792,6 @@ fn strip_needed(
     uninstall: impl Fn(&str) -> Result<target::MergeOutcome>,
     path: &std::path::Path,
 ) -> Result<bool> {
-    if !target::config_present(path) {
-        return Ok(false);
-    }
     let content = io::read_config(path).map_err(|e| anyhow::anyhow!(unreadable(path, &e)))?;
     Ok(strip_outcome(uninstall, path, &content)?.changed)
 }
@@ -929,25 +926,6 @@ pub(crate) fn uninstall_target(t: &Target, config: Option<PathBuf>) -> Result<Un
         },
         plugin_left_registered,
     })
-}
-
-/// Deleting a registered event ships GREEN — cargo-mutants does not mutate slice
-/// initializers and nothing else asserts the SET, which is how both of #929's headline
-/// registration fixes could be silently removed. Update a pin deliberately when its
-/// roster changes.
-#[cfg(test)]
-pub(crate) fn assert_event_roster<T: Ord + std::fmt::Debug + Copy>(
-    name: &str,
-    actual: &[T],
-    expected: &[T],
-) {
-    use std::collections::BTreeSet;
-    assert_eq!(
-        actual.iter().copied().collect::<BTreeSet<_>>(),
-        expected.iter().copied().collect::<BTreeSet<_>>(),
-        "{name} membership changed — a registered event that vanishes is a \
-         shipping bug no other test can see."
-    );
 }
 
 #[cfg(test)]

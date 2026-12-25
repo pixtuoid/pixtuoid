@@ -330,8 +330,10 @@ pub(crate) struct HostRegistration {
     /// Deregister the plugin and delete its files, `config` included; an
     /// unreachable CLI leaves both in place.
     pub unregister: fn(config: &Path) -> Result<Unregistered>,
-    /// Whether the CLI reports the plugin installed and enabled.
-    pub is_registered: fn() -> Result<bool>,
+    /// Whether the CLI reports the plugin installed and enabled, and, where it records
+    /// the folder it loads the plugin from, that this is the one around the owned primary
+    /// `config`.
+    pub is_registered: fn(config: &Path) -> Result<bool>,
     /// The dir the CLI keeps the state its own commands write.
     pub home: fn() -> Result<PathBuf>,
     /// What brings a rewrite of the plugin's files to the CLI.
@@ -489,7 +491,7 @@ pub(crate) const CODEWHALE: Target = Target {
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "`codewhale install` leaves a plugin disabled and untrusted until `/plugin trust` and `/plugin enable` run in a session (`docs/PLUGINS.md:79-81,151-152` @ v0.10.2)",
+        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (`docs/PLUGINS.md:279-280`, `docs/HOOKS.md:32`, `docs/INSTALL.md:44-46` @ v0.10.6)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
@@ -765,9 +767,11 @@ pub(crate) fn by_source(source_id: &str) -> Option<&'static Target> {
 }
 
 /// Detection = the config FILE exists, not merely its parent dir: an empty
-/// ~/.codex must NOT count as present.
+/// ~/.codex must NOT count as present, and one we can't look into must.
 pub(crate) fn config_present(path: &Path) -> bool {
-    crate::install::io::resolve_symlink(path).exists()
+    crate::install::io::resolve_symlink(path)
+        .try_exists()
+        .unwrap_or(true)
 }
 
 #[cfg(test)]

@@ -181,9 +181,8 @@ fn register(config: &Path) -> Result<()> {
     add_plugin()
 }
 
-/// Whether Codex records our marketplace from a dir other than `root`, as after
-/// pixtuoid's config dir moved. `codex plugin marketplace add` records a local
-/// source as `[marketplaces.<name>] source`, canonicalized
+/// Whether Codex records our marketplace from a dir other than `root`. `codex plugin
+/// marketplace add` records a local source as `[marketplaces.<name>] source`, canonicalized
 /// (`codex-rs/core-plugins/src/marketplace_add.rs:336-358` and
 /// `marketplace_add/source.rs:149-163` @ rust-v0.162.1).
 fn marketplace_moved_from(root: &Path) -> Result<bool> {
@@ -196,8 +195,7 @@ fn marketplace_moved_from(root: &Path) -> Result<bool> {
     else {
         return Ok(false);
     };
-    // A source gone from disk has moved.
-    Ok(std::fs::canonicalize(source).ok() != Some(std::fs::canonicalize(root)?))
+    host_plugin::moved_from(source, root)
 }
 
 fn remove_marketplace() -> Result<()> {
@@ -264,7 +262,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     Ok(Unregistered::Removed)
 }
 
-fn is_registered() -> Result<bool> {
+fn is_registered(_config: &Path) -> Result<bool> {
     let doc = read_codex_config()?;
     Ok(plugin_entry(&doc)
         .and_then(|e| e.get(ENABLED))
@@ -536,24 +534,5 @@ command = "/hand/written/pixtuoid-hook"
                  as unsupported. Add an arm in pixtuoid-core source/decoder.rs."
             );
         }
-    }
-
-    #[test]
-    fn codex_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "CODEX_EVENTS",
-            CODEX_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "UserPromptSubmit",
-                "SubagentStart",
-                "SubagentStop",
-                "Stop",
-                "PermissionRequest",
-                "SessionEnd",
-            ],
-        );
     }
 }

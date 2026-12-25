@@ -362,8 +362,14 @@ fn config_path_xdg_home_and_relative_branches() {
 fn load_unreadable_path_returns_defaults() {
     let dir = tempfile::tempdir().unwrap();
     // A directory is an existing, non-NotFound, unreadable "file".
-    let cfg = load(dir.path(), &mut Vec::new());
+    let mut warnings = Vec::new();
+    let (cfg, degraded) = load_with_status(dir.path(), &mut warnings);
     assert!(cfg.theme.is_none());
+    assert!(degraded);
+    assert!(
+        warnings.iter().any(|w| w.contains("cannot read config")),
+        "{warnings:?}"
+    );
 }
 
 #[test]
@@ -733,7 +739,7 @@ fn save_version_refuses_to_overwrite_a_malformed_config() {
 fn save_preserves_comments_and_unknown_keys_byte_for_byte() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("config.toml");
-    let original = "# pixtuoid config — hand-tuned\ntheme = \"normal\"\nfuture-key = 1 # written by a newer pixtuoid\n\n[[pets]]\nkind = \"cat\" # the office cat\n";
+    let original = "# pixtuoid config — hand-tuned\ntheme = \"normal\" # or dracula\nfuture-key = 1 # written by a newer pixtuoid\n\n[[pets]]\nkind = \"cat\" # the office cat\n";
     std::fs::write(&p, original).unwrap();
 
     save_appearance(&p, "cyberpunk", None).unwrap();
@@ -743,6 +749,74 @@ fn save_preserves_comments_and_unknown_keys_byte_for_byte() {
         after,
         original.replace("theme = \"normal\"", "theme = \"cyberpunk\""),
         "everything but the mutated key must survive byte-for-byte"
+    );
+}
+
+#[test]
+fn every_save_keeps_the_trailing_comment_of_the_value_it_replaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("config.toml");
+    let before = r#"theme = "normal" # a
+look = "classic" # b
+last-seen-version = "0.1.0" # c
+
+[audio]
+muted = true # d
+volume = 0.5 # e
+
+[sources]
+copilot = false # f
+
+[floating]
+width = 500 # g
+height = 400 # h
+x = 1 # i
+y = 2 # j
+zoom = 1 # k
+"#;
+    std::fs::write(&p, before).unwrap();
+
+    save_appearance(
+        &p,
+        "cyberpunk",
+        Some(pixtuoid_scene::look::LookKind::Cutaway),
+    )
+    .unwrap();
+    save_version(&p, "9.9.9").unwrap();
+    save_audio_muted(&p, false).unwrap();
+    save_audio_volume(&p, 0.25).unwrap();
+    save_source_flag(&p, "copilot", true).unwrap();
+    save_floating(
+        &p,
+        &FloatingSave {
+            width: 640,
+            height: 480,
+            position: Some(DesktopSpot { x: 12, y: 34 }),
+            zoom: Zoom::new(3),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(&p).unwrap(),
+        r#"theme = "cyberpunk" # a
+look = "auto" # b
+last-seen-version = "9.9.9" # c
+
+[audio]
+muted = false # d
+volume = 0.25 # e
+
+[sources]
+copilot = true # f
+
+[floating]
+width = 640 # g
+height = 480 # h
+x = 12 # i
+y = 34 # j
+zoom = 3 # k
+"#
     );
 }
 
@@ -985,37 +1059,20 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
 }
 
 #[test]
-fn save_flag_sources_replaces_the_table_and_keeps_the_rest_of_the_file() {
+fn save_source_flag_changes_its_key_and_keeps_the_rest_of_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("config.toml");
-    std::fs::write(
-        &p,
-        "# hand-tuned\ntheme = \"normal\"\nfuture-key = 1\n\n[sources]\nclaude-code = true\n\n[[pets]]\nkind = \"cat\"\n",
-    )
-    .unwrap();
+    let before = "# hand-tuned\ntheme = \"normal\"\nfuture-key = 1\n\n[sources]\nother = true # mine\n\n[[pets]]\nkind = \"cat\"\n";
+    std::fs::write(&p, before).unwrap();
 
-    save_flag_sources(&p, &["copilot", "antigravity"], Some(("copilot", true))).unwrap();
-    let cfg = load(&p, &mut Vec::new());
-    assert_eq!(cfg.sources, [("copilot".to_string(), true)].into());
-    assert_eq!(cfg.theme.as_deref(), Some("normal"), "theme survives");
+    save_source_flag(&p, "copilot", true).unwrap();
     assert_eq!(
-        cfg.pets,
-        Some(vec![PetEntry {
-            kind: Some("cat".into()),
-            name: None
-        }]),
-        "pets survive"
+        std::fs::read_to_string(&p).unwrap(),
+        before.replace("# mine\n", "# mine\ncopilot = true\n")
     );
-    let after = std::fs::read_to_string(&p).unwrap();
-    assert!(after.contains("# hand-tuned"), "comment survives");
-    assert!(after.contains("future-key = 1"), "unknown key survives");
 
-    save_flag_sources(&p, &["copilot", "antigravity"], Some(("copilot", false))).unwrap();
-    let after = std::fs::read_to_string(&p).unwrap();
-    assert!(
-        !after.contains("[sources]"),
-        "an empty table is dropped: {after}"
-    );
+    save_source_flag(&p, "copilot", false).unwrap();
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
 }
 
 #[test]

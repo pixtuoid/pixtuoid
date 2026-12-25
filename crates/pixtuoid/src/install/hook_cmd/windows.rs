@@ -1,20 +1,37 @@
-//! The Windows form of a shell-run hook `command`, compiled on every OS so that it
-//! unit-tests off Windows, and the 8.3 lookup, which can't be.
+//! The Windows form of a shell-run hook `command`, compiled on every OS since a config
+//! synced from Windows is read there too, and the 8.3 lookup, which can't be.
 
 use anyhow::Result;
 
 /// The Windows hook `command`, `<path> --source <name>`. It takes the source as a flag,
 /// since cmd has no `VAR=value cmd` env prefix.
-#[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "only the Windows installer calls it off test")
-)]
 pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
     Ok(format!(
         "{}{}{source}",
         windows_word(path)?,
         super::SOURCE_FLAG
     ))
+}
+
+/// Whether `command` is what [`windows_hook_command`] writes for `source`, or what releases
+/// through v0.24.0 did, always unquoted. The whole of it is compared because no part is
+/// pixtuoid's alone: a shim can be renamed, and other programs take the flag.
+pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
+    let path = windows_program(command);
+    let bare = format!("{path}{}{source}", super::SOURCE_FLAG);
+    is_absolute(&path)
+        && (command == bare
+            || windows_hook_command(&path, source).is_ok_and(|written| command == written))
+}
+
+/// Whether `path` starts at a drive's root or a network share. `Path::is_absolute`
+/// answers for the OS it runs on alone.
+fn is_absolute(path: &str) -> bool {
+    match path.as_bytes() {
+        [b'\\' | b'/', b'\\' | b'/', ..] => true,
+        [drive, b':', b'\\' | b'/', ..] => drive.is_ascii_alphabetic(),
+        _ => false,
+    }
 }
 
 /// `path` as the program of a Windows hook `command`: bare where it [`reads_literally`],
@@ -36,10 +53,6 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2956-L2960>,
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L281>),
 ///   and cmd would take any escape of one as part of the path.
-#[cfg_attr(
-    all(not(windows), not(test)),
-    expect(dead_code, reason = "only the Windows installer calls it off test")
-)]
 pub(crate) fn windows_word(path: &str) -> Result<String> {
     // No file has one
     // (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),

@@ -6,10 +6,8 @@
 //! Determinism: the goldens are a function of the REGISTRY, not of what's
 //! installed on the test machine — SO LONG AS the environment is fully isolated,
 //! which is why every arm clears the env and points HOME at an empty tempdir.
-//! Every row is then `connected: false` (no hooks installed, no flag set), so
-//! `cli_present` is the only field that varies,
-//! and it splits on registry shape: a target-bearing source probes absent in the
-//! empty HOME → `false`, a no-target one has no target to probe → `true`.
+//! Every row is then `connected: false` (no hooks installed, no flag set) and
+//! `cli_present: false` (nothing in the empty HOME).
 //! Unix-only: the Windows home-var isolation differs and can't be verified here.
 #![cfg(unix)]
 
@@ -51,9 +49,7 @@ fn sources_json_lists_every_source_in_an_isolated_home() {
 fn a_failing_connect_emits_the_outcome_rows_and_exits_nonzero() {
     let home = tempfile::tempdir().expect("tempdir");
     // Block claude-code's hook install deterministically: its plugin dir as a
-    // regular FILE makes writing the hooks file error, while the pixtuoid config
-    // beside it still writes — so connect reaches the install step, fails it,
-    // and rolls the flag back.
+    // regular FILE makes writing the hooks file error.
     let pixtuoid_config = home.path().join(".config").join("pixtuoid");
     std::fs::create_dir_all(&pixtuoid_config).expect("pixtuoid config dir");
     std::fs::write(pixtuoid_config.join("claude-plugin"), b"not a directory")
@@ -84,6 +80,44 @@ fn a_failing_connect_emits_the_outcome_rows_and_exits_nonzero() {
     assert_eq!(
         rows[0]["outcome"], "failed",
         "a blocked install surfaces as `failed`, never a clean success: {rows:?}"
+    );
+}
+
+/// Writing to another tool's config is opt-in, so `setup` alone connects
+/// nothing, and the plain reports show what `setup --yes` left. The fake
+/// `claude` enables no plugin, so it leaves an install `doctor` must call broken.
+#[test]
+fn setup_connects_only_on_yes_and_the_plain_reports_show_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    // Claude Code counts as detected by its `~/.claude` dir alone.
+    std::fs::create_dir_all(home.path().join(".claude")).expect("seed ~/.claude");
+    let stdout = |args: &[&str]| {
+        let output = common::isolated(args, home.path())
+            .output()
+            .expect("run pixtuoid");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).expect("utf-8 stdout")
+    };
+    let state = |id: &str| {
+        let list = stdout(&["sources"]);
+        let (_, state) = list
+            .lines()
+            .find_map(|row| row.split_once(id))
+            .expect("a row for the id");
+        state.trim().to_owned()
+    };
+
+    let preview = stdout(&["setup"]);
+    assert!(preview.contains("claude-code"), "{preview}");
+    assert_eq!(state("claude-code"), "disconnected");
+
+    stdout(&["setup", "--yes"]);
+    assert_eq!(state("claude-code"), "connected");
+    assert_eq!(state("codex"), "no CLI");
+    let report = stdout(&["doctor"]);
+    assert!(
+        report.contains("fix: run `pixtuoid connect claude-code`"),
+        "{report}"
     );
 }
 

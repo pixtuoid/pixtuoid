@@ -70,6 +70,12 @@ pub(crate) fn layout<'a>(config: &'a Path, file: &[&str]) -> Result<(&'a Path, &
     })
 }
 
+/// Whether a CLI that `recorded` where our files are loads them from a dir other than
+/// `ours`, as after pixtuoid's config dir moved. A dir gone from disk has moved.
+pub(crate) fn moved_from(recorded: &str, ours: &Path) -> Result<bool> {
+    Ok(std::fs::canonicalize(recorded).ok() != Some(std::fs::canonicalize(ours)?))
+}
+
 /// `./<plugin dir name>`, how a marketplace names a plugin dir inside its root.
 pub(crate) fn relative_source(plugin: &Path) -> Result<String> {
     let name = plugin.file_name().context("the plugin dir has no name")?;

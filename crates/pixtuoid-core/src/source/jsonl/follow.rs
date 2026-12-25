@@ -141,8 +141,8 @@ mod imp {
 }
 
 /// Nothing to follow off macOS: inotify reports each write to a held-open file
-/// (Linux `IN_MODIFY`), and on Windows the open-fd probe a release rides is a
-/// no-op.
+/// (Linux `IN_MODIFY`), and on Windows the watcher looks at each claimed transcript
+/// itself, every `HELD_OPEN_INTERVAL`.
 #[cfg(not(target_os = "macos"))]
 pub(crate) enum Follower {}
 

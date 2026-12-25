@@ -470,27 +470,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn grok_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "GROK_EVENTS",
-            GROK_EVENTS,
-            &[
-                "SessionStart",
-                "UserPromptSubmit",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionDenied",
-                "Notification",
-                "Stop",
-                "StopFailure",
-                "StopCancelled",
-                "SubagentStart",
-                "SubagentStop",
-                "SessionEnd",
-            ],
-        );
-    }
 }

@@ -68,12 +68,13 @@ impl std::fmt::Display for WireOutcome {
     }
 }
 
-/// One `{id, outcome, message?}` row of the `--json` batch envelope
+/// One `{id, outcome, message?, notes?}` row of the `--json` batch envelope
 /// `connect`/`disconnect`/`sources set` print.
 ///
 /// Treat this wire as PUBLISHED: installed Raycast store copies parse it
-/// independently of the binary's version, so a further shape change needs a
-/// version handshake, never another flag-day edit. The token spelling is pinned
+/// independently of the binary's version. They ignore a field they don't know, so
+/// one can be added if it is optional; any other shape change needs a version
+/// handshake, never another flag-day edit. The token spelling is pinned
 /// by `wire_outcome_tokens_are_stable_and_round_trip`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 // `deny_unknown_fields` ⇒ `additionalProperties: false` (rationale on `SourceStatus`).
@@ -81,19 +82,24 @@ impl std::fmt::Display for WireOutcome {
 pub(crate) struct OutcomeRow {
     /// The registry source id the outcome applies to (e.g. `codex`).
     pub id: String,
-    /// The bare machine token; human text rides in `message`.
+    /// The bare machine token; human text rides in `message` and `notes`.
     pub outcome: WireOutcome,
     /// Human-readable detail, present exactly when the outcome carries any
     /// (`failed`) and OMITTED rather than `null` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// What a change that was made still asks of the user or warns of, OMITTED when
+    /// that is nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, schemars(default))]
+    pub notes: Vec<String>,
 }
 
 impl OutcomeRow {
     /// `done`'s row, a failure's reason control-char-stripped.
     pub(crate) fn new(id: &str, done: &Result<Made>) -> Self {
-        let (outcome, message) = match done {
-            Ok(made) => (made.outcome(), None),
+        let (outcome, message, notes) = match done {
+            Ok(made) => (made.outcome(), None, made.changed().notes()),
             Err(e) => (
                 WireOutcome::Failed,
                 // Where the untrusted value enters the row: it can quote what
@@ -102,12 +108,14 @@ impl OutcomeRow {
                 Some(crate::strip_control_chars(
                     &crate::install::io::failure_reason(e),
                 )),
+                Vec::new(),
             ),
         };
         OutcomeRow {
             id: id.to_owned(),
             outcome,
             message,
+            notes,
         }
     }
 }
@@ -271,7 +279,8 @@ fn converge_owned_with(
 /// Re-copy `t`'s plugin when the copy its CLI runs differs from the owned files, and
 /// say whether it did. A disabled plugin stays as the user left it.
 fn recopy(host: &HostRegistration, copy: &PluginCopy, t: &Target) -> Result<bool> {
-    if !(host.is_registered)()? || !(copy.stale)(&(t.default_config_path)()?)? {
+    let config = (t.default_config_path)()?;
+    if !(host.is_registered)(&config)? || !(copy.stale)(&config)? {
         return Ok(false);
     }
     (copy.recopy)()?;
@@ -288,7 +297,9 @@ fn reload_failed(
     t: &Target,
 ) -> bool {
     let reloaded = (reload.pending)()
-        .and_then(|pending| Ok(pending || (rewrote && (host.is_registered)()?)))
+        .and_then(|pending| {
+            Ok(pending || (rewrote && (host.is_registered)(&(t.default_config_path)()?)?))
+        })
         .and_then(|due| if due { (reload.reload)() } else { Ok(()) });
     if let Err(e) = &reloaded {
         tracing::warn!(cli = t.name, error = ?e, "could not reload the plugin into its CLI");
@@ -324,8 +335,7 @@ fn refreshed_notice_over(t: &Target, primary: &str, reconnect: &str) -> String {
 }
 
 /// Onboarding opens when nothing is connected — unless the config failed to
-/// load, which means "previously configured": every write its apply makes
-/// would be refused by `update_config`.
+/// load, which means "previously configured".
 pub(crate) fn is_first_run(connected: &HashSet<String>, load_degraded: bool) -> bool {
     !load_degraded && connected.is_empty()
 }
@@ -333,17 +343,6 @@ pub(crate) fn is_first_run(connected: &HashSet<String>, load_degraded: bool) -> 
 /// [`connected`] for one source, as the live gate re-reads it after a change.
 pub(crate) fn is_connected(cfg: &Path, sid: &str) -> bool {
     is_on(&config::load(cfg, &mut Vec::new()), sid, installed_hooks)
-}
-
-/// Rewrite `[sources]` whole, as the flags [`is_on`] reads once `sid`'s `change`
-/// applies, so a key no reader looks at never outlives a change.
-/// A `change` goes in before any hook write, so a config `update_config` refuses
-/// stops the op with nothing to undo.
-fn write_flags(cfg: &Path, sid: &str, change: Option<bool>) -> Result<()> {
-    let keep: Vec<&str> = registry::registered_source_names()
-        .filter(|s| by_source(s).is_none())
-        .collect();
-    config::save_flag_sources(cfg, &keep, change.map(|on| (sid, on)))
 }
 
 /// Connect a source: install its hooks, or turn on a flag-only source's flag;
@@ -358,25 +357,17 @@ fn write_flags(cfg: &Path, sid: &str, change: Option<bool>) -> Result<()> {
 ///
 /// # Errors
 ///
-/// If `id` is not a registered source, rewriting `[sources]` fails, or the hook install fails.
+/// If `id` is not a registered source, or its flag write or hook install fails.
 pub(crate) fn connect(cfg: &Path, id: &str) -> Result<Made> {
     let sid = registered_id(id)?;
-    connect_target(cfg, sid, by_source(sid)).map(|done| connected_change(sid, done))
-}
-
-/// The core of [`connect`], with `target` passed EXPLICITLY so tests can inject
-/// a deterministic-fail fake.
-fn connect_target(
-    cfg: &Path,
-    sid: &'static str,
-    target: Option<&Target>,
-) -> Result<ConnectOutcome> {
-    write_flags(cfg, sid, target.is_none().then_some(true))?;
-    let Some(t) = target else {
-        return Ok(ConnectOutcome::FlagOnly);
+    let done = match by_source(sid) {
+        Some(t) => ConnectOutcome::Installed(install::install_target(t, None)?),
+        None => {
+            config::save_source_flag(cfg, sid, true)?;
+            ConnectOutcome::FlagOnly
+        }
     };
-    let installed = install::install_target(t, None)?;
-    Ok(ConnectOutcome::Installed(installed))
+    Ok(connected_change(sid, done))
 }
 
 /// [`connect`]'s disconnect: uninstall its hooks, or turn off a flag-only
@@ -384,22 +375,17 @@ fn connect_target(
 ///
 /// # Errors
 ///
-/// If `id` is not a registered source, rewriting `[sources]` fails, or the hook removal fails.
+/// If `id` is not a registered source, or its flag write or hook removal fails.
 pub(crate) fn disconnect(cfg: &Path, id: &str) -> Result<Made> {
     let sid = registered_id(id)?;
-    disconnect_target(cfg, sid, by_source(sid)).map(|done| disconnected_change(sid, done))
-}
-
-fn disconnect_target(
-    cfg: &Path,
-    sid: &'static str,
-    target: Option<&Target>,
-) -> Result<DisconnectOutcome> {
-    write_flags(cfg, sid, Some(false))?;
-    Ok(match target {
+    let done = match by_source(sid) {
         Some(t) => DisconnectOutcome::Uninstalled(install::uninstall_target(t, None)?),
-        None => DisconnectOutcome::FlagOnly,
-    })
+        None => {
+            config::save_source_flag(cfg, sid, false)?;
+            DisconnectOutcome::FlagOnly
+        }
+    };
+    Ok(disconnected_change(sid, done))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -580,8 +566,8 @@ pub(crate) fn connect_source(
     done
 }
 
-/// Both install outcomes read as connected, the flag flip being the real action;
-/// matched whole, so a new one must be ruled on here.
+/// Both install outcomes leave the source connected; matched whole, so a new one
+/// must be ruled on here.
 fn connected_change(sid: &'static str, done: ConnectOutcome) -> Made {
     let (hook_off_path, step) = match done {
         ConnectOutcome::Installed(InstallReport {
@@ -640,9 +626,8 @@ pub(crate) enum ToggleIntent {
     Hint,
 }
 
-/// The load-bearing arm is `NoCli { connected: true }` → `Disconnect`: a source whose
-/// CLI vanished is still disconnectable, since its hooks live in the config, not in the
-/// missing binary.
+/// The load-bearing arm is `NoCli { connected: true }` → `Disconnect`, which
+/// [`ConnState::NoCli`] explains.
 pub(crate) fn toggle_intent(state: ConnState) -> ToggleIntent {
     match state {
         ConnState::Connected | ConnState::NoCli { connected: true } => ToggleIntent::Disconnect,
@@ -663,24 +648,11 @@ pub(crate) fn device_change(
     source: &str,
     on: bool,
 ) -> Option<Changed> {
-    device_change_with(cfg, connected, who, source, on, by_source)
-}
-
-/// [`device_change`] with the lookup of the target whose CLI it looks for injected.
-#[cfg(feature = "serve")]
-fn device_change_with(
-    cfg: &Path,
-    connected: &ConnectedSources,
-    who: &str,
-    source: &str,
-    on: bool,
-    target_of: impl Fn(&str) -> Option<&'static Target>,
-) -> Option<Changed> {
     let Ok(sid) = registered_id(source) else {
         tracing::info!(device = ?who, source = ?source, on, outcome = %"unsupported", "a device changed a source");
         return None;
     };
-    let made = change_from(cfg, connected, sid, on, || cli_present(target_of(sid)));
+    let made = change_from(cfg, connected, sid, on, || cli_present(sid));
     let outcome = made.outcome();
     tracing::info!(device = ?who, source = ?source, on, outcome = %outcome, "a device changed a source");
     Some(made.into_changed())
@@ -723,13 +695,24 @@ pub(crate) fn connect_each(cfg: &Path, ids: &[&'static str]) -> Vec<SourceChange
 pub enum ConnState {
     Connected,
     Disconnected,
-    /// A target-bearing CLI that isn't installed on this machine. Carries
-    /// whether its hooks are installed, because a connected-but-absent source is
-    /// still disconnectable — its hooks live in the config, not the missing
-    /// binary — so the toggle needs the bit the `NoCli` display hides.
+    /// A CLI that isn't installed on this machine. Carries whether it is
+    /// connected, because a connected-but-absent source is still disconnectable —
+    /// its hooks or its flag live in a config, not the missing binary — so the
+    /// toggle needs the bit the `NoCli` display hides.
     NoCli {
         connected: bool,
     },
+}
+
+impl ConnState {
+    /// The word each of pixtuoid's own surfaces shows it by.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Connected => "connected",
+            Self::Disconnected => "disconnected",
+            Self::NoCli { .. } => "no CLI",
+        }
+    }
 }
 
 /// One row = one agent CLI (the union of registry sources + install targets).
@@ -810,8 +793,7 @@ pub(crate) fn connect_command(ids: &[&str]) -> String {
     format!("run `pixtuoid connect {}`", ids.join(" "))
 }
 
-/// Per-target filesystem facts, injected so `build_rows_from` is pure. `Some`
-/// exactly when the row has an install target.
+/// What the filesystem says of a row, injected so `build_rows_from` is pure.
 #[derive(Debug, Clone)]
 pub(crate) struct RowFacts {
     pub present: bool,
@@ -822,15 +804,19 @@ pub(crate) struct RowFacts {
 pub(crate) struct RowInput {
     pub source: &'static registry::SourceDescriptor,
     pub target: Option<&'static Target>,
+    /// `None` until they are read.
     pub facts: Option<RowFacts>,
     pub connected: bool,
     pub health: Option<Health>,
 }
 
-/// Whether `target`'s CLI is on this machine, which a source with no install
-/// target has none to miss.
-pub(crate) fn cli_present(target: Option<&Target>) -> bool {
-    target.is_none_or(|t| (t.presence_probe)())
+/// Whether `source`'s CLI is on this machine: its install target's probe, or for a
+/// source with none the dir pixtuoid would watch.
+pub(crate) fn cli_present(source: &str) -> bool {
+    match by_source(source) {
+        Some(t) => (t.presence_probe)(),
+        None => pixtuoid_core::source::resolved_source_root(source).is_some_and(|r| r.is_dir()),
+    }
 }
 
 /// A row's state: an absent CLI's before its connection.
@@ -861,10 +847,7 @@ pub(crate) fn build_rows_from(inputs: Vec<RowInput>) -> Vec<ConnectionRow> {
     inputs
         .into_iter()
         .map(|input| {
-            let no_cli = matches!(
-                (&input.target, &input.facts),
-                (Some(_), Some(f)) if !f.present
-            );
+            let no_cli = input.facts.as_ref().is_some_and(|f| !f.present);
             let state = conn_state(no_cli, input.connected);
             ConnectionRow {
                 source_id: input.source.name,
@@ -906,10 +889,9 @@ pub(crate) fn build_rows(connected: &HashSet<String>, log: &str) -> Vec<Connecti
             // Join on the SOURCE id via `core_source`, NOT `by_name`: Claude's
             // target is "claude" but its source is "claude-code".
             let target = by_source(d.name);
-            let present = cli_present(target);
-            let facts = target.map(|t| RowFacts {
-                present,
-                config_path: (t.default_config_path)().ok(),
+            let facts = Some(RowFacts {
+                present: cli_present(d.name),
+                config_path: target.and_then(|t| (t.default_config_path)().ok()),
             });
             let connected = connected.contains(d.name);
             RowInput {
@@ -994,12 +976,12 @@ pub(crate) fn status(cfg: &Path, log: &str) -> Vec<SourceStatus> {
         .collect()
 }
 
-/// Which agent CLIs are installed on this machine (target-bearing + probed
-/// present) — the "offer to connect these" set for first-run onboarding.
+/// Which agent CLIs are installed on this machine — the "offer to connect these" set for
+/// first-run onboarding.
 pub(crate) fn detect_sources() -> Vec<&'static registry::SourceDescriptor> {
     registry::REGISTRY
         .iter()
-        .filter(|d| by_source(d.name).is_some_and(|t| (t.presence_probe)()))
+        .filter(|d| cli_present(d.name))
         .collect()
 }
 
@@ -1092,7 +1074,7 @@ mod tests {
         cli: crate::install::target::CLAUDE.host().unwrap().cli,
         register: |_| Ok(()),
         unregister: |_| Ok(crate::install::target::Unregistered::Absent),
-        is_registered: || Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
+        is_registered: |_| Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
         home: || Ok(std::env::temp_dir()),
         refresh: Refresh::Recopy(PluginCopy {
             stale: |_| {
@@ -1183,7 +1165,7 @@ mod tests {
         cli: crate::install::target::HERMES.host().unwrap().cli,
         register: |_| Ok(()),
         unregister: |_| Ok(crate::install::target::Unregistered::Absent),
-        is_registered: || Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
+        is_registered: |_| Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
         home: || Ok(std::env::temp_dir()),
         refresh: Refresh::Reload(PluginReload {
             pending: || Ok(PENDING.load(std::sync::atomic::Ordering::SeqCst)),
@@ -1891,13 +1873,15 @@ mod tests {
         let cfg = dir.path().join("config.toml");
         let connected = ConnectedSources::default();
 
-        let on = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
-        assert_eq!(on.outcome(), Outcome::Connected);
-        assert!(connected.is_connected("copilot"));
-        assert!(is_connected(&cfg, "copilot"));
+        with_copilot(|_| {
+            let on = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
+            assert_eq!(on.outcome(), Outcome::Connected);
+            assert!(connected.is_connected("copilot"));
+            assert!(is_connected(&cfg, "copilot"));
 
-        let again = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
-        assert_eq!(again.outcome(), Outcome::NoOp, "a retry changes nothing");
+            let again = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
+            assert_eq!(again.outcome(), Outcome::NoOp, "a retry changes nothing");
+        });
 
         let off = device_change(&cfg, &connected, "dev", "copilot", false).unwrap();
         assert_eq!(off.outcome(), Outcome::Disconnected);
@@ -1915,38 +1899,31 @@ mod tests {
     #[cfg(feature = "serve")]
     #[test]
     fn a_device_cant_connect_a_missing_cli_but_can_disconnect_one() {
-        const ABSENT: Target = Target {
-            presence_probe: || false,
-            ..FAIL_TARGET
-        };
-        const PRESENT: Target = Target {
-            presence_probe: || true,
-            ..FAIL_TARGET
-        };
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("config.toml");
         let connected = ConnectedSources::default();
-        // Copilot is flag-only: a fake lends it a probe, never an install.
-        let change = |target: &'static Target, on| {
-            device_change_with(&cfg, &connected, "dev", "copilot", on, |_| Some(target)).unwrap()
-        };
+        let change = |on| device_change(&cfg, &connected, "dev", "copilot", on).unwrap();
+        with_copilot(|watched| {
+            std::fs::remove_dir(watched).unwrap();
+            let refused = change(true);
+            assert_eq!(refused.outcome(), Outcome::NoOp);
+            let line = refused.line("Copilot CLI");
+            assert_eq!(line, "Copilot CLI not detected on this machine");
+            assert!(!cfg.exists(), "nothing was written");
+            assert!(!connected.is_connected("copilot"));
 
-        let refused = change(&ABSENT, true);
-        assert_eq!(refused.outcome(), Outcome::NoOp);
-        let line = refused.line("Copilot CLI");
-        assert_eq!(line, "Copilot CLI not detected on this machine");
-        assert!(!cfg.exists(), "nothing was written");
-        assert!(!connected.is_connected("copilot"));
+            std::fs::create_dir(watched).unwrap();
+            assert_eq!(change(true).outcome(), Outcome::Connected);
+            assert!(is_connected(&cfg, "copilot"));
 
-        assert_eq!(change(&PRESENT, true).outcome(), Outcome::Connected);
-        assert!(is_connected(&cfg, "copilot"));
+            std::fs::remove_dir(watched).unwrap();
+            let refused = change(true);
+            assert_eq!(refused.line("Copilot CLI"), line, "connected, as the panel");
+            assert!(connected.is_connected("copilot"));
 
-        let refused = change(&ABSENT, true);
-        assert_eq!(refused.line("Copilot CLI"), line, "connected, as the panel");
-        assert!(connected.is_connected("copilot"));
-
-        assert_eq!(change(&ABSENT, false).outcome(), Outcome::Disconnected);
-        assert!(!is_connected(&cfg, "copilot"));
+            assert_eq!(change(false).outcome(), Outcome::Disconnected);
+            assert!(!is_connected(&cfg, "copilot"));
+        });
     }
 
     /// A failure's reason stays on this machine ([`Changed`] says why), so the line
@@ -1964,22 +1941,20 @@ mod tests {
         let reason = connect_source(&cfg, &connected, "copilot").unwrap_err();
         assert!(format!("{reason:#}").contains("sentinel"), "{reason:#}");
 
-        let failed = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
-        assert_eq!(failed.outcome(), Outcome::Failed);
-        let said = failed.line("Copilot CLI");
-        assert!(said.contains("`pixtuoid connect copilot`"), "{said}");
-        let line = serde_json::to_string(&Answer::Changed(failed)).unwrap();
-        assert!(!line.contains("sentinel"), "{line}");
+        with_copilot(|_| {
+            let failed = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
+            assert_eq!(failed.outcome(), Outcome::Failed);
+            let said = failed.line("Copilot CLI");
+            assert!(said.contains("`pixtuoid connect copilot`"), "{said}");
+            let line = serde_json::to_string(&Answer::Changed(failed)).unwrap();
+            assert!(!line.contains("sentinel"), "{line}");
+        });
     }
 
     /// On every path a change takes, its token is the answer's outcome.
     #[cfg(feature = "serve")]
     #[test]
     fn a_devices_change_is_audited_field_by_field() {
-        const ABSENT: Target = Target {
-            presence_probe: || false,
-            ..FAIL_TARGET
-        };
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("config.toml");
         // A config that isn't TOML refuses the write.
@@ -1987,20 +1962,24 @@ mod tests {
         std::fs::write(&broken, "not = [valid").unwrap();
         let connected = ConnectedSources::default();
         let asks = [
-            (&cfg, "copilot", true, Some(&ABSENT)),
-            (&cfg, "copilot", true, None),
-            (&cfg, "copilot", true, None),
-            (&cfg, "copilot", false, None),
-            (&broken, "copilot", true, None),
-            (&cfg, "no-such-cli", false, None),
+            (&cfg, "copilot", true, false),
+            (&cfg, "copilot", true, true),
+            (&cfg, "copilot", true, true),
+            (&cfg, "copilot", false, true),
+            (&broken, "copilot", true, true),
+            (&cfg, "no-such-cli", false, true),
         ];
         let mut answers = Vec::new();
         let out = crate::test_capture::capture(|| {
-            for (cfg, source, on, target) in asks {
-                let target_of = |sid: &str| target.or_else(|| by_source(sid));
-                let answer = device_change_with(cfg, &connected, "a1b2c3d4", source, on, target_of);
-                answers.push(answer);
-            }
+            with_copilot(|watched| {
+                std::fs::remove_dir(watched).unwrap();
+                for (cfg, source, on, installed) in asks {
+                    if installed {
+                        std::fs::create_dir_all(watched).unwrap();
+                    }
+                    answers.push(device_change(cfg, &connected, "a1b2c3d4", source, on));
+                }
+            });
         });
         let outcomes: Vec<_> = answers.iter().flatten().map(Changed::outcome).collect();
         use Outcome::{Connected, Disconnected, Failed, NoOp};
@@ -2088,61 +2067,49 @@ mod tests {
     }
 
     #[test]
-    fn a_change_rewrites_sources_as_exactly_the_flag_only_sources_that_are_on() {
+    fn a_hook_change_never_saves_pixtuoids_own_config() {
+        let sid = crate::install::target::CODEWHALE.core_source;
         let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
-        std::fs::write(
-            &cfg,
-            "theme = \"x\"\n[sources]\nantigravity = true\nclaude-code = true\ncodex = false\n",
-        )
-        .unwrap();
-        connect(&cfg, "copilot").unwrap();
-        let app = config::load(&cfg, &mut Vec::new());
-        assert_eq!(app.sources, flags(&[("copilot", true)]).sources);
-        assert_eq!(
-            app.theme.as_deref(),
-            Some("x"),
-            "only [sources] is rewritten"
-        );
-
-        disconnect(&cfg, "copilot").unwrap();
-        let raw = std::fs::read_to_string(&cfg).unwrap();
-        assert!(
-            !raw.contains("[sources]"),
-            "an all-off table is dropped: {raw}"
-        );
-    }
-
-    #[test]
-    fn a_failed_install_leaves_no_flag_behind() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
-        // A registered hook-bearing id, so a flag written for it would persist.
-        std::fs::write(&cfg, "[sources]\ncodex = true\n").unwrap();
-        let err = connect_target(&cfg, "codex", Some(&FAIL_TARGET)).unwrap_err();
-        assert!(err.to_string().contains("forced install failure"), "{err}");
-        let app = config::load(&cfg, &mut Vec::new());
-        assert!(app.sources.is_empty(), "{:?}", app.sources);
-    }
-
-    #[test]
-    fn a_failed_hook_removal_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
-        assert!(disconnect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).is_err());
-    }
-
-    #[test]
-    fn a_change_over_a_malformed_config_touches_no_hooks() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
+        let config = dir.path().join("config.toml");
+        let cfg = dir.path().join("pixtuoid.toml");
+        let hook = std::env::current_exe().unwrap();
+        // A save over it is refused.
         std::fs::write(&cfg, "not = [valid").unwrap();
-        // FAIL_TARGET's install and uninstall would name themselves; the table
-        // write must stop either first.
-        let err = connect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err();
-        assert!(!err.to_string().contains("forced install failure"), "{err}");
-        let err = disconnect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err();
-        assert!(!err.to_string().contains("forced install failure"), "{err}");
+        temp_env::with_vars(
+            [
+                ("CODEWHALE_CONFIG_PATH", Some(config.as_path())),
+                (install::io::HOOK_OVERRIDE_ENV, Some(hook.as_path())),
+            ],
+            || {
+                assert_eq!(
+                    connect(&cfg, sid).unwrap().outcome(),
+                    WireOutcome::Connected
+                );
+                assert_eq!(
+                    disconnect(&cfg, sid).unwrap().outcome(),
+                    WireOutcome::Disconnected
+                );
+            },
+        );
+    }
+
+    /// Run `then` where Copilot is installed, on the dir of it that pixtuoid watches.
+    fn with_copilot(then: impl FnOnce(&Path)) {
+        let home = tempfile::tempdir().unwrap();
+        temp_env::with_var("COPILOT_HOME", Some(home.path()), || {
+            let watched = pixtuoid_core::source::resolved_source_root("copilot").unwrap();
+            std::fs::create_dir(&watched).unwrap();
+            then(&watched);
+        });
+    }
+
+    #[test]
+    fn a_flag_only_cli_is_detected_by_the_dir_pixtuoid_watches() {
+        with_copilot(|watched| {
+            assert!(detect().contains(&"copilot"));
+            std::fs::remove_dir(watched).unwrap();
+            assert!(!detect().contains(&"copilot"));
+        });
     }
 
     #[test]
@@ -2190,37 +2157,6 @@ mod tests {
         let app = config::load(&cfg, &mut Vec::new());
         assert_eq!(app.sources.get("copilot"), None, "an off flag is not kept");
     }
-
-    // Its `default_config_path` errs, so `install_target` bails before any FS —
-    // a deterministic, cross-platform install failure.
-    const FAIL_TARGET: Target = Target {
-        name: "rollbacktest",
-        core_source: "rollbacktest",
-        default_config_path: || Err(anyhow::anyhow!("forced install failure")),
-        hook_command: |_, _| Ok(String::new()),
-        primary: crate::install::target::Primary::Config {
-            merge_install: |c, _| {
-                Ok(crate::install::target::MergeOutcome {
-                    content: c.to_string(),
-                    changed: false,
-                })
-            },
-            merge_uninstall: |c| {
-                Ok(crate::install::target::MergeOutcome {
-                    content: c.to_string(),
-                    changed: false,
-                })
-            },
-            verify_schema: |_| crate::install::verify::SchemaParse::broken("test fake"),
-            beside: None,
-            no_owned_route: "",
-        },
-        binary_strategy: crate::install::target::BinaryStrategy::EmbedAbsolute,
-        presence_probe: || false,
-        own_step: None,
-        pickup: Pickup::NextStart,
-        registers: Vec::new,
-    };
 
     #[test]
     fn connect_rejects_an_unknown_source_without_writing() {
@@ -2291,7 +2227,7 @@ mod tests {
         }
     }
 
-    /// A step never rides the envelope, whose `message` means failure.
+    /// A step rides in `notes`, since `message` means failure.
     #[test]
     fn outcome_row_json_shape_is_the_raycast_contract() {
         let made = Made::new(
@@ -2304,7 +2240,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&OutcomeRow::new("codex", &Ok(made))).unwrap(),
-            r#"{"id":"codex","outcome":"connected"}"#
+            r#"{"id":"codex","outcome":"connected","notes":["restart it"]}"#
         );
         let failed = OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom")));
         assert_eq!(

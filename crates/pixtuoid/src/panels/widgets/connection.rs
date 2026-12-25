@@ -128,11 +128,12 @@ pub(crate) fn paint_connection_panel(
             match row.state {
                 ConnState::Connected => match &row.config_path {
                     Some(p) => format!("installed at: {}", p.display()),
-                    None => "connected".to_string(),
+                    None => row.state.word().to_owned(),
                 },
                 ConnState::Disconnected => {
                     format!(
-                        "disconnected \u{2014} press {} to connect",
+                        "{} \u{2014} press {} to connect",
+                        row.state.word(),
                         keys::SOURCE_TOGGLE
                     )
                 }
@@ -188,9 +189,9 @@ fn connection_line(
 
     let (c_glyph, c_text, c_color) = match (live.in_flight, row.state) {
         (Some(op), _) => ('\u{2026}', op.progress_word(), theme.ui.label_warn),
-        (None, ConnState::Connected) => ('\u{25cf}', "connected", theme.ui.label_ok),
-        (None, ConnState::Disconnected) => ('\u{25cb}', "disconnected", theme.ui.label_idle),
-        (None, ConnState::NoCli { .. }) => ('\u{2014}', "no CLI", theme.ui.label_idle),
+        (None, ConnState::Connected) => ('\u{25cf}', row.state.word(), theme.ui.label_ok),
+        (None, ConnState::Disconnected) => ('\u{25cb}', row.state.word(), theme.ui.label_idle),
+        (None, ConnState::NoCli { .. }) => ('\u{2014}', row.state.word(), theme.ui.label_idle),
     };
     // glyph + space (2) + text padded to CONN_W - 2.
     let conn_cell = format!("{c_glyph} {:<width$}", c_text, width = CONN_W - 2);

@@ -6,12 +6,13 @@
  */
 
 /**
- * One `{id, outcome, message?}` row of the `--json` batch envelope
+ * One `{id, outcome, message?, notes?}` row of the `--json` batch envelope
  * `connect`/`disconnect`/`sources set` print.
  *
  * Treat this wire as PUBLISHED: installed Raycast store copies parse it
- * independently of the binary's version, so a further shape change needs a
- * version handshake, never another flag-day edit. The token spelling is pinned
+ * independently of the binary's version. They ignore a field they don't know, so
+ * one can be added if it is optional; any other shape change needs a version
+ * handshake, never another flag-day edit. The token spelling is pinned
  * by `wire_outcome_tokens_are_stable_and_round_trip`.
  */
 export interface OutcomeRow {
@@ -20,7 +21,7 @@ export interface OutcomeRow {
    */
   id: string;
   /**
-   * The bare machine token; human text rides in `message`.
+   * The bare machine token; human text rides in `message` and `notes`.
    */
   outcome: "connected" | "disconnected" | "no_op" | "failed";
   /**
@@ -28,4 +29,9 @@ export interface OutcomeRow {
    * (`failed`) and OMITTED rather than `null` otherwise.
    */
   message?: string | null;
+  /**
+   * What a change that was made still asks of the user or warns of, OMITTED when
+   * that is nothing.
+   */
+  notes?: string[];
 }

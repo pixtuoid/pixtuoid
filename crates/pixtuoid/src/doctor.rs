@@ -374,15 +374,12 @@ fn drift_detail(s: &LogScanResult) -> String {
 /// text before painting — escape bytes inside a `{:<N}` pad would break the
 /// columns.
 fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
-    let conn = format!(
-        "{:<12}",
-        if row.connected {
-            "connected"
-        } else {
-            "disconnected"
-        }
-    );
-    let conn = if row.connected { conn } else { ink.dim(&conn) };
+    let conn = format!("{:<12}", row.state().word());
+    let conn = if row.state() == crate::sources::ConnState::Connected {
+        conn
+    } else {
+        ink.dim(&conn)
+    };
     let state = if !row.has_target {
         "transcript-only"
     } else if !row.hooks_installed {
@@ -522,7 +519,10 @@ fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersi
     let Some((cmd, args)) = argv.split_first() else {
         return InstalledVersion::Unknown("its probe names no command".into());
     };
-    let mut command = std::process::Command::new(cmd);
+    // On Windows std's own lookup adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new).
+    let program = which::which(cmd).unwrap_or_else(|_| cmd.into());
+    let mut command = std::process::Command::new(program);
     command.args(args);
     let out = match crate::install::io::output_within(command, deadline) {
         Ok(Some(out)) => out,
@@ -543,20 +543,19 @@ fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersi
 }
 
 /// Whether `doctor` may spawn this source's `<cli> --version` probe: only with
-/// evidence the user already runs that CLI — CONNECTED, or its install target
-/// probed PRESENT. `cli_detected` is `None` for a transcript-only source.
+/// evidence the user already runs that CLI — CONNECTED, or PRESENT.
 ///
 /// `--version` is not side-effect-free on the other side: several agent CLIs
-/// bootstrap their own state dir on ANY invocation, and those dirs are exactly
-/// what `presence_probe` / `detect_installed` key on, so an unconditional probe
+/// bootstrap their own state dir on ANY invocation, and those dirs are what
+/// [`cli_present`](crate::sources::cli_present) keys on, so an unconditional probe
 /// MANUFACTURED the presence it was diagnosing and the natural `doctor` →
 /// `setup --yes` order then installed hooks into CLIs `setup --yes` alone had
 /// just declined to touch. Gating on presence removes the observer effect by
 /// construction: a CLI that has already written its own state cannot be
 /// perturbed into existence by one more `--version`. Pinned by
 /// `doctor_never_spawns_a_version_probe_for_a_cli_it_has_no_evidence_of`.
-fn may_probe_version(connected: bool, cli_detected: Option<bool>) -> bool {
-    connected || cli_detected.unwrap_or(false)
+fn may_probe_version(connected: bool, cli_present: bool) -> bool {
+    connected || cli_present
 }
 
 /// The focus backend's name and whether it can work AT ALL here — the verdict
@@ -858,8 +857,7 @@ fn collect(
                 .map(|t| crate::install::has_hooks(t, None))
                 .unwrap_or(false);
             let is_connected = connected.contains(src);
-            let cli_present = crate::sources::cli_present(target);
-            let cli_detected = target.map(|_| cli_present);
+            let cli_present = crate::sources::cli_present(src);
             let row = DoctorSourceRow {
                 desc,
                 connected: is_connected,
@@ -871,7 +869,7 @@ fn collect(
             };
             let probe = desc
                 .version_probe
-                .filter(|_| may_probe_version(is_connected, cli_detected));
+                .filter(|_| may_probe_version(is_connected, cli_present));
             (row, probe)
         })
         .unzip();
@@ -2127,11 +2125,9 @@ mod tests {
 
     #[test]
     fn version_probe_is_gated_on_evidence_the_user_runs_that_cli() {
-        assert!(may_probe_version(true, Some(false)));
-        assert!(may_probe_version(true, None));
-        assert!(may_probe_version(false, Some(true)));
-        assert!(!may_probe_version(false, Some(false)));
-        assert!(!may_probe_version(false, None));
+        assert!(may_probe_version(true, false));
+        assert!(may_probe_version(false, true));
+        assert!(!may_probe_version(false, false));
     }
 
     /// A stand-in CLI at `dir/name` running `body`.
@@ -2214,7 +2210,8 @@ mod tests {
     }
 
     /// A CLI that leaves a helper running has answered when it exits: the
-    /// helper is not the probe's to wait out.
+    /// helper is not the probe's to wait out. Asked by its bare name, as the registry
+    /// asks: on Windows the fake is a `.cmd`, which npm installs a CLI as.
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
         use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
@@ -2224,13 +2221,10 @@ mod tests {
             format!("#!/bin/sh\n{unix}\necho 1.2.3\n"),
             format!("@echo off\r\n{windows}\r\necho 1.2.3\r\n"),
         );
-        crate::install::tests::fake_on_path(dir.path(), &[("leaver", &unix, &windows)]);
-        #[cfg(unix)]
-        let cli = dir.path().join("leaver");
-        #[cfg(windows)]
-        let cli = dir.path().join("leaver.cmd");
-        let cli = cli.display().to_string();
-        let got = probe_versions(&[Some([cli.as_str()])], LEAVE_RUNNING_DEADLINE);
+        let path = crate::install::tests::fake_on_path(dir.path(), &[("leaver", &unix, &windows)]);
+        let got = temp_env::with_var("PATH", Some(path), || {
+            probe_versions(&[Some(["leaver"])], LEAVE_RUNNING_DEADLINE)
+        });
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 
@@ -2771,6 +2765,16 @@ mod tests {
             "connected:false → disconnected: {s}"
         );
         assert!(!s.contains('\n'), "no problem → single line: {s}");
+    }
+
+    /// Copilot CLI's flag outlives its folder.
+    #[test]
+    fn a_connected_row_whose_cli_is_absent_says_no_cli() {
+        let mut row = summary_row("copilot");
+        row.cli_present = false;
+        let s = format_doctor_row(&row, &Ink { on: false });
+        assert!(s.contains(" no CLI "), "{s}");
+        assert!(!s.contains("connected"), "{s}");
     }
 
     #[test]

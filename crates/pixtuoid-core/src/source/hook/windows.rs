@@ -9,14 +9,17 @@ use tokio::net::windows::named_pipe::{
 };
 use tokio::sync::Semaphore;
 use tracing::warn;
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, HANDLE};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_PIPE_BUSY, HANDLE, LocalFree,
+};
+use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{EqualSid, PSID, TOKEN_USER, TokenUser};
 use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-use crate::win32::{SecurityDescriptor, token_info};
+use crate::win32::{SecurityDescriptor, token_info, wide_at};
 
 use super::{CONN_TIMEOUT, MAX_CONCURRENT_CONNS};
 
@@ -25,11 +28,27 @@ use super::{CONN_TIMEOUT, MAX_CONCURRENT_CONNS};
 /// the shim's sync write can't stall behind a busy daemon task.
 const IN_BUFFER_SIZE: u32 = 1 << 20;
 
-/// Owner-only, as `unix.rs`'s `Listener::bind` leaves the socket: a pipe's
+/// Our user only, as `unix.rs`'s `Listener::bind` leaves the socket: a pipe's
 /// default DACL grants read to Everyone and the anonymous account
 /// (<https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights>).
-pub(crate) fn owner_only() -> std::io::Result<SecurityDescriptor> {
-    SecurityDescriptor::from_sddl("D:P(A;;GA;;;OW)")
+/// Never `OW`, the owner:
+/// [an elevated process's is the Administrators group](https://devblogs.microsoft.com/oldnewthing/20150610-00/?p=45411),
+/// which the same user's unelevated CLIs hold
+/// [for deny checks only](https://learn.microsoft.com/en-us/archive/msdn-magazine/2007/january/teach-your-apps-to-work-with-windows-vista-user-account-control).
+pub(crate) fn our_user_only() -> std::io::Result<SecurityDescriptor> {
+    // SAFETY: the pseudo-handle needs no close.
+    let user = unsafe { token_info(GetCurrentProcess(), TokenUser) }
+        .ok_or_else(std::io::Error::last_os_error)?;
+    let mut text: windows_sys::core::PWSTR = std::ptr::null_mut();
+    // SAFETY: `user` outlives the call that reads its SID; `text` is a live out-pointer.
+    if unsafe { ConvertSidToStringSidW(sid_of(&user), &mut text) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: `text` is the NUL-terminated string the conversion allocated.
+    let sid = unsafe { wide_at(text) };
+    // SAFETY: LocalAlloc'd by the conversion, freed once here.
+    unsafe { LocalFree(text.cast()) };
+    SecurityDescriptor::from_sddl(&format!("D:P(A;;GA;;;{})", sid.display()))
 }
 
 /// A hook pipe instance under `sd`. `first` claims `first_pipe_instance`: ONLY
@@ -148,7 +167,7 @@ fn hook_pipe_options(first: bool) -> ServerOptions {
 impl Listener {
     pub(super) async fn bind(path: &Path) -> Result<Self> {
         let name = path.to_string_lossy().into_owned();
-        let sd = owner_only().context("making the hook pipe's security descriptor")?;
+        let sd = our_user_only().context("making the hook pipe's security descriptor")?;
         // The server stays DUPLEX (tokio default): the shim's client opens
         // read+write, so an inbound-only pipe would reject it with
         // ACCESS_DENIED — a silent event drop.
@@ -211,23 +230,36 @@ impl Listener {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod test_support {
     use super::*;
-    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Security::Authorization::SE_KERNEL_OBJECT;
 
-    use crate::win32::test_support::assert_owner_only;
+    use crate::win32::test_support::held_dacl;
 
-    #[test]
-    fn another_user_is_not_us() {
-        use windows_sys::Win32::Foundation::LocalFree;
+    /// That the pipe `handle` is open on has one protected ACE, for our user.
+    pub(crate) fn assert_our_user_only(handle: HANDLE) {
+        let sddl = held_dacl(handle, SE_KERNEL_OBJECT);
+        let (flags, aces) = sddl.split_once('(').expect("an ACE");
+        assert!(flags.starts_with("D:") && flags.contains('P'), "{sddl}");
+        assert_eq!(aces.matches('(').count(), 0, "one ACE: {sddl}");
+        let trustee = aces
+            .strip_suffix(')')
+            .and_then(|ace| ace.rsplit(';').next());
+        assert!(
+            aces.starts_with("A;;") && trustee.is_some_and(names_us),
+            "{sddl}"
+        );
+    }
+
+    /// Whether `sid`, spelled as SDDL spells a trustee, is our own user.
+    pub(super) fn names_us(sid: &str) -> bool {
         use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
         use windows_sys::Win32::Security::SID_AND_ATTRIBUTES;
-        // The anonymous logon, which no test runner is.
-        let wide = crate::win32::nul_terminated(std::ffi::OsStr::new("S-1-5-7"));
+        let wide = crate::win32::nul_terminated(std::ffi::OsStr::new(sid));
         let mut sid: PSID = std::ptr::null_mut();
         // SAFETY: `wide` is NUL-terminated; `sid` is a live out-param.
         let converted = unsafe { ConvertStringSidToSidW(wide.as_ptr(), &mut sid) };
-        assert_ne!(converted, 0);
+        assert_ne!(converted, 0, "not a SID");
         let user = TOKEN_USER {
             User: SID_AND_ATTRIBUTES {
                 Sid: sid,
@@ -237,9 +269,24 @@ mod tests {
         let words = size_of::<TOKEN_USER>() / size_of::<u64>();
         // SAFETY: `user` is u64-aligned and spans `words` words.
         let blob = unsafe { std::slice::from_raw_parts((&raw const user).cast::<u64>(), words) };
-        assert!(!is_us(blob));
+        let ours = is_us(blob);
         // SAFETY: LocalAlloc'd above, freed once.
         unsafe { LocalFree(sid) };
+        ours
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::io::AsRawHandle;
+
+    use super::test_support::{assert_our_user_only, names_us};
+
+    #[test]
+    fn another_user_is_not_us() {
+        // The anonymous logon, which no test runner is.
+        assert!(!names_us("S-1-5-7"));
     }
 
     #[tokio::test]
@@ -276,9 +323,9 @@ mod tests {
     /// Read back off the pipe `bind` creates: a bind that drops the descriptor
     /// reads the default DACL here.
     #[tokio::test]
-    async fn the_hook_pipe_is_owner_only() {
+    async fn the_hook_pipe_is_for_our_user_only() {
         let name = format!(r"\\.\pipe\pixtuoid-sd-{}", std::process::id());
         let listener = Listener::bind(Path::new(&name)).await.expect("bind");
-        assert_owner_only(listener.server.as_raw_handle());
+        assert_our_user_only(listener.server.as_raw_handle());
     }
 }
