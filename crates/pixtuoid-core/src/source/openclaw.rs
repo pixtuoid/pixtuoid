@@ -126,7 +126,7 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
                 "error" if !aborted => vec![DaemonPresenceUpdate::TurnFailed { turn }],
                 "end" | "error" => vec![DaemonPresenceUpdate::TurnEnded { turn }],
                 other => {
-                    crate::source::drift::unknown_event(SOURCE_NAME, other);
+                    crate::source::drift::unknown_event(SOURCE_NAME, &format!("{event}:{other}"));
                     vec![]
                 }
             }
@@ -334,6 +334,27 @@ mod tests {
             assert!(
                 decode(json!({"type": ty})).is_empty(),
                 "{ty} must skip, not error"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unknown_phase_breadcrumbs_under_its_event() {
+        use crate::source::drift::{DriftKind, breadcrumbed};
+        for (v, name) in [
+            (json!({"type": "finishing"}), "finishing"),
+            (
+                json!({"type": "lifecycle", "runId": "run_1", "phase": "finishing"}),
+                "lifecycle:finishing",
+            ),
+        ] {
+            let logs = crate::test_capture::capture_logs(|| {
+                assert!(decode(v).is_empty(), "{name} must skip, not error");
+            });
+            let named = [("name", name)];
+            assert!(
+                breadcrumbed(&logs, SOURCE_NAME, DriftKind::UnknownEvent, &named),
+                "{name}:\n{logs}"
             );
         }
     }
