@@ -445,14 +445,13 @@ pub struct WindowFrame<'a> {
 mod tests {
     use std::time::SystemTime;
 
-    use super::super::fixtures::{cutaway, density, frame, running_on, scene_with};
+    use super::super::fixtures::{cutaway, density, frame, running_on, scene_with, window_1x};
     use super::super::geometry::{Zoom, window_geometry};
     use super::super::overlays::footer_budget;
     use super::*;
     use pixtuoid_scene::cutaway::glyph_cell;
     use pixtuoid_scene::floor::PetInputs;
     use pixtuoid_scene::sprite::Rgb;
-    use winit::dpi::PhysicalSize;
 
     use pixtuoid_scene::layout::Size;
     use std::time::Duration;
@@ -1535,9 +1534,9 @@ mod tests {
             cap,
         );
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
-        let window = PhysicalSize::new(960u32, 640u32);
+        let window = window_1x(960, 640);
         let at = window_geometry(window, pack.max_density_variant(), Zoom::default());
-        let size = (window.width, window.height);
+        let size = window.physical.into();
         let mut renderer = OfficeRenderer::new(pack);
         renderer.set_pets(vec![Pet::defaulted(PetKind::Cat)]);
         let show = |renderer: &mut OfficeRenderer, now| {
@@ -1615,10 +1614,10 @@ mod tests {
         let scene = scene_with(vec![agent], 16);
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
         let now = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let window = PhysicalSize::new(960u32, 640u32);
+        let window = window_1x(960, 640);
         let at = window_geometry(window, pack.max_density_variant(), Zoom::default());
         let mut renderer = OfficeRenderer::new(std::sync::Arc::clone(&pack));
-        let size = (window.width, window.height);
+        let size = window.physical.into();
         let live = renderer.render_live(
             at,
             WindowFrame {
