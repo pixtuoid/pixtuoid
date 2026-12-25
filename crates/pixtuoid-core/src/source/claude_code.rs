@@ -10,8 +10,8 @@ use serde_json::Value;
 #[cfg(any(feature = "native", test))]
 use crate::source::decoder::TailActivity;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, ellipsize, extract_top_level_cwd,
-    make_tool_detail, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, ellipsize, extract_top_level_cwd,
+    hook_identity, make_tool_detail, non_empty, required,
 };
 
 use crate::AgentId;
@@ -20,7 +20,7 @@ use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, HookObject, SourceCaps, SourceDescriptor,
     SourceKind, ToolIdKey, Transcript,
 };
-use crate::source::{AgentEvent, CopyId};
+use crate::source::{AgentEvent, CopyId, RequestKeys};
 
 #[cfg(feature = "native")]
 mod native;
@@ -52,9 +52,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         }),
         hook: Some(HookDecoding::Shared {
             tool_id_key: ToolIdKey::ToolUse,
-            // They swap the event's SUBJECT (child AgentId ≠ session AgentId), and
+            // They swap the event's SUBJECT (child AgentId ≠ session AgentId),
             // mark a dispatch whose result runs on as background ahead of its end
-            // (`runs_on`), which the shared arms can't express.
+            // (`runs_on`), and read a `Notification` by its type, which the shared
+            // arms can't express.
             extend: decode_cc_hook_custom,
             cross_fired: Some(cross_fired),
         }),
@@ -64,7 +65,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             exits_can_go_unseen: true,
             // A prompt fires no hook pixtuoid registers (`install::claude::EVENTS`),
             // and its line, like a text reply's, decodes to no life
-            // (`decode_cc_line`): only a tool call's line re-registers a swept slot.
+            // (`decode_cc_line`): a turn without a tool call may re-register no
+            // swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
@@ -121,11 +123,12 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// (<https://code.claude.com/docs/en/hooks#hook-locations>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
 /// (`Ok(None)`), all but its `PostToolUse`, whose dispatch's child may run on
-/// past it.
+/// past it, and its `Notification` ([`notification`]).
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_start};
     match hook.event {
         "SubagentStart" => subagent_start(hook, subagent_session).map(Some),
+        "Notification" => notification(hook).map(Some),
         // Its call's end, the one this post states too, must not end a child
         // its dispatch's result says runs on, whichever transport lands first.
         "PostToolUse" => {
@@ -149,6 +152,52 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
         }
         _ => subagent_fired(hook, subagent_session),
     }
+}
+
+/// Only some types ask somebody to act
+/// (<https://code.claude.com/docs/en/hooks#notification>).
+fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
+    let Some(kind) = required(hook.source, hook.event, "notification_type", |k| {
+        non_empty(hook.obj, k)
+    }) else {
+        return Ok(vec![]);
+    };
+    let session_id = match non_empty(hook.obj, SUBAGENT_ID) {
+        Some(agent) => subagent_session(agent),
+        None => hook.session()?.to_string(),
+    };
+    let agent_id = AgentId::from_parts(hook.source, &session_id);
+    let identity = || hook_identity(agent_id, hook.source, &session_id, hook.obj);
+    let wait = || {
+        AgentEvent::user_action_request(
+            agent_id,
+            non_empty(hook.obj, "message").map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
+            RequestKeys::default(),
+        )
+    };
+    Ok(match kind {
+        "permission_prompt"
+        | "elicitation_dialog"
+        | "elicitation_url_dialog"
+        | "quota_auto_resume_stale" => vec![identity(), wait()],
+        // Agent view sends it for another session's wait, so it registers none.
+        "agent_needs_input" => vec![wait()],
+        // No other hook pixtuoid registers (`install::claude::EVENTS`) says a
+        // turn is over.
+        "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
+        "auth_success"
+        | "auth_storage_failure"
+        | "elicitation_complete"
+        | "elicitation_response"
+        | "agent_completed"
+        | "quota_auto_resume_fired"
+        | "quota_auto_resume_disabled"
+        | "plugin_notification" => vec![],
+        other => {
+            crate::source::drift::unknown_event(hook.source, &format!("{}:{other}", hook.event));
+            vec![]
+        }
+    })
 }
 
 /// The Agent tool's status for a run that goes on past its call: a background
@@ -762,6 +811,7 @@ mod tests {
                     "transcript_path": format!("/h/.claude/projects/-repo/{sid}.jsonl"),
                     "agent_type": "general-purpose", "tool_name": "Read", "tool_use_id": "toolu_1",
                     "tool_input": {"file_path": "/repo/NOTE.txt"}, "message": "m",
+                    "notification_type": "permission_prompt",
                     "_pixtuoid_source": SOURCE_NAME,
                 });
                 if let Some(a) = agent_id {
@@ -785,6 +835,82 @@ mod tests {
                 assert!(main_thread.iter().all(|e| e.agent_id() == root), "{event}");
             }
         }
+    }
+
+    #[test]
+    fn a_waiting_notification_without_a_message_carries_no_reason() {
+        for message in [json!(null), json!("")] {
+            let evs = crate::source::decoder::decode_hook_payload(json!({
+                "hook_event_name": "Notification", "session_id": "s", "cwd": "/repo",
+                "message": message, "notification_type": "permission_prompt",
+                "_pixtuoid_source": SOURCE_NAME,
+            }))
+            .expect("decodes");
+            assert!(
+                matches!(
+                    &evs[..],
+                    [
+                        AgentEvent::Identity { .. },
+                        AgentEvent::UserActionRequest { reason: None, .. }
+                    ]
+                ),
+                "{evs:?}"
+            );
+        }
+    }
+
+    /// `drift::unknown_event` is undeduped on the hook plane, so a type CC
+    /// documents that asks nobody must decode in silence, and only a new one or
+    /// a renamed field alarm: either may hide a wait no arm raises.
+    #[test]
+    fn a_known_notification_type_is_silent_and_a_new_or_missing_one_alarms() {
+        let notify = |kind: &str| {
+            crate::test_capture::capture_logs(|| {
+                let evs = crate::source::decoder::decode_hook_payload(json!({
+                    "hook_event_name": "Notification", "session_id": "s", "cwd": "/repo",
+                    "message": "m", "notification_type": kind,
+                    "_pixtuoid_source": SOURCE_NAME,
+                }))
+                .expect("decodes");
+                assert!(evs.is_empty(), "{kind}: {evs:?}");
+            })
+        };
+        for known in [
+            "auth_success",
+            "auth_storage_failure",
+            "elicitation_complete",
+            "elicitation_response",
+            "agent_completed",
+            "quota_auto_resume_fired",
+            "quota_auto_resume_disabled",
+            "plugin_notification",
+        ] {
+            let logs = notify(known);
+            assert!(
+                !logs.contains(crate::source::drift::TARGET),
+                "{known} breadcrumbs:\n{logs}"
+            );
+        }
+        let logs = notify("some_future_nudge");
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::UnknownEvent,
+                &[("name", "Notification:some_future_nudge")]
+            ),
+            "a new type went unreported:\n{logs}"
+        );
+        let logs = notify("");
+        assert!(
+            crate::source::drift::breadcrumbed(
+                &logs,
+                SOURCE_NAME,
+                crate::source::drift::DriftKind::MissingField,
+                &[("event", "Notification"), ("field", "notification_type")]
+            ),
+            "a missing type went unreported:\n{logs}"
+        );
     }
 
     /// The half that still has to alarm: a RENAMED turn type. It is recognised
