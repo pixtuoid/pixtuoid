@@ -10,7 +10,7 @@
 //!   regex, and a malformed one never runs, blocking the gating PreToolUse
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1076-L1077>,
 //!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/unevaluable.go#L62-L88>).
-//! - `timeout` is OMITTED, for Reasonix's own, 5 s where running past it BLOCKS the
+//! - `timeout` is OMITTED, for Reasonix's own: running past it BLOCKS the
 //!   user's prompt or tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L95-L102>, `#L967-L970`).
 //! - SHELL form: a hook that can't START blocks them too (`#L962-L965`), so exec
 //!   form would refuse every one once the shim is gone. A shell starts, and of its
@@ -548,8 +548,8 @@ mod tests {
 
     #[test]
     fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        for dir in [tmp.path().to_path_buf(), tmp.path().join("gone")] {
+        let root = Path::new(if cfg!(windows) { r"C:\" } else { "/" });
+        for dir in [root.to_path_buf(), root.join("pixtuoid-gone")] {
             let command = hook_command(&dir.join(io::hook_sibling_name()), false).unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")

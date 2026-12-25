@@ -1,5 +1,6 @@
 //! Hook-`command` quoting: `/bin/sh -c` on Unix, `cmd.exe /C` on Windows, and
-//! the POSIX splitting Jcode's runner does on both.
+//! the POSIX splitting Jcode's runner does on both; and telling the shim in a
+//! hook a config holds.
 
 use anyhow::Result;
 use serde_json::Value;
