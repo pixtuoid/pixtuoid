@@ -1887,6 +1887,31 @@ mod apply_key_action_tests {
         );
     }
 
+    /// Under a pause a key shows what it asks for by the next frame: a floor's
+    /// slide and the version popup's growth run on the clock the pause holds,
+    /// and the popup owns the keys while it is open, drawn or not.
+    #[test]
+    fn under_a_pause_a_key_shows_what_it_asks_for_at_once() {
+        for paused in [false, true] {
+            let mut h = Harness::new();
+            h.seed_agents(5);
+            h.frame();
+            if paused {
+                h.apply(KeyAction::TogglePause);
+            }
+            h.apply(KeyAction::NavigateFloor(1));
+            h.frame();
+            assert_eq!(h.renderer.current_floor(), usize::from(paused));
+            for (key, open) in [
+                (KeyAction::OpenVersionPopup, paused),
+                (KeyAction::DismissVersionPopup, false),
+            ] {
+                h.apply(key);
+                assert_eq!(h.frame().contains("Enter to close"), open, "{paused}");
+            }
+        }
+    }
+
     /// `delete -` on either `-1` makes Up behave as Down. The panels are
     /// independent, so both pairs need pinning — and each needs at least two
     /// rows, or the move is a no-op in both directions and the assertion is

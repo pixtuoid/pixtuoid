@@ -181,18 +181,18 @@ impl FloorNav {
         }
     }
 
-    /// The navigation over `n_floors` at `now`: a slide to or from a floor
-    /// gone is dropped, a finished one lands, and the floor showing stays in
-    /// the building.
+    /// The navigation over `n_floors` at `now`: a slide that finished, or that
+    /// leaves or nears a floor gone, lands, and the floor showing stays in the
+    /// building.
     pub(crate) fn settle(&mut self, n_floors: usize, now: SystemTime) {
-        self.transition
-            .take_if(|tr| tr.from_floor >= n_floors || tr.to_floor >= n_floors);
-        if let Some(tr) = self.transition.take_if(|tr| tr.is_done(now)) {
-            self.current = tr.to_floor;
+        if self
+            .transition
+            .as_ref()
+            .is_some_and(|tr| tr.is_done(now) || tr.from_floor.max(tr.to_floor) >= n_floors)
+        {
+            self.cancel(n_floors);
         }
-        if self.current >= n_floors {
-            self.current = n_floors - 1;
-        }
+        self.current = self.current.min(n_floors - 1);
     }
 }
 
@@ -477,6 +477,9 @@ impl OfficeSession {
         let scene = inputs.world.scene;
         let now = inputs.world.now;
         self.prepare(scene, now);
+        if !inputs.world.conditions.setting_off().motions_take_time() {
+            self.cancel_slide();
+        }
         let draw = |views: &mut Vec<FloorView>,
                     office: &mut PerOffice,
                     pettings: &[Option<PetState>],

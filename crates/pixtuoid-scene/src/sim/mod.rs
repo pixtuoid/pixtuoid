@@ -373,7 +373,7 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
                 &mut pose::RouteCtx {
                     planner: crate::walk::Planner {
                         router: &mut *stores.router,
-                        motion: conditions.motion,
+                        motion: conditions.setting_off(),
                     },
                     history: &mut *stores.history,
                     walks: &mut *stores.walks,
@@ -409,7 +409,7 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         layout,
         planner: crate::walk::Planner {
             router: &mut *stores.router,
-            motion: conditions.motion,
+            motion: conditions.setting_off(),
         },
     };
     let pet = pet_placement(&agents, pack, world, timing, &mut ground, stores.creatures);
@@ -675,12 +675,8 @@ fn mascot_placements(
                 let seed = mascot_seed(source, instance);
                 let enters_at =
                     presence.entered_at + Duration::from_millis(mascot_enter_delay(seed));
-                if now < enters_at {
-                    // Under Still it appears instead of walking in: shown a
-                    // wait late, it skips nothing.
-                    if ground.planner.motion.motions_take_time() {
-                        next_change.at(enters_at);
-                    }
+                if now < enters_at && ground.planner.motion.motions_take_time() {
+                    next_change.at(enters_at);
                     continue;
                 }
                 e.insert(CreatureWalk::arriving(

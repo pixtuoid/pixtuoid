@@ -763,8 +763,12 @@ pub fn render(
     let switched =
         was.is_none_or(|was| std::mem::discriminant(&was) != std::mem::discriminant(&look));
     let _rasterize = tracing::trace_span!(spans::RASTERIZE).entered();
-    let board =
-        crate::neon_sign::wall_board(world.scene, gateway, world.conditions.motion, world.now);
+    let board = crate::neon_sign::wall_board(
+        world.scene,
+        gateway,
+        world.conditions.setting_off(),
+        world.now,
+    );
     let sky = crate::sky::Sky::at(
         world.conditions.motion.timing(world.now),
         world.conditions.weather,

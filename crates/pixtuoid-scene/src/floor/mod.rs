@@ -80,6 +80,9 @@ pub struct Conditions {
     pub weather: crate::sky::WeatherPolicy,
     /// How its loops and walks move: [`Motion`](crate::anim::Motion).
     pub motion: crate::anim::Motion,
+    /// Whether its host holds its clock, as [`PauseClock`](crate::anim::PauseClock)
+    /// does.
+    pub paused: bool,
     /// Whether its host has lost the feed that fills it, which dims its rooms
     /// as an emptied floor's dim and darkens its whole frame.
     pub offline: bool,
@@ -96,6 +99,17 @@ impl Conditions {
     #[must_use]
     pub fn with_motion(self, motion: crate::anim::Motion) -> Self {
         Self { motion, ..self }
+    }
+
+    /// The tier a walk, a floor's slide or the wall sign's roll runs at. On a
+    /// held clock it would never leave the step it is on, so it is at its end,
+    /// as under [`Motion::Still`](crate::anim::Motion::Still).
+    pub(crate) fn setting_off(self) -> crate::anim::Motion {
+        if self.paused {
+            crate::anim::Motion::Still
+        } else {
+            self.motion
+        }
     }
 }
 

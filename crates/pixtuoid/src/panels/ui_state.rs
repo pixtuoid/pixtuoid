@@ -25,6 +25,8 @@ pub struct RenderFrames {
     pub appearance: AppearanceFrame,
     pub version_popup: VersionPopupFrame,
     pub help_open: bool,
+    /// The office's clock is held.
+    pub paused: bool,
     /// [`footer_warning`]'s.
     pub warning: Option<String>,
     pub dashboard: DashboardFrame,
@@ -573,6 +575,7 @@ impl UiState {
                 upgraded: self.upgraded,
             },
             help_open: self.help_open,
+            paused: self.paused(),
             warning,
             dashboard: dashboard_frame,
             connection: connection_frame,
