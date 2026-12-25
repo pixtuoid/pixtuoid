@@ -32,9 +32,8 @@ regex = '''mcp__[A-Za-z0-9_-]+'''
 id = "pixtuoid-recorder-email"
 description = "An email address that is not a bot or placeholder"
 # Matches the VALUE, not the key. A `user_email`/`account_id` KEY rule fires on
-# every one of this tree's legitimately-redacted `dev@example.com`, which is why
-# the recorder's key markers do not survive as gitleaks rules — the refusal at
-# capture time still uses them, this pass re-checks the class by its shape.
+# every one of this tree's legitimately-redacted `dev@example.com`;
+# `IDENTITY_KEYS` in `tests/sources/captures.rs` holds the keys.
 regex = '''[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}'''
   [[rules.allowlists]]
   regexTarget = "match"

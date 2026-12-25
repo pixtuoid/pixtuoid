@@ -434,10 +434,16 @@ mod run {
         let passed = entries.iter().all(|e| e.verdict.passed());
         let mut moved = None;
         if let (Ok(installed), true) = (&installed, passed) {
-            match pin::every_run_reported(installed, &banners) {
+            let recorded = pin::every_run_reported(installed, &banners).and_then(|()| {
+                if args.record {
+                    record(ctx, p, runs).map_err(|e| e.to_string())
+                } else {
+                    Ok(())
+                }
+            });
+            match recorded {
                 Ok(()) => {
                     if args.record {
-                        record(ctx, p, runs)?;
                         if let Some(text) = repinned {
                             std::fs::write(pin::descriptor_path(p.source), text)?;
                         }

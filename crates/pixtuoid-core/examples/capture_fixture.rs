@@ -569,6 +569,8 @@ mod recorder {
             dropped,
             sentinel_reads,
         };
+        fresh.push(write_provenance(staged.path(), fresh_record.clone())?);
+        refuse_on_pii(run, staged.path(), &fresh, needles)?;
         if let Some(old) = committed.as_ref().map(Provenance::recorded)
             && *old
                 == (Recorded {
@@ -605,7 +607,6 @@ mod recorder {
                 }
             }
         }
-        let mut wrote = Vec::new();
         for staged_file in &fresh {
             let to = dest.join(
                 staged_file
@@ -616,10 +617,7 @@ mod recorder {
                 std::fs::create_dir_all(dir)?;
             }
             std::fs::copy(staged_file, &to)?;
-            wrote.push(to);
         }
-        let record_path = write_provenance(&dest, fresh_record)?;
-        refuse_on_pii(&wrote, &record_path, needles)?;
         println!("recorded {named} into {}", dest.display());
         Ok(())
     }
@@ -1121,44 +1119,47 @@ mod recorder {
             .collect()
     }
 
-    fn scan_for_pii(files: &[PathBuf], needles: &BTreeSet<String>) -> Vec<String> {
+    fn scan_for_pii(
+        staged: &Path,
+        files: &[PathBuf],
+        needles: &BTreeSet<String>,
+    ) -> std::io::Result<Vec<String>> {
         let mut found = Vec::new();
         for f in files {
-            let Ok(body) = std::fs::read_to_string(f) else {
-                continue;
-            };
-            let hits = pii_hits(&body, needles);
+            let hits = pii_hits(&std::fs::read_to_string(f)?, needles);
             if !hits.is_empty() {
-                found.push(format!("{}: {}", f.display(), hits.join(", ")));
+                found.push(format!(
+                    "{}: {}",
+                    slashed_under(staged, f)?,
+                    hits.join(", ")
+                ));
             }
         }
-        found
+        Ok(found)
     }
 
-    /// Refuses the capture when its `wire` or the `record` written beside it
-    /// embeds a needle: a record's `dropped` keeps text the strip took out of
-    /// the wire.
-    ///
-    /// A REFUSAL, not a warning. The old form printed to stderr and left the exit
-    /// code at 0 on a run that had already written into the repo tree, so the
-    /// capturer had to notice a line scrolling past — and twice did not.
+    /// Refuses `run` when one of its `staged` `files` embeds a needle, the record
+    /// included: its `dropped` keeps text the strip took out of the wire. Before
+    /// any reaches the fixture, or the next run's keep check would accept them as
+    /// the committed ones.
     fn refuse_on_pii(
-        wire: &[PathBuf],
-        record: &Path,
+        run: &Path,
+        staged: &Path,
+        files: &[PathBuf],
         needles: &BTreeSet<String>,
     ) -> std::io::Result<()> {
-        let files: Vec<PathBuf> = wire.iter().cloned().chain([record.to_path_buf()]).collect();
-        let found = scan_for_pii(&files, needles);
+        let found = scan_for_pii(staged, files, needles)?;
         if found.is_empty() {
             return Ok(());
         }
         for line in &found {
             eprintln!("PII: {line}");
         }
-        Err(std::io::Error::other(
-            "the capture embeds the recorder's own identity — redact those files, \
-             then re-run. The bytes are on disk; nothing was discarded.",
-        ))
+        Err(std::io::Error::other(format!(
+            "the capture embeds the recorder's own identity, so the fixture is as it was: \
+             redact {}, promote it again, and say so in its record's `note`",
+            run.display()
+        )))
     }
 
     fn count_units(source: &str, p: &Path) -> usize {
@@ -1459,15 +1460,15 @@ mod recorder {
         #[test]
         fn the_operator_in_the_written_record_is_refused_like_one_in_the_bytes() {
             let d = tempfile::tempdir().expect("tempdir");
-            let wire = d.path().join(HOOK_PAYLOADS);
-            std::fs::write(&wire, "{}\n").expect("wire");
+            let refusal =
+                |record: &Path| refuse_on_pii(d.path(), d.path(), &[record.into()], &needles());
             let record = d.path().join(PROVENANCE);
             let dropped =
                 serde_json::json!({"dropped": {"at": {"/title": [format!("{OPERATOR}'s note")]}}});
             std::fs::write(&record, dropped.to_string()).expect("record");
-            assert!(refuse_on_pii(std::slice::from_ref(&wire), &record, &needles()).is_err());
+            assert!(refusal(&record).is_err());
             std::fs::write(&record, "{}").expect("record");
-            assert!(refuse_on_pii(std::slice::from_ref(&wire), &record, &needles()).is_ok());
+            assert!(refusal(&record).is_ok());
         }
 
         #[test]
@@ -1475,10 +1476,17 @@ mod recorder {
             let p = promotable(serde_json::json!({"origin": "recorded"}), |lines| {
                 lines[0]["cwd"] = format!("/Users/{OPERATOR}/proj").into();
             });
-            assert!(
-                promoted(&p.run, &p.root).is_err(),
-                "the operator's name is refused"
-            );
+            for turn in ["first", "second"] {
+                assert!(
+                    promoted(&p.run, &p.root).is_err(),
+                    "the {turn} promotion accepted the operator's name"
+                );
+                assert!(
+                    p.dest.join("old").join("old.jsonl").is_file()
+                        && !p.dest.join(HOOK_PAYLOADS).exists(),
+                    "the {turn} promotion left the fixture whole"
+                );
+            }
         }
 
         #[test]
