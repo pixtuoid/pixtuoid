@@ -598,8 +598,8 @@ pub struct DaemonPresence {
     /// and stamped with its LAST observation. The per-turn stamp is what makes
     /// the running-decay honest: the daemon-wide `last_seen` is refreshed by EVERY
     /// proof-of-life update, so on a gateway still serving other traffic a turn whose
-    /// `agent_end` was dropped would never age out and the mascot would latch
-    /// Running forever.
+    /// end was dropped would never age out and the mascot would latch Running
+    /// forever.
     ///
     /// NOT serialized: transient process state a restart resets, so a restored
     /// dump can't strand a perpetual Running.

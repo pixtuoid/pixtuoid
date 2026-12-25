@@ -65,8 +65,7 @@ pub(crate) const PROFILE: Profile = Profile {
             expects: &[
                 "gateway_start",
                 "session_start",
-                "before_agent_run",
-                "agent_end",
+                "lifecycle",
                 "gateway_stop",
                 "session_end",
             ],
@@ -79,8 +78,7 @@ pub(crate) const PROFILE: Profile = Profile {
             expects: &[
                 "gateway_start",
                 "session_start",
-                "before_agent_run",
-                "agent_end",
+                "lifecycle",
                 "gateway_stop",
                 "session_end",
             ],
@@ -91,9 +89,7 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: type_field,
     not_yet_fields: &[],
-    // A hidden run: a memory flush races the gateway's stop, and no scenario can
-    // name the command of a one-shot model run.
-    not_yet_literals: &["internal-session-effects-"],
+    not_yet_literals: &[],
     children_inherit_cwd: false,
     result_unseen: false,
     live: Some(Live {
