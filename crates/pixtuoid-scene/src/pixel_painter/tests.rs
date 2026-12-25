@@ -496,6 +496,16 @@ fn every_character_frame_at_every_density_recolors_hair_and_shirt() {
     assert!(variants > 0, "the bundled pack ships character variants");
 }
 
+/// A sitter facing the viewer has a lap at every density: the meeting room's
+/// north sofa leaves the whole figure in view.
+#[test]
+fn a_front_sitter_has_a_lap() {
+    let pack = crate::pack::test_office();
+    for (name, anim) in arts_of(&pack, Piece::Seated) {
+        assert!(recolors(&pack, anim, 0, PANTS_KEY), "{name} has no lap");
+    }
+}
+
 /// A person drawn from `@Nx` art is the SAME person: the variant is picked at
 /// the render scale and recolored through the same per-agent palette, so the
 /// dense shirt is the classic profile's shirt colour.

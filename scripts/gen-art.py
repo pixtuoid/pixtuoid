@@ -1699,6 +1699,15 @@ def seated_front(hands):
     return lambda g, dy: (shirt(g, dy, SEAT_Y), hands(g, dy))
 
 
+def seated_at_rest(g, dy):
+    """With a lap, which the meeting room's north sofa leaves in view; a typist
+    is only ever behind a desk."""
+    seated_front(hands_level)(g, dy)
+    rect(g, 8, SEAT_Y + dy, 24, SEATED_ROWS * S + dy, PANTS)
+    rect(g, 8, SEAT_Y + dy, 24, SEAT_Y + 1 + dy, PANTS_LT)
+    rect(g, 22, SEAT_Y + 1 + dy, 24, SEATED_ROWS * S + dy, PANTS_SH)
+
+
 def seated_rear(hands):
     return lambda g, dy: (shirt(g, dy, SEAT_Y, back=True), hands(g, dy))
 
@@ -1731,7 +1740,7 @@ POSES = {
     "seated": (
         SEATED_ROWS,
         "front",
-        seated_front(hands_level),
+        seated_at_rest,
         "Front view at rest, both hands level.",
     ),
     "typing_0": (
