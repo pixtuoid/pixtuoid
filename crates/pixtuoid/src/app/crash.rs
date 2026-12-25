@@ -76,7 +76,7 @@ pub(crate) fn install_crash_hook() {
              \x20 {dim}{msg}{off}\n\
              \x20 {dim}at {location}{off}\n\n\
              \x20 {bold}Help fix it{off} — open this link to start a bug report\n\
-             \x20 (place + backtrace already included; say what you were doing, and add the\n\
+             \x20 (the place in the code is filled in; say what you were doing, and add the\n\
              \x20 message above if nothing in it is private):\n\n\
              \x20 {underline}{issue_url}{off}\n\n\
              {saved_note}"
@@ -122,8 +122,8 @@ fn build_issue_url(version: &str, location: &str, backtrace: &str) -> String {
         )),
     );
     // Left out: a development build's `at <file>` lines, which can hold the home
-    // folder, and the functions std has no name for, which is most of them on
-    // Windows without its symbol file.
+    // folder, and the functions std has no name for, which on Windows is all of
+    // ours, since no release carries the symbol file.
     let functions = backtrace
         .lines()
         .filter(|line| !line.trim_start().starts_with("at ") && !line.ends_with("<unknown>"));
