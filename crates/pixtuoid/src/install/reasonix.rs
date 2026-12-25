@@ -10,7 +10,7 @@
 //!   regex, and a malformed one never runs, blocking the gating PreToolUse
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1076-L1077>,
 //!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/unevaluable.go#L62-L88>).
-//! - `timeout` is OMITTED, for Reasonix's own 5 s: running past either BLOCKS the
+//! - `timeout` is OMITTED, for Reasonix's own, 5 s where running past it BLOCKS the
 //!   user's prompt or tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L95-L102>, `#L967-L970`).
 //! - SHELL form: a hook that can't START blocks them too (`#L962-L965`), so exec
 //!   form would refuse every one once the shim is gone. A shell starts, and of its

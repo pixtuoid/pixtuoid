@@ -152,9 +152,9 @@ fn running_exe_dir() -> Result<PathBuf> {
 /// `which` is PATHEXT-aware on Windows, so `npm i -g pixtuoid` (which
 /// materialises `pixtuoid-hook.cmd`, `.ps1` and an extensionless sh script in
 /// the global bin dir) resolves to a NON-PE before the real `pixtuoid-hook.exe`
-/// that the same install placed beside `pixtuoid.exe` — and Claude Code
-/// spawns the embedded path WITHOUT a shell (`claude::hook_entry`), so the hook
-/// silently never fires. Rejecting the shim lets the exe-sibling arm answer.
+/// that the same install placed beside `pixtuoid.exe` — and a host that spawns
+/// the embedded path WITHOUT a shell (an exec-form hook, a code plugin's `spawn`)
+/// silently never runs it. Rejecting the shim lets the exe-sibling arm answer.
 ///
 /// `exe_extension` is a parameter (fed [`std::env::consts::EXE_EXTENSION`]) so
 /// both platforms' truth tables are testable on either host. It is `""` on Unix,
@@ -165,7 +165,7 @@ fn path_hit_is_native(p: &Path, exe_extension: &str) -> bool {
             .is_some_and(|e| e.eq_ignore_ascii_case(exe_extension))
 }
 
-/// The hook binary's filename next to the running exe: exec-form spawning needs
+/// The hook binary's filename next to the running exe: a spawn without a shell needs
 /// the real PE name; PATHEXT is a shell behavior we must not rely on.
 pub(crate) fn hook_sibling_name() -> String {
     format!("{HOOK_BIN}{}", std::env::consts::EXE_SUFFIX)

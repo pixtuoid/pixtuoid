@@ -51,8 +51,8 @@ fn first_cmd_unsafe_char(p: &str) -> Option<char> {
 /// The BARE Windows hook `command` for a CLI whose hook runner shells via
 /// `cmd.exe /C`. Form: `<path> --source <name>` — the source
 /// rides as a flag because cmd.exe has no `VAR=value cmd` env-prefix. The path is
-/// UNQUOTED because a quoted one can't survive `cmd /C` (the host's argv-quoting
-/// escapes `"`→`\"`, which cmd then mangles), so cmd PARSES the path and any
+/// UNQUOTED because a quoted one can't survive a host that argv-quotes the line, as
+/// Codex does (`"`→`\"`, which cmd then mangles), so cmd PARSES the path and any
 /// cmd-special char in it would truncate or inject — hence the 8.3 substitution.
 /// `source` is a registered source name: `every_registered_source_name_is_a_plain_identifier`
 /// pins it shell/cmd-safe, so it splices unquoted.
