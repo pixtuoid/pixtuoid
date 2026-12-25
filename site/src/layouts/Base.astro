@@ -95,26 +95,14 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         themeBG: THEME_BG,
       }}
     >
-      // THE site clock boundary (7/19) — one source of truth for this init, the
-      // Escape fallback and the statusline clock, approximating the engine's own
-      // dawn/dusk ramp (pixtuoid-scene's `sky` model).
+      // THE site clock boundary (7/19) — one source of truth for this init and
+      // the statusline clock, approximating the engine's own dawn/dusk ramp
+      // (pixtuoid-scene's `sky` model).
       window.__pixNight = function () {
         const h = new Date().getHours();
         return h >= 19 || h < 7;
       };
-      window.__pixTheme = {
-        KEY: themeKey,
-        VALID: validThemes,
-        BG: themeBG,
-        ok: function (v) {
-          return validThemes.indexOf(v) !== -1;
-        },
-        fallback: function () {
-          return window.__pixNight() || window.matchMedia('(prefers-color-scheme: dark)').matches
-            ? 'night'
-            : 'day';
-        },
-      };
+      window.__pixTheme = { KEY: themeKey, BG: themeBG };
       // What the switch holds when storage throws, as it does when the visitor blocks site
       // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
       let keysOn = true;
@@ -170,25 +158,39 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         },
       };
       (function () {
-        try {
-          const T = window.__pixTheme;
-          const forced = new URLSearchParams(location.search).get('theme');
-          const pick = T.ok(forced) ? forced : localStorage.getItem(T.KEY);
-          // Until the visitor chooses a theme the site follows their local time,
-          // like the office lighting — but the clock only ever turns night ON, so
-          // a dark-preference user still keeps night at noon via T.fallback.
-          const afterHours = window.__pixNight();
-          const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-          const theme = T.ok(pick) ? pick : T.fallback();
-          // clock-forced (not chosen, not system) → the footer explains itself
-          if (!T.ok(pick) && afterHours && !sysDark)
-            document.documentElement.dataset.clockNight = '1';
-          document.documentElement.dataset.theme = theme;
-          const meta = document.querySelector('meta[name="theme-color"]');
-          if (meta && T.BG[theme]) meta.setAttribute('content', T.BG[theme]);
-        } catch (e) {
-          document.documentElement.dataset.theme = 'day';
+        const root = document.documentElement;
+        function ok(v) {
+          return validThemes.indexOf(v) !== -1;
         }
+        function resolveTheme() {
+          try {
+            const forced = new URLSearchParams(location.search).get('theme');
+            const pick = ok(forced) ? forced : localStorage.getItem(themeKey);
+            // Until the visitor chooses a theme the site follows their local time,
+            // like the office lighting — but the clock only ever turns night ON, so
+            // a dark-preference user still keeps night at noon.
+            const afterHours = window.__pixNight();
+            const sysDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+            root.dataset.theme = ok(pick) ? pick : afterHours || sysDark ? 'night' : 'day';
+            // clock-forced (not chosen, not system) → the footer explains itself
+            if (!ok(pick) && afterHours && !sysDark) root.dataset.clockNight = '1';
+            else delete root.dataset.clockNight;
+          } catch (e) {
+            root.dataset.theme = 'day';
+          }
+          document
+            .querySelector('meta[name="theme-color"]')
+            .setAttribute('content', themeBG[root.dataset.theme]);
+        }
+        resolveTheme();
+        // No script runs again on a page the back/forward cache restores
+        // (https://web.dev/articles/bfcache#observe-page-restored), and another page may
+        // have saved a theme since it was left.
+        window.addEventListener('pageshow', function (e) {
+          if (!e.persisted) return;
+          resolveTheme();
+          document.dispatchEvent(new CustomEvent('pix:theme'));
+        });
       })();
     </script>
     <script is:inline define:vars={{ bootKey: BOOT_STORAGE_KEY }}>
@@ -280,7 +282,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           if (themeMeta && window.__pixTheme.BG[t])
             themeMeta.setAttribute('content', window.__pixTheme.BG[t]);
           syncBrand();
-          delete document.documentElement.dataset.clockNight;
+          if (t !== 'night') delete document.documentElement.dataset.clockNight;
         });
 
         // defer until after boot so the CRT doesn't power on hidden behind the
@@ -314,6 +316,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           s.removeProperty('--amber');
         }
         let buf = '';
+        let beforeEgg = null; // the theme the typed egg covers, for Escape to put back
         // notify the Nav toggle too, or Escape / the dracula egg leave its
         // icon and aria-label inverted
         const setTheme = function (t) {
@@ -321,26 +324,21 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           document.dispatchEvent(new CustomEvent('pix:theme'));
         };
         document.addEventListener('keydown', function (e) {
-          const T = window.__pixTheme;
+          const theme = document.documentElement.dataset.theme;
           if (e.key === 'Escape') {
             if (!window.__pixKeys.claimable(e)) return;
             clearRetint();
-            let saved = null;
-            try {
-              saved = localStorage.getItem(T.KEY);
-            } catch (e2) {}
-            // Restore through the SAME validate + fallback chain the no-FOUC init
-            // uses, or an after-hours visitor with no saved choice gets snapped
-            // to day by the Escape that merely closed the Docs dropdown.
-            setTheme(T.ok(saved) ? saved : T.fallback());
+            if (theme === 'dracula' && beforeEgg) setTheme(beforeEgg);
+            beforeEgg = null;
             return;
           }
           // WCAG 2.1.4 covers a typed sequence too
           // (https://www.w3.org/WAI/WCAG22/Understanding/character-key-shortcuts#intent)
           if (!window.__pixKeys.charShortcut(e)) return;
           buf = (buf + e.key.toLowerCase()).slice(-7);
-          if (buf.indexOf('dracula') !== -1) {
+          if (buf.indexOf('dracula') !== -1 && theme !== 'dracula') {
             clearRetint();
+            beforeEgg = theme;
             setTheme('dracula');
           }
         });

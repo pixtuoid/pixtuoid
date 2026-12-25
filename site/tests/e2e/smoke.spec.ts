@@ -2554,6 +2554,50 @@ test('theme chain: saved choice, URL override, toggle persist, Escape restore, s
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'night');
 });
 
+test('Escape undoes the typed egg alone: an override and the after-hours note stand', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2026-01-01T23:00:00'));
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  const html = page.locator('html');
+  await page.goto('./config/?theme=dracula');
+  await page.locator('#docs-btn').click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#docs-menu')).not.toHaveClass(/is-open/);
+  await expect(html).toHaveAttribute('data-theme', 'dracula');
+
+  await page.goto('./');
+  await page.keyboard.press('t');
+  await page.keyboard.press('Escape');
+  await expect(html).toHaveAttribute('data-clock-night', '1');
+  await page.keyboard.type('dracula');
+  await expect(html).toHaveAttribute('data-theme', 'dracula');
+  await page.keyboard.press('Escape');
+  await expect(html).toHaveAttribute('data-theme', 'night');
+});
+
+test('a page the back/forward cache restores takes the theme saved since it was left', async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./how-it-works/');
+  // Playwright turns the cache off, so the restore is its event alone.
+  const restoreWith = (theme: string) =>
+    page.evaluate((saved) => {
+      localStorage.setItem('pix-theme', saved);
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    }, theme);
+  for (const [theme, label] of [
+    ['night', 'Switch to day'],
+    ['day', 'Switch to night'],
+  ]) {
+    await restoreWith(theme);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await expect(page.locator('#theme-toggle')).toHaveAttribute('aria-label', label);
+  }
+});
+
 test('install: the method switcher is APG tabs — one tab stop, arrows select', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
