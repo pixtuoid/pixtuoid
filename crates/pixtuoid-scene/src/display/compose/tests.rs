@@ -1,8 +1,14 @@
 use super::*;
 use crate::anim::Motion;
 use crate::character::test_support::make_slot;
+use crate::display::cells::CellMap;
 use crate::layout::Station;
 use crate::pack::test_office;
+
+/// A sign's fill, and the area and the grid the pixel font writes in, for
+/// boards whose colours a test does not read.
+const FILL: crate::sprite::Rgb = crate::sprite::Rgb { r: 1, g: 1, b: 1 };
+const BARE: (crate::layout::Bounds, CellMap) = (crate::layout::BARE_OFFICE, CellMap::HALF_BLOCK);
 
 /// The wall board of an empty office, which no clock moves: for frames
 /// whose board a test does not read.
@@ -11,10 +17,8 @@ pub(crate) fn quiet_board() -> &'static crate::neon_sign::BoardModel {
         std::sync::LazyLock::new(|| {
             crate::neon_sign::build_board(
                 crate::tally::StateCounts::default(),
-                0,
-                None,
-                None,
-                None,
+                crate::neon_sign::BoardContext::default(),
+                crate::layout::NEON_PANEL_INNER_W.into(),
                 crate::anim::Motion::Full,
                 std::time::UNIX_EPOCH,
             )
@@ -555,13 +559,14 @@ fn a_sitters_depth_holds_through_their_breath() {
 fn badge_at(anchor: crate::layout::Point) -> TextRun {
     TextRun {
         at: anchor,
+        below: 0,
         align: Align::Over,
         within: crate::layout::BARE_OFFICE,
         spans: vec![crate::display::TextSpan::new(
             "cc",
             crate::sprite::Rgb { r: 9, g: 9, b: 9 },
         )],
-        plate: None,
+        plate: crate::sprite::Rgb { r: 1, g: 1, b: 1 },
         ring: None,
         role: crate::display::TextRole::Badge(pixtuoid_core::AgentId::from_transcript_path(
             "/badge.jsonl",
@@ -626,7 +631,7 @@ fn the_star_sits_flush_with_the_interior_at_every_scale() {
     for s in [1, pack.max_density_variant().get()] {
         let pen = Pen::for_pack(RenderScale::new(s).expect("nonzero"), &pack);
         let star = quiet_board()
-            .runs(&crate::theme::NORMAL, board, crate::layout::BARE_OFFICE)
+            .runs(&crate::theme::NORMAL, (board, FILL), BARE)
             .into_iter()
             .find(|run| run.role == crate::display::TextRole::Star)
             .expect("the star");
@@ -660,14 +665,17 @@ fn no_run_overprints_another_on_its_line() {
             office,
             &TextRun::signs(
                 quiet_board(),
-                &layout,
-                crate::floor::FloorPlace::at(0, 1),
+                (&layout, CellMap::HALF_BLOCK),
+                (
+                    crate::floor::FloorPlace::at(0, 1),
+                    crate::floor::NeonLevels::RUNNING,
+                ),
                 &crate::theme::NORMAL,
             ),
         )
         .into_iter()
         .filter_map(|(_, kind)| match kind {
-            PieceKind::Text { run } => Some((run.role, run.at.y, run_rect(&run, pen))),
+            PieceKind::Text { run } => Some((run.role, run.point().y, run_rect(&run, pen))),
             _ => None,
         })
         .collect();
@@ -716,15 +724,18 @@ fn the_board_writes_inside_the_signs_interior() {
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms);
         let board = crate::neon_sign::build_board(
             counts,
-            99 * 3_600,
-            Some((12, 12)),
-            None,
-            gateway,
+            crate::neon_sign::BoardContext {
+                uptime_secs: 99 * 3_600,
+                of_floors: Some((12, 12)),
+                headline: None,
+                gateway,
+            },
+            crate::layout::NEON_PANEL_INNER_W.into(),
             crate::anim::Motion::Full,
             now,
         );
         let pen = Pen::for_pack(scale, &pack);
-        for run in board.runs(&crate::theme::NORMAL, interior, crate::layout::BARE_OFFICE) {
+        for run in board.runs(&crate::theme::NORMAL, (interior, FILL), BARE) {
             let span = topmost_span(run_rect(&run, pen), pen);
             assert!(
                 span.x0 >= interior.x

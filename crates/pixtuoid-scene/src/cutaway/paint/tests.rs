@@ -335,20 +335,17 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
         Pen::new(RenderScale::new(4).expect("nonzero"), test_density(4)).expect("4 divides 4");
     let (first, second) = ("I日b", "I");
     let (a, b) = (Rgb { r: 255, g: 0, b: 0 }, Rgb { r: 0, g: 255, b: 0 });
-    for (align, plate, role) in [
-        (Align::Left, None, TextRole::Board),
-        (
-            Align::Centre,
-            Some(Rgb { r: 1, g: 1, b: 1 }),
-            TextRole::Indicator,
-        ),
+    for (align, role) in [
+        (Align::Left, TextRole::Board),
+        (Align::Centre, TextRole::Indicator),
     ] {
         let run = TextRun {
             at: Point { x: 8, y: 0 },
+            below: 0,
             align,
             within: crate::layout::BARE_OFFICE,
             spans: vec![TextSpan::new(first, a), TextSpan::new(second, b)],
-            plate,
+            plate: Rgb { r: 1, g: 1, b: 1 },
             ring: None,
             role,
         };

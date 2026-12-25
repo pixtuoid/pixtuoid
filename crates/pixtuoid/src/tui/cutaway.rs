@@ -58,7 +58,7 @@ impl Fitted {
     pub(crate) fn look(self) -> pixtuoid_scene::look::Look {
         self.fit.look(
             pixtuoid_scene::look::LookKind::Cutaway,
-            pixtuoid_scene::look::WorldText::Host,
+            pixtuoid_scene::look::WorldText::Host(self.geometry().map()),
         )
     }
 

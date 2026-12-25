@@ -725,6 +725,7 @@ impl FloorSession {
         crate::neon_sign::wall_board(
             &floor_scene,
             crate::tally::office_gateway(floor_scene.scene()),
+            crate::layout::NEON_PANEL_INNER_W.into(),
             motion,
             now,
         )

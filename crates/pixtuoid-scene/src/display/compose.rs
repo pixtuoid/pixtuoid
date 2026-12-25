@@ -159,7 +159,7 @@ pub(crate) fn kept_art(
 /// A badge `run`'s plate on the art grid: centred over its anchor, its bottom
 /// [`LABEL_GAP`] rows up, so a ring grows it up and out, never onto the head.
 pub(crate) fn badge_plate(run: &TextRun, pen: Pen) -> ArtRect {
-    let bottom = pen.art(run.at.y.saturating_sub(LABEL_GAP));
+    let bottom = pen.art(run.point().y.saturating_sub(LABEL_GAP));
     let plate = centred(pen.art(run.at.x), ArtPx(0), plate_size(run, &run.text()));
     let plate = ArtRect {
         y: ArtPx(bottom.0.saturating_sub(plate.h.0)),
@@ -175,22 +175,23 @@ pub(crate) fn badge_plate(run: &TextRun, pen: Pen) -> ArtRect {
 /// shorter than a line, and the plate keeps the line.
 pub(crate) fn run_rect(run: &TextRun, pen: Pen) -> ArtRect {
     let text = run.text();
+    let at = run.point();
     let cell = pen.art(crate::layout::CELL_ROWS).0;
     let rect = match run.align {
         Align::Over => return badge_plate(run, pen),
         Align::Centre => ArtRect {
             h: ArtPx(cell.max(LINE_H)),
-            ..centred(pen.art(run.at.x), pen.art(run.at.y), plate_size(run, &text))
+            ..centred(pen.art(at.x), pen.art(at.y), plate_size(run, &text))
         },
         Align::Left | Align::Right => {
-            let x = pen.art(run.at.x).0;
+            let x = pen.art(at.x).0;
             let x = match run.align {
                 Align::Right => x.saturating_sub(advance(&text).0),
                 _ => x,
             };
             ArtRect {
                 x: ArtPx(x),
-                y: ArtPx(pen.art(run.at.y).0 + cell.saturating_sub(LINE_H) / 2),
+                y: ArtPx(pen.art(at.y).0 + cell.saturating_sub(LINE_H) / 2),
                 w: ArtPx(width(&text).0.max(1)),
                 h: ArtPx(LINE_H),
             }
@@ -289,7 +290,12 @@ pub(crate) fn compose_at<'a>(
         text,
     };
     let (mut collected, mut host_text) = collect_pieces(inputs, outside);
-    host_text.signs = TextRun::signs(board, office.layout, frame.floor_place, theme);
+    host_text.signs = TextRun::signs(
+        board,
+        (office.layout, text.grid()),
+        (frame.floor_place, frame.neon),
+        theme,
+    );
     collected.extend(signs(office, &host_text.signs));
     let sorted = depth_sort(
         collected
@@ -615,7 +621,7 @@ pub(crate) fn set_signs(runs: &[TextRun], pen: Pen) -> Vec<(&TextRun, ArtRect)> 
     // On the base art's grid the pixel font is too wide for the sign.
     TextRun::set_first(
         runs,
-        |run| (run.at.y, run_rect(run, pen)),
+        |run| (run.point().y, run_rect(run, pen)),
         |&(y, r), &(line, rect)| y == line && meets(r, rect),
     )
     .into_iter()

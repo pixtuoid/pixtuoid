@@ -291,11 +291,11 @@ fn no_text_is_set_under_an_inset() {
         let looks = [
             Look::Classic {
                 scale,
-                text: WorldText::Host,
+                text: WorldText::HALF_BLOCKS,
             },
             Look::Cutaway {
                 scale,
-                text: WorldText::Host,
+                text: WorldText::HALF_BLOCKS,
             },
         ];
         for look in looks {
@@ -463,7 +463,7 @@ fn each_drawn_agent_names_the_plate_its_badge_is_drawn_on() {
     for scale in [RenderScale::ONE, dense] {
         for look in looks {
             let [baked, host, hidden] =
-                [WorldText::Baked, WorldText::Host, WorldText::Hidden].map(|text| {
+                [WorldText::Baked, WorldText::HALF_BLOCKS, WorldText::Hidden].map(|text| {
                     let look = look(scale, text);
                     let (mut floor, mut office) =
                         (PerFloor::new(Arc::clone(&pack)), PerOffice::new());
@@ -708,7 +708,7 @@ fn a_cutaway_leaving_its_text_to_the_host_hands_over_the_classics() {
         (floor, pixels)
     };
     let (baked, baked_px) = frame(WorldText::Baked);
-    let (host, host_px) = frame(WorldText::Host);
+    let (host, host_px) = frame(WorldText::HALF_BLOCKS);
     assert!(baked.raster.host_text().is_none());
     assert!(host.raster.star().is_none(), "the host sets the star");
     assert_ne!(
@@ -983,7 +983,7 @@ fn a_change_of_look_repaints_the_scaled_classic_whole() {
             text: WorldText::Baked,
         },
         scaled(double, WorldText::Baked),
-        scaled(scale, WorldText::Host),
+        scaled(scale, WorldText::HALF_BLOCKS),
     ] {
         dirty(other);
         assert_eq!(dirty(baked), Dirty::All, "back from {other:?}");
@@ -1010,7 +1010,7 @@ fn the_scaled_classic_is_the_half_blocks_blown_up() {
         (floor.raster.pixels().expect("a frame").clone(), text)
     };
     let (unit, unit_text) = frame(Look::HALF_BLOCKS);
-    let (big, big_text) = frame(scaled(scale, WorldText::Host));
+    let (big, big_text) = frame(scaled(scale, WorldText::HALF_BLOCKS));
     let s = scale.get();
     assert_eq!(
         (big.width(), big.height()),
@@ -1079,7 +1079,7 @@ fn baked_classic_text_is_the_cutaways_paint_of_its_runs() {
         .expect("lays out");
         floor
     };
-    let (host, baked) = (floor(WorldText::Host), floor(WorldText::Baked));
+    let (host, baked) = (floor(WorldText::HALF_BLOCKS), floor(WorldText::Baked));
     let text = host.raster.host_text().expect("the host's text");
     let mut expected = host.raster.pixels().expect("a frame").clone();
     let pen = crate::display::pen::Pen::for_pack(scale, &pack);
@@ -1161,10 +1161,10 @@ fn a_slide_bakes_every_hosts_text_but_the_half_blocks() {
         }
     }
     for look in [
-        scaled(scale, WorldText::Host),
+        scaled(scale, WorldText::HALF_BLOCKS),
         Look::Cutaway {
             scale,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
     ] {
         let baked = look.on_slide();
@@ -1235,7 +1235,7 @@ fn a_look_hiding_its_text_draws_none_of_it() {
         };
         let (baked, _, _) = frame(WorldText::Baked);
         crate::layout::roster::BOARD_HUNG.set(false);
-        let (host, runs, _) = frame(WorldText::Host);
+        let (host, runs, _) = frame(WorldText::HALF_BLOCKS);
         crate::layout::roster::BOARD_HUNG.set(true);
         let (hidden, handed, star) = frame(WorldText::Hidden);
         let look = look(scale, WorldText::Hidden);

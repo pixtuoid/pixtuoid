@@ -3478,17 +3478,17 @@ fn a_cutaway_slide_bakes_its_floors_text() {
     };
     let baked = frame(WorldText::Baked, None);
     assert_ne!(
-        frame(WorldText::Host, None),
+        frame(WorldText::HALF_BLOCKS, None),
         baked,
         "a floor showing leaves its text to the host"
     );
     assert_eq!(
-        frame(WorldText::Host, Some(0)),
+        frame(WorldText::HALF_BLOCKS, Some(0)),
         baked,
         "a slide starts on it"
     );
     assert_eq!(
-        frame(WorldText::Host, Some(TRANSITION_DURATION_MS / 2)),
+        frame(WorldText::HALF_BLOCKS, Some(TRANSITION_DURATION_MS / 2)),
         frame(WorldText::Baked, Some(TRANSITION_DURATION_MS / 2)),
         "a slide bakes it"
     );
@@ -4141,23 +4141,23 @@ mod figure_box {
         holds_its_outfit_every_frame_in_half_blocks: |_| Look::HALF_BLOCKS,
         holds_its_outfit_every_frame_in_the_classic_at_its_densest_art: |densest| Look::Classic {
             scale: densest,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_classic_past_its_densest_art: |densest| Look::Classic {
             scale: past(densest),
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_at_one: |_| Look::Cutaway {
             scale: RenderScale::ONE,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_at_its_densest_art: |densest| Look::Cutaway {
             scale: densest,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_past_its_densest_art: |densest| Look::Cutaway {
             scale: past(densest),
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
     }
 
@@ -4900,11 +4900,11 @@ fn a_frame_hiding_its_text_shows_the_room_with_no_board() {
                 "{:?}: the board hangs: {same:?}",
                 look(scale, WorldText::Hidden)
             );
-            let host = office_frames(&scene, look(scale, WorldText::Host), false);
+            let host = office_frames(&scene, look(scale, WorldText::HALF_BLOCKS), false);
             for (at, same) in pairs(&hidden, &host) {
                 assert!(same || at == "slide", "{at}: text drawn");
             }
-            for text in [WorldText::Baked, WorldText::Host] {
+            for text in [WorldText::Baked, WorldText::HALF_BLOCKS] {
                 let hung = office_frames(&scene, look(scale, text), true);
                 let bare = office_frames(&scene, look(scale, text), false);
                 for (at, same) in pairs(&hung, &bare) {
@@ -4930,8 +4930,8 @@ fn who_sets_the_world_text_moves_nothing() {
         |scale, text| Look::Cutaway { scale, text },
     ];
     for look in looks {
-        let [baked, host, hidden] =
-            [WorldText::Baked, WorldText::Host, WorldText::Hidden].map(|text| {
+        let [baked, host, hidden] = [WorldText::Baked, WorldText::HALF_BLOCKS, WorldText::Hidden]
+            .map(|text| {
                 let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
                 (0..40u64)
                     .map(|step| {
@@ -4964,7 +4964,7 @@ fn who_sets_the_world_text_moves_nothing() {
                     .collect::<Vec<_>>()
             });
         assert!(!baked[0].2.is_empty(), "premise: figures stand");
-        assert!(host == baked, "{:?}", look(scale, WorldText::Host));
+        assert!(host == baked, "{:?}", look(scale, WorldText::HALF_BLOCKS));
         assert!(hidden == baked, "{:?}", look(scale, WorldText::Hidden));
     }
 }
