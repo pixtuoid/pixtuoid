@@ -1363,19 +1363,20 @@ fn a_dense_mark_reads_against_its_ring_in_every_theme() {
                 _ => None,
             })
             .expect("the mark");
-        let ink = painted_by(&mark, |c| c != line);
-        let beside = ink
+        let ink = theme.effects.requires_action_mark;
+        let glyph = painted_by(&mark, |c| c == ink);
+        let beside = glyph
             .iter()
             .flat_map(|&(x, y)| [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
         let edge: std::collections::BTreeSet<_> =
-            crate::character::outline(beside, |x, y| ink.contains(&(x, y))).collect();
+            crate::character::outline(beside, |x, y| glyph.contains(&(x, y))).collect();
         assert_eq!(
             painted_by(&mark, |c| c == line),
             edge,
-            "{}: the mark is not ringed",
+            "{}: the mark is not the theme's ink in its ring",
             theme.name
         );
-        let (ink, ring) = (theme.effects.requires_action_mark.srgb(), line.srgb());
+        let (ink, ring) = (ink.srgb(), line.srgb());
         assert!(
             ink.has_min_contrast_graphics(ring),
             "{}: {:.2}:1",

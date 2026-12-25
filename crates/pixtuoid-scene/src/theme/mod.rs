@@ -31,7 +31,7 @@ pub struct Theme {
     pub lighting: LightingColors,
     /// Furniture colors (desks, rugs, aquarium, token-meter paper).
     pub(crate) furniture: FurnitureColors,
-    /// Transient-effect cue colors (glow, sleep z, steam, dust, bubble).
+    /// Transient-effect cue colors (glow, sleep z, steam, dust, mark).
     pub(crate) effects: EffectColors,
     /// Name-badge, tooltip, and neon-brand UI colors.
     pub ui: UiColors,
