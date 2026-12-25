@@ -750,8 +750,8 @@ mod tests {
         let daemons: Vec<&'static str> = daemon_sources()
             .map(|(name, ttl)| {
                 assert_eq!(
-                    ttl.presence_ttl_ms,
-                    crate::source::daemon::PresenceTtl::DEFAULT.presence_ttl_ms,
+                    ttl.silence_ms,
+                    crate::source::daemon::PresenceTtl::DEFAULT.silence_ms,
                     "{name} must carry the default decay profile"
                 );
                 name

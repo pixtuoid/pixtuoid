@@ -586,8 +586,8 @@ pub struct DaemonPresence {
     pub liveness: DaemonLiveness,
     /// Concurrent sessions the gateway is multiplexing (bubble intensity).
     pub active_sessions: u32,
-    /// Last time a proof-of-life presence event arrived — the presence-TTL
-    /// stale-down clock; under `Down`, when it went Down or the latest such
+    /// Last time a proof-of-life presence event arrived — the clock the silence
+    /// check reads; under `Down`, when it went Down or the latest such
     /// event since, which the removal sweep and the remote snapshot's
     /// `last_seen_ms` read.
     pub last_seen: SystemTime,

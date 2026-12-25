@@ -279,7 +279,13 @@ pub(crate) async fn reducer_task(
                 }
             },
             _ = sweep_interval.tick() => {
-                gate::reconcile_sweep_tick(&mut reducer, &mut scene, &connected, SystemTime::now());
+                gate::reconcile_sweep_tick(
+                    &mut reducer,
+                    &mut scene,
+                    &connected,
+                    daemon::pid_alive,
+                    SystemTime::now(),
+                );
                 if let Some(saver) = &mut today_saver {
                     saver.tick(scene.today, Instant::now());
                 }

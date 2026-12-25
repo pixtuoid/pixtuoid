@@ -25,8 +25,6 @@
 //!
 //! `before_agent_run`/`agent_end` require `allowConversationAccess`
 //! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L130>),
-//! a detached run, such as a memory flush, sends no `agent_end`
-//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/agents/embedded-agent-runner/run/attempt-finalize.ts#L306-L310>),
 //! and `session_end` fires on a clean stop (`openclaw/fixtures/tool-run-hermetic`)
 //! but not on a SIGKILL, which "cannot be caught"
 //! (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html#tag_14_45_03>).
@@ -67,6 +65,21 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// restart on a different port), the pid (changes every restart), or the session id
 /// (many per gateway).
 pub(crate) const GATEWAY_PORT_FIELD: &str = "gatewayPort";
+
+/// What starts the `sessionId` of a run OpenClaw hides from its sessions
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/sessions/internal-session-key.ts#L4-L31>).
+/// A detached one sends no `agent_end`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/agents/embedded-agent-runner/run/attempt-finalize.ts#L336-L346>),
+/// and an idle session's cache prewarms are such runs, one per cache lifetime
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/reference/prompt-caching.md#idle-keep-warm>),
+/// so counted as turns they would show an idle gateway Running.
+const HIDDEN_SESSION_PREFIX: &str = "internal-session-effects-";
+
+fn is_hidden_run(obj: &serde_json::Map<String, Value>) -> bool {
+    obj.get("sessionId")
+        .and_then(Value::as_str)
+        .is_some_and(|id| id.starts_with(HIDDEN_SESSION_PREFIX))
+}
 
 /// The turn's pairing key: a non-empty `runId`, else `sessionId`, else `"_"`. The
 /// `!is_empty` filter sits AFTER the pick, so a present-but-EMPTY `runId`
@@ -134,6 +147,7 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
         "gateway_stop" => vec![DaemonPresenceUpdate::GatewayDown],
         "session_start" => vec![DaemonPresenceUpdate::SessionStarted],
         "session_end" => vec![DaemonPresenceUpdate::SessionEnded],
+        "before_agent_run" if is_hidden_run(obj) => vec![],
         "before_agent_run" => vec![DaemonPresenceUpdate::TurnStarted {
             turn: turn_key(obj),
         }],
@@ -248,6 +262,17 @@ mod tests {
             ),
             vec![DaemonPresenceUpdate::SessionEnded]
         );
+    }
+
+    #[test]
+    fn a_hidden_runs_start_is_no_turn_but_still_carries_its_pid() {
+        let prewarm = decode_full(json!({
+            "type": "before_agent_run",
+            "runId": "prompt-cache-keep-warm-5dc90a94",
+            "sessionId": "internal-session-effects-prompt-cache-keep-warm-5dc90a94-0123456789abcdef",
+            "_pid": 4242,
+        }));
+        assert_eq!((prewarm.updates, prewarm.pid), (vec![], Some(4242)));
     }
 
     #[test]

@@ -37,7 +37,7 @@ impl PresenceExitWatch {
 
 /// Spawn the shared gateway-pid exit watcher: pid deaths drain into
 /// instance-tagged `PidExited` on `presence_tx`. `None` where the platform has
-/// no exit-watch backend (then the `presence_ttl_ms` sweep is the only
+/// no exit-watch backend (then the `silence_ms` sweep is the only
 /// abrupt-down signal). Call in a tokio runtime.
 pub fn spawn_presence_exit_watch(presence_tx: PresenceSender) -> Option<PresenceExitWatch> {
     let pids: Arc<Mutex<HashMap<i32, HashSet<DaemonInstanceKey>>>> =

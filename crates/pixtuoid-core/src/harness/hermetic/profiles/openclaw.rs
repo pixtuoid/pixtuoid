@@ -91,7 +91,8 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: type_field,
     not_yet_fields: &[],
-    not_yet_literals: &[],
+    // A hidden run, which takes a session longer than any shape scripts.
+    not_yet_literals: &["internal-session-effects-"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: Some(Live {

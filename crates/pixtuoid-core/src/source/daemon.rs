@@ -161,14 +161,14 @@ impl DecodedPresence {
 /// Per-daemon decay/stale knobs: how long each state lingers without fresh deltas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PresenceTtl {
-    /// How long a turn shows Running with no `agent_end`: a turn reports nothing
-    /// until it ends, so a shorter one cuts a working turn off, and a dropped end
-    /// strands the mascot Running for all of it.
+    /// How long a turn with no `agent_end` shows Running. A turn reports nothing
+    /// until it ends, so a shorter lease cuts off one still working, and a longer
+    /// one strands Running after a lost end.
     pub(crate) running_decay_ms: u64,
     /// With no activity for this long the sweep asks after the daemon's process,
     /// and one that is gone, or was never known, is DOWN (covers a killed gateway
     /// where no exit watch stands).
-    pub(crate) presence_ttl_ms: u64,
+    pub(crate) silence_ms: u64,
     /// How long a `Down` presence stays before it is REMOVED, so the gateway
     /// chip, the Sources panel and the remote snapshot show it Down; the sim
     /// walks the mascot out on its own clock, past the removal too.
@@ -179,7 +179,7 @@ impl PresenceTtl {
     /// The default decay profile (OpenClaw's).
     pub(crate) const DEFAULT: PresenceTtl = PresenceTtl {
         running_decay_ms: STALE_TOOL_TIMEOUT.as_millis() as u64,
-        presence_ttl_ms: 5 * 60 * 1_000,
+        silence_ms: 5 * 60 * 1_000,
         down_remove_ms: 5_000,
     };
 }
@@ -307,7 +307,7 @@ pub fn apply_presence(
         }
         TurnEnded { turn } => {
             p.in_flight_turns.remove(&turn);
-            // The model backend just answered, whatever other turns still run.
+            // Heals Degraded as a start does, whatever other turns still run.
             p.liveness = DaemonLiveness::UP;
         }
         // The gateway is alive but its model backend broke: Degraded persists until
@@ -338,7 +338,7 @@ pub fn apply_presence(
 /// gateway A can never renew gateway B. Per instance: each in-flight TURN expires
 /// `ttl.running_decay_ms` after ITS OWN last observation (so a dropped `agent_end`
 /// self-heals even while the gateway keeps serving other turns — never a latch),
-/// any live state → DOWN after `ttl.presence_ttl_ms` of total silence unless
+/// any live state → DOWN after `ttl.silence_ms` of total silence unless
 /// `alive` finds its process running, since a quiet gateway sends nothing either,
 /// and a `Down` entry is REMOVED after `ttl.down_remove_ms`. Expiring a turn lease
 /// never clears `degraded` — a separate axis only a real
@@ -360,7 +360,7 @@ pub(crate) fn sweep_presence_ttl(
             if idle_ms >= ttl.down_remove_ms {
                 doomed.push(instance.clone());
             }
-        } else if idle_ms >= ttl.presence_ttl_ms && !p.current_pid.is_some_and(&alive) {
+        } else if idle_ms >= ttl.silence_ms && !p.current_pid.is_some_and(&alive) {
             p.enter_down(now);
         } else {
             p.in_flight_turns.retain(|_, started| {
@@ -420,7 +420,7 @@ mod tests {
     /// guard on the literals themselves.
     #[test]
     fn default_presence_profile_has_its_intended_durations() {
-        assert_eq!(PresenceTtl::DEFAULT.presence_ttl_ms, 300_000); // 5 min
+        assert_eq!(PresenceTtl::DEFAULT.silence_ms, 300_000); // 5 min
         assert_eq!(PresenceTtl::DEFAULT.down_remove_ms, 5_000); // 5 s
     }
 
@@ -823,7 +823,7 @@ mod tests {
             apply(&mut s, src, PidExited { pid: 100 }, ms(1)); // P1 dies → Down
             assert_eq!(st(&s, src), DaemonState::Down);
             // Reconnect as P2; gateway_start missed → only a normal event + PidSeen.
-            apply(&mut s, src, SessionStarted, ms(2)); // any event ⇒ up
+            apply(&mut s, src, SessionStarted, ms(2));
             apply(&mut s, src, PidSeen { pid: 200 }, ms(2));
             assert_eq!(
                 p(&s, src).current_pid,
@@ -1043,14 +1043,14 @@ mod tests {
     #[test]
     fn a_silent_gateway_goes_down_only_once_its_process_is_gone() {
         let ttl = PresenceTtl::DEFAULT;
-        let silent = ms(ttl.presence_ttl_ms);
+        let silent = ms(ttl.silence_ms);
         for src in SOURCES {
             let mut s = SceneState::default();
             up(&mut s, src, 7, 0);
             apply(&mut s, src, DaemonPresenceUpdate::SessionStarted, ms(0));
             sweep_presence_ttl(&mut s, src, ttl, silent, |pid| pid == 7);
             assert_eq!(st(&s, src), DaemonState::Idle, "quiet, not dead");
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.presence_ttl_ms - 1), GONE);
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.silence_ms - 1), GONE);
             assert_eq!(st(&s, src), DaemonState::Idle, "not yet silent for long");
             sweep_presence_ttl(&mut s, src, ttl, silent, GONE);
             assert_eq!(
@@ -1155,7 +1155,7 @@ mod tests {
     }
 
     #[test]
-    fn sweep_does_not_running_decay_a_degraded_daemon_but_ttl_takes_it_down() {
+    fn a_degraded_daemon_outlasts_the_turn_lease_but_not_its_process() {
         let ttl = PresenceTtl::DEFAULT;
         for src in SOURCES {
             let mut s = SceneState::default();
@@ -1179,7 +1179,7 @@ mod tests {
             assert_eq!(
                 st(&s, src),
                 DaemonState::Down,
-                "silence past the TTL takes even a Degraded daemon down"
+                "a silent daemon whose process is gone goes down, Degraded or not"
             );
         }
     }
@@ -1189,7 +1189,7 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         let mut s = SceneState::default();
         assert_eq!(s.daemons().count(), 0);
-        sweep_presence_ttl(&mut s, "never-seen", ttl, ms(ttl.presence_ttl_ms + 1), GONE);
+        sweep_presence_ttl(&mut s, "never-seen", ttl, ms(ttl.silence_ms + 1), GONE);
         assert_eq!(
             s.daemons().count(),
             0,
@@ -1475,7 +1475,7 @@ mod tests {
             DaemonPresenceUpdate::GatewayUp { pid: None },
             0,
         );
-        let late = ttl.presence_ttl_ms + 1;
+        let late = ttl.silence_ms + 1;
         apply_at(
             &mut s,
             src,

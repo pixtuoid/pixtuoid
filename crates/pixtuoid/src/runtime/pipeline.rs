@@ -205,7 +205,7 @@ mod tests {
 
         apply(&mut reducer, &mut scene, start(), at);
         assert!(notified(&scene), "a registration is a change");
-        gate::reconcile_sweep_tick(&mut reducer, &mut scene, &connected(), at);
+        gate::reconcile_sweep_tick(&mut reducer, &mut scene, &connected(), |_| true, at);
         assert!(!notified(&scene), "the sweep tick of a quiet office");
         apply(&mut reducer, &mut scene, start(), at);
         assert!(
