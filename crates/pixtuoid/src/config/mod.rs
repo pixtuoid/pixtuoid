@@ -302,7 +302,7 @@ pub(crate) fn load(path: &Path, warnings: &mut Vec<String>) -> AppConfig {
 }
 
 /// What a launch reads from config.toml and its flags.
-pub(crate) struct Settings {
+pub(crate) struct Resolved {
     pub(crate) theme: &'static pixtuoid_scene::theme::Theme,
     pub(crate) desk_cap: Option<usize>,
     pub(crate) pets: Vec<pixtuoid_scene::pet::Pet>,
@@ -324,8 +324,8 @@ pub(crate) fn resolve(
     cli_max_desks: Option<usize>,
     cli_look: Option<crate::graphics::LookMode>,
     warnings: &mut Vec<String>,
-) -> Result<Settings> {
-    Ok(Settings {
+) -> Result<Resolved> {
+    Ok(Resolved {
         theme: resolve_theme(config, cli_theme, warnings)?,
         desk_cap: resolve_desk_cap(config, cli_max_desks, warnings),
         pets: resolve_pets(config, warnings),

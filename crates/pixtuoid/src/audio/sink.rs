@@ -199,7 +199,8 @@ pub(crate) mod rodio_sink {
                     })
                 }
                 Err(e) => {
-                    // `?`: rodio's `Display` leaves out what the device refused.
+                    // `?`: rodio's `Display` leaves out what the device refused
+                    // (rodio-0.23.0 `stream.rs:463-465`).
                     tracing::warn!(error = ?e, "audio: no output opened, running silent");
                     None
                 }
@@ -209,7 +210,7 @@ pub(crate) mod rodio_sink {
 
     /// The default output, else the first other one that opens: rodio's
     /// fallback, whose stream keeps rodio's own error callback, so its loss goes
-    /// unnoticed.
+    /// unnoticed (rodio-0.23.0 `stream.rs:233-260`).
     #[cfg(not(target_os = "macos"))]
     fn open_default(
         on_error: impl FnMut(rodio::cpal::Error) + Send + 'static,
@@ -220,7 +221,8 @@ pub(crate) mod rodio_sink {
     }
 
     /// The default output. rodio's fallback has no other to try here: it asks
-    /// each for a driver's name, which cpal gives none of on a Mac.
+    /// each for a driver's name, which cpal gives none of on a Mac
+    /// (<https://github.com/RustAudio/rodio/issues/949>).
     #[cfg(target_os = "macos")]
     fn open_default(
         on_error: impl FnMut(rodio::cpal::Error) + Send + 'static,
@@ -239,13 +241,13 @@ pub(crate) mod rodio_sink {
             .open_stream()
     }
 
-    /// How many of the device's buffers make a second: rodio's own aim.
+    /// How many of the device's buffers make a second: rodio's own aim
+    /// (rodio-0.23.0 `stream.rs:207-209`).
     #[cfg(target_os = "macos")]
     const BUFFERS_PER_SECOND: u32 = 20;
 
     /// The buffer to ask an output of `config` for, never more than it takes:
-    /// rodio doesn't look, and AirPods refuse what it asks
-    /// (<https://github.com/RustAudio/rodio/issues/949>). This arm goes once
+    /// rodio doesn't look, and AirPods refuse what it asks. This arm goes once
     /// rodio ships <https://github.com/RustAudio/rodio/pull/914>.
     #[cfg(target_os = "macos")]
     pub(super) fn buffer(config: &rodio::SupportedStreamConfig) -> BufferSize {
@@ -258,8 +260,9 @@ pub(crate) mod rodio_sink {
     }
 
     /// Run `f` with fd 2 pointed at /dev/null (Unix): ALSA and friends print raw
-    /// diagnostics to stderr during device open, and the lazy spawn happens
-    /// MID-ALTSCREEN — one stray line corrupts the TUI.
+    /// diagnostics to stderr during device open, while the office is on screen,
+    /// and one stray line corrupts it. What any other thread prints meanwhile is
+    /// lost too.
     #[cfg(unix)]
     fn with_stderr_silenced<T>(f: impl FnOnce() -> T) -> T {
         // SAFETY: plain dup/dup2 fd shuffling; restored before returning.

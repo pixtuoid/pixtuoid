@@ -371,7 +371,10 @@ fn print_link(store: &Store, out: &mut impl Write, host: Option<String>, port: u
 }
 
 /// Said when a link pairs by IPv4, which [`local_host`] can't know a device
-/// reaches.
+/// reaches: a VPN can take the default route
+/// (<https://github.com/OpenVPN/openvpn/blob/v2.6.14/doc/man-sections/vpn-network-options.rst#L305-L307>),
+/// and WSL2's address is its own
+/// (<https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-a-wsl-2-distribution-from-your-local-area-network-lan>).
 const ADDRESS_MAY_NOT_REACH: &str = "If a device can't reach this address, as under a VPN or \
                                      WSL2's default NAT, pass --host with one it can.";
 

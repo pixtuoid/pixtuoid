@@ -32,12 +32,10 @@ type ModeSequence = [u8; 8];
 /// crossterm's `EnterAlternateScreen` and `LeaveAlternateScreen`, around each
 /// query and around the office.
 const ALT_SCREEN: &[u8] = b"\x1b[?1049h";
-const LEFT_ALT_SCREEN: &[u8] = b"\x1b[?1049l";
+const LEFT_ALT_SCREEN: &ModeSequence = b"\x1b[?1049l";
 /// The first of crossterm's `EnableMouseCapture`, which only the office's setup
 /// writes: the startup is past its queries.
 const MOUSE_SET: &[u8] = b"\x1b[?1000h";
-/// The last of its `DisableMouseCapture`, which only the office's teardown writes.
-const MOUSE_RESET: &ModeSequence = b"\x1b[?1000l";
 /// Begin synchronized update, which only a frame writes.
 const FRAME: &ModeSequence = b"\x1b[?2026h";
 // <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>
@@ -228,9 +226,7 @@ impl Office {
                     wrote.fetch_add(n, Ordering::Relaxed);
                     tail.extend_from_slice(&chunk[..n]);
                     let last = |seq: &ModeSequence| tail.windows(seq.len()).rposition(|w| w == seq);
-                    if last(MOUSE_RESET).is_some() {
-                        left.store(true, Ordering::Relaxed);
-                    }
+                    let left_alt = last(LEFT_ALT_SCREEN).is_some();
                     let (set, reset) = (last(PASTE_SET), last(PASTE_RESET));
                     let started = {
                         let mut s = seen.lock().expect("seen");
@@ -242,6 +238,7 @@ impl Office {
                     };
                     tail.drain(..tail.len().saturating_sub(size_of::<ModeSequence>()));
                     if started {
+                        left.fetch_or(left_alt, Ordering::Relaxed);
                         continue;
                     }
                     out.extend_from_slice(&chunk[..n]);

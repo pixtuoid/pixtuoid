@@ -346,7 +346,8 @@ fn under<'a>(
     scale_factor: f64,
 ) -> Under<'a> {
     let corner_px = RESIZE_CORNER_DIP * scale_factor;
-    // On macOS winit refuses to start a resize.
+    // winit starts no resize on macOS (winit-0.30.13
+    // `macos/window_delegate.rs:1179-1181`).
     if !cfg!(target_os = "macos") && super::geometry::near_resize_corner(cursor, window, corner_px)
     {
         Under::Corner

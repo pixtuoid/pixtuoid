@@ -1588,8 +1588,8 @@ mod tests {
     }
 
     /// Every focusable (non-daemon) registered source must appear SOMEWHERE in
-    /// the category: the census skips `TranscriptProbe`, leaving such a source to
-    /// its probe row, and omp vanished the moment it left `Unsupported`.
+    /// the category: the census leaves a `TranscriptProbe` source to its probe row
+    /// where there is one, and omp vanished the moment it left `Unsupported`.
     #[test]
     fn every_focusable_source_appears_in_the_focus_category() {
         let r = summary_report(vec![]);

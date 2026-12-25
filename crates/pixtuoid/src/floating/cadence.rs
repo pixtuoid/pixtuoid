@@ -32,8 +32,8 @@ pub(crate) struct FrameClock {
     /// office each [`REST_TICK`], as a resting office's paints feed it.
     occluded: bool,
     /// Whether the last paint due waits for its redraw. On Wayland, where no
-    /// event names an occluded window, winit holds one back for as long as the
-    /// compositor shows nothing of it.
+    /// event names an occluded window, winit holds one back until the compositor
+    /// asks for a frame (winit-0.30.13 `wayland/event_loop/mod.rs:486-488`).
     unanswered: bool,
 }
 

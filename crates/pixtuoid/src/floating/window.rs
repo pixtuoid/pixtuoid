@@ -798,8 +798,9 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             // Windows gives a maximized window a new factor and no new size
             // (winit-0.30.13 `windows/event_loop.rs:2237-2280`).
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                // A minimized window keeps a size, one no office fits, and
-                // winit sends it no `Occluded` on Windows.
+                // winit sends no `Occluded` on Windows (winit-0.30.13
+                // `event.rs:421`), and an office painted at a minimized window's
+                // size could lose every desk.
                 if cfg!(windows)
                     && let Some(window) = &self.window
                 {

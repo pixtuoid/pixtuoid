@@ -514,14 +514,14 @@ impl HostCli {
     }
 }
 
-/// How long a run that only asks may take, a shim's, a CLI's `--version` or its
-/// plugin list: far past the shim's own send bound, whose clock starts only once it
-/// runs, since a first launch can stall in the OS before that.
+/// How long a check's run may take, a shim's, a CLI's `--version` or its plugin
+/// list: far past the shim's own send bound, whose clock starts only once it runs,
+/// since a first launch can stall in the OS before that.
 pub(crate) const CHECK_LIMIT: Duration = Duration::from_secs(5);
 
-/// How long a host CLI may take to change its plugins: two of Claude Code's own
-/// marketplace git timeouts, a refresh and the re-clone that follows its
-/// failure (`CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS`,
+/// How long each run of a host CLI may take in a change to its plugins: two of
+/// Claude Code's own marketplace git timeouts, a refresh and the re-clone that
+/// follows its failure (`CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS`,
 /// `CLAUDE_CODE_PLUGIN_KEEP_MARKETPLACE_ON_FAILURE`:
 /// <https://code.claude.com/docs/en/env-vars>), so a slow network fails in its
 /// own words first.

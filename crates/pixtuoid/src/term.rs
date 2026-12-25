@@ -47,7 +47,7 @@ fn truecolor_warn_suppressed(suppress_env: Option<&str>) -> bool {
 /// Whether we're in the zone where the warning *might* fire and so the terminal
 /// query is worth running: a TUI `run` (not headless), attached to a tty, where
 /// `$COLORTERM` didn't already declare truecolor and the escape hatch isn't set.
-/// The final decision is: warn unless the query returns `Some(true)`.
+/// The answer decides ([`Truecolor::warrants_warning`]).
 pub(crate) fn warn_zone(
     cmd_is_run_tui: bool,
     is_tty: bool,

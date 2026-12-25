@@ -83,7 +83,8 @@ pub(crate) fn apply_audio_action(
         }
         AudioAction::Volume(up) => {
             let delta = if up { VOLUME_STEP } else { -VOLUME_STEP };
-            st.volume = (st.volume + delta).clamp(0.0, 1.0);
+            // Whole percents: five f32 steps down from 0.25 leave 7e-9, not silence.
+            st.volume = ((st.volume + delta) * 100.0).round().clamp(0.0, 100.0) / 100.0;
             if up && st.muted {
                 st.muted = false;
                 persist.muted = true;
@@ -646,13 +647,13 @@ mod controls_tests {
             |_, _| unreachable!(),
         );
         assert_eq!(st.volume, 1.0, "top rail");
-        st.volume = 0.0;
-        apply_audio_action(
-            &mut st,
-            AudioAction::Volume(false),
-            false,
-            |_, _| unreachable!(),
-        );
+        let down = |st: &mut AudioUi| {
+            apply_audio_action(st, AudioAction::Volume(false), false, |_, _| unreachable!());
+        };
+        st.volume = 0.3;
+        (0..6).for_each(|_| down(&mut st));
+        assert_eq!(st.volume, 0.0, "six steps down from 30%");
+        down(&mut st);
         assert_eq!(st.volume, 0.0, "bottom rail");
     }
 
@@ -708,7 +709,7 @@ pub(crate) struct AudioHandle {
     /// The live device sender, swappable IN PLACE behind a shared cell: every
     /// clone shares this `Arc`, so a consumer's cached clone survives a lazy
     /// respawn. `None` = disabled: sound not requested yet, or the audio thread
-    /// cleared it after closing an output it could not open or lost.
+    /// ended, for want of an output or once it had closed a lost one.
     tx: std::sync::Arc<std::sync::Mutex<Option<mpsc::SyncSender<AudioFrame>>>>,
     /// Mute is STATE, not an event: it rides this atomic instead of the
     /// droppable frame channel, so a [`MUTE`](crate::panels::keys::MUTE) or
@@ -847,7 +848,7 @@ impl AudioHandle {
     /// Stop the device thread SYNCHRONOUSLY: dropping the sole sender makes `run_loop` return
     /// and drop its `RodioSink` (the OS device close); the JOIN makes that Drop finish before
     /// the process exits (see `join`). INVARIANT: only from `AudioController::stop`, after the
-    /// painter's loop ended — nothing races `tx`/`join`.
+    /// painter's loop ended, so no press starts another thread meanwhile.
     pub(crate) fn shutdown(&self) {
         self.set_tx(None);
         let handle = self.join.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -916,9 +917,10 @@ const TICK_MS: u64 = 50;
 
 /// Upper bound on [`AudioHandle::shutdown`]'s wait for the device thread's teardown. The
 /// common case returns within one [`TICK_MS`], but `run_loop` is BLIND to the closed channel
-/// while it synthesizes the one-shots and rain at spawn or opens an output, so a quit landing
-/// there must wait that out: a ceiling under its worst case times the join out and leaves the
-/// thread DETACHED, the very failure the join exists to prevent.
+/// while it synthesizes the one-shots and rain at spawn, so a quit landing there must wait
+/// that build out: a ceiling under its worst case times the join out and leaves the thread
+/// DETACHED, the very failure the join exists to prevent. An output can take longer to open,
+/// or hang, and the quit gives up on it.
 const SHUTDOWN_JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The production spawn every caller injects — a named fn so they can't drift.
@@ -1058,7 +1060,8 @@ fn run_loop<S: AudioSink>(
         let cmds = engine.tick(dt, frame);
         let Some(sink) = &mut device else { continue };
         // No other output takes over: it could be the speakers, right after a
-        // headset came off.
+        // headset came off. A Mac moves there by itself, and loses only the last
+        // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/mod.rs#L255-L259>).
         if sink.lost() {
             handle.no_output.store(true, Relaxed);
             break;
