@@ -222,8 +222,9 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn every_host_shell_runs_the_shim_a_command_names_with_its_source() {
-        // This test binary stands in for the shim: libtest exits 101 on an argument it
-        // doesn't know, `--source`, and no shell does on a program it can't find.
+        // This test binary stands in for the shim: libtest doesn't know `--source`, so it
+        // exits with its `ERROR_EXIT_CODE`
+        // (<https://github.com/rust-lang/rust/blob/1.100.1/library/test/src/lib.rs#L89-L107>).
         const RAN: Option<i32> = Some(101);
         let exe = std::env::current_exe().unwrap();
         let root = tempfile::tempdir().unwrap();

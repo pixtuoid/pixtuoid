@@ -548,8 +548,8 @@ mod tests {
 
     #[test]
     fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
-        let root = Path::new(if cfg!(windows) { r"C:\" } else { "/" });
-        for dir in [root.to_path_buf(), root.join("pixtuoid gone")] {
+        let root = tempfile::tempdir().unwrap();
+        for dir in [root.path().to_path_buf(), root.path().join("pixtuoid gone")] {
             let command = hook_command(&dir.join(io::hook_sibling_name()), false).unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")

@@ -130,8 +130,9 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
         {
             return Ok(short);
         }
-        // No such short form: the spelling PowerShell, grok's default shell, runs
-        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/shell.rs#L66-L87>).
+        // No such short form: PowerShell, grok's default shell, runs this spelling, and
+        // Git Bash, its fallback, reads the path in it but a syntax error in `& '…'`
+        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/shell.rs#L66-L93>).
         // Under `GROK_SHELL=cmd` grok hands cmd the command as one argument
         // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/shell.rs#L296-L300>),
         // whose quotes Rust escapes

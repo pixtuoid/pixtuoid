@@ -99,10 +99,10 @@ pub(crate) fn detect_installed() -> bool {
     config_toml().is_ok_and(|p| crate::install::target::config_present(&p))
 }
 
-/// The Codex hook `command`. Codex runs it under a shell and reads the plain `command`
-/// field on every OS, so the OS-correct form is written here rather than a
-/// `commandWindows` override. The forms themselves are
-/// [`crate::install::hook_cmd::shell_hook_command`]'s.
+/// The Codex hook `command`, which Codex runs on Windows too unless the entry sets a
+/// `commandWindows`
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739>).
+/// The forms themselves are [`crate::install::hook_cmd::shell_hook_command`]'s.
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Codex always
     // embeds the absolute path, so the flag changes nothing here.
