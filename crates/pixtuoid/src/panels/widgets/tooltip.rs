@@ -1,7 +1,6 @@
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 use super::to_color;
 use crate::panels::clip_widget_rect;
@@ -175,7 +174,7 @@ fn put_line(f: &mut ratatui::Frame<'_>, line: Line<'_>, at: CellRect, scene_rect
         },
         scene_rect,
     ) {
-        f.render_widget(Paragraph::new(line), r);
+        f.buffer_mut().set_line(r.x, r.y, &line, r.width);
     }
 }
 
@@ -616,6 +615,50 @@ mod tests {
                 "{hovered:?}: {inked:?}"
             );
         }
+    }
+
+    /// The cell a wide character covered is written again once the badge steps
+    /// off it: the terminal blanked it with the character's other half.
+    #[test]
+    fn a_cell_a_wide_character_leaves_is_written_again() {
+        use pixtuoid_scene::layout::Point;
+        let mut term = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        let agent = idle("cc\u{b7}\u{65e5}");
+        let mut office_with_badge_at = |x: u16| {
+            term.draw(|f| {
+                for cell in &mut f.buffer_mut().content {
+                    cell.set_symbol("\u{2580}");
+                }
+                super::paint_badges(
+                    f,
+                    &[badge(Point { x, y: 8 }, &agent, &theme::NORMAL)],
+                    (f.area(), CellMap::HALF_BLOCK),
+                    None,
+                    Dim::NONE,
+                )
+            })
+            .unwrap()
+            .buffer
+            .clone()
+        };
+        let (before, after) = (office_with_badge_at(20), office_with_badge_at(19));
+        let wide_at = |buf: &ratatui::buffer::Buffer| {
+            buf.area
+                .positions()
+                .find(|&p| buf[p].symbol() == "\u{65e5}")
+                .expect("the badge painted")
+        };
+        let (was, is) = (wide_at(&before), wide_at(&after));
+        assert_eq!((is.x + 1, is.y), (was.x, was.y), "premise: one cell left");
+        let written: Vec<(u16, u16)> = before
+            .diff(&after)
+            .into_iter()
+            .map(|(x, y, _)| (x, y))
+            .collect();
+        assert!(
+            written.contains(&(was.x + 1, was.y)),
+            "the office behind the badge stays blank: {written:?}"
+        );
     }
 
     /// A badge's text centres on its anchor, the sprite's top-centre.
