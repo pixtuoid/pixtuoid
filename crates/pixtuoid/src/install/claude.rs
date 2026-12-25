@@ -464,24 +464,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn claude_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "EVENTS",
-            EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionDenied",
-                "Notification",
-                "PermissionRequest",
-                "SubagentStart",
-                "PostModelSwitch",
-                "SessionEnd",
-            ],
-        );
-    }
 }

@@ -549,8 +549,7 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 /// Upstream [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L262-L287):
 /// `node:util`'s `parseEnv`, which under the Bun its
 /// [`engines`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/package.json#L57-L59)
-/// requires is [`bun_dotenv::parse`], then only names [`is_valid_env_name`]
-/// admits and NUL-free values
+/// requires is [`bun_dotenv::parse`], then only NUL-free values
 /// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
 /// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
 /// upstream lets it OVERRIDE an explicit `PI_` key. The pairs keep the object's
@@ -559,7 +558,7 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = bun_dotenv::parse(text, name_case)
         .into_iter()
-        .filter(|(k, v)| is_valid_env_name(k) && !v.contains('\0'))
+        .filter(|(_, v)| !v.contains('\0'))
         .collect();
     let aliases: Vec<_> = out
         .iter()
@@ -573,17 +572,6 @@ fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String
         }
     }
     out
-}
-
-/// Upstream [`isValidEnvName`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L11-L20):
-/// the strict POSIX shell-identifier shape, so a dotenv key that no shell could
-/// export never reaches the resolver.
-fn is_valid_env_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Does a path component look like a ROOT session file stem
@@ -715,8 +703,7 @@ const TITLE_FIELD: &str = "title";
 /// ignored, because every kind ("normal"|"signal"|"fatal"|"process_exit") IS an
 /// end. Skipped when the session never produced an assistant message (the
 /// bridge's `session_shutdown` ends that one outright), and SIGKILL writes
-/// nothing — with the bridge `HookPidWatch` catches it; without, the
-/// stale-sweep.
+/// nothing.
 const SESSION_EXIT: &str = "session_exit";
 
 /// The `customType`s of an approval wait and its outcome, flushed to the file
@@ -2869,16 +2856,13 @@ mod tests {
     fn a_pair_omp_refuses_is_dropped_after_the_whole_file_parses() {
         let got = |text: &str| parse_omp_env_file(text, EnvNameCase::Exact);
         let none: Vec<(String, String)> = Vec::new();
-        // Bun admits `1BAD`, `A-B` and `A.B` as keys, which `isValidEnvName`
-        // drops, and a NUL, which `isSafeEnvValue` drops: it would corrupt the C
+        // Bun admits a NUL, which `isSafeEnvValue` drops: it would corrupt the C
         // string of a real spawn.
-        for dropped in ["1BAD=x", "A-B=x", "A.B=x", "A=a\0b"] {
-            assert_eq!(got(dropped), none, "{dropped:?} sets nothing");
-        }
+        assert_eq!(got("A=a\0b"), none);
         assert_eq!(
-            got("A-B=\"\nC=1\n\"\nD=2"),
+            got("A=\"\0\nC=1\n\"\nD=2"),
             [("D".to_owned(), "2".to_owned())],
-            "a dropped key's quoted value still swallows the lines it spans"
+            "a dropped quoted value still swallows the lines it spans"
         );
     }
 

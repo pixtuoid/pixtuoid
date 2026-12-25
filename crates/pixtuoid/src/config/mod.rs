@@ -348,7 +348,16 @@ where
         })?;
         doc
     };
+    let before = doc.clone();
     mutate(&mut doc);
+    // toml_edit holds a line's trailing comment on its value, so a replaced value drops it.
+    for (key, old) in before.iter() {
+        if let Some(old) = old.as_value()
+            && let Some(new) = doc.get_mut(key).and_then(toml_edit::Item::as_value_mut)
+        {
+            *new.decor_mut() = old.decor().clone();
+        }
+    }
     lock.write_atomic(&crate::install::merge::end_lines_like(
         &contents,
         doc.to_string(),

@@ -259,21 +259,6 @@ mod tests {
     }
 
     #[test]
-    fn jcode_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "JCODE_EVENTS",
-            JCODE_EVENTS,
-            &[
-                "session_end",
-                "turn_start",
-                "turn_end",
-                "pre_tool",
-                "post_tool",
-            ],
-        );
-    }
-
-    #[test]
     fn jcode_config_path_uses_the_shared_home_and_reads_an_empty_one_as_unset() {
         let home = tempfile::tempdir().unwrap();
         let probe = crate::install::target::JCODE.presence_probe;

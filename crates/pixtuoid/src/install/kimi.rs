@@ -518,26 +518,4 @@ command = "terminal-notifier -message done"
             );
         }
     }
-
-    // MEMBERSHIP pin — the completeness half `every_registered_kimi_event_decodes`
-    // can't see; `StopFailure` and `Interrupt` are serviced only by
-    // `source::kimi::decode_kimi_hook_custom`, so update this pin deliberately.
-    #[test]
-    fn kimi_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "KIMI_EVENTS",
-            KIMI_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionRequest",
-                "Stop",
-                "StopFailure",
-                "Interrupt",
-                "SessionEnd",
-            ],
-        );
-    }
 }

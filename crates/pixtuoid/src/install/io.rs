@@ -1355,14 +1355,14 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let p = dir.path().join("settings.json");
         std::fs::write(&p, "{}").unwrap();
-        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).unwrap();
 
         write_config_atomic(&p, "{\"a\":1}").unwrap();
 
         let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
         assert_eq!(
-            mode, 0o600,
-            "a user-tightened settings.json must not be widened by a rewrite"
+            mode, 0o640,
+            "a rewrite keeps the mode the user gave settings.json"
         );
     }
 

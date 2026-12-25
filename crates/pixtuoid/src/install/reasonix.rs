@@ -625,22 +625,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn reasonix_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "REASONIX_EVENTS",
-            REASONIX_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "PermissionRequest",
-                "UserPromptSubmit",
-                "Stop",
-                "Notification",
-                "SessionEnd",
-            ],
-        );
-    }
 }

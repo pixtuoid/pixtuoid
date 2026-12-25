@@ -85,6 +85,44 @@ fn a_failing_connect_emits_the_outcome_rows_and_exits_nonzero() {
     );
 }
 
+/// Writing to another tool's config is opt-in, so `setup` alone connects
+/// nothing, and the plain reports show what `setup --yes` left. The fake
+/// `claude` enables no plugin, so it leaves an install `doctor` must call broken.
+#[test]
+fn setup_connects_only_on_yes_and_the_plain_reports_show_it() {
+    let home = tempfile::tempdir().expect("tempdir");
+    // Claude Code counts as detected by its `~/.claude` dir alone.
+    std::fs::create_dir_all(home.path().join(".claude")).expect("seed ~/.claude");
+    let stdout = |args: &[&str]| {
+        let output = common::isolated(args, home.path())
+            .output()
+            .expect("run pixtuoid");
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        String::from_utf8(output.stdout).expect("utf-8 stdout")
+    };
+    let state = |id: &str| {
+        let list = stdout(&["sources"]);
+        let (_, state) = list
+            .lines()
+            .find_map(|row| row.split_once(id))
+            .expect("a row for the id");
+        state.trim().to_owned()
+    };
+
+    let preview = stdout(&["setup"]);
+    assert!(preview.contains("claude-code"), "{preview}");
+    assert_eq!(state("claude-code"), "disconnected");
+
+    stdout(&["setup", "--yes"]);
+    assert_eq!(state("claude-code"), "connected");
+    assert_eq!(state("codex"), "not installed");
+    let report = stdout(&["doctor"]);
+    assert!(
+        report.contains("fix: run `pixtuoid connect claude-code`"),
+        "{report}"
+    );
+}
+
 /// The gate's own announcement, the constant message `runtime/gate.rs` logs.
 /// Paired by literal because an integration test cannot see the binary's
 /// internals; the negative arm below is what fails if the two drift apart.
