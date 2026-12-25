@@ -992,9 +992,10 @@ fn a_refit_leaves_a_lifted_agent_its_coffee() {
     }
 }
 
-/// Everyone drawn to a shared machine gets a place of their own there, and
-/// whoever finds it full goes on to the next destination: in an open office, and
-/// in one whose printer stands at its east edge.
+/// Everyone drawn to a shared machine gets a place of their own there, each step
+/// aside clear of the machine too, and whoever finds it full goes on to the next
+/// destination: in an open office, and in one whose printer stands at its east
+/// edge.
 #[test]
 fn visitors_fill_a_shared_machine_without_overlapping_then_go_elsewhere() {
     fill_each_shared_machine(240, 160);
@@ -1002,19 +1003,35 @@ fn visitors_fill_a_shared_machine_without_overlapping_then_go_elsewhere() {
 }
 
 fn fill_each_shared_machine(w: u16, h: u16) {
-    use crate::layout::{CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, Pivot, Size, furniture_def};
+    use crate::layout::{
+        Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, FixtureKind, Pivot, Size, furniture_def,
+    };
     use crate::sim::anchors::{inside_insets, waypoint_top_left};
     let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
     let size = Size {
         w: CHARACTER_SPRITE_W,
         h: CHARACTER_SPRITE_H,
     };
-    let drawn = |p| inside_insets(&l, Pivot::TopLeft, waypoint_top_left(p, size.w), size);
-    let origin = l.home_desks[0];
+    let drawn = |p| {
+        let at = inside_insets(&l, Pivot::TopLeft, waypoint_top_left(p, size.w), size);
+        Bounds {
+            x: at.x,
+            y: at.y,
+            width: size.w,
+            height: size.h,
+        }
+    };
     for (machine, wp) in l.waypoints.iter().enumerate() {
         if furniture_def(wp.kind.furniture()).exclusive {
             continue;
         }
+        let art = l
+            .fixtures()
+            .find(
+                |f| matches!(f.kind, FixtureKind::Station { waypoint, .. } if waypoint == machine),
+            )
+            .expect("a shared machine is a station")
+            .visual;
         let id = (0u64..5000)
             .map(|i| AgentId::from_transcript_path(&format!("/p/share_{i}.jsonl")))
             .find(|&id| {
@@ -1023,33 +1040,40 @@ fn fill_each_shared_machine(w: u16, h: u16) {
                     && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == machine
             })
             .expect("some agent is drawn to it");
-        let mut claims = SpotClaims::default();
-        let mut places: Vec<Point> = Vec::new();
-        let elsewhere = loop {
-            let target = resolve_wander_target(id, 0, &l, origin, &claims);
-            match target.kind {
-                WanderKind::Named { wp_idx, kind, .. } if wp_idx == machine => {
-                    assert!(l.may_stop_at(target.dest), "{kind:?}: {:?}", target.dest);
-                    for &p in &places {
-                        let (a, b) = (drawn(p), drawn(target.dest));
+        // The side it is come to from follows the desk set off from.
+        for &origin in &l.home_desks {
+            let mut claims = SpotClaims::default();
+            let mut places: Vec<Point> = Vec::new();
+            let elsewhere = loop {
+                let target = resolve_wander_target(id, 0, &l, origin, &claims);
+                match target.kind {
+                    WanderKind::Named { wp_idx, kind, .. } if wp_idx == machine => {
+                        assert!(l.may_stop_at(target.dest), "{kind:?}: {:?}", target.dest);
+                        for &p in &places {
+                            assert!(
+                                !drawn(p).overlaps(drawn(target.dest)),
+                                "{w}x{h} {kind:?}: {:?} overlaps {p:?}",
+                                target.dest
+                            );
+                        }
                         assert!(
-                            a.x.abs_diff(b.x) >= size.w || a.y.abs_diff(b.y) >= size.h,
-                            "{w}x{h} {kind:?}: {:?} overlaps {p:?}",
+                            places.is_empty() || !drawn(target.dest).overlaps(art),
+                            "{w}x{h} {kind:?}: a step aside to {:?} is on the machine, {art:?}",
                             target.dest
                         );
+                        places.push(target.dest);
+                        claims.claim(wp_idx, kind, target.dest);
                     }
-                    places.push(target.dest);
-                    claims.claim(wp_idx, kind, target.dest);
+                    other => break other,
                 }
-                other => break other,
-            }
-        };
-        assert!(!places.is_empty(), "{:?} takes nobody", wp.kind);
-        assert!(
-            matches!(elsewhere, WanderKind::Named { .. }),
-            "{:?}: a full machine must send its visitor on, not strand them",
-            wp.kind
-        );
+            };
+            assert!(!places.is_empty(), "{:?} takes nobody", wp.kind);
+            assert!(
+                matches!(elsewhere, WanderKind::Named { .. }),
+                "{:?}: a full machine must send its visitor on, not strand them",
+                wp.kind
+            );
+        }
     }
 }
 

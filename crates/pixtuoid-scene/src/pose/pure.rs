@@ -323,8 +323,7 @@ impl SpotClaims {
 const STEP_ASIDE_DX: i16 = CHARACTER_SPRITE_W as i16 + 1;
 
 /// Where a visitor of the shared machine at `machine` stands, `approach` the
-/// cell it comes by: there, or a step aside of it, never into the machine. `None` once
-/// each is taken.
+/// cell it comes by: there, or a step aside of it. `None` once each is taken.
 fn place_at_machine(
     layout: &SceneLayout,
     machine: Point,
@@ -338,6 +337,7 @@ fn place_at_machine(
     let beside = [aside(STEP_ASIDE_DX), aside(-STEP_ASIDE_DX)]
         .into_iter()
         .filter(|p| {
+            // Beside the machine, one of the two steps leads into it.
             p.x.abs_diff(machine.x) >= approach.x.abs_diff(machine.x) && layout.may_stop_at(*p)
         });
     std::iter::once(approach)
