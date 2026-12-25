@@ -96,9 +96,9 @@ impl OutcomeRow {
             Ok(made) => (made.outcome(), None),
             Err(e) => (
                 WireOutcome::Failed,
-                // Where the untrusted value enters the row: it relays a host CLI's
-                // own output, and `sources_cli::text_lines` prints it to a real
-                // terminal (R0615-06).
+                // Where the untrusted value enters the row: it can quote a path, a
+                // line of pixtuoid's own config or a host CLI's output, and
+                // `sources_cli::text_lines` prints it to a real terminal (R0615-06).
                 Some(crate::strip_control_chars(
                     &crate::install::io::failure_reason(e),
                 )),
