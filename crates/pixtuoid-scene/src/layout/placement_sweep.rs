@@ -318,7 +318,7 @@ fn check_every_office(found: &mut Found, w: u16, h: u16, seed: u64, l: &SceneLay
     );
     check!(
         found,
-        every_desk_has_a_way_to_each_machine_off_the_seats(w, h, seed, l)
+        every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(w, h, seed, l)
     );
 }
 
@@ -1063,9 +1063,9 @@ fn the_spawn_threshold_stands_on_the_floor_not_the_wall_apron(
     )]
 }
 
-/// Without a way to it a machine is furniture nobody ever visits, since whoever is
-/// drawn there ambles instead ([`crate::pose::resolve_wander_target`]).
-fn every_desk_has_a_way_to_each_machine_off_the_seats(
+/// Without a way to it a piece that is stood beside is one nobody ever visits, since
+/// whoever is drawn there ambles instead ([`crate::pose::resolve_wander_target`]).
+fn every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(
     w: u16,
     h: u16,
     seed: u64,
@@ -1144,7 +1144,8 @@ impl std::fmt::Display for WanderLeg {
 }
 
 /// Each production wander-out leg, from a desk's leg origin to a waypoint's
-/// approach.
+/// approach. A shared machine's later visitors end theirs a step aside of it,
+/// where [`SceneLayout::may_stop_at`] holds.
 fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     use crate::pathfind::find_path;
     // Deduped: the desk loop otherwise re-routes one `(origin, approach)` pair

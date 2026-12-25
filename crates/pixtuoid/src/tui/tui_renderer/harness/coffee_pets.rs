@@ -110,7 +110,7 @@ fn coffee_persists_through_floor_transition() {
     r.render(&scene, detect_at).unwrap();
     assert!(
         r.coffee_contains(agent),
-        "a coffee run completing mid-transition must persist (regression: \
+        "a coffee fetched mid-transition must persist (regression: \
          render_transition_floor dropped new_coffee_carriers)"
     );
 }

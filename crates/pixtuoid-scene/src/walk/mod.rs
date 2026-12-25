@@ -53,7 +53,7 @@ pub(crate) struct WanderFrame {
     pub turns_at: Option<SystemTime>,
 }
 
-/// A one-shot walk leg (entry / exit / snap-back / walk home).
+/// A one-shot walk leg (entry / exit / snap-back / a pointer's walk home).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WalkLeg {
     /// Wall-clock instant the leg armed.
@@ -165,7 +165,8 @@ pub struct WalkState {
     /// drawn walking or at a waypoint (a new layout forgets that), else the desk
     /// anchor, so the exit doesn't teleport to the desk.
     pub(crate) exit: Option<WalkLeg>,
-    /// The walk home of an agent whose state changed while it was out.
+    /// The snap-back: the walk to its chair of an agent whose state changed
+    /// while it was out.
     pub(crate) snap_back: Option<WalkLeg>,
 
     /// The elastic cyclic-wander timeline state machine. See [`WanderState`].

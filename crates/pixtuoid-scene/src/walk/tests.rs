@@ -775,41 +775,42 @@ fn a_lone_visitor_goes_to_the_pantrys_side_nearest_its_desk() {
         .iter()
         .position(|w| w.kind == WaypointKind::Pantry)
         .expect("standard floor has a pantry");
-    let (path, _id) = (0u64..8000)
-        .find_map(|i| {
-            let p = format!("/p/mirror_{i}.jsonl");
-            let id = AgentId::from_transcript_path(&p);
-            (takes_trip(id, 0)
+    let id = (0u64..8000)
+        .map(|i| AgentId::from_transcript_path(&format!("/p/mirror_{i}.jsonl")))
+        .find(|&id| {
+            takes_trip(id, 0)
                 && !is_aimless_cycle(id, 0)
-                && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == pantry_idx)
-                .then_some((p, id))
+                && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == pantry_idx
         })
         .expect("an agent lands at the pantry on cycle 0");
 
-    let now = t0();
-    let mut rig = WanderRig {
-        layout: l,
-        ..WanderRig::new(idle_slot(&path, now), Straight) // desk 0
-    };
-    rig.advance(now);
-    rig.advance_until_leaves(now, PhaseKind::Seated, 120_000);
-
-    let l = &rig.layout;
-    let walk = rig.state();
-    assert!(matches!(
-        walk.wander.target.kind,
-        WanderKind::Named {
-            kind: WaypointKind::Pantry,
-            seat: None, // Pantry is an obstacle (stands AT, not sits ON)
-            ..
-        }
-    ));
-    let desk = l.home_desks[0].at;
     let pantry = l.waypoints[pantry_idx];
-    assert_eq!(
-        Some(walk.wander.target.dest),
-        l.approach_point(pantry.kind.furniture(), pantry.pos, desk, pantry.facing),
-    );
+    let sides: Vec<_> = l
+        .approach_cells(pantry.kind.furniture(), pantry.pos, pantry.facing)
+        .filter(|&c| !l.is_on_a_seat(c))
+        .collect();
+    assert!(sides.len() > 1, "premise: a side to choose, of {sides:?}");
+    for at in sides {
+        // A desk on the side itself has none nearer.
+        let desk = HomeDesk {
+            at,
+            ..l.home_desks[0]
+        };
+        let target = resolve_wander_target(id, 0, &l, desk, &SpotClaims::default());
+        assert!(
+            matches!(
+                target.kind,
+                WanderKind::Named {
+                    kind: WaypointKind::Pantry,
+                    seat: None, // Pantry is an obstacle (stands AT, not sits ON)
+                    ..
+                }
+            ),
+            "from {at:?}: {:?}",
+            target.kind
+        );
+        assert_eq!(target.dest, at);
+    }
 }
 
 #[test]

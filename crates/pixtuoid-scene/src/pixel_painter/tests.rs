@@ -3446,10 +3446,10 @@ fn a_bubble_hangs_over_its_speakers_badge_in_both_looks() {
     );
 }
 
-/// Whichever chitchat spot its speaker stands at, in offices of every shape, a
-/// bubble's plate clears its speaker's ringed badge's by one gap on the grid a
-/// fit bakes text on: no spot sits high enough for the frame's top to squeeze
-/// them together. On the base art's grid a badge's plate stands taller than `BUBBLE_LIFT`.
+/// Whichever chitchat spot its speaker is at, on every side of a machine and in
+/// offices of every shape, a bubble's plate clears its speaker's ringed badge's
+/// by one gap on the grid a fit bakes text on: no spot sits high enough for the
+/// frame's top to squeeze them together. On the base art's grid a badge's plate stands taller than `BUBBLE_LIFT`.
 #[test]
 fn a_bubble_clears_its_speakers_badge_at_every_chitchat_spot() {
     use crate::display::TextRole;
@@ -3470,18 +3470,26 @@ fn a_bubble_clears_its_speakers_badge_at_every_chitchat_spot() {
             SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("lays out");
         let spots: Vec<_> = (layout.waypoints.iter().enumerate())
             .filter(|(_, wp)| crate::chitchat::supports_chitchat(wp.kind))
-            .map(|(i, wp)| (i, wp.kind))
+            .flat_map(|(i, wp)| {
+                let furniture = wp.kind.furniture();
+                let stood: Vec<_> = if crate::layout::furniture_def(furniture).occupies_pos {
+                    vec![wp.pos]
+                } else {
+                    (layout.approach_cells(furniture, wp.pos, wp.facing)).collect()
+                };
+                assert!(!stood.is_empty(), "{w}x{h}: nobody can speak at {wp:?}");
+                stood.into_iter().map(move |at| (i, wp.kind, at))
+            })
             .collect();
         let mut scene = SceneState::uniform(16);
         let mut poses = HashMap::new();
-        for (n, &(wp, kind)) in spots.iter().enumerate() {
+        for (n, &(wp, kind, dest)) in spots.iter().enumerate() {
             let id = pixtuoid_core::AgentId::from_transcript_path(&format!("/chat/{n}.jsonl"));
             let mut s = make_slot(id, ActivityState::Idle);
             s.desk = Some(FloorDesk::new(0, n % layout.home_desks.len()));
             (s.created_at, s.state_started_at, s.last_event_at) = (now, now, now);
             s.arrived_at = Some(now);
             scene.agents.insert(id, s);
-            let dest = layout.waypoints[wp].pos;
             poses.insert(id, Some(Pose::AtWaypoint { wp, kind, dest }));
         }
         let (mut frame, _) = sim_and_paint(&mut OwnedSimStores::new(), &scene, &layout, &pack, now);
@@ -5967,12 +5975,15 @@ fn two_visitors_meeting_at_the_pantry_never_jump() {
     const MAX_STEP: u16 = CHARACTER_SPRITE_W / 2;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let (pantry, goers) = pantry_goers(&layout);
-    // The second gets up while the first is there: a stay lasts 10 s or more.
+    // The second gets up while the first is there, whose stay is at least this long.
+    let stay = crate::layout::furniture_def(WaypointKind::Pantry.furniture())
+        .dwell
+        .base_ms;
     let (first, second) = (goers.iter())
         .find_map(|&a| {
             let later = |&&b: &&AgentId| {
                 let gap = seated_dwell_ms(b).saturating_sub(seated_dwell_ms(a));
-                (4_000..6_000).contains(&gap)
+                (stay * 2 / 5..stay * 3 / 5).contains(&gap)
             };
             goers.iter().find(later).map(|&b| (a, b))
         })

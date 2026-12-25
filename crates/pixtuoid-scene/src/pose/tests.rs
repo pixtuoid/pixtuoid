@@ -210,10 +210,10 @@ fn a_cancelled_exit_ends_the_trip_it_cut_short() {
     assert!(home > 0, "it never came home");
 }
 
-/// A walk out takes the place of the walk home it cuts off, which an agent back
+/// A walk out takes the place of the snap-back it cuts off, which an agent back
 /// at its desk since would otherwise be put back on.
 #[test]
-fn a_walk_home_cut_off_by_an_exit_never_resumes() {
+fn a_snap_back_cut_off_by_an_exit_never_resumes() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let l = layout();
     let desk = l.home_desks[0];
@@ -225,7 +225,7 @@ fn a_walk_home_cut_off_by_an_exit_never_resumes() {
     };
     rig.history.set(slot.agent_id, Some(far));
     derive_with_routing(&slot, t0, &l, &mut rig.rctx());
-    let walk_home = rig.walks[&slot.agent_id].snap_back.expect("armed").profile;
+    let snap_back = rig.walks[&slot.agent_id].snap_back.expect("armed").profile;
 
     // Carried to its desk, it leaves and comes back from there.
     let near = desk_leg_endpoint(desk, &l).0;
@@ -235,7 +235,7 @@ fn a_walk_home_cut_off_by_an_exit_never_resumes() {
     slot.exiting_at = None;
     slot.state_started_at = t0 + PAINT_FRAME * 2;
     let mut last = near;
-    for i in 2..crate::anim::frames_in(Duration::from_millis(walk_home.duration_ms)) {
+    for i in 2..crate::anim::frames_in(Duration::from_millis(snap_back.duration_ms)) {
         derive_with_routing(&slot, t0 + PAINT_FRAME * i, &l, &mut rig.rctx());
         let Some(at) = rig.history.last_drawn(slot.agent_id) else {
             continue;
@@ -712,10 +712,10 @@ fn snap_back_progress_is_physics_eased_not_linear() {
     }
 }
 
-/// A walk home armed again on each change of state would start over from a
+/// A snap-back armed again on each change of state would start over from a
 /// standstill, and never arrive while they keep coming.
 #[test]
-fn a_change_of_state_on_the_walk_home_keeps_its_pace() {
+fn a_change_of_state_on_the_snap_back_keeps_its_pace() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let l = layout();
     let desk = l.home_desks[0];
@@ -1330,7 +1330,7 @@ fn wander_interrupted_by_running_does_not_teleport() {
         state_started_at: now + PAINT_FRAME * flip_frame,
         ..idle.clone()
     };
-    // One fast tool: at work for a few frames, then idle again with the walk home
+    // One fast tool: at work for a few frames, then idle again with the snap-back
     // still ahead, painted until a second after it sits.
     const BURST_FRAMES: u32 = 8;
     let idle_from = flip_frame + BURST_FRAMES;
