@@ -103,10 +103,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         return h >= 19 || h < 7;
       };
       window.__pixTheme = { KEY: themeKey, BG: themeBG };
-      // Marks the section being read: the last whose top is at or above its line. At the page's
-      // end the ones that never get there share one scroll position: of them, the one a link
-      // jumped to, as CSS keeps a jump's target marked
-      // (https://drafts.csswg.org/css-overflow-5/#active-scroll-markers-calculation), or the last.
+      // Marks the section being read: the last whose top is at or above its line. Those the page
+      // ends too soon to raise share its last scroll position: there it marks the one the URL
+      // names, or else the last.
       window.__pixSpy = function (sections, lineOf, mark) {
         // scrollY + innerHeight can fall a subpixel short of scrollHeight.
         const END_SLACK_PX = 2;
@@ -126,7 +125,7 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
         window.addEventListener('scroll', spy, { passive: true });
         window.addEventListener('resize', spy);
-        // A jump between two of them scrolls nothing.
+        // At the page's end a jump can scroll nothing.
         window.addEventListener('hashchange', spy);
         spy();
       };

@@ -273,10 +273,9 @@ a {
    selector is wrapped in :where() so this night shift carries ZERO extra
    specificity — the whole selector is (0,1,1). It recolors bare content links
    (base `a`, (0,0,1)) but must NOT outrank a component's own (0,2,0)+ anchor
-   colour (hero ghost, nav logo, docs pager, plaque) — the old (0,3,1) form
-   flipped those coral AT REST in night only, breaking Hero's documented
-   AA-at-rest-over-office invariant and killing the docs-pager night hover cue
-   (audit C1; day/dracula were already correct). */
+   colour (hero ghost, nav logo, docs pager, plaque): coral at rest would drop
+   the hero's links below AA over the office and cost the docs pager its hover
+   cue. */
 @media screen {
   :where(:root[data-theme='night']) a:not(.btn) {
     color: var(--coral);
@@ -290,7 +289,8 @@ a {
   outline-offset: calc(var(--focus-ring-room) - 2px);
   border-radius: 3px;
 }
-/* A lit block's controls lie over the office, but for those on a dark panel of its own. */
+/* In a lit block the office's ink shows on the office and on the theme's own plates, but not on
+   a dark panel. */
 [data-lit] :focus-visible:not(.hw-panel *, .install__panel *) {
   --focus-ring: var(--office-ink);
 }

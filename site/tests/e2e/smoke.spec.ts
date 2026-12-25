@@ -265,29 +265,26 @@ async function paintedContrast(
     chain.filter((c) => c.image !== 'none').map((c) => c.image),
     `${selector}[${nth}]: a background-image lies under the ink, and only background-color is composited`
   ).toEqual([]);
-  const [inkR, inkG, inkB, inkOwnAlpha] = parseRgb(ink);
-  // `opacity` fades a node's OWN background and everything inside it, never an
-  // ancestor's — so a layer's group factor is the product from the ROOT down.
-  const inkAlpha = chain.reduce((p, c) => p * c.opacity, inkOwnAlpha);
   const groupAt = chain.map((_, k) => chain.slice(k).reduce((p, c) => p * c.opacity, 1));
   // An opaque plate makes whatever is under the page immaterial, so only a
   // chain translucent all the way out pays for the office sample's scroll.
   const plated = chain.some((c, k) => !c.isPageRoot && parseRgb(c.bg)[3] * groupAt[k] >= 1);
   const grounds = plated ? null : await officeGrounds(page, selector, nth);
   const seeds: [number, number, number][] = grounds ?? [[255, 255, 255]];
-  let worst = Infinity;
-  for (const seed of seeds) {
-    let ground = seed;
-    for (let k = chain.length - 1; k >= 0; k--) {
-      // the office backdrop is a fixed sibling painting OVER the page background
-      if (grounds && chain[k].isPageRoot) continue;
-      const [r, g, b, a] = parseRgb(chain[k].bg);
-      if (a * groupAt[k] > 0) ground = compositeOver([r, g, b, a * groupAt[k]], ground);
-    }
-    const painted = compositeOver([inkR, inkG, inkB, inkAlpha], ground);
-    worst = Math.min(worst, contrastRatio(painted, ground));
-  }
-  return worst;
+  // `opacity` fades a node's background and all inside it as ONE group
+  // (https://www.w3.org/TR/css-color-4/#transparency), so ink hides its own plate before both fade.
+  type Rgb = [number, number, number];
+  const paint = (k: number, under: Rgb, inked: boolean): Rgb => {
+    if (k < 0) return inked ? compositeOver(parseRgb(ink), under) : under;
+    // the office backdrop is a fixed sibling painting OVER the page background
+    const onRoot = grounds && chain[k].isPageRoot;
+    const plate = onRoot ? under : compositeOver(parseRgb(chain[k].bg), under);
+    return compositeOver([...paint(k - 1, plate, inked), chain[k].opacity], under);
+  };
+  const root = chain.length - 1;
+  return Math.min(
+    ...seeds.map((seed) => contrastRatio(paint(root, seed, true), paint(root, seed, false)))
+  );
 }
 /**
  * That `selector`'s first match shows a focus ring that clears WCAG 1.4.11
@@ -3519,8 +3516,8 @@ const BARE_TEXT = [
   '.pantry__cite a',
 ];
 
-/** That each of `BARE_TEXT`, and the focus ring of each that takes one, clears AA over what the office draws behind it. */
-async function bareTextClears(page: Page, label: string): Promise<void> {
+/** That each of `BARE_TEXT` clears AA over the office, and that focus rings clear it there and on the dark panels. */
+async function bareTextAndRingsClear(page: Page, label: string): Promise<void> {
   for (const selector of BARE_TEXT) {
     const ratio = await paintedContrast(page, selector);
     expect(
@@ -3578,27 +3575,35 @@ test('a recording is smoothed as it shrinks, so the words in it stay whole', asy
 });
 
 for (const theme of VALID_THEMES) {
-  test(`bare text over the still office of reduced motion clears WCAG AA: ${theme}`, async ({
+  test(`bare text and focus rings over the still office of reduced motion clear WCAG AA: ${theme}`, async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(`./?theme=${theme}`);
-    await bareTextClears(page, theme);
+    await bareTextAndRingsClear(page, theme);
   });
 }
 
 atOfficeMoments(
-  'bare text over the office clears WCAG AA at the real office composite',
+  'bare text and focus rings over the office clear WCAG AA at the real office composite',
   VALID_THEMES,
   async (page, theme, moment) => {
     // The hero copy has no plate, so legibility rests entirely on the ink token clearing contrast against what the office
     // ACTUALLY renders behind it — hence `paintedContrast` over real canvas pixels, not a --screen proxy.
+    test.setTimeout(90_000);
     await page.goto('./');
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     await settleReveals(page);
     await settleAnimations(page);
 
-    await bareTextClears(page, `${theme} ${moment}`);
+    await bareTextAndRingsClear(page, `${theme} ${moment}`);
+    // See-through until hovered or focused, so the ground they lie on now counts.
+    await page.locator('#tools').scrollIntoViewIfNeeded();
+    const control = await paintedContrast(page, '.office-ctl');
+    expect(
+      control,
+      `${theme} ${moment} office control at rest: WCAG 1.4.11 floor is ${AA_NON_TEXT}:1; measured ${control.toFixed(2)}:1`
+    ).toBeGreaterThanOrEqual(AA_NON_TEXT);
     for (const selector of [...NAV_OVER_OFFICE, '.hero__prompt-default', '.hero__ghost']) {
       const link = page.locator(selector).first();
       const ink = () => link.evaluate((el) => getComputedStyle(el).color);
