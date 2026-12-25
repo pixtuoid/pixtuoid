@@ -57,6 +57,15 @@ jobs:
       - name: Clippy
         if: runner.os != 'Linux'
         run: just clippy
+      # The npm launchers hand over to `/bin/sh`: bash on macOS, the one Unix the
+      # packages ship for, but dash on the Linux runner of ci-lint's node tests.
+      - uses: ./.github/actions/setup-npm
+        if: runner.os == 'macOS'
+        with:
+          directory: .
+      - name: Node tests
+        if: runner.os == 'macOS'
+        run: just npm-check
       # Both tiers run the instrumented suite: rust-cache keys a job's cache on
       # the job and toolchain, not the build, and a PR restores what main's full
       # tier saved, so a plain PR build recompiled the whole graph.
