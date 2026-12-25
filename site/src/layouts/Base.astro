@@ -103,8 +103,10 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         return h >= 19 || h < 7;
       };
       window.__pixTheme = { KEY: themeKey, BG: themeBG };
-      // Marks the section being read: the last whose top is at or above its line, and at the
-      // page's end the last of all, which can be too short to get there.
+      // Marks the section being read: the last whose top is at or above its line. At the page's
+      // end the ones that never get there share one scroll position: of them, the one a link
+      // jumped to, as CSS keeps a jump's target marked
+      // (https://drafts.csswg.org/css-overflow-5/#active-scroll-markers-calculation), or the last.
       window.__pixSpy = function (sections, lineOf, mark) {
         // scrollY + innerHeight can fall a subpixel short of scrollHeight.
         const END_SLACK_PX = 2;
@@ -113,15 +115,19 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
           const end = document.documentElement.scrollHeight - END_SLACK_PX;
           const atEnd = window.scrollY + window.innerHeight >= end;
           let reading;
-          sections.forEach(function (s) {
-            if (atEnd || s.getBoundingClientRect().top <= lineOf(s)) reading = s;
-          });
+          for (const s of sections) {
+            const reached = s.getBoundingClientRect().top <= lineOf(s);
+            if (reached || atEnd) reading = s;
+            if (!reached && atEnd && s.matches(':target')) break;
+          }
           if (reading !== marked) mark((marked = reading));
         }
         // straight from the scroll event: it already fires at the frame rate
         // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
         window.addEventListener('scroll', spy, { passive: true });
         window.addEventListener('resize', spy);
+        // A jump between two of them scrolls nothing.
+        window.addEventListener('hashchange', spy);
         spy();
       };
       // What the switch holds when storage throws, as it does when the visitor blocks site

@@ -290,6 +290,10 @@ a {
   outline-offset: calc(var(--focus-ring-room) - 2px);
   border-radius: 3px;
 }
+/* A lit block's controls lie over the office, but for those on a dark panel of its own. */
+[data-lit] :focus-visible:not(.hw-panel *, .install__panel *) {
+  --focus-ring: var(--office-ink);
+}
 
 /* skip-to-content: off-screen until focused (WCAG 2.4.1 Bypass Blocks,
    https://www.w3.org/TR/WCAG22/#bypass-blocks) */

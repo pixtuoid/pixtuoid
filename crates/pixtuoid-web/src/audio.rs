@@ -14,8 +14,9 @@ use pixtuoid_scene::audio::mixer::LoopStem;
 use pixtuoid_scene::audio::{AudioEngine, AudioFrame, MAX_DT_S, MusicCmd, OneShotPool, PlayCmd};
 use serde::Serialize;
 
-/// How often a hidden page ticks the sound: WebKit holds its timers to a
-/// second even while it plays
+/// How often a hidden page ticks the sound: WebKit holds its timers to a second
+/// (<https://github.com/WebKit/WebKit/blob/d8e21fca1191590f19ad135448892b63e175a221/Source/WebCore/page/DOMTimer.h#L54>)
+/// even while it plays
 /// (<https://github.com/WebKit/WebKit/blob/d8e21fca1191590f19ad135448892b63e175a221/Source/WebCore/page/Page.cpp#L3487-L3493>).
 pub(crate) const HIDDEN_TICK: Duration = Duration::from_secs(1);
 

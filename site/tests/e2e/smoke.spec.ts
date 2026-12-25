@@ -236,6 +236,12 @@ async function paintedContrast(
   nth = 0,
   inkOf: 'color' | 'outlineColor' = 'color'
 ): Promise<number> {
+  // A `fade` block's opacity, read below, follows the scroll.
+  const el = page.locator(selector).nth(nth);
+  if (await el.evaluate((n) => n.closest('[data-lit="fade"]') !== null)) {
+    await el.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(SCROLL_SETTLE_MS);
+  }
   const { ink, chain } = await page.evaluate(
     ([sel, i, inkOf]) => {
       const el = document.querySelectorAll(sel)[i as number];
@@ -3513,7 +3519,7 @@ const BARE_TEXT = [
   '.pantry__cite a',
 ];
 
-/** That each of `BARE_TEXT` clears AA over what the office draws behind it. */
+/** That each of `BARE_TEXT`, and the focus ring of each that takes one, clears AA over what the office draws behind it. */
 async function bareTextClears(page: Page, label: string): Promise<void> {
   for (const selector of BARE_TEXT) {
     const ratio = await paintedContrast(page, selector);
@@ -3521,7 +3527,15 @@ async function bareTextClears(page: Page, label: string): Promise<void> {
       ratio,
       `${label} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
     ).toBeGreaterThanOrEqual(AA_TEXT);
+    const takesFocus = await page
+      .locator(selector)
+      .first()
+      .evaluate((el) => el.matches('a, button'));
+    if (takesFocus) await ringClears(page, selector, label);
   }
+  // A filled button on the same ground, then the dark panels, where the office's ink would not show.
+  for (const selector of ['.btn-primary', '.install__copy', '.tools__plaque-link'])
+    await ringClears(page, selector, label);
 }
 
 for (const theme of VALID_THEMES) {
@@ -3585,10 +3599,11 @@ atOfficeMoments(
     await settleAnimations(page);
 
     await bareTextClears(page, `${theme} ${moment}`);
-    for (const selector of NAV_OVER_OFFICE) {
-      const ink = () => page.locator(selector).evaluate((el) => getComputedStyle(el).color);
+    for (const selector of [...NAV_OVER_OFFICE, '.hero__prompt-default', '.hero__ghost']) {
+      const link = page.locator(selector).first();
+      const ink = () => link.evaluate((el) => getComputedStyle(el).color);
       const atRest = await ink();
-      await page.hover(selector);
+      await link.hover();
       await expect
         .poll(ink, `${theme} ${moment} ${selector}: hover changes nothing`)
         .not.toBe(atRest);
@@ -3599,7 +3614,7 @@ atOfficeMoments(
         `${theme} ${moment} ${selector} hovered: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
       ).toBeGreaterThanOrEqual(AA_TEXT);
     }
-    for (const selector of ['.nav__logo', ...NAV_OVER_OFFICE, '.nav__install', '#theme-toggle'])
+    for (const selector of ['.nav__install', '#theme-toggle'])
       await ringClears(page, selector, `${theme} ${moment} over the office`);
 
     for (const selector of ['.nav__install', '.btn-primary']) {
