@@ -45,11 +45,11 @@ The demo is the README's `docs/images/demo.gif` (the cutaway, rendered by
 `scripts/gen-media.py`).
 
 - Alt, short: Animated pixel-art office: small coworkers type at their desks
-  under name plates, a ? pops up over the ones waiting for approval, and the
+  under name plates, a ? pops up beside the ones waiting for approval, and the
   city outside turns from day to a snowy night.
 - Alt, long: A top-down pixel-art office in a terminal. A new coworker steps
   out of the elevator and takes a desk. A dozen small round characters sit at
-  monitors under name plates like cc-api-87a5; two have a yellow ? over their
+  monitors under name plates like cc-api-87a5; two have a yellow ? beside their
   heads, and the sign in the corner flashes "2 agents need you!". One naps
   under a little z. Through the tall windows the skyline goes from blue sky to
   dusk to a snowy night with lit windows. A lounge, a pantry and plants fill

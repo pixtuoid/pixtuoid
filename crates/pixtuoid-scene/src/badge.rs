@@ -13,7 +13,7 @@ use crate::theme::Theme;
 
 /// Activity-derived label tone — backend-agnostic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum BadgeTone {
+pub(crate) enum BadgeTone {
     Running,
     RequiresAction,
     Idle,
@@ -85,7 +85,7 @@ pub(crate) fn badge_text(name: &Nameplate) -> String {
 }
 
 /// `agent`'s badge tone: exiting over whatever it last did.
-fn tone_of(agent: &AgentSlot) -> BadgeTone {
+pub(crate) fn tone_of(agent: &AgentSlot) -> BadgeTone {
     if agent.exiting_at.is_some() {
         return BadgeTone::Exiting;
     }

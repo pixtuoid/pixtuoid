@@ -103,6 +103,8 @@ hidden even while its transcripts are still on disk.
 `[floating]` holds the window's `width`, `height`, `x` and `y`, rewritten when
 the window closes.
 
+- At the default size, 720×500, pixtuoid leaves `width` and `height` out of the
+  file.
 - A size too small for the office to lay out opens at the smallest one that
   does.
 - `x` and `y` are dropped when the OS can't report the window's position; the

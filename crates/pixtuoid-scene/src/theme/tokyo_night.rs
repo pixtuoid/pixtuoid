@@ -75,7 +75,7 @@ pub(crate) static TOKYO_NIGHT: Theme = Theme {
         sleep_z: Rgb::from_u32(0x7dcfff),
         coffee_steam: Rgb::from_u32(0xbb9af7),
         walking_dust: Rgb::from_u32(0x303448),
-        requires_action_bubble: Rgb::from_u32(0xe0af68),
+        requires_action_mark: Rgb::from_u32(0xe0af68),
     },
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x7aa2f7),

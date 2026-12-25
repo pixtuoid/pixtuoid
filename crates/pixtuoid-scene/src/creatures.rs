@@ -549,7 +549,7 @@ pub(crate) fn mascot_elevator(layout: &SceneLayout) -> Option<Point> {
 }
 
 /// The wander seed for ONE daemon instance — folds the source AND the instance id
-/// (OpenClaw's resolved gateway port), so N gateways of one source take N different
+/// (OpenClaw's bound gateway port), so N gateways of one source take N different
 /// paths and a gateway restarting on its own port keeps its path.
 pub(crate) fn mascot_seed(source: &str, instance: &pixtuoid_core::state::DaemonInstanceId) -> u64 {
     source

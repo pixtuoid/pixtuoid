@@ -586,8 +586,8 @@ pub struct DaemonPresence {
     pub liveness: DaemonLiveness,
     /// Concurrent sessions the gateway is multiplexing (bubble intensity).
     pub active_sessions: u32,
-    /// Last time a proof-of-life presence event arrived — the presence-TTL
-    /// stale-down clock; under `Down`, when it went Down or the latest such
+    /// Last time a proof-of-life presence event arrived — the clock the silence
+    /// check reads; under `Down`, when it went Down or the latest such
     /// event since, which the removal sweep and the remote snapshot's
     /// `last_seen_ms` read.
     pub last_seen: SystemTime,
@@ -598,8 +598,8 @@ pub struct DaemonPresence {
     /// and stamped with its LAST observation. The per-turn stamp is what makes
     /// the running-decay honest: the daemon-wide `last_seen` is refreshed by EVERY
     /// proof-of-life update, so on a gateway still serving other traffic a turn whose
-    /// `agent_end` was dropped would never age out and the mascot would latch
-    /// Running forever.
+    /// end was dropped would never age out and the mascot would latch Running
+    /// forever.
     ///
     /// NOT serialized: transient process state a restart resets, so a restored
     /// dump can't strand a perpetual Running.

@@ -74,7 +74,7 @@ pub static CYBERPUNK: Theme = Theme {
         sleep_z: Rgb::from_u32(0x00c8ff),
         coffee_steam: Rgb::from_u32(0x00ff8c),
         walking_dust: Rgb::from_u32(0x3c3250),
-        requires_action_bubble: Rgb::from_u32(0xff3cb4),
+        requires_action_mark: Rgb::from_u32(0xff3cb4),
     },
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x3c78ff),

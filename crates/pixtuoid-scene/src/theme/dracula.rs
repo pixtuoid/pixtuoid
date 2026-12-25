@@ -74,7 +74,7 @@ pub(crate) static DRACULA: Theme = Theme {
         sleep_z: Rgb::from_u32(0x8be9fd),
         coffee_steam: Rgb::from_u32(0xbd93f9),
         walking_dust: Rgb::from_u32(0x444050),
-        requires_action_bubble: Rgb::from_u32(0xf1fa8c),
+        requires_action_mark: Rgb::from_u32(0xf1fa8c),
     },
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x8be9fd),
