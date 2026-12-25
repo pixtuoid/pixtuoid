@@ -158,7 +158,7 @@ pub enum AgentEvent {
         turn: Option<TurnKey>,
     },
     /// The turn a hook says its agent is in, which can arrive before the
-    /// watcher reads its transcript's earlier lines (a codex child's
+    /// watcher reads its transcript's earlier lines (codex's
     /// `UserPromptSubmit`): it opens, closes and supersedes no turn.
     TurnNamed {
         /// The agent the hook names the turn of.
@@ -166,7 +166,8 @@ pub enum AgentEvent {
         /// The turn.
         turn: TurnKey,
     },
-    /// The agent is blocked on a permission/input prompt — the slot goes RequiresAction.
+    /// The agent is blocked on a permission/input prompt — the slot goes
+    /// RequiresAction, unless its CLI's own reviewer decides (`reviewer_may_decide`).
     ///
     /// `#[non_exhaustive]`: keeps adding a field non-breaking
     /// ([Cargo's SemVer guide](https://doc.rust-lang.org/1.100.0/cargo/reference/semver.html#enum-fields-new)).
@@ -203,7 +204,7 @@ pub enum AgentEvent {
         /// decides: a [`Resolution::Reviewer`] of its turn says the reviewer
         /// does (codex's `PermissionRequest`).
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        decider_unnamed: bool,
+        reviewer_may_decide: bool,
     },
     /// A signal that answers the agent's standing request, if one stands; it
     /// ends no item.
@@ -371,8 +372,8 @@ pub enum AgentEvent {
     },
 }
 
-/// What a [`AgentEvent::UserActionRequest`] names on the wire, each `None`
-/// where it names nothing.
+/// What a [`AgentEvent::UserActionRequest`] says beside its reason: the keys its
+/// wire names, each `None` where it names nothing, and who may decide it.
 ///
 /// `#[non_exhaustive]`: keeps adding a key non-breaking
 /// ([Cargo's SemVer guide](https://doc.rust-lang.org/1.100.0/cargo/reference/semver.html#struct-add-public-field-when-no-private)).
@@ -390,7 +391,7 @@ pub struct RequestKeys {
     /// The call that dispatched the gated one.
     pub parent_tool_use_id: Option<String>,
     /// Whether the CLI's own reviewer may decide it in the user's place.
-    pub(crate) decider_unnamed: bool,
+    pub(crate) reviewer_may_decide: bool,
 }
 
 impl RequestKeys {
@@ -574,7 +575,7 @@ impl AgentEvent {
     }
 
     /// A request for the user's action. THE constructor every site mints one
-    /// through, so a field it gains lands in ONE place: a key in
+    /// through, so a field it gains lands in ONE place: a field of
     /// [`RequestKeys`], which a keyless site leaves at its default.
     pub fn user_action_request(
         agent_id: AgentId,
@@ -587,7 +588,7 @@ impl AgentEvent {
             turn,
             request_id,
             parent_tool_use_id,
-            decider_unnamed,
+            reviewer_may_decide,
         } = keys;
         AgentEvent::UserActionRequest {
             agent_id,
@@ -597,7 +598,7 @@ impl AgentEvent {
             turn,
             request_id,
             parent_tool_use_id,
-            decider_unnamed,
+            reviewer_may_decide,
         }
     }
 
@@ -690,7 +691,7 @@ impl AgentEvent {
                 // Its call's record scopes it, under the call's own id.
                 request_id: _,
                 parent_tool_use_id,
-                decider_unnamed: _,
+                reviewer_may_decide: _,
             } => {
                 parent = parent_tool_use_id.as_mut();
                 (tool_use_id.as_mut(), turn.as_mut())

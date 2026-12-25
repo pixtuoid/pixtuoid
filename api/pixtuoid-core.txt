@@ -1071,10 +1071,10 @@ pub pixtuoid_core::source::AgentEvent::Usage::fresh_tokens: u64
 pub pixtuoid_core::source::AgentEvent::Usage::reading_id: core::option::Option<alloc::string::String>
 #[non_exhaustive] pub pixtuoid_core::source::AgentEvent::UserActionRequest
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::source::AgentEvent::UserActionRequest::decider_unnamed: bool
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>
+pub pixtuoid_core::source::AgentEvent::UserActionRequest::reviewer_may_decide: bool
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::tool_name: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::turn: core::option::Option<pixtuoid_core::state::TurnKey>
@@ -1873,10 +1873,10 @@ pub pixtuoid_core::AgentEvent::Usage::fresh_tokens: u64
 pub pixtuoid_core::AgentEvent::Usage::reading_id: core::option::Option<alloc::string::String>
 #[non_exhaustive] pub pixtuoid_core::AgentEvent::UserActionRequest
 pub pixtuoid_core::AgentEvent::UserActionRequest::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::AgentEvent::UserActionRequest::decider_unnamed: bool
 pub pixtuoid_core::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>
+pub pixtuoid_core::AgentEvent::UserActionRequest::reviewer_may_decide: bool
 pub pixtuoid_core::AgentEvent::UserActionRequest::tool_name: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::turn: core::option::Option<pixtuoid_core::state::TurnKey>

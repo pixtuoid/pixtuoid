@@ -2545,8 +2545,8 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
     assert_eq!(settings, [false], "{events:?}");
 }
 
-/// Codex says once, as a turn starts, that its own reviewer decides it: skipped,
-/// the turn's approvals would each ask for the user.
+/// Only a turn's `turn_context` lines say codex's own reviewer decides it:
+/// skipped, the turn's approvals would each ask for the user.
 #[tokio::test]
 async fn oversized_attach_re_emits_the_last_turn_codexs_own_reviewer_decides() {
     let context = |turn: &str| {

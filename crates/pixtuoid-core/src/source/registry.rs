@@ -283,8 +283,8 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) classifier: PathClassifier,
-    /// Which of the files `classifier` takes as sessions are transcripts by what they hold,
-    /// for a source whose own loader decides that by content; `None` takes every
+    /// Which of the files `classifier` takes as sessions hold one to show
+    /// ([`HeadVerdict`](crate::source::decoder::HeadVerdict)); `None` takes every
     /// one. Read by the same walkers, for the same reason.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),

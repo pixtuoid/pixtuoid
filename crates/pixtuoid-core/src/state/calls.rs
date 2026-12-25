@@ -35,8 +35,8 @@ enum Phase {
 /// What a fact says of its call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fact<'a> {
-    /// It is about to run, under its tool's wire name and its own turn where
-    /// its wire names them.
+    /// It is about to run, under its tool's wire name, where its wire names it,
+    /// and the turn that runs it, where that is known.
     PreUse {
         tool_name: Option<&'a str>,
         turn: Option<&'a TurnKey>,
@@ -243,7 +243,7 @@ impl Call {
 struct Registration {
     /// Its tool's wire name, which a request naming that tool binds it by.
     tool_name: Option<Arc<str>>,
-    /// Its own turn, else the agent's open one.
+    /// The turn that runs it.
     turn: Option<TurnKey>,
     /// What its first start shows, and that start's place among its agent's.
     shows: Option<(u64, ToolUse)>,

@@ -3,80 +3,84 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - TurnStart:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     turn:
-      Id: 01a28ea8-4aaa-7ca0-bbe2-f500d47f25ec
+      Id: 01a2ad76-53e9-7e02-936b-58b2137f63c2
 - ModelInfo:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     model: gpt-5.5
     effort: high
 - ToolUseStart:
-    agent_id: 5994972385720990144
-    tool_use_id: call_1a0fJbYllIrXKcz4
+    agent_id: 8199824234568053453
+    tool_use_id: call_zWwouxrn7aEHC7I7
     detail:
       Generic:
         display: exec_command
 - ToolUseEnd:
-    agent_id: 5994972385720990144
-    tool_use_id: call_1a0fJbYllIrXKcz4
+    agent_id: 8199824234568053453
+    tool_use_id: call_zWwouxrn7aEHC7I7
 - Usage:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     fresh_tokens: 19
     reading_id: "19"
 - Usage:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     fresh_tokens: 19
     reading_id: "38"
 - TurnEnd:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     turn:
-      Id: 01a28ea8-4aaa-7ca0-bbe2-f500d47f25ec
+      Id: 01a2ad76-53e9-7e02-936b-58b2137f63c2
 - SessionStart:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     source: codex
-    session_id: 01a28ea8-49de-76e0-8b3e-f8a1df73f8e2
+    session_id: 01a2ad76-536e-7f30-9939-1d76435130d1
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     model: gpt-5.5
 - SessionStart:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     source: codex
-    session_id: 01a28ea8-49de-76e0-8b3e-f8a1df73f8e2
+    session_id: 01a2ad76-536e-7f30-9939-1d76435130d1
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     model: gpt-5.5
+- TurnNamed:
+    agent_id: 8199824234568053453
+    turn:
+      Id: 01a2ad76-53e9-7e02-936b-58b2137f63c2
 - Identity:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     source: codex
-    session_id: 01a28ea8-49de-76e0-8b3e-f8a1df73f8e2
+    session_id: 01a2ad76-536e-7f30-9939-1d76435130d1
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 5994972385720990144
-    tool_use_id: call_1a0fJbYllIrXKcz4
+    agent_id: 8199824234568053453
+    tool_use_id: call_zWwouxrn7aEHC7I7
     tool_name: Bash
     turn:
-      Id: 01a28ea8-4aaa-7ca0-bbe2-f500d47f25ec
+      Id: 01a2ad76-53e9-7e02-936b-58b2137f63c2
 - Identity:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     source: codex
-    session_id: 01a28ea8-49de-76e0-8b3e-f8a1df73f8e2
+    session_id: 01a2ad76-536e-7f30-9939-1d76435130d1
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     reason: permission
     tool_name: Bash
     turn:
-      Id: 01a28ea8-4aaa-7ca0-bbe2-f500d47f25ec
-    decider_unnamed: true
+      Id: 01a2ad76-53e9-7e02-936b-58b2137f63c2
+    reviewer_may_decide: true
 - UserActionResolved:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     by:
       Turn:
-        Id: 01a28ea8-4aaa-7ca0-bbe2-f500d47f25ec
+        Id: 01a2ad76-53e9-7e02-936b-58b2137f63c2
 - SessionEnd:
-    agent_id: 5994972385720990144
+    agent_id: 8199824234568053453
     as_child: false

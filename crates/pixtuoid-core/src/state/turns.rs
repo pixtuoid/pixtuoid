@@ -48,7 +48,7 @@ pub(crate) enum End {
     Stale,
 }
 
-/// Every agent's open turn, closed turns and hook-named turn.
+/// Every agent's turns.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
@@ -172,6 +172,29 @@ impl TurnLedger {
         self.named.get(id).filter(|key| self.opens(*id, key))
     }
 
+    /// The turn that runs what `id`'s wire puts in its turn `key`: `key`, or,
+    /// once that began, the turn its hooks named or its transcript opened since;
+    /// the open one for a wire that names none. A codex cell's call names the
+    /// turn that started the cell
+    /// (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51`), but runs only
+    /// while a turn samples (`codex-rs/core/src/session/turn.rs:2287-2291`),
+    /// which holds its approval (`codex-rs/core/src/session/mod.rs:3827-3854`)
+    /// and drops it at its end
+    /// (`codex-rs/core/src/session/input_queue.rs:475-481`), all at rust-v0.179.0.
+    pub(crate) fn runs_in<'a>(
+        &'a self,
+        id: &AgentId,
+        key: Option<&'a TurnKey>,
+    ) -> Option<&'a TurnKey> {
+        let open = self.open(id);
+        let Some(key) = key else {
+            return open;
+        };
+        let began = open == Some(key) || self.is_closed(*id, key);
+        let since = self.named(id).or(open).filter(|_| began);
+        Some(since.unwrap_or(key))
+    }
+
     /// `id`'s CLI decides the approvals of its turn `key` itself.
     pub(crate) fn review(&mut self, id: AgentId, key: TurnKey) {
         self.reviewed.entry(id).or_default().insert(key);
@@ -183,10 +206,10 @@ impl TurnLedger {
     }
 
     /// The slot went, or revived: the life's turns are over, so its open turn
-    /// closes. Closed turns, the newest position and a named turn still to
-    /// open stay until [`Self::retain`] drops the slot, so a revived slot
-    /// refuses the dead life's late brackets and keeps a turn its hooks named
-    /// ahead of its transcript.
+    /// closes. Closed turns, reviewed ones, the newest position and a named turn
+    /// still to open stay until [`Self::retain`] drops the slot, so a revived
+    /// slot refuses the dead life's late brackets and keeps what its hooks or
+    /// its transcript said of a turn first.
     pub(crate) fn end_life(&mut self, id: AgentId) {
         if let Some(open) = self.open.remove(&id) {
             self.close(id, open);

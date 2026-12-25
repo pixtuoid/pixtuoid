@@ -3,35 +3,39 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - TurnStart:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     turn:
-      Id: 01a28ea6-d298-7560-8fa4-ff707fbd23be
+      Id: 01a2ad74-40cb-7d13-82a9-dc09cbbe60c3
 - ModelInfo:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     model: gpt-5.5
     effort: high
 - TurnEnd:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     turn:
-      Id: 01a28ea6-d298-7560-8fa4-ff707fbd23be
+      Id: 01a2ad74-40cb-7d13-82a9-dc09cbbe60c3
 - SessionStart:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     source: codex
-    session_id: 01a28ea6-d224-7d90-b978-24e31101c986
+    session_id: 01a2ad74-4051-7210-a039-71e42aa929dd
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     model: gpt-5.5
 - SessionStart:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     source: codex
-    session_id: 01a28ea6-d224-7d90-b978-24e31101c986
+    session_id: 01a2ad74-4051-7210-a039-71e42aa929dd
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     model: gpt-5.5
+- TurnNamed:
+    agent_id: 5911627112148688949
+    turn:
+      Id: 01a2ad74-40cb-7d13-82a9-dc09cbbe60c3
 - SessionEnd:
-    agent_id: 14814527540326133932
+    agent_id: 5911627112148688949
     as_child: false

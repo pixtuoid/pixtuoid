@@ -6,7 +6,7 @@
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 111
+    "blanked": 110
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/ask-refused.json",
@@ -30,7 +30,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-25T01-19-14-01a2ac7f-5154-79e3-aa9c-1be9025bb53f.jsonl": [
+    "rollout-2026-12-25T05-48-31-01a2ad75-d9a0-7320-9d2b-02a6e96111d6.jsonl": [
       "6:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens"
     ]

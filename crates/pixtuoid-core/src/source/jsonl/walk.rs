@@ -322,8 +322,10 @@ pub(super) async fn walk_jsonl(
                 HeadVerdict::Admits => {}
                 HeadVerdict::Undecided => {
                     // Its writer may hold it open, as a first sight's below may:
-                    // codex writes its first line after it runs `git`. Walked
-                    // again once followed, for a write that beat the knote.
+                    // codex can run `git` between opening it and its first line
+                    // (`codex-rs/rollout/src/recorder.rs:2127-2129,2229-2238` at
+                    // rust-v0.180.0). Walked again once followed, for a write
+                    // that beat the knote.
                     if follower.is_some_and(|follower| follower.follow(path)) {
                         Box::pin(walk_jsonl(path, decoders, ctx, replaying)).await;
                     }
@@ -731,9 +733,9 @@ async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
 
 /// How much of a new file a head filter reads first: enough for a header, so the
 /// boot scan of every old transcript stays cheap. codex's is the longest: it
-/// holds the model's instructions, some 65 KB of them in its bundled models
+/// holds its model's `instructions_template`, up to 26 KB in its bundled models
 /// (`codex-rs/models-manager/models.json` at rust-v0.180.0).
-pub(super) const HEAD_FIRST_READ: usize = 128 * 1024;
+pub(super) const HEAD_FIRST_READ: usize = 64 * 1024;
 
 /// `path`'s opening bytes judged by `filter`: the first [`HEAD_FIRST_READ`], then
 /// up to [`HEAD_BYTES`] only when those hold no deciding record. A read that
@@ -770,8 +772,9 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span and re-emit what the skip buried: its
 /// IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a
-/// start or a keyed end, each child end, its last ultracode setting, and each
-/// agent's last model and level. Mid-attach to a delegating session whose backlog exceeds
+/// start or a keyed end, each child end, its last ultracode setting, the last
+/// turn its CLI's own reviewer decides, and each agent's last model and level.
+/// Mid-attach to a delegating session whose backlog exceeds
 /// `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving the
 /// reducer no Task in flight: the parent never shows Delegating and the b1
 /// completion cascade never arms. A re-emitted start shows the turn the session

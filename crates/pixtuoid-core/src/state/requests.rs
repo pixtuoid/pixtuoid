@@ -19,17 +19,19 @@ pub(crate) enum Ended<'a> {
     /// A tool end naming no call: its wire carries none (Reasonix's
     /// PostToolUse).
     Unnamed,
-    /// A turn's end: the turn it names, if any, the agent's turns that are
-    /// over where it ends the one running, and whether it also ends what no
-    /// turn scoped: it names none, or its start went unseen.
+    /// A turn's end: the turn it names, if any, the agent's closed turns where
+    /// it ends the one running, and whether it also ends what no turn scoped:
+    /// it names none, or its start went unseen.
     Turn {
         turn: Option<&'a TurnKey>,
-        /// What names a turn already over ran in the one ending now: a codex
-        /// cell's call names the turn that started the cell, but its approval
-        /// is held by the turn running then, which drops it at its end
-        /// (`codex-rs/core/src/session/mod.rs:3827-3854`,
-        /// `core/src/session/input_queue.rs:475-481` at rust-v0.179.0).
-        over: Option<&'a HashSet<TurnKey>>,
+        /// What came under a turn already over, before any sign of the turn
+        /// that runs it ([`TurnLedger::runs_in`]), ends with whichever ends next:
+        /// codex starts one on another agent's message, which fires no prompt hook
+        /// (`codex-rs/core/src/tasks/mod.rs:621-628`,
+        /// `codex-rs/core/src/hook_runtime.rs:819-822` at rust-v0.179.0).
+        ///
+        /// [`TurnLedger::runs_in`]: crate::state::turns::TurnLedger::runs_in
+        closed: Option<&'a HashSet<TurnKey>>,
         turnless: bool,
     },
 }
@@ -38,8 +40,8 @@ impl Ended<'_> {
     /// Whether it ends what `scope` scopes: that turn, or what no turn scoped.
     pub(crate) fn closes(&self, scope: Option<&TurnKey>) -> bool {
         match (self, scope) {
-            (Ended::Turn { turn, over, .. }, Some(t)) => {
-                Some(t) == *turn || over.is_some_and(|over| over.contains(t))
+            (Ended::Turn { turn, closed, .. }, Some(t)) => {
+                Some(t) == *turn || closed.is_some_and(|closed| closed.contains(t))
             }
             (Ended::Turn { turnless, .. }, None) => *turnless,
             (Ended::Call(_) | Ended::Unnamed, _) => false,
@@ -67,13 +69,13 @@ pub(crate) struct Raise<'a> {
     pub(crate) call: Option<&'a str>,
     /// The tool the wire names.
     pub(crate) tool_name: Option<&'a str>,
-    /// Its own turn, else the agent's open one.
+    /// The turn that runs it.
     pub(crate) turn: Option<&'a TurnKey>,
     pub(crate) from: Transport,
     /// The call that dispatched the one it names, when the wire names it.
     pub(crate) parent: Option<&'a str>,
     /// The CLI's own reviewer may decide it.
-    pub(crate) decider_unnamed: bool,
+    pub(crate) reviewer_may_decide: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -109,7 +111,7 @@ struct ActionRequest {
     turn: Option<TurnKey>,
     raised_on: Transport,
     /// The CLI's own reviewer may decide every raise of it.
-    decider_unnamed: bool,
+    reviewer_may_decide: bool,
 }
 
 impl ActionRequest {
@@ -194,7 +196,7 @@ impl ActionRequests {
                 tool_names: Vec::new(),
                 turn: raise.turn.cloned(),
                 raised_on: raise.from,
-                decider_unnamed: raise.decider_unnamed,
+                reviewer_may_decide: raise.reviewer_may_decide,
             };
             // The sole pending call is a deduction, not a key, so only a fresh
             // request the wire gave no key draws it, and only from the calls
@@ -213,7 +215,7 @@ impl ActionRequests {
         let Some(req) = self.open.get_mut(&id) else {
             return;
         };
-        req.decider_unnamed &= raise.decider_unnamed;
+        req.reviewer_may_decide &= raise.reviewer_may_decide;
         // The strongest key the raise gives: the call it names, else the tool.
         if let Some(call) = raise.call {
             req.holds(&Arc::from(call), true, raise.parent);
@@ -353,7 +355,7 @@ impl ActionRequests {
             Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(req.turn.as_ref()),
             Seen::Resolved(Resolution::Turn(k)) => req.turn.as_ref() == Some(k),
             Seen::Resolved(Resolution::Reviewer(k)) => {
-                req.decider_unnamed && req.turn.as_ref() == Some(k)
+                req.reviewer_may_decide && req.turn.as_ref() == Some(k)
             }
             // The child resumed, unless a member is the parent's own call.
             Seen::ChildResumed(calls) => req
@@ -469,7 +471,7 @@ mod tests {
             turn: None,
             from,
             parent: None,
-            decider_unnamed: false,
+            reviewer_may_decide: false,
         }
     }
 
@@ -636,7 +638,7 @@ mod tests {
     fn turn_end(k: Option<&TurnKey>) -> Ended<'_> {
         Ended::Turn {
             turn: k,
-            over: None,
+            closed: None,
             turnless: k.is_none(),
         }
     }
@@ -662,7 +664,7 @@ mod tests {
         };
         let approved = Resolution::Approved("x".into());
         let stopped = Resolution::Turn(t1.clone());
-        let over = HashSet::from([t1.clone(), t2.clone()]);
+        let closed = HashSet::from([t1.clone(), t2.clone()]);
         for (what, agent, seen, want) in [
             (
                 "a named member's approval",
@@ -779,7 +781,7 @@ mod tests {
                 Seen::End(
                     Ended::Turn {
                         turn: Some(&t2),
-                        over: Some(&over),
+                        closed: Some(&closed),
                         turnless: false,
                     },
                     JSONL,
@@ -798,7 +800,7 @@ mod tests {
                 Seen::End(
                     Ended::Turn {
                         turn: Some(&t1),
-                        over: None,
+                        closed: None,
                         turnless: true,
                     },
                     HOOK,
