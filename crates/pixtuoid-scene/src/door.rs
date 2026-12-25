@@ -15,7 +15,9 @@ pub(crate) struct DoorWindow {
 
 impl DoorWindow {
     /// The most of one walk the door stands open for, so that a slow walker
-    /// doesn't hold it all its way.
+    /// doesn't hold it all its way. No agent's walk out lasts longer
+    /// ([`EXIT_BUDGET_MS`](crate::physics::EXIT_BUDGET_MS)); a way in and a mascot
+    /// borrow the value.
     const LONGEST_MS: u64 = pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW.as_millis() as u64;
 
     /// For a walk of `walk_ms` in from the elevator, from `started_at`: its

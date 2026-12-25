@@ -14,9 +14,8 @@ use crate::anim::Motion;
 use crate::door::DoorWindow;
 use crate::layout::{HomeDesk, Point, SceneLayout, WaypointKind};
 use crate::pathfind::Router;
-use crate::pose::desk_leg_end;
 use crate::pose::{
-    Drawn, Pose, SpotClaims, WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms,
+    Drawn, Pose, SpotClaims, WANDER_DWELL_EST_MS, desk_leg_end, dwell_ms, est_wander_cycle_ms,
     resolve_wander_target, seated_dwell_ms, stale_resume_gap_ms, takes_trip,
 };
 

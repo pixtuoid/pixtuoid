@@ -603,7 +603,7 @@ fn multi_segment_path_maps_progress_to_segment_via_octile_distance() {
 }
 
 #[test]
-fn at_waypoint_pose_records_where_it_was_drawn() {
+fn a_draw_at_the_desk_records_no_place() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let l = layout();
     let slot = AgentSlot {
@@ -622,7 +622,7 @@ fn at_waypoint_pose_records_where_it_was_drawn() {
     let _ = derive_with_routing(&slot, now, &l, &mut rig.rctx());
     assert!(
         rig.drawn_at(slot.agent_id).is_none(),
-        "an agent drawn at its desk forgets the last draw"
+        "an agent drawn at its desk has no place recorded"
     );
 }
 

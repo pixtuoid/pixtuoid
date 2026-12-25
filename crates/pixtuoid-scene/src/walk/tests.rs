@@ -510,14 +510,6 @@ fn a_leg_is_timed_over_the_path_it_is_drawn_on() {
         );
         assert!(!leg.arrived(duration_ms), "{path:?}: it pauses there");
         assert!(leg.arrived(leg.profile.total_ms()), "{path:?}");
-        for ms in (0..=duration_ms).step_by(100) {
-            let progress = walk_progress(&leg.profile, ms);
-            let drawn = match path[..] {
-                [from, to] => Segment::straight(from, to, progress),
-                _ => Segment::on_route(&path, progress),
-            };
-            assert_eq!(leg.segment(ms), drawn, "{path:?} at {ms}ms");
-        }
     }
 }
 

@@ -240,10 +240,10 @@ impl FloorCtx {
         Some(layout)
     }
 
-    /// Drops what the walks derived from the last layout, and re-seats each creature at its latest draw, so a refit
-    /// draws what a direct fit would. A figure in a pointer's hand, or set down
-    /// since the last step, carries over: that point is the pointer's, not the
-    /// layout's.
+    /// Drops what the walks derived from the last layout, and re-seats each
+    /// creature at its latest draw, so a refit draws what a direct fit would. A
+    /// figure in a pointer's hand, or set down since the last step, carries over:
+    /// that point is the pointer's, not the layout's.
     fn relaid(&mut self, layout: &crate::layout::SceneLayout, now: SystemTime) {
         self.walks.values_mut().for_each(WalkState::relaid);
         for creature in self.creatures.values_mut() {
