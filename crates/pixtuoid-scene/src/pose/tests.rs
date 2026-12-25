@@ -2154,10 +2154,13 @@ fn a_resurrect_mid_walkout_re_enters_from_the_live_position() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let created = t0 - Duration::from_secs(3600);
     let mut slot = entry_slot(created);
-    slot.exiting_at = Some(t0);
-
     let mut rig = RouteRig::new(StubRouter::straight());
+    // It walked in once, a leg the way back in must not be taken for.
+    for at in [created, created + Duration::from_secs(60)] {
+        derive_with_routing(&slot, at, &l, &mut rig.rctx());
+    }
 
+    slot.exiting_at = Some(t0);
     derive_with_routing(&slot, t0, &l, &mut rig.rctx());
     let mid = t0 + Duration::from_millis(200);
     assert!(
