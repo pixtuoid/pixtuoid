@@ -5,7 +5,7 @@
 //! Rows are the UNION of install targets and registry sources, keyed on the
 //! source id (`SourceDescriptor.name`, joined to an install target via
 //! `Target.core_source` — NOT `Target.name`, which differs for Claude). A row's
-//! `state` is `sources::is_on`'s.
+//! `state` is `sources::conn_state`'s.
 
 use std::time::{Duration, SystemTime};
 

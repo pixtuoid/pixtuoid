@@ -1,8 +1,9 @@
 name: security audit
 
 # A dependency set that did not change still meets new advisories: this judges
-# the Rust graph daily, Dependabot alerts judge every lockfile, and a PR judges
-# only the dependencies it changes (ci-lint's dependency-review job).
+# the Rust graph daily, Dependabot alerts judge every lockfile
+# (https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-alerts),
+# and a PR judges only the dependencies it changes (ci-lint's dependency-review job).
 on:
   schedule:
     - cron: "0 6 * * *"

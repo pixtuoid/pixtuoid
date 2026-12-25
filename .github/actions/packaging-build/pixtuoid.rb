@@ -22,7 +22,9 @@ class Pixtuoid < Formula
     system "cargo", "install", *std_cargo_args(path: "crates/pixtuoid-hook")
 
     # The embedded font's license asks to travel with every copy
-    (prefix/"licenses").install Dir["crates/*/fonts/*"].grep_v(/\.bin\z/)
+    Dir["crates/*/fonts/**/*.txt"].each do |notice|
+      (prefix/"licenses"/notice.delete_prefix("crates/")).dirname.install notice
+    end
 
     (man1/"pixtuoid.1").write Utils.safe_popen_read(bin/"pixtuoid", "man")
     generate_completions_from_executable(bin/"pixtuoid", "completions")

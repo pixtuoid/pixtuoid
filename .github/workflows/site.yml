@@ -38,8 +38,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      # Not on a push to main: but for a PR merged by hand, as a release's is, the
-      # queue ran `check` on the same tree, and pages.yml renders its demos again
+      # Not on a push to main: the queue ran `check` on the same tree, unless the PR
+      # was merged by hand, as a release's is, and pages.yml renders the demos again
       # for the deploy.
       changed: ${{ (inputs.full && github.event_name != 'push') || steps.scope.outputs.changed == 'true' }}
     steps:

@@ -302,8 +302,9 @@ jobs:
               printf '%s\n' "$out"; echo "::error::${name} publish failed"; return 1
             fi
           }
-          # The `./` prefix is load-bearing: `npm publish npm/pixtuoid` parses the
-          # path as a GitHub `owner/repo` shorthand and tries to `git ls-remote` it.
+          # The `./` prefix is load-bearing: npm reads a bare `npm/pixtuoid` as a
+          # package on GitHub
+          # (https://docs.npmjs.com/cli/v11/using-npm/package-spec#git-urls).
           for dir in ./npm/@pixtuoid/cli-*; do publish_one "$dir"; done
           # npm scans a version before anyone can install it
           # (https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/),

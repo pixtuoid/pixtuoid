@@ -24,7 +24,8 @@
     "cmds": [
       "# prebuilt binaries for macOS (.tar.gz) and Windows (.zip):",
       "# https://github.com/pixtuoid/pixtuoid/releases/latest",
-      "# macOS: not notarized, so unpack with tar xzf in a terminal",
+      "# macOS, in a terminal: curl -L <file URL> | tar xz",
+      "# (macOS blocks a browser's copy, as it isn't notarized)",
       "# Linux: use Homebrew or Cargo"
     ],
     "readme": false

@@ -14,7 +14,7 @@ command-line flag overrides the file for that run, for example
 theme = "cyberpunk"
 max-desks = 8
 
-# One stanza per kind of pet the office picks from.
+# Each stanza is one pet a floor can show.
 [[pets]]
 kind = "cat"
 name = "Whiskers"   # optional — omit for "Office Cat"
@@ -51,9 +51,11 @@ An unknown `look` value is ignored with a warning. `run --look <value>`
 overrides the setting for one run. `run --protocol <value>` draws the cutaway
 in that protocol whatever protocol the terminal reports; `pixtuoid run --help`
 lists the protocols. Inside tmux the cutaway needs a terminal that speaks kitty
-graphics and `set -g allow-passthrough on`. Terminal graphics need macOS or
-Linux, so on Windows `run` and `doctor` stay classic. `pixtuoid doctor` shows
-what your terminal supports, and why a run is classic.
+graphics and
+[`set -g allow-passthrough on`](https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
+Terminal graphics need macOS or Linux, so on Windows `run` and `doctor` stay
+classic. `pixtuoid doctor` shows what your terminal supports, and why a run is
+classic.
 
 ### Motion
 
@@ -80,7 +82,8 @@ Each floor shows one pet, picked from your `[[pets]]` stanzas:
   `Office Dog` when left out.
 
 Leave the section out to pick from every kind. For no pets, set `pets = []` up
-with the other plain keys, above the first `[table]` line.
+with the other plain keys, above the first `[table]` line
+([TOML](https://toml.io/en/v1.1.0#table)).
 
 ## Settings pixtuoid writes
 
@@ -115,8 +118,9 @@ the window closes.
   zoom pixtuoid leaves the `zoom` key out of the file. The zoom holds where the
   office still lays out.
 - An `opacity` key from an older release is ignored and left in the file.
-- On Wayland the window can't keep itself on top: use the compositor's own
-  always-on-top action or window rule.
+- On Wayland the window can't keep itself on top, which
+  [winit doesn't support there](https://docs.rs/winit/0.30.13/winit/window/enum.WindowLevel.html#platform-specific):
+  use the compositor's own always-on-top action or window rule.
 
 ### Sound
 

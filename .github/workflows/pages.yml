@@ -53,6 +53,8 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist
+          # Else it leaves out a `.well-known/`, which `remote.rs`'s pairing link needs.
+          include-hidden-files: true
   deploy:
     needs: build
     runs-on: ubuntu-latest

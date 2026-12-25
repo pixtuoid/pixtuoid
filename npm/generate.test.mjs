@@ -33,7 +33,12 @@ const TARGETS = [
 
 // A release archive's notices as `just stage-notices` lays them out.
 const LAUNCHER_NOTICES = ["LICENSE", join("licenses", "pixtuoid", "fonts", "OFL-Font.txt")];
-const COMPILED_NOTICES = [join("licenses", "crates.txt"), join("licenses", "rust-std.html")];
+// Read from the recipe, so one it renames is one generate.mjs must leave out.
+const COMPILED_NOTICES = [
+  ...readFileSync(join(dirname(SCRIPT), "..", "justfile"), "utf8").matchAll(
+    /"\$1\/licenses\/([\w.-]+)"$/gm,
+  ),
+].map(([, name]) => join("licenses", name));
 const NOTICE_FILES = [...LAUNCHER_NOTICES, ...COMPILED_NOTICES];
 
 // A stand-in binary: it records its parent's pid and name, argv and stdin where
@@ -164,6 +169,7 @@ test("stamps launcher + every platform package", (t) => {
   for (const f of LAUNCHER_NOTICES) {
     assert.ok(existsSync(join(npmDir, "pixtuoid", f)), `launcher carries ${f}`);
   }
+  assert.notEqual(COMPILED_NOTICES.length, 0, "the recipe stages none");
   for (const f of COMPILED_NOTICES) {
     assert.ok(!existsSync(join(npmDir, "pixtuoid", f)), `launcher has no binary for ${f}`);
   }
