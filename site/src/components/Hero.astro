@@ -1,6 +1,7 @@
 ---
 import { floorById, floorName } from '../../config/floors.mjs';
 import { REPO } from '../../config/github.mjs';
+import { DIM_RESTING } from '../consts';
 import sources from '../sources.json';
 
 const floor = floorById('lobby');
@@ -22,7 +23,7 @@ const nameRules = badges
       bottom-left title card deliberately sits UNDER them, not over. */}
   <canvas id="dust" class="dust" aria-hidden="true"></canvas>
   <div class="container hero__frame">
-    <div class="hero__copy" data-lit="fade" data-lit-max="0.74">
+    <div class="hero__copy" data-lit="fade" data-lit-max={DIM_RESTING}>
       <p class="eyebrow">{floor.fl} · {floorName(floor)} — open&nbsp;source</p>
       <h1 class="statement">
         Your agents<br /> <span class="hl">live here</span
@@ -93,11 +94,10 @@ const nameRules = badges
   .hero__copy {
     max-width: 900px;
   }
-  .hero__copy .statement .hl {
-    background: var(--grad);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  .hero__copy .hl {
+    /* bare over the live office, where the shared .hl gradient's stops measure short of AA */
+    background: none;
+    color: var(--office-ink-accent);
   }
   .hero__cta {
     display: flex;

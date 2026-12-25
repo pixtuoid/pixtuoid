@@ -129,7 +129,7 @@ function atOfficeMoments(
 }
 
 /**
- * Brightest and darkest office pixel under an element's box, each composited with the live dimmer; `null` with no live office.
+ * Brightest and darkest office pixel under an element's box, each composited with the live dimmer; `null` on a page with no office.
  * Both extremes, never an average: day's dimmer lightens the composite toward `--paper`, night's darkens it toward `--bg`.
  * The scroll is load-bearing — the canvas is a viewport-fixed backdrop, so an off-screen box indexes past its buffer and `getImageData` hands back ZEROED pixels.
  */
@@ -139,8 +139,7 @@ async function officeGrounds(
   nth = 0
 ): Promise<[number, number, number][] | null> {
   if ((await page.locator('#office-live').count()) === 0) return null;
-  // The covered canvas is blank until the office host's frames land: wait for the settled office, or for the canvas to
-  // be uncovered (no office to grade).
+  // The covered canvas is blank until the office host's frames land: wait for the settled office, or for the poster.
   await page.waitForFunction(
     () =>
       document.getElementById('office-overlay')!.classList.contains('is-on') ||
@@ -152,23 +151,27 @@ async function officeGrounds(
   await page.waitForTimeout(SCROLL_SETTLE_MS);
   const sampled = await page.evaluate(
     ([sel, i]) => {
-      const canvas = document.getElementById('office-live') as HTMLCanvasElement | null;
-      if (!canvas || parseFloat(getComputedStyle(canvas).opacity) === 0) return null;
-      const el = document.querySelectorAll(sel)[i as number];
-      const r = el.getBoundingClientRect();
-      const cr = canvas.getBoundingClientRect();
-      const sx = canvas.width / cr.width;
-      const sy = canvas.height / cr.height;
+      const live = document.getElementById('office-live') as HTMLCanvasElement;
+      const poster = document.querySelector('.backdrop__poster') as HTMLImageElement;
+      const still = parseFloat(getComputedStyle(live).opacity) === 0;
+      const layer = still ? poster : live;
       // The canvas hands its drawing to the office host, so it is read through a copy.
       const copy = document.createElement('canvas');
-      copy.width = canvas.width;
-      copy.height = canvas.height;
+      copy.width = still ? poster.naturalWidth : live.width;
+      copy.height = still ? poster.naturalHeight : live.height;
       const ctx = copy.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(canvas, 0, 0);
-      const x0 = Math.min(canvas.width - 1, Math.max(0, Math.floor((r.left - cr.left) * sx)));
-      const y0 = Math.min(canvas.height - 1, Math.max(0, Math.floor((r.top - cr.top) * sy)));
-      const w = Math.min(Math.max(1, Math.ceil(r.width * sx)), canvas.width - x0);
-      const h = Math.min(Math.max(1, Math.ceil(r.height * sy)), canvas.height - y0);
+      ctx.drawImage(layer, 0, 0);
+      const el = document.querySelectorAll(sel)[i as number];
+      const r = el.getBoundingClientRect();
+      const cr = layer.getBoundingClientRect();
+      // `object-fit: cover`: one scale for both axes, centred.
+      const scale = Math.max(cr.width / copy.width, cr.height / copy.height);
+      const left = cr.left + (cr.width - copy.width * scale) / 2;
+      const top = cr.top + (cr.height - copy.height * scale) / 2;
+      const x0 = Math.min(copy.width - 1, Math.max(0, Math.floor((r.left - left) / scale)));
+      const y0 = Math.min(copy.height - 1, Math.max(0, Math.floor((r.top - top) / scale)));
+      const w = Math.min(Math.max(1, Math.ceil(r.width / scale)), copy.width - x0);
+      const h = Math.min(Math.max(1, Math.ceil(r.height / scale)), copy.height - y0);
       const data = ctx.getImageData(x0, y0, w, h).data;
       const relLum = ([rr, gg, bb]: number[]) => {
         const lin = (c: number) => {
@@ -203,12 +206,11 @@ async function officeGrounds(
         painted,
         total: data.length / 4,
         dimmerBg: getComputedStyle(dimmer).backgroundColor,
-        dimmerOpacity: parseFloat(dimmer.style.opacity || '0'),
+        dimmerOpacity: parseFloat(getComputedStyle(dimmer).opacity),
       };
     },
     [selector, nth] as const
   );
-  if (!sampled) return null;
   expect(
     sampled.painted,
     `${selector}[${nth}]: sampled ${sampled.total} office pixels, none painted — the box indexed past the canvas buffer, so the grade below would be "dimmer over black", not the office`
@@ -2676,6 +2678,37 @@ test('showcase studio: deep-links tune, dial and chips swap hydrated stages, the
   expect(errors()).toEqual([]);
 });
 
+test('showcase studio: the hero’s demo link lands on its demo, whichever demo is up and however often it is clicked', async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const vibing = page.locator('[data-stage="vibing"]');
+  await page.locator('button.mon[data-ch="agents"]').click();
+  await expect(vibing).toBeHidden();
+  // The first click names a demo that is still hidden, the second the one already in the address.
+  for (const click of ['first', 'second']) {
+    await page.locator('.hero__ghost[href="#showcase-vibing"]').click();
+    await expect(vibing, `${click} click`).toBeInViewport({ ratio: 0.9 });
+  }
+});
+
+test('showcase studio: the hero’s demo link shows the demo’s title bar, though the studio rises as it lands', async ({
+  page,
+}) => {
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const landed = page.evaluate(
+    () =>
+      new Promise((resolve) => addEventListener('scrollend', () => resolve(true), { once: true }))
+  );
+  await page.locator('.hero__ghost[href="#showcase-vibing"]').click();
+  await landed;
+  await expect(page.locator('#studio')).toHaveCSS('transform', 'none');
+  expect((await page.locator('[data-stage="vibing"]').boundingBox())!.y).toBeGreaterThanOrEqual(0);
+});
+
 test('VIBING channel: live office paints, is pause-gated, chips drive it', async ({ page }) => {
   const errors = watchErrors(page);
   await gotoLive(page);
@@ -3128,6 +3161,55 @@ const NAV_OVER_OFFICE = [
   '.nav__docs-btn',
 ];
 
+const BARE_TEXT = [
+  '.nav__logo',
+  ...NAV_OVER_OFFICE,
+  '.nav__soon',
+  '.hero .eyebrow',
+  '.hero .statement',
+  '.hero .hl',
+  '.hero .statement-sub',
+  '.hero__prompt-default',
+  '.hero__ghost',
+  '.hero__avail',
+  '#showcase .section-head .lead',
+  '#showcase .eyebrow',
+  '.roster__body',
+  ".dial__ch:not([aria-selected='true'])",
+  '.dial__desc',
+  // the PRESSED row overrides its number's colour, so the `:not()` above
+  // misses it; `live` is the only marker for the one interactive demo.
+  ".dial__ch[aria-selected='true'] .dial__num",
+  '.dial__live',
+  '#how .eyebrow',
+  '#tools .section-head .lead',
+  '#install .section-head .lead',
+  '#amenities .eyebrow',
+  '.pantry__cite',
+  '.pantry__cite a',
+];
+
+/** That each of `BARE_TEXT` clears AA over what the office draws behind it. */
+async function bareTextClears(page: Page, label: string): Promise<void> {
+  for (const selector of BARE_TEXT) {
+    const ratio = await paintedContrast(page, selector);
+    expect(
+      ratio,
+      `${label} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
+    ).toBeGreaterThanOrEqual(AA_TEXT);
+  }
+}
+
+for (const theme of VALID_THEMES) {
+  test(`bare text over the still office of reduced motion clears WCAG AA: ${theme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`./?theme=${theme}`);
+    await bareTextClears(page, theme);
+  });
+}
+
 atOfficeMoments(
   'bare text over the office clears WCAG AA at the real office composite',
   VALID_THEMES,
@@ -3139,35 +3221,7 @@ atOfficeMoments(
     await settleReveals(page);
     await settleAnimations(page);
 
-    for (const selector of [
-      '.nav__logo',
-      ...NAV_OVER_OFFICE,
-      '.nav__soon',
-      '.hero .eyebrow',
-      '.hero .statement-sub',
-      '.hero__avail',
-      '#showcase .section-head .lead',
-      '#showcase .eyebrow',
-      '.roster__body',
-      ".dial__ch:not([aria-selected='true'])",
-      '.dial__desc',
-      // the PRESSED row overrides its number's colour, so the `:not()` above
-      // misses it; `live` is the only marker for the one interactive demo.
-      ".dial__ch[aria-selected='true'] .dial__num",
-      '.dial__live',
-      '#how .eyebrow',
-      '#tools .section-head .lead',
-      '#install .section-head .lead',
-      '#amenities .eyebrow',
-      '.pantry__cite',
-      '.pantry__cite a',
-    ]) {
-      const ratio = await paintedContrast(page, selector);
-      expect(
-        ratio,
-        `${theme} ${moment} ${selector}: WCAG AA floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
-      ).toBeGreaterThanOrEqual(AA_TEXT);
-    }
+    await bareTextClears(page, `${theme} ${moment}`);
     for (const selector of NAV_OVER_OFFICE) {
       const ink = () => page.locator(selector).evaluate((el) => getComputedStyle(el).color);
       const atRest = await ink();

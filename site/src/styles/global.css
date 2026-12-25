@@ -49,13 +49,10 @@
   --led-glow: rgba(141, 224, 105, 0.55);
   --led-off: #6f675a; /* an unlit LED (also the statusline idle dot) */
   /* The LED hue for the one place it is NOT on --screen: the studio dial,
-     whose active channel number + "live" tag sit BARE over the office. --led is
-     tuned for the always-dark hardware ground, so day's light office composite
-     dropped it to 1.13:1 (measured, worst office pixel + dimmer). This is the
+     whose active channel number + "live" tag sit BARE over the office. This is the
      --office-ink move applied to the LED: dark for day, unchanged where the
-     office is already dark. Day's #33601e measures 5.12:1 worst-case against the
-     real dial composite (#3f6b28 only reached 4.33). */
-  --led-ink: #33601e;
+     office is already dark. */
+  --led-ink: #264716;
   /* opaque-theme --bg at 95% (day) / 94% (night, dracula) — plain rgba() on
      purpose: the scrim is load-bearing legibility, so it must not depend on
      color-mix() support (see the @supports fallback note below). Mirrors
@@ -127,20 +124,12 @@
      it is night's --coral-deep value rather than a fourth invented orange. */
   --chip-accent: #f0a07f;
 
-  /* Bare-over-office ink (no plate/scrim behind it): text read directly against
-     the live office at its RESTING dim level (the hero caps at 0.74, other sections at
-     the shared 0.86 DIM_MAX). Real-canvas-sampled worst case: the office's
-     rendered luminance spans a bright sprite (~236,236,236 — a monitor/window
-     highlight) to a dark floor pixel (~26-29), and DAY's dimmer LIGHTENS that
-     range (its --bg is the light --paper) while NIGHT's DARKENS it (--bg is
-     dark) — opposite directions, so day needs a dark ink and night a light
-     one; --fg-muted/--coral-deep weren't dark/light enough at either extreme
-     (measured worst-case ~2.8-3.7:1, short of the 4.5:1 floor). --office-ink
-     is that nudge for plain body/muted text (measured worst-case ≥5.1:1 in
-     both themes, both widths sampled); --office-ink-accent is the same nudge
-     for the coral-branded eyebrow, which can't reuse --office-ink without
-     losing the coral accent every other section's eyebrow carries (measured
-     worst-case ≥5.2:1 day, ≥5.1:1 night). */
+  /* Bare-over-office ink (no plate/scrim behind it): text read against the office
+     through the dimmer, whose lightest level is consts.ts's DIM_RESTING. DAY's
+     dimmer LIGHTENS the office (its --bg is the light --paper) while NIGHT's
+     DARKENS it, so day needs a dark ink and night a light one, each further out
+     than --fg-muted and --coral-deep. --office-ink is for plain text,
+     --office-ink-accent for text that keeps the coral. */
   --office-ink: #453e34;
   --office-ink-accent: #6b2a10;
 }
@@ -749,8 +738,7 @@ code {
     transform: none;
   }
   .cursor,
-  .hero__badge-name > span::after,
-  .hl {
+  .hero__badge-name > span::after {
     animation: none;
   }
   .crt.crt-on .terminal__screen {
@@ -761,21 +749,6 @@ code {
 /* ============================================================
    FX layer — tasteful flair, all reduced-motion-safe above
    ============================================================ */
-
-/* animated shimmer across the gradient headline word */
-.hl {
-  background-size: 220% 100%;
-  animation: shimmer 7s ease-in-out infinite;
-}
-@keyframes shimmer {
-  0%,
-  100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
 
 /* CRT power-on when a terminal scrolls into view */
 .crt.crt-on .terminal__screen {

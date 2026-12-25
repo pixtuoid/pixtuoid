@@ -33,10 +33,11 @@ export const THEME_BG: Record<ThemeId, string> = {
   dracula: '#282a36',
 };
 
-// The dimmer's resting opacity, straddling a JS↔CSS boundary: OfficeBackdrop
+// The dimmer's opacity over the hero, and over the whole page while it holds still:
+// the lightest dim global.css's --office-ink tokens are tuned for. OfficeBackdrop
 // emits it into #dimmer's CSS as `--dim-rest`, Statusline derives its
 // 'lights N%' readout from it (100·(1 − DIM_RESTING)).
-export const DIM_RESTING = 0.55;
+export const DIM_RESTING = 0.74;
 
 // A page of a wing: one of the reading rooms Wing.astro's shell frames.
 export interface WingPage {

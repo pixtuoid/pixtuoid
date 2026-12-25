@@ -73,6 +73,10 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
 
     <div class="studio reveal" id="studio">
       <div class="studio__stages">
+        {/* What each `#showcase-<id>` link lands on: a hidden stage has no box to scroll to. */}
+        {live.map((c) => (
+          <span id={`showcase-${c.id}`} aria-hidden="true"></span>
+        ))}
         {live.map((c) => (
           <ChannelStage channel={c} active={c.id === def.id} />
         ))}
@@ -492,13 +496,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       // channel ids are plain slugs; reject anything else so a crafted hash (e.g.
       // `#showcase-a"]`) can't build a selector querySelector throws on.
       if (!id || !/^[\w-]+$/.test(id)) return;
-      const exists = studio.querySelector('[data-stage="' + id + '"]');
-      if (!exists) return;
       tune(id, true);
-      // #showcase-<id> matches no element id, so the browser never scrolls on its
-      // own — bring the studio into view.
-      const sec = document.getElementById('showcase');
-      if (sec) sec.scrollIntoView({ behavior: mq.matches ? 'auto' : 'smooth', block: 'start' });
     }
     // wire the listener BEFORE the initial call, so a throw in fromHash can never
     // leave hashchange unbound.
@@ -613,6 +611,10 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
   }
   .studio__stages {
     min-width: 0;
+  }
+  .studio__stages > span {
+    /* More than the studio still rises by when a jump to it is measured, and air above the demo after. */
+    scroll-margin-top: 1.5rem;
   }
   .studio__panel {
     min-width: 0;
