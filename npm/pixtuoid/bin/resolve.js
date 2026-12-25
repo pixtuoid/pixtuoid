@@ -76,14 +76,14 @@ function isShipped(platform, arch) {
 
 // Replaces this process with `file`, so no launcher stands between the native
 // binary and whoever started it. Returns where it can't, and the caller spawns:
-// Windows, a Node without `execve`, a `file` the system refuses.
+// Windows, a Node without `execve`, a `file` that isn't executable.
 /**
  * @param {string} file
  * @param {string[]} args
  */
 function become(file, args) {
   try {
-    // Checked first, since a failed execve aborts Node before 26.1
+    // Checked first, since an execve the system refuses aborts Node before 26.1
     // (https://nodejs.org/docs/v26.14.0/api/process.html#processexecvefile-args-env).
     fs.accessSync(file, fs.constants.X_OK);
     process.execve?.(file, [file, ...args]);

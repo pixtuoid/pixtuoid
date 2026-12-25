@@ -9,16 +9,22 @@
 // its `transport::WRITE_TIMEOUT` watchdog bounds.
 
 try {
+  const fs = require("fs");
+  const os = require("os");
   const { become, binaryPath } = require("./resolve");
   const bin = binaryPath("pixtuoid-hook");
   if (!bin) {
     process.exit(0);
   }
   const args = process.argv.slice(2);
+  // Takes fd 2, the lowest one free. A shell can complain before its first
+  // command runs, so the script itself can't silence it.
+  fs.closeSync(2);
+  fs.openSync(os.devNull, "w");
   // The native shim takes its nearest ancestor that isn't a shell for the agent
   // CLI, so a shell may wait for it here and a Node process may not. The shell
-  // exits 0 and stays silent even where the shim is damaged and gets killed.
-  become("/bin/sh", ["-c", 'exec 2>/dev/null; "$0" "$@"; exit 0', bin, ...args]);
+  // exits 0 even where the shim is damaged and gets killed.
+  become("/bin/sh", ["-c", '"$0" "$@"; exit 0', bin, ...args]);
   require("child_process").spawnSync(bin, args, {
     stdio: "inherit",
     shell: false,

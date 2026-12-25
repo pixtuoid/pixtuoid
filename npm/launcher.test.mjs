@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// The launcher shims' own failure paths, where no native binary runs; the path
-// that runs one is generate.test.mjs's, over the packages it generates.
+// The launcher shims' own failure paths; a binary that runs to its end is
+// generate.test.mjs's, over the packages it generates.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -33,9 +33,11 @@ function launcher(t, optionalDependencies = {}) {
  * @param {string} dir
  * @param {string} shim
  * @param {Record<string, string>} [env]
+ * @param {string[]} [via] a command that starts the launcher
  */
-function run(dir, shim, env = {}) {
-  return spawnSync(process.execPath, [join(dir, "bin", `${shim}.js`)], {
+function run(dir, shim, env = {}, via = []) {
+  const [file, ...args] = [...via, process.execPath, join(dir, "bin", `${shim}.js`)];
+  return spawnSync(file, args, {
     input: "{}",
     env: { PATH: process.env.PATH, HOME: dir, ...env },
     encoding: "utf8",
@@ -71,6 +73,23 @@ test(
       assert.equal(r.status, 0, script);
       assert.equal(r.stdout + r.stderr, "", script);
     }
+  },
+);
+
+test(
+  "pixtuoid-hook prints nothing when its working directory is gone",
+  { skip: process.platform === "win32" && "Windows keeps a directory in use" },
+  (t) => {
+    const dir = launcher(t);
+    // Not a script: a shell of its own would complain about the directory too.
+    symlinkSync("/usr/bin/true", join(dir, "pixtuoid-hook"));
+    const gone = join(dir, "gone");
+    mkdirSync(gone);
+    const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir }, [
+      "/bin/sh", "-c", 'cd "$0" && rmdir "$0" && exec "$@"', gone,
+    ]);
+    assert.equal(r.status, 0);
+    assert.equal(r.stdout + r.stderr, "");
   },
 );
 

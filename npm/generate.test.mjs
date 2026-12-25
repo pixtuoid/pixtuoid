@@ -238,7 +238,8 @@ test(
       `Object.defineProperty(process, "platform", { value: ${JSON.stringify(shipped.os)} });\n` +
       `Object.defineProperty(process, "arch", { value: ${JSON.stringify(shipped.cpu)} });\n`;
 
-    // With execve the hook shim leaves a shell, which `cli_pid::cli_pid` looks past.
+    // With execve the hook launcher leaves a shell, which the native shim's
+    // `cli_pid` looks past.
     for (const [shim, execve, status, parent] of /** @type {const} */ ([
       ["pixtuoid", true, FAKE_STATUS, "whoever ran the launcher"],
       ["pixtuoid-hook", true, 0, "a shell"],
