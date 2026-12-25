@@ -1048,8 +1048,7 @@ npm-check: (_npm ".")
 # The local gate `.githooks/pre-push` runs: lint + clippy, fast over warm build
 # caches. Tests are CI's: in the hook, every worktree's push re-ran the whole
 # suite on one shared machine. `full` adds the feature powerset and the tests,
-# built with linux-test's features — the Rust recipes CI's lint/clippy/hack/test
-# jobs run; what it still can't see are ci.yml's other jobs.
+# built with linux-test's features; CI runs more recipes than these.
 [doc('Local gate: lint → clippy; `full` = lint → clippy → hack → test')]
 [group('meta')]
 preflight mode="":

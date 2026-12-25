@@ -35,8 +35,10 @@ jobs:
           directory: .
       - run: just lint
       # A failed check hides no other one, and a failed setup fails alone: it
-      # skips the last setup step, and with it every check.
-      - if: &set-up ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      # skips the last setup step, and with it every check. Asked with `!=`, so
+      # that a mistyped id or value runs the checks: with `==` it would skip them
+      # all, actionlint included, and leave the job green.
+      - if: &set-up ${{ !cancelled() && steps.setup.outcome != 'failure' && steps.setup.outcome != 'skipped' }}
         uses: pixtuoid/.github/.github/actions/workflow-lint@main
       - if: *set-up
         uses: pixtuoid/.github/.github/actions/org-rules@main
@@ -67,16 +69,15 @@ jobs:
         if: *set-up
         with:
           paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm site/package.json
-      - id: plugin-install
-        if: ${{ !cancelled() && steps.plugin-types.outputs.changed == 'true' }}
+      - if: ${{ !cancelled() && steps.plugin-types.outputs.changed == 'true' }}
         uses: ./.github/actions/setup-npm
         with:
           directory: crates/pixtuoid/src/install
       # `bump plugin-types` names each host at its pin.
-      - if: ${{ !cancelled() && steps.plugin-install.outcome == 'success' }}
+      - if: ${{ !cancelled() && steps.plugin-types.outputs.changed == 'true' }}
         run: just plugin-types
       # deny.toml's advisory policy shows its effect only over the whole graph;
-      # a PR's new crates are dependency-review's.
+      # a PR's new crates are the dependency review's.
       - uses: ./.github/actions/path-changed
         id: policy
         if: *set-up
