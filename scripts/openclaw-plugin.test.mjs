@@ -11,8 +11,10 @@ const SOURCE = "openclaw";
 const { id, name, registers, consumes } = row(SOURCE);
 const FORWARDED = registers.filter((hook) => !consumes.includes(hook));
 const PORT = 19790;
-// Distinct from `PORT`, so a port read from the config can't pass for the bound one.
-const CONFIG_PORT = 20100;
+// Distinct from `PORT`, so a port from the config, the environment or another hook
+// can't pass for the bound one.
+const OTHER_PORT = 20100;
+process.env.OPENCLAW_GATEWAY_PORT = String(OTHER_PORT);
 
 /**
  * @param {import("node:test").TestContext} t
@@ -28,7 +30,7 @@ function register(plugin) {
   /** @type {Record<string, (ev: any, ctx?: any) => any>} */
   const handlers = {};
   plugin.register({
-    config: { gateway: { port: CONFIG_PORT } },
+    config: { gateway: { port: OTHER_PORT } },
     /** @param {string} name @param {(ev: any, ctx?: any) => any} handler */
     on(name, handler) {
       handlers[name] = handler;
@@ -145,9 +147,10 @@ test("a run outside the gateway reports nothing", { skip: !POSIX }, async (t) =>
   const { outFile, plugin } = await renderPlugin(t);
   const handlers = register(plugin);
   const failedTurn = () => {
-    const decision = handlers["before_agent_run"]({ runId: "r" }, { sessionId: "s" });
-    handlers["model_call_ended"]({ runId: "r", callId: "c", outcome: "error" }, {});
-    handlers["agent_end"]({ runId: "r", success: true }, { sessionId: "s" });
+    const port = OTHER_PORT;
+    const decision = handlers["before_agent_run"]({ runId: "r", port }, { sessionId: "s", port });
+    handlers["model_call_ended"]({ runId: "r", callId: "c", outcome: "error", port }, { port });
+    handlers["agent_end"]({ runId: "r", success: true, port }, { sessionId: "s", port });
     return decision;
   };
 
@@ -203,8 +206,8 @@ test("every forwarded hook keeps the shim contract", { skip: !POSIX }, async (t)
   const { argvFile, module, outFile, plugin } = await renderPlugin(t);
   assert.equal(module.default.id, id, "the export id must match the manifest id");
   assert.equal(module.default.name, name, "the export name must match the manifest name");
-  const handlers = register(plugin);
-  for (const hook of FORWARDED) handlers[hook]({ reason: "shutdown", port: PORT }, {});
+  const handlers = registerInGateway(plugin);
+  for (const hook of FORWARDED.filter((h) => h !== "gateway_start")) handlers[hook]({ reason: "shutdown" }, {});
   const payloads = await recorded(outFile);
   assert.deepEqual(payloads.map((p) => p.type).sort(), [...FORWARDED].sort());
   await assertShimContract(SOURCE, argvFile, payloads);
