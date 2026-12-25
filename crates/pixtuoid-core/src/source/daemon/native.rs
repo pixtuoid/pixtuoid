@@ -20,8 +20,8 @@ pub struct PresenceExitWatch {
     inner: crate::source::exit_watch::ExitWatch,
     /// pid → the daemon instances to take Down when it dies. SET-valued so a
     /// transient A→B pid recycle binds BOTH: take-on-death ends all, and a
-    /// spurious cross-instance down self-heals on that instance's next presence
-    /// event. Last-writer-wins on a lone value would instead flip a still-live
+    /// spurious cross-instance down self-heals on that instance's next session or
+    /// turn. Last-writer-wins on a lone value would instead flip a still-live
     /// instance's binding.
     pids: Arc<Mutex<HashMap<i32, HashSet<DaemonInstanceKey>>>>,
 }

@@ -25,6 +25,8 @@
 //!
 //! `before_agent_run`/`agent_end` require `allowConversationAccess`
 //! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L130>),
+//! a detached run, such as a memory flush, sends no `agent_end`
+//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/agents/embedded-agent-runner/run/attempt-finalize.ts#L306-L310>),
 //! and `session_end` fires on a clean stop (`openclaw/fixtures/tool-run-hermetic`)
 //! but not on a SIGKILL, which "cannot be caught"
 //! (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html#tag_14_45_03>).
@@ -69,8 +71,9 @@ pub(crate) const GATEWAY_PORT_FIELD: &str = "gatewayPort";
 /// The turn's pairing key: a non-empty `runId`, else `sessionId`, else `"_"`. The
 /// `!is_empty` filter sits AFTER the pick, so a present-but-EMPTY `runId`
 /// short-circuits to `"_"` rather than falling through to `sessionId`. Coarse BY
-/// DESIGN — the last-seen TTL decay is the real backstop, so the key only affects
-/// running-bubble intensity, never correctness.
+/// DESIGN — [`running_decay_ms`](crate::source::daemon::PresenceTtl::running_decay_ms)
+/// is the real backstop, so the key only affects running-bubble intensity, never
+/// correctness.
 fn turn_key(obj: &serde_json::Map<String, Value>) -> TurnKey {
     TurnKey::Id(
         obj.get("runId")
@@ -107,7 +110,7 @@ fn gateway_instance(obj: &serde_json::Map<String, Value>, event: &str) -> Result
 ///
 /// # Errors
 ///
-/// If the payload lacks `type`, or carries a `gatewayPort` that is not a non-zero `u16` port.
+/// If the payload lacks `type`, or a `gatewayPort` that is a non-zero `u16`.
 #[doc(hidden)]
 pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence> {
     let event = required_or_err(SOURCE_NAME, None, "type", |k| obj.get(k)?.as_str())?;

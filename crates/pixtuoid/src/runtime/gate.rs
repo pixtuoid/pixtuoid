@@ -65,7 +65,12 @@ pub(crate) fn reconcile_sweep_tick(
     let cur = connected.snapshot();
     reducer.reconcile_connected(scene, &cur, now);
     reducer.tick(scene, now);
-    daemon::sweep_registered(scene, now, |source| connected.is_connected(source));
+    daemon::sweep_registered(
+        scene,
+        now,
+        |source| connected.is_connected(source),
+        daemon::pid_alive,
+    );
 }
 
 /// `Applied` carries the gateway pid the shell should arm the abrupt-down exit
@@ -520,6 +525,29 @@ mod tests {
         let (_, pid) = recorded(&lines, "session_end");
         assert_eq!(run.exit(pid, at_ms(3_000)), 1, "its exit watch was armed");
         assert_eq!(run.gateway(), &stopped);
+    }
+
+    /// Between turns a gateway sends nothing for as long as nobody writes to it.
+    #[test]
+    fn an_hour_of_silence_takes_down_only_a_gateway_whose_process_is_gone() {
+        use pixtuoid_core::state::DaemonState;
+
+        let running = i32::try_from(std::process::id()).expect("a pid");
+        for (pid, shown) in [(running, DaemonState::Idle), (i32::MAX, DaemonState::Down)] {
+            let mut run = PresenceRun::new();
+            run.gate(
+                daemon_key("openclaw", "18789"),
+                daemon::DaemonPresenceUpdate::GatewayUp { pid: Some(pid) },
+                at_ms(0),
+            );
+            reconcile_sweep_tick(
+                &mut Reducer::new(),
+                &mut run.scene,
+                &run.connected,
+                at_ms(60 * 60 * 1_000),
+            );
+            assert_eq!(run.gateway().display_state(), shown, "pid {pid}");
+        }
     }
 
     /// The Sources panel walked the gateway out while it kept serving; its next

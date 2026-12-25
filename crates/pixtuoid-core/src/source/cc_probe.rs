@@ -200,7 +200,7 @@ pub(crate) const PID_START_TOLERANCE_SECS: u64 = 10;
 /// `kill(pid, 0)` liveness: Ok = alive and signalable; EPERM = alive but owned
 /// by another user; anything else = no such process.
 #[cfg(unix)]
-pub(crate) fn pid_alive(pid: i32) -> bool {
+pub fn pid_alive(pid: i32) -> bool {
     let Some(pid) = rustix::process::Pid::from_raw(pid) else {
         return false;
     };
@@ -210,12 +210,12 @@ pub(crate) fn pid_alive(pid: i32) -> bool {
     }
 }
 
-/// Liveness by a handle that a zero-timeout wait finds unsignalled; a pid no
-/// handle opens for reads as gone.
-#[cfg(all(windows, feature = "harness"))]
-pub(crate) fn pid_alive(pid: i32) -> bool {
+/// Liveness by a handle that a zero-timeout wait finds unsignalled; access denied
+/// = alive but another user's, and any other pid no handle opens for reads as gone.
+#[cfg(windows)]
+pub fn pid_alive(pid: i32) -> bool {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::Foundation::{FALSE, WAIT_TIMEOUT};
+    use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, FALSE, WAIT_TIMEOUT};
     use windows_sys::Win32::System::Threading::{
         OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
@@ -225,7 +225,8 @@ pub(crate) fn pid_alive(pid: i32) -> bool {
     // SAFETY: by-value arguments; the null check screens the handle.
     let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, FALSE, id) };
     if handle.is_null() {
-        return false;
+        let error = std::io::Error::last_os_error().raw_os_error();
+        return error == i32::try_from(ERROR_ACCESS_DENIED).ok();
     }
     // SAFETY: a fresh handle nothing else owns.
     let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
@@ -275,6 +276,12 @@ mod liveness_tests {
             .to_string(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_process_this_user_may_not_open_reads_as_alive() {
+        // init, or Windows's System: each runs as long as its host does.
+        assert!(pid_alive(if cfg!(windows) { 4 } else { 1 }));
     }
 
     #[cfg(unix)]

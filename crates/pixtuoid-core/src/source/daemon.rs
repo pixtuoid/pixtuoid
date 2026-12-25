@@ -22,10 +22,13 @@
 
 use std::time::SystemTime;
 
+use crate::state::reducer::STALE_TOOL_TIMEOUT;
 use crate::state::{DaemonInstanceId, DaemonLiveness, DaemonPresence, SceneState, TurnKey};
 
 #[cfg(feature = "native")]
 mod native;
+#[cfg(feature = "native")]
+pub use crate::source::cc_probe::pid_alive;
 #[cfg(feature = "native")]
 pub use native::{PresenceExitWatch, PresenceSender, spawn_presence_exit_watch};
 
@@ -155,16 +158,16 @@ impl DecodedPresence {
     }
 }
 
-/// Per-daemon decay/stale knobs. A daemon has no per-session pid, so silence is
-/// the only abrupt-exit signal — these bound how long running/up linger without
-/// fresh deltas.
+/// Per-daemon decay/stale knobs: how long each state lingers without fresh deltas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PresenceTtl {
-    /// Grace before running → idle when no `before_agent_run`/`agent_end` arrives
-    /// (a dropped `agent_end` must self-heal, never strand perpetual running).
+    /// How long a turn shows Running with no `agent_end`: a turn reports nothing
+    /// until it ends, so a shorter one cuts a working turn off, and a dropped end
+    /// strands the mascot Running for all of it.
     pub(crate) running_decay_ms: u64,
-    /// With no activity for this long the daemon is presumed DOWN (covers a
-    /// killed gateway, which fires neither `session_end` nor `gateway_stop`).
+    /// With no activity for this long the sweep asks after the daemon's process,
+    /// and one that is gone, or was never known, is DOWN (covers a killed gateway
+    /// where no exit watch stands).
     pub(crate) presence_ttl_ms: u64,
     /// How long a `Down` presence stays before it is REMOVED, so the gateway
     /// chip, the Sources panel and the remote snapshot show it Down; the sim
@@ -175,7 +178,7 @@ pub(crate) struct PresenceTtl {
 impl PresenceTtl {
     /// The default decay profile (OpenClaw's).
     pub(crate) const DEFAULT: PresenceTtl = PresenceTtl {
-        running_decay_ms: 30_000,
+        running_decay_ms: STALE_TOOL_TIMEOUT.as_millis() as u64,
         presence_ttl_ms: 5 * 60 * 1_000,
         down_remove_ms: 5_000,
     };
@@ -226,10 +229,9 @@ impl DaemonPresence {
 
 /// Merge one presence delta into `key`'s `(source, instance)` entry of
 /// `scene.daemons` — never a source-wide one. Called by the reducer task off the
-/// SIBLING channel — NEVER through `Reducer::apply` (which is `AgentId`-pure). A
-/// proof-of-life update refreshes `last_seen` and "any event implies UP"
-/// resurrects a wrongly-DOWN daemon; `PidExited` is the exception — a DEATH
-/// signal that never materializes an absent daemon.
+/// SIBLING channel — NEVER through `Reducer::apply` (which is `AgentId`-pure).
+/// Every update but `PidExited`, a DEATH signal, refreshes `last_seen` and
+/// materializes an absent daemon; only a start brings a Down one back.
 pub fn apply_presence(
     scene: &mut SceneState,
     key: &DaemonInstanceKey,
@@ -259,7 +261,6 @@ pub fn apply_presence(
                 current_pid: None,
             })
     };
-    let was_down = p.liveness == DaemonLiveness::Down;
     // Proof-of-life ONLY. A `PidExited` on the ordinary clean stop lands after
     // `GatewayDown` already cleared `current_pid`, so its arm is a no-op — yet
     // stamping the clock here would push out the sweep's removal of the Down
@@ -267,6 +268,19 @@ pub fn apply_presence(
     // (the abrupt death) anchors the clock in `enter_down`.
     if !matches!(update, PidExited { .. }) {
         p.last_seen = now;
+    }
+    if p.liveness == DaemonLiveness::Down {
+        // An ending that lands after the stop is the stopped process's own.
+        if !matches!(
+            update,
+            GatewayUp { .. } | SessionStarted | TurnStarted { .. }
+        ) {
+            return;
+        }
+        p.liveness = DaemonLiveness::UP;
+        // The sim walks the mascot in from here; Idle↔Running leaves it, so a
+        // mascot already in the room does not walk in again.
+        p.entered_at = now;
     }
     match update {
         GatewayUp { pid } => {
@@ -279,15 +293,10 @@ pub fn apply_presence(
         }
         SessionStarted => {
             p.active_sessions = p.active_sessions.saturating_add(1);
-            if p.liveness == DaemonLiveness::Down {
-                p.liveness = DaemonLiveness::UP; // any event ⇒ up
-            }
         }
         SessionEnded => {
             // Saturating: a pre-attach session_start we never saw must not underflow.
             p.active_sessions = p.active_sessions.saturating_sub(1);
-            // Deliberately does NOT resurrect, unlike its sibling arms.
-            // Pinned by `session_end_after_a_gateway_stop_leaves_it_down`.
         }
         TurnStarted { turn } => {
             // Stamped with THIS observation, so the turn ages on its own clock.
@@ -298,10 +307,8 @@ pub fn apply_presence(
         }
         TurnEnded { turn } => {
             p.in_flight_turns.remove(&turn);
-            if p.in_flight_turns.is_empty() {
-                // A clean turn heals a prior Degraded and resurrects a Down daemon.
-                p.liveness = DaemonLiveness::UP;
-            }
+            // The model backend just answered, whatever other turns still run.
+            p.liveness = DaemonLiveness::UP;
         }
         // The gateway is alive but its model backend broke: Degraded persists until
         // the next TurnEnded / TurnStarted / GatewayUp.
@@ -312,7 +319,7 @@ pub fn apply_presence(
             p.liveness = DaemonLiveness::Up { degraded: true };
         }
         PidSeen { pid } => {
-            if p.current_pid.is_none() && p.liveness != DaemonLiveness::Down {
+            if p.current_pid.is_none() {
                 p.current_pid = Some(pid);
             }
         }
@@ -324,12 +331,6 @@ pub fn apply_presence(
             }
         }
     }
-    // Re-anchor the walk-in on a Down → up resurrection (the sim walks the
-    // mascot in from `entered_at`); Idle↔Running leaves it, so a mascot already in
-    // the room does not walk in again.
-    if was_down && p.liveness != DaemonLiveness::Down {
-        p.entered_at = now;
-    }
 }
 
 /// Decay one daemon source's stale presence on the reducer's sweep tick,
@@ -337,7 +338,8 @@ pub fn apply_presence(
 /// gateway A can never renew gateway B. Per instance: each in-flight TURN expires
 /// `ttl.running_decay_ms` after ITS OWN last observation (so a dropped `agent_end`
 /// self-heals even while the gateway keeps serving other turns — never a latch),
-/// any live state → DOWN after `ttl.presence_ttl_ms` of total silence (a kill),
+/// any live state → DOWN after `ttl.presence_ttl_ms` of total silence unless
+/// `alive` finds its process running, since a quiet gateway sends nothing either,
 /// and a `Down` entry is REMOVED after `ttl.down_remove_ms`. Expiring a turn lease
 /// never clears `degraded` — a separate axis only a real
 /// `TurnEnded`/`TurnStarted`/`GatewayUp` heals.
@@ -346,6 +348,7 @@ pub(crate) fn sweep_presence_ttl(
     source: &str,
     ttl: PresenceTtl,
     now: SystemTime,
+    alive: impl Fn(i32) -> bool,
 ) {
     let mut doomed: Vec<DaemonInstanceId> = Vec::new();
     for (instance, p) in scene.daemons.instances_of_mut(source) {
@@ -357,7 +360,7 @@ pub(crate) fn sweep_presence_ttl(
             if idle_ms >= ttl.down_remove_ms {
                 doomed.push(instance.clone());
             }
-        } else if idle_ms >= ttl.presence_ttl_ms {
+        } else if idle_ms >= ttl.presence_ttl_ms && !p.current_pid.is_some_and(&alive) {
             p.enter_down(now);
         } else {
             p.in_flight_turns.retain(|_, started| {
@@ -387,13 +390,19 @@ pub(crate) fn mark_presence_down(scene: &mut SceneState, source: &str, now: Syst
 }
 
 /// The reducer task's presence sweep over every registered daemon source: one
-/// `connected` refuses goes Down first, then each decays on its own TTL.
-pub fn sweep_registered(scene: &mut SceneState, now: SystemTime, connected: impl Fn(&str) -> bool) {
+/// `connected` refuses goes Down first, then each decays on its own TTL, `alive`
+/// answering for a silent one's process.
+pub fn sweep_registered(
+    scene: &mut SceneState,
+    now: SystemTime,
+    connected: impl Fn(&str) -> bool,
+    alive: impl Fn(i32) -> bool,
+) {
     for (source, ttl) in crate::source::registry::daemon_sources() {
         if !connected(source) {
             mark_presence_down(scene, source, now);
         }
-        sweep_presence_ttl(scene, source, ttl, now);
+        sweep_presence_ttl(scene, source, ttl, now, &alive);
     }
 }
 
@@ -411,10 +420,13 @@ mod tests {
     /// guard on the literals themselves.
     #[test]
     fn default_presence_profile_has_its_intended_durations() {
-        assert_eq!(PresenceTtl::DEFAULT.running_decay_ms, 30_000); // 30 s
         assert_eq!(PresenceTtl::DEFAULT.presence_ttl_ms, 300_000); // 5 min
         assert_eq!(PresenceTtl::DEFAULT.down_remove_ms, 5_000); // 5 s
     }
+
+    /// What a sweep hears of any process it asks after.
+    const RUNS: fn(i32) -> bool = |_| true;
+    const GONE: fn(i32) -> bool = |_| false;
 
     fn ms(m: u64) -> SystemTime {
         SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(m)
@@ -682,6 +694,22 @@ mod tests {
     }
 
     #[test]
+    fn a_clean_end_heals_degraded_beside_a_turn_in_flight() {
+        use DaemonPresenceUpdate::*;
+        let turn = |id: &str| TurnKey::Id(id.into());
+        for src in SOURCES {
+            let mut s = SceneState::default();
+            for id in ["a", "b", "c"] {
+                apply(&mut s, src, TurnStarted { turn: turn(id) }, ms(0));
+            }
+            apply(&mut s, src, TurnFailed { turn: turn("a") }, ms(1));
+            assert_eq!(st(&s, src), DaemonState::Degraded);
+            apply(&mut s, src, TurnEnded { turn: turn("b") }, ms(2));
+            assert_eq!(st(&s, src), DaemonState::Running, "c is still in flight");
+        }
+    }
+
+    #[test]
     fn gateway_restart_clears_degraded() {
         for src in SOURCES {
             let mut s = SceneState::default();
@@ -901,30 +929,34 @@ mod tests {
     }
 
     #[test]
-    fn session_end_after_a_gateway_stop_leaves_it_down() {
-        // The recorded clean shutdown's own order, 2 ms apart.
+    fn an_ending_after_a_gateway_stop_leaves_it_down() {
+        use DaemonPresenceUpdate::*;
+        let turn = || TurnKey::Id("r".into());
         for src in SOURCES {
-            let mut s = SceneState::default();
-            apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
-            assert_eq!(st(&s, src), DaemonState::Down);
-            apply(&mut s, src, DaemonPresenceUpdate::SessionEnded, ms(1));
-            assert_eq!(
-                st(&s, src),
-                DaemonState::Down,
-                "a stopped gateway must not walk back in on its trailing session_end"
-            );
-            assert_eq!(
-                sessions(&s, src),
-                0,
-                "saturating — the pre-attach session_start miss must not underflow"
-            );
+            for ending in [
+                SessionEnded,
+                TurnEnded { turn: turn() },
+                TurnFailed { turn: turn() },
+            ] {
+                let mut s = SceneState::default();
+                up(&mut s, src, 7, 0);
+                apply(&mut s, src, TurnStarted { turn: turn() }, ms(1));
+                apply(&mut s, src, GatewayDown, ms(2));
+                apply(&mut s, src, ending.clone(), ms(3));
+                apply(&mut s, src, PidSeen { pid: 7 }, ms(3));
+                assert_eq!(
+                    (st(&s, src), p(&s, src).current_pid, sessions(&s, src)),
+                    (DaemonState::Down, None, 0),
+                    "{ending:?}"
+                );
+            }
         }
     }
 
     #[test]
     fn a_real_event_still_resurrects_a_down_gateway() {
-        // The resurrect that IS wanted: a TTL-downed gateway that turns out to
-        // be alive says so with a session START, not a session end.
+        // The resurrect that IS wanted: a gateway back from a disconnect, or
+        // restarted with its `gateway_start` lost, says so with a START.
         for src in SOURCES {
             let mut s = SceneState::default();
             apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
@@ -1009,23 +1041,48 @@ mod tests {
     }
 
     #[test]
-    fn sweep_takes_the_daemon_down_after_presence_ttl() {
+    fn a_silent_gateway_goes_down_only_once_its_process_is_gone() {
         let ttl = PresenceTtl::DEFAULT;
+        let silent = ms(ttl.presence_ttl_ms);
         for src in SOURCES {
             let mut s = SceneState::default();
-            up(&mut s, src, 1, 0);
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.presence_ttl_ms + 1));
+            up(&mut s, src, 7, 0);
+            apply(&mut s, src, DaemonPresenceUpdate::SessionStarted, ms(0));
+            sweep_presence_ttl(&mut s, src, ttl, silent, |pid| pid == 7);
+            assert_eq!(st(&s, src), DaemonState::Idle, "quiet, not dead");
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.presence_ttl_ms - 1), GONE);
+            assert_eq!(st(&s, src), DaemonState::Idle, "not yet silent for long");
+            sweep_presence_ttl(&mut s, src, ttl, silent, GONE);
             assert_eq!(
-                st(&s, src),
-                DaemonState::Down,
-                "silence past the TTL ⇒ down (covers a kill)"
+                (st(&s, src), sessions(&s, src), last_seen(&s, src)),
+                (DaemonState::Down, 0, silent),
+                "its removal clock starts as it goes down"
             );
-            assert_eq!(sessions(&s, src), 0);
-            assert_eq!(
-                last_seen(&s, src),
-                ms(ttl.presence_ttl_ms + 1),
-                "removal clock re-stamped"
+        }
+    }
+
+    #[test]
+    fn a_turn_of_minutes_reads_running_to_its_end() {
+        const FOUR_MINUTES: u64 = 4 * 60 * 1_000;
+        let turn = || TurnKey::Id("r".into());
+        for src in SOURCES {
+            let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
+            apply(
+                &mut s,
+                src,
+                DaemonPresenceUpdate::TurnStarted { turn: turn() },
+                ms(0),
             );
+            sweep_presence_ttl(&mut s, src, PresenceTtl::DEFAULT, ms(FOUR_MINUTES), RUNS);
+            assert_eq!(st(&s, src), DaemonState::Running);
+            apply(
+                &mut s,
+                src,
+                DaemonPresenceUpdate::TurnEnded { turn: turn() },
+                ms(FOUR_MINUTES),
+            );
+            assert_eq!(st(&s, src), DaemonState::Idle);
         }
     }
 
@@ -1035,12 +1092,12 @@ mod tests {
         for src in SOURCES {
             let mut s = SceneState::default();
             apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms - 1));
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms - 1), GONE);
             assert!(
                 p_opt(&s, src).is_some(),
                 "still present inside the Down window"
             );
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms + 1));
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms + 1), GONE);
             assert!(
                 p_opt(&s, src).is_none(),
                 "removed once the Down window elapsed"
@@ -1053,6 +1110,7 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -1062,7 +1120,7 @@ mod tests {
                 ms(0),
             );
             assert_eq!(st(&s, src), DaemonState::Running);
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1));
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1), RUNS);
             assert_eq!(
                 st(&s, src),
                 DaemonState::Idle,
@@ -1087,7 +1145,7 @@ mod tests {
             );
             assert_eq!(st(&s, src), DaemonState::Running);
             // Sweep with `now` BEFORE the turn's own stamp.
-            sweep_presence_ttl(&mut s, src, ttl, ms(0));
+            sweep_presence_ttl(&mut s, src, ttl, ms(0), RUNS);
             assert_eq!(
                 st(&s, src),
                 DaemonState::Running,
@@ -1101,6 +1159,7 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -1110,13 +1169,13 @@ mod tests {
                 ms(0),
             );
             assert_eq!(st(&s, src), DaemonState::Degraded);
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1));
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1), RUNS);
             assert_eq!(
                 st(&s, src),
                 DaemonState::Degraded,
                 "Degraded must NOT running-decay to Idle (only Running does)"
             );
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.presence_ttl_ms + 1));
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1), GONE);
             assert_eq!(
                 st(&s, src),
                 DaemonState::Down,
@@ -1130,7 +1189,7 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         let mut s = SceneState::default();
         assert_eq!(s.daemons().count(), 0);
-        sweep_presence_ttl(&mut s, "never-seen", ttl, ms(ttl.presence_ttl_ms + 1));
+        sweep_presence_ttl(&mut s, "never-seen", ttl, ms(ttl.presence_ttl_ms + 1), GONE);
         assert_eq!(
             s.daemons().count(),
             0,
@@ -1144,6 +1203,7 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         for src in SOURCES {
             let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
             apply(
                 &mut s,
                 src,
@@ -1152,7 +1212,7 @@ mod tests {
                 },
                 ms(0),
             );
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms - 1));
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms - 1), RUNS);
             assert_eq!(
                 st(&s, src),
                 DaemonState::Running,
@@ -1423,7 +1483,7 @@ mod tests {
             DaemonPresenceUpdate::GatewayUp { pid: None },
             late,
         );
-        sweep_presence_ttl(&mut s, src, ttl, ms(late));
+        sweep_presence_ttl(&mut s, src, ttl, ms(late), RUNS);
         assert_eq!(
             st_at(&s, src, A),
             Some(DaemonState::Down),
@@ -1434,7 +1494,7 @@ mod tests {
             Some(DaemonState::Idle),
             "the fresh sibling is untouched by its neighbour's expiry"
         );
-        sweep_presence_ttl(&mut s, src, ttl, ms(late + ttl.down_remove_ms));
+        sweep_presence_ttl(&mut s, src, ttl, ms(late + ttl.down_remove_ms), RUNS);
         assert!(st_at(&s, src, A).is_none(), "the Down instance is pruned");
         assert_eq!(st_at(&s, src, B), Some(DaemonState::Idle));
     }
@@ -1445,6 +1505,13 @@ mod tests {
         let ttl = PresenceTtl::DEFAULT;
         let mut s = SceneState::default();
         for id in [A, B] {
+            apply_at(
+                &mut s,
+                src,
+                id,
+                DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
+                0,
+            );
             apply_at(
                 &mut s,
                 src,
@@ -1466,7 +1533,7 @@ mod tests {
             },
             t,
         );
-        sweep_presence_ttl(&mut s, src, ttl, ms(t));
+        sweep_presence_ttl(&mut s, src, ttl, ms(t), RUNS);
         assert_eq!(
             st_at(&s, src, A),
             Some(DaemonState::Idle),
@@ -1489,7 +1556,7 @@ mod tests {
         let mut s = SceneState::default();
         apply_at(&mut s, src, A, DaemonPresenceUpdate::GatewayDown, 0);
         assert_eq!(s.daemons().count(), 1);
-        sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms));
+        sweep_presence_ttl(&mut s, src, ttl, ms(ttl.down_remove_ms), GONE);
         assert_eq!(s.daemons().count(), 0, "the instance is gone");
         assert!(
             s.daemon(src, &inst(A)).is_none() && st_at(&s, src, A).is_none(),
@@ -1521,6 +1588,13 @@ mod tests {
             &mut s,
             src,
             A,
+            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
+            0,
+        );
+        apply_at(
+            &mut s,
+            src,
+            A,
             DaemonPresenceUpdate::TurnStarted {
                 turn: TurnKey::Id("stranded".into()),
             },
@@ -1532,7 +1606,7 @@ mod tests {
         while t < ttl.running_decay_ms {
             t += ttl.running_decay_ms / 4;
             apply_at(&mut s, src, A, DaemonPresenceUpdate::SessionStarted, t);
-            sweep_presence_ttl(&mut s, src, ttl, ms(t));
+            sweep_presence_ttl(&mut s, src, ttl, ms(t), RUNS);
         }
         assert_eq!(
             st_at(&s, src, A),
@@ -1548,7 +1622,7 @@ mod tests {
             },
             t,
         );
-        sweep_presence_ttl(&mut s, src, ttl, ms(t + ttl.running_decay_ms - 1));
+        sweep_presence_ttl(&mut s, src, ttl, ms(t + ttl.running_decay_ms - 1), RUNS);
         assert_eq!(st_at(&s, src, A), Some(DaemonState::Running));
     }
 
@@ -1557,6 +1631,13 @@ mod tests {
         let src = "openclaw";
         let ttl = PresenceTtl::DEFAULT;
         let mut s = SceneState::default();
+        apply_at(
+            &mut s,
+            src,
+            A,
+            DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
+            0,
+        );
         apply_at(
             &mut s,
             src,
@@ -1576,7 +1657,7 @@ mod tests {
             1,
         );
         assert_eq!(st_at(&s, src, A), Some(DaemonState::Degraded));
-        sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1));
+        sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1), RUNS);
         assert_eq!(
             st_at(&s, src, A),
             Some(DaemonState::Degraded),
