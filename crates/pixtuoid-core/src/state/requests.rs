@@ -82,122 +82,135 @@ pub(crate) struct Raise<'a> {
     pub(crate) reviewer_may_decide: bool,
 }
 
-/// The strongest key a raise gives to the calls it holds on.
+/// The calls a raise holds on, its members, by the strongest key its wire gives.
 #[derive(Debug, Clone)]
 enum Key {
     /// The call it names.
     Call {
+        call: Arc<str>,
         /// The call that dispatched it, whose end ends it too: omp closes an
         /// interrupted eval's nested requests with the eval's tool result alone
         /// (`session/tool-approval-records.ts:30-36` at v19.1.0).
         parent: Option<Arc<str>>,
     },
-    /// The tool it names, whose pending calls of its own turn it holds on:
-    /// neither Claude Code's hooks nor codex's rewrite a tool's name. Claude
-    /// Code's may replace a call's input alone
+    /// The pending calls, in its own turn, of the tool it names: neither Claude
+    /// Code's hooks nor codex's rewrite a tool's name. Claude Code's may replace
+    /// a call's input alone
     /// (<https://code.claude.com/docs/en/hooks#pretooluse-decision-control>,
     /// <https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>),
     /// and codex's outputs name no tool
     /// (`codex-rs/hooks/schema/generated/pre-tool-use.command.output.schema.json:12-43`,
     /// `permission-request.command.output.schema.json:12-40` at rust-v0.171.0).
-    Tool(Arc<str>),
-    /// None: it holds on the sole pending call, if there is one.
-    Bare,
+    Tool {
+        name: Arc<str>,
+        calls: Vec<Arc<str>>,
+    },
+    /// None: the sole pending call, if there is one.
+    Bare(Option<Arc<str>>),
 }
 
 /// A raise no event answered yet.
 #[derive(Debug, Clone)]
 struct ActionRequest {
     key: Key,
-    /// The last one's end means the prompt was answered, which a parallel
-    /// call's does not.
-    calls: Vec<Arc<str>>,
     turns: Option<CallTurns>,
     raised_on: Transport,
     reviewer_may_decide: bool,
 }
 
 impl ActionRequest {
-    fn holds(&self, call: &str) -> bool {
-        self.calls.iter().any(|c| **c == *call)
+    fn members(&self) -> &[Arc<str>] {
+        match &self.key {
+            Key::Call { call, .. } => std::slice::from_ref(call),
+            Key::Tool { calls, .. } => calls,
+            Key::Bare(call) => call.as_slice(),
+        }
     }
 
     fn names_its_call(&self) -> bool {
         matches!(self.key, Key::Call { .. })
     }
 
-    /// The wire gave no key to bind it by, so a start on the transport that
-    /// raised it, its call's first there or one naming no call, is the agent
-    /// working again.
-    fn is_keyless(&self) -> bool {
-        self.calls.is_empty() && matches!(self.key, Key::Bare)
-    }
-
-    /// Whether the tool it names binds the pending call `p`.
-    fn binds(&self, p: &PendingCall<'_>) -> bool {
-        matches!(&self.key, Key::Tool(name) if p.tool_name == Some(name.as_ref()))
+    /// Takes the pending call `p` in where the tool it names binds it.
+    fn join(&mut self, p: &PendingCall<'_>) {
+        if let Key::Tool { name, calls } = &mut self.key
+            && p.tool_name == Some(name.as_ref())
             && p.own == self.turns.as_ref().map(|t| &t.own)
-            && !self.holds(p.call)
+            && !calls.contains(p.call)
+        {
+            calls.push(Arc::clone(p.call));
+        }
     }
 
-    /// `call` ended, so it holds on it no longer: whether that ends it.
-    fn ends_with(&mut self, call: &str) -> bool {
-        let held = self.holds(call);
-        self.calls.retain(|c| **c != *call);
-        let ends_its_call =
-            matches!(&self.key, Key::Call { parent } if parent.as_deref() == Some(call));
-        ends_its_call || (held && self.calls.is_empty())
+    /// Lets go of `call`, which ended: whether that ends the request. The last
+    /// member's end means the prompt was answered, which a parallel call's does
+    /// not.
+    fn release(&mut self, call: &str) -> bool {
+        match &mut self.key {
+            Key::Call {
+                call: named,
+                parent,
+            } => **named == *call || parent.as_deref() == Some(call),
+            Key::Tool { calls, .. } => {
+                let held = calls.len();
+                calls.retain(|c| **c != *call);
+                calls.len() < held && calls.is_empty()
+            }
+            Key::Bare(held) => held.take_if(|c| **c == *call).is_some(),
+        }
     }
 
-    /// Whether `seen` answers it, one of `id`'s.
+    /// Whether `seen` answers it, one of `id`'s. It lets go of a call that
+    /// ended either way.
     fn answered_by(&mut self, id: &AgentId, seen: Seen<'_>) -> bool {
         let is_own = |k: &TurnKey| self.turns.as_ref().is_some_and(|t| t.own == *k);
         match seen {
-            // Only a request the wire gave no key takes a start: a member's own
-            // start answers nothing, and an approval resumes by its own fact.
-            // The other transport's copy of a queued call can land while the
-            // human still decides (#951).
-            Seen::Start(on) => self.is_keyless() && on == self.raised_on,
-            Seen::End(Ended::Call(c), _) => self.ends_with(c),
+            // With no key to bind it by, a start on the transport that raised it,
+            // its call's first there or one naming no call, is the agent working
+            // again. Any other takes none: a member's own start answers nothing,
+            // and an approval resumes by its own fact. The other transport's copy
+            // of a queued call can land while the human still decides (#951).
+            Seen::Start(on) => matches!(self.key, Key::Bare(None)) && on == self.raised_on,
+            Seen::End(Ended::Call(c), _) => self.release(c),
             // A subagent returning leaves its request, but answers no prompt a
             // deduction bound it to (#152).
-            Seen::Drained(task) => self.ends_with(task) && self.names_its_call(),
+            Seen::Drained(task) => {
+                let ends = self.release(task);
+                ends && self.names_its_call()
+            }
             // Reasonix: its prompt and its tool's end both name no call.
             Seen::End(Ended::Unnamed, from) => from == Transport::Hook && !self.names_its_call(),
             Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(self.turns.as_ref()),
-            Seen::Resolved(Resolution::Approved(c)) => self.names_its_call() && self.holds(c),
+            Seen::Resolved(Resolution::Approved(c)) => {
+                matches!(&self.key, Key::Call { call, .. } if **call == **c)
+            }
             Seen::Resolved(Resolution::Turn(k)) => is_own(k),
             Seen::Resolved(Resolution::Reviewer(k)) => self.reviewer_may_decide && is_own(k),
             // The child resumed, unless it holds on the parent's own call.
             Seen::ChildResumed(calls) => {
-                (self.calls.iter()).all(|c| calls.is_task_in_flight(id, c))
+                (self.members().iter()).all(|c| calls.is_task_in_flight(id, c))
             }
         }
     }
 }
 
-/// Every agent's open requests: an agent has an entry while one is left. A
-/// request lives until an event answers it or its slot goes; whether the wait
-/// stands is the slot's `RequiresAction`.
+/// Every agent's open requests. An agent waits while it has an entry, which its
+/// slot's `RequiresAction` shows: until an event answers the last of them, or
+/// the slot goes.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ActionRequests {
     open: HashMap<AgentId, Vec<ActionRequest>>,
 }
 
 impl ActionRequests {
-    /// `id` raised a request over `calls`. `requires_action` is whether one
-    /// already stands.
-    pub(crate) fn raise(
-        &mut self,
-        id: AgentId,
-        raise: Raise<'_>,
-        requires_action: bool,
-        calls: &CallLedger,
-    ) {
+    /// Whether `id` waits.
+    pub(crate) fn contains(&self, id: &AgentId) -> bool {
+        self.open.contains_key(id)
+    }
+
+    /// `id` raised a request over `calls`.
+    pub(crate) fn raise(&mut self, id: AgentId, raise: Raise<'_>, calls: &CallLedger) {
         let open = self.open.entry(id).or_default();
-        if !requires_action {
-            open.clear();
-        }
         // A thread runs one turn at a time, so what another turn was seen to
         // run is over.
         if let Some(runs) = raise.turns.and_then(|t| t.runs.as_ref()) {
@@ -206,43 +219,38 @@ impl ActionRequests {
                     .is_none_or(|standing| standing == runs)
             });
         }
-        let mut req = ActionRequest {
-            key: match (raise.call, raise.tool_name) {
-                (Some(_), _) => Key::Call {
-                    parent: raise.parent.map(Arc::from),
-                },
-                (None, Some(name)) => Key::Tool(Arc::from(name)),
-                (None, None) => Key::Bare,
+        let key = match (raise.call, raise.tool_name) {
+            (Some(call), _) => Key::Call {
+                call: Arc::from(call),
+                parent: raise.parent.map(Arc::from),
             },
-            calls: raise.call.map(Arc::from).into_iter().collect(),
+            (None, Some(name)) => Key::Tool {
+                name: Arc::from(name),
+                calls: Vec::new(),
+            },
+            // Claude Code's `Notification` repeats the prompt its
+            // `PermissionRequest` raised (`claude_code/fixtures/permission-hermetic`).
+            // Kept, it would wait past that prompt's answer, for the agent's next
+            // start.
+            (None, None) if !open.is_empty() => return,
+            // A deduction, not a key, so it draws only from the calls seen on
+            // its transport: the other's copy of a queued call can land while
+            // the human still decides (#951).
+            (None, None) => {
+                let own = raise.turns.map(|t| &t.own);
+                let mut seen_here = calls.pending_in(&id, own).filter(|p| p.seen_on(raise.from));
+                let first = seen_here.next();
+                let sole = first.filter(|_| seen_here.next().is_none());
+                Key::Bare(sole.map(|p| Arc::clone(p.call)))
+            }
+        };
+        let mut req = ActionRequest {
+            key,
             turns: raise.turns.cloned(),
             raised_on: raise.from,
             reviewer_may_decide: raise.reviewer_may_decide,
         };
-        let own = raise.turns.map(|t| &t.own);
-        match req.key {
-            Key::Call { .. } => {}
-            Key::Tool(_) => {
-                let bound = calls.pending(&id).filter(|p| req.binds(p));
-                req.calls = bound.map(|p| Arc::clone(p.call)).collect();
-            }
-            // A deduction, not a key, so it draws only from the calls seen on
-            // its transport: the other's copy of a queued call can land while
-            // the human still decides (#951).
-            Key::Bare => {
-                let mut seen_here = calls.pending_in(&id, own).filter(|p| p.seen_on(raise.from));
-                if let (Some(sole), None) = (seen_here.next(), seen_here.next()) {
-                    req.calls.push(Arc::clone(sole.call));
-                }
-            }
-        }
-        // One prompt can send two signals, as Claude Code's `Notification`, which
-        // names nothing, follows its `PermissionRequest`. Two that hold on one
-        // call end with it, but nothing would answer the bare one.
-        if matches!(req.key, Key::Bare) && !open.is_empty() {
-            return;
-        }
-        open.retain(|standing| !standing.is_keyless());
+        calls.pending(&id).for_each(|p| req.join(&p));
         open.push(req);
     }
 
@@ -253,16 +261,13 @@ impl ActionRequests {
         if let Some(open) = self.open.get_mut(&id)
             && let Some(p) = calls.pending(&id).find(|p| **p.call == *call)
         {
-            for req in open.iter_mut().filter(|req| req.binds(&p)) {
-                req.calls.push(Arc::clone(p.call));
-            }
+            open.iter_mut().for_each(|req| req.join(&p));
         }
     }
 
-    /// Whether `seen` answers the last of `id`'s requests, while they stand:
-    /// each it answers goes.
-    fn answer(&mut self, id: AgentId, seen: Seen<'_>, requires_action: bool) -> bool {
-        let Some(open) = self.open.get_mut(&id).filter(|_| requires_action) else {
+    /// Whether `seen` answers the last of `id`'s requests: each it answers goes.
+    fn answer(&mut self, id: AgentId, seen: Seen<'_>) -> bool {
+        let Some(open) = self.open.get_mut(&id) else {
             return false;
         };
         open.retain_mut(|req| !req.answered_by(&id, seen));
@@ -275,61 +280,42 @@ impl ActionRequests {
 
     /// A start on `on` that raised its call's record, its call's first start
     /// there, or one naming no call: whether the slot runs it, else it only
-    /// counts. `requires_action` is whether a request stands.
-    pub(crate) fn start(&mut self, id: AgentId, requires_action: bool, on: Transport) -> bool {
-        if !requires_action {
-            self.open.remove(&id);
-            return true;
-        }
-        self.answer(id, Seen::Start(on), requires_action)
+    /// counts.
+    pub(crate) fn start(&mut self, id: AgentId, on: Transport) -> bool {
+        !self.contains(&id) || self.answer(id, Seen::Start(on))
     }
 
     /// An end on `from`: whether it answers the last standing request.
-    pub(crate) fn end(
-        &mut self,
-        id: AgentId,
-        ended: Ended<'_>,
-        from: Transport,
-        requires_action: bool,
-    ) -> bool {
-        self.answer(id, Seen::End(ended, from), requires_action)
+    pub(crate) fn end(&mut self, id: AgentId, ended: Ended<'_>, from: Transport) -> bool {
+        self.answer(id, Seen::End(ended, from))
     }
 
     /// A drained Task's end, as [`Self::end`].
-    pub(crate) fn drained(&mut self, id: AgentId, task: &str, requires_action: bool) -> bool {
-        self.answer(id, Seen::Drained(task), requires_action)
+    pub(crate) fn drained(&mut self, id: AgentId, task: &str) -> bool {
+        self.answer(id, Seen::Drained(task))
     }
 
     /// An answer that ends no item: whether it answers the last standing
     /// request.
-    pub(crate) fn resolved(&mut self, id: AgentId, by: &Resolution, requires_action: bool) -> bool {
-        self.answer(id, Seen::Resolved(by), requires_action)
+    pub(crate) fn resolved(&mut self, id: AgentId, by: &Resolution) -> bool {
+        self.answer(id, Seen::Resolved(by))
     }
 
     /// An unnamed child's event dropped while `id`'s Tasks in `calls` are in
     /// flight: whether it answers the last standing request.
-    pub(crate) fn child_resumed(
-        &mut self,
-        id: AgentId,
-        calls: &CallLedger,
-        requires_action: bool,
-    ) -> bool {
-        self.answer(id, Seen::ChildResumed(calls), requires_action)
+    pub(crate) fn child_resumed(&mut self, id: AgentId, calls: &CallLedger) -> bool {
+        self.answer(id, Seen::ChildResumed(calls))
     }
 
     pub(crate) fn is_member(&self, id: &AgentId, call: &str) -> bool {
-        (self.open.get(id)).is_some_and(|open| open.iter().any(|req| req.holds(call)))
+        let open = self.open.get(id).into_iter().flatten();
+        open.flat_map(ActionRequest::members).any(|c| **c == *call)
     }
 
     /// The slot's life ended, by its removal or a resurrect in place: its
     /// requests with it.
     pub(crate) fn end_life(&mut self, id: &AgentId) {
         self.open.remove(id);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn contains(&self, id: &AgentId) -> bool {
-        self.open.contains_key(id)
     }
 
     /// How many requests stand.
@@ -386,17 +372,19 @@ mod tests {
             self.reqs.join(id(), call, &self.calls);
         }
 
-        fn raise(&mut self, r: Raise<'_>, requires_action: bool) {
-            self.reqs.raise(id(), r, requires_action, &self.calls);
+        fn raise(&mut self, r: Raise<'_>) {
+            self.reqs.raise(id(), r, &self.calls);
         }
 
         fn members(&self) -> Vec<&str> {
-            let held = self.reqs.open[&id()].iter().flat_map(|req| &req.calls);
-            held.map(|call| &**call).collect()
+            let open = self.reqs.open[&id()].iter();
+            open.flat_map(ActionRequest::members)
+                .map(|call| &**call)
+                .collect()
         }
 
         fn resolves(&self, seen: Seen<'_>) -> bool {
-            self.reqs.clone().answer(id(), seen, true)
+            self.reqs.clone().answer(id(), seen)
         }
     }
 
@@ -421,7 +409,7 @@ mod tests {
         for p in pre_uses {
             agent.pre_use(p);
         }
-        agent.raise(r, false);
+        agent.raise(r);
         agent
     }
 
@@ -429,7 +417,7 @@ mod tests {
     fn raised_over_a_task(r: Raise<'_>) -> Agent {
         let mut agent = Agent::default();
         agent.start("task", Some(&ToolDetail::Task), HOOK);
-        agent.raise(r, false);
+        agent.raise(r);
         agent
     }
 
@@ -493,13 +481,10 @@ mod tests {
             agent.pre_use_in((call, Some("Bash"), HOOK), Some(&turn(t)));
         }
         let t1 = CallTurns::of(&turn("t1"));
-        agent.raise(
-            Raise {
-                turns: Some(&t1),
-                ..raise(None, Some("Bash"), HOOK)
-            },
-            false,
-        );
+        agent.raise(Raise {
+            turns: Some(&t1),
+            ..raise(None, Some("Bash"), HOOK)
+        });
         assert_eq!(agent.members(), ["a", "b"]);
     }
 
@@ -510,7 +495,7 @@ mod tests {
         agent.pre_use(("a", Some("Bash"), HOOK));
         assert_eq!(agent.members(), ["a"]);
         assert!(
-            !agent.reqs.start(id(), true, HOOK),
+            !agent.reqs.start(id(), HOOK),
             "a request naming its tool takes no start"
         );
     }
@@ -521,7 +506,7 @@ mod tests {
             vec![("a", None, HOOK), ("j", None, JSONL)],
             raise(None, None, HOOK),
         );
-        agent.raise(raise(None, None, JSONL), true);
+        agent.raise(raise(None, None, JSONL));
         assert_eq!(
             agent.members(),
             ["a"],
@@ -532,12 +517,12 @@ mod tests {
             HOOK,
             "and keeps the transport that raised it"
         );
-        agent.raise(raise(Some("y"), None, HOOK), true);
+        agent.raise(raise(Some("y"), None, HOOK));
         assert_eq!(agent.members(), ["a", "y"]);
         agent.pre_use(("e", Some("Edit"), HOOK));
-        agent.raise(raise(None, Some("Edit"), HOOK), true);
+        agent.raise(raise(None, Some("Edit"), HOOK));
         assert_eq!(agent.members(), ["a", "y", "e"]);
-        agent.raise(raise(None, Some("Bash"), HOOK), true);
+        agent.raise(raise(None, Some("Bash"), HOOK));
         agent.pre_use(("f", Some("Edit"), HOOK));
         assert_eq!(
             agent.members(),
@@ -546,16 +531,16 @@ mod tests {
         );
     }
 
-    /// One prompt's two signals are one wait: Claude Code's `PermissionRequest`
-    /// and its `Notification`, which names nothing, in either order, and codex's
-    /// two `PermissionRequest`s for one call.
+    /// Claude Code's `Notification` repeats the prompt its `PermissionRequest`
+    /// raised (`claude_code/fixtures/permission-hermetic`), and codex can ask
+    /// twice for one call, the second time to run it outside the sandbox
+    /// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/orchestrator.rs#L445-L503>).
     #[test]
-    fn a_prompts_second_signal_adds_no_wait() {
+    fn a_second_signal_for_a_waiting_call_adds_no_wait() {
         let (bare, tool) = (raise(None, None, HOOK), raise(None, Some("Bash"), HOOK));
         let named = raise(Some("a"), Some("Bash"), HOOK);
         for (first, second) in [
             (tool, bare),
-            (bare, tool),
             (tool, tool),
             (named, named),
             (tool, named),
@@ -563,12 +548,23 @@ mod tests {
         ] {
             let calls = vec![("a", Some("Bash"), HOOK), ("b", Some("Read"), HOOK)];
             let mut agent = raised(calls, first);
-            agent.raise(second, true);
+            agent.raise(second);
             assert!(
-                agent.reqs.end(id(), Ended::Call("a"), HOOK, true),
+                agent.reqs.end(id(), Ended::Call("a"), HOOK),
                 "{first:?}, then {second:?}"
             );
         }
+    }
+
+    /// Claude Code's form names no call (`elicitation_dialog`), and with two
+    /// pending none is deduced.
+    #[test]
+    fn a_wait_naming_nothing_outlasts_another_calls_prompt() {
+        let calls = vec![("a", Some("Bash"), HOOK), ("b", Some("mcp__x"), HOOK)];
+        let mut agent = raised(calls, raise(None, None, HOOK));
+        agent.raise(raise(None, Some("Bash"), HOOK));
+        assert!(!agent.reqs.end(id(), Ended::Call("a"), HOOK));
+        assert!(agent.reqs.start(id(), HOOK));
     }
 
     /// A raise naming its call binds that call alone, whichever side of it
@@ -590,9 +586,9 @@ mod tests {
         let edit = ("e", Some("Edit"), HOOK);
         for first in [raise(None, None, HOOK), raise(None, Some("Bash"), HOOK)] {
             let mut early = raised(vec![edit, ("j", None, HOOK)], first);
-            early.raise(raise(None, Some("Edit"), HOOK), true);
+            early.raise(raise(None, Some("Edit"), HOOK));
             let mut late = raised(vec![], first);
-            late.raise(raise(None, Some("Edit"), HOOK), true);
+            late.raise(raise(None, Some("Edit"), HOOK));
             late.pre_use(edit);
             for (side, agent) in [("before", early), ("after", late)] {
                 assert_eq!(agent.members(), ["e"], "{first:?}, a pre-use {side} it");
@@ -619,13 +615,10 @@ mod tests {
         let turns = CallTurns::of(&t1);
         let scoped = || {
             let mut agent = Agent::default();
-            agent.raise(
-                Raise {
-                    turns: Some(&turns),
-                    ..raise(None, Some("Bash"), HOOK)
-                },
-                false,
-            );
+            agent.raise(Raise {
+                turns: Some(&turns),
+                ..raise(None, Some("Bash"), HOOK)
+            });
             agent
         };
         let approved = Resolution::Approved("x".into());
@@ -807,7 +800,7 @@ mod tests {
             assert_eq!(agent.resolves(seen), want, "{what}");
         }
         assert!(
-            !ActionRequests::default().answer(id(), Seen::End(turn_end(None), HOOK), true),
+            !ActionRequests::default().answer(id(), Seen::End(turn_end(None), HOOK)),
             "no request, nothing to answer"
         );
     }
@@ -821,14 +814,14 @@ mod tests {
             ..raise(Some(call), None, HOOK)
         };
         let mut agent = Agent::default();
-        agent.raise(scoped("xn", &in_n), false);
-        agent.raise(scoped("xn2", &in_n), true);
+        agent.raise(scoped("xn", &in_n));
+        agent.raise(scoped("xn2", &in_n));
         assert_eq!(
             agent.members(),
             ["xn", "xn2"],
             "the same turn's raise joins"
         );
-        agent.raise(scoped("xm", &in_m), true);
+        agent.raise(scoped("xm", &in_m));
         assert_eq!(agent.members(), ["xm"]);
         assert!(!agent.resolves(Seen::End(turn_end(Some(&n)), JSONL)));
         assert!(agent.resolves(Seen::End(turn_end(Some(&m)), JSONL)));
@@ -837,14 +830,14 @@ mod tests {
     #[test]
     fn only_the_last_member_answers() {
         let mut agent = raised(vec![], raise(Some("x"), None, HOOK));
-        agent.raise(raise(Some("y"), None, HOOK), true);
+        agent.raise(raise(Some("y"), None, HOOK));
         let reqs = &mut agent.reqs;
         let x = Resolution::Approved("x".into());
-        assert!(!reqs.resolved(id(), &x, true), "y still waits");
+        assert!(!reqs.resolved(id(), &x), "y still waits");
         assert_eq!(agent.members(), ["y"], "x's approval retired it");
         let reqs = &mut agent.reqs;
-        assert!(!reqs.end(id(), Ended::Call("z"), HOOK, true));
-        assert!(reqs.end(id(), Ended::Call("y"), JSONL, true), "a denial");
+        assert!(!reqs.end(id(), Ended::Call("z"), HOOK));
+        assert!(reqs.end(id(), Ended::Call("y"), JSONL), "a denial");
         assert!(!reqs.contains(&id()));
     }
 
@@ -855,14 +848,11 @@ mod tests {
             ..raise(Some("n"), None, JSONL)
         };
         let mut agent = raised(vec![], nested);
-        agent.raise(raise(Some("x"), None, JSONL), true);
-        assert!(
-            !agent.reqs.end(id(), Ended::Call("p"), JSONL, true),
-            "x waits"
-        );
+        agent.raise(raise(Some("x"), None, JSONL));
+        assert!(!agent.reqs.end(id(), Ended::Call("p"), JSONL), "x waits");
         assert_eq!(agent.members(), ["x"], "p's end retired n");
         let mut agent = raised(vec![], nested);
-        assert!(agent.reqs.end(id(), Ended::Call("p"), JSONL, true));
+        assert!(agent.reqs.end(id(), Ended::Call("p"), JSONL));
         assert!(!agent.reqs.contains(&id()));
     }
 
@@ -870,26 +860,22 @@ mod tests {
     fn a_drained_member_bound_by_deduction_answers_nothing() {
         let mut agent = raised_over_a_task(raise(None, None, HOOK));
         assert_eq!(agent.members(), ["task"], "premise: bound by deduction");
-        assert!(!agent.reqs.drained(id(), "task", true));
+        assert!(!agent.reqs.drained(id(), "task"));
         assert!(agent.reqs.contains(&id()), "#152: the request is kept");
+    }
+
+    #[test]
+    fn a_start_answers_a_deduced_wait_whose_task_drained() {
+        let mut agent = raised_over_a_task(raise(None, None, HOOK));
+        agent.reqs.drained(id(), "task");
+        assert!(agent.reqs.start(id(), HOOK));
     }
 
     #[test]
     fn a_resumed_child_closes_its_parents_request_only_while_it_waits() {
         let mut agent = raised_over_a_task(raise(None, None, HOOK));
-        assert!(
-            !agent.reqs.child_resumed(id(), &agent.calls, false),
-            "no wait stood"
-        );
-        assert!(agent.reqs.contains(&id()));
-        assert!(agent.reqs.child_resumed(id(), &agent.calls, true));
+        assert!(agent.reqs.child_resumed(id(), &agent.calls));
         assert!(!agent.reqs.contains(&id()));
-    }
-
-    #[test]
-    fn a_start_outside_a_wait_runs_and_drops_a_stale_request() {
-        let mut agent = raised(vec![], raise(Some("x"), None, HOOK));
-        assert!(agent.reqs.start(id(), false, JSONL));
-        assert!(!agent.reqs.contains(&id()));
+        assert!(!agent.reqs.child_resumed(id(), &agent.calls));
     }
 }

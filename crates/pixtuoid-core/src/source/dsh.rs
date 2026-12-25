@@ -274,7 +274,7 @@ pub(crate) fn decode_dsh_payload(
                     approved(SOURCE_NAME, agent_id, non_empty(obj, TOOL_NAME), call)
                 }
                 // A wait that named no call is answered by the agent's next
-                // start (`ActionRequests::resolves`).
+                // start (`ActionRequests::start`).
                 (true, None) => Some(AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: None,

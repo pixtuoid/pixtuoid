@@ -1627,7 +1627,7 @@ mod turn_property {
 
     use proptest::prelude::*;
 
-    use crate::source::{AgentEvent, RequestKeys, ToolDetail, Transport};
+    use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail, Transport};
     use crate::state::turns::SeqOracle;
     use crate::state::{ActivityState, TurnKey};
     use crate::{AgentId, Reducer, SceneState};
@@ -1648,6 +1648,7 @@ mod turn_property {
         ToolEnd(u8),
         Task(u8),
         Raise { call: Option<u8>, turn: Option<u64> },
+        Approve(u8),
     }
 
     impl Ev {
@@ -1687,6 +1688,10 @@ mod turn_property {
                         ..RequestKeys::default()
                     },
                 ),
+                Ev::Approve(c) => AgentEvent::UserActionResolved {
+                    agent_id: id(),
+                    by: Resolution::Approved(call(c)),
+                },
             }
         }
     }
@@ -1737,6 +1742,10 @@ mod turn_property {
         if open.is_some() && *state == ActivityState::Idle {
             return Err(format!("after {ev:?}: Idle with turn {open:?} open"));
         }
+        let waits = r.corr.action_requests.contains(&id());
+        if matches!(state, ActivityState::RequiresAction { .. }) != waits {
+            return Err(format!("after {ev:?}: {state:?}, a request open: {waits}"));
+        }
         if open != oracle.open() {
             return Err(format!(
                 "after {ev:?}: turn {open:?} open, the stream's newest unended start is {:?}",
@@ -1754,6 +1763,7 @@ mod turn_property {
             call.clone().prop_map(Ev::Tool),
             call.clone().prop_map(Ev::ToolEnd),
             call.clone().prop_map(Ev::Task),
+            call.clone().prop_map(Ev::Approve),
             (proptest::option::of(call), proptest::option::of(0u64..5))
                 .prop_map(|(call, turn)| Ev::Raise { call, turn }),
         ]

@@ -1303,7 +1303,7 @@ mod tests {
     /// Two turns' waits, both raised before either turn's line is read: each
     /// line answers its own turn's.
     #[test]
-    fn codexs_own_reviewer_answers_each_turns_half_of_a_shared_wait() {
+    fn codexs_own_reviewer_answers_each_turns_own_wait() {
         let on_request = json!("on-request");
         for order in [["t1", "t2"], ["t2", "t1"]] {
             let mut office = Office::new();
