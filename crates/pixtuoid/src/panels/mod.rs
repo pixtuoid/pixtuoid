@@ -1288,6 +1288,7 @@ mod dispatch_tests {
                 "README.md",
                 format!("Press <kbd>{SOURCES}</kbd> and connect"),
             ),
+            ("README.md", format!("Sources panel (<kbd>{SOURCES}</kbd>)")),
             (
                 "README.md",
                 format!("<kbd>{DASHBOARD}</kbd> agent dashboard · <kbd>{APPEARANCE}</kbd> themes"),
