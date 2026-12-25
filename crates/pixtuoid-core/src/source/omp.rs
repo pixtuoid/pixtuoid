@@ -27,8 +27,8 @@ use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, extract_top_level_cwd,
-    first_non_blank_str, generic_tool_display, non_empty, required,
+    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, TargetKey, ellipsize, extract_top_level_cwd,
+    first_target, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -985,9 +985,14 @@ fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> To
     // The intent sits LAST, below every concrete target — a path beats a
     // paraphrase of that path. It earns its place on the tools with no keyed
     // target at all (`edit`, `todo`, `job`, `hub`, …).
-    const KEYS: &[&str] = &["command", "path", "pattern", "query"];
-    let target = args.and_then(|a| first_non_blank_str(a, KEYS));
-    generic_tool_display(tool, target.or(intent))
+    const KEYS: &[TargetKey] = &[
+        TargetKey::Text("command"),
+        TargetKey::Path("path"),
+        TargetKey::Text("pattern"),
+        TargetKey::Text("query"),
+    ];
+    let target = args.and_then(|a| first_target(a, KEYS));
+    generic_tool_display(tool, target.map(|(key, value)| key.shown(value)).or(intent))
 }
 
 /// The [`AgentEvent::UserActionRequest`] reason for an `ask` round: the call's
@@ -1729,7 +1734,7 @@ mod tests {
         );
         assert_eq!(
             display_of(json!({"path": "src/burn.rs"}), intent),
-            "edit: src/burn.rs",
+            "edit: burn.rs",
             "a CONCRETE target outranks the paraphrase"
         );
         assert_eq!(

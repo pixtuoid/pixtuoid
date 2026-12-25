@@ -34,7 +34,7 @@ expression: events
     tool_use_id: call_zOPIoGHLSL7mgEmT
     detail:
       Generic:
-        display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        display: "read_file: NOTE.txt"
 - Identity:
     agent_id: 224967556622149351
     source: grok
@@ -67,7 +67,7 @@ expression: events
     tool_use_id: call_6ONRrovWk8llip3F
     detail:
       Generic:
-        display: "read_file: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        display: "read_file: NOTE.txt"
 - Identity:
     agent_id: 224967556622149351
     source: grok

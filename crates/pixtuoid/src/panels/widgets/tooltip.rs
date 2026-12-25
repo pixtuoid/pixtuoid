@@ -941,7 +941,7 @@ mod tests {
 
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_716_286_800);
         let id = AgentId::from_transcript_path("/budget/0.jsonl");
-        // Long enough that DETAIL_CHARS + 1 chars still exist to over-render.
+        // Longer than DETAIL_CHARS, so the row has to cut it.
         let payload: String = ('a'..='z').chain('A'..='Z').collect();
         let render = |state: ActivityState| {
             let slot = AgentSlot {
@@ -990,8 +990,8 @@ mod tests {
         };
 
         let budget = DETAIL_CHARS;
-        let fits: String = payload.chars().take(budget).collect();
-        let overruns: String = payload.chars().take(budget + 1).collect();
+        let mut cut: String = payload.chars().take(budget - 1).collect();
+        cut.push('\u{2026}');
 
         let running = render(ActivityState::Running {
             item: Some(ToolUse {
@@ -1001,16 +1001,16 @@ mod tests {
             }),
         });
         assert!(
-            running.contains(&fits) && !running.contains(&overruns),
-            "the Running tool-detail row must clip at exactly {budget} chars, got: {running:?}"
+            running.contains(&cut),
+            "the Running tool-detail row must cut to {budget} chars and say so, got: {running:?}"
         );
 
         let requires_action = render(ActivityState::RequiresAction {
             reason: Some(Arc::from(payload.as_str())),
         });
         assert!(
-            requires_action.contains(&fits) && !requires_action.contains(&overruns),
-            "the RequiresAction reason row must clip at the SAME {budget} chars, got: {requires_action:?}"
+            requires_action.contains(&cut),
+            "the RequiresAction reason row must cut at the SAME {budget} chars, got: {requires_action:?}"
         );
     }
 

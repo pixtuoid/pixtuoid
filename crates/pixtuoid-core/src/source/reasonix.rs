@@ -26,7 +26,8 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required, required_or_err,
+    MAX_DECODED_FIELD_CHARS, TARGET_KEYS, ellipsize, generic_keyed_detail, non_empty, required,
+    required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
@@ -259,15 +260,11 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 
 /// Reasonix-side tool detail: the dispatch family is name-keyed because Reasonix
 /// args carry no `subagent_type` for the shared semantic detection to see.
-/// Everything else gets a `"name: target"` display from the keys the v1.2.0
-/// builtin tools actually emit — `path`, NOT CC's `file_path` (no builtin uses
-/// it); `url` is `web_fetch`.
 fn rx_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if SUBAGENT_TOOLS.contains(&tool) {
         return ToolDetail::Task;
     }
-    const KEYS: &[&str] = &["command", "path", "pattern", "url"];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    generic_keyed_detail(tool, args, &TARGET_KEYS)
 }
 
 #[cfg(test)]
@@ -368,7 +365,7 @@ mod tests {
         }));
         assert!(
             matches!(grep, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "grep: src")
+            if d.display() == "grep: TODO")
         );
     }
 

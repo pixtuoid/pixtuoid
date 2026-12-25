@@ -23,6 +23,7 @@ pub(crate) use welcome::paint_welcome;
 
 use std::time::SystemTime;
 
+use pixtuoid_scene::display::text::truncate;
 use pixtuoid_scene::sprite::Rgb;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
@@ -227,21 +228,6 @@ pub(crate) fn source_badge_span(tag: &str, theme: &Theme) -> ratatui::text::Span
         format!("[{tag:<2}]"),
         Style::default().fg(badge_color_for(tag, theme)),
     )
-}
-
-/// Truncate to `max` characters (char-safe), appending `…` when clipped. The `…` is
-/// INCLUDED in the budget, so the clipped output is EXACTLY `max` chars — unlike
-/// `decoder::ellipsize`, which excludes it (N+1).
-fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    if max == 0 {
-        return String::new();
-    }
-    let mut out: String = s.chars().take(max - 1).collect();
-    out.push('\u{2026}');
-    out
 }
 
 /// How a panel word-wraps its prose to `width` columns. Named, not defaulted:

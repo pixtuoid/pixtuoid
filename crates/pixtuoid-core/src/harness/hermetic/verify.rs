@@ -27,6 +27,7 @@ use crate::harness::{
     CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, WireBody, WireLine,
     captures, read_json,
 };
+use crate::source::decoder::displayed_tool;
 use crate::source::registry::ChildEndInference;
 use crate::{AgentEvent, AgentId};
 
@@ -968,7 +969,7 @@ fn started_in(
 fn tool_run(events: &[AgentEvent], reached: &[Reach], findings: &mut Vec<(Label, String)>) {
     let named = events.iter().any(|e| {
         matches!(e, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if !d.display().trim().is_empty() && d.display() != "?")
+            if !displayed_tool(d.display()).is_empty())
     });
     if !named {
         findings.push((

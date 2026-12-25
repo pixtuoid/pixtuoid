@@ -19,7 +19,7 @@ expression: events
     tool_use_id: toolu_-B7VIP75virNcQ1y
     detail:
       Generic:
-        display: "Read: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        display: "Read: NOTE.txt"
     copy_id: toolu_-B7VIP75virNcQ1y
 - ToolUseEnd:
     agent_id: 1885141376274220725
@@ -65,7 +65,7 @@ expression: events
     tool_use_id: toolu_-B7VIP75virNcQ1y
     detail:
       Generic:
-        display: "Read: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        display: "Read: NOTE.txt"
 - Identity:
     agent_id: 1885141376274220725
     source: claude-code

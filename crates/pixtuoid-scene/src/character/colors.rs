@@ -499,7 +499,6 @@ mod tests {
             (Some(ToolDetail::Task), glow.agent),
             (Some(generic("Edit src/main.rs")), glow.edit),
             (Some(generic("Write: src/foo.rs")), glow.edit),
-            (Some(generic("MultiEdit lib.rs")), glow.edit),
             (Some(generic("Read: README.md")), glow.read),
             (Some(generic("Bash: cargo test")), glow.bash),
             (Some(generic("Grep: TODO")), glow.grep),

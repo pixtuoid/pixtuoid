@@ -329,12 +329,58 @@ pub(crate) fn derive_prefixed_label(source: &str, cwd: &Path) -> String {
     cwd_basename_label(prefix, cwd).unwrap_or_else(|| prefix.to_string())
 }
 
-/// The first key in `keys` (priority order) whose value on `obj` is a
-/// [`non_blank`] string.
-pub(crate) fn first_non_blank_str<'a>(obj: &'a Value, keys: &[&str]) -> Option<&'a str> {
-    let m = obj.as_object()?;
-    keys.iter()
-        .find_map(|k| m.get(*k).and_then(|v| v.as_str()).and_then(non_blank))
+/// An argument a tool call's target is read from, by what it holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TargetKey {
+    /// A path, shown by its last part: every row that shows a target cuts its
+    /// end off.
+    Path(&'static str),
+    /// Any other text, shown from its start.
+    Text(&'static str),
+}
+
+impl TargetKey {
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Path(name) | Self::Text(name) => name,
+        }
+    }
+
+    /// What a row shows of `value`, this key's.
+    pub(crate) fn shown(self, value: &str) -> &str {
+        match self {
+            // `.`, `..` and `/` have no last part.
+            Self::Path(_) => Path::new(value)
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or(value),
+            Self::Text(_) => value,
+        }
+    }
+}
+
+/// The target keys of the CLIs that share Claude Code's argument names or a
+/// subset of them. The pattern goes first where a search names a path too: it
+/// is what tells two searches apart.
+pub(crate) const TARGET_KEYS: [TargetKey; 5] = [
+    TargetKey::Text("command"),
+    TargetKey::Path("file_path"),
+    TargetKey::Text("pattern"),
+    TargetKey::Path("path"),
+    TargetKey::Text("url"),
+];
+
+/// The first key in `keys` (priority order) whose value on `args` is a
+/// [`non_blank`] string, and that value.
+pub(crate) fn first_target<'a>(
+    args: &'a Value,
+    keys: &[TargetKey],
+) -> Option<(TargetKey, &'a str)> {
+    let m = args.as_object()?;
+    keys.iter().find_map(|&k| {
+        let value = m.get(k.name())?.as_str().and_then(non_blank)?;
+        Some((k, value))
+    })
 }
 
 /// `s` unless it is empty or whitespace: a model can leave an optional tool
@@ -911,7 +957,7 @@ pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Val
         }
         ToolDetail::Task
     } else {
-        generic_tool_display(tool_name, describe_tool_target(tool_name, input))
+        generic_keyed_detail(tool_name, input, &TARGET_KEYS)
     }
 }
 
@@ -929,25 +975,23 @@ pub(crate) fn generic_tool_display(tool: &str, target: Option<&str>) -> ToolDeta
     }
 }
 
-/// The non-CC "scan a key list, then assemble" last mile. Bundling the scan and
+/// The tool's name a [`generic_tool_display`] opens with.
+pub(crate) fn displayed_tool(display: &str) -> &str {
+    let end = display.find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-'));
+    &display[..end.unwrap_or(display.len())]
+}
+
+/// The "scan a key list, then assemble" last mile. Bundling the scan and
 /// the cap in ONE call means a source's Generic fallback cannot scan a target and
 /// format it raw, bypassing [`MAX_TOOL_TARGET_CHARS`]. The per-source `keys`
 /// vocabulary is passed IN as data, so this stays format-agnostic.
-pub(crate) fn generic_keyed_detail(tool: &str, args: Option<&Value>, keys: &[&str]) -> ToolDetail {
-    generic_tool_display(tool, args.and_then(|a| first_non_blank_str(a, keys)))
-}
-
-/// CC's per-tool target key dispatch: the RAW `file/cmd` descriptor for the
-/// Generic display, or `None` for a tool with no keyed target. The cap + `: …`
-/// formatting is applied by [`generic_tool_display`].
-pub(crate) fn describe_tool_target<'a>(tool: &str, input: Option<&'a Value>) -> Option<&'a str> {
-    let key = match tool {
-        "Write" | "Edit" | "MultiEdit" | "Read" => "file_path",
-        "Bash" => "command",
-        "Grep" | "Glob" => "pattern",
-        _ => return None,
-    };
-    input?.get(key).and_then(|v| v.as_str())
+pub(crate) fn generic_keyed_detail(
+    tool: &str,
+    args: Option<&Value>,
+    keys: &[TargetKey],
+) -> ToolDetail {
+    let target = args.and_then(|a| first_target(a, keys));
+    generic_tool_display(tool, target.map(|(key, value)| key.shown(value)))
 }
 
 /// Tighter cap for the tool-target descriptor (the `: file/cmd` suffix on a
@@ -1641,27 +1685,72 @@ mod tests {
         );
     }
 
+    /// Kimi names Claude Code's tools and gives their file under `path`
+    /// (<https://raw.githubusercontent.com/MoonshotAI/kimi-code/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>).
     #[test]
-    fn describe_tool_target_keys_each_cc_tool_family() {
-        for tool in ["Write", "Edit", "MultiEdit", "Read"] {
+    fn a_shared_hook_call_shows_its_target() {
+        for (source, tool, input, shown) in [
+            (
+                "claude-code",
+                "Edit",
+                json!({"file_path": "/r/a.rs"}),
+                "Edit: a.rs",
+            ),
+            ("kimi", "Read", json!({"path": "/r/a.rs"}), "Read: a.rs"),
+            (
+                "claude-code",
+                "Bash",
+                json!({"command": "ls /r"}),
+                "Bash: ls /r",
+            ),
+            (
+                "claude-code",
+                "PowerShell",
+                json!({"command": "ls"}),
+                "PowerShell: ls",
+            ),
+            (
+                "claude-code",
+                "Grep",
+                json!({"pattern": "fn ", "path": "/r/src"}),
+                "Grep: fn ",
+            ),
+            (
+                "claude-code",
+                "WebFetch",
+                json!({"url": "https://a/b"}),
+                "WebFetch: https://a/b",
+            ),
+        ] {
             assert_eq!(
-                describe_tool_target(tool, Some(&json!({"file_path": "/a/b.rs"}))),
-                Some("/a/b.rs"),
-                "{tool} must key on file_path"
+                make_tool_detail(source, tool, Some(&input)).display(),
+                shown,
+                "{source}"
             );
         }
-        assert_eq!(
-            describe_tool_target("Bash", Some(&json!({"command": "ls"}))),
-            Some("ls")
-        );
-        assert_eq!(
-            describe_tool_target("Grep", Some(&json!({"pattern": "fn "}))),
-            Some("fn ")
-        );
-        assert_eq!(
-            describe_tool_target("WebFetch", Some(&json!({"url": "u"}))),
-            None
-        );
+    }
+
+    /// A row cuts a target from its end, so a path in full would lose the one
+    /// part that tells it from its neighbours.
+    #[test]
+    fn a_path_shows_its_last_part_and_a_text_its_start() {
+        const KEYS: &[TargetKey] = &[TargetKey::Text("command"), TargetKey::Path("path")];
+        for (args, shown) in [
+            (
+                json!({"path": "/Users/a/shop/src/Button.tsx"}),
+                "t: Button.tsx",
+            ),
+            (json!({"path": "src/lib.rs"}), "t: lib.rs"),
+            (json!({"path": "/Users/a/shop/"}), "t: shop"),
+            (json!({"path": "."}), "t: ."),
+            (json!({"path": "/"}), "t: /"),
+            (json!({"command": "cat src/lib.rs"}), "t: cat src/lib.rs"),
+        ] {
+            assert_eq!(
+                generic_keyed_detail("t", Some(&args), KEYS).display(),
+                shown
+            );
+        }
     }
 
     use crate::test_capture::capture_logs;
@@ -1768,7 +1857,7 @@ mod tests {
 
     #[test]
     fn generic_keyed_detail_scans_keys_then_caps_the_target() {
-        const KEYS: &[&str] = &["command", "path"];
+        const KEYS: &[TargetKey] = &[TargetKey::Text("command"), TargetKey::Path("path")];
         match generic_keyed_detail("bash", Some(&json!({"command": "ls -la"})), KEYS) {
             ToolDetail::Generic { display } => assert_eq!(display, "bash: ls -la"),
             other => panic!("expected Generic, got {other:?}"),
@@ -1791,7 +1880,7 @@ mod tests {
             ToolDetail::Generic { display } => assert_eq!(display, "grep: src"),
             other => panic!("expected Generic, got {other:?}"),
         }
-        // A target found without the scan (CC's, codex's) is blank-checked too.
+        // A target found without the scan (codex's) is blank-checked too.
         match generic_tool_display("Read", Some("  ")) {
             ToolDetail::Generic { display } => assert_eq!(display, "Read"),
             other => panic!("expected Generic, got {other:?}"),

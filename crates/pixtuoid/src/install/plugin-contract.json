@@ -44,8 +44,8 @@
       "detail_keys": [
         "command",
         "file_path",
-        "path",
         "pattern",
+        "path",
         "url"
       ],
       "outside_a_turn": [

@@ -951,7 +951,6 @@ mod tests {
         literal("claude_code.rs", "quota_auto_resume_fired", IGNORE_ARM),
         literal("claude_code.rs", "quota_auto_resume_disabled", IGNORE_ARM),
         literal("claude_code.rs", "plugin_notification", IGNORE_ARM),
-        item("codewhale.rs", "KEYS", LABEL_DETAIL),
         item(
             "codewhale.rs",
             "DELEGATING_ACTIONS",
@@ -968,7 +967,7 @@ mod tests {
              rotation threshold; rotation is disabled\"; neither `cli-main.js` nor \
              `changelog.json` names it), which no scenario sets",
         ),
-        item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
+        item("decoder.rs", "TARGET_KEYS", LABEL_DETAIL),
         literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
         item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
@@ -984,7 +983,6 @@ mod tests {
         item("grok.rs", "grok_cwd_from_path", GROK_SESSION_RECORD),
         item("grok.rs", "KEYS", LABEL_DETAIL),
         literal("grok.rs", "task_complete", IGNORE_ARM),
-        item("hermes.rs", "KEYS", LABEL_DETAIL),
         item("hermes.rs", "resolve_hermes_home", PATH_AXIS),
         item("hermes.rs", "HOME_ENV", PATH_AXIS),
         item("hermes.rs", "LOCAL_APP_DATA", PATH_AXIS),
@@ -998,7 +996,6 @@ mod tests {
         item("omp.rs", "from_process", PATH_AXIS),
         item("omp.rs", "parse_omp_env_file", PATH_AXIS),
         item("omp.rs", "KEYS", LABEL_DETAIL),
-        item("reasonix.rs", "KEYS", LABEL_DETAIL),
         literal("copilot.rs", "approved", LOSS_APPROVE),
         literal("dsh.rs", "allowed-once", LOSS_APPROVE),
         sibling("dsh.rs", "subagent_fork", "subagent"),

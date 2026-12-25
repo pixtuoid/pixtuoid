@@ -5,7 +5,8 @@ use std::path::Path;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    PathKind, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
+    PathKind, TargetKey, extract_top_level_cwd, first_target, generic_tool_display, non_empty,
+    required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject,
@@ -202,7 +203,7 @@ fn decode_ag_tool_call(
     AgentEvent::ToolUseStart {
         agent_id,
         tool_use_id,
-        detail: Some(generic_tool_display(name, target.as_deref())),
+        detail: Some(generic_tool_display(name, target)),
         copy_id: None,
     }
 }
@@ -296,22 +297,22 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 
 /// The first present path/command field of an Antigravity tool call's `args`,
 /// quote-stripped — the `: target` half of the Generic display.
-fn ag_tool_target(args: Option<&Value>) -> Option<String> {
+fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
     // Priority order. `Path` is `read_file`'s, `write_file`'s and `edit_file`'s
     // (https://antigravity.google/docs/hooks#file-and-directory-operations).
-    const KEYS: &[&str] = &[
-        "DirectoryPath",
-        "Path",
-        "CommandLine",
-        "SearchPath",
-        "query",
+    const KEYS: &[TargetKey] = &[
+        TargetKey::Path("DirectoryPath"),
+        TargetKey::Path("Path"),
+        TargetKey::Text("CommandLine"),
+        TargetKey::Path("SearchPath"),
+        TargetKey::Text("query"),
     ];
-    let raw = first_non_blank_str(args?, KEYS)?;
+    let (key, raw) = first_target(args?, KEYS)?;
     let clean = raw
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
         .unwrap_or(raw);
-    Some(clean.to_string())
+    Some(key.shown(clean))
 }
 
 #[cfg(test)]
@@ -490,14 +491,14 @@ mod tests {
             .collect();
         assert_eq!(
             displays,
-            ["run_command: git status", "grep_search: /repo", "read_file",]
+            ["run_command: git status", "grep_search: repo", "read_file",]
         );
     }
 
     #[test]
     fn ag_tool_target_falls_through_a_present_non_string_key() {
         let args = serde_json::json!({ "DirectoryPath": 42, "Path": "/repo/x" });
-        assert_eq!(ag_tool_target(Some(&args)).as_deref(), Some("/repo/x"));
+        assert_eq!(ag_tool_target(Some(&args)), Some("x"));
     }
 
     const LOGS: &str = "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs";
@@ -547,7 +548,7 @@ mod tests {
         assert!(
             start.iter().any(|e| matches!(e,
                 AgentEvent::ToolUseStart { tool_use_id: Some(t), detail: Some(d), .. }
-                    if t == "ag-2" && d.display() == "read_file: /repo/NOTE.txt")),
+                    if t == "ag-2" && d.display() == "read_file: NOTE.txt")),
             "{start:?}"
         );
         let end = test_decode(SOURCE_NAME, &hook("PostToolUse", call)).unwrap();

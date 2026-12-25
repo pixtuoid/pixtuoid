@@ -404,8 +404,15 @@ fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
         return ToolDetail::Task;
     }
     // Copilot's own arg vocabulary (bash→command, view/read/write→path,
-    // grep→pattern) — `describe_tool_target` knows only CC's keys.
-    const KEYS: &[&str] = &["command", "path", "filePath", "pattern", "query"];
+    // grep→pattern).
+    use crate::source::decoder::TargetKey::{self, Path, Text};
+    const KEYS: &[TargetKey] = &[
+        Text("command"),
+        Path("path"),
+        Path("filePath"),
+        Text("pattern"),
+        Text("query"),
+    ];
     crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
 }
 

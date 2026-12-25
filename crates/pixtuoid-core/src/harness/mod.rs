@@ -114,11 +114,6 @@ fn naming(path: &Path, kind: std::io::ErrorKind, e: &dyn std::fmt::Display) -> s
 
 /// A lifecycle CLASS a driven wire pushed the slot through — asserted as
 /// reached-at-some-point, never as the terminal state.
-///
-/// A class, not a `ToolKind`: `from_display` is case-sensitive, so a lowercase
-/// wire tool name (`"bash"`) renders `Running(Other)` where `"Bash"` renders
-/// `Running(Bash)` — a cosmetic per-source difference that must not be frozen
-/// into a lifecycle assertion.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reach {
     /// A tool call is in flight.

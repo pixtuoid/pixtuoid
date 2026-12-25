@@ -110,13 +110,13 @@ impl FloorDesk {
 pub enum ToolKind {
     /// Subagent dispatch (the typed `ToolDetail::Task`, displayed "Delegating").
     Task,
-    /// Edit / Write / MultiEdit.
+    /// Writes a file.
     Edit,
-    /// Read.
+    /// Reads one.
     Read,
-    /// Bash.
+    /// Runs a command.
     Bash,
-    /// Grep / Glob.
+    /// Searches files.
     Search,
     /// Anything else, including a detail-less Running.
     Other,
@@ -131,19 +131,28 @@ impl ToolKind {
         }
     }
 
-    /// The Generic-display half: first alphanumeric token → kind. Deliberately
+    /// The Generic-display half: the tool's name, whichever CLI's → kind. The
+    /// whole name, since a part misleads: grok's `search_replace` edits and
+    /// Copilot's `write_agent` messages an agent. Deliberately
     /// has NO `"Agent" | "Task" | "Delegating"` arm — delegation is carried by
     /// the typed `ToolDetail::Task`, and a Generic tool merely spelling those
     /// words must not inherit delegation policy (the stale-window carve-out).
     pub fn from_display(display: &str) -> Self {
-        match display
-            .split_once(|c: char| !c.is_alphanumeric())
-            .map_or(display, |(head, _)| head)
-        {
-            "Edit" | "Write" | "MultiEdit" => ToolKind::Edit,
-            "Read" => ToolKind::Read,
-            "Bash" => ToolKind::Bash,
-            "Grep" | "Glob" => ToolKind::Search,
+        let name = crate::source::decoder::displayed_tool(display).to_ascii_lowercase();
+        match name.as_str() {
+            "edit" | "write" | "create" | "patch" | "apply_patch" | "edit_file" | "write_file"
+            | "search_replace" => ToolKind::Edit,
+            "read" | "read_file" | "view" => ToolKind::Read,
+            "bash"
+            | "powershell"
+            | "shell"
+            | "terminal"
+            | "exec"
+            | "exec_command"
+            | "run_command"
+            | "run_terminal_command" => ToolKind::Bash,
+            "grep" | "glob" | "rg" | "search_files" | "grep_search" | "grep_files"
+            | "file_search" => ToolKind::Search,
             _ => ToolKind::Other,
         }
     }
@@ -861,6 +870,41 @@ impl SceneState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The names are the CLIs' own: a recording's, else grok's
+    /// `tool_calls.rs:3446`, hermes's and jcode's tool registries, codewhale's
+    /// `ToolSpec` names, <https://antigravity.google/docs/hooks> and
+    /// <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>.
+    #[test]
+    fn a_tool_s_kind_goes_by_its_whole_name() {
+        for (kind, names) in [
+            (
+                ToolKind::Edit,
+                "Edit Write edit write create patch apply_patch edit_file write_file \
+                 search_replace",
+            ),
+            (ToolKind::Read, "Read read read_file view"),
+            (
+                ToolKind::Bash,
+                "Bash PowerShell bash powershell shell terminal exec exec_command \
+                 run_command run_terminal_command",
+            ),
+            (
+                ToolKind::Search,
+                "Grep Glob grep glob rg search_files grep_search grep_files file_search",
+            ),
+            (
+                ToolKind::Other,
+                "WebFetch web_search write_agent read_agent create_goal exec_probe",
+            ),
+        ] {
+            for name in names.split(' ') {
+                for display in [name.to_owned(), format!("{name}: a.rs")] {
+                    assert_eq!(ToolKind::from_display(&display), kind, "{display}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn tokens_used_is_omitted_only_when_it_is_actually_zero() {

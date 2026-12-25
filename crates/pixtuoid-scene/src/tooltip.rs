@@ -11,7 +11,7 @@ use pixtuoid_core::{AgentId, SceneState};
 
 use crate::display::GatewayCard;
 use crate::display::cells::{CellGrid, CellRect};
-use crate::display::text::{cells, one_line};
+use crate::display::text::{cells, one_line, truncate};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind};
 use crate::hit::SceneHit;
@@ -387,9 +387,9 @@ fn shown_effort(slot: &pixtuoid_core::AgentSlot, now: SystemTime) -> Option<&str
     })
 }
 
-/// The first [`DETAIL_CHARS`] of `text` on one card row ([`one_line`]).
+/// `text` on one card row ([`one_line`]), cut to [`DETAIL_CHARS`].
 fn detail_line(text: &str) -> String {
-    one_line(text).chars().take(DETAIL_CHARS).collect()
+    truncate(&one_line(text), DETAIL_CHARS)
 }
 
 /// A short form of a cwd path: the TAIL (most informative — project dir) with a

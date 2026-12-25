@@ -311,14 +311,16 @@ fn grok_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == SPAWN_TOOL {
         return ToolDetail::Task;
     }
-    const KEYS: &[&str] = &[
-        "command",
-        "target_file",
-        "file_path",
-        "path",
-        "pattern",
-        "url",
-        "description",
+    use crate::source::decoder::TargetKey::{self, Path, Text};
+    const KEYS: &[TargetKey] = &[
+        Text("command"),
+        Path("target_file"),
+        Path("file_path"),
+        Path("path"),
+        Text("pattern"),
+        Text("url"),
+        Text("query"),
+        Text("description"),
     ];
     crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
 }
@@ -547,13 +549,27 @@ mod tests {
 
     #[test]
     fn tool_target_uses_grok_arg_vocabulary() {
-        let mut v = payload("pre_tool_use");
-        v["toolName"] = json!("read_file");
-        v["toolInput"] = json!({"target_file": "src/lib.rs"});
-        assert!(
-            matches!(decode(v), AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.display() == "read_file: src/lib.rs")
-        );
+        for (tool, input, shown) in [
+            (
+                "read_file",
+                json!({"target_file": "src/lib.rs"}),
+                "read_file: lib.rs",
+            ),
+            (
+                "web_search",
+                json!({"query": "pixel art"}),
+                "web_search: pixel art",
+            ),
+        ] {
+            let mut v = payload("pre_tool_use");
+            v["toolName"] = json!(tool);
+            v["toolInput"] = input;
+            assert!(
+                matches!(decode(v), AgentEvent::ToolUseStart { detail: Some(d), .. }
+                if d.display() == shown),
+                "{shown}"
+            );
+        }
     }
 
     #[test]

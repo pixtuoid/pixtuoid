@@ -21,7 +21,7 @@ expression: events
     tool_use_id: call_Pb1KobR3IkyUb4EM
     detail:
       Generic:
-        display: "view: /private/tmp/pixtuoid-capture/proj/NOTE.…"
+        display: "view: NOTE.txt"
 - ToolUseEnd:
     agent_id: 6842383312903977255
     tool_use_id: call_Pb1KobR3IkyUb4EM
