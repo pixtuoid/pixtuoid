@@ -3257,12 +3257,18 @@ test('forced colours keep what is on or picked apart from what is not', async ({
   for (const picked of ['#dial-vibing', '.install__tab.is-active', '.osd__chip.is-active']) {
     await expect(page.locator(picked).first()).toHaveCSS('outline-style', 'solid');
   }
-  const tab = page.locator('#dial-vibing');
-  const ring = () => tab.evaluate((el) => getComputedStyle(el).outlineWidth);
-  const picked = await ring();
-  await tab.press('Shift');
-  await expect(tab).toBeFocused();
-  expect(await ring(), 'focus shows on the picked tab').not.toBe(picked);
+  const focusShowsOnPicked = async (selector: string) => {
+    const control = page.locator(selector);
+    const ringWidth = () => control.evaluate((el) => getComputedStyle(el).outlineWidth);
+    const picked = await ringWidth();
+    await control.press('Shift');
+    expect(await ringWidth(), `${selector}: focus on the picked one`).not.toBe(picked);
+  };
+  await focusShowsOnPicked('#dial-vibing');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await gotoLive(page);
+  await page.locator('#office-pause').click();
+  await focusShowsOnPicked("#office-pause[aria-pressed='true']");
 });
 
 test('no horizontal overflow at phone widths (mobile pan guard)', async ({ browser }) => {

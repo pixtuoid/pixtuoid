@@ -124,7 +124,7 @@
   --chip-accent: #f0a07f;
 
   /* Bare-over-office ink (no plate/scrim behind it): text read against the office
-     through the dimmer, tuned down to consts.ts's DIM_RESTING. DAY's
+     through the dimmer, legible down to a dim of consts.ts's DIM_RESTING. DAY's
      dimmer LIGHTENS the office (its --bg is the light --paper) while NIGHT's
      DARKENS it, so day needs a dark ink and night a light one, each further out
      than --fg-muted and --coral-deep. --office-ink is for plain text,
@@ -621,9 +621,11 @@ section {
   [aria-current] {
     outline: 2px solid Highlight;
   }
-  /* Thicker than the picked one's, which it lands on in a tablist. */
+  /* Thicker than the picked one's, since focus can land on that one, and no wider in all than
+     the ring a scroller's padding is made for. */
   :focus-visible {
     outline-width: 4px;
+    outline-offset: 0;
   }
 }
 /* Guaranteed-legibility scrim for text overlapping the live office, so a

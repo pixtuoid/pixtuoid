@@ -14,8 +14,7 @@ use super::mixer::{DropScheduler, LoopStem, Mixer, TypingScheduler};
 use super::{AudioFrame, Controls, DROP_SEED, OneShot, PICK_SEED, StemLevels, TYPING_SEED};
 
 /// dt ceiling (s) of one engine step: a longer one would snap a ramp and
-/// burst-replay the schedulers. The native shell drops what a gap has past it;
-/// the web's driver steps through the gap in slices of it.
+/// burst-replay the schedulers.
 pub const MAX_DT_S: f32 = 0.10;
 
 /// One one-shot to spawn this tick: a fresh source from `(pool, index)` at

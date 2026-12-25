@@ -615,7 +615,8 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
         for slot in scene.agents.values_mut() {
             slot.desk = Some(seat);
         }
-        // Read off the session, so no callout points at a desk it isn't at.
+        // Read back off the session: if the seating above goes, the callout leaves with it, and
+        // its test sees that.
         let sat_at = scene.agents.values().find_map(|slot| slot.desk);
         let called_out = sat_at.unwrap_or(seat).index;
         let mut draw_ctx = DrawCtx::offscreen(

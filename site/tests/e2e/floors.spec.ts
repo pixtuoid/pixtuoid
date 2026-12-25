@@ -148,8 +148,8 @@ test('the statusline names the floor in the middle of a window that shrinks', as
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   const next = page.locator('[data-floor]').nth(1);
-  // Below the middle until the shorter window lays the hero out shorter. Without scroll anchoring,
-  // as in Safari before 27, no scroll event tells of it
+  // Below the middle until the shorter window shortens the hero and the office gap above it. Without
+  // scroll anchoring, as in Safari before 27, no scroll event tells of it
   // (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/overflow-anchor).
   await next.evaluate((el) => {
     document.documentElement.style.overflowAnchor = 'none';
