@@ -8,14 +8,12 @@ use crate::cutaway::wall::paint_wall;
 use crate::display::pen::test_density;
 use crate::floor::{FloorInputs, PetInputs};
 use crate::layout::CHARACTER_SPRITE_W;
-use crate::layout::{HomeDesk, Point, Size, sort_row_at};
+use crate::layout::{HomeDesk, Point, Size, sort_row_at, upright_top_left};
 use crate::pack::desk_art_top;
 use crate::pack::{Piece, Walk};
 use crate::physics::LegProgress;
 use crate::pose;
-use crate::sim::anchors::{
-    back_couch_top_left, seated_top_left, walking_top_left, waypoint_top_left,
-};
+use crate::sim::anchors::{back_couch_top_left, seated_top_left};
 use crate::sim::seat::{Seat, settle_seat};
 use crate::sim::{CharacterGlow, CharacterPlacement, SimInputs, SimStores, sim_step};
 use crate::sprite::Frame;
@@ -1284,35 +1282,6 @@ fn a_seeded_seat_moves_the_chair_the_sitter_and_the_walk_together() {
 }
 
 #[test]
-fn desk_walk_anchor_settles_exactly_on_the_seat() {
-    for desk in [
-        Point { x: 40, y: 30 },
-        Point { x: 100, y: 60 },
-        Point { x: 7, y: 5 }, // near-origin: saturating_sub edge
-    ] {
-        for w in [CHARACTER_SPRITE_W, 10] {
-            // Only X has teeth — on Y both facings reduce to the same `saturating_sub`.
-            // Y drift: `a_back_turned_seat_puts_the_occupant_past_the_desk_body`.
-            for facing in [crate::layout::Facing::South, crate::layout::Facing::North] {
-                assert_eq!(
-                    walking_top_left(
-                        crate::layout::desk_walk_anchor_facing(
-                            desk,
-                            facing,
-                            crate::layout::BARE_OFFICE
-                        ),
-                        w
-                    ),
-                    seated_top_left(desk, w, facing, crate::layout::BARE_OFFICE),
-                    "walking_top_left(desk_walk_anchor_facing({desk:?}, {facing:?}), {w}) \
-                     must equal seated_top_left",
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn seated_foot_cell_settles_exactly_on_the_render_top_left() {
     use crate::layout::{Furniture, seated_foot_cell};
     for pos in [
@@ -1325,30 +1294,30 @@ fn seated_foot_cell_settles_exactly_on_the_render_top_left() {
                 let s = seated_foot_cell(f, pos, crate::layout::BARE_OFFICE)
                     .expect("occupies_pos seat");
                 assert_eq!(
-                    walking_top_left(s, w),
+                    upright_top_left(s, w),
                     back_couch_top_left(pos, w),
-                    "{f:?}: walking_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
+                    "{f:?}: upright_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
                 );
             }
             let s = seated_foot_cell(Furniture::MeetingChair, pos, crate::layout::BARE_OFFICE)
                 .expect("occupies_pos seat");
             assert_eq!(
-                walking_top_left(s, w),
+                upright_top_left(s, w),
                 back_couch_top_left(pos, w),
-                "MeetingChair: walking_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
+                "MeetingChair: upright_top_left(S={s:?}) must equal back_couch_top_left(pos={pos:?}) w={w}",
             );
             let sd = seated_foot_cell(Furniture::Desk, pos, crate::layout::BARE_OFFICE)
                 .expect("desk is occupies_pos");
             assert_eq!(
-                walking_top_left(sd, w),
+                upright_top_left(sd, w),
                 seated_top_left(
                     pos,
                     w,
                     crate::layout::Facing::South,
                     crate::layout::BARE_OFFICE
                 ),
-                "Desk: walking_top_left(seated_foot_cell)={:?} must equal seated_top_left",
-                walking_top_left(sd, w),
+                "Desk: upright_top_left(seated_foot_cell)={:?} must equal seated_top_left",
+                upright_top_left(sd, w),
             );
         }
         assert_eq!(
@@ -1561,7 +1530,7 @@ fn sit_arc_sort_row_is_stable_and_on_the_right_side_of_its_furniture() {
                 back_couch_top_left(w.pos, CHARACTER_SPRITE_W).y + 9
             }
             // The AtWaypoint default.
-            WaypointKind::Island => waypoint_top_left(w.pos, CHARACTER_SPRITE_W).y + 12,
+            WaypointKind::Island => upright_top_left(w.pos, CHARACTER_SPRITE_W).y + 12,
             _ => unreachable!("{:?} has a foot cell but no oracle arm — add one", w.kind),
         };
         assert_eq!(
@@ -4748,7 +4717,7 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
             .map(|c| c.top_left)
             .expect("chair sitter is placed");
         let seat = back_couch_top_left(stand, CHARACTER_SPRITE_W);
-        let walk = waypoint_top_left(stand, CHARACTER_SPRITE_W);
+        let walk = upright_top_left(stand, CHARACTER_SPRITE_W);
         assert!(
             (i32::from(drawn.y) - i32::from(seat.y)).abs() <= 1,
             "meeting-chair sitter y {} must track the seat top-left {} (±breath)",
@@ -4757,7 +4726,7 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
         );
         assert!(
             (i32::from(drawn.y) - i32::from(walk.y)).abs() >= 4,
-            "meeting-chair sitter must NOT sit on the 5px-high waypoint_top_left {} (the bug)",
+            "meeting-chair sitter must NOT sit on the 5px-high upright_top_left {} (the bug)",
             walk.y
         );
         checked = true;
@@ -4777,7 +4746,7 @@ fn render_top_left_matches_the_pre_lift_kind_partition() {
             WaypointKind::Couch | WaypointKind::MeetingSofa | WaypointKind::MeetingChair => {
                 back_couch_top_left(stand, w)
             }
-            _ => waypoint_top_left(stand, w),
+            _ => upright_top_left(stand, w),
         };
         for facing in [Facing::North, Facing::South, Facing::East, Facing::West] {
             assert_eq!(
@@ -4980,7 +4949,7 @@ fn east_rim_targets(layout: &SceneLayout) -> Vec<(u32, u64)> {
                     let target = resolve_wander_target(id, n, layout, desk, &SpotClaims::default());
                     takes_trip(id, n)
                         && matches!(target.kind, WanderKind::Aimless)
-                        && waypoint_top_left(target.dest, w).x + w > layout.buf_w
+                        && upright_top_left(target.dest, w).x + w > layout.buf_w
                 })
                 .map(|(_, secs)| (aid, secs))
         })
@@ -5040,7 +5009,7 @@ fn a_wandering_character_is_never_sliced_by_the_canvas_edge() {
                 },
             );
             if let Some(Some(Pose::AimlessAt { dest })) = f.poses.get(&id)
-                && waypoint_top_left(*dest, w).x + w > layout.buf_w
+                && upright_top_left(*dest, w).x + w > layout.buf_w
             {
                 hit += 1;
             }
@@ -5968,7 +5937,7 @@ fn a_badge_follows_its_sprite_fitted_to_the_canvas_rim() {
             let Some(Some(Pose::AimlessAt { dest })) = frame.poses.get(&id) else {
                 continue;
             };
-            if waypoint_top_left(*dest, w).x + w <= layout.buf_w {
+            if upright_top_left(*dest, w).x + w <= layout.buf_w {
                 continue;
             }
             let drawn = badged(&paint_drawn(&owned, &scene, &layout, &pack, now, &frame));

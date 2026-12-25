@@ -27,7 +27,7 @@ use crate::creatures::{
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
-use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, WALKING_Y_OFF};
+use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, WALKING_Y_OFF, upright_top_left};
 use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
 use crate::pose::{self, Pose};
@@ -35,9 +35,7 @@ use crate::walk::WalkState;
 
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::pack::{desk_art, desk_art_top};
-use anchors::{
-    badge_anchor, inside_insets, mark_top_left, walking_top_left, waypoint_top_left, with_breath,
-};
+use anchors::{badge_anchor, inside_insets, mark_top_left, with_breath};
 use seat::{Seat, settle_seat};
 
 pub(crate) mod anchors;
@@ -1040,7 +1038,7 @@ pub(crate) fn resolve_characters(
             }
             Pose::AimlessAt { dest: at } | Pose::Held { at } => {
                 let held = matches!(p, Pose::Held { .. });
-                let top_left = waypoint_top_left(at, CHARACTER_SPRITE_W);
+                let top_left = upright_top_left(at, CHARACTER_SPRITE_W);
                 placements.push((
                     CharacterPlacement {
                         agent_idx,
@@ -1065,7 +1063,7 @@ pub(crate) fn resolve_characters(
             }
             Pose::Walking { segment } => {
                 let (from, to, travelled) = (segment.from(), segment.to(), segment.travelled());
-                let walker_top_left = walking_top_left(segment.at(), CHARACTER_SPRITE_W);
+                let walker_top_left = upright_top_left(segment.at(), CHARACTER_SPRITE_W);
                 let dx = i32::from(to.x) - i32::from(from.x);
                 let dy = i32::from(to.y) - i32::from(from.y);
                 // A glide on/off a seat (`to` is a foot-cell sitting down,

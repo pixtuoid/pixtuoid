@@ -1,9 +1,10 @@
-//! Per-pose sprite top-left + breath bob + walking-position helpers.
+//! Where a figure is drawn: its sprite's top-left, breath included, its name
+//! badge and its requires-action mark.
 //!
 //! Pure geometry — no `RgbBuffer`, no rendering.
 
 use crate::effects::look::REQUIRES_ACTION_MARK_1X;
-use crate::layout::{Bounds, Pivot, SEAT_RENDER_Y_OFF, SceneLayout, Size, WALKING_Y_OFF};
+use crate::layout::{Bounds, Pivot, SEAT_RENDER_Y_OFF, SceneLayout, Size};
 
 use crate::layout::Point;
 use crate::sim::seat::Seat;
@@ -20,20 +21,6 @@ pub fn seated_top_left(
     inner: Bounds,
 ) -> Point {
     Seat::at_desk(desk, facing, inner).render_top_left(sprite_w)
-}
-
-pub(crate) fn walking_top_left(p: Point, sprite_w: u16) -> Point {
-    Point {
-        x: p.x.saturating_sub(sprite_w / 2),
-        y: p.y.saturating_sub(WALKING_Y_OFF),
-    }
-}
-
-pub(crate) fn waypoint_top_left(wp: Point, sprite_w: u16) -> Point {
-    Point {
-        x: wp.x.saturating_sub(sprite_w / 2),
-        y: wp.y.saturating_sub(WALKING_Y_OFF),
-    }
 }
 
 /// One-pixel vertical bob on a `CYCLE_MS` cycle with a per-agent phase offset, so
@@ -134,6 +121,7 @@ pub(crate) fn character_top_left(
     rctx: &mut crate::pose::RouteCtx<'_>,
 ) -> Option<Point> {
     let desk = layout.home_desk_of(agent)?;
+    use crate::layout::upright_top_left;
     use crate::pose::Pose;
     let pose = crate::pose::derive_with_routing(agent, now, layout, rctx)?;
     let w = CHARACTER_SPRITE_W;
@@ -144,8 +132,8 @@ pub(crate) fn character_top_left(
         Pose::AtWaypoint { wp, dest, .. } => {
             Seat::of_visitor(layout.waypoints.get(wp)?, dest).render_top_left(w)
         }
-        Pose::AimlessAt { dest: at } | Pose::Held { at } => waypoint_top_left(at, w),
-        Pose::Walking { segment, .. } => walking_top_left(segment.at(), w),
+        Pose::AimlessAt { dest: at } | Pose::Held { at } => upright_top_left(at, w),
+        Pose::Walking { segment, .. } => upright_top_left(segment.at(), w),
     };
     Some(inside_insets(
         layout,

@@ -5,10 +5,10 @@
 //! not the authority.
 
 use super::*;
-use crate::layout::Bounds;
+use crate::layout::{Bounds, upright_top_left};
 use crate::pack::Piece;
 
-use crate::sim::anchors::{back_couch_top_left, waypoint_top_left};
+use crate::sim::anchors::back_couch_top_left;
 
 /// The still back view — also the fallback for a pose that has none of its own,
 /// so a back-turned sitter keeps their back to the camera whenever the pack has
@@ -244,7 +244,7 @@ impl Seat {
         } else {
             // The desk sitter keeps the UPRIGHT top-left: their seat cell IS the
             // walk anchor the arrival settles on, so sprite and walk share it.
-            waypoint_top_left(self.pos, sprite_w)
+            upright_top_left(self.pos, sprite_w)
         }
     }
 }

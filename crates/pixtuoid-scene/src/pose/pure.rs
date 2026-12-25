@@ -8,8 +8,9 @@ use std::time::SystemTime;
 use crate::layout::{
     Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, DwellWindow, HomeDesk, Pivot, Point,
     SceneLayout, Size, WaypointKind, desk_furniture_def, desk_walk_anchor_facing, furniture_def,
+    upright_top_left,
 };
-use crate::sim::anchors::{inside_insets, waypoint_top_left};
+use crate::sim::anchors::inside_insets;
 use crate::sprite::Sprite;
 use crate::walk::{WanderKind, WanderTarget};
 use pixtuoid_core::AgentId;
@@ -300,7 +301,7 @@ impl SpotClaims {
             w: CHARACTER_SPRITE_W,
             h: CHARACTER_SPRITE_H,
         };
-        let drawn = |p| inside_insets(layout, Pivot::TopLeft, waypoint_top_left(p, size.w), size);
+        let drawn = |p| inside_insets(layout, Pivot::TopLeft, upright_top_left(p, size.w), size);
         let at = drawn(p);
         self.places
             .iter()
