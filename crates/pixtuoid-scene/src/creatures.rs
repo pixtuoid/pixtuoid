@@ -543,8 +543,6 @@ pub struct GatewayCard {
     pub running: bool,
     /// Gateway up but its model backend is failing every turn.
     pub degraded: bool,
-    /// Number of sessions the gateway currently holds.
-    pub active_sessions: u32,
 }
 
 impl GatewayCard {
@@ -566,7 +564,6 @@ impl GatewayCard {
             instance: (siblings > 1).then(|| key.instance().as_str().to_string()),
             running: state == DaemonState::Running,
             degraded: state == DaemonState::Degraded,
-            active_sessions: presence.active_sessions,
         })
     }
 }

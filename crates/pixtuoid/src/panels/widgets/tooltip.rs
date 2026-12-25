@@ -297,18 +297,12 @@ mod tests {
     }
 
     /// A lone `OpenClaw` mascot; only the tooltip-bearing fields vary.
-    fn mascot(
-        instance: Option<&str>,
-        running: bool,
-        degraded: bool,
-        active_sessions: u32,
-    ) -> GatewayCard {
+    fn mascot(instance: Option<&str>, running: bool, degraded: bool) -> GatewayCard {
         GatewayCard {
             name: "OpenClaw",
             instance: instance.map(str::to_string),
             running,
             degraded,
-            active_sessions,
         }
     }
 
@@ -910,7 +904,7 @@ mod tests {
         term.draw(|f| {
             paint_mascot_tooltip(
                 f,
-                &mascot(None, true, false, 1),
+                &mascot(None, true, false),
                 TooltipAt {
                     mx: 10,
                     my: 3,
@@ -935,7 +929,7 @@ mod tests {
             .draw(|f| {
                 paint_mascot_tooltip(
                     f,
-                    &mascot(None, true, true, 1),
+                    &mascot(None, true, true),
                     TooltipAt {
                         mx: 10,
                         my: 3,
@@ -1218,37 +1212,29 @@ mod tests {
     }
 
     #[test]
-    fn mascot_tooltip_verb_keys_on_turn_state_not_session_count() {
+    fn mascot_tooltip_verb_keys_on_turn_state() {
         assert_eq!(
-            mascot_tooltip_text(&mascot(None, false, false, 0)),
+            mascot_tooltip_text(&mascot(None, false, false)),
             " OpenClaw gateway · idle "
         );
         assert_eq!(
-            mascot_tooltip_text(&mascot(None, false, false, 1)),
-            " OpenClaw gateway · idle "
-        );
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, true, false, 1)),
+            mascot_tooltip_text(&mascot(None, true, false)),
             " OpenClaw gateway · running "
-        );
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, true, false, 3)),
-            " OpenClaw gateway · running · 3 sessions "
         );
     }
 
     #[test]
     fn mascot_tooltip_names_the_instance_only_when_there_is_a_sibling() {
         assert_eq!(
-            mascot_tooltip_text(&mascot(Some("19789"), true, false, 0)),
+            mascot_tooltip_text(&mascot(Some("19789"), true, false)),
             " OpenClaw:19789 gateway · running "
         );
         assert_eq!(
-            mascot_tooltip_text(&mascot(Some("18789"), false, true, 2)),
-            " OpenClaw:18789 gateway · model error · 2 sessions "
+            mascot_tooltip_text(&mascot(Some("18789"), false, true)),
+            " OpenClaw:18789 gateway · model error "
         );
         assert_eq!(
-            mascot_tooltip_text(&mascot(None, false, false, 0)),
+            mascot_tooltip_text(&mascot(None, false, false)),
             " OpenClaw gateway · idle ",
             "a single gateway's tooltip stays byte-identical"
         );
@@ -1257,16 +1243,12 @@ mod tests {
     #[test]
     fn mascot_tooltip_degraded_overrides_running_and_idle() {
         assert_eq!(
-            mascot_tooltip_text(&mascot(None, false, true, 0)),
+            mascot_tooltip_text(&mascot(None, false, true)),
             " OpenClaw gateway · model error "
         );
         assert_eq!(
-            mascot_tooltip_text(&mascot(None, true, true, 1)),
+            mascot_tooltip_text(&mascot(None, true, true)),
             " OpenClaw gateway · model error "
-        );
-        assert_eq!(
-            mascot_tooltip_text(&mascot(None, true, true, 3)),
-            " OpenClaw gateway · model error · 3 sessions "
         );
     }
 

@@ -441,7 +441,6 @@ pub fn mascot_text(card: &GatewayCard) -> String {
         ref instance,
         running,
         degraded,
-        active_sessions,
     } = card;
     // `OpenClaw:19789` — `instance` is set only when there IS a sibling to tell
     // apart, so the single-gateway label stays byte-unchanged.
@@ -456,11 +455,7 @@ pub fn mascot_text(card: &GatewayCard) -> String {
     } else {
         "idle"
     };
-    if active_sessions > 1 {
-        format!(" {name} gateway \u{b7} {verb} \u{b7} {active_sessions} sessions ")
-    } else {
-        format!(" {name} gateway \u{b7} {verb} ")
-    }
+    format!(" {name} gateway \u{b7} {verb} ")
 }
 
 #[cfg(test)]
