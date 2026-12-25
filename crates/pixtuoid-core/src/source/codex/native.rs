@@ -82,6 +82,7 @@ pub(crate) const NATIVE: Native = Native {
         paths: probe_paths,
         present: Path::is_dir,
         pid_for_session,
+        skips_shared_server: true,
     }),
 };
 
@@ -95,11 +96,32 @@ fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
         .map_err(|unresolved| unresolved.reason())
 }
 
-/// The live session's pid, keyed by the rollout UUID (the slot's
-/// `session_id`) — NOT the rollout path, which comes back kernel-canonicalized
-/// from the fd probe and is deliberately not matched on.
+/// The pid of the `codex` that runs the live session, unless it is the shared
+/// one, keyed by the rollout UUID (the slot's `session_id`) — NOT the rollout
+/// path, which comes back kernel-canonicalized from the fd probe and is
+/// deliberately not matched on.
 fn pid_for_session(sessions_root: &Path, uuid: &str) -> Option<i32> {
-    live_codex_rollout_ids(sessions_root)?.focus_pid(uuid)
+    let shared = shared_app_servers(sessions_root.parent()?);
+    live_codex_rollout_ids(sessions_root)?.focus_pid_but(uuid, &shared)
+}
+
+/// Bounds Codex's pid record, a few short fields.
+const MAX_PID_RECORD_BYTES: u64 = 64 * 1024;
+
+/// The app-server a `CODEX_HOME`'s TUIs share by default, which holds their
+/// rollouts open and which no terminal owns. How Codex was installed picks its
+/// record's name
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-daemon/src/lib.rs#L379-L385>).
+fn shared_app_servers(codex_home: &Path) -> Vec<i32> {
+    ["daemon.pid", "app-server.pid"]
+        .iter()
+        .filter_map(|name| {
+            let record = codex_home.join("app-server-daemon").join(name);
+            let record = crate::source::read_bounded_bytes(&record, MAX_PID_RECORD_BYTES).ok()?;
+            let record: serde_json::Value = serde_json::from_slice(&record).ok()?;
+            crate::source::decoder::checked_pid(record.get("pid")?.as_i64()?)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -108,6 +130,7 @@ mod tests {
 
     const UUID: &str = "019e7762-9ded-7e33-be41-946ecf105bf4";
 
+    #[cfg(unix)]
     #[test]
     fn a_codex_home_that_is_no_directory_disables_the_probe_by_name() {
         let probe = crate::source::registry::descriptor_for(SOURCE_NAME)
@@ -178,6 +201,37 @@ mod tests {
                 [100, 200],
                 "each holder keeps the rollout alive, in both enumeration orders"
             );
+        }
+    }
+
+    #[test]
+    fn a_click_skips_the_shared_app_server() {
+        const SERVER: i32 = 200;
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("sessions");
+        let path = root.join(format!(
+            "2026/06/10/rollout-2026-06-10T08-00-00-{UUID}.jsonl"
+        ));
+        let clicked = |holders: &[i32]| {
+            ProbeSnapshot::from_open_fd_pairs(
+                &root,
+                holders.iter().map(|&p| (p, path.clone())),
+                is_rollout_filename,
+                codex_id_from_path,
+            )
+            .focus_pid_but(UUID, &shared_app_servers(home.path()))
+        };
+        assert_eq!(clicked(&[SERVER]), Some(SERVER), "no server is recorded");
+        let state = home.path().join("app-server-daemon");
+        std::fs::create_dir(&state).unwrap();
+        for name in ["daemon.pid", "app-server.pid"] {
+            let record = state.join(name);
+            let started = "Thu Dec 25 08:00:00 2026";
+            let json = serde_json::json!({ "pid": SERVER, "processStartTime": started });
+            std::fs::write(&record, json.to_string()).unwrap();
+            assert_eq!(clicked(&[SERVER]), None, "{name}");
+            assert_eq!(clicked(&[100, SERVER]), Some(100), "{name}");
+            std::fs::remove_file(record).unwrap();
         }
     }
 

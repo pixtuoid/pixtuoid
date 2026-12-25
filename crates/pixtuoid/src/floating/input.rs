@@ -401,7 +401,7 @@ mod tests {
                     now: SystemTime::UNIX_EPOCH,
                     respawn: no_respawn,
                     saves: &self.saves,
-                    focus: |_| panic!("a window key focuses nothing"),
+                    focus: |_, _| panic!("a window key focuses nothing"),
                     job_tx: &tokio::sync::mpsc::unbounded_channel().0,
                     run_job: |_| panic!("a window key here changes no source"),
                 },

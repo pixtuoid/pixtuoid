@@ -17,8 +17,8 @@
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
 
-use pixtuoid_core::AgentSlot;
 use pixtuoid_core::source::registry;
+use pixtuoid_core::{AgentSlot, SceneState};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -131,19 +131,29 @@ pub(crate) fn resolve_pid(
 
 /// The painter-agnostic focus dispatch: ANY painter's trigger resolves + walks +
 /// activates through this ONE entry with the real OS table.
-pub(crate) fn focus_slot(slot: &AgentSlot) {
-    focus_agent(slot, &FocusPaths::from_env(), &OsProcessTable, activate_os);
+pub(crate) fn focus_slot(scene: &SceneState, slot: &AgentSlot) {
+    focus_agent(
+        scene,
+        slot,
+        &FocusPaths::from_env(),
+        &OsProcessTable,
+        activate_os,
+    );
 }
 
 /// The ONE caller of the per-OS glue. `activate` is injected so dispatch tests
 /// never touch the OS; production passes [`activate_os`].
 pub(crate) fn focus_agent(
+    scene: &SceneState,
     slot: &AgentSlot,
     paths: &FocusPaths,
     table: &impl ProcessTable,
     activate: impl FnOnce(i32) -> bool,
 ) {
-    let Some(pid) = resolve_pid(slot, paths, table) else {
+    // A subagent with no pid of its own runs inside an ancestor's process. The
+    // reducer refuses a parent that would close a cycle.
+    let mut lineage = std::iter::successors(Some(slot), |s| scene.agents.get(&s.parent_id?));
+    let Some(pid) = lineage.find_map(|s| resolve_pid(s, paths, table)) else {
         tracing::debug!(agent = ?&*slot.label, "focus: no pid resolved");
         return;
     };
@@ -414,6 +424,7 @@ mod tests {
         };
         let mut activated = None;
         focus_agent(
+            &SceneState::uniform(1),
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
@@ -425,10 +436,16 @@ mod tests {
         assert_eq!(activated, Some(100), "the terminal app pid is activated");
 
         let mut called = false;
-        focus_agent(&slot("kimi", "s", None), &no_paths(), &t, |_| {
-            called = true;
-            true
-        });
+        focus_agent(
+            &SceneState::uniform(1),
+            &slot("kimi", "s", None),
+            &no_paths(),
+            &t,
+            |_| {
+                called = true;
+                true
+            },
+        );
         assert!(!called, "silent no-op without a pid");
     }
 
@@ -441,6 +458,7 @@ mod tests {
         };
         let mut activated: Option<i32> = None;
         focus_agent(
+            &SceneState::uniform(1),
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
@@ -450,6 +468,32 @@ mod tests {
             },
         );
         assert_eq!(activated, None, "no focusable ancestor ⇒ nothing activated");
+    }
+
+    #[test]
+    fn a_subagent_with_no_pid_focuses_its_leads_terminal() {
+        let t = MockTable {
+            parents: HashMap::from([(4242, 100)]),
+            focusable: vec![100],
+            started: HashMap::new(),
+        };
+        let lead = slot("claude-code", "lead", Some(pid_id(4242, None)));
+        let mut child = slot("claude-code", "agent-1", None);
+        child.parent_id = Some(lead.agent_id);
+        let mut grandchild = slot("claude-code", "agent-2", None);
+        grandchild.parent_id = Some(child.agent_id);
+        let mut scene = SceneState::uniform(1);
+        for s in [&lead, &child] {
+            scene.agents.insert(s.agent_id, s.clone());
+        }
+        for (scene, want) in [(&scene, Some(100)), (&SceneState::uniform(1), None)] {
+            let mut activated = None;
+            focus_agent(scene, &grandchild, &no_paths(), &t, |app| {
+                activated = Some(app);
+                true
+            });
+            assert_eq!(activated, want);
+        }
     }
 
     /// Each hop of the walk is the OS table's real answer: a child it is asked

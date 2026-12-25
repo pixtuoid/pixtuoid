@@ -655,7 +655,7 @@ mod tests {
                 &mut office,
                 crate::panels::ClickCtx {
                     scene: None,
-                    focus: |_| panic!("a press focuses nothing"),
+                    focus: |_, _| panic!("a press focuses nothing"),
                     open: |url| panic!("a press off the link opened {url}"),
                 },
             )

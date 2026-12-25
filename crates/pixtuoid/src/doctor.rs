@@ -1216,15 +1216,24 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
     for p in &r.probes {
         // Behind a stamp, the probe only covers the shapes the stamp misses.
         let fallback = p.source.focus_channel() != FocusChannel::TranscriptProbe;
+        // Only a connected source has a sprite to click.
+        let clickable = r.rows.iter().any(|row| {
+            row.desc.name == p.source.name && row.state() == crate::sources::ConnState::Connected
+        });
+        let aside = if fallback {
+            Some("stamp-less fallback")
+        } else {
+            let skips = p
+                .source
+                .focus_probe()
+                .is_some_and(|f| f.skips_shared_server);
+            skips.then_some("none for a session in its shared app-server")
+        };
         let row = format!(
             "{DETAIL_INDENT}{}\u{b7}{} — pid probe{}",
             p.source.label_prefix,
             p.source.name,
-            if fallback {
-                " (stamp-less fallback)"
-            } else {
-                ""
-            }
+            aside.map_or(String::new(), |aside| format!(" ({aside})")),
         );
         match &p.path {
             Ok((path, true)) => details.push(format!("{row} {} {path}", ink.ok("\u{2713}"))),
@@ -1464,8 +1473,8 @@ mod tests {
         let s = c.details.join("\n");
         assert!(s.contains("claude-code — pid probe ✓"), "{s}");
         assert!(
-            s.contains("dsh") && s.contains("plugin-stamped"),
-            "plugin stampers listed separately: {s}"
+            s.contains("codex — pid probe (none for a session in its shared app-server) ✓"),
+            "{s}"
         );
         assert!(
             s.contains("om\u{b7}omp — pid probe (stamp-less fallback)"),
