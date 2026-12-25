@@ -1,0 +1,58 @@
+// Kept out of `pixtuoid.ts` for the reason `launch.ts` is.
+import { execFile } from "node:child_process";
+import { accessSync, constants, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+const pExecFile = promisify(execFile);
+
+/** Where an install can land that the shell's `PATH` lacks. */
+const INSTALL_DIRS = [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  join(homedir(), ".cargo", "bin"),
+  join(homedir(), ".local", "bin"),
+];
+
+/** Tells `PATH`'s line from what the shell's rc files print. */
+const MARK = "_PIXTUOID_PATH_";
+
+/** The `PATH` that `shell` gives a terminal. Interactive as well as login, as VS Code asks
+ *  (https://github.com/microsoft/vscode/blob/1.151.1/src/vs/platform/shell/node/shellEnv.ts#L150-L156):
+ *  a version manager adds its dir in an rc file that no other shell reads. */
+async function shellPath(shell: string, deadlineMs: number): Promise<string | undefined> {
+  const asked = pExecFile(shell, ["-ilc", `echo ${MARK}; /usr/bin/printenv PATH`], {
+    timeout: deadlineMs,
+    // An interactive bash ignores SIGTERM (https://www.gnu.org/software/bash/manual/html_node/Signals.html).
+    killSignal: "SIGKILL",
+  });
+  // An rc file that asks a question reads this end instead of waiting.
+  asked.child.stdin?.end();
+  const { stdout } = await asked;
+  return new RegExp(`^${MARK}\n(.+)$`, "m").exec(stdout)?.[1];
+}
+
+/** Give this process, and so each child it starts, the user's own `PATH`: Raycast's has no
+ *  Homebrew, Cargo or npm dir, and pixtuoid looks each agent CLI up on the one it inherits. */
+export async function adoptShellPath(shell: string, deadlineMs = 5_000): Promise<void> {
+  const path = (await shellPath(shell, deadlineMs).catch(() => undefined)) ?? process.env.PATH;
+  process.env.PATH = [path, ...INSTALL_DIRS].filter(Boolean).join(":");
+}
+
+export function isExecutable(p: string): boolean {
+  try {
+    accessSync(p, constants.X_OK);
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The program a shell would run for `name` on this process's `PATH`. */
+export function onPath(name: string): string | undefined {
+  return (process.env.PATH ?? "")
+    .split(":")
+    .map((dir) => join(dir, name))
+    .find(isExecutable);
+}

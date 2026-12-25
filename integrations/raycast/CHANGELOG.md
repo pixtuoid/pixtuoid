@@ -3,6 +3,8 @@
 ## [Failures Say Why] - {PR_MERGE_DATE}
 
 - **Manage Sources** — a failed connect or disconnect shows its reason, not a bare "failed".
+- **Manage Sources** — a connect finds the agent CLIs your terminal finds, and says what is still yours to do, such as trusting Codex's hooks.
+- **Manage Sources** — "Pixtuoid not found" can try again.
 - **Manage Sources** — output this version can't read is an error, never a wrong list.
 - **Manage Sources** — disconnecting removes the hooks or plugin pixtuoid installed for that CLI.
 - **Start Floating Window** — waits until the window opens, and shows why when it can't (a config error, no GPU adapter).

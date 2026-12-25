@@ -44,7 +44,7 @@
     {
       "name": "binaryPath",
       "title": "Pixtuoid Binary",
-      "description": "Absolute path to the pixtuoid executable. Leave empty to auto-detect (login-shell PATH, then Homebrew / Cargo / ~/.local/bin).",
+      "description": "Absolute path to the pixtuoid executable. Leave empty to auto-detect (your shell's PATH, then Homebrew / Cargo / ~/.local/bin).",
       "type": "textfield",
       "required": false,
       "placeholder": "/opt/homebrew/bin/pixtuoid"

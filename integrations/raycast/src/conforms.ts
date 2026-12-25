@@ -26,3 +26,13 @@ export function rowsOf<T>(out: string, schema: Schema, what: string): T[] {
   }
   return rows as T[];
 }
+
+/** What a `connect` or `disconnect --json` of `id` asks of the user or warns of: its
+ *  `<id>: <note>` lines on `stderr`, which log lines share. */
+export function notesOf(stderr: string, id: string): string[] {
+  const prefix = `${id}: `;
+  return stderr
+    .split("\n")
+    .filter((line) => line.startsWith(prefix))
+    .map((line) => line.slice(prefix.length));
+}
