@@ -497,6 +497,8 @@ command = "terminal-notifier -message done"
             r"C:\bin\renamed.exe --source kimi",
             r#"C":\my tools\renamed.exe" --source kimi"#,
             r"\\srv\share\renamed.exe --source kimi",
+            // As v0.24.0 wrote it.
+            r"C:\O'Brien\renamed.exe --source kimi",
         ] {
             assert!(is_managed_command(ours), "{ours}");
         }
@@ -506,6 +508,8 @@ command = "terminal-notifier -message done"
             r"C:\bin\renamed.exe --source codex",
             "terminal-notifier -message done",
             "bridge.exe --source kimi",
+            r#""C:\my tools\bridge.exe" --source kimi"#,
+            r"C:\my tools\bridge.exe --source kimi",
             r#""C:\bin\bridge.exe" send --stdin --source kimi"#,
             r"C:\bin\bridge.exe --source kimi --event Stop",
         ] {

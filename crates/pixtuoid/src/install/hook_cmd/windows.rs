@@ -18,8 +18,11 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 /// programs take the flag.
 pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
     let path = windows_program(command);
+    // Releases through v0.24.0 quoted no path.
+    let bare = format!("{path}{}{source}", super::SOURCE_FLAG);
     is_absolute(&path)
-        && windows_hook_command(&path, source).is_ok_and(|written| written == command)
+        && (command == bare
+            || windows_hook_command(&path, source).is_ok_and(|written| command == written))
 }
 
 /// Whether `path` starts at a drive's root or a network share. `Path::is_absolute`

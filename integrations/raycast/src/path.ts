@@ -20,7 +20,8 @@ const MARK = "_PIXTUOID_PATH_";
 
 /** The `PATH` that `shell` gives a terminal. Interactive as well as login, as VS Code asks
  *  (https://github.com/microsoft/vscode/blob/1.151.1/src/vs/platform/shell/node/shellEnv.ts#L150-L156):
- *  a version manager adds its dir in an rc file that no other shell reads. */
+ *  a version manager adds its dir in an rc file that no other shell reads, as nvm does in
+ *  `.zshrc` (https://github.com/nvm-sh/nvm/blob/v0.42.0/README.md?plain=1#L238). */
 async function shellPath(shell: string, deadlineMs: number): Promise<string | undefined> {
   // One command prints the mark and the value on a line of their own: an rc file can leave a
   // line unfinished, or print before every command. The mark is no part of the format, whose
