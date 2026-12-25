@@ -123,12 +123,17 @@ fn seed_config(home: &std::path::Path) -> (std::path::PathBuf, String) {
 
 /// The office running on a pty, this test its terminal.
 struct Office {
-    child: Reaped,
-    master: Box<dyn portable_pty::MasterPty + Send>,
     /// What the terminal types: when, the bytes, and whether they answer a query.
     send: mpsc::Sender<(Instant, Vec<u8>, bool)>,
+    master: Box<dyn portable_pty::MasterPty + Send>,
+    /// After the terminal, so it drops after it: on macOS it can't end before
+    /// the terminal reads what it wrote or closes.
+    child: Reaped,
     seen: Arc<Mutex<Seen>>,
+    /// Whether the terminal reads no more: its pty closed, or it `stalled`.
     closed: Arc<AtomicBool>,
+    /// Set, the terminal stops reading at its next read, its pty still open.
+    stalled: Arc<AtomicBool>,
     /// Every byte the office has written.
     wrote: Arc<AtomicUsize>,
     /// Whether it has left the alternate screen.
@@ -181,13 +186,15 @@ impl Office {
         };
         let mut reader = pty.master.try_clone_reader().expect("pty reader");
         let closed = Arc::new(AtomicBool::new(false));
+        let stalled = Arc::new(AtomicBool::new(false));
         let wrote = Arc::new(AtomicUsize::new(0));
         let left = Arc::new(AtomicBool::new(false));
         let scanner = {
-            let (seen, send, closed, wrote, left) = (
+            let (seen, send, closed, stalled, wrote, left) = (
                 Arc::clone(&seen),
                 send.clone(),
                 Arc::clone(&closed),
+                Arc::clone(&stalled),
                 Arc::clone(&wrote),
                 Arc::clone(&left),
             );
@@ -196,7 +203,9 @@ impl Office {
                 // The last bytes of the read before, so a sequence a read cuts is
                 // still seen.
                 let mut tail = Vec::new();
-                while let Ok(n @ 1..) = reader.read(&mut chunk) {
+                while !stalled.load(Ordering::Relaxed)
+                    && let Ok(n @ 1..) = reader.read(&mut chunk)
+                {
                     wrote.fetch_add(n, Ordering::Relaxed);
                     tail.extend_from_slice(&chunk[..n]);
                     let last = |seq: &ModeSequence| tail.windows(seq.len()).rposition(|w| w == seq);
@@ -242,6 +251,7 @@ impl Office {
             send,
             seen,
             closed,
+            stalled,
             wrote,
             left,
             scanner,
@@ -432,6 +442,40 @@ fn a_hung_connect_leaves_the_office_live_and_a_quit_takes_its_cli() {
             "the office ended on its alternate screen"
         );
     }
+}
+
+/// A quit signal ends the office though its terminal reads no more, as behind
+/// a dropped ssh link: a frame's write blocks for good there, and so would the
+/// restore at its exit.
+#[test]
+fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
+    let home = tempfile::tempdir().expect("home");
+    seed_config(home.path());
+    let office = common::isolated(&["run"], home.path());
+    let pid = home.path().join("office.pid");
+    // Under a shell, as from a prompt: on macOS a process that leads its
+    // terminal's session can't end before the terminal reads what it wrote.
+    let mut run = std::process::Command::new("/bin/sh");
+    run.args(["-c", r#"sh -c 'echo $$ > "$0"; exec "$@"' "$@"; :"#, "sh"])
+        .arg(&pid)
+        .arg(office.get_program())
+        .args(office.get_args())
+        .envs((office.get_envs()).filter_map(|(key, value)| Some((key, value?))));
+    let office = Office::start(run, Duration::ZERO, reply);
+    office.stalled.store(true, Ordering::Relaxed);
+    wait_for("the terminal to stop reading", || {
+        office.closed.load(Ordering::Relaxed)
+    });
+    // A repaint of every cell, more than the pty holds.
+    (office.master.resize(PtySize { cols: 100, ..SIZE })).expect("resize");
+    std::thread::sleep(RETYPE);
+
+    let pid = std::fs::read_to_string(&pid).expect("its pid");
+    let pid = pid.trim().parse().expect("a pid");
+    // SAFETY: signals the office this test spawned, which its shell reaps.
+    let signal = |sig| unsafe { libc::kill(pid, sig) };
+    signal(libc::SIGTERM);
+    wait_for("the office to end on SIGTERM", || signal(0) != 0);
 }
 
 /// A terminal across a slow link answers the startup queries late, yet within

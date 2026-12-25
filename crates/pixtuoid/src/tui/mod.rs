@@ -538,8 +538,21 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
     // its reply.
     let out = FrameOut::new(stdout(), crate::term::query_sync_output());
     let term = setup_terminal(out.clone(), &arms)?;
-    let quit = arms.signalled();
-    tokio::pin!(quit);
+    let (tell, mut quit) = tokio::sync::oneshot::channel();
+    // A task of its own: a terminal that reads no more holds the loop, and the
+    // restore after it, in a write for good.
+    let quitting = tokio::spawn(async move {
+        let signal = arms.signalled().await;
+        let _ = tell.send(signal);
+        // Unix only: elsewhere no signal ends the process, and the loop's own
+        // restore would run after this one.
+        #[cfg(unix)]
+        {
+            tokio::time::sleep(crate::EXIT_WAIT).await;
+            let _ = unwind_terminal_modes(&mut std::io::sink(), disable_raw_mode);
+            signal.reraise();
+        }
+    });
     let mut renderer = TuiRenderer::new(term, theme, pets, pack);
     paint_plan(&mut renderer, (plan, motions), &out);
     renderer.present_through(out);
@@ -629,7 +642,7 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                     _ => {}
                 },
                 Some(arrived) = landed.recv() => crate::panels::land(&mut ui, arrived),
-                signal = &mut quit => {
+                Ok(signal) = &mut quit => {
                     fired = Some(signal);
                     break;
                 }
@@ -640,7 +653,9 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
     .await;
 
     renderer.finish_pacing();
-    run_outcome(result, renderer.restore_terminal(), fired)
+    let restored = renderer.restore_terminal();
+    quitting.abort();
+    run_outcome(result, restored, fired)
 }
 
 /// A signal that ended the loop outranks a failed teardown, which a closed
