@@ -401,11 +401,12 @@ pub fn hold_lock(path: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// A child's stdin and the end that holds it open: the child reads EOF once
-/// that end drops, and nothing before. On Windows `dir`, the run's own, names it.
+/// that end drops, and nothing before. On Windows it is a named pipe, named
+/// after `dir`'s last component, so one `dir` holds one live lifeline.
 ///
 /// # Errors
 ///
-/// The pipe's own failure.
+/// The pipe's creation or opening, a second live one for `dir` included.
 #[cfg(feature = "native")]
 pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)> {
     #[cfg(windows)]
@@ -422,7 +423,9 @@ pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::Pi
 
         let at = Endpoint::in_dir(dir, "lifeline");
         let name = nul_terminated(at.path().as_os_str());
-        // SAFETY: `name` is NUL-terminated and outlives the call, which only reads it.
+        let sd = crate::source::hook::owner_only()?;
+        // SAFETY: `name` is NUL-terminated, and it and `sd` outlive the call,
+        // which copies the descriptor onto the pipe.
         let ours = unsafe {
             CreateNamedPipeW(
                 name.as_ptr(),
@@ -432,7 +435,7 @@ pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::Pi
                 0,
                 0,
                 0,
-                std::ptr::null(),
+                sd.attributes(),
             )
         };
         if ours == INVALID_HANDLE_VALUE {
@@ -444,7 +447,7 @@ pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::Pi
             .read(true)
             // `Stdio::piped` opens this end synchronous
             // (https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/process/windows/child_pipe.rs#L158-L180),
-            // where even a question about it waits for the read pending on it
+            // where even a query of it (`metadata`) waits for the read pending on it
             // (https://devblogs.microsoft.com/oldnewthing/20130822-00/?p=3433):
             // OpenClaw's gateway reads its stdin, and its spawn broker, which
             // inherits it, hung as it started
@@ -793,8 +796,8 @@ pub fn registry_key_exists(hive: Hive, sub: &str) -> bool {
 mod tests {
     use super::*;
 
-    /// A process inherits the very handle its parent reads, and asks about it
-    /// as it starts.
+    /// A process inherits the very handle its parent reads, and queries it as
+    /// it starts.
     #[cfg(all(windows, feature = "native"))]
     #[tokio::test]
     async fn a_lifeline_answers_while_it_is_read() {
@@ -803,19 +806,31 @@ mod tests {
         use tokio::net::windows::named_pipe::NamedPipeClient;
         let d = tempfile::tempdir().expect("tempdir");
         let (theirs, ours) = lifeline(d.path()).expect("lifeline");
-        let asked = theirs.try_clone().expect("the same handle");
+        let queried = theirs.try_clone().expect("the same handle");
         let theirs = OwnedHandle::from(theirs).into_raw_handle();
         // Not std's read, which aborts the process on an overlapped handle once
-        // the question signals it
+        // the `metadata` below signals it
         // (https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/pal/windows/handle.rs#L241-L283):
-        // this one is pending from here on.
+        // mio keeps one in flight from here on
+        // (https://github.com/tokio-rs/mio/blob/v1.2.6/src/sys/windows/named_pipe.rs#L871-L873).
         // SAFETY: a live pipe handle, which nothing else owns now.
         let mut read = unsafe { NamedPipeClient::from_raw_handle(theirs) }
-            .expect("the child's end is synchronous: no completion port takes it");
-        let _ = std::fs::File::from(OwnedHandle::from(asked)).metadata();
+            .expect("tokio refused the child's end: is it still overlapped?");
+        let _ = std::fs::File::from(OwnedHandle::from(queried)).metadata();
         drop(ours);
         let read = read.read(&mut [0]).await.expect("read");
         assert_eq!(read, 0, "EOF once the held end dropped");
+    }
+
+    /// Another user who opened the pipe first would take its one instance from
+    /// the daemon.
+    #[cfg(all(windows, feature = "native"))]
+    #[test]
+    fn a_lifeline_is_owner_only() {
+        use std::os::windows::io::AsRawHandle;
+        let d = tempfile::tempdir().expect("tempdir");
+        let (_theirs, ours) = lifeline(d.path()).expect("lifeline");
+        crate::win32::test_support::assert_owner_only(ours.as_raw_handle());
     }
 
     /// A file under each home a recording's sandbox sets, read by the identity
