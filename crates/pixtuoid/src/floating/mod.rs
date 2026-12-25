@@ -156,14 +156,9 @@ pub(crate) struct PipelineBoot {
 pub(crate) struct LivePipeline {
     pub(crate) scene_rx: tokio::sync::watch::Receiver<std::sync::Arc<pixtuoid_core::SceneState>>,
     pub(crate) floor_caps: tokio::sync::watch::Sender<[usize; pixtuoid_core::state::MAX_FLOORS]>,
-    deaths_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
-}
-
-impl LivePipeline {
     /// The sources that died, for the Sources panel and the footer.
-    pub(crate) fn deaths(&self) -> Vec<pixtuoid_core::source::manager::SourceDeath> {
-        self.deaths_rx.borrow().clone()
-    }
+    pub(crate) deaths_rx:
+        tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
 }
 
 impl PipelineBoot {

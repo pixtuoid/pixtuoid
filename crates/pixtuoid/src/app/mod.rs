@@ -262,23 +262,17 @@ fn build_run_config(
     )?;
     let connected = sources::connected(&cfg);
     let first_run = sources::is_first_run(&connected, load_degraded);
-    if !headless {
-        // Config problems must reach stderr BEFORE any alternate screen / window,
-        // not just the log file. Headless already has a stderr tracing subscriber,
-        // so re-printing there would duplicate.
-        for w in &cfg_warnings {
-            let _ = writeln!(std::io::stderr(), "⚠ pixtuoid: {w}");
-        }
-    }
-    refresh_plugins(
+    converge_and_report(
+        &cfg_warnings,
         &connected,
         headless,
         sources::converge_owned,
+        |t| {
+            let diag = doctor::diagnose(t.core_source, "", None);
+            broken_install_warning(t.core_source, &diag, (t.presence_probe)())
+        },
         &mut std::io::stderr(),
     );
-    if !headless {
-        warn_broken_installs(&connected);
-    }
     Ok(runtime::RunConfig {
         socket,
         desk_cap: settings.desk_cap,
@@ -297,43 +291,42 @@ fn build_run_config(
     })
 }
 
-/// Bring the connected sources' plugin files up to this build, then name on `out`
-/// each one whose CLI now has a newer plugin to load ([`sources::converge_owned`]).
-/// A headless run converges too, since its CLIs load the plugin, and leaves the
-/// naming to the converge's own log line.
-fn refresh_plugins(
+/// Bring the connected sources' plugin files up to this build, and tell an
+/// interactive user on `out`, before any alternate screen or window, what they
+/// would otherwise have to look for: each of `cfg_warnings`, each CLI with a newer
+/// plugin to load ([`sources::converge_owned`]), and each connected source whose
+/// install is `broken`, which renders zero sprites with no other hint.
+/// A headless run converges too, and prints none.
+fn converge_and_report(
+    cfg_warnings: &[String],
     connected: &std::collections::HashSet<String>,
     headless: bool,
     converge: impl FnOnce(&std::collections::HashSet<String>) -> Vec<&'static install::target::Target>,
+    broken: impl Fn(&install::target::Target) -> Option<String>,
     out: &mut impl Write,
 ) {
-    let refreshed = converge(connected);
     if headless {
+        // Its stderr is the log, which has the warnings and the refreshes.
+        converge(connected);
         return;
     }
-    for t in refreshed {
+    for w in cfg_warnings {
+        let _ = writeln!(out, "⚠ pixtuoid: {w}");
+    }
+    for t in converge(connected) {
         let notice = sources::refreshed_notice(t, &crate::panels::reconnect_pointer());
         let _ = writeln!(out, "{notice}");
     }
-}
-
-/// Warn on stderr when a CONNECTED source's hooks are installed but structurally
-/// BROKEN — it renders zero sprites with no other hint, so the passive user who
-/// never opens the Sources panel still learns. Iterates TARGETS, not the source
-/// registry: only an install-bearing source can be install-BROKEN.
-fn warn_broken_installs(connected: &std::collections::HashSet<String>) {
     for &t in install::TARGETS {
-        if !connected.contains(t.core_source) {
-            continue;
-        }
-        let diag = doctor::diagnose(t.core_source, "", None);
-        if let Some(line) = broken_install_warning(t.core_source, &diag, (t.presence_probe)()) {
-            let _ = writeln!(std::io::stderr(), "{line}");
+        if connected.contains(t.core_source)
+            && let Some(line) = broken(t)
+        {
+            let _ = writeln!(out, "{line}");
         }
     }
 }
 
-/// [`warn_broken_installs`]'s line for connected `source`, whose CLI `present`
+/// [`converge_and_report`]'s line for connected `source`, whose CLI `present`
 /// says this machine has, when its install is broken.
 fn broken_install_warning(
     source: &str,
@@ -385,20 +378,30 @@ mod tests {
 
     #[test]
     fn both_boot_modes_converge_and_only_an_interactive_one_prints() {
+        let opencode = &install::target::OPENCODE;
         for headless in [true, false] {
             let mut converged = false;
             let mut out = Vec::new();
-            refresh_plugins(
-                &std::collections::HashSet::new(),
+            converge_and_report(
+                &["unknown theme".into()],
+                &std::collections::HashSet::from([opencode.core_source.to_owned()]),
                 headless,
                 |_| {
                     converged = true;
-                    vec![&install::target::OPENCODE]
+                    vec![opencode]
                 },
+                |t| Some(format!("{} is broken", t.core_source)),
                 &mut out,
             );
             assert!(converged, "headless: {headless}");
-            assert_eq!(out.is_empty(), headless, "headless: {headless}");
+            let refreshed =
+                sources::refreshed_notice(opencode, &crate::panels::reconnect_pointer());
+            let told = format!("⚠ pixtuoid: unknown theme\n{refreshed}\nopencode is broken\n");
+            assert_eq!(
+                String::from_utf8(out).expect("UTF-8"),
+                if headless { "" } else { &told },
+                "headless: {headless}"
+            );
         }
     }
 }
