@@ -62,7 +62,7 @@ test("registers exactly the contract's hooks", async (t) => {
 
 test("the decision hook passes EXPLICITLY and the observers are void", async (t) => {
   const { plugin } = await renderPlugin(t);
-  const handlers = register(plugin);
+  const handlers = registerInGateway(plugin);
   // Exactly one key: an extra key is a malformed decision upstream and FAILS CLOSED.
   /** @type {any} */
   const decision = handlers["before_agent_run"]({ runId: "r" }, {});
@@ -74,7 +74,7 @@ test("the decision hook passes EXPLICITLY and the observers are void", async (t)
   const next = handlers["before_agent_run"]({ runId: "r2" }, {});
   assert.deepEqual(Object.keys(next), ["outcome"], "each decision must be a fresh object");
   for (const hook of registers.filter((h) => h !== "before_agent_run")) {
-    assert.equal(handlers[hook]({}, {}), undefined, `${hook} must return nothing`);
+    assert.equal(handlers[hook]({ port: PORT }, {}), undefined, `${hook} must return nothing`);
   }
 });
 
@@ -84,7 +84,7 @@ test("an unspawnable shim still passes the gate and never throws", async (t) => 
   const handlers = registerInGateway(plugin);
   assert.deepEqual(handlers["before_agent_run"]({ runId: "r" }, {}), { outcome: "pass" });
   for (const hook of registers) {
-    assert.doesNotThrow(() => handlers[hook]({ runId: "r" }, { sessionId: "s" }));
+    assert.doesNotThrow(() => handlers[hook]({ port: PORT, runId: "r" }, { sessionId: "s" }));
   }
 });
 
