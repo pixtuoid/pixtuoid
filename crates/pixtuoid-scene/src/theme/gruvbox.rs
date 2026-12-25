@@ -77,7 +77,7 @@ pub(crate) static GRUVBOX: Theme = Theme {
         sleep_z: Rgb::from_u32(0x83a598),
         coffee_steam: Rgb::from_u32(0xa89984),
         walking_dust: Rgb::from_u32(0x504945),
-        requires_action_bubble: Rgb::from_u32(0xfabd2f),
+        requires_action_mark: Rgb::from_u32(0xfabd2f),
     },
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x83a598),

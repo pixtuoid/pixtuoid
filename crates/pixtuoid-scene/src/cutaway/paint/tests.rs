@@ -866,7 +866,7 @@ fn the_dense_looks_keep_their_places() {
 }
 
 /// [`the_dense_looks_keep_their_places`] on the base art, which draws its own
-/// z and mark beside the head.
+/// z beside the head.
 #[test]
 fn the_base_looks_keep_their_places() {
     looks_keep_their_places(1);
@@ -888,8 +888,12 @@ fn looks_keep_their_places(s: u16) {
     for c in &mut frame.characters {
         c.effects = every_effect(c.top_left);
         for e in &mut c.effects {
-            if matches!(e.kind, K::SubagentCap(_)) {
-                *e = cap;
+            match e.kind {
+                K::SubagentCap(_) => *e = cap,
+                K::RequiresActionMark { .. } => {
+                    e.at = crate::sim::anchors::mark_top_left(c.label_anchor, &layout);
+                }
+                _ => {}
             }
         }
     }
@@ -1095,10 +1099,10 @@ fn a_strike_lifts_the_room_and_its_glass_most() {
     }
 }
 
-/// A rider's head, which the z and the requires-action mark float beside, is
-/// its figure's top painted row over its head mark's column, turned with the
-/// figure, at the density the art is drawn at and at the base art's, for a
-/// sitter whose hair rises off their frame's top.
+/// A rider's head, which the z floats beside, is its figure's top painted row
+/// over its head mark's column, turned with the figure, at the density the art
+/// is drawn at and at the base art's, for a sitter whose hair rises off their
+/// frame's top.
 #[test]
 fn a_riders_head_is_its_figures_top_row() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
@@ -1125,10 +1129,7 @@ fn a_riders_head_is_its_figures_top_row() {
         .flat_map(|s| [(s, false), (s, true)])
     {
         for c in &mut frame.characters {
-            c.effects = vec![crate::effects::requires_action_mark(
-                c.top_left,
-                EVERY_CAP.line,
-            )];
+            c.effects = vec![crate::effects::subagent_cap(c.top_left, EVERY_CAP)];
             c.flip_x = flip;
         }
         let office = Office {
@@ -1378,7 +1379,7 @@ fn a_dense_mark_reads_against_its_ring_in_every_theme() {
             "{}: the mark is not ringed",
             theme.name
         );
-        let (ink, ring) = (theme.effects.requires_action_bubble.srgb(), line.srgb());
+        let (ink, ring) = (theme.effects.requires_action_mark.srgb(), line.srgb());
         assert!(
             ink.has_min_contrast_graphics(ring),
             "{}: {:.2}:1",

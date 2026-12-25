@@ -1,8 +1,8 @@
 //! The [effects](crate::effects) riding on the display list's figures, drawn on the
 //! figure's own art grid: a look authored at [`LOOK_DENSITY`] where the figure
-//! is drawn there with a head to set it on or beside, the base art's z and requires-action
-//! mark beside its head, else its [shared look](crate::effects::look), a
-//! layout cell per art cell block. A look stays whole down to [`LOOK_SOLID`].
+//! is drawn there with a head to set it on or beside, the base art's z beside
+//! its head, else its [shared look](crate::effects::look), a layout cell per
+//! art cell block. A look stays whole down to [`LOOK_SOLID`].
 
 use std::collections::BTreeMap;
 
@@ -175,10 +175,10 @@ const REQUIRES_ACTION_MARK: Glyph = Glyph::new(&[
     "..##..", //
 ]);
 
-/// Art columns from the head mark to the west edge of what floats beside the
-/// head: clear of the hair, and of the badge centred over it.
+/// Art columns from the head mark to the west edge of the z beside the head:
+/// clear of the hair, and of the badge centred over it.
 const BESIDE_DX: i32 = 9;
-/// Art rows from the hair's top down to the bottom of what floats beside it.
+/// Art rows from the hair's top down to the bottom of the z beside it.
 const BESIDE_DY: i32 = 5;
 /// The opacity down to which a look stays whole: a dither through a glyph a
 /// stroke or two wide breaks it, so it dissolves only on its way out.
@@ -193,10 +193,10 @@ const DUST: Glyph = Glyph::new(&[
     "#.#.#.#", //
 ]);
 
-/// Columns from the base art's head to the west edge of what floats beside it:
-/// past the head, and the badge centred over it.
+/// Columns from the base art's head to the west edge of the z beside it: past
+/// the head, and the badge centred over it.
 const BESIDE_DX_1X: i32 = 5;
-/// Rows from the head's top down to the bottom of what floats beside it.
+/// Rows from the head's top down to the bottom of the z beside it.
 const BESIDE_DY_1X: i32 = 1;
 
 /// `e`'s look on the base art, from its rider's `head`, where the base art
@@ -223,17 +223,6 @@ fn base_look(
             }
             true
         }
-        EffectKind::RequiresActionMark { .. } => {
-            let top = head.y + BESIDE_DY_1X - i32::from(REQUIRES_ACTION_MARK_1X.height());
-            stamp(
-                REQUIRES_ACTION_MARK_1X,
-                head.x + BESIDE_DX_1X,
-                top,
-                emit,
-                (inks.requires_action, 1.0),
-            );
-            true
-        }
         _ => false,
     }
 }
@@ -258,14 +247,17 @@ fn dense_look(
             stamp(SLEEP_Z, x, top, emit, (inks.sleep_z, coverage));
         }
         EffectKind::RequiresActionMark { line } => {
-            let top = head.y + BESIDE_DY - i32::from(REQUIRES_ACTION_MARK.height());
             let px = REQUIRES_ACTION_MARK
                 .inked()
                 .map(|(dx, dy)| ((i32::from(dx), i32::from(dy)), inks.requires_action))
                 .collect();
+            // Ringed, it stands at the foot of the box the base art's fills: a
+            // terminal sets the badge in whole cells, which can reach past the
+            // anchor that box is level with.
+            let foot = (i32::from(e.at.y) + i32::from(REQUIRES_ACTION_MARK_1X.height())) * d;
             let at = |(dx, dy)| ArtPoint {
-                x: head.x + BESIDE_DX + dx,
-                y: top + dy,
+                x: i32::from(e.at.x) * d + 1 + dx,
+                y: foot - 1 - i32::from(REQUIRES_ACTION_MARK.height()) + dy,
             };
             stamp_ringed(&px, line, at, emit);
         }

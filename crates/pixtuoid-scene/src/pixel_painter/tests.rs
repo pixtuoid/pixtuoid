@@ -3130,11 +3130,11 @@ fn sim_step_advances_walks_without_painting() {
     );
 }
 
-/// RequiresAction has NO pose of its own: the agent stays SEATED and the bubble carries
+/// RequiresAction has NO pose of its own: the agent stays SEATED and the mark carries
 /// the state. So the cue must ride the agent's STATE, not the pose — and must
 /// read the same on a back-turned desk, which has no requires-action art and needs none.
 #[test]
-fn a_requires_action_agent_stays_seated_and_gets_its_bubble_whichever_way_the_desk_faces() {
+fn a_requires_action_agent_stays_seated_and_gets_its_mark_whichever_way_the_desk_faces() {
     let (mut scene, layout, id, now0, pack) = sim_rig();
     let coffee = HashMap::new();
     let mut seen = std::collections::BTreeSet::new();
@@ -3174,7 +3174,7 @@ fn a_requires_action_agent_stays_seated_and_gets_its_bubble_whichever_way_the_de
             |is: fn(crate::effects::EffectKind) -> bool| p.effects.iter().any(|e| is(e.kind));
         assert!(
             carries(|k| matches!(k, crate::effects::EffectKind::RequiresActionMark { .. })),
-            "{facing:?} desk {i}: a requires-action agent must carry the bubble"
+            "{facing:?} desk {i}: a requires-action agent must carry the mark"
         );
         // RequiresAction rides the SeatedIdle pose, whose default sprite is the
         // sleeping one — a waiter drawn asleep inverts the state's meaning.
@@ -5382,11 +5382,17 @@ fn assert_badges_top_their_frames(
     }
 }
 
-/// A requires-action agent at every desk, both facings, past the entry walk.
-fn seated_at_every_desk() -> (SceneState, SceneLayout, SystemTime, OfficeArt) {
-    let (mut scene, layout, _, now0, pack) = sim_rig();
-    scene.agents.clear();
-    for i in 0..layout.home_desks.len() {
+/// A requires-action agent at every desk of a `cols`x`rows` office, both
+/// facings, past the entry walk.
+fn seated_at_every_desk(
+    (cols, rows): (u16, u16),
+) -> (SceneState, SceneLayout, SystemTime, OfficeArt) {
+    let (_, _, _, now0, pack) = sim_rig();
+    let layout = SceneLayout::compute(crate::layout::Viewport::full(cols, rows), None, 0)
+        .expect("the office lays out");
+    let desks = layout.home_desks.len();
+    let mut scene = SceneState::uniform(desks);
+    for i in 0..desks {
         let mut s = make_slot(
             pixtuoid_core::AgentId::from_transcript_path(&format!("/badge/{i}.jsonl")),
             ActivityState::RequiresAction {
@@ -5404,7 +5410,7 @@ fn seated_at_every_desk() -> (SceneState, SceneLayout, SystemTime, OfficeArt) {
 
 #[test]
 fn every_seated_badge_tops_its_frame_and_clears_a_raised_monitor() {
-    let (scene, layout, now, pack) = seated_at_every_desk();
+    let (scene, layout, now, pack) = seated_at_every_desk((160, 96));
     let (frame, drawn) = sim_and_paint(&mut OwnedSimStores::new(), &scene, &layout, &pack, now);
     assert_eq!(
         drawn.len(),
@@ -5422,7 +5428,7 @@ fn every_seated_badge_tops_its_frame_and_clears_a_raised_monitor() {
 #[test]
 fn a_breathing_sitter_s_badge_holds_still() {
     use std::time::Duration;
-    let (mut scene, layout, now, pack) = seated_at_every_desk();
+    let (mut scene, layout, now, pack) = seated_at_every_desk((160, 96));
     let keep = *scene.agents.keys().next().expect("an agent");
     scene.agents.retain(|id, _| *id == keep);
     let mut owned = OwnedSimStores::new();
@@ -5459,16 +5465,13 @@ fn a_waiting_agent_s_mark_shows_whole_at_every_desk() {
     use crate::effects::EffectKind;
     use crate::effects::look::{Inks, REQUIRES_ACTION_MARK_1X, plot_effect};
     use std::collections::BTreeSet;
-    let (scene, _, now, pack) = seated_at_every_desk();
     let inks = Inks::of(crate::theme::theme_by_name("normal").expect("normal theme"));
     let is_mark =
         |e: &crate::effects::Effect| matches!(e.kind, EffectKind::RequiresActionMark { .. });
     let mut seen = BTreeSet::new();
     // Two terminals whose desk rows differ in parity.
     for (cols, rows) in [(200, 118), (240, 142)] {
-        let viewport = crate::layout::Viewport::full(cols, rows);
-        let layout = SceneLayout::compute(viewport, None, crate::floor::floor_seed(0))
-            .expect("the terminal lays out");
+        let (scene, layout, now, pack) = seated_at_every_desk((cols, rows));
         let mut owned = OwnedSimStores::new();
         // Thirds of a breath, so every sitter is met both risen and not.
         for third in 0..3u64 {
@@ -5480,6 +5483,11 @@ fn a_waiting_agent_s_mark_shows_whole_at_every_desk() {
             }
             let (drawn, with) = paint_pixels(&owned, &scene, &layout, &pack, at, &frame);
             let (_, without) = paint_pixels(&owned, &scene, &layout, &pack, at, &bare);
+            assert_eq!(
+                frame.characters.len(),
+                layout.home_desks.len(),
+                "premise: someone sits at every desk"
+            );
             for c in &frame.characters {
                 let here = format!("{cols}x{rows}, third {third}, {:?}", c.seat_desk);
                 let desk = c.seat_desk.expect("everyone sits");
@@ -5527,6 +5535,84 @@ fn a_waiting_agent_s_mark_shows_whole_at_every_desk() {
         2 * 2 * 2,
         "premise: each facing on each row parity, breathed in and out: {seen:?}"
     );
+}
+
+/// In the cutaway a terminal sets the badges over the image in its own cells,
+/// so the ringed mark lies clear of those too, by however much a cell's row is
+/// off a layout row.
+#[test]
+fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
+    use crate::display::cells::{CellMap, CellPx};
+    use crate::display::text::TextRole;
+    use crate::effects::EffectKind;
+    use crate::layout::CELL_ROWS;
+    use crate::render_scale::RenderScale;
+    let theme = crate::theme::theme_by_name("normal").expect("normal theme");
+    for terminal in [(200, 118), (240, 142)] {
+        let (scene, layout, now, pack) = seated_at_every_desk(terminal);
+        let density = pack.max_density_variant();
+        let mut owned = OwnedSimStores::new();
+        // Thirds of a breath, so every sitter is met both risen and not.
+        for third in 0..3u64 {
+            let at = now + std::time::Duration::from_millis(1_500 * third);
+            let (frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, at);
+            // A cell a layout unit wide and a cell row tall sets the natural scale.
+            for natural in 8..=20 {
+                let scale = RenderScale::fit(natural, density).expect("the cell takes the art");
+                let map = CellMap {
+                    scale: scale.get(),
+                    cell: CellPx {
+                        w: natural,
+                        h: natural * CELL_ROWS,
+                    },
+                };
+                let office = crate::display::Office {
+                    layout: &layout,
+                    pack: &pack,
+                    theme,
+                    scale,
+                };
+                let list = crate::display::compose::tests::list_at(&frame, office, 12);
+                let (mut marks, mut badges) = (Vec::new(), Vec::new());
+                for piece in list.pieces() {
+                    match &piece.kind {
+                        crate::display::PieceKind::Effect(r)
+                            if matches!(r.effect.kind, EffectKind::RequiresActionMark { .. }) =>
+                        {
+                            marks.push(*r);
+                        }
+                        crate::display::PieceKind::Text { run }
+                            if matches!(run.role, TextRole::Badge(_)) =>
+                        {
+                            badges.push(run.line_at(crate::badge::BADGE_CELLS, map));
+                        }
+                        _ => {}
+                    }
+                }
+                assert_eq!(marks.len(), layout.home_desks.len());
+                assert_eq!(badges.len(), layout.home_desks.len());
+                let art = i32::from(scale.get() / density.get());
+                for mark in marks {
+                    mark.look(&mut |p, size, _, _| {
+                        let (x, y) = (p.x * art, p.y * art);
+                        for b in &badges {
+                            let [w, h] = [map.cell.w, map.cell.h].map(i32::from);
+                            let (left, top) = (i32::from(b.x) * w, i32::from(b.y) * h);
+                            let clear = x >= left + i32::from(b.w) * w
+                                || x + size * art <= left
+                                || y >= top + i32::from(b.h) * h
+                                || y + size * art <= top;
+                            assert!(
+                                clear,
+                                "{terminal:?}, third {third}, {map:?}: ({x}, {y}) of {:?} is under {b:?}",
+                                mark.effect
+                            );
+                        }
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// A typist keys on the art its seat resolves to: a back-turned desk plays
@@ -5626,9 +5712,10 @@ fn only_a_placement_that_breathes_takes_the_breath() {
     );
 }
 
-/// The mark rides the state, not the pose: whoever waits carries it, whole,
-/// seated, walking back to their desk or in a pointer's hand, held against the
-/// east wall too, and someone leaving, whose slot keeps its last state, does not.
+/// The mark rides the state, not the pose: whoever waits carries it, whole and
+/// in the pack's ring, seated, walking back to their desk or in a pointer's
+/// hand, held against the east wall too, and someone leaving, whose slot keeps
+/// its last state, does not.
 #[test]
 fn whoever_waits_carries_the_mark_in_every_pose() {
     use crate::effects::EffectKind;
@@ -5645,6 +5732,7 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
         x: layout.inner.right(),
         ..mid
     };
+    let line = pack.inner().character_outline();
     let poses = [
         Pose::SeatedIdle,
         Pose::Walking {
@@ -5674,6 +5762,11 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
             assert_eq!(mark.is_none(), leaving, "{pose:?}, leaving: {leaving}");
             assert_eq!(marks.next(), None, "{pose:?}: a second mark");
             let Some(mark) = mark else { continue };
+            assert_eq!(
+                mark.kind,
+                EffectKind::RequiresActionMark { line },
+                "{pose:?}"
+            );
             for (dx, dy) in REQUIRES_ACTION_MARK_1X.inked() {
                 let cell = Point {
                     x: mark.at.x + dx,

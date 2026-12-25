@@ -29,7 +29,7 @@ impl Inks {
         let e = &theme.effects;
         Self {
             sleep_z: e.sleep_z,
-            requires_action: e.requires_action_bubble,
+            requires_action: e.requires_action_mark,
             dust: e.walking_dust,
             steam: e.coffee_steam,
         }
@@ -107,9 +107,10 @@ pub(crate) const SLEEP_Z_1X: Glyph = Glyph::new(&[
 
 /// The requires-action mark on the base art, as [`SLEEP_Z_1X`] is.
 pub(crate) const REQUIRES_ACTION_MARK_1X: Glyph = Glyph::new(&[
-    "###", //
+    "##.", //
     "..#", //
     ".#.", //
+    "...", //
     ".#.", //
 ]);
 

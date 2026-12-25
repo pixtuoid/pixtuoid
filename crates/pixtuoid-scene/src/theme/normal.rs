@@ -74,7 +74,7 @@ pub static NORMAL: Theme = Theme {
         sleep_z: Rgb::from_u32(0x6e6e8c),
         coffee_steam: Rgb::from_u32(0xbebed2),
         walking_dust: Rgb::from_u32(0x967855),
-        requires_action_bubble: Rgb::from_u32(0xffd746),
+        requires_action_mark: Rgb::from_u32(0xffd746),
     },
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x64a0ff),

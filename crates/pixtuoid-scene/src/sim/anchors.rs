@@ -140,8 +140,9 @@ pub(crate) fn badge_anchor(top_left: Point, size: Size, ceiling: Option<u16>) ->
 }
 
 /// The top-left of the requires-action mark of the figure whose badge hangs from
-/// `badge`: level with that anchor, which its badge always clears, and past the
-/// figure's east side, or as near it as `layout`'s insets leave room.
+/// `badge`: level with that anchor, which its badge clears but where a pointer
+/// holds the figure to the north rim, and past the figure's east side, or as
+/// near it as `layout`'s insets leave room.
 pub(crate) fn mark_top_left(badge: Point, layout: &SceneLayout) -> Point {
     let beside = Point {
         x: badge.x + CHARACTER_SPRITE_W / 2,

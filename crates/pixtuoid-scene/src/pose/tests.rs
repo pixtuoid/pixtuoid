@@ -542,7 +542,7 @@ fn derive_with_routing_returns_none_without_a_desk_in_the_layout() {
 /// the awake `seated` base), because the sleeping sprite reads as the opposite
 /// of "wants you".
 #[test]
-fn requires_action_state_stays_seated_and_lets_the_bubble_say_so() {
+fn requires_action_state_stays_seated_and_lets_the_mark_say_so() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let l = layout();
     let slot = AgentSlot {

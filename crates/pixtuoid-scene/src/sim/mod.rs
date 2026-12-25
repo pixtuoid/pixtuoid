@@ -1161,7 +1161,7 @@ pub(crate) fn resolve_characters(
         };
         let cap = cap_for(p, agent, pack);
         // Off the badge's own tone and anchor, so in every pose the two agree on
-        // who waits, and neither can cover the other.
+        // who waits and hold their places together.
         let mark = (tone_of(agent) == BadgeTone::RequiresAction).then(|| {
             let at = mark_top_left(p.label_anchor, layout);
             effects::requires_action_mark(at, pack.inner().character_outline())

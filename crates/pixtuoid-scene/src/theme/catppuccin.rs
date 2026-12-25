@@ -76,7 +76,7 @@ pub(crate) static CATPPUCCIN: Theme = Theme {
         sleep_z: Rgb::from_u32(0x89dceb),
         coffee_steam: Rgb::from_u32(0xcba6f7),
         walking_dust: Rgb::from_u32(0x3b3c50),
-        requires_action_bubble: Rgb::from_u32(0xf9e2af),
+        requires_action_mark: Rgb::from_u32(0xf9e2af),
     },
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x89b4fa),
