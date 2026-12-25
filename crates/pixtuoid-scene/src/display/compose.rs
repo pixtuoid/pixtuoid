@@ -12,7 +12,7 @@ use super::{
 };
 use crate::atmosphere::Moment;
 use crate::display::pen::{ArtPx, ArtRect, Pen};
-use crate::display::text::{Align, LABEL_GAP, LINE_H, TextRun, advance, width};
+use crate::display::text::{Align, LABEL_GAP, LINE_H, TextRole, TextRun, advance, width};
 use crate::effects::EffectKind;
 use crate::glass_weather::GlassWeather;
 use crate::layout::{
@@ -107,10 +107,7 @@ pub(crate) fn ring_insets(run: &TextRun) -> Option<PlateInsets> {
 /// sign's own pixels: on the base art's grid its lines stand closer than a glyph
 /// is tall, so a fill would cover the line above.
 pub(crate) fn on_plate(run: &TextRun) -> bool {
-    match run.align {
-        Align::Over | Align::Centre => true,
-        Align::Left | Align::Right => false,
-    }
+    !matches!(run.role, TextRole::Brand | TextRole::Star | TextRole::Board)
 }
 
 /// A `w`×`h` rect on the art grid, centred on column `centre`, its top at row `top`.

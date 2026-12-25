@@ -154,18 +154,18 @@ pub(crate) struct ReportedCell {
 }
 
 /// Where the [`Reader`] is in an escape sequence: the DEC parser's states
-/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC's text is kept
-/// as a DCS's is, since kitty answers in one.
+/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC is kept as a
+/// DCS is, since kitty answers in one: here, a string is either.
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Ground,
     Escape,
     Csi,
-    /// A DCS or an APC, its introducer first in [`Reader::seq`].
-    Text,
+    /// A string, its introducer first in [`Reader::seq`].
+    String,
     /// An ESC inside one: the ST's first byte, or a new escape.
-    TextEscape,
+    StringEscape,
 }
 
 #[cfg(unix)]
@@ -214,19 +214,19 @@ impl Reader {
     }
 
     fn step(&mut self, byte: u8) {
-        if self.state == State::TextEscape {
+        if self.state == State::StringEscape {
             if byte == b'\\' {
-                self.text();
+                self.string();
                 self.state = State::Ground;
                 return;
             }
             self.state = State::Escape;
         }
         self.state = match (self.state, byte) {
-            (State::Text, ESC) => State::TextEscape,
-            (State::Text, _) => {
+            (State::String, ESC) => State::StringEscape,
+            (State::String, _) => {
                 self.seq.push(byte);
-                State::Text
+                State::String
             }
             (_, ESC) => State::Escape,
             (State::Escape, b'[') => {
@@ -236,7 +236,7 @@ impl Reader {
             (State::Escape, b'P' | b'_') => {
                 self.seq.clear();
                 self.seq.push(byte);
-                State::Text
+                State::String
             }
             // Parameter and intermediate bytes.
             (State::Csi, 0x20..=0x3f) => {
@@ -278,7 +278,7 @@ impl Reader {
 
     /// The terminal's name, `DCS > | name ST`, or a kitty reply, APC `G` then
     /// its keys, `;` and `OK` or an error.
-    fn text(&mut self) {
+    fn string(&mut self) {
         if let Some(name) = self.seq.strip_prefix(b"P>|") {
             self.answer.name = String::from_utf8(name.to_vec()).ok();
         }
@@ -409,10 +409,10 @@ mod tests {
         }
     }
 
-    /// An APC or a DCS cut short gives way to the next escape, so the status
-    /// reply still ends the answer.
+    /// A string cut short gives way to the next escape, so the status reply
+    /// still ends the answer.
     #[test]
-    fn an_unterminated_text_gives_way_to_the_status_reply() {
+    fn an_unterminated_string_gives_way_to_the_status_reply() {
         for cut in [&b"\x1b_Gi=31;OK\x1b[0n"[..], b"\x1bP>|kitty(0.51.1)\x1b[0n"] {
             assert_eq!(read(31, cut), (Answer::default(), true), "{cut:?}");
         }

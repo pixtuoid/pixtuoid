@@ -435,9 +435,9 @@ pub(crate) struct CutawayPlan {
 pub(crate) enum Chosen {
     /// `--protocol`, over the terminal.
     Forced,
-    /// The terminal's answer to the query.
+    /// A capability reply: kitty's `OK`, or SIXEL in the device attributes.
     Answer,
-    /// The terminal's name alone ([`Detected::named`]).
+    /// The terminal's name, with no capability reply ([`Detected::named`]).
     Name,
 }
 
@@ -575,7 +575,8 @@ pub(crate) struct Detected {
     /// The terminal has no image protocol the cutaway animates with, so
     /// `protocol` is `None`.
     pub(crate) unanimated: bool,
-    /// `protocol` rests on the terminal's name alone, not its answer.
+    /// `protocol` is iTerm2's images, picked by the terminal's name: no
+    /// capability reply shows them.
     pub(crate) named: bool,
     /// Whether the terminal answered that it reads kitty images from this
     /// host's shared memory.
@@ -745,8 +746,11 @@ impl ClassicReason {
             }
             // `all`, since `on` drops what a hidden pane sends, and `-p`, this
             // pane alone (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
+            // Before 3.4 it is a flag, with no `all`
+            // (https://github.com/tmux/tmux/blob/3.3a/options-table.c#L804-L807).
             Self::TmuxPassthroughOff => "inside tmux with allow-passthrough off — \
-                 `tmux set -p allow-passthrough all` lets this pane's kitty graphics through"
+                 `tmux set -p allow-passthrough all` (`on` before tmux 3.4) lets this \
+                 pane's kitty graphics through"
                 .to_string(),
             Self::NoCutawayProtocol => {
                 let names: Vec<&str> = <ImageProtocol as clap::ValueEnum>::value_variants()
@@ -1910,7 +1914,7 @@ mod tests {
                 Probe::TmuxPassthroughOff,
                 BUNDLED,
                 "inside tmux with allow-passthrough off — `tmux set -p allow-passthrough all` \
-                 lets this pane's kitty graphics through",
+                 (`on` before tmux 3.4) lets this pane's kitty graphics through",
             ),
             (
                 LOCAL,

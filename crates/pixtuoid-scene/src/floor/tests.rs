@@ -2950,6 +2950,58 @@ fn a_floor_change_lands_at_once_where_no_motion_takes_time() {
     }
 }
 
+/// On a held clock nothing moves between beats, so a walk, a token sheet or a
+/// petting under way as the pause falls holds its frame until the next beat.
+#[test]
+fn a_held_clock_paints_per_beat_whatever_was_under_way() {
+    let t0 = crate::localclock::at_hour(12) + Duration::from_millis(37);
+    let settled = settled_typists(t0);
+    let mut walking = settled.clone();
+    if let Some(slot) = walking.agents.values_mut().next() {
+        (slot.created_at, slot.state_started_at, slot.arrived_at) = (t0, t0, Some(t0));
+    }
+    let mut reading = settled.clone();
+    if let Some(slot) = reading.agents.values_mut().next() {
+        // a tower for the sheet to fall onto
+        slot.tokens_used = 1_000_000;
+        slot.last_usage = Some(pixtuoid_core::state::UsageObservation::new(
+            crate::token_meter::SHEET_MIN_DELTA_TOKENS,
+            t0,
+        ));
+    }
+    let cat = Pet {
+        kind: crate::pet::PetKind::Cat,
+        name: "cat".into(),
+    };
+    let now = t0 + FRAME;
+    for (what, scene, petted) in [
+        ("a walk", &walking, false),
+        ("a token sheet", &reading, false),
+        ("a petting", &settled, true),
+    ] {
+        let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
+        if petted {
+            assert!(office.pet(cat.kind, t0));
+        }
+        let mut wait = |paused| {
+            let conditions = Conditions {
+                paused,
+                ..Conditions::default()
+            };
+            let pets: &[Pet] = if petted {
+                std::slice::from_ref(&cat)
+            } else {
+                &[]
+            };
+            let look = crate::look::Look::HALF_BLOCKS;
+            render_office_with(&mut office, look, scene, conditions, now, pets);
+            office.until_next_paint(now)
+        };
+        assert_eq!(wait(false), None, "premise: {what} moves off the beat");
+        assert!(wait(true).is_some(), "{what}");
+    }
+}
+
 /// On a held clock the wall sign reads its counts, as under Still, not the roll
 /// the pause fell on: letters half turned, for as long as it lasts.
 #[test]
@@ -3048,23 +3100,20 @@ fn floor_nav_slides_lands_and_clamps() {
     );
     nav.settle(3, done);
     assert_eq!((nav.current(), nav.transition().is_none()), (1, true));
-    assert!(nav.navigate(2, done));
-    nav.settle(2, done);
-    assert_eq!(
-        (nav.current(), nav.transition().is_none()),
-        (1, true),
-        "a slide to a floor gone lands on the last one"
-    );
-    let mut leaving = FloorNav::default();
-    assert!(leaving.navigate(2, t0));
-    leaving.settle(3, done);
-    assert!(leaving.navigate(0, done));
-    leaving.settle(2, done);
-    assert_eq!(
-        (leaving.current(), leaving.transition().is_none()),
-        (0, true),
-        "a slide from a floor gone still lands where it was going"
-    );
+    // The top floor goes mid-slide: one from it lands where it was going, one
+    // to it on the last floor left.
+    for (from, to, lands) in [(2, 0, 0), (0, 2, 1)] {
+        let mut nav = FloorNav::default();
+        nav.navigate(from, t0);
+        nav.cancel(3);
+        assert!(nav.navigate(to, t0));
+        nav.settle(2, t0);
+        assert_eq!(
+            (nav.current(), nav.transition().is_none()),
+            (lands, true),
+            "{from} to {to}"
+        );
+    }
     assert!(nav.navigate(0, done));
     nav.cancel(3);
     assert_eq!((nav.current(), nav.transition().is_none()), (0, true));

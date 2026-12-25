@@ -803,17 +803,19 @@ pub(crate) fn step_floor(
         frame.new_coffee_carriers.iter().copied(),
         world.now,
     );
-    fctx.off_beat = frame
-        .poses
-        .values()
-        .flatten()
-        .any(|pose| matches!(pose, crate::pose::Pose::Walking { .. }))
-        || fctx.creatures.values().any(|w| w.walks_at(world.now))
-        || fctx.neon.fading(world.now)
-        || fctx.vacancy_dim.easing()
-        || offline_dim.easing()
-        || frame.desks.iter().any(|desk| desk.sheet_fall.is_some())
-        || frame.pet.as_ref().is_some_and(|pet| pet.hearts_rise);
+    // A held clock moves none of these on, whatever was under way as it stopped.
+    fctx.off_beat = !world.conditions.paused
+        && (frame
+            .poses
+            .values()
+            .flatten()
+            .any(|pose| matches!(pose, crate::pose::Pose::Walking { .. }))
+            || fctx.creatures.values().any(|w| w.walks_at(world.now))
+            || fctx.neon.fading(world.now)
+            || fctx.vacancy_dim.easing()
+            || offline_dim.easing()
+            || frame.desks.iter().any(|desk| desk.sheet_fall.is_some())
+            || frame.pet.as_ref().is_some_and(|pet| pet.hearts_rise));
     fctx.next_change = frame.next_change;
     Some(SteppedFloor { layout, frame })
 }

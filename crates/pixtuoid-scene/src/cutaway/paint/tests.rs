@@ -338,6 +338,7 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
     let plate = Rgb { r: 1, g: 1, b: 1 };
     for (align, role, plated) in [
         (Align::Left, TextRole::Board, false),
+        (Align::Left, TextRole::Indicator, true),
         (Align::Centre, TextRole::Indicator, true),
     ] {
         let run = TextRun {
@@ -360,7 +361,11 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
             left(b).expect("the second span"),
         );
         assert_eq!(lb - la, advance(first).0, "{align:?}");
-        assert_eq!(buf.as_slice().contains(&plate), plated, "{align:?}");
+        assert_eq!(
+            buf.as_slice().contains(&plate),
+            plated,
+            "{align:?} {role:?}"
+        );
     }
 }
 

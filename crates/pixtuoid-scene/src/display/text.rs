@@ -153,8 +153,7 @@ pub struct TextRun {
     /// Its spans, in reading order.
     pub spans: Vec<TextSpan>,
     /// The fill behind it. A wall board's line has the sign's own color, for a
-    /// terminal, which shows none of the image in a cell of text; a pixel
-    /// painter leaves that fill out.
+    /// terminal, which shows none of the image in a cell of text.
     pub plate: Rgb,
     /// A ring round a badge's text, inside its plate, in this ink.
     pub ring: Option<Rgb>,

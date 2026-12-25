@@ -286,7 +286,7 @@ mod tests {
     use crate::display::text::{advance, width};
 
     /// Every character the wall board and the floor indicator write as text:
-    /// each mood over two flap cycles, each gateway state, many floors.
+    /// each mood over two flap cycles, each gateway state, two floors.
     #[cfg(feature = "pixel-font")]
     fn signs() -> std::collections::BTreeSet<char> {
         use crate::anim::Motion;
