@@ -21,7 +21,7 @@ use pixtuoid_scene::hit::HoverTarget;
 use pixtuoid_scene::layout::Viewport;
 use pixtuoid_scene::look::{FloorPicture, Hits, Look, RenderInputs};
 
-use crate::panels::ui_state::{RenderFrames, popup_whole};
+use crate::panels::ui_state::RenderFrames;
 use crate::panels::widgets::to_color;
 pub(crate) use crate::panels::widgets::{TooltipAt, paint_tooltip};
 pub(super) use crate::panels::widgets::{paint_footer, paint_host_text, star_area};
@@ -88,15 +88,14 @@ impl<'a> DrawCtx<'a> {
                 None,
                 RenderFrames::closed(),
             ),
-            overlays: RenderFrames::closed().overlays(0.0, &[]),
+            overlays: RenderFrames::closed().overlays(&[]),
         }
     }
 
-    /// Draw it under `frames`: their panels, the version popup whole, and the
-    /// footer they leave.
+    /// Draw it under `frames`: their panels, and the footer they leave.
     pub fn set_frames(&mut self, frames: &'a RenderFrames) {
         self.footer = crate::panels::widgets::footer_context(self.scene, false, None, frames);
-        self.overlays = frames.overlays(popup_whole(frames.version_popup.open), &[]);
+        self.overlays = frames.overlays(&[]);
     }
 
     /// The whole office its floor is projected from.

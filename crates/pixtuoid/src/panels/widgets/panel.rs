@@ -46,7 +46,7 @@ fn inner_rect(outer: Rect, has_title: bool) -> Rect {
     inner
 }
 
-/// THE pure geometry authority for a centered borderless popup: the scaled,
+/// THE pure geometry authority for a centered borderless popup: the
 /// bounds-clamped, guarded envelope + inner content rect + a content-cell →
 /// screen-rect mapping. No `Frame`, so the paint/click lockstep is a pure
 /// arithmetic test. Painter and click-target read the SAME value, so they cannot
@@ -58,22 +58,18 @@ pub(crate) struct PanelGeometry {
 
 impl PanelGeometry {
     /// `content_rows` is the content BELOW the title; the title row is added here.
-    /// `None` when the scaled envelope is under the minimum.
+    /// `None` when the envelope is under the minimum.
     pub(crate) fn compute(
         bounds: Rect,
         content_w: u16,
         content_rows: u16,
         title: Option<&str>,
-        scale: f32,
     ) -> Option<Self> {
-        let scale = scale.clamp(0.0, 1.0);
-        let full_w = content_w.saturating_add(2 * PANEL_PAD_X).min(bounds.width);
-        let full_h = content_rows
+        let w = content_w.saturating_add(2 * PANEL_PAD_X).min(bounds.width);
+        let h = content_rows
             .saturating_add(u16::from(title.is_some()))
             .saturating_add(2 * PANEL_PAD_Y)
             .min(bounds.height.saturating_sub(RESERVED_FOOTER_ROWS));
-        let w = (f32::from(full_w) * scale).round() as u16;
-        let h = (f32::from(full_h) * scale).round() as u16;
         if w < PANEL_MIN_W || h < PANEL_MIN_H {
             return None;
         }
@@ -117,23 +113,6 @@ impl PanelGeometry {
             height: 1,
         })
     }
-}
-
-/// The inner content WIDTH alone — height-independent, so a width-dependent row
-/// builder (word-wrap, marquee) can size before the row count is known. Pinned to
-/// agree with `compute(..)`'s `inner().width` by a test.
-fn panel_inner_width(bounds: Rect, content_w: u16, scale: f32) -> Option<u16> {
-    let scale = scale.clamp(0.0, 1.0);
-    let full_w = content_w.saturating_add(2 * PANEL_PAD_X).min(bounds.width);
-    let w = (f32::from(full_w) * scale).round() as u16;
-    if w < PANEL_MIN_W {
-        return None;
-    }
-    Some(if w <= PANEL_PAD_X * 2 {
-        w
-    } else {
-        w - PANEL_PAD_X * 2
-    })
 }
 
 /// The visible slice of a scrollable list + the hidden-below count for the cue.
@@ -241,14 +220,10 @@ pub(crate) struct Panel<'a> {
 }
 
 impl Panel<'_> {
-    /// A panel never animates its size; only the version popup, which paints
-    /// through [`PanelGeometry`] itself, does.
-    const SCALE: f32 = 1.0;
-
     /// The inner content WIDTH of a panel `content_w` wide, before its bands
     /// exist — for a width-dependent row builder (word-wrap, marquee).
     pub(crate) fn inner_width(bounds: Rect, content_w: u16) -> Option<u16> {
-        panel_inner_width(bounds, content_w, Self::SCALE)
+        PanelGeometry::compute(bounds, content_w, u16::MAX, None).map(|g| g.inner().width)
     }
 
     /// The tallest inner content HEIGHT `bounds` gives a panel `content_w` wide,
@@ -258,8 +233,7 @@ impl Panel<'_> {
         content_w: u16,
         title: Option<&str>,
     ) -> Option<u16> {
-        PanelGeometry::compute(bounds, content_w, u16::MAX, title, Self::SCALE)
-            .map(|g| g.inner().height)
+        PanelGeometry::compute(bounds, content_w, u16::MAX, title).map(|g| g.inner().height)
     }
 
     /// Frame (backing, title), window the `list` band, and append the overflow
@@ -280,9 +254,7 @@ impl Panel<'_> {
         };
         let list_size_rows = cap.map_or(list.len(), |c| list.len().min(c as usize));
         let content_rows = (above.len() + list_size_rows + below.len()) as u16;
-        let Some(geom) =
-            PanelGeometry::compute(bounds, content_w, content_rows, title, Self::SCALE)
-        else {
+        let Some(geom) = PanelGeometry::compute(bounds, content_w, content_rows, title) else {
             return;
         };
         let inner = borderless_panel(f, geom.outer(), title, theme);
@@ -508,19 +480,18 @@ mod tests {
     }
 
     #[test]
-    fn geometry_guard_trips_below_min_and_at_zero_scale() {
+    fn geometry_guard_trips_below_the_minimum() {
         let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 20, 5, Some("t"), 1.0).expect("renders");
+        let g = PanelGeometry::compute(b, 20, 5, Some("t")).expect("renders");
         assert!(g.cell_rect(0, 0, 3).is_some());
-        assert!(PanelGeometry::compute(b, 20, 5, Some("t"), 0.0).is_none());
-        assert!(PanelGeometry::compute(Rect::new(0, 0, 3, 50), 20, 5, Some("t"), 1.0).is_none());
-        assert!(PanelGeometry::compute(Rect::new(0, 0, 100, 2), 20, 5, Some("t"), 1.0).is_none());
+        assert!(PanelGeometry::compute(Rect::new(0, 0, 3, 50), 20, 5, Some("t")).is_none());
+        assert!(PanelGeometry::compute(Rect::new(0, 0, 100, 2), 20, 5, Some("t")).is_none());
     }
 
     #[test]
     fn a_too_tall_panel_stops_one_row_short_of_the_footer() {
         let b = Rect::new(0, 0, 40, 20);
-        let tall = PanelGeometry::compute(b, 30, 100, Some("t"), 1.0)
+        let tall = PanelGeometry::compute(b, 30, 100, Some("t"))
             .expect("renders")
             .outer();
         // Asserted against the FOOTER's own authority: `== b.bottom() -
@@ -530,7 +501,7 @@ mod tests {
             tall.bottom() <= footer_row,
             "a clamped panel must leave the footer row (y={footer_row}) free, got {tall:?}"
         );
-        let fits = PanelGeometry::compute(b, 30, 5, Some("t"), 1.0)
+        let fits = PanelGeometry::compute(b, 30, 5, Some("t"))
             .expect("renders")
             .outer();
         assert_eq!(
@@ -544,44 +515,23 @@ mod tests {
     #[test]
     fn geometry_inner_is_padded_and_drops_the_title_row() {
         let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 20, 5, Some("t"), 1.0).expect("renders");
+        let g = PanelGeometry::compute(b, 20, 5, Some("t")).expect("renders");
         assert_eq!(g.outer(), Rect::new(38, 21, 24, 8));
         assert_eq!(g.inner(), Rect::new(40, 23, 20, 5));
-        let u = PanelGeometry::compute(b, 20, 5, None, 1.0).expect("renders");
+        let u = PanelGeometry::compute(b, 20, 5, None).expect("renders");
         assert_eq!(u.outer(), Rect::new(38, 21, 24, 7));
         assert_eq!(u.inner(), Rect::new(40, 22, 20, 5));
     }
 
     #[test]
-    fn geometry_scale_centers_off_the_scaled_dims() {
-        let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 40, 10, Some("t"), 0.5).expect("renders");
-        assert_eq!(g.outer(), Rect::new(39, 21, 22, 7));
-    }
-
-    #[test]
     fn geometry_cell_rect_maps_and_clips() {
         let b = Rect::new(0, 0, 100, 50);
-        let g = PanelGeometry::compute(b, 20, 5, Some("t"), 1.0).expect("renders");
+        let g = PanelGeometry::compute(b, 20, 5, Some("t")).expect("renders");
         assert_eq!(g.cell_rect(0, 0, 5), Some(Rect::new(40, 23, 5, 1)));
         assert_eq!(g.cell_rect(2, 3, 4), Some(Rect::new(43, 25, 4, 1)));
         assert_eq!(g.cell_rect(0, 18, 10), Some(Rect::new(58, 23, 2, 1)));
         assert_eq!(g.cell_rect(0, 20, 5), None);
         assert_eq!(g.cell_rect(5, 0, 3), None);
-    }
-
-    #[test]
-    fn panel_inner_width_agrees_with_compute_inner_width() {
-        let b = Rect::new(0, 0, 100, 50);
-        for &cw in &[8u16, 20, 60] {
-            for &s in &[1.0f32, 0.9, 0.5] {
-                // `content_rows` tall enough that the height guard passes at
-                // every scale, so the only difference is height-independence.
-                let inner_w =
-                    PanelGeometry::compute(b, cw, 20, Some("t"), s).map(|g| g.inner().width);
-                assert_eq!(panel_inner_width(b, cw, s), inner_w, "cw={cw} scale={s}");
-            }
-        }
     }
 
     #[test]

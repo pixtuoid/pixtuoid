@@ -67,21 +67,18 @@ impl RenderFrames {
         &CLOSED
     }
 
-    /// Its panels as `paint_overlays` draws them, the version popup at
-    /// `popup_scale` (`popup_whole` for a painter with no animation of its
-    /// own) and `host_keys` after the help's shared rows.
+    /// Its panels as `paint_overlays` draws them, `host_keys` after the help's
+    /// shared rows.
     /// The one place a frame's panels become an
     /// [`OverlayFrame`](super::OverlayFrame).
-    pub fn overlays(
+    pub(crate) fn overlays(
         &self,
-        popup_scale: f32,
         host_keys: &'static [super::widgets::Shortcut],
     ) -> super::OverlayFrame<'_> {
         super::OverlayFrame {
             appearance: self.appearance,
             dashboard: &self.dashboard,
             connection: &self.connection,
-            popup_scale,
             version_popup: &self.version_popup,
             help_open: self.help_open,
             host_keys,
@@ -89,18 +86,10 @@ impl RenderFrames {
         }
     }
 
-    /// Whether a panel is open, and so takes the keys: the version popup by
-    /// its state, not its scale, since the keys leave it before it has closed.
+    /// Whether a panel is open, and so takes the keys.
     pub(crate) fn any_open(&self) -> bool {
-        self.overlays(popup_whole(self.version_popup.open), &[])
-            .any_open()
+        self.overlays(&[]).any_open()
     }
-}
-
-/// The version popup's scale for a painter that draws it whole, with no
-/// animation of its own.
-pub(crate) fn popup_whole(open: bool) -> f32 {
-    if open { 1.0 } else { 0.0 }
 }
 
 /// The per-surface UI state. Fields stay `pub(crate)` where the loop's I/O arms
@@ -978,12 +967,12 @@ mod tests {
     #[test]
     fn a_press_on_the_link_opens_this_releases_page() {
         let mut ui = ui();
+        ui.open_version_popup();
         let screen = (120, 44);
         let bounds = ratatui::layout::Rect::new(0, 0, screen.0, screen.1);
-        let link = crate::panels::widgets::version_popup_url_rect(bounds, 1.0).expect("a link");
+        let link = crate::panels::widgets::version_popup_url_rect(bounds).expect("a link");
         let pressed = crate::panels::modal_mouse(
             &mut ui,
-            1.0,
             Some((link.x, link.y)),
             || Some(screen),
             crate::panels::noted::open,

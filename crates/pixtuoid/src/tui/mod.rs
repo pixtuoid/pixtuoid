@@ -473,7 +473,6 @@ fn handle_mouse_event<B: ratatui::backend::Backend<Error: Send + Sync + 'static>
         _ => return,
     };
     let at = (m.column, m.row);
-    let popup_scale = renderer.last_popup_scale();
     let mut office = TuiOffice {
         renderer: &mut *renderer,
         at,
@@ -482,7 +481,6 @@ fn handle_mouse_event<B: ratatui::backend::Backend<Error: Send + Sync + 'static>
     };
     mouse_ladder(
         ui,
-        popup_scale,
         event,
         Some(at),
         || crossterm::terminal::size().ok(),
@@ -602,7 +600,7 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                     snapshot = scene_rx.borrow_and_update().clone();
                     let deaths = deaths_rx.borrow_and_update().clone();
                     let volume_flash = audio_ctl.tick(std::time::Instant::now());
-                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths), now);
+                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths));
                     renderer.set_volume_flash(volume_flash);
                     renderer.render(&snapshot, now)?;
 
@@ -1445,7 +1443,7 @@ mod apply_key_action_tests {
         fn frame(&mut self) -> String {
             let now = SystemTime::UNIX_EPOCH;
             let frames = self.ui.build_frames(now, &self.snapshot, &[]);
-            self.renderer.set_frames(frames, now);
+            self.renderer.set_frames(frames);
             self.renderer.render(&self.snapshot, now).expect("render");
             crate::tui::tui_renderer::harness::frame_text(self.renderer.frame_buffer())
         }
@@ -1935,12 +1933,29 @@ mod apply_key_action_tests {
         }
     }
 
-    /// [`keys::VERSION`](crate::panels::keys::VERSION) reopens the popup.
+    /// The version popup is on the frame after
+    /// [`keys::VERSION`](crate::panels::keys::VERSION) and off the one after
+    /// its dismissal, the office's clock held or not.
     #[test]
-    fn v_reopens_the_popup() {
-        let mut h = Harness::new();
-        assert!(!h.apply(KeyAction::OpenVersionPopup));
-        assert!(h.ui.modal().version_popup_open);
+    fn the_popup_shows_and_goes_with_its_key() {
+        for paused in [false, true] {
+            let mut h = Harness::new();
+            if paused {
+                h.apply(KeyAction::TogglePause);
+            }
+            for (key, open) in [
+                (KeyAction::OpenVersionPopup, true),
+                (KeyAction::DismissVersionPopup, false),
+            ] {
+                assert!(!h.apply(key));
+                assert_eq!(h.ui.modal().version_popup_open, open);
+                assert_eq!(
+                    h.frame().contains("Enter to close"),
+                    open,
+                    "{key:?}, paused: {paused}"
+                );
+            }
+        }
     }
 
     /// The highest-blast-radius pair: `Quit` must be the ONLY action that ends
@@ -1999,11 +2014,10 @@ mod apply_key_action_tests {
         );
     }
 
-    /// Under a pause a key shows what it asks for by the next frame: a floor's
-    /// slide and the version popup's growth run on the clock the pause holds,
-    /// and the popup owns the keys while it is open, drawn or not.
+    /// Under a pause a floor key lands by the next frame: the slide runs on
+    /// the clock the pause holds.
     #[test]
-    fn under_a_pause_a_key_shows_what_it_asks_for_at_once() {
+    fn under_a_pause_a_floor_key_lands_at_once() {
         for paused in [false, true] {
             let mut h = Harness::new();
             h.seed_agents(5);
@@ -2014,13 +2028,6 @@ mod apply_key_action_tests {
             h.apply(KeyAction::NavigateFloor(1));
             h.frame();
             assert_eq!(h.renderer.current_floor(), usize::from(paused));
-            for (key, open) in [
-                (KeyAction::OpenVersionPopup, paused),
-                (KeyAction::DismissVersionPopup, false),
-            ] {
-                h.apply(key);
-                assert_eq!(h.frame().contains("Enter to close"), open, "{paused}");
-            }
         }
     }
 

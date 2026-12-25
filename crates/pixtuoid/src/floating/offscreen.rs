@@ -1011,10 +1011,10 @@ mod tests {
             help_open: true,
             ..Default::default()
         };
-        let closed = RenderFrames::closed().overlays(0.0, &[]);
+        let closed = RenderFrames::closed().overlays(&[]);
         assert!(renderer.tooltip_shows(true, &closed));
         assert!(
-            !renderer.tooltip_shows(true, &help.overlays(0.0, &[])),
+            !renderer.tooltip_shows(true, &help.overlays(&[])),
             "no tooltip under a panel"
         );
         assert!(!renderer.tooltip_shows(false, &closed));

@@ -60,8 +60,8 @@ pub(crate) fn paint_connection_panel(
     let dim = Style::default().fg(to_color(theme.ui.label_idle));
 
     // The detail's width budget needs the inner WIDTH before the row count
-    // (hence the height) is known — the height-independent two-phase seam. `None`
-    // ⇒ the terminal is too narrow to render at all.
+    // (hence the height) is known. `None` ⇒ the terminal is too small to render
+    // at all.
     let Some(inner_w) = Panel::inner_width(bounds, CONNECTION_POPUP_W) else {
         return;
     };

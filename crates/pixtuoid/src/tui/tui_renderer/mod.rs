@@ -21,19 +21,6 @@ use pixtuoid_scene::layout::{SceneLayout, Size};
 use pixtuoid_scene::look::{FrameNote, Look, LookKind, Picture, RenderInputs};
 use pixtuoid_scene::screen::Screen;
 
-#[derive(Debug, Default)]
-struct PopupState {
-    /// When the last visible↔hidden edge happened — the animation clock.
-    started_at: Option<SystemTime>,
-    /// Scale captured at that edge so an interrupted animation continues from its
-    /// current position instead of snapping back to the start/end.
-    scale_at_edge: f32,
-    /// Scale computed during the most recent `render()`; the mouse handler reads
-    /// this instead of recomputing with a fresh `SystemTime`, so click geometry
-    /// stays in sync with what was painted.
-    last_scale: f32,
-}
-
 #[derive(Debug)]
 pub struct TuiRenderer<B: Backend<Error: Send + Sync + 'static>> {
     pub terminal: Terminal<B>,
@@ -76,9 +63,7 @@ pub struct TuiRenderer<B: Backend<Error: Send + Sync + 'static>> {
 struct Chrome {
     theme: &'static pixtuoid_scene::theme::Theme,
     pets: Vec<pixtuoid_scene::pet::Pet>,
-    popup: PopupState,
-    /// The panels the loop computed, which the frame paints: their
-    /// `version_popup.open` is `popup`'s target, its scale animated there.
+    /// The panels the loop computed, which the frame paints.
     frames: crate::panels::ui_state::RenderFrames,
     /// Ambient-audio gateway; inert unless installed.
     audio: crate::audio::AudioHandle,
@@ -91,42 +76,16 @@ struct Chrome {
     motion: pixtuoid_scene::anim::Motion,
 }
 
-impl PopupState {
-    fn scale(&self, open: bool, now: SystemTime) -> f32 {
-        use pixtuoid_scene::anim::{Easing, eased_progress};
-        const VERSION_POPUP_GROW_MS: u32 = 200;
-        const VERSION_POPUP_SHRINK_MS: u32 = 120;
-        match (open, self.started_at) {
-            (true, Some(start)) => {
-                let progress =
-                    eased_progress(start, VERSION_POPUP_GROW_MS, Easing::EaseOutCubic, now);
-                self.scale_at_edge + (1.0 - self.scale_at_edge) * progress
-            }
-            (false, Some(start)) => {
-                let progress =
-                    eased_progress(start, VERSION_POPUP_SHRINK_MS, Easing::EaseInQuad, now);
-                self.scale_at_edge * (1.0 - progress)
-            }
-            (true, None) => 1.0,
-            (false, None) => 0.0,
-        }
-    }
-}
-
 impl Chrome {
-    /// The panels open over a frame at `popup_scale`, the help listing the
-    /// terminal's own shortcuts.
-    fn overlays(
-        &self,
-        popup_scale: f32,
-        offers_walkable_debug: bool,
-    ) -> crate::panels::OverlayFrame<'_> {
+    /// The panels open over a frame, the help listing the terminal's own
+    /// shortcuts.
+    fn overlays(&self, offers_walkable_debug: bool) -> crate::panels::OverlayFrame<'_> {
         let host_keys = if offers_walkable_debug {
             &crate::tui::WALKABLE_SHORTCUTS[..]
         } else {
             &[]
         };
-        self.frames.overlays(popup_scale, host_keys)
+        self.frames.overlays(host_keys)
     }
 
     /// The office's inputs over `scene`, as [`OfficeSession::render`] takes
@@ -179,7 +138,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             chrome: Chrome {
                 theme,
                 pets,
-                popup: PopupState::default(),
                 frames: crate::panels::ui_state::RenderFrames::default(),
                 audio: crate::audio::AudioHandle::disabled(),
                 volume_flash: None,
@@ -613,28 +571,9 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         self.chrome.office_world(scene, now)
     }
 
-    /// The loop's panels for the next frames, the version popup animating
-    /// toward theirs.
-    pub fn set_frames(&mut self, frames: crate::panels::ui_state::RenderFrames, now: SystemTime) {
-        if frames.version_popup.open != self.chrome.frames.version_popup.open {
-            self.chrome.popup.scale_at_edge = self.version_popup_scale(now);
-            self.chrome.popup.started_at = Some(now);
-        }
-        if frames.paused {
-            // On a held clock it would neither grow nor shrink.
-            self.chrome.popup.started_at = None;
-        }
+    /// The loop's panels for the next frames.
+    pub fn set_frames(&mut self, frames: crate::panels::ui_state::RenderFrames) {
         self.chrome.frames = frames;
-    }
-
-    pub fn version_popup_scale(&self, now: SystemTime) -> f32 {
-        self.chrome
-            .popup
-            .scale(self.chrome.frames.version_popup.open, now)
-    }
-
-    pub(crate) fn last_popup_scale(&self) -> f32 {
-        self.chrome.popup.last_scale
     }
 
     /// [`OfficeSession::pet`].
@@ -677,10 +616,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
-        let overlays = self
-            .chrome
-            .overlays(popup_scale, self.offers_walkable_debug());
+        let overlays = self.chrome.overlays(self.offers_walkable_debug());
         let theme = self.chrome.theme;
         let Some(picture) = self.session.picture() else {
             return Ok(());
@@ -700,7 +636,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             flush_buffer_to_term(f, slide, scene_rect(full));
             paint_overlays(f, &overlays, now, full, theme);
         })?;
-        self.chrome.popup.last_scale = popup_scale;
         Ok(())
     }
 
@@ -717,13 +652,12 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
         let offers_walkable_debug = self.offers_walkable_debug();
         let flushed = crate::tui::renderer::draw_footer_only_frame(
             &mut self.terminal,
             &footer,
             self.chrome.theme,
-            &self.chrome.overlays(popup_scale, offers_walkable_debug),
+            &self.chrome.overlays(offers_walkable_debug),
             now,
         );
         if !stepped {
@@ -732,7 +666,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             self.chrome.audio.frame(audio);
         }
         self.screen.blank(term_size);
-        self.chrome.popup.last_scale = popup_scale;
         self.rest_floor(now);
         flushed.map(|()| None)
     }
@@ -833,10 +766,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
-        let overlays = self
-            .chrome
-            .overlays(popup_scale, self.offers_walkable_debug());
+        let overlays = self.chrome.overlays(self.offers_walkable_debug());
         let mouse_pos = self.tooltip_pos(&overlays);
         let placement = crate::tui::renderer::classic_placement(term_size, floor);
         if !self
@@ -858,10 +788,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             placement,
         };
         crate::tui::renderer::flush_classic(&mut self.terminal, &frame, floor)?;
-        // The popup's click rect derives from the terminal bounds — NOT the
-        // office layout — so the painted scale IS the clickable one on both
-        // draw paths.
-        self.chrome.popup.last_scale = popup_scale;
         Ok(drawn)
     }
 }
@@ -897,11 +823,8 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let footer_scene = self.session.footer_scene(scene);
         let footer =
             pixtuoid_scene::footer::FooterInputs::new(&footer_scene, self.chrome.footer(scene));
-        let popup_scale = self.version_popup_scale(now);
         let theme = self.chrome.theme;
-        let overlays = self
-            .chrome
-            .overlays(popup_scale, self.offers_walkable_debug());
+        let overlays = self.chrome.overlays(self.offers_walkable_debug());
         let mouse_pos = self.tooltip_pos(&overlays);
         let geometry = fitted.geometry();
         let floor = match &picture {
@@ -962,7 +885,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             self.screen.wiped();
         }
         cutaway.after_flush(&carves)?;
-        self.chrome.popup.last_scale = popup_scale;
         Ok(drawn)
     }
 }

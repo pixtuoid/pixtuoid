@@ -60,19 +60,14 @@ fn the_version_popup_renders_whole_on_a_classic_terminal() {
     let version = env!("CARGO_PKG_VERSION");
     let rows = crate::tui::renderer::min_terminal_size().1;
     let mut r = build(80, rows, vec![]);
-    r.set_frames(
-        RenderFrames {
-            version_popup: crate::panels::ui_state::VersionPopupFrame {
-                open: true,
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        version_popup: crate::panels::ui_state::VersionPopupFrame {
+            open: true,
             ..Default::default()
         },
-        t0(),
-    );
-    // Past the 200ms entrance ease, so the panel is at full scale.
-    let now = t0() + Duration::from_millis(250);
-    r.render(&scene_with(vec![], 16), now).unwrap();
+        ..Default::default()
+    });
+    r.render(&scene_with(vec![], 16), t0()).unwrap();
     let text = frame_text(r.frame_buffer());
 
     assert!(
@@ -97,7 +92,7 @@ fn the_footer_under_a_panel_names_only_the_keys_that_still_work() {
     let scene = two_floor_scene();
     let footer = |frames: RenderFrames| {
         let mut r = build(140, 44, vec![]);
-        r.set_frames(frames, t0());
+        r.set_frames(frames);
         r.render(&scene, t0()).unwrap();
         let text = frame_text(r.frame_buffer());
         text.lines().last().unwrap_or_default().to_owned()
@@ -178,18 +173,14 @@ fn the_popup_body_reaches_the_frame_at_every_office_width() {
     let (min_cols, rows) = crate::tui::renderer::min_terminal_size();
     for cols in [min_cols, min_cols + 8, 80, 120] {
         let mut r = build(cols, rows, vec![]);
-        r.set_frames(
-            RenderFrames {
-                version_popup: crate::panels::ui_state::VersionPopupFrame {
-                    open: true,
-                    ..Default::default()
-                },
+        r.set_frames(RenderFrames {
+            version_popup: crate::panels::ui_state::VersionPopupFrame {
+                open: true,
                 ..Default::default()
             },
-            t0(),
-        );
-        let now = t0() + Duration::from_millis(250);
-        r.render(&scene_with(vec![], 16), now).unwrap();
+            ..Default::default()
+        });
+        r.render(&scene_with(vec![], 16), t0()).unwrap();
         let text = frame_text(r.frame_buffer());
         assert!(
             text.contains(
@@ -215,33 +206,30 @@ fn onboarding_overlay_renders_roster_and_hint() {
     let scene = scene_with(vec![idle("/onboard/0.jsonl", 0, t0())], 16);
     let mut r = build(100, 40, vec![]);
     // A large elapsed so the typewriter and every staggered row are fully revealed.
-    r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![
-                    WelcomeRow {
-                        source_id: "codex",
-                        label_prefix: "cx",
-                        display_name: "Codex".into(),
-                        checked: true,
-                    },
-                    WelcomeRow {
-                        source_id: "claude-code",
-                        label_prefix: "cc",
-                        display_name: "Claude Code".into(),
-                        checked: false,
-                    },
-                ],
-                selected: 0,
-                elapsed_ms: 100_000,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                busy: false,
-            },
-            ..Default::default()
+    r.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![
+                WelcomeRow {
+                    source_id: "codex",
+                    label_prefix: "cx",
+                    display_name: "Codex".into(),
+                    checked: true,
+                },
+                WelcomeRow {
+                    source_id: "claude-code",
+                    label_prefix: "cc",
+                    display_name: "Claude Code".into(),
+                    checked: false,
+                },
+            ],
+            selected: 0,
+            elapsed_ms: 100_000,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            busy: false,
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -277,13 +265,10 @@ fn onboarding_overlay_renders_roster_and_hint() {
         dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
         busy: true,
     };
-    r.set_frames(
-        RenderFrames {
-            onboarding,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        onboarding,
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("connecting \u{2026}"), "frame:\n{text}");
@@ -311,25 +296,22 @@ fn onboarding_dims_the_office_buffer() {
     // The card paints on the cell layer, not the buffer, so this measures the
     // office pixel buffer only.
     let mut dimmed = build(100, 40, vec![]);
-    dimmed.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![WelcomeRow {
-                    source_id: "codex",
-                    label_prefix: "cx",
-                    display_name: "Codex".into(),
-                    checked: true,
-                }],
-                selected: 0,
-                elapsed_ms: 100_000,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                busy: false,
-            },
-            ..Default::default()
+    dimmed.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![WelcomeRow {
+                source_id: "codex",
+                label_prefix: "cx",
+                display_name: "Codex".into(),
+                checked: true,
+            }],
+            selected: 0,
+            elapsed_ms: 100_000,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            busy: false,
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     dimmed.render(&scene, t0()).unwrap();
     let dim = avg_lum(
         dimmed.buf().expect("a frame"),
@@ -355,17 +337,14 @@ fn onboarding_dims_the_world_text_over_the_half_blocks() {
     let mut bright = build(100, 40, vec![]);
     bright.render(&scene, t0()).unwrap();
     let mut dimmed = build(100, 40, vec![]);
-    dimmed.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                dim,
-                busy: false,
-                ..OnboardingFrame::default()
-            },
-            ..RenderFrames::default()
+    dimmed.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            dim,
+            busy: false,
+            ..OnboardingFrame::default()
         },
-        t0(),
-    );
+        ..RenderFrames::default()
+    });
     dimmed.render(&scene, t0()).unwrap();
     assert_world_text_dims(bright.frame_buffer(), dimmed.frame_buffer(), dim);
 }
@@ -389,25 +368,22 @@ fn onboarding_dims_the_composed_slide_on_the_transition_path() {
     let mut dim_r = build(100, 40, vec![]);
     dim_r.render(&scene, now).unwrap();
     dim_r.navigate_floor(1, now);
-    dim_r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![WelcomeRow {
-                    source_id: "codex",
-                    label_prefix: "cx",
-                    display_name: "Codex".into(),
-                    checked: true,
-                }],
-                selected: 0,
-                elapsed_ms: 100_000,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                busy: false,
-            },
-            ..Default::default()
+    dim_r.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![WelcomeRow {
+                source_id: "codex",
+                label_prefix: "cx",
+                display_name: "Codex".into(),
+                checked: true,
+            }],
+            selected: 0,
+            elapsed_ms: 100_000,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            busy: false,
         },
-        now,
-    );
+        ..Default::default()
+    });
     dim_r.render(&scene, mid).unwrap();
     assert!(dim_r.transition().is_some(), "dimmed still mid-slide");
     let dim_slide = dim_r.session.picture().expect("the composed slide");
@@ -466,7 +442,7 @@ fn a_panel_opened_by_key_hides_the_tooltip_at_rest() {
     let mut r = build(140, 48, vec![]);
     // A frame as the TUI's loop draws one: the panels, then the office.
     let frame = |r: &mut TuiRenderer<TestBackend>, ui: &mut crate::panels::ui_state::UiState| {
-        r.set_frames(ui.build_frames(t0(), &scene, &[]), t0());
+        r.set_frames(ui.build_frames(t0(), &scene, &[]));
         r.render(&scene, t0()).unwrap();
         frame_text(r.frame_buffer())
     };
@@ -929,17 +905,14 @@ fn the_classic_lists_w_and_its_key_tints_the_frame() {
     use crossterm::event::KeyCode;
     let scene = scene_with(vec![idle("/t/0.jsonl", 0, t0())], 16);
     let mut r = build(140, 60, vec![]);
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("walkable"), "the help lists w: {text}");
-    r.set_frames(RenderFrames::default(), t0());
+    r.set_frames(RenderFrames::default());
     r.render(&scene, t0()).unwrap();
     let before = r.buf().expect("a frame").clone();
     assert!(crate::tui::toggle_walkable_debug(

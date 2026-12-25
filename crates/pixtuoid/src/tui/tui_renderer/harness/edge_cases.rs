@@ -92,10 +92,8 @@ fn the_too_small_notice_covers_no_text_of_an_open_panel() {
     let address = release.strip_prefix("https://").expect("an https release");
     for (frames, panel_text) in [(popup, address), (welcome, "Claude Code")] {
         let mut r = build(80, too_small_terminal().1, vec![]);
-        r.set_frames(frames, t0());
-        // Past the popup's 200ms entrance ease, so the panel is at full scale.
-        r.render(&scene, t0() + Duration::from_millis(250))
-            .expect("render");
+        r.set_frames(frames);
+        r.render(&scene, t0()).expect("render");
         let text = frame_text(r.frame_buffer());
         assert!(text.contains("too small"), "the notice is gone:\n{text}");
         assert!(
@@ -190,54 +188,16 @@ fn a_terminal_that_fits_shows_no_too_small_notice() {
 }
 
 #[test]
-fn no_layout_frame_paints_the_popup_at_its_clickable_scale() {
-    // 100x16 → scene_rect 100x15 passes render()'s `MIN_SCENE_*` gate, but buf_h=30 is
-    // below compute's office minimum → draw_scene paints the footer-only frame.
-    let scene = scene_with(vec![idle("/nl/0.jsonl", 0, t0())], 16);
-    let mut r = build(100, 16, vec![]);
-    r.set_frames(
-        RenderFrames {
-            version_popup: crate::panels::ui_state::VersionPopupFrame {
-                open: true,
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        t0(),
-    );
-    let t = t0() + Duration::from_millis(150); // mid-entrance ⇒ scale > 0
-    let painted = r.version_popup_scale(t);
-    assert!(painted > 0.0, "the popup is animating this frame");
-    r.render(&scene, t).expect("render");
-    assert!(
-        r.cached_layout().is_none(),
-        "no layout produced at this size"
-    );
-    assert_eq!(
-        r.last_popup_scale(),
-        painted,
-        "the hit-box scale must equal the scale the painter used"
-    );
-    assert!(
-        frame_text(r.frame_buffer()).contains("Enter to close"),
-        "the popup must actually paint on the footer-only frame"
-    );
-}
-
-#[test]
 fn modal_overlays_still_paint_when_the_office_cannot_lay_out() {
     use crate::panels::welcome::{OnboardingFrame, WelcomeRow};
     let scene = scene_with(vec![idle("/tiny/0.jsonl", 0, t0())], 16);
 
     let (cols, rows) = too_small_terminal();
     let mut r = build(cols, rows, vec![]);
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            ..Default::default()
-        },
-        t0(),
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.render(&scene, t0()).expect("render");
     assert!(
         r.cached_layout().is_none(),
@@ -250,25 +210,22 @@ fn modal_overlays_still_paint_when_the_office_cannot_lay_out() {
     );
 
     let mut r = build(cols, rows, vec![]);
-    r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![WelcomeRow {
-                    source_id: "codex",
-                    label_prefix: "cx",
-                    display_name: "Codex".into(),
-                    checked: true,
-                }],
-                selected: 0,
-                elapsed_ms: 100_000,
-                dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
-                busy: false,
-            },
-            ..Default::default()
+    r.set_frames(RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![WelcomeRow {
+                source_id: "codex",
+                label_prefix: "cx",
+                display_name: "Codex".into(),
+                checked: true,
+            }],
+            selected: 0,
+            elapsed_ms: 100_000,
+            dim: pixtuoid_scene::look::Dim::from_brightness(0.4),
+            busy: false,
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).expect("render");
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -277,17 +234,14 @@ fn modal_overlays_still_paint_when_the_office_cannot_lay_out() {
     );
 
     let mut r = build(cols, rows, vec![]);
-    r.set_frames(
-        RenderFrames {
-            connection: ConnectionFrame {
-                open: true,
-                socket_line: "socket  /tmp/p.sock".into(),
-                ..Default::default()
-            },
+    r.set_frames(RenderFrames {
+        connection: ConnectionFrame {
+            open: true,
+            socket_line: "socket  /tmp/p.sock".into(),
             ..Default::default()
         },
-        t0(),
-    );
+        ..Default::default()
+    });
     r.render(&scene, t0()).expect("render");
     let text = frame_text(r.frame_buffer());
     assert!(
@@ -307,23 +261,13 @@ fn modal_overlays_still_paint_during_a_slide_on_a_too_small_terminal() {
     );
     let now = t0();
     r.render(&scene, now).expect("render");
-    r.set_frames(
-        RenderFrames {
-            help_open: true,
-            version_popup: crate::panels::ui_state::VersionPopupFrame {
-                open: true,
-                ..Default::default()
-            },
-            ..Default::default()
-        },
-        now,
-    );
+    r.set_frames(RenderFrames {
+        help_open: true,
+        ..Default::default()
+    });
     r.navigate_floor(1, now);
 
-    let t = now + Duration::from_millis(100); // mid-slide, mid-entrance
-    let painted = r.version_popup_scale(t);
-    assert!(painted > 0.0, "the popup is animating this frame");
-    r.render(&scene, t)
+    r.render(&scene, now + Duration::from_millis(100)) // mid-slide
         .expect("transition render on a tiny terminal must not panic");
 
     let text = frame_text(r.frame_buffer());
@@ -331,11 +275,6 @@ fn modal_overlays_still_paint_during_a_slide_on_a_too_small_terminal() {
         text.contains("Keyboard"),
         "the help overlay must paint on the slide's footer-only frame; \
          frame was:\n{text}"
-    );
-    assert_eq!(
-        r.last_popup_scale(),
-        painted,
-        "the click hit-box must carry the scale this arm painted at"
     );
 }
 

@@ -10,7 +10,7 @@ use pixtuoid_scene::theme::Theme;
 
 use super::compose::{Change, Layer, LayerId, LayerPixels, PxRect, RgbaLayer};
 use super::geometry::{FOOTER_MARGIN_PX, footer_band};
-use crate::panels::ui_state::{RenderFrames, popup_whole};
+use crate::panels::ui_state::RenderFrames;
 
 /// Everything a presented frame shows beside the office: the window's size,
 /// its footer, and the tooltip by the pointer.
@@ -23,13 +23,10 @@ pub struct Overlays {
     pub panels: Option<CellGrid>,
 }
 
-/// `frames`' panels as the window shows them: the popup drawn whole, the
-/// help listing the window's zoom keys.
+/// `frames`' panels as the window shows them, the help listing the window's
+/// zoom keys.
 pub(crate) fn window_panels(frames: &RenderFrames) -> crate::panels::OverlayFrame<'_> {
-    frames.overlays(
-        popup_whole(frames.version_popup.open),
-        &super::input::ZOOM_SHORTCUTS[..],
-    )
+    frames.overlays(&super::input::ZOOM_SHORTCUTS[..])
 }
 
 /// `frames`' open panels over a `window`-px window drawn at `at`, as the TUI
@@ -75,8 +72,7 @@ pub(crate) fn cell_at((x, y): (f64, f64), cell: CellPx) -> (u16, u16) {
 }
 
 /// [`crate::panels::mouse_ladder`] for the pointer at window point `cursor`
-/// on a `window`-px window showing `shown`: in its panel cells, the popup
-/// drawn whole.
+/// on a `window`-px window showing `shown`: in its panel cells.
 pub(crate) fn mouse_ladder(
     ui: &mut crate::panels::ui_state::UiState,
     event: crate::panels::PointerEvent,
@@ -87,10 +83,8 @@ pub(crate) fn mouse_ladder(
     cx: crate::panels::ClickCtx<'_>,
 ) -> crate::panels::ModalMouse {
     let cells = shown.map(|at| (cell_at(cursor, chrome_cell(at)), panel_cells(window, at)));
-    let popup_scale = popup_whole(ui.modal().version_popup_open);
     crate::panels::mouse_ladder(
         ui,
-        popup_scale,
         event,
         cells.map(|(at, _)| at),
         || cells.map(|(_, screen)| screen),
@@ -707,7 +701,7 @@ mod tests {
     }
 
     /// A press reaches the office only with no panel open; the help closes
-    /// on it, and the popup, drawn whole, swallows a press off its link.
+    /// on it, and the popup swallows a press off its link.
     #[test]
     fn a_press_meets_the_open_panels_first() {
         use crate::panels::{ModalMouse, NotedOffice, PointerEvent};

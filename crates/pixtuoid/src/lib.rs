@@ -49,7 +49,6 @@ pub mod dev {
         OverlayLayers, Overlays, footer_budget, panel_frames, panel_names, panels_grid,
     };
     pub use crate::pacing::{Protocol, cutaway_office, forget_frame, render, renderer, warm};
-    pub use crate::panels::OverlayFrame;
     pub use crate::panels::connection::{ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo};
     pub use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
     pub use crate::panels::ui_state::{
