@@ -1072,7 +1072,7 @@ crate-licenses dir:
         shipped=$(cargo tree --frozen -p pixtuoid -p pixtuoid-hook --target "$target" \
             -e normal,no-proc-macro --prefix none --no-dedupe -f '{p}' |
             awk 'NF == 2 { print $1, substr($2, 2) }' | sort -u)
-        listed=$(sed -nE 's/^- ([^ ]+ [^ ,]+).*/\1/p' "$crates" | sort -u)
+        listed=$(sed -nE 's/^- ([^ ]+ [^ ]+).*/\1/p' "$crates" | sort -u)
         missing=$(comm -23 <(echo "$shipped") <(echo "$listed"))
         if [[ -n "$missing" ]]; then
             printf 'no license text for:\n%s\n' "$missing" >&2
@@ -1082,7 +1082,7 @@ crate-licenses dir:
         # `--fail` lets a file cargo-about doesn't recognize pass, and the license's
         # blank form then stands in for that file's copyright line
         # (https://github.com/EmbarkStudios/cargo-about/blob/0.9.3/src/generate.rs#L141-L146).
-        awk '/^====/ { crates = "" } /^- / { sub(/,$/, "", $3); crates = crates $2 "-" $3 "\n" }
+        awk '/^====/ { crates = "" } /^- / { crates = crates $2 "-" $3 "\n" }
             /<year>/ { printf "%s", crates }' "$crates" | while IFS= read -r crate; do
             if compgen -G "${CARGO_HOME:-$HOME/.cargo}/registry/src/*/$crate/LICEN*" >&2; then
                 echo "$crate packs that file, but its text isn't used: add it to about.toml" >&2
