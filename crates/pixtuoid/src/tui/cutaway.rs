@@ -13,7 +13,7 @@
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use pixtuoid_scene::layout::Size;
 use pixtuoid_scene::look::Dirty;
@@ -106,8 +106,9 @@ pub(crate) struct TileCutaway {
     /// Set once SIXEL or iTerm2 pixels are written, for the unwind
     /// ([`crate::graphics::grid_unwind`]).
     in_grid: &'static AtomicBool,
-    /// When the last transmits were written, for the protocol's cadence.
-    sent_at: Option<SystemTime>,
+    /// The [`Pending::at`] of the last transmits written, for the protocol's
+    /// cadence.
+    sent_at: Option<Duration>,
     /// What the last frame's transmits did, for its jank report.
     last: FrameSend,
     /// The cores a frame's encode splits across: [`pixtuoid_scene::par::cores`],
@@ -120,6 +121,8 @@ struct Pending {
     tiles: Vec<Changed>,
     /// Whether the protocol's cadence lets it send now.
     due: bool,
+    /// When its frame began, on the screen's clock.
+    at: Duration,
 }
 
 impl std::fmt::Debug for TileCutaway {
@@ -253,13 +256,14 @@ impl TileCutaway {
     /// Show `picture` as `fitted`, as the terminal's screen `admit`ted it:
     /// queue the tiles it changed once the protocol's cadence allows, at once
     /// for a changed flash phase; until then they stay owed. A held picture
-    /// is not sent, so the terminal keeps the last.
+    /// is not sent, so the terminal keeps the last. Its frame began `at` on
+    /// the screen's clock.
     pub(crate) fn paint(
         &mut self,
         fitted: Fitted,
         picture: &Picture<'_>,
         admit: Admit,
-        now: SystemTime,
+        at: Duration,
     ) {
         let image = match picture {
             Picture::Floor(floor) => Shown::Floor(floor.floor),
@@ -284,7 +288,7 @@ impl TileCutaway {
             self.image_behind = false;
         }
         let changed = admit == Admit::Changed;
-        self.queue(&dirty, fresh, changed, now, fitted.scene.as_position());
+        self.queue(&dirty, fresh, changed, at, fitted.scene.as_position());
     }
 
     /// Queue the tiles of [`Self::image`] that differ from what was sent,
@@ -296,7 +300,7 @@ impl TileCutaway {
         dirty: &Dirty,
         fresh: bool,
         new_phase: bool,
-        now: SystemTime,
+        at: Duration,
         origin: Position,
     ) {
         self.origin = origin;
@@ -326,21 +330,22 @@ impl TileCutaway {
             "tiles.stage"
         );
         let due = new_phase
-            || self.sent_at.is_none_or(|at| {
-                now.duration_since(at)
-                    .map_or(true, |since| since >= self.route.protocol().cadence())
+            || self.sent_at.is_none_or(|sent_at| {
+                at.checked_sub(sent_at)
+                    .is_none_or(|since| since >= self.route.protocol().cadence())
             });
         self.pending = Some(Pending {
             tiles: if due { changed } else { Vec::new() },
             due,
+            at,
         });
     }
 
     /// Send kitty's tiles before ratatui's flush, so the placeholders it
     /// writes find their images there.
-    pub(crate) fn before_flush(&mut self, now: SystemTime) -> std::io::Result<()> {
+    pub(crate) fn before_flush(&mut self) -> std::io::Result<()> {
         if self.route.protocol() == ImageProtocol::Kitty {
-            self.send(now)?;
+            self.send()?;
         }
         Ok(())
     }
@@ -348,21 +353,26 @@ impl TileCutaway {
     /// Send SIXEL's or iTerm2's tiles after ratatui's flush, each carved
     /// around the text cells `carves` marks: only then are they known. A tile
     /// whose text moved is sent again, to give the cells text left back to
-    /// the image.
-    pub(crate) fn after_flush(&mut self, carves: &[Carve], now: SystemTime) -> std::io::Result<()> {
+    /// the image: now, or once the cadence allows.
+    pub(crate) fn after_flush(&mut self, carves: &[Carve]) -> std::io::Result<()> {
         if self.route.protocol() == ImageProtocol::Kitty {
             return Ok(());
         }
         if let Some(pending) = self.pending.as_mut().filter(|p| p.due) {
             pending.tiles = self.tiles.carved(&pending.tiles, carves);
         }
-        self.send(now)
+        self.send()?;
+        self.tiles.owe_recarved(carves);
+        Ok(())
     }
 
     /// Encode and write the queued tiles, to land with the frame, counting them
     /// as shown: a frame that fails to land ends the run.
-    fn send(&mut self, now: SystemTime) -> std::io::Result<()> {
-        let Some(Pending { tiles: send, .. }) = self.pending.take() else {
+    fn send(&mut self) -> std::io::Result<()> {
+        let Some(Pending {
+            tiles: send, at, ..
+        }) = self.pending.take()
+        else {
             return Ok(());
         };
         if send.is_empty() {
@@ -396,7 +406,7 @@ impl TileCutaway {
         }
         self.out.flush()?;
         self.last.sent = sent.len();
-        self.sent_at = Some(now);
+        self.sent_at = Some(at);
         self.tiles.sent(&sent);
         Ok(())
     }

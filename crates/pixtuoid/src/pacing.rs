@@ -7,11 +7,12 @@
 use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use pixtuoid_core::state::SceneState;
 use pixtuoid_scene::pack::OfficeArt;
+use pixtuoid_scene::screen::{ManualClock, Screen};
 use ratatui::Terminal;
 use ratatui::backend::{Backend, ClearType, CrosstermBackend, WindowSize};
 use ratatui::layout::{Position, Rect, Size};
@@ -121,6 +122,8 @@ pub struct PacedBackend {
     size: Size,
     cell: CellSize,
     cursor: Position,
+    /// The renderer's screen clock, which [`render`] sets.
+    screen: ManualClock,
 }
 
 impl PacedBackend {
@@ -177,7 +180,7 @@ impl Backend for PacedBackend {
 
 /// A renderer drawing the office over `protocol` into a `cols`×`rows`
 /// terminal of `cell_px` cells, with `pets`, and the wire every byte it
-/// writes crosses.
+/// writes crosses. Its frames go through [`render`].
 ///
 /// # Errors
 ///
@@ -202,13 +205,16 @@ pub fn renderer(
         size: Size::new(cols, rows),
         cell,
         cursor: Position::ORIGIN,
+        screen: ManualClock::default(),
     };
+    let screen = Screen::on(backend.screen.clock());
     let mut r = TuiRenderer::new(
         Terminal::new(backend)?,
         &pixtuoid_scene::theme::NORMAL,
         pets,
         Arc::clone(&pack),
     );
+    r.screen = screen;
     if let Some(image) = protocol.image() {
         let area = crate::tui::renderer::scene_rect(Rect::new(0, 0, cols, rows)).as_size();
         let fit = cutaway_fit(cell, area, pack.max_density_variant())
@@ -245,8 +251,23 @@ pub fn cutaway_office(
 }
 
 /// Warm `r`'s caches on `scene` at `now`, as the TUI does at boot.
-pub fn warm(r: &mut TuiRenderer<PacedBackend>, scene: &SceneState, now: std::time::SystemTime) {
+pub fn warm(r: &mut TuiRenderer<PacedBackend>, scene: &SceneState, now: SystemTime) {
     r.warm(scene, now);
+}
+
+/// Render `scene` at `now` on the screen's clock too, which decides when tiles
+/// are due: a bench's frames are apart in `now`, not in real time.
+///
+/// # Errors
+///
+/// The renderer's.
+pub fn render(
+    r: &mut TuiRenderer<PacedBackend>,
+    scene: &SceneState,
+    now: SystemTime,
+) -> Result<()> {
+    r.terminal.backend().screen.at(now);
+    r.render(scene, now)
 }
 
 /// Paint and send `r`'s next frame whole.
@@ -273,6 +294,25 @@ mod tests {
         let (bytes, _) = wire.take();
         assert!(bytes > 100_000, "a whole frame of tiles: {bytes}");
         assert_eq!(wire.take_writes(), 1);
+    }
+
+    /// Each whole frame a cadence after the last sends its tiles, however soon
+    /// it follows in real time: else a bench times frames that encode nothing.
+    #[test]
+    fn whole_frames_a_cadence_apart_each_send() {
+        let pack =
+            std::sync::Arc::new(pixtuoid_scene::pack::load_bundled_pack().expect("the pack"));
+        let (mut r, wire) =
+            super::renderer(Protocol::Sixel, 120, 40, (8, 16), vec![], pack).expect("a cutaway");
+        let scene = pixtuoid_core::SceneState::uniform(8);
+        let start = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let [first, second] = [0, 1].map(|n| {
+            super::forget_frame(&mut r);
+            super::render(&mut r, &scene, start + ImageProtocol::Sixel.cadence() * n)
+                .expect("render");
+            wire.take().0
+        });
+        assert!(2 * second > first, "{second} bytes after {first}");
     }
 
     /// The bench measures every protocol the cutaway speaks: a new

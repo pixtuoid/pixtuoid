@@ -57,7 +57,7 @@ pub struct TuiRenderer<B: Backend<Error: Send + Sync + 'static>> {
     chrome: Chrome,
     /// What the terminal shows, the half-blocks or the cutaway's tiles, and
     /// what a pointer finds there: one screen, so one flash hold.
-    screen: Screen<ratatui::layout::Size, crate::tui::geometry::SceneGeometry>,
+    pub(crate) screen: Screen<ratatui::layout::Size, crate::tui::geometry::SceneGeometry>,
     /// The cutaway, painted as terminal images in place of the half-blocks.
     cutaway: Option<crate::tui::cutaway::TileCutaway>,
     /// The look picked: the cutaway draws only where there is one and it
@@ -889,6 +889,9 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         if crate::tui::renderer::scene_too_small(fitted.scene) {
             return self.draw_too_small(scene, now, term_size, false);
         }
+        // Before the office is drawn, so that the wait between two sends never
+        // varies with how long that takes.
+        let at = self.screen.now();
         let drawn = self.render_office(scene, now, fitted.look(), fitted.fit.logical(), false);
         let Some(picture) = self.session.picture() else {
             return self.draw_too_small(scene, now, term_size, true);
@@ -910,7 +913,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let text = floor.and_then(|floor| floor.text);
         let star = text.and_then(|text| star_area(text.signs, geometry.map()));
         let admit = self.screen.admit(&picture, term_size, geometry, star);
-        cutaway.paint(fitted, &picture, admit, now);
+        cutaway.paint(fitted, &picture, admit, at);
         if !admit.written() {
             return Ok(drawn);
         }
@@ -926,7 +929,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         let tooltip = mouse.and_then(|(mx, my, hit)| {
             pixtuoid_scene::tooltip::for_hit(hit, scene, now, pets).map(|tip| (mx, my, tip))
         });
-        cutaway.before_flush(now)?;
+        cutaway.before_flush()?;
         let mut carves = Vec::new();
         let flushed = self.terminal.draw(|f| {
             carves = paint_over_image(
@@ -960,7 +963,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             cutaway.forget();
             self.screen.wiped();
         }
-        cutaway.after_flush(&carves, now)?;
+        cutaway.after_flush(&carves)?;
         self.chrome.popup.last_scale = popup_scale;
         Ok(drawn)
     }
