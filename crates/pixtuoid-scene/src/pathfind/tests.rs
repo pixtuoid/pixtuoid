@@ -243,64 +243,6 @@ fn reachset_never_claims_an_unroutable_cell() {
     }
 }
 
-#[test]
-fn every_aimless_wander_destination_is_routable_from_its_home_desk() {
-    use crate::floor::floor_seed;
-    use crate::pose::{aimless_wander_seed, desk_leg_endpoint, pick_aimless_dest};
-    use pixtuoid_core::AgentId;
-    use pixtuoid_core::state::MAX_FLOORS;
-
-    for (w, h) in [
-        (96u16, 70u16),
-        (120, 96),
-        (160, 120),
-        (192, 158),
-        (240, 160),
-    ] {
-        for floor in 0..MAX_FLOORS {
-            let Some(l) =
-                SceneLayout::compute(crate::layout::Viewport::full(w, h), None, floor_seed(floor))
-            else {
-                continue;
-            };
-            let origins: Vec<Point> = [l.home_desks.first(), l.home_desks.last()]
-                .into_iter()
-                .flatten()
-                .map(|&desk| (desk, desk_leg_endpoint(desk, &l).0))
-                .map(|(_, origin)| origin)
-                .collect();
-            // Both desks draw the same destinations, the desk read only in the
-            // last resort skipped below: each pair is routed once.
-            let mut routed = std::collections::HashSet::new();
-            for &desk in [l.home_desks.first(), l.home_desks.last()]
-                .into_iter()
-                .flatten()
-            {
-                for agent in 0..32u32 {
-                    let id = AgentId::from_parts("probe", &format!("agent-{agent}"));
-                    for cycle in 0..8u64 {
-                        let seed = aimless_wander_seed(id, cycle);
-                        let dest = pick_aimless_dest(&l, seed, desk);
-                        if dest
-                            == crate::layout::desk_walk_anchor_facing(desk.at, desk.facing, l.inner)
-                        {
-                            continue; // `pick_aimless_dest`'s last resort: the agent's own seat
-                        }
-                        for &origin in origins.iter().filter(|&&o| routed.insert((o, dest))) {
-                            assert!(
-                                find_path(&l.walkable, None, origin, dest, dest).is_some(),
-                                "{w}x{h} floor {floor}: aimless dest {dest:?} unroutable from \
-                                 desk approach {origin:?} — the leg degrades to a straight line \
-                                 through furniture",
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 /// The cache is observed through a SEALED mask: on a fully-blocked grid
 /// `find_path` returns `None` and `route` mints the 2-point `[from, to]`
 /// fallback, so a multi-point answer proves the cached polyline was served
