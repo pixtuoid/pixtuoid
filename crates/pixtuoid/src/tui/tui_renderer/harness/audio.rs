@@ -191,7 +191,7 @@ fn footer_note_glyph_tracks_effective_audibility() {
     r.render(&scene, t0()).expect("render");
     assert!(
         frame_text(r.frame_buffer()).contains('\u{2669}'),
-        "enabled + unmuted shows ♩ in the footer"
+        "an open output, unmuted, shows ♩ in the footer"
     );
 
     handle.set_muted(true);

@@ -210,10 +210,10 @@ sets `$COLORTERM` in its panes only from 3.6
 pane in an older tmux can get the warning too. Silence it with `$PIXTUOID_NO_TRUECOLOR_WARN=1` (any
 of `1`, `true`, `yes` or `on`).
 
-### When color is disabled (`$NO_COLOR`, `$TERM=dumb`)
+### When `pixtuoid run` can't draw the office
 
-The office has no legible black-and-white form, so rather than draw blocks
-you can't read, `pixtuoid run` refuses to start the office and says why:
+The office needs a terminal, and has no legible black-and-white form. Without
+a terminal or color, `pixtuoid run` refuses to start the office and says why:
 
 - **`$NO_COLOR`** set to any non-empty value (the
   [no-color.org](https://no-color.org) convention) turns color off. Unset it
@@ -223,12 +223,11 @@ you can't read, `pixtuoid run` refuses to start the office and says why:
 - **`$TERM=dumb`** means the terminal can't show escape sequences or color at
   all: ncurses' `dumb` entry has no such capability
   ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html#tic-dumb)).
-
-It refuses, too, when its output goes to a file or a pipe instead of a terminal,
-as over plain `ssh host pixtuoid`, which gets no terminal without
-[`-t`](https://man.openbsd.org/ssh.1#t).
+- **Output to a file or a pipe** isn't a terminal. Nor is that of a plain
+  `ssh host pixtuoid`, which needs [`-t`](https://man.openbsd.org/ssh.1#t) to
+  get one.
 
 Use a graphical terminal, or `pixtuoid run --headless` for a plain-text
-summary, which works without color. `pixtuoid doctor` shows the color status.
+summary, which needs neither. `pixtuoid doctor` shows the color status.
 Only the `run` TUI checks this: `run --headless`, `doctor`, `sources` and the
 `floating` window are unaffected.

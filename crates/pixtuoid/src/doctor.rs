@@ -1290,11 +1290,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
             ink.dim(&no_channel.join(" "))
         ));
     }
-    // `focus`'s known misses, which nothing here can tell from a working click.
-    details.push(format!(
-        "{DETAIL_INDENT}click can no-op for an agent inside tmux, screen or Zellij, for a Codex \
-         session in its shared app-server, or in an iTerm2 tab kept across an iTerm2 update"
-    ));
+    details.push(format!("{DETAIL_INDENT}{}", crate::focus::KNOWN_MISSES));
     Category {
         status: if problem {
             CategoryStatus::Warn
@@ -1489,9 +1485,7 @@ mod tests {
             assert_eq!(s.matches(theirs).count(), 1, "and nothing else: {s}");
         }
         assert!(!s.contains("openclaw"), "daemons are excluded: {s}");
-        for host in ["tmux", "Codex", "iTerm2"] {
-            assert!(bucket("click can no-op").contains(host), "{s}");
-        }
+        assert!(s.contains(crate::focus::KNOWN_MISSES), "{s}");
     }
 
     #[test]

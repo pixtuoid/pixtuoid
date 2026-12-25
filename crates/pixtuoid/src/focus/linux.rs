@@ -171,8 +171,12 @@ pub(crate) fn activate_os(pid: i32) -> bool {
     }
 }
 
-/// The Lua `hyprctl dispatch` evaluates to focus `pid`'s window
-/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/advanced-configuration/using-hyprctl.md#dispatch>).
+/// The Lua `hyprctl dispatch` evaluates
+/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/advanced-configuration/using-hyprctl.md#dispatch>)
+/// to focus `pid`'s window: the `focus({ window })` dispatcher
+/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/dispatchers.md?plain=1#L66>)
+/// with a `pid:` selector
+/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/selectors.md#window-selector>).
 fn hyprland_focus(pid: i32) -> String {
     format!("hl.dsp.focus({{ window = \"pid:{pid}\" }})")
 }
