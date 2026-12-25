@@ -665,7 +665,7 @@ fn status_spans_text_matches_summary_across_tiers() {
     let (ground, upstairs) = (scene_of(slots()), office_of(slots(), 1, 3, 9));
     for (s, w, fl) in [
         (&ground, 120u16, 0),
-        (&ground, 60, 0),
+        (&ground, 54, 0),
         (&ground, 28, 0),
         (&ground, 10, 0),
         (&upstairs, 120, 1),

@@ -235,8 +235,9 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let (obj, event) = (hook.obj, hook.event);
     let key = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, key);
-    // It lists none where the conversation has no workspace, as `cwd` is then
-    // empty (<https://antigravity.google/docs/hooks#common-input-fields>).
+    // That a conversation with no workspace lists none is inferred from the
+    // payload's own `cwd`, which is empty then
+    // (<https://antigravity.google/docs/hooks#common-input-fields>).
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
         obj.get(k)?.as_array()
     })

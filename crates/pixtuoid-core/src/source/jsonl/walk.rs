@@ -444,8 +444,8 @@ pub(super) async fn walk_jsonl(
                 None => HeadFields::default(),
             }
         });
-        // #222: the skipped span may bury what `rescan_skipped_tail`
-        // finds. Only when registered — JSONL events for an unknown id are
+        // #222: read before the registration, which takes its moves, and sent
+        // after it. Only when registered — JSONL events for an unknown id are
         // reducer no-ops.
         if head.is_some() || matches!(seen.lock().await.get(path), Some(Sight::Claimed(_))) {
             let buried = rescan_skipped_tail(path, decoders, ctx).await;
@@ -628,10 +628,11 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
     }
 }
 
-/// Take what a read `said` into `path`'s registration, and send it when the read
-/// registers, which `head` is given for: the one its first sight claimed, else
-/// one resolved from `head`, awaited only then. Shared by the normal tail-read
-/// path and the oversized path so the two emit IDENTICAL events from one place.
+/// `head` is `Some` when the read registers: send `path`'s registration, the one
+/// its first sight claimed, else one resolved from `head`, awaited only then.
+/// Either way the claim takes in what the read `said`. Shared by the normal
+/// tail-read path and the oversized path so the two emit IDENTICAL events from
+/// one place.
 async fn emit_registration(
     path: &Path,
     decoders: SourceDecoders,
@@ -654,15 +655,9 @@ async fn emit_registration(
             .cwd
             .or_else(|| (decoders.cwd_derive)(path))
             .unwrap_or_default();
-        // A head-read name beats the cwd deriver: it is the session's OWN
-        // title, while the cwd basename is shared by every concurrent session
-        // in a repo.
-        let label = head
-            .label
-            .unwrap_or_else(|| (decoders.derive_label)(path, source, &cwd));
         let registration = Registration {
             start: first_sight_start(path, source, id_deriver(decoders), cwd, head.parent),
-            label: Some(label),
+            label: head.label,
             meta_read: false,
         };
         seen.lock()
@@ -674,7 +669,7 @@ async fn emit_registration(
     // replays.
     let registration = match seen.lock().await.get_mut(path) {
         Some(Sight::Claimed(registration)) => {
-            registration.follow(said, |cwd| (decoders.derive_label)(path, source, cwd));
+            registration.follow(said);
             registration.clone()
         }
         _ => return,
@@ -682,11 +677,14 @@ async fn emit_registration(
     if !registers {
         return;
     }
-    let id = registration.start.agent_id();
-    let _ = tx.send((Transport::Jsonl, registration.start)).await;
-    let Some(label) = registration.label else {
+    let AgentEvent::SessionStart { cwd, .. } = &registration.start else {
         return;
     };
+    // The session's own name beats its folder's, which every concurrent session
+    // in a repo shares.
+    let label = (registration.label).unwrap_or_else(|| (decoders.derive_label)(path, source, cwd));
+    let id = registration.start.agent_id();
+    let _ = tx.send((Transport::Jsonl, registration.start)).await;
     // A first sight renames even a slot a hook created first. A claimed path
     // only hints: a `Rename` on every live read would clobber a name another
     // producer gave the session since, which `Registration.label` never holds
@@ -761,21 +759,21 @@ async fn read_tail(path: &Path, bytes: u64) -> Option<Vec<u8>> {
 /// How far back from EOF an oversized skip is rescanned for what it buried.
 pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
-/// Tail-scan an oversized skipped span for what the skip buried and
-/// [`resend`]s: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last
-/// turn bracket, a start or a keyed end, each child end, its last ultracode
-/// setting, its last move, and each agent's last model and level. Mid-attach to
-/// a delegating session whose backlog exceeds `MAX_PENDING_BYTES` never decodes
+/// Tail-scan an oversized skipped span for what the skip buried, for [`resend`]
+/// to send: its IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn
+/// bracket, a start or a keyed end, each child end, its last ultracode setting,
+/// its last move, and each agent's last model and level. Mid-attach to a
+/// delegating session whose backlog exceeds `MAX_PENDING_BYTES` never decodes
 /// the in-flight dispatch line, leaving the reducer no Task in flight: the
-/// parent never shows Delegating and the b1 completion cascade never arms. A re-emitted start shows the turn the session
-/// is in; a re-emitted end closes its own turn, and on one ordered stream (the
-/// turn ledger's `Brackets::OneStream`) whatever turn the skip buried the end
-/// of.
+/// parent never shows Delegating and the b1 completion cascade never arms. A
+/// re-emitted start shows the turn the session is in; a re-emitted end closes
+/// its own turn, and on one ordered stream (the turn ledger's
+/// `Brackets::OneStream`) whatever turn the skip buried the end of.
 ///
 /// Tail-window geometry guarantees no false leak: a completion is always LATER
 /// in the file than its start, so any windowed start's completion is also in
-/// the window. What is buried deeper than [`SKIP_RESCAN_BYTES`], a dispatch or
-/// Copilot's one line of a move, stays skipped — bounded, documented residual.
+/// the window. A dispatch or a move whose every line is buried deeper than
+/// [`SKIP_RESCAN_BYTES`] stays skipped — bounded, documented residual.
 ///
 /// Everything else `decode_line` emits is DISCARDED: this is a seeding scan,
 /// not a replay — replaying the window's activity would animate a burst of

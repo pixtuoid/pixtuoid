@@ -376,9 +376,9 @@ pub(crate) const TARGET_KEYS: [TargetKey; 6] = [
 /// A CLI that renames the tool its `tool-run` scenario runs fails that
 /// scenario's next recording.
 pub(crate) fn tool_kind(tool: &str) -> ToolKind {
-    // What reads, edits or searches files or runs a command, by the
-    // recordings' names and, for the tools no scenario runs, by each CLI's list
-    // of its tools:
+    // What reads, edits or searches a file's content or runs a command or the
+    // model's own code, by the recordings' names and, for the tools no scenario
+    // runs, by each CLI's list of its tools:
     // <https://code.claude.com/docs/en/tools-reference>,
     // <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>,
     // <https://antigravity.google/docs/hooks#supported-tools>,
@@ -391,14 +391,15 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
     // <https://github.com/can1357/oh-my-pi/blob/v19.8.6/packages/coding-agent/src/tools/builtin-names.ts>,
     // <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>,
     // <https://github.com/1jehuang/jcode/blob/v1.11.7/crates/jcode-app-core/src/tool/mod.rs>,
-    // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/shell/tool-pwsh/src/index.ts>.
+    // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/tool-catalog.md>.
     // The whole name, since a part misleads: grok's `search_replace` edits and
     // Copilot's `write_agent` messages an agent.
     match tool.to_ascii_lowercase().as_str() {
         "edit" | "write" | "create" | "patch" | "apply_patch" | "edit_file" | "write_file"
         | "multi_edit" | "fim_edit" | "notebook_edit" | "notebookedit" | "search_replace"
-        | "ast_edit" | "delete_range" | "delete_symbol" => ToolKind::Edit,
-        "read" | "read_file" | "view" => ToolKind::Read,
+        | "str_replace_editor" | "ast_edit" | "delete_range" | "delete_symbol" => ToolKind::Edit,
+        "read" | "read_file" | "view" | "view_image" | "read_image" | "readmediafile"
+        | "read_media" | "read_video" | "video_read" | "image_ocr" => ToolKind::Read,
         "bash"
         | "powershell"
         | "pwsh"
@@ -408,6 +409,13 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
         | "exec_command"
         | "execute_code"
         | "eval"
+        | "repl"
+        | "codemode"
+        | "run_code"
+        | "run_program"
+        | "run_tests"
+        | "run_verifiers"
+        | "monitor"
         | "run_command"
         | "run_terminal_command" => ToolKind::Bash,
         "grep" | "glob" | "rg" | "find" | "ast_grep" | "agentgrep" | "search_files"
@@ -1926,6 +1934,9 @@ mod tests {
             ("ast_edit", ToolKind::Edit),
             ("delete_range", ToolKind::Edit),
             ("eval", ToolKind::Bash),
+            ("Monitor", ToolKind::Bash),
+            ("ReadMediaFile", ToolKind::Read),
+            ("str_replace_editor", ToolKind::Edit),
             ("find", ToolKind::Search),
             ("write_agent", ToolKind::Other),
             ("read_agent", ToolKind::Other),

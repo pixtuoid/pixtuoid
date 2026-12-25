@@ -57,9 +57,8 @@ pub(crate) struct Registration {
     /// The [`first_sight_start`] its first sight built, in the folder a read
     /// last decoded a move to.
     pub(crate) start: AgentEvent,
-    /// The label its reads last gave the session: first sight's, then any
-    /// `Rename` or move a read decoded for it since. `None` in the harness, which
-    /// builds no `NativeTranscript` label deriver.
+    /// The session's own name: its head's title, then the last `Rename` a read
+    /// decoded for it. `None` while its folder names it.
     pub(crate) label: Option<String>,
     /// Whether its source's [`MetaFile`](crate::source::decoder::MetaFile) was
     /// read for it, which happens once: a re-registration resends no word of
@@ -68,9 +67,8 @@ pub(crate) struct Registration {
 }
 
 impl Registration {
-    /// Take what a read `said` of its session since: a rename, or a move, whose
-    /// folder names the session (`name_in`) where the old one did.
-    pub(crate) fn follow(&mut self, said: &[AgentEvent], name_in: impl Fn(&Path) -> String) {
+    /// Take what a read `said` of its session since: a rename or a move.
+    pub(crate) fn follow(&mut self, said: &[AgentEvent]) {
         let own = self.start.agent_id();
         let AgentEvent::SessionStart { cwd, .. } = &mut self.start else {
             return;
@@ -78,12 +76,7 @@ impl Registration {
         for ev in said.iter().filter(|ev| ev.agent_id() == own) {
             match ev {
                 AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
-                AgentEvent::Moved { cwd: to, .. } => {
-                    if self.label.as_deref() == Some(name_in(cwd).as_str()) {
-                        self.label = Some(name_in(to));
-                    }
-                    cwd.clone_from(to);
-                }
+                AgentEvent::Moved { cwd: to, .. } => cwd.clone_from(to),
                 _ => {}
             }
         }

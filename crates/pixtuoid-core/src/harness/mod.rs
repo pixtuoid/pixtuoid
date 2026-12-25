@@ -989,8 +989,7 @@ impl Fold {
             None => first(&read),
         }
         .map(|mut claim| {
-            // Unasked: the claim holds no label to compare.
-            claim.follow(life, |_| String::new());
+            claim.follow(life);
             claim
         });
         let seed = (claim.as_ref().filter(|_| registers)).map(|claim| claim.start.clone());
@@ -1488,6 +1487,33 @@ mod tests {
             matches!(&d.events[fed], AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/repo/head")),
             "the second life's seed: {:?}",
             d.events[fed]
+        );
+    }
+
+    /// A session that moved within one read registers in the folder it moved
+    /// to, as the watcher's does.
+    #[test]
+    fn a_seed_names_the_folder_its_read_moved_to() {
+        let session = "/h/session-state/0b1e/events.jsonl";
+        let drive = Drive::transcript("copilot", session).unwrap().seeded();
+        let line = |kind: &str, data: Value| wire(serde_json::json!({"type": kind, "data": data}));
+        let mut fold = Fold::default();
+        let read = [
+            line(
+                "session.start",
+                serde_json::json!({"sessionId": "0b1e", "context": {"cwd": "/work/old"}}),
+            ),
+            line(
+                "session.context_changed",
+                serde_json::json!({"cwd": "/work/new"}),
+            ),
+        ];
+        fold.feed(&drive, read, default_now());
+        let d = fold.finish();
+        let seed = &d.events[d.seeds[0]];
+        assert!(
+            matches!(seed, AgentEvent::SessionStart { cwd, .. } if cwd == Path::new("/work/new")),
+            "{seed:?}"
         );
     }
 

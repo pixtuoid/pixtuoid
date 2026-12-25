@@ -261,7 +261,7 @@ pub enum AgentEvent {
     Moved {
         /// The agent that moved.
         agent_id: AgentId,
-        /// The folder it works in now, which a resume names again.
+        /// The folder it works in now, which can be the one it was in.
         cwd: PathBuf,
     },
     /// A parent's word that `agent_id` is its child and runs on past the

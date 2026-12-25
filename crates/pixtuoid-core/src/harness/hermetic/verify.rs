@@ -908,14 +908,7 @@ fn started_in(
             ),
         ));
     }
-    // The workspace, or a folder the session moved to.
-    let wants: Vec<_> = std::iter::once(workspace)
-        .chain(events.iter().filter_map(|e| match e {
-            AgentEvent::Moved { cwd, .. } => Some(cwd.as_path()),
-            _ => None,
-        }))
-        .map(canonical)
-        .collect();
+    let want = canonical(workspace);
     // Every cwd an event keyed on `agent` names, wherever it sits in the run.
     let named = |agent: &AgentId| -> Vec<PathBuf> {
         events
@@ -962,13 +955,13 @@ fn started_in(
     }
     if !started {
         findings.push((Label::Fail, "no SessionStart decoded".into()));
-    } else if let Some(bad) = cwds.iter().find(|c| !wants.contains(c)) {
+    } else if let Some(bad) = cwds.iter().find(|c| **c != want) {
         findings.push((
             Label::Fail,
             format!(
                 "cwd {} is not the workspace {}",
                 bad.display(),
-                workspace.display()
+                want.display()
             ),
         ));
     }
