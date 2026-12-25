@@ -522,7 +522,12 @@ fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersi
     let Some((cmd, args)) = argv.split_first() else {
         return InstalledVersion::Unknown("its probe names no command".into());
     };
-    let mut command = std::process::Command::new(cmd);
+    // std's own lookup on Windows finds only an `.exe`.
+    let program = match std::env::var_os("PROBE_FIXED") {
+        Some(_) => which::which(cmd).unwrap_or_else(|_| cmd.into()),
+        None => cmd.into(),
+    };
+    let mut command = std::process::Command::new(program);
     command.args(args);
     let out = match crate::install::io::output_within(command, deadline) {
         Ok(Some(out)) => out,
@@ -2213,7 +2218,8 @@ mod tests {
     }
 
     /// A CLI that leaves a helper running has answered when it exits: the
-    /// helper is not the probe's to wait out.
+    /// helper is not the probe's to wait out. Asked by its bare name, as the registry
+    /// asks: on Windows the fake is a `.cmd`, which npm installs a CLI as.
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
         use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
@@ -2223,13 +2229,10 @@ mod tests {
             format!("#!/bin/sh\n{unix}\necho 1.2.3\n"),
             format!("@echo off\r\n{windows}\r\necho 1.2.3\r\n"),
         );
-        crate::install::tests::fake_on_path(dir.path(), &[("leaver", &unix, &windows)]);
-        #[cfg(unix)]
-        let cli = dir.path().join("leaver");
-        #[cfg(windows)]
-        let cli = dir.path().join("leaver.cmd");
-        let cli = cli.display().to_string();
-        let got = probe_versions(&[Some([cli.as_str()])], LEAVE_RUNNING_DEADLINE);
+        let path = crate::install::tests::fake_on_path(dir.path(), &[("leaver", &unix, &windows)]);
+        let got = temp_env::with_var("PATH", Some(path), || {
+            probe_versions(&[Some(["leaver"])], LEAVE_RUNNING_DEADLINE)
+        });
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 

@@ -192,6 +192,10 @@ windows-sys = { workspace = true, features = [
     "Win32_Foundation",
 ] }
 
+# tests/cli_packaging.rs reads its console's mode.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
+
 [dev-dependencies]
 # `tests/wire_to_pixels.rs` drives real fixture bytes through the shared
 # `pixtuoid_core::harness` pipeline, which is behind core's dev-only feature.

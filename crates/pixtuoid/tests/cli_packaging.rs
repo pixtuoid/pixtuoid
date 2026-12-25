@@ -414,6 +414,40 @@ fn neither_binary_imports_the_vc_runtime_or_opengl() {
     }
 }
 
+/// A classic console prints a color code as text until a program that writes to it
+/// turns the codes on
+/// (<https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences#output-sequences>).
+#[cfg(windows)]
+#[test]
+fn a_command_turns_on_its_consoles_color_codes() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::Console::{
+        AllocConsole, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, FreeConsole,
+        GetConsoleMode, SetConsoleMode,
+    };
+    // The console this test starts in is every other test's too.
+    // SAFETY: neither call takes a pointer.
+    let allocated = unsafe {
+        FreeConsole();
+        AllocConsole()
+    };
+    assert_ne!(allocated, 0, "a console of our own");
+    let screen = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("CONOUT$")
+        .expect("the console's screen");
+    // SAFETY: `screen` is a live console handle.
+    let off = unsafe { SetConsoleMode(screen.as_raw_handle(), ENABLE_PROCESSED_OUTPUT) };
+    assert_ne!(off, 0, "the codes off");
+    assert!(run(&["--version"]).status.success());
+    let mut mode = 0;
+    // SAFETY: `screen` is a live console handle, `mode` a live out-param.
+    let read = unsafe { GetConsoleMode(screen.as_raw_handle(), &mut mode) };
+    assert_ne!(read, 0, "the console's mode");
+    assert_ne!(mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING, 0, "{mode:#x}");
+}
+
 /// `pixtuoid doctor` with `home` as every home the environment can name.
 fn doctor(home: &std::path::Path, endpoint: &std::path::Path) -> std::process::Command {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_pixtuoid"));
