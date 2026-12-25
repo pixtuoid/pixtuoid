@@ -1,0 +1,60 @@
+# Temporary: an elevated office heard from a normal shell, and the recorder over the
+# plugins one PR changes. Its branch is deleted after the run.
+name: probe-f7
+
+on:
+  push:
+    branches: [claude/probe-f7-windows-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-f7-3
+  cancel-in-progress: true
+
+jobs:
+  pipe:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-cargo-just
+        with:
+          tools: just
+      - name: Build the pair
+        shell: bash
+        run: cargo build -p pixtuoid -p pixtuoid-hook
+      - name: An elevated office and a normal shell
+        shell: pwsh
+        run: scripts\probe-f7\pipe.ps1
+  recorder:
+    name: the recorder, ${{ matrix.source }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [openclaw, opencode, dsh, omp, hermes]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-cargo-just
+        with:
+          shared-key: hermetic
+          tools: just uv
+      - uses: ./.github/actions/setup-npm
+        with:
+          directory: crates/pixtuoid-core/tests/sources/hermetic/aimock
+      - name: Every scenario
+        shell: bash
+        env:
+          SOURCE: ${{ matrix.source }}
+        run: just hermetic "$SOURCE"
+      - name: Its report
+        if: always()
+        shell: bash
+        run: cat target/hermetic/runs/report.md
