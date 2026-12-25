@@ -1535,6 +1535,25 @@ fn no_image_is_drawn_over_text() {
     }
 }
 
+/// Nor over the second cell of a wide character in an agent's badge.
+#[test]
+fn no_image_is_drawn_over_half_a_wide_character() {
+    let (mut r, wire) = painter(120, 40, ImageProtocol::Sixel);
+    let mut agent = idle("/k/0.jsonl", 0, t0() - Duration::from_secs(300));
+    agent.label = "cc\u{b7}\u{65e5}".into();
+    r.render(&scene_with(vec![agent], 16), t0())
+        .expect("render");
+    let buf = r.frame_buffer();
+    let wide = buf
+        .area
+        .positions()
+        .find(|&p| buf[p].symbol() == "\u{65e5}")
+        .expect("the agent's badge");
+    let sent = sixel_cells(&wire.take());
+    assert!(!sent.is_empty(), "premise: the office is sent");
+    assert!(!sent.contains(&(wide.x + 1, wide.y)), "at {wide:?}");
+}
+
 /// A backend that marks on its `tap` wire where each flush of cells lands
 /// among the transmits.
 type Logged = Tapped<Window, Wire>;

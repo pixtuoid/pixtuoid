@@ -871,3 +871,21 @@ fn wrap_options_wrap_first_fit_at_spaces_in_any_build() {
         ["x".to_string(), ideographs]
     );
 }
+
+/// `a_badge_cuts_no_wide_character_in_two`, for a card.
+#[test]
+fn a_card_cuts_no_wide_character_in_two() {
+    use ratatui::{Terminal, backend::TestBackend};
+    let theme = &pixtuoid_scene::theme::NORMAL;
+    let card = Rect::new(5, 2, 6, 3);
+    let mut term = Terminal::new(TestBackend::new(20, 10)).unwrap();
+    term.draw(|f| {
+        f.buffer_mut()
+            .set_string(card.x - 1, 3, "\u{5ba2}", Style::default());
+        paint_card_backing(f, card, theme);
+    })
+    .unwrap();
+    let buf = term.backend().buffer();
+    assert_eq!(buf[(card.x - 1, 3)].symbol(), " ");
+    assert_eq!(buf[(card.x, 3)].bg, to_color(theme.ui.tooltip_bg));
+}

@@ -179,6 +179,26 @@ fn dim_cell(f: &mut ratatui::Frame<'_>, x: u16, y: u16, bounds: Rect, top_half_o
     }
 }
 
+/// Blank the half that `area` leaves of each wide character its edges cut in
+/// two, before `area` is written: ratatui's diff skips the second cell of a
+/// character the buffer still holds, so what is written there never shows
+/// (<https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/diff.rs#L150-L173>).
+fn blank_cut_halves(buf: &mut ratatui::buffer::Buffer, area: Rect) {
+    let (before, after) = (area.x.wrapping_sub(1), area.right());
+    for y in area.top()..area.bottom() {
+        // Each character that may cross an edge, with the half outside.
+        for (wide, outside) in [(before, before), (after.wrapping_sub(1), after)] {
+            let style = match buf.cell((wide, y)) {
+                Some(c) if pixtuoid_scene::display::text::cells(c.symbol()) > 1 => c.style(),
+                _ => continue,
+            };
+            if let Some(half) = buf.cell_mut((outside, y)) {
+                half.set_symbol(" ").set_style(style);
+            }
+        }
+    }
+}
+
 /// Cast a flat, single-color drop shadow: the card's own silhouette darkened by one
 /// uniform [`CARD_SHADOW`] and offset `SHADOW_OFFSET` cells down-and-right. The
 /// bottom-most row of the silhouette is rendered TOP-HALF only, so the bottom shadow
@@ -207,6 +227,7 @@ fn cast_drop_shadow(f: &mut ratatui::Frame<'_>, area: Rect) {
 /// same [`cast_drop_shadow`].
 fn paint_card_backing(f: &mut ratatui::Frame<'_>, area: Rect, theme: &Theme) {
     cast_drop_shadow(f, area);
+    blank_cut_halves(f.buffer_mut(), area);
     f.render_widget(Clear, area);
     f.render_widget(
         Block::default().style(Style::default().bg(to_color(theme.ui.tooltip_bg))),
