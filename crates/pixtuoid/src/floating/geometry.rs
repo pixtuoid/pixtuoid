@@ -554,7 +554,7 @@ mod tests {
 
     fn scale_factors() -> impl Iterator<Item = f64> {
         // Every percent: at the default size, a scale rounded before its snap
-        // shows only from 1.38x to 1.41x.
+        // breaks the √2 bound only from 1.38x to 1.41x.
         (100..=500).map(|percent| f64::from(percent) / 100.0)
     }
 
