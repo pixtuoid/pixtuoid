@@ -1104,6 +1104,7 @@ const officeDriverUrl = asset('office-driver.js');
     }
 
     function measure() {
+      if (mq.matches) return; // with the frame loop off, a block faded here would stay faded
       const y = window.scrollY;
       blocks = Array.prototype.map.call(document.querySelectorAll('[data-lit]'), function (el) {
         const r = el.getBoundingClientRect();

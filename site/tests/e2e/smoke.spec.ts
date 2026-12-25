@@ -843,6 +843,40 @@ test('the dimmer tracks live geometry across a Showcase channel swap', async ({ 
   }
 });
 
+test('reduced motion never leaves the hero copy faded', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./');
+  const hero = page.locator('.hero__copy');
+  const toInstall = () =>
+    page.evaluate(() =>
+      document.getElementById('install')!.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
+  const bodyHeight = () => page.evaluate(() => document.body.offsetHeight);
+
+  // Loaded reduced, a body resize down the page.
+  await toInstall();
+  const before = await bodyHeight();
+  await page.locator('.install__tab[data-tab="cargo"]').click();
+  // teeth: a tab of the same height resizes nothing.
+  expect(await bodyHeight()).not.toBe(before);
+  // Past the frame that delivers the resize, or the check below reads the opacity before it.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  );
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(hero).toHaveCSS('opacity', '1');
+
+  // Switched on while the copy is parked.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  // Only a block the running dimmer has lit is parked when another takes over.
+  await page.waitForFunction(() => typeof window.__pixLights === 'number');
+  await toInstall();
+  await expect(hero).toHaveCSS('opacity', '0.001');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(hero).toHaveCSS('opacity', '1');
+});
+
 test('the hero pause switch freezes the office and resumes it seamlessly', async ({ page }) => {
   const errors = watchErrors(page);
   await gotoLive(page);
