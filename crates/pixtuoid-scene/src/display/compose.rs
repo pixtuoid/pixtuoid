@@ -580,6 +580,7 @@ pub(crate) fn ground_shadow(
         | PieceKind::Door { .. }
         | PieceKind::Neon { .. }
         | PieceKind::Clock { .. }
+        | PieceKind::DeskProp(_)
         | PieceKind::Effect(_)
         | PieceKind::Text { .. } => None,
         PieceKind::Character {
@@ -601,7 +602,6 @@ pub(crate) fn ground_shadow(
             .then(|| under(span))
             .flatten(),
         PieceKind::Desk { .. }
-        | PieceKind::DeskProp(_)
         | PieceKind::Chair { .. }
         | PieceKind::Table { .. }
         | PieceKind::Prop { .. }

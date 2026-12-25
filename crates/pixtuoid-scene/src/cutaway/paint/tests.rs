@@ -2613,8 +2613,8 @@ fn a_back_turned_sitters_badge_clears_their_raised_monitor() {
     assert!(plate.y1 < top, "{plate:?} reaches the monitor top at {top}");
 }
 
-/// A solid casts its shadow under its south edge; a prop's upper band does
-/// not.
+/// A solid casts its shadow under its south edge; a prop's upper band and what
+/// stands on a desk do not.
 #[test]
 fn what_meets_the_ground_casts_a_shadow() {
     let pack = test_office();
@@ -2641,6 +2641,13 @@ fn what_meets_the_ground_casts_a_shadow() {
         ground_shadow(span, &band((NORTH_SOFA_SEAT_ROWS, h)), &pack).is_some(),
         "the foot band"
     );
+    let stood = PieceKind::DeskProp(StoodProp {
+        sprite: PackPiece::TokenTower,
+        frame: 0,
+        at: (10, 10),
+        flip: Flip::None,
+    });
+    assert_eq!(ground_shadow(span, &stood, &pack), None, "a desk prop");
 }
 
 /// The cutaway holds to
