@@ -51,7 +51,21 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
         aria-labelledby={`install-tab-${t.id}`}
         data-panel={t.id}
       >
-        <Code code={t.cmds.join('\n')} lang="bash" theme="vesper" />
+        {/* Drops each ink's alpha (https://shiki.style/guide/transformers): the theme's
+              see-through comments miss WCAG 1.4.3's floor on this box
+              (https://www.w3.org/TR/WCAG22/#contrast-minimum). */}
+        <Code
+          code={t.cmds.join('\n')}
+          lang="bash"
+          theme="vesper"
+          transformers={[
+            {
+              tokens(lines) {
+                for (const token of lines.flat()) token.color = token.color?.slice(0, 7);
+              },
+            },
+          ]}
+        />
         {/* no aria-label: the visible "Copy" text IS the accessible name
               (https://www.w3.org/TR/html-aam-1.0/#button-element-accessible-name-computation),
               so the textContent swap stays exposed. A name change alone isn't
@@ -217,11 +231,6 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
   }
   .install__panel :global(pre code) {
     font-family: var(--font-mono);
-  }
-  /* The theme's comment ink, opaque: it draws one at 58%, under WCAG 1.4.3's
-     floor (https://www.w3.org/TR/WCAG22/#contrast-minimum). */
-  .install__panel :global(span[style='color:#8B8B8B94']) {
-    color: #8b8b8b !important;
   }
   .install__copy {
     position: absolute;
