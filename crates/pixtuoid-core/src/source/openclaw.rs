@@ -17,7 +17,7 @@
 //! so two live gateways render as two mascots.
 //!
 //! This module owns ONLY the WIRE decode, including which gateway a payload came
-//! from (its resolved `gatewayPort` → `DaemonInstanceId`); the daemon-agnostic
+//! from (its bound `gatewayPort` → `DaemonInstanceId`); the daemon-agnostic
 //! presence STATE MACHINE and decay TTLs live in [`crate::source::daemon`], keyed by
 //! (source, instance) so N daemons AND N gateways coexist. Its updates ride an
 //! INSTANCE-tagged SIBLING channel merged by `daemon::apply_presence` — never
@@ -58,9 +58,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     native: crate::source::registry::Native::NONE,
 };
 
-/// The wire field carrying the gateway's RESOLVED listening port — the "which
-/// gateway" key: unique among *live* gateways (two can't bind one port) and STABLE
-/// across a restart of the same one, so the mascot persists rather than churning.
+/// The wire field carrying the gateway's BOUND port — the "which gateway" key:
+/// unique among *live* gateways (two can't bind one port) and STABLE across a
+/// restart of the same one, so the mascot persists rather than churning.
 /// Deliberately NOT the profile name (never reaches the wire, and one profile may
 /// restart on a different port), the pid (changes every restart), or the session id
 /// (many per gateway).
