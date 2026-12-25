@@ -311,9 +311,12 @@ async function drawnShot(
   );
 }
 
+/** An ink the site paints nothing like, and how far off it a channel may be: a neighbour's shadow tints the ring. */
+const RING_PROBE = { ink: [255, 0, 254], slack: 64 };
+
 /**
- * The sides of the focused element's ring that show no part of their line, read off two shots, one without the
- * ring's ink: a computed outline is the same whether a box clips it, a bar covers it or the window ends before it.
+ * The sides of the focused element's ring that show no part of their line, read off a screenshot: a computed
+ * outline is the same whether a box clips it, a bar covers it or the window ends before it.
  */
 async function ringSidesMissing(page: Page): Promise<string[]> {
   const bearer = await page.evaluateHandle(() => {
@@ -340,8 +343,7 @@ async function ringSidesMissing(page: Page): Promise<string[]> {
       between: innerHeight - bar('.nav') - bar('#statusline'),
     };
   });
-  // Only what lies around the ring, since the rest of the page may change between the shots, with some to
-  // spare: the ring follows a child that focus shifts.
+  // With some to spare: the ring follows a child that focus shifts.
   const { width, height } = page.viewportSize()!;
   const x = Math.max(0, Math.floor(ring.left - ring.room));
   const y = Math.max(0, Math.floor(ring.top - ring.room));
@@ -353,35 +355,24 @@ async function ringSidesMissing(page: Page): Promise<string[]> {
   };
   const sides = ['left', 'right', 'top', 'bottom'] as const;
   if (clip.width <= 0 || clip.height <= 0) return [...sides];
-  const ink = (color: string) =>
-    bearer.evaluate((el, color) => {
-      document
-        .querySelectorAll<HTMLElement>('.backdrop')
-        .forEach((backdrop) => (backdrop.style.visibility = color && 'hidden'));
-      el.style.outlineColor = color;
-    }, color);
-  await ink('red');
-  const on = await drawnShot(page, { clip });
-  await ink('transparent');
-  const off = await drawnShot(page, { clip });
-  await ink('');
+  await bearer.evaluate((el, ink) => (el.style.outlineColor = `rgb(${ink})`), RING_PROBE.ink);
+  const shot = await drawnShot(page, { clip });
+  await bearer.evaluate((el) => (el.style.outlineColor = ''));
   const seen = await page.evaluate(
-    ({ on, off, clip: { x, y, width, height } }) => {
-      const [ringed, bare] = [on, off].map(
-        (shot) => new Uint32Array(shot.getImageData(0, 0, width, height).data.buffer)
-      );
+    ({ shot, probe, clip: { x, y, width, height } }) => {
+      const { data } = shot.getImageData(0, 0, width, height);
       const box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
-      ringed.forEach((px, i) => {
-        if (px === bare[i]) return;
+      for (let i = 0; i < width * height; i++) {
+        if (probe.ink.some((c, k) => Math.abs(data[i * 4 + k] - c) > probe.slack)) continue;
         const at = { x: x + (i % width), y: y + Math.floor(i / width) };
         box.left = Math.min(box.left, at.x);
         box.top = Math.min(box.top, at.y);
         box.right = Math.max(box.right, at.x + 1);
         box.bottom = Math.max(box.bottom, at.y + 1);
-      });
+      }
       return box;
     },
-    { on, off, clip }
+    { shot, probe: RING_PROBE, clip }
   );
   // An element taller than the room between the bars cannot show both its ends.
   const owed = ring.bottom - ring.top > ring.between ? sides.slice(0, 2) : sides;
@@ -3318,23 +3309,6 @@ test('in a short window every link of the burger panel can be reached', async ({
   expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
 });
 
-test('a focused link is never wholly under the nav bar or the statusline', async ({ page }) => {
-  // WCAG 2.2 SC 2.4.11, https://www.w3.org/WAI/WCAG22/Techniques/css/C43.
-  await page.emulateMedia(SYNC_MOTION);
-  await page.goto('./contributing/');
-  const under = await page.evaluate(() => {
-    const top = document.querySelector('.nav')!.getBoundingClientRect().bottom;
-    const bottom = document.getElementById('statusline')!.getBoundingClientRect().top;
-    const links = [...document.querySelectorAll<HTMLElement>('.prose a')];
-    return [...links, ...links.toReversed()].flatMap((a) => {
-      a.focus();
-      const r = a.getBoundingClientRect();
-      return r.bottom <= top || r.top >= bottom ? [a.textContent] : [];
-    });
-  });
-  expect(under).toEqual([]);
-});
-
 for (const [device, viewport] of [
   ['desktop', { width: 1280, height: 720 }],
   ['phone', { width: 390, height: 844 }],
@@ -3365,21 +3339,26 @@ for (const [device, viewport] of [
         const missing = await ringSidesMissing(page);
         if (missing.length > 0) cut.push(`${stop}: ${missing.join(', ')}`);
       };
-      for (;;) {
-        await page.keyboard.press('Tab');
-        if (await page.evaluate(() => document.activeElement === document.body)) break;
-        await grade();
-        // An arrow key alone reaches a tab's mates.
-        const mates = await page.evaluate(
-          () =>
-            document.activeElement!.closest('[role="tablist"]')?.querySelectorAll('[role="tab"]')
-              .length ?? 0
-        );
-        for (let i = 1; i < mates; i++) {
-          await page.keyboard.press('ArrowRight');
+      const walk = async (key: 'Tab' | 'Shift+Tab') => {
+        for (;;) {
+          await page.keyboard.press(key);
+          if (await page.evaluate(() => document.activeElement === document.body)) break;
           await grade();
+          // An arrow key alone reaches a tab's mates.
+          const mates = await page.evaluate(
+            () =>
+              document.activeElement!.closest('[role="tablist"]')?.querySelectorAll('[role="tab"]')
+                .length ?? 0
+          );
+          for (let i = 1; i < mates; i++) {
+            await page.keyboard.press('ArrowRight');
+            await grade();
+          }
         }
-      }
+      };
+      await walk('Tab');
+      // Only on the way back up does a stop come in under the nav bar; every page shares that bar.
+      if (path === './contributing/') await walk('Shift+Tab');
       const panels = await page
         .locator('[aria-expanded="false"]:visible')
         .evaluateAll((openers) => openers.map((el) => el.getAttribute('aria-controls')!));
