@@ -332,8 +332,8 @@ pub enum TextRole {
 
 impl TextRun {
     /// Each of `runs` that is set, with where `place` sets it: a run yields
-    /// to one before it that it `meets` there, since on a grid wider than the
-    /// one the runs were laid out on the star would write over the brand
+    /// to one before it that it `meets` there, since where the sign holds few
+    /// cells the star would write over the brand
     /// (`no_run_overprints_another_on_its_line`). Each painter's grid brings
     /// its own `place` and `meets`.
     pub fn set_first<P>(

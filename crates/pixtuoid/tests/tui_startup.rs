@@ -136,8 +136,10 @@ struct Office {
     /// What the terminal types: when, the bytes, and whether they answer a query.
     send: mpsc::Sender<(Instant, Vec<u8>, bool)>,
     master: Box<dyn portable_pty::MasterPty + Send>,
-    /// After the terminal, so it drops after it: on macOS it can't end before
-    /// the terminal reads what it wrote or closes.
+    /// After the terminal, so it drops after it: it leads its session, and on
+    /// macOS such a process can't end before the terminal reads what it wrote
+    /// or closes
+    /// (<https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_exit.c#L2296-L2330>).
     child: Reaped,
     seen: Arc<Mutex<Seen>>,
     /// Whether the terminal reads no more: its pty closed, or it `stalled`.
@@ -156,8 +158,8 @@ impl Office {
     /// Start `run` (an [`common::isolated`] `run`) on a pty whose terminal
     /// replies with `answer`, each reply `link_rtt` after its query, in order,
     /// and wait until the office is past its queries and every reply is in.
-    /// Over ssh, where the graphics probe isn't asked: the truecolor and sync
-    /// queries are the whole startup.
+    /// Over ssh, where a `run` that names no look isn't asked for graphics: the
+    /// truecolor and sync queries are its whole startup.
     fn start(mut run: std::process::Command, link_rtt: Duration, answer: Answer) -> Self {
         run.env("TERM", "xterm-256color")
             .env("SSH_CONNECTION", "10.0.0.2 51234 10.0.0.1 22");
@@ -463,8 +465,8 @@ fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
     seed_config(home.path());
     let office = common::isolated(&["run"], home.path());
     let pid = home.path().join("office.pid");
-    // Under a shell, as from a prompt: on macOS a process that leads its
-    // terminal's session can't end before the terminal reads what it wrote.
+    // Under a shell, as from a prompt: leading the session itself, it couldn't
+    // end here on macOS ([`Office::child`]).
     let mut run = std::process::Command::new("/bin/sh");
     run.args(["-c", r#"sh -c 'echo $$ > "$0"; exec "$@"' "$@"; :"#, "sh"])
         .arg(&pid)

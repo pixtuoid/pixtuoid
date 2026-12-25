@@ -555,16 +555,15 @@ fn the_signs_text_keeps_inside_its_frame_on_every_cell() {
         38,
     ));
     for (w, h, lines) in [
-        // iTerm2's default font, then WezTerm's, at 2x: narrower than a unit,
-        // so a line's first cell can start on the frame, and three places a
-        // row apart in the office skip one here.
+        // Narrower than a unit, so a line's first cell can start on the frame,
+        // and three places a row apart in the office skip one here.
         (14, 28, 3),
         (14, 34, 3),
         (15, 32, 3),
         (7, 14, 3),
         (10, 20, 3),
-        // kitty's defaults, at 2x and on Linux at 1x: wider than a unit, so
-        // the sign holds fewer cells than it is units wide.
+        // Wider than a unit, so the sign holds fewer cells than it is units
+        // wide.
         (14, 25, 3),
         (9, 18, 3),
         (17, 37, 3),

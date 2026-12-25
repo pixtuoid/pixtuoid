@@ -2972,10 +2972,9 @@ fn a_held_clock_leaves_the_wall_sign_no_half_turned_roll() {
         paused: true,
         ..Conditions::default()
     };
-    assert_eq!(
-        sign(paused),
-        sign(Conditions::default().with_motion(Motion::Still))
-    );
+    let rest = sign(Conditions::default().with_motion(Motion::Still));
+    assert_ne!(sign(Conditions::default()), rest, "premise: mid-roll");
+    assert_eq!(sign(paused), rest);
 }
 
 /// A room nothing moves in between beats paints just past the next turn of

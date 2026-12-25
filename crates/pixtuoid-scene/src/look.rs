@@ -683,7 +683,7 @@ impl Raster {
         }
     }
 
-    /// Paint the next cutaway frame whole: the frame-pacing bench's worst case.
+    /// Paint the next cutaway frame whole.
     #[doc(hidden)]
     pub fn forget_shown(&mut self) {
         if let Some(cutaway) = &mut self.cutaway {

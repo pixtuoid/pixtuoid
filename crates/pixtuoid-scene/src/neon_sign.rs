@@ -471,7 +471,8 @@ pub struct BoardContext<'a> {
     /// How long the office has been up.
     pub uptime_secs: u64,
     /// The drawn floor's `FloorPlace::of_floors`, `(floor, floors)` counted
-    /// from 1; `None` draws none.
+    /// from 1; `None` draws none. Yields second: the sign over the elevator
+    /// names the floor too.
     pub of_floors: Option<(usize, usize)>,
     /// The day's count in words, which yields first when the row can't hold it.
     pub headline: Option<&'a str>,
@@ -496,16 +497,10 @@ pub fn build_board(
         headline,
         gateway,
     } = context;
-    let mut context = vec![BoardSegment::new(
-        format!("up {}", compact_hms(uptime_secs)),
-        BoardTone::Dim,
-    )];
-    if let Some((floor, floors)) = of_floors {
-        context.push(BoardSegment::new(
-            format!("  F{floor}/{floors}"),
-            BoardTone::Dim,
-        ));
-    }
+    let dim = |text| BoardSegment::new(text, BoardTone::Dim);
+    let uptime = dim(format!("up {}", compact_hms(uptime_secs)));
+    let place = of_floors.map(|(floor, floors)| dim(format!("  F{floor}/{floors}")));
+    let headline = headline.map(|headline| dim(format!("  {headline}")));
     let chip = gateway.map_or_else(Vec::new, |state| {
         let tone = gateway_tone(state);
         vec![
@@ -514,19 +509,14 @@ pub fn build_board(
             BoardSegment::new(format!("gw {}", gateway_label(state)), tone),
         ]
     });
-    let headline = headline
-        .map(|headline| BoardSegment::new(format!("  {headline}"), BoardTone::Dim))
-        .filter(|headline| {
-            let row = [&context[..], std::slice::from_ref(headline), &chip[..]].concat();
-            segs_cells(&row) <= room
-        });
-    context.extend(headline);
-    context.extend(chip);
+    let row = |yielding: &[BoardSegment]| [std::slice::from_ref(&uptime), yielding, &chip].concat();
+    let mut yielding: Vec<BoardSegment> = place.into_iter().chain(headline).collect();
+    while segs_cells(&row(&yielding)) > room && yielding.pop().is_some() {}
     BoardModel {
         brand: BoardSegment::new(BOARD_BRAND, BoardTone::Brand),
         star: board_star(),
         mood: board_mood_at(counts, motion.beat(now).ms(), room),
-        context,
+        context: row(&yielding),
     }
 }
 
@@ -1214,6 +1204,26 @@ mod tests {
 
         let over = "x".repeat(room + 1);
         assert_eq!(text_of(&context_with(&over, gateway)), without);
+    }
+
+    /// The floor yields next, on a row whose cells are wider than a unit; a
+    /// gateway's fault never does.
+    #[test]
+    fn the_floor_yields_before_the_row_runs_onto_the_frame() {
+        let row = |room| {
+            let context = BoardContext {
+                uptime_secs: (12 * 60 + 34) * 60,
+                of_floors: Some((1, 2)),
+                headline: Some("38 tool calls"),
+                gateway: Some(DaemonState::Down),
+            };
+            let now = SystemTime::UNIX_EPOCH;
+            text_of(&build_board(counts(1, 0, 0), context, room, Motion::Full, now).context)
+        };
+        let whole = "up 12h34m  F1/2  \u{2b22}gw down";
+        assert_eq!(row(crate::display::text::cells(whole).into()), whole);
+        let narrower = usize::from(crate::display::text::cells(whole)) - 1;
+        assert_eq!(row(narrower), "up 12h34m  \u{2b22}gw down");
     }
 
     fn board_of(today: Option<Today>) -> String {

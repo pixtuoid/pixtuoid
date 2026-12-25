@@ -235,9 +235,11 @@ impl FrameOut {
     pub(crate) fn present(&self) -> std::io::Result<()> {
         let mut held = self.held();
         held.holding = false;
-        // A terminal draws its window again even for a write that changes no cell:
-        // <https://github.com/kovidgoyal/kitty/blob/1dadc7931b7ccfa1b05d2fbe044e1c094e766862/kitty/screen.c#L4145-L4150>,
-        // <https://github.com/ghostty-org/ghostty/blob/83fb95624b0439ee660c2679b43b38c8b63769cd/src/termio/Termio.zig#L714-L716>.
+        // Even one that changes no cell has the terminal draw its window again:
+        // kitty as its synchronized update ends
+        // (<https://github.com/kovidgoyal/kitty/blob/1dadc7931b7ccfa1b05d2fbe044e1c094e766862/kitty/screen.c#L4145-L4150>),
+        // Ghostty for any output
+        // (<https://github.com/ghostty-org/ghostty/blob/83fb95624b0439ee660c2679b43b38c8b63769cd/src/termio/Termio.zig#L714-L716>).
         let drawn = held.frame.strip_prefix(BEGIN_SYNC).unwrap_or(&held.frame);
         if drawn.is_empty() || drawn == UNCHANGED.as_slice() {
             held.frame.clear();

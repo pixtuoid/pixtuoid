@@ -94,9 +94,9 @@ impl Pick {
 }
 
 impl Terminal {
-    /// The terminal its own name gives, else, where it gave none, the one of
-    /// those that give none `env` names: a terminal inherits the environment
-    /// of the shell it was started from, and ssh and Docker pass none of it on.
+    /// The terminal its own `name` gives. Where it gave none, `env` is trusted
+    /// for the two known to give none alone: a terminal inherits the
+    /// environment of the shell it was started from.
     fn of(name: Option<&str>, env: &TermEnv) -> Self {
         let Some(name) = name else {
             return match env.term_program.as_deref() {
@@ -217,7 +217,7 @@ pub(crate) fn probe(ask: bool) -> Probe {
         return Probe::NotQueried;
     }
     let env = TermEnv::read();
-    if env.tmux_client && tmux_passthrough() == Some(false) {
+    if passthrough_off(&env, tmux_passthrough) {
         return Probe::TmuxPassthroughOff;
     }
     let query = query(&env);
@@ -259,11 +259,16 @@ fn reads_shared_memory() -> bool {
     answered == Some(true) && reader.answer().kitty
 }
 
+/// Whether tmux says that our pane passes no picture on, as `read` finds it.
+/// Asked only of a tmux client (`$TMUX`): without it — a tmux `TERM` carried
+/// over ssh — a bare `tmux` answers for whatever server this host runs.
+fn passthrough_off(env: &TermEnv, read: impl FnOnce() -> Option<bool>) -> bool {
+    env.tmux_client && read() == Some(false)
+}
+
 /// Our pane's `allow-passthrough`, inherited value included
 /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#show-options>, `-A`); `None` when tmux cannot
-/// say. Asked only of a tmux client (`$TMUX`): without it — a tmux `TERM`
-/// carried over ssh — a bare `tmux` answers for whatever server this host
-/// runs.
+/// say.
 fn tmux_passthrough() -> Option<bool> {
     let out = std::process::Command::new("tmux")
         .args(["show-options", "-Apv", "allow-passthrough"])
@@ -651,6 +656,15 @@ mod tests {
         assert!(detected(&answer("", KITTY), &pane, None).tmux);
         assert!(pane.link().tmux);
         assert!(query(&pane).starts_with("\x1bPtmux;"), "{:?}", query(&pane));
+    }
+
+    /// A tmux `TERM` without `$TMUX`, as carried over ssh, names no server this
+    /// process runs in.
+    #[test]
+    fn passthrough_is_read_only_for_a_tmux_clients_own_pane() {
+        let carried = env("tmux-256color", "");
+        assert!(!passthrough_off(&carried, || Some(false)));
+        assert!(passthrough_off(&client(carried), || Some(false)));
     }
 
     /// The same `TERM`/`TERM_PROGRAM` test ratatui-image applies.

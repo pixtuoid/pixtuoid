@@ -440,8 +440,7 @@ impl OfficeSession {
         Some((&mut view.floor, &mut self.office))
     }
 
-    /// Every floor grown so far, for what reaches all of them at once (the
-    /// pacing bench's whole repaint).
+    /// Every floor grown so far, for what reaches all of them at once.
     #[doc(hidden)]
     pub fn floors_mut(&mut self) -> impl Iterator<Item = &mut PerFloor> {
         self.views.iter_mut().map(|view| &mut view.floor)

@@ -446,8 +446,8 @@ fn env_set(name: &str) -> bool {
     pixtuoid_core::platform::path_env(name).is_some()
 }
 
-/// The terminal's own name and whether this runs inside tmux, read as the
-/// probe reads them: what a run's frame pacing is reported under.
+/// `$TERM_PROGRAM` and whether this runs inside tmux: what a run's frame
+/// pacing is reported under.
 pub(crate) fn terminal_and_tmux() -> (Option<String>, bool) {
     let env = TermEnv::read();
     let tmux = env.tmux();
