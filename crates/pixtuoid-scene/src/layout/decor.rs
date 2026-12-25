@@ -154,7 +154,7 @@ pub struct FurnitureDef {
     /// south row derive from this; the mask derives from `footprint`.
     pub visual: Size,
     /// The agent occupies `pos` DIRECTLY (sprite renders ON the furniture), so
-    /// its visitor is drawn there and not on the cell its walk ended at. NOT "a human can sit here", and NOT capacity: a
+    /// its visitor is drawn there and not at its trip's `dest`. NOT "a human can sit here", and NOT capacity: a
     /// phone booth renders stand-beside yet holds exactly one caller, so capacity
     /// lives on the separate [`exclusive`](Self::exclusive) field. This is the set
     /// `seated_foot_cell` switches on (its `unreachable!` arm keeps the two in step).

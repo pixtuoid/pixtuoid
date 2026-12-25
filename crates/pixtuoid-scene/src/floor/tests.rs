@@ -920,64 +920,6 @@ fn light_snap_to_vacant_forces_min_level() {
 }
 
 #[test]
-fn coffee_record_stamps_only_new_carriers_and_evict_follows_the_scene() {
-    let id = AgentId::from_parts("claude-code", "coffee-test");
-    let t0 = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let t1 = t0 + std::time::Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS / 2);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    assert_eq!(coffee.map().get(&id), Some(&t0), "a new carrier is stamped");
-    coffee.record([id], t1);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "an already-recorded carrier keeps its original fetch stamp"
-    );
-    let empty = SceneState::new([8; MAX_FLOORS]);
-    coffee.evict_missing(&empty);
-    assert!(coffee.map().is_empty());
-}
-
-#[test]
-fn coffee_second_trip_after_steam_window_restamps() {
-    let id = AgentId::from_parts("claude-code", "coffee-refetch");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    let within = t0 + Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS - 1);
-    coffee.record([id], within);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "a re-report within the steam window keeps the original stamp"
-    );
-    let refetch = t0 + Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS);
-    coffee.record([id], refetch);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&refetch),
-        "a fetch after the steam window expired must restamp"
-    );
-}
-
-#[test]
-fn coffee_record_keeps_stamp_on_a_backward_clock_step() {
-    // An NTP/suspend step makes `duration_since` err, which must read as
-    // not-expired: the two forward tests can't catch a treat-error-as-expired
-    // regression because their `duration_since` never errs.
-    let id = AgentId::from_parts("claude-code", "coffee-backclock");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    coffee.record([id], t0 - Duration::from_secs(10));
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "a backward clock step must keep the original stamp, not rewind it"
-    );
-}
-
-#[test]
 fn floor_capacity_clamps_to_zero_on_a_too_small_buffer() {
     use crate::layout::Viewport;
     assert_eq!(floor_capacity(Viewport::full(3, 3), 0), 0);

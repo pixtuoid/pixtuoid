@@ -177,11 +177,7 @@ pub(crate) enum Pose {
         dest: Point,
     },
     /// Walking along the current leg, drawn on the segment it is on.
-    Walking {
-        segment: crate::physics::Segment,
-        /// Whether the agent renders holding a coffee on this leg.
-        carrying_coffee: bool,
-    },
+    Walking { segment: crate::physics::Segment },
     /// Standing at a random cubicle_aisle point (not at any waypoint).
     AimlessAt {
         /// Layout-pixel point the agent ambled to.
@@ -200,8 +196,6 @@ pub(crate) struct LegPose {
     pub(crate) from: Point,
     pub(crate) to: Point,
     pub(crate) progress: LegProgress,
-    /// Whether the agent renders holding a coffee on this leg.
-    pub(crate) carrying_coffee: bool,
 }
 
 /// Per-(agent, cycle) seed for `pick_aimless_dest`.

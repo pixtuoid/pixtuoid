@@ -3,8 +3,8 @@
 //!
 //! The waypoint's `pos` is the furniture's geometric CENTER, which for obstacle
 //! furniture is a blocked cell — an agent can't stand on it. [`approach_cells`]
-//! answers the nearest cell its legs reach, clear of the art, on each side the
-//! furniture is used from.
+//! answers the nearest cell its legs reach on each side the furniture is used
+//! from.
 
 use std::ops::RangeInclusive;
 

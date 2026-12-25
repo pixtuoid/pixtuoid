@@ -935,6 +935,18 @@ fn spot_claims_ignores_a_seated_agents_stale_target() {
     );
 }
 
+/// One in a pointer's hand is off its trip, so whoever wants the seat may take it.
+#[test]
+fn a_lifted_sitter_gives_up_its_seat() {
+    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
+    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
+    let mut walks = HashMap::from([(sitter, tripping_at(sitter, 3, WaypointKind::MeetingChair))]);
+    assert!(spot_claims(&walks, me).holds(3), "premise: it sits there");
+    let hand = Point { x: 0, y: 0 };
+    walks.get_mut(&sitter).expect("inserted").carry(hand);
+    assert!(!spot_claims(&walks, me).holds(3));
+}
+
 /// Everyone drawn to a shared machine gets a place of their own there, and
 /// whoever finds it full goes on to the next destination.
 #[test]

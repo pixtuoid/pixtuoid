@@ -15,7 +15,7 @@ use crate::anim::Motion;
 use crate::layout::{HomeDesk, Point, SceneLayout, WaypointKind};
 use crate::pathfind::Router;
 use crate::pose::{
-    SpotClaims, WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms, resolve_wander_target,
+    Pose, SpotClaims, WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms, resolve_wander_target,
     seated_dwell_ms, stale_resume_gap_ms, takes_trip,
 };
 use crate::pose::{desk_leg_endpoint, route_jittered};
@@ -127,16 +127,6 @@ impl WanderKind {
             WanderKind::Aimless => crate::pose::Pose::AimlessAt { dest },
         }
     }
-
-    pub(crate) fn carries_coffee(self) -> bool {
-        matches!(
-            self,
-            WanderKind::Named {
-                kind: WaypointKind::Pantry,
-                ..
-            }
-        )
-    }
 }
 
 /// The elastic cyclic-wander timeline state machine for one agent (desk →
@@ -185,6 +175,10 @@ pub struct WalkState {
     /// walking; the walkable debug layer draws it.
     pub(crate) walk_path: Option<Vec<Point>>,
 
+    /// A coffee is in its hand: from the counter, or off its desk on its way
+    /// out, until it next sits at its desk.
+    pub(crate) coffee_in_hand: bool,
+
     /// Lifted by a pointer, and walking home after: overrides the wander and
     /// the state's pose until it arrives.
     pub(crate) lifted: Option<Lifted>,
@@ -202,25 +196,14 @@ pub(crate) enum Lifted {
 }
 
 impl Default for WalkState {
-    /// A fresh `WalkState`. Both wander instants are `UNIX_EPOCH` so
-    /// `advance_wander` detects a bootstrap agent via the sentinel.
     fn default() -> Self {
         Self {
             entry: None,
             exit: None,
             snap_back: None,
-            wander: WanderState {
-                cycle_n: 0,
-                phase: WanderPhase::Seated,
-                phase_started_at: SystemTime::UNIX_EPOCH,
-                // Placeholder — replaced on first WalkingOut transition.
-                target: WanderTarget {
-                    dest: Point { x: 0, y: 0 },
-                    kind: WanderKind::Aimless,
-                },
-                last_advanced_at: SystemTime::UNIX_EPOCH,
-            },
+            wander: WanderState::fresh(),
             walk_path: None,
+            coffee_in_hand: false,
             lifted: None,
         }
     }
@@ -249,12 +232,33 @@ impl WalkState {
     /// In a pointer's hand, its feet at `at`, which ends its trip.
     pub(crate) fn carry(&mut self, at: Point) {
         self.lifted = Some(Lifted::Held(at));
-        self.wander.target.kind = WanderKind::Aimless;
+        self.wander = WanderState::fresh();
     }
 
     /// Set down at `at`, to walk home from there.
     pub(crate) fn set_down(&mut self, at: Point) {
         self.lifted = Some(Lifted::Dropped(at));
+        // One lifted and set down between two steps was never carried.
+        self.wander = WanderState::fresh();
+    }
+
+    /// Moves its coffee as `pose` has it: into its hand at the counter, and
+    /// onto its desk as it sits there. `leaves_with_one` where it walks out with
+    /// a coffee to its name. Whether it just fetched one.
+    pub(crate) fn move_coffee(&mut self, pose: &Pose, leaves_with_one: bool) -> bool {
+        let at_counter = matches!(
+            pose,
+            Pose::AtWaypoint {
+                kind: WaypointKind::Pantry,
+                ..
+            }
+        );
+        let fetched = at_counter && !self.coffee_in_hand;
+        self.coffee_in_hand = match pose {
+            Pose::SeatedIdle | Pose::SeatedTyping => false,
+            _ => self.coffee_in_hand || at_counter || leaves_with_one,
+        };
+        fetched
     }
 
     /// On a new layout: fresh, as a floor fitted there directly finds it, but
@@ -269,6 +273,22 @@ impl WalkState {
 }
 
 impl WanderState {
+    /// Seated, both instants at the sentinel [`advance_wander`] bootstraps from,
+    /// so its clock starts once it next sits idle at its desk.
+    pub(crate) fn fresh() -> Self {
+        Self {
+            cycle_n: 0,
+            phase: WanderPhase::Seated,
+            phase_started_at: SystemTime::UNIX_EPOCH,
+            // Placeholder — replaced on first WalkingOut transition.
+            target: WanderTarget {
+                dest: Point { x: 0, y: 0 },
+                kind: WanderKind::Aimless,
+            },
+            last_advanced_at: SystemTime::UNIX_EPOCH,
+        }
+    }
+
     /// When the current phase began.
     #[doc(hidden)]
     pub fn phase_started_at(&self) -> SystemTime {

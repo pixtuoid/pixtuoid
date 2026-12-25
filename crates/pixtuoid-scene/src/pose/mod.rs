@@ -14,7 +14,7 @@ use pixtuoid_core::state::{ActivityState, AgentSlot};
 
 use crate::physics::{Segment, WalkIntent, WalkProfile, walk_arrived, walk_progress};
 use crate::walk::{
-    LegPlan, Lifted, Planner, Settle, WalkLeg, WalkState, WanderKind, WanderPhase, advance_wander,
+    LegPlan, Lifted, Planner, Settle, WalkLeg, WalkState, WanderPhase, WanderState, advance_wander,
 };
 use crate::walkable::WalkableMask;
 
@@ -316,6 +316,9 @@ fn routed_pose(
             Some(ReEnter::Live(at)) => departure(at, walk, (approach, chair_settle)),
             _ => (door, None),
         };
+        // An office shown again after another cancels an exit with the state as
+        // old as before, which reads as no fresh start.
+        walk.wander = WanderState::fresh();
         walk.entry = Some(WalkLeg::set_off(
             &mut rctx.planner,
             &layout.walkable,
@@ -346,7 +349,7 @@ fn routed_pose(
     if !matches!(slot.state, ActivityState::Idle)
         && let Some(walk) = rctx.walks.get_mut(&slot.agent_id)
     {
-        walk.wander.target.kind = WanderKind::Aimless;
+        walk.wander = WanderState::fresh();
     }
 
     Some(match slot.state {
@@ -372,7 +375,6 @@ fn routed_pose(
                             from: approach,
                             to: dest,
                             progress: wf.progress,
-                            carrying_coffee: false,
                         },
                         settle,
                     )
@@ -385,7 +387,6 @@ fn routed_pose(
                     (pose, Some(wf.kind.seat().unwrap_or(wf.dest)))
                 }
                 WanderPhase::WalkingBack(_) => {
-                    let carrying_coffee = wf.kind.carries_coffee();
                     let seat = wf.kind.seat();
                     let settle = Settle::from_pair(seat, chair_settle);
                     route_walking_pose(
@@ -396,7 +397,6 @@ fn routed_pose(
                             from: wf.dest,
                             to: approach,
                             progress: wf.progress,
-                            carrying_coffee,
                         },
                         settle,
                     )
@@ -484,23 +484,16 @@ fn leg_pose(
     let LegPlan {
         from, to, settle, ..
     } = leg.plan;
-    // Off a trip cut short on its way back, what it fetched is still in hand.
-    let carrying_coffee = rctx.walks.get(&slot.agent_id).is_some_and(|walk| {
-        matches!(walk.wander.phase, WanderPhase::WalkingBack(_))
-            && walk.wander.target.kind.carries_coffee()
-    });
     let pose = LegPose {
         from,
         to,
         progress: walk_progress(&leg.profile, elapsed_ms),
-        carrying_coffee,
     };
     Some(route_walking_pose(slot, layout, rctx, pose, settle))
 }
 
 /// `slot`'s pose while a pointer holds it, or on its walk home from where it
-/// was set down, `desk` its desk; `None` once home, or never lifted. Home, its
-/// wander restarts seated from `now`, so the timeline it missed cannot teleport it.
+/// was set down, `desk` its desk; `None` once home, or never lifted.
 fn lifted_pose(
     slot: &AgentSlot,
     now: SystemTime,
@@ -539,9 +532,6 @@ fn lifted_pose(
         // Its way in now, so the one it was lifted off never resumes.
         walk.entry = Some(leg);
         walk.snap_back = None;
-        walk.wander.phase = WanderPhase::Seated;
-        walk.wander.phase_started_at = now;
-        walk.wander.last_advanced_at = now;
     }
     pose
 }
@@ -562,12 +552,7 @@ fn route_walking_pose(
 ) -> (Pose, Option<Point>) {
     let router = &mut *rctx.planner.router;
     let walks = &mut *rctx.walks;
-    let LegPose {
-        from,
-        to,
-        progress,
-        carrying_coffee,
-    } = leg;
+    let LegPose { from, to, progress } = leg;
 
     let mut path = route_jittered(router, &layout.walkable, slot.agent_id, from, to);
     match settle {
@@ -591,13 +576,7 @@ fn route_walking_pose(
     };
     walks.entry(slot.agent_id).or_default().walk_path = Some(path);
     let at = segment.at();
-    (
-        Pose::Walking {
-            segment,
-            carrying_coffee,
-        },
-        Some(at),
-    )
+    (Pose::Walking { segment }, Some(at))
 }
 
 /// Half-range (px) of the per-agent routing aim's jitter — the offset spans

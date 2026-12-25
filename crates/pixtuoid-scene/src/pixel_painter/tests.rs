@@ -9,8 +9,8 @@ use crate::display::pen::test_density;
 use crate::floor::{FloorInputs, PetInputs};
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::layout::{HomeDesk, Point, Size, sort_row_at};
-use crate::pack::Piece;
 use crate::pack::desk_art_top;
+use crate::pack::{Piece, Walk};
 use crate::physics::LegProgress;
 use crate::pose;
 use crate::sim::anchors::{
@@ -5649,7 +5649,6 @@ fn only_a_placement_that_breathes_takes_the_breath() {
     };
     let walker = place(Pose::Walking {
         segment: crate::physics::Segment::straight(mid, mid, LegProgress::ZERO),
-        carrying_coffee: false,
     });
     let idler = place(Pose::AimlessAt { dest: mid });
     let sitter = place(Pose::SeatedTyping);
@@ -5691,7 +5690,6 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
         Pose::SeatedIdle,
         Pose::Walking {
             segment: crate::physics::Segment::straight(mid, mid, LegProgress::ZERO),
-            carrying_coffee: false,
         },
         Pose::Held { at: mid },
         Pose::Held { at: rim },
@@ -5749,19 +5747,149 @@ fn pantry_goers(layout: &SceneLayout) -> (usize, Vec<pixtuoid_core::AgentId>) {
     (pantry, goers)
 }
 
-/// The coffee an agent fetches is in its hand all the way home and on its desk
-/// from there, whether it strolls home with it or is called to work on the way.
+/// What cuts a coffee run short, on the first frame `at` a pose of the agent's.
+#[derive(Debug, Clone, Copy)]
+enum Cut {
+    Never,
+    CalledToWork {
+        at: fn(&crate::pose::Pose) -> bool,
+    },
+    Lifted {
+        at: fn(&crate::pose::Pose) -> bool,
+    },
+    /// Out, and back a second later as nothing of its state changed.
+    OutAndBack {
+        at: fn(&crate::pose::Pose) -> bool,
+    },
+}
+
+/// An agent's coffee is in its hand from the counter until it sits at its desk,
+/// and on its desk from there, whatever comes between.
 #[test]
-fn a_coffee_on_its_way_to_the_desk_is_not_on_it_yet() {
-    for called in [false, true] {
-        bring_a_coffee_home(called);
+fn a_coffee_is_in_the_hand_or_on_the_desk() {
+    use crate::layout::WaypointKind;
+    use crate::pose::Pose;
+    let at_counter: fn(&Pose) -> bool = |p| {
+        let pantry = WaypointKind::Pantry;
+        matches!(p, Pose::AtWaypoint { kind, .. } if *kind == pantry)
+    };
+    let walking: fn(&Pose) -> bool = |p| matches!(p, Pose::Walking { .. });
+    for cut in [
+        Cut::Never,
+        Cut::CalledToWork { at: at_counter },
+        Cut::CalledToWork { at: walking },
+        Cut::Lifted { at: at_counter },
+        Cut::Lifted { at: walking },
+        Cut::OutAndBack { at: at_counter },
+        Cut::OutAndBack { at: walking },
+    ] {
+        bring_a_coffee_home(cut);
     }
 }
 
-/// One coffee run, frame by frame until its agent sits at its desk again,
-/// `called` to work once the coffee is in hand.
-fn bring_a_coffee_home(called: bool) {
+/// One that takes the cup off its desk on its way out, and is back before it is
+/// gone, brings the same coffee back.
+#[test]
+fn a_cancelled_exit_brings_the_desks_cup_back() {
+    use std::time::Duration;
+
+    let (mut scene, layout, id, now0, pack) = sim_rig();
+    scene.agents.get_mut(&id).expect("inserted").arrived_at = None;
+    let fetched = now0 - Duration::from_secs(crate::floor::CoffeeState::STEAM_WINDOW_SECS);
+    let mut run = CoffeeRun::new(&layout, &pack, id);
+    run.coffee.insert(id, fetched);
+    let sat = run.step(&scene, now0);
+    let cold = Some(crate::sim::Cup::Cold);
+    assert_eq!(
+        (sat.walking, sat.cup),
+        (false, cold),
+        "premise: at its desk"
+    );
+    for i in 1..crate::anim::frames_in(Duration::from_secs(20)) {
+        let now = now0 + crate::anim::PAINT_FRAME * i;
+        let slot = scene.agents.get_mut(&id).expect("inserted");
+        slot.exiting_at = (i < crate::anim::frames_in(Duration::from_secs(1)))
+            .then_some(now0 + crate::anim::PAINT_FRAME);
+        let seen = run.step(&scene, now);
+        if !seen.walking {
+            assert!(i > 1, "premise: it set off");
+            assert_eq!(seen.cup, cold, "the same coffee");
+            return;
+        }
+        assert_eq!((seen.in_hand, seen.cup), (true, None), "frame {i}");
+    }
+    panic!("it never sat down again");
+}
+
+/// One agent's coffee, followed frame by frame.
+struct CoffeeRun<'a> {
+    layout: &'a SceneLayout,
+    pack: &'a OfficeArt,
+    id: pixtuoid_core::AgentId,
+    coffee: crate::floor::CoffeeState,
+    owned: OwnedSimStores,
+}
+
+/// Where a frame draws an agent and its coffee.
+struct Seen {
+    pose: crate::pose::Pose,
+    walking: bool,
+    in_hand: bool,
+    cup: Option<crate::sim::Cup>,
+}
+
+impl<'a> CoffeeRun<'a> {
+    fn new(layout: &'a SceneLayout, pack: &'a OfficeArt, id: pixtuoid_core::AgentId) -> Self {
+        Self {
+            layout,
+            pack,
+            id,
+            coffee: crate::floor::CoffeeState::default(),
+            owned: OwnedSimStores::new(),
+        }
+    }
+
+    fn step(&mut self, scene: &SceneState, now: SystemTime) -> Seen {
+        let frame = sim_step(
+            &mut self.owned.stores(),
+            SimInputs {
+                world: FloorInputs {
+                    scene: &crate::floor::project_floor_scene(scene, 0),
+                    now,
+                    conditions: crate::floor::Conditions::default(),
+                    pets: PetInputs::default(),
+                },
+                pack: self.pack,
+                layout: self.layout,
+                coffee: self.coffee.map(),
+                door_anim_max_ms: 0,
+            },
+        );
+        for id in &frame.new_coffee_carriers {
+            self.coffee.insert(*id, now);
+        }
+        let pose = frame.poses[&self.id].expect("it has a desk");
+        let desk = scene.agents[&self.id].desk.expect("holds a desk").index.0;
+        let drawn = &frame.characters[0];
+        Seen {
+            pose,
+            walking: matches!(pose, crate::pose::Pose::Walking { .. }),
+            // Seen from behind, a figure hides what it holds.
+            in_hand: [
+                Piece::HoldingCoffee,
+                Walk::WalkingCoffee.piece(),
+                Walk::WalkingBack.piece(),
+            ]
+            .contains(&drawn.anim_name),
+            cup: frame.desks[desk].cup,
+        }
+    }
+}
+
+/// One coffee run, frame by frame until its agent sits at its desk again.
+fn bring_a_coffee_home(cut: Cut) {
     use crate::anim::{PAINT_FRAME, frames_in};
+    use crate::interact::Figure;
     use crate::pose::Pose;
     use std::time::Duration;
 
@@ -5770,55 +5898,58 @@ fn bring_a_coffee_home(called: bool) {
     scene.agents.clear();
     let mut slot = make_slot(id, ActivityState::Idle);
     (slot.state_started_at, slot.arrived_at) = (now0, None);
-    let desk = slot.desk.expect("holds a desk").index.0;
     scene.agents.insert(id, slot);
-    let mut coffee = crate::floor::CoffeeState::default();
-    let mut owned = OwnedSimStores::new();
-    let mut carried = false;
+    let mut run = CoffeeRun::new(&layout, &pack, id);
+    let mut fetched = false;
+    let mut cut_at = None;
     for i in 0..frames_in(Duration::from_secs(80)) {
         let now = now0 + PAINT_FRAME * i;
-        let frame = sim_step(
-            &mut owned.stores(),
-            SimInputs {
-                world: FloorInputs {
-                    scene: &crate::floor::project_floor_scene(&scene, 0),
-                    now,
-                    conditions: crate::floor::Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                pack: &pack,
-                layout: &layout,
-                coffee: coffee.map(),
-                door_anim_max_ms: 0,
-            },
-        );
-        let (carries, cup) = (!frame.new_coffee_carriers.is_empty(), frame.desks[desk].cup);
-        if carried || carries {
-            let on_its_way = matches!(frame.poses[&id], Some(Pose::Walking { .. }));
-            assert_eq!(
-                (carries, cup.is_some()),
-                (on_its_way, !on_its_way),
-                "in hand, on the desk: frame {i}, called {called}"
-            );
+        let seen = run.step(&scene, now);
+        fetched |= matches!(seen.pose, Pose::AtWaypoint { .. });
+        if !fetched {
+            continue;
         }
-        coffee.record(frame.new_coffee_carriers.iter().copied(), now);
-        if carried
-            && matches!(
-                frame.poses[&id],
-                Some(Pose::SeatedIdle | Pose::SeatedTyping)
-            )
-        {
-            assert_eq!(cup, Some(crate::sim::Cup::Steaming), "it set the cup down");
+        if matches!(seen.pose, Pose::SeatedIdle | Pose::SeatedTyping) {
+            let steaming = Some(crate::sim::Cup::Steaming);
+            assert_eq!(seen.cup, steaming, "{cut:?}: it set the cup down");
+            assert_eq!(cut_at.is_some(), !matches!(cut, Cut::Never), "{cut:?}");
             return;
         }
-        if called && carries && !carried {
-            let slot = scene.agents.get_mut(&id).expect("inserted");
-            slot.state = ActivityState::Running { item: None };
-            slot.state_started_at = now + PAINT_FRAME;
+        // A figure in a pointer's hand hangs with empty arms.
+        let in_hand = !matches!(seen.pose, Pose::Held { .. });
+        assert_eq!(
+            (seen.in_hand, seen.cup),
+            (in_hand, None),
+            "{cut:?}, frame {i}: {:?}",
+            seen.pose
+        );
+        let slot = scene.agents.get_mut(&id).expect("inserted");
+        let since = cut_at.map(|at| i - at);
+        let second = frames_in(Duration::from_secs(1));
+        match cut {
+            Cut::CalledToWork { at } if cut_at.is_none() && at(&seen.pose) => {
+                slot.state = ActivityState::Running { item: None };
+                slot.state_started_at = now + PAINT_FRAME;
+                cut_at = Some(i);
+            }
+            Cut::Lifted { at } if cut_at.is_none() && at(&seen.pose) => {
+                let hand = Point { x: 60, y: 60 };
+                run.owned.grip.held = Some((Figure::Agent(id), hand));
+                cut_at = Some(i);
+            }
+            Cut::Lifted { .. } if since == Some(second) => {
+                let held = run.owned.grip.held.take().expect("still in hand");
+                run.owned.grip.dropped.push(held);
+            }
+            Cut::OutAndBack { at } if cut_at.is_none() && at(&seen.pose) => {
+                slot.exiting_at = Some(now + PAINT_FRAME);
+                cut_at = Some(i);
+            }
+            Cut::OutAndBack { .. } if since == Some(second) => slot.exiting_at = None,
+            _ => {}
         }
-        carried |= carries;
     }
-    panic!("it never brought a coffee home");
+    panic!("{cut:?}: it never brought a coffee home");
 }
 
 /// Two idle agents meet at the pantry counter, each followed frame by frame

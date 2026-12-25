@@ -106,12 +106,13 @@ fn the_entry_walk_keys_on_arrival_not_age() {
     assert_eq!(door(&seated), 0, "and stays shut for one already in");
 }
 
-#[test]
-fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
-    // Unlike the hand-injected snap-back tests, this drives the real AtWaypoint
-    // arm — the one seated departure the WalkingBack Settle machinery misses.
-    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let l = layout();
+/// `slot` idle and out on a couch at `now`, drawn there once: its stores, and
+/// the cell it sat down from.
+fn sitting_out(
+    slot: &AgentSlot,
+    now: SystemTime,
+    l: &SceneLayout,
+) -> (RouteRig<StubRouter>, Point) {
     let desk = l.home_desks[0];
     // Distinct seat vs approach cells, both far from the desk chair (snap arms).
     let seat = Point {
@@ -124,12 +125,11 @@ fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
     };
     let mut rig = RouteRig::new(StubRouter::straight());
 
-    let idle = entry_slot(now - Duration::from_secs(60));
     let mut walk = WalkState::default();
     walk.wander.phase = crate::walk::WanderPhase::AtWaypoint(walk_profile(
         100,
         WalkIntent::WanderBack,
-        idle.agent_id,
+        slot.agent_id,
     ));
     walk.wander.phase_started_at = now;
     walk.wander.last_advanced_at = now; // pin the phase (advance_wander no-ops at now)
@@ -141,12 +141,20 @@ fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
             seat: Some(seat),
         },
     };
-    rig.walks.insert(idle.agent_id, walk);
-    match derive_with_routing(&idle, now, &l, &mut rig.rctx()) {
+    rig.walks.insert(slot.agent_id, walk);
+    match derive_with_routing(slot, now, l, &mut rig.rctx()) {
         Some(Pose::AtWaypoint { .. }) => {}
         other => panic!("expected AtWaypoint pose, got {other:?}"),
     }
+    (rig, approach)
+}
 
+#[test]
+fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let l = layout();
+    let idle = entry_slot(now - Duration::from_secs(60));
+    let (mut rig, approach) = sitting_out(&idle, now, &l);
     let running = running_slot(now, now - Duration::from_secs(60));
     let leaving = AgentSlot {
         exiting_at: Some(now),
@@ -176,6 +184,30 @@ fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
             assert_eq!(route[..2], [at, approach], "called {why}: {route:?}");
         }
     }
+}
+
+/// An exit cut a trip short, and one cancelled brings its agent to its desk, not
+/// out again to where it was, its state as old as before.
+#[test]
+fn a_cancelled_exit_ends_the_trip_it_cut_short() {
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let l = layout();
+    let idle = entry_slot(now - Duration::from_secs(60));
+    let (mut rig, _) = sitting_out(&idle, now, &l);
+    let leaving = AgentSlot {
+        exiting_at: Some(now),
+        ..idle.clone()
+    };
+    derive_with_routing(&leaving, now + PAINT_FRAME, &l, &mut rig.rctx());
+    let mut home = 0;
+    for i in 2..frames_in(Duration::from_secs(10)) {
+        match derive_with_routing(&idle, now + PAINT_FRAME * i, &l, &mut rig.rctx()) {
+            Some(Pose::SeatedIdle) => home += 1,
+            Some(Pose::Walking { .. }) if home == 0 => {}
+            pose => panic!("frame {i}, {home} of them at its desk: {pose:?}"),
+        }
+    }
+    assert!(home > 0, "it never came home");
 }
 
 /// A walk out takes the place of the walk home it cuts off, which an agent back
@@ -1933,7 +1965,6 @@ fn route_walking_pose_straight_leg_is_drawn_at_the_lerp_and_records_its_route() 
             from,
             to,
             progress: LegProgress::of(1, 2),
-            carrying_coffee: false,
         },
         Settle::None,
     );
@@ -2022,7 +2053,6 @@ fn route_walking_pose_measures_travelled_along_the_whole_route() {
                 from: a,
                 to: c,
                 progress: t,
-                carrying_coffee: false,
             },
             Settle::None,
         );
