@@ -443,7 +443,7 @@ pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::Pi
         let theirs = std::fs::OpenOptions::new()
             .read(true)
             // `Stdio::piped` opens this end synchronous
-            // (https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sys/process/windows/child_pipe.rs#L158-L180),
+            // (https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/process/windows/child_pipe.rs#L158-L180),
             // where even a question about it waits for the read pending on it
             // (https://devblogs.microsoft.com/oldnewthing/20130822-00/?p=3433):
             // OpenClaw's gateway reads its stdin, and its spawn broker, which
@@ -807,7 +807,7 @@ mod tests {
         let theirs = OwnedHandle::from(theirs).into_raw_handle();
         // Not std's read, which aborts the process on an overlapped handle once
         // the question signals it
-        // (https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sys/pal/windows/handle.rs#L241-L283):
+        // (https://github.com/rust-lang/rust/blob/1.100.1/library/std/src/sys/pal/windows/handle.rs#L241-L283):
         // this one is pending from here on.
         // SAFETY: a live pipe handle, which nothing else owns now.
         let mut read = unsafe { NamedPipeClient::from_raw_handle(theirs) }
