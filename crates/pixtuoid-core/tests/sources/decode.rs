@@ -504,50 +504,21 @@ fn ag_tool_result_emits_tool_use_end() {
 }
 
 #[test]
-fn ag_ask_permission_and_question_emits_user_action_request() {
+fn an_agy_permission_question_starts_its_call_then_waits_on_it() {
     let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-
-    let v_perm = serde_json::json!({
+    let step = serde_json::json!({
         "step_index": 4,
         "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "ask_permission", "args": { "Reason": "read a file" } }
-        ]
+        "tool_calls": [{ "name": "ask_permission", "args": {} }]
     });
-    let events_perm = antigravity::decode_ag_line(transcript, "antigravity", v_perm);
-    assert_eq!(events_perm.len(), 1);
-    match &events_perm[0] {
-        AgentEvent::UserActionRequest {
-            reason,
-            tool_use_id,
-            ..
-        } => {
-            assert_eq!(reason.as_deref(), Some("asking permission"));
-            assert_eq!(tool_use_id.as_deref(), Some("ag-5"));
-        }
-        other => panic!("expected UserActionRequest, got {other:?}"),
-    }
-
-    let v_quest = serde_json::json!({
-        "step_index": 5,
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "ask_question", "args": { "questions": [] } }
-        ]
-    });
-    let events_quest = antigravity::decode_ag_line(transcript, "antigravity", v_quest);
-    assert_eq!(events_quest.len(), 1);
-    match &events_quest[0] {
-        AgentEvent::UserActionRequest {
-            reason,
-            tool_use_id,
-            ..
-        } => {
-            assert_eq!(reason.as_deref(), Some("asking permission"));
-            assert_eq!(tool_use_id.as_deref(), Some("ag-6"));
-        }
-        other => panic!("expected UserActionRequest, got {other:?}"),
-    }
+    let events = antigravity::decode_ag_line(transcript, "antigravity", step);
+    assert!(
+        matches!(&events[..], [
+            AgentEvent::ToolUseStart { tool_use_id: Some(start), .. },
+            AgentEvent::UserActionRequest { reason: Some(why), tool_use_id: Some(wait), .. },
+        ] if start == "ag-5" && wait == "ag-5" && why == "ask_permission"),
+        "{events:?}"
+    );
 }
 
 #[test]
