@@ -107,9 +107,10 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
   `scripts/crop-snapshot.py`, then read the PNG. The loop is in
   `.claude/skills/beautify-decoration/SKILL.md`.
 - A green preflight is not a green PR; CI is the gate. A PR's pushes run only
-  the light tier. The full tier runs on `main` and in the merge queue
+  the light tier. The full tier runs in the merge queue and, but for
+  `site.yml`'s `check`, on `main`
   ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges), `ci.yml`'s
-  `tier` job).
+  `full`).
 - Advisory, never gating: `just mutants`, `just bench`, `just bench-pacing`,
   CodSpeed, and `fuzz.yml`. A fuzz crash's input is its run's
   `crashes-<target>` artifact, and `just fuzz <target> <file>` replays it.

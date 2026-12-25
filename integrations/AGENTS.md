@@ -65,8 +65,10 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
   - `eslint` and `typescript` stay within the installed
     `@raycast/eslint-config`'s peerDependencies ranges; read them before a
     bump.
-  - `@types/node` stays on its current major: `.github/dependabot.yml` ignores
-    its major updates, and minors still flow.
+  - `@types/node`, and `mise.toml`'s `node`, which CI tests the extension on,
+    stay on the major of Raycast's Node runtime
+    ([its changelog](https://developers.raycast.com/misc/changelog)), so
+    `.github/dependabot.yml` ignores `@types/node`'s major updates.
   - `@raycast/api`'s exact `@types/node` peer is not a pin the manifest must
     equal: it also lists `@types/node` as a dependency
     (`raycast/package-lock.json`'s `node_modules/@raycast/api` entry, installed
@@ -91,12 +93,3 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
   with an exact-version `allowScripts`, enforced in CI by the npm version
   `setup-npm` installs from `site/package.json`'s `packageManager`. Review
   them with `npm install-scripts ls`.
-- `npm audit` documents no per-advisory ignore, and `--audit-level` is "the
-  minimum level of vulnerability for `npm audit` to exit with a non-zero exit
-  code" ([npm-audit](https://docs.npmjs.com/cli/v12/commands/npm-audit/#audit-level)). So
-  if an unfixable advisory recurs here, restore the per-advisory allow-list
-  script (`raycast/scripts/audit-adjudicated.mjs`, deleted in #856) rather
-  than loosen `--audit-level`: hiding one advisory that way stops its whole
-  severity band from failing the audit.
-  - Unfixable is realistic: a transitive chain we own no link of.
-  - An `overrides` patch can green the audit over code that throws (#792).

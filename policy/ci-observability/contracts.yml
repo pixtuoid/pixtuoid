@@ -399,7 +399,7 @@
     them all through require-jobs, which counts skipped and cancelled as red.
   assert: |
     (.jobs.gate // .jobs.required) as $agg
-    | ((.jobs | keys) - ["gate", "required", "tier"]) == ($agg.needs | sort)
+    | ((.jobs | keys) - ["gate", "required"]) == ($agg.needs | sort)
       and $agg.if == "${{ always() }}"
       and ($agg | has("continue-on-error") | not)
       and ([$agg.steps[]
@@ -463,20 +463,19 @@
 - id: only-the-queue-buys-the-full-tier
   file: .github/workflows/ci.yml
   why: >-
-    `tier` alone decides which PR runs gets the full tier's Windows, macOS and
+    `full` alone decides which PR runs gets the full tier's Windows, macOS and
     release runners; a PR outside the queue, or a fork naming its branch
     `mergify/merge-queue/…`, that claimed it would bring back the starvation
     two-step CI removes.
   assert: |
-    [.jobs.tier.steps[] | select(.id == "tier") | .env.FULL]
+    [.jobs[].with.full | select(. != null)] | unique
     == ["${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}"]
   break:
     - |
-      .jobs.tier.steps |= map(if .id == "tier" then .env.FULL = "${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'mergify/merge-queue/') }}" else . end)
+      (.jobs[].with.full | select(. != null)) = "${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'mergify/merge-queue/') }}"
     - |
-      .jobs.tier.steps |= map(if .id == "tier" then .env.FULL = "${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/') && github.event.pull_request.head.repo.full_name == github.repository) }}" else . end)
-    - |
-      .jobs.tier.steps |= map(if .id == "tier" then .env.FULL = "true" else . end)
+      (.jobs[].with.full | select(. != null)) = "${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/') && github.event.pull_request.head.repo.full_name == github.repository) }}"
+    - .jobs.site.with.full = true
 
 # ── Publishing
 

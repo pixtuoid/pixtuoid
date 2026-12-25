@@ -9,11 +9,11 @@ slow-timeout = { period = "60s", terminate-after = 3 }
 [profile.ci]
 fail-fast = false
 
-# These assert wall-clock bounds on a CHILD PROCESS's spawn+exit; under the
-# fully-parallel suite on a loaded machine, exec/dyld scheduling jitter alone
+# The shim's tests hold a CHILD PROCESS's spawn+exit to wall-clock bounds; under
+# the fully-parallel suite on a loaded machine, exec/dyld scheduling jitter alone
 # blows the bound, so give them the machine to themselves.
 [[profile.default.overrides]]
-filter = 'test(_exits_zero_without_blocking) | test(_within_watchdog_bound) | test(_and_ignores_stdin)'
+filter = 'package(pixtuoid-hook) & kind(test)'
 threads-required = "num-cpus"
 
 # Same load-sensitivity as the shim bounds above: this pair spawns a real

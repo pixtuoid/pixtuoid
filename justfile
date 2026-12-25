@@ -609,11 +609,12 @@ _toolchain-covers version name:
 # (the link docs.rs would render broken). The broken/private intra-doc-link
 # classes are already `deny` in `[workspace.lints.rustdoc]`; `-D warnings` adds
 # bare URLs, invalid HTML, redundant links, and any future rustdoc lint. "Every
-# item" spans every unit rustdoc renders: the `pixtuoid` bin, the examples, and
+# item" spans every unit rustdoc renders: the `pixtuoid` bin, the examples,
+# pixtuoid-core's `harness`, which no default feature turns on, and
 # each `DOC_TARGETS` triple, whose `cfg` arms the host pass compiles out
 # (`cfg(target_os = "linux")` arms render only in CI); (2) RUN the doctests —
 # nextest does not.
-[doc('Doc gate: cargo doc (private items, bin, examples, DOC_TARGETS) with -D warnings + the doctests nextest skips (CI-only)')]
+[doc('Doc gate: cargo doc (private items, bin, examples, core harness, DOC_TARGETS) with -D warnings + the doctests nextest skips (CI-only)')]
 [group('rust')]
 doc-check: (_targets DOC_TARGETS)
     #!/usr/bin/env bash
@@ -631,6 +632,7 @@ doc-check: (_targets DOC_TARGETS)
         doc --workspace ${target:+--target "$target" --no-default-features --features pixtuoid/audio}
     done
     doc --workspace --examples
+    doc -p pixtuoid-core --features harness
     cargo test --doc --workspace
 
 [private]
@@ -1017,7 +1019,7 @@ workspace-version:
 [doc('Cross-compile a release for ONE target triple (release.yml build matrix)')]
 [group('release')]
 build-target target:
-    cargo build --release --target "$1"
+    cargo build --release -p pixtuoid -p pixtuoid-hook --target "$1"
 
 # Globbed, not listed, so a font embedded later ships its notice too: a font's
 # notice is any .txt under the `fonts/` beside it.

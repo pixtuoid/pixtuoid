@@ -5,22 +5,13 @@ inputs:
   directory:
     description: 'The project directory, holding package.json and package-lock.json'
     required: true
-  node-version-file:
-    description: 'The file naming the project''s Node (the default is the repository''s); feeds setup-node and the output below'
-    default: 'mise.toml'
-
-outputs:
-  node-version:
-    description: 'The Node in effect — withastro/action runs its own Node setup and would otherwise pick a different one'
-    value: ${{ steps.node.outputs.node-version }}
 
 runs:
   using: 'composite'
   steps:
-    - id: node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version-file: ${{ inputs.node-version-file }}
+        node-version-file: mise.toml
         cache: npm
         cache-dependency-path: ${{ inputs.directory }}/package-lock.json
     # A Node major's bundled npm can predate the complete allowScripts

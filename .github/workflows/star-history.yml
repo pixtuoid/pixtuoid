@@ -33,8 +33,9 @@ jobs:
   chart:
     name: render and publish
     # A fork would force-push a `star-history` branch into its own repo on every
-    # cron. Gated by id, as release-plz.yml is.
-    if: github.repository_id == '1245333424'
+    # cron. Gated by id, as release-plz.yml is. A dispatch from another branch
+    # would publish that branch's render.
+    if: github.repository_id == '1245333424' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

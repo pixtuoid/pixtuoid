@@ -57,7 +57,7 @@
   },
   "devDependencies": {
     "@raycast/eslint-config": "^2.2.0",
-    "@types/node": "^22.20.8",
+    "@types/node": "^26.6.5",
     "@types/react": "^19.3.4",
     "eslint": "^10.17.0",
     "json-schema-to-typescript": "^16.0.0",
@@ -68,7 +68,6 @@
     "minimatch": "^11.0.1"
   },
   "scripts": {
-    "audit": "npm audit --audit-level=low",
     "build": "ray build",
     "dev": "ray develop",
     "lint": "ray lint",

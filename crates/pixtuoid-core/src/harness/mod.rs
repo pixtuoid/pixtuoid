@@ -489,7 +489,7 @@ fn recorded_bytes(root: &Path, file: &Path) -> std::io::Result<(Capture, PathBuf
     Ok((capture, listed, bytes))
 }
 
-/// The capture under `root` that owns `file`, one [`captures`] lists whose
+/// The capture under `root` that owns `file`, one [`captures()`] lists whose
 /// provenance parses, and the path it lists `file` at ([`Capture::files`]):
 /// any other file is no recording. Canonical, so no link or `..` reaches out
 /// of one.

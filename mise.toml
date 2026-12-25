@@ -14,7 +14,8 @@ ruff = "latest"
 # `node-version-file`. A major, not `latest`: setup-node's `latest` is
 # nodejs.org's newest entry
 # (https://github.com/actions/setup-node/blob/v7.1.0/src/distributions/official_builds/official_builds.ts#L175-L181),
-# prereleases included (https://nodejs.org/dist/index.json).
+# prereleases included (https://nodejs.org/dist/index.json). raycast.yml tests the
+# extension on it, so it also stays on the major integrations/AGENTS.md names.
 node = "26"
 cargo-binstall = "latest"
 cargo-deny = "latest"

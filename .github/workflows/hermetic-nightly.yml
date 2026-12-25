@@ -202,15 +202,15 @@ jobs:
   # read-only token; `file` only carries the plan out.
   triage:
     name: plan the hermetic issues
-    needs: drift
+    needs: [drift, bump]
     # A dispatch on a branch is a pre-merge proof, not the nightly's verdict.
-    # A clean night closes issues, so this plans whatever the legs reported,
-    # failed or not.
+    # A clean night closes issues, so this plans whatever the legs and the bumps
+    # came to, failed or not.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: macos-latest
     timeout-minutes: 20
     permissions:
-      actions: read # the legs' jobs, which say whether a runner took each
+      actions: read # the run's jobs: whether a runner took each, and which bump failed
       contents: read
       issues: read
     steps:
