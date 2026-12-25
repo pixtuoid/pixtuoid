@@ -63,6 +63,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::TaskDrain,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            refused_questions_are_hook_silent: false,
         },
         // `ask_question` (<https://antigravity.google/docs/hooks#interaction-and-media>), and
         // `ask_permission`, which that list omits but agy 1.5.20's linux-x64 binary declares.

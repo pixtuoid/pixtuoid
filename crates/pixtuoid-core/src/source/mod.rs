@@ -118,12 +118,11 @@ pub enum AgentEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         copy_id: Option<CopyId>,
     },
-    /// A tool call finished, or a wait keyed on its request's own id ended
-    /// (opencode's form).
+    /// A tool call finished, or a wait keyed on a form's id ended (opencode).
     ToolUseEnd {
         /// The acting agent.
         agent_id: AgentId,
-        /// The id that ended: the call's, or the request's own.
+        /// The id that ended: the call's, or the form's.
         tool_use_id: Option<String>,
     },
     /// A call about to run, named by its tool: a pending call a request can
@@ -181,7 +180,7 @@ pub enum AgentEvent {
         reason: Option<String>,
         /// The id whose end answers it: the gated call's, when the wire names
         /// one (omp `tool_approval_requested`, kimi `tool_call_id`), or the
-        /// request's own, when its answer names that (opencode `form.created`).
+        /// form's, when its answer names that (opencode `form.created`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tool_use_id: Option<String>,
         /// The gated tool's wire name, when the wire names one: a request
@@ -375,7 +374,7 @@ pub enum AgentEvent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RequestKeys {
-    /// The gated call's id, or the request's own where its end names that.
+    /// The gated call's id, or the form's where its end names that.
     pub tool_use_id: Option<String>,
     /// The gated tool's wire name.
     pub tool_name: Option<String>,

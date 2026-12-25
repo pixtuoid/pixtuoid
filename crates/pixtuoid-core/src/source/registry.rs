@@ -155,6 +155,10 @@ pub(crate) struct SourceCaps {
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.
     pub(crate) brackets_turns: bool,
+    /// Does a question the CLI refuses end with no hook saying so? Then its
+    /// agent's next pre-use ends it, unless a transcript names its call: a
+    /// source may set this only if no call starts while a question is open.
+    pub(crate) refused_questions_are_hook_silent: bool,
 }
 
 /// What a subagent dispatch's end says about its child; where it says the
@@ -208,6 +212,7 @@ impl SourceCaps {
         child_end_inference: ChildEndInference::None,
         child_hooks_unnamed: false,
         brackets_turns: false,
+        refused_questions_are_hook_silent: false,
     };
 
     /// The short-idle-reaper policy, derived: it pays off only where the sweep

@@ -332,6 +332,26 @@ trust_level = "trusted"
             ],
             turn: Turn::PROFILE,
         },
+        // The default mode refuses the cell's question without asking anybody
+        // (`codex-rs/core/src/tools/handlers/request_user_input.rs:70-72` at
+        // `rust-v0.180.0`), and no hook says so.
+        Scenario {
+            name: "ask-refused",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn {
+                args: &CODE_MODE,
+                ..Turn::PROFILE
+            },
+        },
         Scenario {
             name: "code-mode-failure",
             shape: Shape::ToolRun,

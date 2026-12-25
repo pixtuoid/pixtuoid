@@ -1281,6 +1281,123 @@ fn codex(r: &mut Reducer, scene: &mut SceneState, at: SystemTime) -> AgentId {
     id
 }
 
+/// `id`'s wait on the question `call` asks in turn `t1`.
+fn question(id: AgentId, call: &str) -> AgentEvent {
+    let mut keys = RequestKeys::default();
+    keys.tool_use_id = Some(call.into());
+    keys.turn = Some(turn("t1"));
+    AgentEvent::user_action_request(id, Some("request_user_input".into()), keys)
+}
+
+/// A codex agent in turn `t1`, which its rollout opened, asking `calls` in turn.
+fn asking(calls: &[&str], at: SystemTime) -> (Reducer, SceneState, AgentId) {
+    let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
+    let id = codex(&mut r, &mut scene, at);
+    let opened = turn_start_event(id, "t1");
+    apply(&mut r, &mut scene, opened, at, Transport::Jsonl);
+    for call in calls {
+        let asks = pending(id, call, "request_user_input", "t1");
+        for ev in [asks, question(id, call)] {
+            apply(&mut r, &mut scene, ev, at, Transport::Hook);
+        }
+        assert!(requires_action(&scene, id), "{call} asked");
+    }
+    (r, scene, id)
+}
+
+#[test]
+fn a_question_codex_refused_ends_at_its_agents_next_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&["q1"], t0);
+    let next = pending(id, "c1", "Bash", "t1");
+    apply(&mut r, &mut scene, next, t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "q1 was refused");
+    let late = question(id, "q1");
+    apply(&mut r, &mut scene, late, t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "q1 is over");
+}
+
+#[test]
+fn a_question_codex_refused_and_took_again_ends_with_its_answer() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&["q1", "q2"], t0);
+    tool_use_end(&mut r, &mut scene, id, Some("q2"), t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "the user answered q2");
+}
+
+/// Its cell's yield, another agent's call, another turn's, its own replay and
+/// the late pre-use of a call already over each leave the answer outstanding.
+#[test]
+fn a_codex_question_waits_through_what_its_agent_did_not_call_next() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&["q1"], t0);
+    tool_use_end(&mut r, &mut scene, id, Some("c0"), t0, Transport::Hook);
+    let cell = Some("cell");
+    tool_use_start(&mut r, &mut scene, id, cell, cell, t0, Transport::Jsonl);
+    tool_use_end(&mut r, &mut scene, id, cell, t0, Transport::Jsonl);
+    assert!(requires_action(&scene, id), "its cell yielded");
+    let child = AgentId::from_parts("codex", "child");
+    start_as_at(&mut r, &mut scene, child, "codex", t0);
+    for (agent, call, tool, k) in [
+        (child, "c1", "Bash", "t1"),
+        (id, "c2", "Bash", "t2"),
+        (id, "q1", "request_user_input", "t1"),
+        (id, "c0", "Bash", "t1"),
+    ] {
+        let ev = pending(agent, call, tool, k);
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+        assert!(requires_action(&scene, id), "{call} of {agent:?} in {k}");
+    }
+}
+
+/// The model's own question holds codex's direct calls, not those an earlier
+/// cell still makes, and the rollout names it.
+#[test]
+fn a_codex_question_the_rollout_names_waits_through_a_cells_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&["q1"], t0);
+    let (q1, tool) = (Some("q1"), Some("request_user_input"));
+    tool_use_start(&mut r, &mut scene, id, q1, tool, t0, Transport::Jsonl);
+    let next = pending(id, "c1", "Bash", "t1");
+    apply(&mut r, &mut scene, next, t0, Transport::Hook);
+    assert!(requires_action(&scene, id), "q1 still waits");
+    tool_use_end(&mut r, &mut scene, id, q1, t0, Transport::Jsonl);
+    assert!(!requires_action(&scene, id), "the rollout ended q1");
+}
+
+#[test]
+fn a_question_whose_refusal_would_report_its_end_waits_through_the_next_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
+    let id = AgentId::from_parts("kimi", "s1");
+    start_as_at(&mut r, &mut scene, id, "kimi", t0);
+    let mut keys = RequestKeys::default();
+    keys.tool_use_id = Some("q1".into());
+    for ev in [
+        pending(id, "q1", "AskUserQuestion", "t1"),
+        AgentEvent::user_action_request(id, Some("AskUserQuestion".into()), keys),
+        pending(id, "c1", "Bash", "t1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "q1 still waits");
+}
+
+/// Two commands run side by side, so one's start answers no approval.
+#[test]
+fn a_codex_approval_waits_through_its_agents_next_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&[], t0);
+    for ev in [
+        pending(id, "c1", "Bash", "t1"),
+        asked(id, "Bash", "t1"),
+        pending(id, "c2", "apply_patch", "t1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "c1 still waits for approval");
+}
+
 #[test]
 fn a_keyed_turn_end_settles_its_turn_once() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));

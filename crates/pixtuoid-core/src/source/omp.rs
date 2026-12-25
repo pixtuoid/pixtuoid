@@ -96,6 +96,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            refused_questions_are_hook_silent: false,
         },
         // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
         asking_tools: &["ask"],

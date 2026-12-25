@@ -78,6 +78,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            refused_questions_are_hook_silent: false,
         },
         // A question fires `waiting_for_user`.
         asking_tools: &[],

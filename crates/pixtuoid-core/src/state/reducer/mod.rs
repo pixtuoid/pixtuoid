@@ -462,8 +462,14 @@ impl Reducer {
                 self.apply_tool_use_end(scene, agent_id, ended, from, now);
             }
             // Its call's record took its name and turn in the pre-pass, which
-            // is all a pre-use says.
-            AgentEvent::ToolUsePending { .. } => {}
+            // is all the pre-use of a call already over says.
+            AgentEvent::ToolUsePending { .. } if !observed.is_some_and(|o| o.registered) => {}
+            AgentEvent::ToolUsePending {
+                agent_id,
+                tool_use_id,
+                turn,
+                ..
+            } => self.end_questions_before(scene, agent_id, &tool_use_id, turn.as_ref(), now),
             AgentEvent::TurnStart { agent_id, turn } => {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
@@ -792,6 +798,36 @@ impl Reducer {
             *today = Some(Today::new(day, 0, 0));
         }
         today.as_mut()
+    }
+
+    /// The pre-use of pending `call` in `turn` ends each earlier question it
+    /// proves over, as its own end would
+    /// ([`SourceCaps::refused_questions_are_hook_silent`]).
+    fn end_questions_before(
+        &mut self,
+        scene: &mut SceneState,
+        agent_id: AgentId,
+        call: &str,
+        turn: Option<&TurnKey>,
+        now: SystemTime,
+    ) {
+        let Some(source) = (scene.agents.get(&agent_id))
+            .and_then(|slot| crate::source::registry::descriptor_for(&slot.source))
+            .filter(|source| source.caps().refused_questions_are_hook_silent)
+        else {
+            return;
+        };
+        let over: Vec<Arc<str>> = (self.corr.calls.pending_in(&agent_id, turn))
+            .take_while(|p| **p.call != *call)
+            .filter(|p| !p.seen_on(Transport::Jsonl))
+            .filter(|p| p.tool_name.is_some_and(|tool| source.asks(tool)))
+            .map(|p| Arc::clone(p.call))
+            .collect();
+        for question in over {
+            self.corr.calls.end(&agent_id, &question);
+            let ended = Ended::Call(&question);
+            self.apply_tool_use_end(scene, agent_id, ended, Transport::Hook, now);
+        }
     }
 
     /// The `ToolUseEnd` arm, for an End delegation left to it. It

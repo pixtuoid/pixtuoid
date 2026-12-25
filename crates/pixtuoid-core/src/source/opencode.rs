@@ -75,6 +75,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::Durable,
             child_hooks_unnamed: false,
             brackets_turns: true,
+            refused_questions_are_hook_silent: false,
         },
         // A question fires `form.created`.
         asking_tools: &[],

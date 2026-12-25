@@ -82,6 +82,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`packages/session/session-persistence-jsonl/src/index.ts:1817-1819`,
             // same tag), so the plugin never sees that end.
             brackets_turns: false,
+            refused_questions_are_hook_silent: false,
         },
         // Both ask through the user-questions service
         // (`packages/interaction/tool-ask-user/src/index.ts:101`,
@@ -262,6 +263,13 @@ pub(crate) fn decode_dsh_payload(
                 non_empty(obj, k)
             });
             let event = match (outcome == Some(OUTCOME_ALLOWED), call_id()) {
+                // An asking tool asks only once approved, so the wait its
+                // `tool_call` raised lasts until its result.
+                (true, Some(_))
+                    if non_empty(obj, TOOL_NAME).is_some_and(|t| DESCRIPTOR.asks(t)) =>
+                {
+                    return Ok(Some(vec![identity()]));
+                }
                 // The resume: the gated call now runs; its `tool_call` was
                 // already streamed before the gate (`dsh/fixtures/permission-hermetic`),
                 // so only this lifts the wait.
@@ -424,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn a_question_tool_waits_on_its_call() {
+    fn an_asking_tool_waits_on_its_call() {
         for tool in ["ask_user_question", "exit_plan_mode"] {
             let evs = decode(json!({
                 "type": "tool_call", "sessionId": SID,
@@ -434,6 +442,14 @@ mod tests {
                 evs.iter().any(|e| matches!(e,
                     AgentEvent::UserActionRequest { tool_use_id: Some(t), .. } if t == "call_1")),
                 "{tool}: {evs:?}"
+            );
+            let approved = decode(json!({
+                "type": "approval_decided", "sessionId": SID,
+                "callId": "call_1", "toolName": tool, "outcome": "allowed-once",
+            }));
+            assert!(
+                matches!(&approved[..], [AgentEvent::Identity { .. }]),
+                "{tool} asks once approved: {approved:?}"
             );
         }
     }

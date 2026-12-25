@@ -14,7 +14,8 @@ use crate::state::calls::{CallLedger, PendingCall};
 /// What an end names.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Ended<'a> {
-    /// A call's own end.
+    /// The end of the id a request waits on: its call's, or its form's
+    /// (opencode).
     Call(&'a str),
     /// A tool end naming no call: its wire carries none (Reasonix's
     /// PostToolUse).

@@ -46,8 +46,8 @@ pub(crate) enum Fact<'a> {
         copy: Option<&'a CopyId>,
         detail: Option<&'a ToolDetail>,
     },
-    /// It waits on the user, under the request's own id where its wire names
-    /// one.
+    /// It waits on the user, under the id of that wait (`request_id`) where its
+    /// wire names one.
     Gate(Option<&'a str>),
     /// The user approved it, and it runs on.
     Resume,
@@ -456,9 +456,9 @@ impl CallLedger {
         observed
     }
 
-    /// `agent`'s `call` ended by an end the suppression of its child's hooks
-    /// dropped before any record met it; a call the ledger never met stays
-    /// unrecorded.
+    /// `agent`'s `call` ended by what no record met: an end the suppression of
+    /// its child's hooks dropped, or a later call that proves it over. A call
+    /// the ledger never met stays unrecorded.
     pub(crate) fn end(&mut self, agent: &AgentId, call: &str) {
         if let Some(calls) = self.calls.get_mut(agent) {
             calls.end(call);
