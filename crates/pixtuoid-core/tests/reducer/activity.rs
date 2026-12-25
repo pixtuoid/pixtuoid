@@ -2079,9 +2079,6 @@ fn feed(r: &mut Reducer, scene: &mut SceneState, evs: Vec<AgentEvent>, at: Syste
     }
 }
 
-/// Of CC's `Notification` types
-/// (<https://code.claude.com/docs/en/hooks#notification>), only those somebody
-/// must act on show a wait: `idle_prompt` follows a finished turn.
 #[test]
 fn a_cc_notification_waits_only_where_somebody_must_act() {
     use serde_json::json;
@@ -2104,8 +2101,20 @@ fn a_cc_notification_waits_only_where_somebody_must_act() {
     }
 }
 
-/// CC says a turn is over by `idle_prompt` alone of the hooks pixtuoid
-/// registers, so it also takes down a wait nothing else answered.
+#[test]
+fn a_cc_agent_needs_input_registers_no_session() {
+    use serde_json::json;
+    let mut scene = SceneState::uniform(4);
+    let notice = json!({"notification_type": "agent_needs_input", "message": "m"});
+    feed(
+        &mut Reducer::new(),
+        &mut scene,
+        cc_hook("Notification", notice),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
+    );
+    assert!(scene.agents.is_empty(), "{:?}", scene.agents);
+}
+
 #[test]
 fn a_cc_idle_prompt_ends_the_wait_its_turn_left() {
     use serde_json::json;

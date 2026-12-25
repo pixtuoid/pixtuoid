@@ -123,7 +123,7 @@ pub fn cc_id_from_path(path: &Path) -> String {
 /// (<https://code.claude.com/docs/en/hooks#hook-locations>: the `agent_id` and `agent_type`
 /// "that identify the subagent"). A main-thread event falls through
 /// (`Ok(None)`), all but its `PostToolUse`, whose dispatch's child may run on
-/// past it, and its `Notification`, whose type says what it means.
+/// past it, and its `Notification` ([`notification`]).
 pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
     use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_start};
     match hook.event {
@@ -154,7 +154,7 @@ pub(crate) fn decode_cc_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentE
     }
 }
 
-/// A `Notification`, whose type says whether somebody must act
+/// Only some types ask somebody to act
 /// (<https://code.claude.com/docs/en/hooks#notification>).
 fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
     let Some(kind) = required(hook.source, hook.event, "notification_type", |k| {
@@ -168,21 +168,22 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
     };
     let agent_id = AgentId::from_parts(hook.source, &session_id);
     let identity = || hook_identity(agent_id, hook.source, &session_id, hook.obj);
+    let wait = || {
+        AgentEvent::user_action_request(
+            agent_id,
+            non_empty(hook.obj, "message").map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
+            RequestKeys::default(),
+        )
+    };
     Ok(match kind {
         "permission_prompt"
         | "elicitation_dialog"
         | "elicitation_url_dialog"
-        | "agent_needs_input"
-        | "quota_auto_resume_stale" => vec![
-            identity(),
-            AgentEvent::user_action_request(
-                agent_id,
-                non_empty(hook.obj, "message").map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
-                RequestKeys::default(),
-            ),
-        ],
-        // "Claude finished responding about 60 seconds ago and you haven't typed
-        // since", and no background agent still runs.
+        | "quota_auto_resume_stale" => vec![identity(), wait()],
+        // Agent view sends it for another session's wait, so it registers none.
+        "agent_needs_input" => vec![wait()],
+        // No other hook pixtuoid registers (`install::claude::EVENTS`) says a
+        // turn is over.
         "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
         "auth_success"
         | "auth_storage_failure"
