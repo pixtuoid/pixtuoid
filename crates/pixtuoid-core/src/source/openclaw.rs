@@ -140,14 +140,19 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
     // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L615,
     // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L214-L219),
-    // so a gateway already running when pixtuoid boots stays invisible until then.
+    // so a gateway already running when pixtuoid boots stays invisible until its
+    // next event.
     // That is upstream's contract, not a hole to "fix" with a poll.
     let updates = match event {
         "gateway_start" => vec![DaemonPresenceUpdate::GatewayUp { pid }],
         "gateway_stop" => vec![DaemonPresenceUpdate::GatewayDown],
         "session_start" => vec![DaemonPresenceUpdate::SessionStarted],
         "session_end" => vec![DaemonPresenceUpdate::SessionEnded],
-        "before_agent_run" if is_hidden_run(obj) => vec![],
+        // No turn, but as good a sign of a live gateway as any other event.
+        "before_agent_run" if is_hidden_run(obj) => pid
+            .map(|pid| DaemonPresenceUpdate::PidSeen { pid })
+            .into_iter()
+            .collect(),
         "before_agent_run" => vec![DaemonPresenceUpdate::TurnStarted {
             turn: turn_key(obj),
         }],
@@ -265,14 +270,30 @@ mod tests {
     }
 
     #[test]
-    fn a_hidden_runs_start_is_no_turn_but_still_carries_its_pid() {
-        let prewarm = decode_full(json!({
+    fn a_hidden_runs_start_shows_its_gateway_but_no_turn() {
+        use crate::state::{DaemonState, SceneState};
+
+        let flush = decode_full(json!({
             "type": "before_agent_run",
-            "runId": "prompt-cache-keep-warm-5dc90a94",
-            "sessionId": "internal-session-effects-prompt-cache-keep-warm-5dc90a94-0123456789abcdef",
-            "_pid": 4242,
+            "runId": "8f501985-fe21-409c-8f42-2c80a185d6c7",
+            "sessionId": "internal-session-effects-8f501985-fe21-409c-8f42-2c80a185d6c7-a7697cb71ac942a4",
+            "_pid": 58444,
         }));
-        assert_eq!((prewarm.updates, prewarm.pid), (vec![], Some(4242)));
+        let instance = flush.instance.clone();
+        let mut scene = SceneState::default();
+        for msg in flush.into_msgs(SOURCE_NAME) {
+            crate::source::daemon::apply_presence(
+                &mut scene,
+                &msg.key,
+                msg.delta,
+                std::time::SystemTime::UNIX_EPOCH,
+            );
+        }
+        let gateway = scene.daemon(SOURCE_NAME, &instance).expect("a mascot");
+        assert_eq!(
+            (gateway.display_state(), gateway.current_pid),
+            (DaemonState::Idle, Some(58444))
+        );
     }
 
     #[test]

@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(run.gateway(), &stopped);
     }
 
-    /// Between turns a gateway sends nothing for as long as nobody writes to it.
+    /// Between turns a gateway can go hours without sending anything.
     #[test]
     fn an_hour_of_silence_takes_down_only_a_gateway_whose_process_is_gone() {
         use pixtuoid_core::state::DaemonState;
