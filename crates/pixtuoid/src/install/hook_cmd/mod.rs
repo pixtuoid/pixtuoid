@@ -5,9 +5,9 @@ use anyhow::Result;
 use serde_json::Value;
 
 mod windows;
-pub(crate) use windows::windows_program;
 #[cfg(windows)]
 pub(crate) use windows::windows_word;
+pub(crate) use windows::{is_windows_hook_command, windows_program};
 
 /// The DOS 8.3 short form of an existing path, `None` when the call fails. It
 /// can keep a metacharacter: a component with no short name comes back long,
