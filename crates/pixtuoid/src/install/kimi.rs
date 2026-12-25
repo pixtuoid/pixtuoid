@@ -141,8 +141,8 @@ fn flag_marker() -> String {
 /// forms are checked so a config synced across OSes still round-trips.
 fn is_managed_command(command: &str) -> bool {
     use crate::install::hook_cmd::{invokes_shim, is_windows_hook_command};
-    // Nothing else knows a shim `PIXTUOID_HOOK` renames in the Windows form, which has
-    // no stamp only the shim reads. Another program's `<path> --source kimi` matches it
+    // The Windows form has no source stamp, so a shim that `PIXTUOID_HOOK` renames is
+    // known only by its whole command. Another program's `<path> --source kimi` matches
     // too: the accepted residual.
     is_windows_hook_command(command, SOURCE_NAME)
         || (invokes_shim(command)
