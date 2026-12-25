@@ -596,7 +596,7 @@ fn resolve_hook_binary_from(
     if let Some(p) = env_hook {
         let origin = io::HOOK_OVERRIDE_ENV;
         let p = absolute_hook_override(p)?;
-        if !p.exists() {
+        if shim_is_gone(&p) {
             // tracing, not println!: install runs under the TUI alt-screen, where a stdout
             // write corrupts the frame. `?` escapes — `connect`/`setup` route to RAW stderr.
             tracing::warn!(

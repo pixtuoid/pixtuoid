@@ -3645,7 +3645,10 @@ fn converge_keeps_an_installed_shim_it_only_cannot_read() {
         assert!(unreadable.try_exists().is_err());
         let tmp = tempfile::TempDir::new().unwrap();
         let cfg = plugin_hooks_path(tmp.path());
-        install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(unreadable)).unwrap();
+        let logged = crate::test_capture::capture(|| {
+            install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(unreadable)).unwrap();
+        });
+        assert!(!logged.contains("does not exist yet"), "{logged}");
         let installed = io::read_config(&cfg).unwrap();
         std::fs::write(&cfg, drift_edit(&cfg, &installed)).unwrap();
         converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap();
