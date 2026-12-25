@@ -5,7 +5,8 @@ use std::path::Path;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    PathKind, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
+    PathKind, asked, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty,
+    required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject,
@@ -63,6 +64,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_hooks_unnamed: false,
             brackets_turns: false,
         },
+        // `ask_question` (<https://antigravity.google/docs/hooks#interaction-and-media>), and
+        // `ask_permission`, which that list omits but agy 1.5.20's linux-x64 binary declares.
+        asking_tools: &["ask_permission", "ask_question"],
         focus: FocusChannel::ShimStamp(Corroboration::Twice),
     },
     #[cfg(feature = "native")]
@@ -149,7 +153,7 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                 let name = required(SOURCE_NAME, step_type, "name", |k| tc_obj.get(k)?.as_str())
                     .unwrap_or("?");
                 let args = tc_obj.get("args");
-                out.push(decode_ag_tool_call(
+                out.extend(decode_ag_tool_call(
                     agent_id,
                     name,
                     args,
@@ -177,34 +181,23 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
     out
 }
 
-/// Decode one tool call, from either transport: a permission/question prompt
-/// becomes [`AgentEvent::UserActionRequest`], anything else a `ToolUseStart`, each keyed `tool_use_id`.
 fn decode_ag_tool_call(
     agent_id: AgentId,
     name: &str,
     args: Option<&Value>,
     tool_use_id: Option<String>,
-) -> AgentEvent {
-    // The tools that wait on the human: `ask_question`
-    // (https://antigravity.google/docs/hooks#interaction-and-media), and `ask_permission`,
-    // which that list omits but agy 1.5.20's linux-x64 binary declares.
-    if name == "ask_permission" || name == "ask_question" {
-        return AgentEvent::user_action_request(
-            agent_id,
-            Some("asking permission".to_string()),
-            RequestKeys {
-                tool_use_id,
-                ..RequestKeys::default()
-            },
-        );
-    }
+) -> Vec<AgentEvent> {
+    let keys = RequestKeys::ended_by(tool_use_id.as_deref());
+    let wait = asked(SOURCE_NAME, agent_id, name, keys, None);
     let target = ag_tool_target(args);
-    AgentEvent::ToolUseStart {
+    let mut evs = vec![AgentEvent::ToolUseStart {
         agent_id,
         tool_use_id,
         detail: Some(generic_tool_display(name, target.as_deref())),
         copy_id: None,
-    }
+    }];
+    evs.extend(wait);
+    evs
 }
 
 /// Where agy's payload names its event and session: `hookEventName` and
@@ -275,10 +268,9 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 .and_then(|t| required(SOURCE_NAME, event, "name", |k| t.get(k)?.as_str()))
                 .unwrap_or("?");
             let args = tool.and_then(|t| t.get("args"));
-            vec![
-                identity(),
-                decode_ag_tool_call(agent_id, name, args, tool_use_id),
-            ]
+            let mut evs = vec![identity()];
+            evs.extend(decode_ag_tool_call(agent_id, name, args, tool_use_id));
+            evs
         }
         "PostToolUse" => vec![
             identity(),

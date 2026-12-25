@@ -83,6 +83,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_hooks_unnamed: false,
             brackets_turns: false,
         },
+        // `AskUserQuestion` and `ExitPlanMode` each fire a `PermissionRequest`
+        // (<https://code.claude.com/docs/en/hooks#permissionrequest-decision-control>).
+        asking_tools: &[],
         focus: FocusChannel::TranscriptProbe,
     },
     #[cfg(feature = "native")]

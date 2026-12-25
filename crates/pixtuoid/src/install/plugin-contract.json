@@ -96,7 +96,10 @@
         "session.tool.input.started",
         "session.tool.success",
         "session.tool.failed",
-        "permission.asked"
+        "permission.asked",
+        "form.created",
+        "form.replied",
+        "form.cancelled"
       ],
       "consumes": [],
       "data_fields": [
@@ -107,7 +110,8 @@
         "id",
         "name",
         "action",
-        "source.id"
+        "source.id",
+        "metadata.kind"
       ],
       "turn_key": "turn"
     }

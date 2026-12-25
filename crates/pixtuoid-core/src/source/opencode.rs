@@ -76,6 +76,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_hooks_unnamed: false,
             brackets_turns: true,
         },
+        // A question fires `form.created`.
+        asking_tools: &[],
         // The plugin runs in the background server every TUI attaches to
         // (`packages/client/src/service-contender.ts:19-20` at v2.4.1), not in a TUI.
         focus: FocusChannel::ServerStamp,
@@ -93,6 +95,9 @@ const TOOL_STARTED: &str = "session.tool.input.started";
 const TOOL_SUCCESS: &str = "session.tool.success";
 const TOOL_FAILED: &str = "session.tool.failed";
 const PERMISSION_ASKED: &str = "permission.asked";
+const FORM_CREATED: &str = "form.created";
+const FORM_REPLIED: &str = "form.replied";
+const FORM_CANCELLED: &str = "form.cancelled";
 
 /// The payload's turn: an execution start's durable `seq`, which the plugin
 /// also stamps on that execution's settle; one whose start it never saw names
@@ -120,12 +125,15 @@ pub const DECODED_EVENTS: &[&str] = &[
     TOOL_SUCCESS,
     TOOL_FAILED,
     PERMISSION_ASKED,
+    FORM_CREATED,
+    FORM_REPLIED,
+    FORM_CANCELLED,
 ];
 
 /// Every `data` path the decoder reads, dotted, pinned by
-/// `every_decoded_data_field_is_read`. The plugin's `allowlisted` copies these
-/// and nothing more, which its selftest holds it to through
-/// `the_plugin_contract_is_the_committed_file`.
+/// `every_decoded_data_field_is_read`. The plugin copies these and nothing
+/// more, `metadata` off a created form alone, which its selftest holds it to
+/// through `the_plugin_contract_is_the_committed_file`.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
 pub const DECODED_DATA_FIELDS: &[&str] = &[
@@ -137,10 +145,11 @@ pub const DECODED_DATA_FIELDS: &[&str] = &[
     "name",
     "action",
     "source.id",
+    "metadata.kind",
 ];
 
-/// Where the plugin's payload names its event and session: an event's `type`, and its `data`
-/// copied field by field.
+/// Where the plugin's payload names its event and session: an event's `type`, and its `data`,
+/// or the form in a created form's, copied field by field.
 const ENVELOPE: Envelope = Envelope {
     event_field: "type",
     session_field: SessionField {
@@ -196,7 +205,8 @@ pub(crate) fn decode_oc_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             })?
         }
         TOOL_STARTED => tool_started(hook, data, at)?,
-        TOOL_SUCCESS | TOOL_FAILED => {
+        FORM_CREATED | FORM_REPLIED | FORM_CANCELLED if !is_session(hook.session()?) => vec![],
+        TOOL_SUCCESS | TOOL_FAILED | FORM_REPLIED | FORM_CANCELLED => {
             let tool_use_id = field(data, "id").map(str::to_owned);
             ended(hook, at, |agent_id| AgentEvent::ToolUseEnd {
                 agent_id,
@@ -204,6 +214,7 @@ pub(crate) fn decode_oc_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             })?
         }
         PERMISSION_ASKED => permission_asked(hook, data, at)?,
+        FORM_CREATED => form_created(hook, data, at)?,
         _ => return Ok(None),
     }))
 }
@@ -319,12 +330,37 @@ fn permission_asked(
         AgentEvent::user_action_request(
             agent_id,
             Some(reason),
-            RequestKeys {
-                tool_use_id: field(data, "source.id").map(str::to_owned),
-                ..RequestKeys::default()
-            },
+            RequestKeys::ended_by(field(data, "source.id")),
         ),
     ])
+}
+
+fn form_created(
+    hook: &Hook<'_>,
+    data: &Map<String, Value>,
+    at: Option<&str>,
+) -> Result<Vec<AgentEvent>> {
+    let (agent_id, session_id) = session(hook)?;
+    let id = required(SOURCE_NAME, FORM_CREATED, "id", |k| field(data, k));
+    let kind = field(data, "metadata.kind").unwrap_or("form");
+    Ok(vec![
+        identity(agent_id, session_id, at),
+        AgentEvent::user_action_request(
+            agent_id,
+            Some(ellipsize(kind, MAX_DECODED_FIELD_CHARS)),
+            // Its answer and its dismissal name this id alone, and either comes
+            // before the end of the call that asked
+            // (`packages/core/src/form.ts:154-215` at v2.6.6).
+            RequestKeys::ended_by(id),
+        ),
+    ])
+}
+
+/// Whether a form's owner is a session, whose every id opens so
+/// (`packages/schema/src/session-id.ts:5` at v2.6.6). An MCP server's
+/// elicitation belongs to `"global"` (`packages/schema/src/form.ts:127-131`).
+fn is_session(owner: &str) -> bool {
+    owner.starts_with("ses")
 }
 
 #[cfg(test)]
@@ -351,9 +387,9 @@ mod tests {
     /// this holds every listed path to a read, by blanking it.
     #[test]
     fn every_decoded_data_field_is_read() {
-        let full = json!({"sessionID": "s", "parentID": "p", "location": {"directory": "/r"},
+        let full = json!({"sessionID": "ses_x", "parentID": "p", "location": {"directory": "/r"},
             "model": {"id": "m"}, "id": "c", "name": "bash", "action": "shell",
-            "source": {"id": "c"}});
+            "source": {"id": "c"}, "metadata": {"kind": "question"}});
         let decoded = |ev: &str, data: &Value| {
             format!(
                 "{:?}",
@@ -462,8 +498,8 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_success_or_failure_ends_its_call() {
-        for ev in [TOOL_SUCCESS, TOOL_FAILED] {
+    fn a_settled_tool_or_form_ends_under_its_own_id() {
+        for ev in [TOOL_SUCCESS, TOOL_FAILED, FORM_REPLIED, FORM_CANCELLED] {
             let got = decode_all(json!({"type": ev, "location": {"directory": "/repo"},
                 "data": {"sessionID": "ses_x", "id": "call_abc"}}));
             assert!(
@@ -579,6 +615,32 @@ mod tests {
         assert!(
             matches!(bare, AgentEvent::UserActionRequest { reason, tool_use_id: None, .. } if reason.as_deref() == Some("permission"))
         );
+    }
+
+    #[test]
+    fn a_form_is_a_user_action_request_under_its_own_id() {
+        let form = |data: Value| decode_all(json!({"type": FORM_CREATED, "data": data}));
+        let question = form(
+            json!({"id": "frm_1", "sessionID": "ses_x", "title": "Questions",
+            "metadata": {"kind": "question", "tool": {"messageID": "msg_1", "id": "call_abc"}}}),
+        );
+        assert!(
+            matches!(&question[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
+                reason, tool_use_id: Some(id), parent_tool_use_id: None, .. }]
+                if reason.as_deref() == Some("question") && id == "frm_1"),
+            "{question:?}"
+        );
+        let bare = form(json!({"id": "frm_1", "sessionID": "ses_x"}));
+        assert!(
+            matches!(&bare[..], [_, AgentEvent::UserActionRequest { reason, .. }]
+                if reason.as_deref() == Some("form")),
+            "{bare:?}"
+        );
+        for event in [FORM_CREATED, FORM_REPLIED, FORM_CANCELLED] {
+            let elicitation =
+                json!({"type": event, "data": {"id": "frm_1", "sessionID": "global"}});
+            assert_eq!(decode_all(elicitation), [], "{event}: no session owns it");
+        }
     }
 
     #[test]

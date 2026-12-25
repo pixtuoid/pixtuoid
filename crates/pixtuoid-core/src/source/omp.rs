@@ -27,7 +27,7 @@ use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, extract_top_level_cwd,
+    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, asked, ellipsize, extract_top_level_cwd,
     first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
@@ -97,6 +97,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_hooks_unnamed: false,
             brackets_turns: false,
         },
+        // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
+        asking_tools: &["ask"],
         // The bridge extension runs IN-PROCESS (`docs/extension-loading.md:356`
         // at `v19.2.1`), so its stamped `process.pid` IS omp's own —
         // PluginStamp trust. The router stamps the kernel start marker; the
@@ -744,13 +746,6 @@ const ROLE_TOOL_RESULT: &str = "toolResult";
 /// case: it could never close its Start, leaking Running forever.
 const BLOCK_TOOL_CALL: &str = "toolCall";
 
-/// The tool that BLOCKS on human input: its `ToolUseStart` makes the ask's own
-/// tool_use_id a member of the reducer's action request, so the answer's
-/// `toolResult` resolves the Wait. The request takes as its member the call
-/// shown when it is raised, so ask pairs are appended LAST: each ask's [`AgentEvent::UserActionRequest`]
-/// directly follows its own start, never a sibling's.
-const TOOL_ASK: &str = "ask";
-
 /// The tool-call block's intent as omp resolved it: the model's `i` trimmed of
 /// trailing dots, none for a tool whose own schema owns `i`, else the one its
 /// tool derives, written before the block is persisted
@@ -908,16 +903,11 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
                             // need not be unique.
                             copy_id: entry_copy(obj, &format!("#{index}")).map(CopyId::new),
                         });
-                        if name == TOOL_ASK {
-                            out.push(AgentEvent::user_action_request(
-                                acting,
-                                Some(omp_ask_reason(omp_intent(b))),
-                                RequestKeys {
-                                    tool_use_id: Some(id.to_string()),
-                                    ..RequestKeys::default()
-                                },
-                            ));
-                        }
+                        let keys = RequestKeys::ended_by(Some(id));
+                        // An `ask`'s question sits in one HTML form
+                        // (`packages/coding-agent/src/tools/ask.ts:61-63` at
+                        // `v18.18.8`), which the intent paraphrases.
+                        out.extend(asked(source, acting, name, keys, omp_intent(b)));
                     }
                     out
                 }
@@ -990,17 +980,6 @@ fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> To
     generic_tool_display(tool, target.or(intent))
 }
 
-/// The [`AgentEvent::UserActionRequest`] reason for an `ask` round: the call's
-/// intent, else the bare tool name. The question itself sits in one HTML form
-/// (`packages/coding-agent/src/tools/ask.ts:61-63` at `v18.18.8`), which the
-/// intent paraphrases.
-fn omp_ask_reason(intent: Option<&str>) -> String {
-    intent.map_or_else(
-        || TOOL_ASK.to_owned(),
-        |i| ellipsize(i, MAX_DECODED_FIELD_CHARS),
-    )
-}
-
 /// The event an approval `record` `entry` carries for the call its `data`
 /// names: the wait, then its resume or its end (`data`'s shape:
 /// `session/tool-approval-records.ts:9-26` at v19.1.0). The call id, the tool
@@ -1042,7 +1021,7 @@ fn omp_approval(
             Some(true) => {
                 // An ask's form opens only once approved, so the wait its block
                 // raised lasts until its toolResult; this resume would lift it.
-                if tool() == TOOL_ASK {
+                if DESCRIPTOR.asks(tool()) {
                     return None;
                 }
                 AgentEvent::UserActionResolved {
@@ -1627,11 +1606,11 @@ mod tests {
             )
             .len()
         };
-        let good = turn(ROLE_ASSISTANT, BLOCK_TOOL_CALL, TOOL_ASK);
+        let good = turn(ROLE_ASSISTANT, BLOCK_TOOL_CALL, "ask");
         assert!(good > 0, "the message vocabulary decodes a turn");
         for (role, block, tool, what) in [
-            ("pxd", BLOCK_TOOL_CALL, TOOL_ASK, "role"),
-            (ROLE_ASSISTANT, "pxd", TOOL_ASK, "block type"),
+            ("pxd", BLOCK_TOOL_CALL, "ask", "role"),
+            (ROLE_ASSISTANT, "pxd", "ask", "block type"),
         ] {
             assert!(
                 turn(role, block, tool) < good,
@@ -1653,7 +1632,7 @@ mod tests {
             .iter()
             .any(|e| matches!(e, AgentEvent::UserActionRequest { .. }))
         };
-        assert!(waits(TOOL_ASK), "an ask call must gate a UserActionRequest");
+        assert!(waits("ask"), "an ask call must gate a UserActionRequest");
         assert!(
             !waits("pxd_renamed_ask"),
             "a renamed ask must not gate a UserActionRequest"
@@ -2185,7 +2164,7 @@ mod tests {
     fn an_approved_ask_keeps_its_own_wait_and_a_denied_one_ends() {
         let ask = |line: String| {
             with_data(&line, |d| {
-                d.insert("toolName".into(), json!(TOOL_ASK));
+                d.insert("toolName".into(), json!("ask"));
             })
         };
         assert!(

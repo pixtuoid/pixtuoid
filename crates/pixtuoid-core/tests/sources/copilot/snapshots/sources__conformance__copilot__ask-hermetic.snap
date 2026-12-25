@@ -1,0 +1,42 @@
+---
+source: crates/pixtuoid-core/tests/sources/conformance.rs
+expression: events
+---
+- SessionStart:
+    agent_id: 3374942572006981247
+    source: copilot
+    session_id: e105fcc2-d226-4d54-a031-4825126f39f0
+    cwd: /private/tmp/pixtuoid-capture/proj
+    parent_id: ~
+- ModelInfo:
+    agent_id: 3374942572006981247
+    model: gpt-4.1
+    effort: ~
+- Usage:
+    agent_id: 3374942572006981247
+    fresh_tokens: 18019
+    reading_id: a4970eec-0a10-410b-b328-b683c9a285b3
+- ToolUseStart:
+    agent_id: 3374942572006981247
+    tool_use_id: call_o82fw3kXuJHTnupi
+    detail:
+      Generic:
+        display: ask_user
+- UserActionRequest:
+    agent_id: 3374942572006981247
+    reason: ask_user
+    tool_use_id: call_o82fw3kXuJHTnupi
+- ToolUseEnd:
+    agent_id: 3374942572006981247
+    tool_use_id: call_o82fw3kXuJHTnupi
+- ModelInfo:
+    agent_id: 3374942572006981247
+    model: gpt-4.1
+    effort: ~
+- Usage:
+    agent_id: 3374942572006981247
+    fresh_tokens: 18025
+    reading_id: 7f31dc95-b023-40cb-883d-a78a5c53b9ec
+- SessionEnd:
+    agent_id: 3374942572006981247
+    as_child: false

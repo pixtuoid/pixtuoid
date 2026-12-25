@@ -125,7 +125,11 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: event,
     not_yet_fields: &[],
-    not_yet_literals: &[],
+    // The web app and the SDK mount `tool-ask-user`
+    // (`packages/bundle/web-app/presets/standard.patch.yml:114` at
+    // `dsh-v0.3.0-rc.4`), and the headless profile every scenario runs doesn't.
+    // `exit_plan_mode` is a plan's approval, which no shape scripts.
+    not_yet_literals: &["ask_user_question", "exit_plan_mode"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

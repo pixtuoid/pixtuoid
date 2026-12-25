@@ -32,7 +32,7 @@
 
 use crate::AgentId;
 use crate::source::decoder::Hook;
-use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, ellipsize, non_empty, required};
+use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, asked, ellipsize, non_empty, required};
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
@@ -83,6 +83,12 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // same tag), so the plugin never sees that end.
             brackets_turns: false,
         },
+        // Both ask through the user-questions service
+        // (`packages/interaction/tool-ask-user/src/index.ts:101`,
+        // `packages/plan/plan-mode/src/index.ts:354`), whose one event, a waterfall, stops at
+        // the first listener to answer (`packages/interaction/user-questions/src/types.ts:172-179`),
+        // all at `dsh-v0.3.0-rc.4`.
+        asking_tools: &["ask_user_question", "exit_plan_mode"],
         // dsh's `boot` mounts every patch-layer entry, our plugin's row
         // included, into one root `Context` in its own process
         // (`packages/boot/app-boot/src/index.ts:1220-1247` at `dsh-v0.2.2-rc.5`),
@@ -209,8 +215,10 @@ pub(crate) fn decode_dsh_payload(
         TOOL_CALL => {
             let tool_use_id = required(SOURCE_NAME, TOOL_CALL, CALL_ID, |k| non_empty(obj, k))
                 .map(str::to_string);
-            required(SOURCE_NAME, TOOL_CALL, TOOL_NAME, |k| non_empty(obj, k));
-            vec![
+            let tool = required(SOURCE_NAME, TOOL_CALL, TOOL_NAME, |k| non_empty(obj, k));
+            let keys = RequestKeys::ended_by(tool_use_id.as_deref());
+            let wait = tool.and_then(|t| asked(SOURCE_NAME, agent_id, t, keys, None));
+            let mut evs = vec![
                 identity(),
                 AgentEvent::ToolUseStart {
                     agent_id,
@@ -218,7 +226,9 @@ pub(crate) fn decode_dsh_payload(
                     detail: Some(tool_detail()),
                     copy_id: None,
                 },
-            ]
+            ];
+            evs.extend(wait);
+            evs
         }
         TOOL_RESULT => vec![
             identity(),
@@ -240,10 +250,7 @@ pub(crate) fn decode_dsh_payload(
                 AgentEvent::user_action_request(
                     agent_id,
                     Some(ellipsize(&reason, MAX_DECODED_FIELD_CHARS)),
-                    RequestKeys {
-                        tool_use_id: call_id(),
-                        ..RequestKeys::default()
-                    },
+                    RequestKeys::ended_by(call_id().as_deref()),
                 ),
             ]
         }
@@ -414,6 +421,21 @@ mod tests {
             [AgentEvent::Identity { .. }, AgentEvent::ToolUseEnd { tool_use_id: Some(t), .. }]
                 if t == "call_1"
         ));
+    }
+
+    #[test]
+    fn a_question_tool_waits_on_its_call() {
+        for tool in ["ask_user_question", "exit_plan_mode"] {
+            let evs = decode(json!({
+                "type": "tool_call", "sessionId": SID,
+                "callId": "call_1", "toolName": tool,
+            }));
+            assert!(
+                evs.iter().any(|e| matches!(e,
+                    AgentEvent::UserActionRequest { tool_use_id: Some(t), .. } if t == "call_1")),
+                "{tool}: {evs:?}"
+            );
+        }
     }
 
     #[test]

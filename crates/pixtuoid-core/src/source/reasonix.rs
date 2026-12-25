@@ -73,6 +73,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_hooks_unnamed: false,
             brackets_turns: false,
         },
+        // A question fires `Notification`.
+        asking_tools: &[],
         focus: FocusChannel::ShimStamp(Corroboration::Twice),
     },
     #[cfg(feature = "native")]

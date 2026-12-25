@@ -420,6 +420,10 @@ pub(crate) enum SourceKind {
         /// transcript OR a hook — both `None` would decode nothing.
         hook: Option<HookDecoding>,
         caps: SourceCaps,
+        /// The tools whose call holds until a person answers, where no event
+        /// the decoder reads reports that wait: it raises the wait through
+        /// [`asked`](crate::source::decoder::asked).
+        asking_tools: &'static [&'static str],
         /// The focus-jump pid channel. Lives INSIDE `Agent` so a daemon can't
         /// carry one — a mascot isn't clickable.
         focus: FocusChannel,
@@ -509,6 +513,13 @@ impl SourceDescriptor {
         match &self.kind {
             SourceKind::Agent { hook, .. } => hook.as_ref(),
             SourceKind::Daemon { .. } => None,
+        }
+    }
+
+    pub(crate) fn asks(&self, tool: &str) -> bool {
+        match &self.kind {
+            SourceKind::Agent { asking_tools, .. } => asking_tools.contains(&tool),
+            SourceKind::Daemon { .. } => false,
         }
     }
 

@@ -2,7 +2,7 @@
 //
 // opencode has no config-level shell hook, so pixtuoid integrates as a tiny plugin
 // (auto-discovered from `<config>/plugins/*.ts`) that pipes the session lifecycle /
-// tool / permission events into the `pixtuoid-hook` shim on stdin. It never breaks
+// tool / permission / form events into the `pixtuoid-hook` shim on stdin. It never breaks
 // opencode, and its only wait is bounded: each send by the shim's write-timeout
 // watchdog (`transport::WRITE_TIMEOUT`, invariant #5), and unload by DRAIN_MS.
 // Every error here is swallowed.
@@ -39,6 +39,7 @@ const SETTLED = [
   "session.execution.interrupted",
 ] as const satisfies readonly Event["type"][]
 const SETTLES = new Set<string>(SETTLED)
+const settles = (event: Event): event is Extract<Event, { type: (typeof SETTLED)[number] }> => SETTLES.has(event.type)
 
 // Only forward what pixtuoid maps: the decoder (`source/opencode.rs`) refuses
 // anything else as drift.
@@ -50,12 +51,16 @@ const FORWARDED = [
   "session.tool.success",
   "session.tool.failed",
   "permission.asked",
+  "form.created",
+  "form.replied",
+  "form.cancelled",
 ] as const satisfies readonly Event["type"][]
 const FORWARD = new Set<string>(FORWARDED)
 type Forwarded = Extract<Event, { type: (typeof FORWARDED)[number] }>
 const forwarded = (event: Event): event is Forwarded => FORWARD.has(event.type)
 
 type SessionRecord = Awaited<ReturnType<Plugin.Context["session"]["get"]>>
+type Form = Extract<Forwarded, { type: "form.created" }>["data"]["form"]
 // A forwarded event's data, or the record a turn's start merges in.
 type Data = Fields<Forwarded["data"] | SessionRecord>
 
@@ -69,6 +74,13 @@ const allowlisted = (data: Data | undefined) => ({
   name: data?.name,
   action: data?.action,
   source: data?.source && { id: data.source.id },
+})
+// Only a form's `metadata` is copied: a tool's can hold the user's answers
+// (https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/tool/plugin/question.ts#L109).
+const allowlistedForm = (form: Form) => ({
+  sessionID: form.sessionID,
+  id: form.id,
+  metadata: form.metadata && { kind: form.metadata.kind },
 })
 
 // Resolves once the shim exits or fails to start; never rejects.
@@ -122,10 +134,10 @@ export default {
     // (`packages/core/src/session/run-coordinator.ts:6` at v2.2.0), and the
     // bus delivers in order, so a session's next settle is its start's. A
     // settle whose start this process never saw goes unstamped.
-    const openTurns = new Map<Forwarded["data"]["sessionID"], number>()
+    const openTurns = new Map<SessionRecord["id"], number>()
     const turnOf = (event: Forwarded): number | undefined => {
-      const session = event.data?.sessionID
       if (event.type === "session.execution.started") {
+        const session = event.data.sessionID
         const seq = event.durable?.seq
         if (typeof seq !== "number") {
           openTurns.delete(session)
@@ -134,7 +146,8 @@ export default {
         openTurns.set(session, seq)
         return seq
       }
-      if (!SETTLES.has(event.type)) return undefined
+      if (!settles(event)) return undefined
+      const session = event.data.sessionID
       const seq = openTurns.get(session)
       openTurns.delete(session)
       return seq
@@ -150,16 +163,18 @@ export default {
             const turn = turnOf(event)
             // A turn's start carries only `sessionID`; the session's record adds
             // the location, parent and model it registers with.
-            const data: Data =
+            const data =
               event.type === "session.execution.started"
-                ? { ...(await record(ctx, event.data.sessionID)), ...event.data }
-                : event.data
+                ? allowlisted({ ...(await record(ctx, event.data.sessionID)), ...event.data })
+                : event.type === "form.created"
+                  ? allowlistedForm(event.data.form)
+                  : allowlisted(event.data)
             await send(
               JSON.stringify({
                 type: event.type,
                 location: event.location && { directory: event.location.directory },
                 turn,
-                data: allowlisted(data),
+                data,
                 // The opencode server's pid; the daemon's HookPidWatch ends every
                 // sprite bound to it when it dies.
                 _pid: process.pid,
