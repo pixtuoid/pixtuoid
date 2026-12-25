@@ -5,7 +5,7 @@
 use crossterm::event::{KeyCode, KeyModifiers};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
-use super::geometry::{Zoom, ZoomKey};
+use super::geometry::{WindowSize, Zoom, ZoomKey};
 
 use super::compose::Presented;
 use super::offscreen::OfficeRenderer;
@@ -101,17 +101,17 @@ pub(crate) static ZOOM_SHORTCUTS: std::sync::LazyLock<[crate::panels::widgets::S
         ]
     });
 
-/// The zoom a pressed `key` held with `mods` leaves a `size` window at,
+/// The zoom a pressed `key` held with `mods` leaves `window` at,
 /// from the `zoom` it shows; `None` for any other key, which goes on to
 /// [`key`].
 pub(crate) fn zoomed(
     key: &Key,
     mods: ModifiersState,
     zoom: Zoom,
-    size: winit::dpi::PhysicalSize<u32>,
+    window: WindowSize,
     density: pixtuoid_scene::sprite::format::Density,
 ) -> Option<Zoom> {
-    zoom_key(key, mods).map(|step| zoom.stepped(step, size, density))
+    zoom_key(key, mods).map(|step| zoom.stepped(step, window, density))
 }
 
 /// The zoom `key` asks for, held with `mods`; `None` for any other key.
@@ -625,7 +625,7 @@ mod tests {
         k.land_saves();
         let frames = k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[]);
         let at = super::super::geometry::window_geometry(
-            winit::dpi::PhysicalSize::new(960, 640),
+            super::super::fixtures::window_1x(960, 640),
             crate::test_flash::pack_arc().max_density_variant(),
             Zoom::default(),
         );
@@ -709,19 +709,19 @@ mod tests {
     fn a_zoom_chord_steps_the_zoom_and_nothing_else_does() {
         use super::super::geometry::Zoom;
         let d = super::super::fixtures::density();
-        let size = winit::dpi::PhysicalSize::new(3840, 2160);
+        let window = super::super::fixtures::window_1x(3840, 2160);
         let char_key = |c: &str| Key::Character(c.into());
         assert_eq!(
-            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), size, d),
-            Some(Zoom::default().stepped(ZoomKey::In, size, d))
+            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), window, d),
+            Some(Zoom::default().stepped(ZoomKey::In, window, d))
         );
         assert_ne!(
-            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), size, d),
+            zoomed(&char_key("="), ZOOM_HOLD.0, Zoom::default(), window, d),
             Some(Zoom::default()),
             "a step, not the zoom it started from"
         );
         assert_eq!(
-            zoomed(&char_key("0"), ZOOM_HOLD.0, Zoom::new(3), size, d),
+            zoomed(&char_key("0"), ZOOM_HOLD.0, Zoom::new(3), window, d),
             Some(Zoom::default())
         );
         assert_eq!(
@@ -729,7 +729,7 @@ mod tests {
                 &char_key("="),
                 ModifiersState::empty(),
                 Zoom::default(),
-                size,
+                window,
                 d
             ),
             None,

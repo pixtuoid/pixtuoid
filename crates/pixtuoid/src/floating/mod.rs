@@ -168,14 +168,14 @@ impl PipelineBoot {
     /// two background consumers that need the event-loop proxy.
     pub(crate) fn spawn(
         self,
-        window_size: winit::dpi::PhysicalSize<u32>,
+        window: geometry::WindowSize,
         density: pixtuoid_scene::sprite::format::Density,
         zoom: geometry::Zoom,
     ) -> LivePipeline {
         let _guard = self.rt.enter(); // spawn_pipeline's internal spawns need it
-        let boot_caps = geometry::boot_capacities_for_window(window_size, density, zoom);
+        let boot_caps = geometry::boot_capacities_for_window(window, density, zoom);
         tracing::debug!(
-            ?window_size,
+            ?window,
             floor0_desks = boot_caps[0],
             "pixtuoid floating: seeding desk capacity from the real window"
         );

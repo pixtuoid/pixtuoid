@@ -721,7 +721,7 @@ mod tests {
         );
         for window in [(640u32, 400u32), (1001, 333)] {
             let at = super::super::geometry::window_geometry(
-                winit::dpi::PhysicalSize::new(window.0, window.1),
+                super::super::fixtures::window_1x(window.0, window.1),
                 pack.max_density_variant(),
                 super::super::geometry::Zoom::default(),
             );
@@ -802,7 +802,7 @@ mod tests {
     fn a_window_shorter_than_the_band_composes_without_panicking() {
         let office = RgbBuffer::filled(4, 4, Rgb { r: 1, g: 2, b: 3 });
         let at = super::super::geometry::window_geometry(
-            winit::dpi::PhysicalSize::new(400, 3),
+            super::super::fixtures::window_1x(400, 3),
             crate::test_flash::pack().max_density_variant(),
             super::super::geometry::Zoom::default(),
         );
