@@ -1902,7 +1902,7 @@ mod tests {
             plant_ground_in_bounds(&plant, &aisle)
         };
         assert!(picked(45), "it stands in the aisle");
-        assert!(!picked(80), "it stands south of the aisle");
+        assert!(!picked(61), "only its leaves reach over the aisle");
     }
 
     /// The lounge is kept exactly while its padded ground ends at or west of the
