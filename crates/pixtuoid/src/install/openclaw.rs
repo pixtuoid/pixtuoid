@@ -8,10 +8,8 @@
 //! while `plugins install --link` creates a managed install record that requires
 //! capability consent
 //! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L217-L219>).
-//! The
-//! `allowConversationAccess` grant un-gates `before_agent_run`/`agent_end` (the running
-//! tell) and UNINSTALL REVOKES it; the plugin FILES are left in place (the config
-//! un-merge stops the gateway loading them).
+//! Uninstall leaves the plugin FILES in place (the config un-merge stops the
+//! gateway loading them).
 
 use std::path::{Path, PathBuf};
 
@@ -31,22 +29,17 @@ const CONFIG_FILE: &str = "openclaw.json";
 const SENTINEL: &str = "@pixtuoid-openclaw-plugin";
 pub(crate) const PLUGIN_TEMPLATE: &str = include_str!("openclaw_plugin.js");
 
-/// The OpenClaw gateway hook events the plugin FORWARDS, pinned to what it
-/// registers by its selftest and to `decode_openclaw_hook_payload`'s arms by the
-/// test below.
+/// The OpenClaw gateway hooks and agent-event stream the plugin forwards, pinned
+/// to what it registers by its selftest and to `decode_openclaw_hook_payload`'s
+/// arms by the test below.
 #[cfg(test)]
 pub(crate) const OPENCLAW_EVENTS: &[&str] = &[
     "gateway_start",
     "gateway_stop",
     "session_start",
     "session_end",
-    "before_agent_run",
-    "agent_end",
+    "lifecycle",
 ];
-
-/// The hooks the plugin registers only to stamp `agent_end`'s verdict.
-#[cfg(test)]
-pub(crate) const OPENCLAW_VERDICT_EVENTS: &[&str] = &["model_call_ended"];
 
 /// OpenClaw's state dir (holds `openclaw.json` + `plugins/`), mirroring its own
 /// `resolveStateDir` (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/state-dir.ts#L19-L29>):
@@ -200,8 +193,7 @@ fn render_plugin(hook_path: &str) -> Result<String> {
 
 /// The advice the JSON5 refusal and the schema notes point at.
 const OWNER_CLI_ADVICE: &str = "register it with OpenClaw's own CLI instead: \
-     `openclaw plugins install --link <dir>` + `openclaw plugins enable pixtuoid`, \
-     then set plugins.entries.pixtuoid.hooks.allowConversationAccess = true";
+     `openclaw plugins install --link <dir>` + `openclaw plugins enable pixtuoid`";
 
 /// OpenClaw's config-include key — its presence means the EFFECTIVE `plugins`
 /// block may not be the one in this document.
@@ -366,7 +358,7 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
         // `plugins enable` does, keeping each setting: the other spellings first (it
         // sorts those by `localeCompare`, file order here), ours last
         // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/toggle-config.ts#L18-L35),
-        // then the fields we write.
+        // then the field we write.
         let mut entry = json!({});
         let spellings = entries
             .iter()
@@ -374,10 +366,15 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
         for (_, v) in spellings.chain(entries.get_key_value(PLUGIN_ID)) {
             merge_deep(&mut entry, v.clone());
         }
-        merge_deep(
-            &mut entry,
-            json!({ "enabled": true, "hooks": { "allowConversationAccess": true } }),
-        );
+        merge_deep(&mut entry, json!({ "enabled": true }));
+        // An older pixtuoid granted its plugin the user's conversations, which no event
+        // it registers now needs.
+        if let Some(entry) = entry.as_object_mut()
+            && let Some(hooks) = entry.get_mut("hooks").and_then(Value::as_object_mut)
+            && hooks.shift_remove("allowConversationAccess").is_some()
+        {
+            prune_empty(entry, "hooks");
+        }
         entries.retain(|k, _| k == PLUGIN_ID || !is_plugin_id(k));
         entries.insert(PLUGIN_ID.to_string(), entry);
 
@@ -398,8 +395,7 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
     })
 }
 
-/// Remove our registration, revoking the conversation-access grant with it. A
-/// foreign plugin's entries/paths survive.
+/// Remove our registration. A foreign plugin's entries/paths survive.
 pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     let dir = plugin_dir()?;
     let mut root = parse_for_merge(content)?;
@@ -421,7 +417,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
         }
         if let Some(entries) = plugins.get_mut("entries").and_then(Value::as_object_mut) {
             let was = entries.len();
-            // Every spelling, as each is our entry upstream and may hold the grant.
+            // Every spelling, as each is our entry upstream.
             entries.retain(|k, _| !is_plugin_id(k));
             removed |= entries.len() != was;
         }
@@ -534,13 +530,6 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     let mut notes = Vec::new();
     if entry["enabled"] != json!(true) {
         issues.push("the pixtuoid openclaw plugin is installed but disabled".into());
-    }
-    if entry["hooks"]["allowConversationAccess"] != json!(true) {
-        issues.push(
-            "openclaw.json `plugins.entries.pixtuoid.hooks.allowConversationAccess` is not true \
-             — the gateway fires no run hooks, so the lobster never shows running"
-                .into(),
-        );
     }
     // Gates the WHOLE plugin system upstream
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L92-L94),
@@ -862,7 +851,8 @@ mod tests {
     fn every_registered_openclaw_event_decodes_to_its_gateway() {
         use pixtuoid_core::source::openclaw::decode_openclaw_hook_payload;
         for ev in OPENCLAW_EVENTS {
-            let payload = json!({ "type": ev, "gatewayPort": 18789 });
+            let payload =
+                json!({ "type": ev, "gatewayPort": 18789, "runId": "r", "phase": "start" });
             let decoded = decode_openclaw_hook_payload(payload.as_object().unwrap()).unwrap();
             assert!(
                 !decoded.updates.is_empty(),
@@ -928,17 +918,14 @@ mod tests {
     }
 
     #[test]
-    fn merge_install_adds_load_path_enabled_and_the_grant() {
+    fn merge_install_registers_the_plugin_dir_and_enables_it() {
         in_state_dir(|| {
             let out = merge_install("{}", "/opt/bin/pixtuoid-hook").unwrap();
             assert!(out.changed);
             let v: Value = serde_json::from_str(&out.content).unwrap();
-            let entry = &v["plugins"]["entries"]["pixtuoid"];
-            assert_eq!(entry["enabled"], json!(true));
             assert_eq!(
-                entry["hooks"]["allowConversationAccess"],
-                json!(true),
-                "the running-tell grant"
+                v["plugins"]["entries"],
+                json!({ PLUGIN_ID: { "enabled": true } })
             );
             let ours = Path::new(STATE).join("plugins").join(PLUGIN_ID);
             assert_eq!(
@@ -1159,7 +1146,7 @@ mod tests {
                 v["plugins"]["entries"],
                 json!({
                     "anthropic": { "enabled": true },
-                    PLUGIN_ID: { "enabled": true, "hooks": { "allowConversationAccess": true } },
+                    PLUGIN_ID: { "enabled": true },
                 }),
                 "install leaves ONE entry upstream reads as ours, so none overrides it"
             );
@@ -1188,7 +1175,7 @@ mod tests {
             assert_eq!(
                 v["plugins"]["entries"],
                 json!({ "anthropic": { "enabled": true } }),
-                "every spelling of our entry goes, and its grant with it"
+                "every spelling of our entry goes"
             );
         });
     }
@@ -1199,7 +1186,7 @@ mod tests {
             let input = json!({ "plugins": { "entries": {
                 "pixtuoid": { "enabled": false, "config": { "mode": "ours" } },
                 "Pixtuoid": {
-                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": false },
+                    "hooks": { "timeoutMs": 5000 },
                     "config": { "mode": "alias", "extra": 1 },
                 },
             } } });
@@ -1209,11 +1196,34 @@ mod tests {
                 v["plugins"]["entries"],
                 json!({ PLUGIN_ID: {
                     "enabled": true,
-                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": true },
+                    "hooks": { "timeoutMs": 5000 },
                     "config": { "mode": "ours", "extra": 1 },
                 } }),
-                "every spelling's settings survive, ours winning, then our own fields"
+                "every spelling's settings survive, ours winning, then our own field"
             );
+        });
+    }
+
+    #[test]
+    fn connect_takes_back_the_grant_an_older_pixtuoid_wrote() {
+        in_state_dir(|| {
+            for (hooks, kept) in [
+                (
+                    json!({ "allowConversationAccess": true }),
+                    json!({ "enabled": true }),
+                ),
+                (
+                    json!({ "timeoutMs": 5000, "allowConversationAccess": true }),
+                    json!({ "enabled": true, "hooks": { "timeoutMs": 5000 } }),
+                ),
+            ] {
+                let connected = merge_install("{}", "").unwrap();
+                let mut older: Value = serde_json::from_str(&connected.content).unwrap();
+                older["plugins"]["entries"][PLUGIN_ID]["hooks"] = hooks;
+                let out = merge_install(&older.to_string(), "").unwrap();
+                let v: Value = serde_json::from_str(&out.content).unwrap();
+                assert_eq!(v["plugins"]["entries"][PLUGIN_ID], kept);
+            }
         });
     }
 
@@ -1283,16 +1293,6 @@ mod tests {
             assert_eq!(
                 with(&|v| v["plugins"]["entries"] = json!({})).issues,
                 ["the pixtuoid plugin entry is missing from openclaw.json"]
-            );
-
-            let verdict = with(&|v| v["plugins"]["entries"]["pixtuoid"]["hooks"] = json!({}));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("allowConversationAccess")),
-                "the grant we write must be verified: {:?}",
-                verdict.issues
             );
 
             let verdict = with(&|v| v["plugins"]["enabled"] = json!(false));
@@ -1432,7 +1432,7 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_revokes_the_grant_but_keeps_foreign_entries() {
+    fn uninstall_removes_our_entry_but_keeps_foreign_ones() {
         in_state_dir(|| {
             let installed = merge_install(
                 r#"{"plugins":{"entries":{"anthropic":{"enabled":true}}}}"#,
@@ -1444,12 +1444,12 @@ mod tests {
             let v: Value = serde_json::from_str(&removed.content).unwrap();
             assert!(
                 v["plugins"]["entries"].get("pixtuoid").is_none(),
-                "our entry (incl. the conversation-access grant) is revoked"
+                "our entry is gone"
             );
             assert_eq!(
                 v["plugins"]["entries"]["anthropic"]["enabled"],
                 json!(true),
-                "a foreign plugin's grant survives"
+                "a foreign plugin's entry survives"
             );
             // `load.paths` held ONLY ours, so the uninstall prunes the emptied array
             // (and its `load` container) — either shape satisfies "our path removed".
