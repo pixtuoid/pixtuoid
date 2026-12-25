@@ -4,6 +4,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use crate::effects::look::REQUIRES_ACTION_MARK_1X;
 use crate::layout::{Bounds, Pivot, SEAT_RENDER_Y_OFF, SceneLayout, Size, WALKING_Y_OFF};
 use pixtuoid_core::AgentSlot;
 
@@ -136,6 +137,21 @@ pub(crate) fn badge_anchor(top_left: Point, size: Size, ceiling: Option<u16>) ->
         x: top_left.x + size.w / 2,
         y: ceiling.map_or(top_left.y, |row| top_left.y.min(row)),
     }
+}
+
+/// The top-left of the requires-action mark of the figure whose badge hangs from
+/// `badge`: level with that anchor, which its badge always clears, and past the
+/// figure's east side, or as near it as `layout`'s insets leave room.
+pub(crate) fn mark_top_left(badge: Point, layout: &SceneLayout) -> Point {
+    let beside = Point {
+        x: badge.x + CHARACTER_SPRITE_W / 2,
+        y: badge.y,
+    };
+    let size = Size {
+        w: REQUIRES_ACTION_MARK_1X.width(),
+        h: REQUIRES_ACTION_MARK_1X.height(),
+    };
+    inside_insets(layout, Pivot::TopLeft, beside, size)
 }
 
 /// A test oracle: the sprite's default-size top-left, re-derived from the pose

@@ -41,7 +41,7 @@ impl Inks {
 pub(crate) fn plot_effect(e: &Effect, inks: &Inks, plot: &mut impl FnMut(u16, u16, Rgb, f32)) {
     match e.kind {
         EffectKind::SleepZ => plot_sleep_z(plot, e.at, e.phase, inks),
-        EffectKind::RequiresActionMark => plot_requires_action_mark(plot, e.at, inks),
+        EffectKind::RequiresActionMark { .. } => plot_requires_action_mark(plot, e.at, inks),
         EffectKind::WalkingDust => plot_walking_dust(plot, e.at, e.phase, inks),
         EffectKind::PetHeart => plot_pet_heart(plot, e.at, e.phase),
         EffectKind::SteamPuff => plot_steam_puff(plot, e.at, e.phase, inks),
@@ -286,15 +286,9 @@ fn plot_mascot_bubble(plot: &mut impl FnMut(u16, u16, Rgb, f32), at: Point, rise
     plot(at.x, at.y.saturating_sub(rise as u16), bubble, 1.0);
 }
 
-fn plot_requires_action_mark(
-    plot: &mut impl FnMut(u16, u16, Rgb, f32),
-    top_left: Point,
-    inks: &Inks,
-) {
-    let fg = inks.requires_action;
-    let by = top_left.y.saturating_sub(5) & !1u16;
+fn plot_requires_action_mark(plot: &mut impl FnMut(u16, u16, Rgb, f32), at: Point, inks: &Inks) {
     for (dx, dy) in REQUIRES_ACTION_MARK_1X.inked() {
-        plot(top_left.x + 2 + dx, by + dy, fg, 1.0);
+        plot(at.x + dx, at.y + dy, inks.requires_action, 1.0);
     }
 }
 

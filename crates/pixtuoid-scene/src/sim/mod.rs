@@ -19,6 +19,7 @@ use pixtuoid_core::state::{ActivityState, DaemonLiveness, DaemonState, FloorLoca
 use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 
 use crate::anim::{Beat, Timing};
+use crate::badge::{BadgeTone, tone_of};
 use crate::chitchat::{self, ActiveChitchat, ChitchatBubble, VenueKey};
 use crate::creatures::{
     CreatureKey, CreatureWalk, GatewayCard, Ground, Roam, Stance, gateway_mascot_def,
@@ -35,8 +36,8 @@ use crate::walk::WalkState;
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::pack::{desk_art, desk_art_top};
 use anchors::{
-    badge_anchor, inside_insets, walking_top_left, waypoint_rank_offset_x, waypoint_top_left,
-    with_breath,
+    badge_anchor, inside_insets, mark_top_left, walking_top_left, waypoint_rank_offset_x,
+    waypoint_top_left, with_breath,
 };
 use seat::{Seat, settle_seat};
 
@@ -836,19 +837,17 @@ pub(crate) fn cup_effects(cup_at: Option<Point>, cup: Option<Cup>, beat: Beat) -
 pub(crate) struct Cues {
     /// Asleep: its z's stagger off this seed.
     pub(crate) sleep_seed: Option<u64>,
-    /// Blocked on the human.
-    pub(crate) requires_action: bool,
     /// Walking, its weight on this foot ([`effects::planted_foot`]).
     pub(crate) planted_foot: Option<usize>,
 }
 
 /// What rides on the figure whose frame stands at `top_left` this tick, in
 /// paint order: dust underfoot, the `cap` it wears, then a sleeper's z or a
-/// waiter's mark.
+/// waiter's `mark`.
 pub(crate) fn character_effects(
     top_left: Point,
     cues: Cues,
-    cap: Option<Effect>,
+    (cap, mark): (Option<Effect>, Option<Effect>),
     beat: Beat,
 ) -> Vec<Effect> {
     let mut out = Vec::new();
@@ -861,9 +860,7 @@ pub(crate) fn character_effects(
         cues.sleep_seed
             .and_then(|seed| effects::sleep_z(top_left, seed, beat)),
     );
-    if cues.requires_action {
-        out.push(effects::requires_action_mark(top_left));
-    }
+    out.extend(mark);
     out
 }
 
@@ -978,7 +975,6 @@ pub(crate) fn resolve_characters(
             };
             let cues = Cues {
                 sleep_seed,
-                requires_action: is_requires_action,
                 planted_foot: None,
             };
             (placement, cues)
@@ -1164,7 +1160,13 @@ pub(crate) fn resolve_characters(
             fitted
         };
         let cap = cap_for(p, agent, pack);
-        p.effects = character_effects(p.top_left, *cues, cap, beat);
+        // Off the badge's own tone and anchor, so in every pose the two agree on
+        // who waits, and neither can cover the other.
+        let mark = (tone_of(agent) == BadgeTone::RequiresAction).then(|| {
+            let at = mark_top_left(p.label_anchor, layout);
+            effects::requires_action_mark(at, pack.inner().character_outline())
+        });
+        p.effects = character_effects(p.top_left, *cues, (cap, mark), beat);
     }
 
     // wp_rank's keys ARE this tick's occupied waypoints — every AtWaypoint
@@ -1374,19 +1376,16 @@ mod tests {
                 flip: false,
             },
         );
+        let mark = effects::requires_action_mark(at, Rgb { r: 4, g: 5, b: 6 });
         let cues = Cues {
             sleep_seed: Some(0),
-            requires_action: true,
             planted_foot: Some(0),
         };
-        let kinds: Vec<K> = character_effects(at, cues, Some(cap), Beat::at_ms(0))
+        let kinds: Vec<K> = character_effects(at, cues, (Some(cap), Some(mark)), Beat::at_ms(0))
             .iter()
             .map(|e| e.kind)
             .collect();
-        assert_eq!(
-            kinds,
-            [K::WalkingDust, cap.kind, K::SleepZ, K::RequiresActionMark]
-        );
+        assert_eq!(kinds, [K::WalkingDust, cap.kind, K::SleepZ, mark.kind]);
     }
 
     /// The phase is epoch-based, so it outgrows a u16: the scanline must keep
