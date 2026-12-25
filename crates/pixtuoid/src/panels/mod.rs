@@ -1118,7 +1118,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
         KeyAction::DashboardFocus => {
             if let Some(slot) = cx
                 .ui
-                .dashboard_focus()
+                .dashboard_focus(cx.snapshot)
                 .and_then(|id| cx.snapshot.agents.get(&id))
             {
                 (cx.focus)(slot);

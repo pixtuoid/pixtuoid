@@ -37,9 +37,6 @@ pub(crate) fn to_color(c: Rgb) -> Color {
     Color::Rgb(c.r, c.g, c.b)
 }
 
-#[cfg(test)]
-pub(crate) use pixtuoid_scene::footer::RungKind as StateKind;
-
 /// Write `grid` into `buf` with its top-left at `at`, only where it falls in
 /// `clip`: screen text as terminal cells. The cells a wide cluster covers are
 /// reset, as ratatui's own `Buffer::set_stringn` leaves them
@@ -246,15 +243,14 @@ fn paint_card_backing(f: &mut ratatui::Frame<'_>, area: Rect, theme: &Theme) {
 /// The cells of a [`source_tag`]: its marker and its two letters.
 const SOURCE_TAG_W: usize = 1 + "cc".len();
 
-/// A row's source: its two letters after a [`BADGE_MARKER`] in the source's
-/// hue, inked as a desk badge's
-/// ([`BadgeInk`](pixtuoid_scene::badge::BadgeInk)). Never REVERSED on a
-/// selected row, so the marker keeps the card's ground it reads on.
-fn source_tag(tag: &str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] {
+/// A row's source: a [`BADGE_MARKER`] in the source's hue, which may fall
+/// below text contrast, then its two letters in the panel's text ink. Never
+/// REVERSED on a selected row, so the marker keeps the ground it reads on.
+fn source_tag(prefix: &str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] {
     let ink = |rgb| Style::default().fg(to_color(rgb));
     [
-        ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(tag))),
-        ratatui::text::Span::styled(format!("{tag:<2}"), ink(theme.ui.tooltip_text)),
+        ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(prefix))),
+        ratatui::text::Span::styled(format!("{prefix:<2}"), ink(theme.ui.tooltip_text)),
     ]
 }
 

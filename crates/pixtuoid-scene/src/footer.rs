@@ -98,8 +98,8 @@ impl RungKind {
 }
 
 /// A footer segment's tone — backend-agnostic; each painter maps it to its own
-/// color via [`FooterTone::rgb`]. Deliberately NOT [`crate::neon_sign::BoardTone`]:
-/// the variant sets are disjoint.
+/// color via [`FooterTone::rgb`]. Deliberately NOT
+/// [`BoardTone`](crate::neon_sign::BoardTone), whose doc says why.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FooterTone {
     /// Labels, separators, counts, padding, the `♩`/floor/keys suffix — muted.
@@ -116,9 +116,8 @@ pub enum FooterTone {
 }
 
 impl FooterTone {
-    /// This tone's theme color role — the SINGLE authority both footer painters
-    /// share, so a `theme.ui` role change lands in ONE place and the surfaces
-    /// can't drift.
+    /// This tone's theme color role — the SINGLE authority: an agent's state
+    /// wears it in the footers and on its badge, card and list row alike.
     pub fn rgb(self, theme: &Theme) -> Rgb {
         match self {
             FooterTone::Neutral => theme.ui.label_idle,

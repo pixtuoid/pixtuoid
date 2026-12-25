@@ -4,7 +4,7 @@ use footer::{build_status_spans, build_status_summary, footer_context};
 use pixtuoid_core::state::{ActivityState, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk, SceneState};
 use pixtuoid_scene::display::text::cells;
-use pixtuoid_scene::footer::FooterInputs;
+use pixtuoid_scene::footer::{FooterInputs, RungKind};
 use pixtuoid_scene::tally::{StateCounts, gateway_rollup, per_floor_counts, scene_stats};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -88,7 +88,7 @@ fn scene_stats_empty_scene_is_all_zero() {
 #[test]
 fn state_vocab_is_total_and_distinct() {
     use std::collections::HashSet;
-    let kinds = StateKind::ALL;
+    let kinds = RungKind::ALL;
     assert_eq!(kinds.len(), 4, "the vocab covers exactly the four buckets");
     let glyphs: HashSet<&str> = kinds.iter().map(|k| k.glyph()).collect();
     let letters: HashSet<char> = kinds.iter().map(|k| k.letter()).collect();
@@ -99,10 +99,10 @@ fn state_vocab_is_total_and_distinct() {
     let t = &pixtuoid_scene::theme::NORMAL;
     let tone = |k| pixtuoid_scene::tooltip::TipTone::Rung(k).rgb(t);
     assert_eq!(
-        tone(StateKind::RequiresAction),
+        tone(RungKind::RequiresAction),
         Some(t.ui.label_requires_action)
     );
-    assert_eq!(tone(StateKind::Exiting), Some(t.ui.label_exiting));
+    assert_eq!(tone(RungKind::Exiting), Some(t.ui.label_exiting));
 }
 
 #[test]
@@ -169,10 +169,10 @@ fn state_count_maps_each_kind() {
         exiting: 1,
         total: 13,
     };
-    assert_eq!(StateKind::Running.count(c), 3);
-    assert_eq!(StateKind::RequiresAction.count(c), 2);
-    assert_eq!(StateKind::Idle.count(c), 7);
-    assert_eq!(StateKind::Exiting.count(c), 1);
+    assert_eq!(RungKind::Running.count(c), 3);
+    assert_eq!(RungKind::RequiresAction.count(c), 2);
+    assert_eq!(RungKind::Idle.count(c), 7);
+    assert_eq!(RungKind::Exiting.count(c), 1);
 }
 
 // Running needs a placeholder in-flight turn key because Running is DERIVED from the turn

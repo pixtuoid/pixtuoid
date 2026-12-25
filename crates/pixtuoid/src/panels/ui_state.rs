@@ -67,9 +67,9 @@ impl RenderFrames {
         &CLOSED
     }
 
-    /// Its panels as `paint_overlays` draws them,
-    /// the version popup at `popup_scale` ([`popup_whole`] for a painter with
-    /// no animation of its own) and `host_keys` after the help's shared rows.
+    /// Its panels as `paint_overlays` draws them, the version popup at
+    /// `popup_scale` (`popup_whole` for a painter with no animation of its
+    /// own) and `host_keys` after the help's shared rows.
     /// The one place a frame's panels become an
     /// [`OverlayFrame`](super::OverlayFrame).
     pub fn overlays(
@@ -344,10 +344,18 @@ impl UiState {
     pub(crate) fn toggle_dashboard(&mut self, scene: &SceneState) {
         self.dashboard.open = !self.dashboard.open;
         if self.dashboard.open {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected =
-                dashboard::reanchor_selection(scene, &rows, self.dashboard.selected);
+            self.dashboard_rows(scene);
         }
+    }
+
+    /// The list's rows, its selection put on one of them: a fold or an exit can
+    /// take its row away, and the keys of one frame all read the list before
+    /// the next frame does.
+    fn dashboard_rows(&mut self, scene: &SceneState) -> Vec<dashboard::DashboardRow> {
+        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        self.dashboard.selected =
+            dashboard::reanchor_selection(scene, &rows, self.dashboard.selected);
+        rows
     }
 
     pub(crate) fn close_dashboard(&mut self) {
@@ -355,13 +363,13 @@ impl UiState {
     }
 
     pub(crate) fn dashboard_move(&mut self, scene: &SceneState, delta: i32) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         self.dashboard.selected = dashboard::move_selection(&rows, self.dashboard.selected, delta);
     }
 
     /// `←/h`: collapse the root the selection is under, or is.
     pub(crate) fn dashboard_fold_left(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
             && let Some(at) = rows.iter().position(|r| r.agent_id == sel)
             && let Some(root) = rows[..=at].iter().rfind(|r| r.depth == 0)
@@ -372,7 +380,7 @@ impl UiState {
 
     /// `→/l`: only roots are collapsible; expand the selected one.
     pub(crate) fn dashboard_fold_right(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let rows = self.dashboard_rows(scene);
         if let Some(sel) = self.dashboard.selected
             && rows.iter().any(|r| r.agent_id == sel && r.depth == 0)
         {
@@ -383,7 +391,7 @@ impl UiState {
     /// [`keys::DASHBOARD_FOLD_ALL`](super::keys::DASHBOARD_FOLD_ALL): fold-all / unfold-all toggle
     /// across every root that has subagents.
     pub(crate) fn dashboard_fold_all(&mut self, scene: &SceneState) {
-        let mut roots = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        let mut roots = self.dashboard_rows(scene);
         roots.retain(|r| r.depth == 0 && r.child_count > 0);
         let any_expanded = roots.iter().any(|r| !r.collapsed);
         let roots = roots.iter().map(|r| r.agent_id);
@@ -397,10 +405,9 @@ impl UiState {
     /// `Enter`: close and return the selected agent's floor (if resolvable)
     /// for the loop to navigate to.
     pub(crate) fn dashboard_jump(&mut self, scene: &SceneState) -> Option<usize> {
-        let floor = self.dashboard.selected.and_then(|sel| {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            dashboard::resolve_floor(&rows, sel)
-        });
+        let rows = self.dashboard_rows(scene);
+        let selected = self.dashboard.selected;
+        let floor = selected.and_then(|sel| dashboard::resolve_floor(&rows, sel));
         self.dashboard.open = false;
         floor
     }
@@ -409,7 +416,8 @@ impl UiState {
     /// row's agent, for the focus-jump. The panel STAYS open — focusing a
     /// terminal is a glance-and-return action, unlike Enter's floor navigation
     /// which closes to show it.
-    pub(crate) fn dashboard_focus(&self) -> Option<pixtuoid_core::AgentId> {
+    pub(crate) fn dashboard_focus(&mut self, scene: &SceneState) -> Option<pixtuoid_core::AgentId> {
+        self.dashboard_rows(scene);
         self.dashboard.selected
     }
 
@@ -515,11 +523,8 @@ impl UiState {
             .collect();
         let warning = footer_warning(deaths, &unsaved, &self.drift.prefixes());
 
-        // Re-anchor the selection by AgentId — an agent may have exited.
         let dashboard_frame = if self.dashboard.open {
-            let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected =
-                dashboard::reanchor_selection(scene, &rows, self.dashboard.selected);
+            let rows = self.dashboard_rows(scene);
             self.dashboard.scroll = dashboard::clamp_scroll(
                 &rows,
                 self.dashboard.selected,

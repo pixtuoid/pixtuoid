@@ -171,7 +171,7 @@ pub(crate) fn paint_connection_panel(
     .paint(f, bounds, theme);
 }
 
-/// One CLI row: a colored badge, the name (tinted/reversed by selection), the
+/// One CLI row: its [`source_tag`], the name (tinted/reversed by selection), the
 /// connection-state column, and the live-activity column.
 fn connection_line(
     row: &ConnectionRow,
@@ -182,8 +182,6 @@ fn connection_line(
     theme: &Theme,
 ) -> Line<'static> {
     let prefix = if is_selected { "\u{25b8} " } else { "  " };
-
-    let badge_tag = row.label_prefix;
 
     let base = if is_selected {
         Style::default().add_modifier(Modifier::REVERSED)
@@ -269,7 +267,7 @@ fn connection_line(
         "  "
     };
 
-    let [marker, tag] = source_tag(badge_tag, theme);
+    let [marker, tag] = source_tag(row.label_prefix, theme);
     Line::from(vec![
         Span::raw(prefix),
         marker,
@@ -324,7 +322,7 @@ mod tests {
     }
 
     #[test]
-    fn connection_line_badge_uses_source_color_and_is_never_reversed() {
+    fn a_selected_sources_tag_keeps_its_hue_and_its_ground() {
         let r = row("codex", "cx", ConnState::Disconnected);
         let line = connection_line(
             &r,
@@ -334,9 +332,11 @@ mod tests {
             CONNECTION_POPUP_W,
             &NORMAL,
         );
-        let badge = &line.spans[1];
-        assert_eq!(badge.style.fg, Some(to_color(NORMAL.source.codex)));
-        assert!(!badge.style.add_modifier.contains(Modifier::REVERSED));
+        let tag = &line.spans[1..3];
+        assert_eq!(tag[0].style.fg, Some(to_color(NORMAL.source.codex)));
+        for span in tag {
+            assert!(!span.style.add_modifier.contains(Modifier::REVERSED));
+        }
         assert!(
             line.spans[4]
                 .style

@@ -101,8 +101,8 @@ fn connection_panel_renders_both_facets_borderless() {
 
     let text = frame_text(r.frame_buffer());
     assert!(text.contains("Sources"), "title missing:\n{text}");
-    assert!(text.contains("\u{258c}cc"), "cc badge missing:\n{text}");
-    assert!(text.contains("\u{258c}ag"), "ag badge missing:\n{text}");
+    assert!(text.contains("\u{258c}cc"), "cc tag missing:\n{text}");
+    assert!(text.contains("\u{258c}ag"), "ag tag missing:\n{text}");
     assert!(text.contains("2 agents"), "live count missing:\n{text}");
     assert!(text.contains("socket"), "socket line missing:\n{text}");
     assert!(
@@ -836,7 +836,7 @@ fn a_short_terminal_windows_the_dashboard_below_its_row_cap() {
 }
 
 #[test]
-fn dashboard_badge_text_present_for_cc_and_cx() {
+fn dashboard_source_tags_present_for_cc_and_cx() {
     let mut r = build(120, 44, vec![]);
     let mut cc_slot = idle("/h/cc.jsonl", 0, t0());
     cc_slot.source = Arc::from("claude-code");
@@ -861,8 +861,8 @@ fn dashboard_badge_text_present_for_cc_and_cx() {
     r.render(&scene, t0()).unwrap();
 
     let popup = dash_popup(r.frame_buffer());
-    assert!(popup.contains("\u{258c}cc"), "cc badge missing:\n{popup}");
-    assert!(popup.contains("\u{258c}cx"), "cx badge missing:\n{popup}");
+    assert!(popup.contains("\u{258c}cc"), "cc tag missing:\n{popup}");
+    assert!(popup.contains("\u{258c}cx"), "cx tag missing:\n{popup}");
 }
 
 #[test]

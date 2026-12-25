@@ -173,7 +173,7 @@ pub(crate) fn reanchor_selection(
     rows: &[DashboardRow],
     current: Option<AgentId>,
 ) -> Option<AgentId> {
-    // Ends: the reducer links no parent that would close a circle.
+    // Ends: the reducer refuses a link that would close a parent cycle.
     std::iter::successors(current, |id| scene.agents.get(id)?.parent_id)
         .find(|id| rows.iter().any(|r| r.agent_id == *id))
         .or_else(|| rows.first().map(|r| r.agent_id))

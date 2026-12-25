@@ -137,9 +137,9 @@ fn dashboard_line(
         Style::default()
     };
 
-    let badge_tag = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
+    let prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
 
-    let [marker, tag] = source_tag(badge_tag, theme);
+    let [marker, tag] = source_tag(prefix, theme);
     Line::from(vec![
         marker,
         tag,
@@ -246,22 +246,6 @@ mod tests {
         assert_ne!(cells[0], cells[1]);
     }
 
-    #[test]
-    fn dashboard_line_badge_uses_source_color_and_is_never_reversed() {
-        let row = make_row("codex", (RungKind::Running, None), "cxagent");
-        let line = dashboard_line(&row, true, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
-        let badge = &line.spans[0];
-        assert_eq!(
-            badge.style.fg,
-            Some(to_color(NORMAL.source.codex)),
-            "badge fg must be the codex source color"
-        );
-        assert!(
-            !badge.style.add_modifier.contains(Modifier::REVERSED),
-            "badge must NOT be reversed even when row is selected"
-        );
-    }
-
     /// A row wears its state: the name in its tone, then its sign and, on one
     /// line, what the agent does, or the state's word where nothing names it.
     #[test]
@@ -297,16 +281,17 @@ mod tests {
     }
 
     #[test]
-    fn dashboard_line_selected_reverses_name_and_state_not_badge() {
-        let row = make_row("cc", (RungKind::Running, None), "agent");
+    fn dashboard_line_selected_reverses_name_and_state_not_tag() {
+        let row = make_row("codex", (RungKind::Running, None), "agent");
         let line = dashboard_line(&row, true, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
-        assert!(
-            !line.spans[0]
-                .style
-                .add_modifier
-                .contains(Modifier::REVERSED),
-            "badge must not be reversed"
-        );
+        let tag = &line.spans[..2];
+        assert_eq!(tag[0].style.fg, Some(to_color(NORMAL.source.codex)));
+        for span in tag {
+            assert!(
+                !span.style.add_modifier.contains(Modifier::REVERSED),
+                "tag must not be reversed"
+            );
+        }
         assert!(
             line.spans[3]
                 .style
@@ -332,7 +317,7 @@ mod tests {
         assert_eq!(
             marker.style.fg,
             Some(to_color(NORMAL.ui.label_idle)),
-            "unknown source badge fg must fall back to label_idle"
+            "unknown source marker must fall back to label_idle"
         );
     }
 

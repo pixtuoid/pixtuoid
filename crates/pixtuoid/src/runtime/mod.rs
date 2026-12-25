@@ -152,6 +152,7 @@ pub(crate) fn resolve_boot_caps(
 // in its cell buffer).
 use crate::strip_control_chars as sanitize_line;
 use pixtuoid_scene::display::text::one_line;
+use pixtuoid_scene::footer::RungKind;
 
 fn summarize(scene: &SceneState) -> String {
     let agents: Vec<String> = scene
@@ -159,6 +160,7 @@ fn summarize(scene: &SceneState) -> String {
         .values()
         .map(|a| {
             let state = match &a.state {
+                _ if RungKind::of(a) == RungKind::Exiting => "exiting".to_string(),
                 ActivityState::Idle => "idle".to_string(),
                 ActivityState::Running {
                     item:
@@ -847,7 +849,13 @@ mod tests {
             Transport::Hook,
         );
 
+        // Walking out, whatever it last did.
+        let e = AgentId::from_transcript_path("/p/e.jsonl");
+        seat(&mut reducer, &mut scene, e);
+        scene.agents.get_mut(&e).expect("seated").exiting_at = Some(now);
+
         let summary = summarize(&scene);
+        assert!(summary.contains(":exiting"), "got: {summary}");
         let turn = summary
             .split(['[', ',', ']'])
             .find(|e| e.trim_start().starts_with("oc\u{b7}turn@"))

@@ -94,7 +94,7 @@ pub(crate) fn paint_welcome(
         })
         .collect();
 
-    // The hint rows stay RESERVED (blank) until then, so the panel height is
+    // The hint rows stay RESERVED (blank) until the last row shows, so the panel height is
     // constant across the whole reveal.
     let shown_hints = Duration::from_millis(elapsed_ms) >= rows_shown_after(rows.len());
     let mut below = vec![Line::from("")];

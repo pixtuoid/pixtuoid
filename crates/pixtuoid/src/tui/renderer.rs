@@ -50,10 +50,11 @@ pub struct DrawCtx<'a> {
     /// persisted to config.
     pub debug_walkable: bool,
     pub theme: &'static pixtuoid_scene::theme::Theme,
-    /// The footer's office-wide context, as [`Self::offscreen`] builds it.
-    pub footer: FooterContext<'a>,
+    /// The footer's office-wide context, its keys the ones `overlays` leave:
+    /// both are private, so [`Self::set_frames`] alone sets the pair.
+    footer: FooterContext<'a>,
     /// The panels open over the frame.
-    pub overlays: crate::panels::OverlayFrame<'a>,
+    overlays: crate::panels::OverlayFrame<'a>,
 }
 
 impl<'a> DrawCtx<'a> {

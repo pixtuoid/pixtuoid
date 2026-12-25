@@ -692,14 +692,14 @@ fn stale_effort_drops_off_the_dossier() {
 }
 
 #[test]
-fn hovered_agent_tooltip_shows_source_badge() {
+fn hovered_agent_tooltip_shows_source_tag() {
     let mut a = running(
         "/badge/0.jsonl",
         0,
         "Read src/main.rs",
         t0() - Duration::from_secs(30),
     );
-    // The badge resolves the source id → `label_prefix` via the registry; use the
+    // The tag resolves the source id → `label_prefix` via the registry; use the
     // real id (the fixtures' shorthand "cc" is a prefix, not a registered id).
     a.source = std::sync::Arc::from("claude-code");
     let id = a.agent_id;
@@ -711,7 +711,7 @@ fn hovered_agent_tooltip_shows_source_badge() {
     let text = frame_text(r.frame_buffer());
     assert!(
         text.contains("\u{258c}cc"),
-        "source badge on the tooltip: {text}"
+        "source tag on the tooltip: {text}"
     );
     let tail = pixtuoid_scene::nameplate::Suffix::of(id).tail();
     assert!(text.contains(&tail), "the suffix {tail}: {text}");

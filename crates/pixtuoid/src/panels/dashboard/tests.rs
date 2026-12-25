@@ -349,6 +349,28 @@ fn a_fold_over_the_selected_subagent_selects_its_root() {
     }
 }
 
+/// The keys of one frame each act on what the one before left: after a fold
+/// took the selected subagent's row, the next is about its root.
+#[test]
+fn a_key_in_a_folds_own_frame_acts_on_its_root() {
+    let [root, below] = ["root", "below"].map(|name| id(&format!("/p/{name}.jsonl")));
+    let kid = id("/p/root/subagents/agent-0.jsonl");
+    let scene = seated(&[(root, None), (kid, Some(root)), (below, None)]);
+    let folded = || {
+        let mut ui = open_on_the_last_row(&scene);
+        ui.dashboard_move(&scene, -1);
+        assert_eq!(ui.dashboard.selected, Some(kid), "premise: the subagent");
+        ui.dashboard_fold_left(&scene);
+        ui
+    };
+
+    let mut ui = folded();
+    ui.dashboard_move(&scene, 1);
+    assert_eq!(ui.dashboard.selected, Some(below), "Down");
+    assert_eq!(folded().dashboard_focus(&scene), Some(root), "focus");
+    assert_eq!(folded().dashboard_jump(&scene), Some(0), "Enter");
+}
+
 /// `n` flat root agents at desks/floors `0..n` — `floor == desk` here so
 /// `resolve_floor` is checkable, and rows come back in desk order (`rows[i] == i`).
 fn flat_rows(n: usize) -> Vec<DashboardRow> {
