@@ -621,4 +621,9 @@ fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
         assert!(holds(&out), "doctor never asked {asked}");
         assert!(!holds(&normal), "asked on the user's own screen: {asked}");
     }
+    let normal = String::from_utf8_lossy(&normal);
+    assert!(
+        normal.contains("focus-jump"),
+        "the report stayed on the alternate screen: {normal}"
+    );
 }
