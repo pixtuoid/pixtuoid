@@ -1,6 +1,6 @@
 //! `--proof`: the §3 split-screen causal-proof renderer. ONE committed CC session
-//! (`proof-session/`) drives BOTH sides of every frame: the left panel types the session,
-//! the right side is the REAL `draw_frame` pass replaying the SAME decoded
+//! (`proof-session/`) drives BOTH sides of every frame: the panel types the session,
+//! the office is the REAL `draw_frame` pass replaying the SAME decoded
 //! AgentEvent stream through the real Reducer — the two sides structurally cannot
 //! desync. scripts/gen-media.py (kind:"proof") encodes the frames.
 
@@ -11,7 +11,7 @@ use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::claude_code::{
     SOURCE_NAME, cc_derive_label, cc_id_from_path, decode_cc_line,
 };
-use pixtuoid_core::{AgentId, Reducer, SceneState, Transport};
+use pixtuoid_core::{AgentId, FloorDesk, Reducer, SceneState, Transport};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use std::collections::VecDeque;
@@ -26,6 +26,8 @@ use crate::{CELL_H, CELL_W};
 use pixtuoid_scene::cutaway::{GridInk, paint_grid};
 use pixtuoid_scene::display::cells::CellGrid;
 use pixtuoid_scene::display::text::cells;
+use pixtuoid_scene::floor::floor_seed;
+use pixtuoid_scene::layout::{Facing, SceneLayout, Viewport};
 
 // Geometry (px); every canvas dim must stay even so yuv420p never crops.
 // PANEL_W targets the pinned mock's ~44/56 typed-panel/office split against the
@@ -50,9 +52,10 @@ const CODA_PAD: u32 = 10;
 // The "captured"/"happened in a terminal" framing (here + the panel title below)
 // is DELIBERATE: the timeline is authored — the statusline-ticker disjointness pin
 // REQUIRES authored strings — and the load-bearing half of the claim is engine
-// truth (the right pane replays through the real decode_cc_line → Reducer).
-const CODA_TEXT: &str = "the left pane happened in a terminal. the right pane is the same \
-event stream, drawn by the same engine -- nothing is mocked.";
+// truth (the office replays through the real decode_cc_line → Reducer).
+// It names neither side by its place: the tall layout stacks the two.
+const CODA_TEXT: &str = "the session happened in a terminal. the office is the same event \
+stream, drawn by the same engine -- nothing is mocked.";
 
 // Burned panel palette — theme-independent (the office side carries the theme).
 const PANEL_BG: Rgba<u8> = Rgba([13, 15, 19, 255]);
@@ -380,7 +383,7 @@ fn dashed_h(img: &mut RgbaImage, x0: i32, x1: i32, y: i32, c: Rgba<u8>) {
 }
 
 // Mac-style traffic-light dots — the pinned mock's terminal chrome carries them
-// so the left panel reads as a window, not a bare text box.
+// so the session panel reads as a window, not a bare text box.
 const DOT_RED: Rgba<u8> = Rgba([255, 95, 86, 255]);
 const DOT_YELLOW: Rgba<u8> = Rgba([255, 189, 46, 255]);
 const DOT_GREEN: Rgba<u8> = Rgba([39, 201, 63, 255]);
@@ -391,7 +394,7 @@ const ANNOT_DOT_R: i32 = 4;
 const DOT_PITCH: i32 = 2 * CHROME_DOT_R + 2;
 const DOT_GAP_AFTER: i32 = 6;
 
-/// `is_panel` gates the traffic-light dots — only the left panel is a typed
+/// `is_panel` gates the traffic-light dots — only the session panel is a typed
 /// terminal window.
 fn chrome(img: &mut RgbaImage, x: u32, y: u32, w: u32, title: &str, is_panel: bool) {
     fill_rect(img, x, y, w, HEADER_H, CHROME_BG);
@@ -587,6 +590,13 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
     let mut wide = FrameSink::pngs(&job.frames_dir.join("wide"))?;
     let mut tall = FrameSink::pngs(&job.frames_dir.join("tall"))?;
 
+    // The callouts say the session's monitor lights up, and only a desk that faces away from
+    // the viewer shows its screen.
+    let (buf_w, buf_h) = pixtuoid::dev::scene_buf_size(job.cols, job.rows);
+    let seat = SceneLayout::compute(Viewport::full(buf_w, buf_h), None, floor_seed(0))
+        .and_then(|l| l.home_desks.iter().position(|d| d.facing == Facing::North))
+        .context("no home desk shows its screen")?;
+
     let Timeline { fps, secs, .. } = job.timeline;
     let frames = job.timeline.frame_count();
     for i in 0..frames {
@@ -601,6 +611,9 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
         // event, so without this nothing would sweep or cascade once the
         // session's events are drained.
         reducer.tick(&mut scene, now);
+        for slot in scene.agents.values_mut() {
+            slot.desk = Some(FloorDesk::new(0, seat));
+        }
         let mut draw_ctx = DrawCtx::offscreen(
             &mut floor,
             office.stores(),
@@ -611,15 +624,14 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
             pixtuoid_scene::floor::Conditions::default().with_weather(job.weather),
         );
         let hits = draw_frame(&mut term, &mut draw_ctx, pixel.as_mut())?;
-        // The burned callout's anchor: home_desks[0] of the layout the office
-        // side was drawn on.
+        // The burned callout's anchor, on the layout the office side was drawn on.
         let desk_px = match &pixel {
             Some(pixel) => {
-                let desk = pixel.layout().and_then(|l| l.home_desks.first());
+                let desk = pixel.layout().and_then(|l| l.home_desks.get(seat));
                 desk.map(|desk| pixel.frame_px(desk.at))
             }
             None => {
-                let desk = hits.as_ref().and_then(|h| h.layout().home_desks.first());
+                let desk = hits.as_ref().and_then(|h| h.layout().home_desks.get(seat));
                 desk.map(|desk| {
                     let cell_y = desk.at.y / pixtuoid_scene::layout::CELL_ROWS;
                     (u32::from(desk.at.x) * CELL_W, u32::from(cell_y) * CELL_H)
@@ -810,8 +822,8 @@ mod tests {
     }
 
     /// `--proof --pixel cutaway`: the office side is the cutaway's, its callout on
-    /// the cutaway's desk 0, and the typed panel beside it is the classic
-    /// proof's, pixel for pixel.
+    /// a desk of the cutaway's that shows its screen, and the typed panel beside
+    /// it is the classic proof's, pixel for pixel.
     #[test]
     fn the_proof_draws_its_office_side_in_the_cutaway() {
         let (cols, rows) = (120, 52);
@@ -863,13 +875,21 @@ mod tests {
         office
             .render(world, &pixtuoid_scene::theme::NORMAL, None)
             .unwrap();
-        let desk = office.layout().unwrap().home_desks[0].at;
-        let (x, y) = office.frame_px(desk);
-        let dot = callout_dot(((PANEL_W + x) as i32, (HEADER_H + y) as i32));
+        let called_out = office
+            .layout()
+            .unwrap()
+            .home_desks
+            .iter()
+            .find(|desk| {
+                let (x, y) = office.frame_px(desk.at);
+                let dot = callout_dot(((PANEL_W + x) as i32, (HEADER_H + y) as i32));
+                *cutaway.get_pixel(dot.0 as u32, dot.1 as u32) == ANNOT
+            })
+            .expect("the callout is on none of the cutaway's desks");
         assert_eq!(
-            *cutaway.get_pixel(dot.0 as u32, dot.1 as u32),
-            ANNOT,
-            "the callout is not on the cutaway's desk 0"
+            called_out.facing,
+            Facing::North,
+            "the callouts say this desk's monitor flips, and it shows us its back"
         );
     }
 }

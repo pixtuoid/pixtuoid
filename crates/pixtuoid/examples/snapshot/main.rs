@@ -286,7 +286,7 @@ struct SnapshotArgs {
     crop_mascot: bool,
 
     /// Render the §3 split-screen proof replay from a CC session transcript:
-    /// left = typed transcript, right = the real reducer+renderer
+    /// the typed transcript beside (wide) or above (tall) the real reducer+renderer
     /// replaying the same decoded events; annotations burned in. Emits PNG
     /// frame sequences to --frames-dir/{wide,tall}/.
     #[arg(long, value_name = "SESSION", value_hint = clap::ValueHint::FilePath,
