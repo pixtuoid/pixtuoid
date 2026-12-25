@@ -174,6 +174,7 @@ fn put_line(f: &mut ratatui::Frame<'_>, line: Line<'_>, at: CellRect, scene_rect
         },
         scene_rect,
     ) {
+        super::blank_cut_halves(f.buffer_mut(), r);
         f.buffer_mut().set_line(r.x, r.y, &line, r.width);
     }
 }
@@ -618,7 +619,7 @@ mod tests {
     }
 
     /// The cell a wide character covered is written again once the badge steps
-    /// off it: the terminal blanked it with the character's other half.
+    /// off it: the terminal showed the character there, not the office.
     #[test]
     fn a_cell_a_wide_character_leaves_is_written_again() {
         use pixtuoid_scene::layout::Point;
@@ -658,6 +659,39 @@ mod tests {
         assert!(
             written.contains(&(was.x + 1, was.y)),
             "the office behind the badge stays blank: {written:?}"
+        );
+    }
+
+    /// A badge over another's wide characters loses none of its own cells, and
+    /// what it leaves of each one it cuts is blank plate.
+    #[test]
+    fn a_badge_cuts_no_wide_character_in_two() {
+        use pixtuoid_scene::badge::BADGE_MARKER;
+        use pixtuoid_scene::layout::Point;
+        let at = Point { x: 20, y: 8 };
+        let under = idle("cc\u{b7}\u{5ba2}\u{6237}\u{7ba1}\u{7406}\u{7cfb}");
+        let badges = [under, idle("api")].map(|agent| badge(at, &agent, &theme::NORMAL));
+        let mut term = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        term.draw(|f| {
+            let office = (f.area(), CellMap::HALF_BLOCK);
+            super::paint_badges(f, &badges, office, None, Dim::NONE)
+        })
+        .unwrap();
+        let row = row_of(&term, "api").expect("the upper badge painted");
+        let buf = term.backend().buffer();
+        let left = (0..40)
+            .find(|&x| buf[(x, row)].symbol() == "a")
+            .expect("its name")
+            - 1;
+        let shown: Vec<&str> = (left - 1..left + 5)
+            .map(|x| buf[(x, row)].symbol())
+            .collect();
+        let marker = BADGE_MARKER.to_string();
+        assert_eq!(shown, [" ", &marker, "a", "p", "i", " "]);
+        let plate = super::to_color(theme::NORMAL.ui.tooltip_bg);
+        assert_eq!(
+            [left - 1, left + 4].map(|x| buf[(x, row)].bg),
+            [plate, plate]
         );
     }
 
