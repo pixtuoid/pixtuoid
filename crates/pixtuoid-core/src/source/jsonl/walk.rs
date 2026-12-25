@@ -321,8 +321,9 @@ pub(super) async fn walk_jsonl(
             match judge_head(path, filter).await {
                 HeadVerdict::Admits => {}
                 HeadVerdict::Undecided => {
-                    // Its writer may hold it open, as a first sight's below may:
-                    // codex can run `git` between opening it and its first line
+                    // The file's writer may hold it open before its first line,
+                    // which FSEvents then reports only at close: codex can run
+                    // `git` in between
                     // (`codex-rs/rollout/src/recorder.rs:2127-2129,2229-2238` at
                     // rust-v0.180.0). Walked again once followed, for a write
                     // that beat the knote.
@@ -733,7 +734,7 @@ async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
 
 /// How much of a new file a head filter reads first: enough for a header, so the
 /// boot scan of every old transcript stays cheap. codex's is the longest: it
-/// holds its model's `instructions_template`, up to 26 KB in its bundled models
+/// holds its model's `instructions_template`
 /// (`codex-rs/models-manager/models.json` at rust-v0.180.0).
 pub(super) const HEAD_FIRST_READ: usize = 64 * 1024;
 

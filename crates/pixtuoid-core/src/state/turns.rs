@@ -50,19 +50,19 @@ pub(crate) enum End {
 
 /// The turns a call or a request belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Scope {
+pub(crate) struct CallTurns {
     /// The one its wire names, else the open one: a request binds the calls of
     /// the same one, and only that turn's own word answers it.
-    pub(crate) wire: TurnKey,
+    pub(crate) own: TurnKey,
     /// The one that runs it, whose end ends it.
     pub(crate) runs: TurnKey,
 }
 
-impl Scope {
-    /// Of what runs in `turn`, which its wire names.
+impl CallTurns {
+    /// Of what belongs to `turn` and runs in it.
     pub(crate) fn of(turn: &TurnKey) -> Self {
         Self {
-            wire: turn.clone(),
+            own: turn.clone(),
             runs: turn.clone(),
         }
     }
@@ -193,10 +193,10 @@ impl TurnLedger {
     }
 
     /// The turns of what `id`'s wire puts in its turn `wire`, or in none.
-    pub(crate) fn scope(&self, id: &AgentId, wire: Option<&TurnKey>) -> Option<Scope> {
+    pub(crate) fn place(&self, id: &AgentId, wire: Option<&TurnKey>) -> Option<CallTurns> {
         let open = self.open(id);
         let Some(wire) = wire else {
-            return open.map(Scope::of);
+            return open.map(CallTurns::of);
         };
         // A codex cell's call names the turn that started the cell
         // (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51`), but is
@@ -208,8 +208,8 @@ impl TurnLedger {
         // or the transcript opened since.
         let began = open == Some(wire) || self.is_closed(*id, wire);
         let since = self.named(id).or(open).filter(|_| began);
-        Some(Scope {
-            wire: wire.clone(),
+        Some(CallTurns {
+            own: wire.clone(),
             runs: since.unwrap_or(wire).clone(),
         })
     }

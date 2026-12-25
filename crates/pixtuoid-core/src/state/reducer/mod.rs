@@ -491,7 +491,7 @@ impl Reducer {
                 parent_tool_use_id,
                 reviewer_may_decide,
             } => {
-                let scope = self.corr.turns.scope(&agent_id, turn.as_ref());
+                let turns = self.corr.turns.place(&agent_id, turn.as_ref());
                 self.apply_user_action_request(
                     scene,
                     agent_id,
@@ -499,7 +499,7 @@ impl Reducer {
                     Raise {
                         call: tool_use_id.as_deref(),
                         tool_name: tool_name.as_deref(),
-                        scope: scope.as_ref(),
+                        turns: turns.as_ref(),
                         from,
                         parent: parent_tool_use_id.as_deref(),
                         reviewer_may_decide,
@@ -674,8 +674,8 @@ impl Reducer {
                     AgentEvent::ToolUsePending { turn, .. } => turn.as_ref(),
                     _ => None,
                 };
-                let scope = self.corr.turns.scope(&id, wire);
-                let observed = self.corr.calls.observe(id, call, fact, from, scope);
+                let turns = self.corr.turns.place(&id, wire);
+                let observed = self.corr.calls.observe(id, call, fact, from, turns);
                 if observed.registered {
                     self.corr.action_requests.join(id, call, &self.corr.calls);
                 }
@@ -1048,7 +1048,7 @@ impl Reducer {
     ) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
             let turns = &self.corr.turns;
-            let reviewed = (raise.scope).is_some_and(|s| turns.is_reviewed(&agent_id, &s.wire));
+            let reviewed = (raise.turns).is_some_and(|t| turns.is_reviewed(&agent_id, &t.own));
             if raise.reviewer_may_decide && reviewed {
                 return;
             }
