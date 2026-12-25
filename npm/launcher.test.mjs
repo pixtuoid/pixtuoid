@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// The launcher shims' own failure paths, where no native binary runs; the path
-// that runs one is generate.test.mjs's, over the packages it generates.
+// The launcher shims when something is wrong: the platform, the binary or the
+// working directory. generate.test.mjs runs them over the packages it generates.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -33,9 +33,11 @@ function launcher(t, optionalDependencies = {}) {
  * @param {string} dir
  * @param {string} shim
  * @param {Record<string, string>} [env]
+ * @param {string[]} [via] a command that starts the launcher
  */
-function run(dir, shim, env = {}) {
-  return spawnSync(process.execPath, [join(dir, "bin", `${shim}.js`)], {
+function run(dir, shim, env = {}, via = []) {
+  const [file, ...args] = [...via, process.execPath, join(dir, "bin", `${shim}.js`)];
+  return spawnSync(file, args, {
     input: "{}",
     env: { PATH: process.env.PATH, HOME: dir, ...env },
     encoding: "utf8",
@@ -54,16 +56,57 @@ test("pixtuoid-hook exits 0 and prints nothing when no binary resolves", (t) => 
 });
 
 test(
-  "pixtuoid-hook exits 0 and prints nothing when the native shim cannot start",
+  "pixtuoid-hook exits 0 and prints nothing when the native shim cannot start or is killed",
   { skip: process.platform === "win32" && "an exec bit is a unix permission" },
   (t) => {
     const dir = launcher(t);
-    // Found by the override but not executable, so spawning it fails.
-    writeFileSync(join(dir, "pixtuoid-hook"), "#!/bin/sh\n");
-    chmodSync(join(dir, "pixtuoid-hook"), 0o644);
-    const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir });
+    const bin = join(dir, "pixtuoid-hook");
+    for (const [script, mode] of /** @type {const} */ ([
+      // Found by the override but not executable, so starting it fails.
+      ["#!/bin/sh\n", 0o644],
+      // Starts, and is killed.
+      ["#!/bin/sh\nkill -9 $$\n", 0o755],
+    ])) {
+      writeFileSync(bin, script);
+      chmodSync(bin, mode);
+      // An exported `errexit` reaches the launcher's shell too, where that is bash
+      // (SHELLOPTS in https://manpages.ubuntu.com/manpages/resolute/en/man1/bash.1.html).
+      const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir, SHELLOPTS: "errexit" });
+      assert.equal(r.status, 0, script);
+      assert.equal(r.stdout + r.stderr, "", script);
+    }
+  },
+);
+
+test(
+  "pixtuoid-hook prints nothing when its working directory is gone",
+  { skip: process.platform === "win32" && "Windows keeps a directory in use" },
+  (t) => {
+    const dir = launcher(t);
+    // Not a script: a shell of its own would complain about the directory too.
+    symlinkSync("/usr/bin/true", join(dir, "pixtuoid-hook"));
+    const gone = join(dir, "gone");
+    mkdirSync(gone);
+    const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir }, [
+      "/bin/sh", "-c", 'cd "$0" && rmdir "$0" && exec "$@"', gone,
+    ]);
     assert.equal(r.status, 0);
     assert.equal(r.stdout + r.stderr, "");
+  },
+);
+
+test(
+  "pixtuoid says why its binary cannot start, on a Node that aborts when an execve fails",
+  { skip: process.platform === "win32" && "an exec bit is a unix permission" },
+  (t) => {
+    const dir = launcher(t);
+    writeFileSync(join(dir, "pixtuoid"), "#!/bin/sh\n");
+    chmodSync(join(dir, "pixtuoid"), 0o644);
+    const oldNode = join(dir, "old-node.cjs");
+    writeFileSync(oldNode, "process.execve = () => process.abort();\n");
+    const r = run(dir, "pixtuoid", { PIXTUOID_BINARY: dir, NODE_OPTIONS: `--require ${oldNode}` });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /EACCES/);
   },
 );
 
