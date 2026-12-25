@@ -3,7 +3,7 @@
 use crate::sprite::{Rgb, RgbBuffer};
 
 use crate::anim::FULL_TICK_MS;
-use crate::layout::{Bounds, COAT_HOOK_DX, COAT_RACK_BASE_DY, COAT_W};
+use crate::layout::{Bounds, COAT_HOOK_DX, COAT_RACK_BASE_DY, COAT_W, coat_rack_ground_at};
 use crate::pack::COOLER_WATER;
 
 /// Bordered area rug filling `rug` — the meeting and lounge rugs and both
@@ -416,11 +416,10 @@ pub(super) fn paint_coat_rack(
             buf.put(cx, py, pole);
         }
     }
-    let by = cy + COAT_RACK_BASE_DY;
-    for dx in 0..3u16 {
-        let px = cx.saturating_sub(1) + dx;
-        if px < buf.width() && by < buf.height() {
-            buf.put(px, by, base);
+    let (tl, sz) = coat_rack_ground_at(pos);
+    for px in tl.x..tl.x + sz.w {
+        if px < buf.width() && tl.y < buf.height() {
+            buf.put(px, tl.y, base);
         }
     }
     // Coat blobs on alternating hooks.

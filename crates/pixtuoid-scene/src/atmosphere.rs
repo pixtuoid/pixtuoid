@@ -206,7 +206,7 @@ impl SkyTones {
         // azimuth; `the_spill_leans_away_from_the_disc` pins the
         // sign.
         let (sunlight, spill_slant) = match body.kind {
-            BodyKind::Sun => (interior, -body.side * SPILL_SLANT_MAX),
+            BodyKind::Sun => (interior, (0.5 - body.azimuth) * 2.0 * SPILL_SLANT_MAX),
             BodyKind::Moon => (0.0, 0.0),
         };
 

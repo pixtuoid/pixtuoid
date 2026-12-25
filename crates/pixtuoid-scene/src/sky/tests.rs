@@ -92,17 +92,17 @@ fn azimuth_advances_from_dawn_to_dusk() {
 /// The light crosses the windows without a jump, at dusk from the set sun's end
 /// to a moon risen at the other too.
 #[test]
-fn the_skys_light_never_jumps_from_side_to_side() {
+fn the_skys_light_never_jumps_across() {
     /// The crossing at dusk takes [`NIGHTFALL_H`], the fastest of them.
-    const MAX_STEP: f32 = 0.1;
-    let side = |day, m: u64| {
+    const MAX_STEP: f32 = 0.05;
+    let from = |day, m: u64| {
         let now = on_day(day, 0) + Duration::from_secs(60 * m);
-        Sky::clock(now).body().side
+        Sky::clock(now).body().light_from
     };
     for day in 1..=30 {
-        let mut prev = side(day, 0);
+        let mut prev = from(day, 0);
         for m in 1..24 * 60 {
-            let next = side(day, m);
+            let next = from(day, m);
             assert!(
                 (next - prev).abs() <= MAX_STEP,
                 "day {day} {:02}:{:02}: {prev} -> {next}",

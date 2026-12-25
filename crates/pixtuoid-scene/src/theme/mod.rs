@@ -122,7 +122,7 @@ pub struct LightingColors {
     pub(crate) twilight_a: Rgb,
     /// Dawn and dusk's window-sky tint near the top.
     pub(crate) twilight_b: Rgb,
-    /// Warm sunlight spill on the floor and walls.
+    /// Warm sunlight on the ground.
     pub(crate) sun_spill: Rgb,
     /// Lounge floor-lamp glow halo.
     pub(crate) floor_lamp_halo: Rgb,

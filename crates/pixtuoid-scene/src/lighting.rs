@@ -104,8 +104,7 @@ pub(crate) enum Light {
     },
     /// Below a `w`-wide window at `x`, from row `top` down [`SPILL_DEPTH`]
     /// rows: fading linearly, widening by a column every two rows, and leaning
-    /// `slant` columns per row; it lights the ground alone
-    /// ([`Emitter::ground_only`]).
+    /// `slant` columns per row.
     Spill {
         x: u16,
         w: u16,
@@ -152,10 +151,10 @@ impl Emitter {
         }
     }
 
-    /// Whether it lights the ground and nothing that stands there: the windows
-    /// are north of every piece, and a piece shows the viewer its south side,
-    /// which the sun through them never reaches. The classic keeps to it by
-    /// painting the spills before any piece.
+    /// Whether it lights the ground, and a room's glass wall as the ground it
+    /// shows, but no piece: the windows are north of every piece, and a piece shows
+    /// the viewer its south side, which the sun through them never reaches. The
+    /// classic keeps to it by painting the spills before any piece.
     pub(crate) fn ground_only(&self) -> bool {
         matches!(self.light, Light::Spill { .. })
     }

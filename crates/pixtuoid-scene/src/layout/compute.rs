@@ -576,6 +576,12 @@ pub(super) fn compute(
 
     let wall_decor = place_wall_decor(&plan, door, &desk_art, &pod_decor);
 
+    let coat_racks: Vec<Option<Point>> = plan
+        .meeting_rooms
+        .iter()
+        .map(|r| r.place_coat_rack(&doorways, &wall_decor))
+        .collect();
+
     // The island pushes its 4 slots BEFORE the shelf's — the push order the goldens pin.
     let kitchen_island = plan.pantry.and_then(|pr| {
         super::rooms::pantry::place_kitchen_island(pr, plan.pantry_counter_size, &mut waypoints)
@@ -629,6 +635,7 @@ pub(super) fn compute(
         top_margin: plan.top_margin,
         home_desks: &desk_points,
         meeting_rooms: &plan.meeting_rooms,
+        coat_racks: &coat_racks,
         kitchen_island,
         waypoints: &waypoints,
         plants: &plants,
@@ -678,6 +685,7 @@ pub(super) fn compute(
         door,
         door_threshold,
         meeting_rooms: plan.meeting_rooms,
+        coat_racks,
         pantry: plan.pantry.map(|bounds| PantryRoom {
             bounds,
             counter_size: plan.pantry_counter_size,
@@ -2111,7 +2119,7 @@ mod tests {
                 width: 0,
                 height: 0,
             },
-            // The forced single pod of a narrow band (`pod_cols`/`pod_rows` floor at 1).
+            // The forced single pod of a narrow band (`pod_cols` floors at 1).
             cols: 1,
             rows: 1,
             stride_x: super::POD_SIDE * super::DESK_W

@@ -767,12 +767,12 @@ fn no_meeting_furniture_or_plant_blocks_a_doorway() {
     assert!(met > 0, "the sweep met a doorway");
 }
 
-/// The floor a figure crosses just inside the corridor door is clear of the
-/// coat rack's foot: the mask leaves the rack out, so nobody walks round it.
+/// A coat rack stands on the row above the corridor door's opening, too near the
+/// wall for a figure to pass between.
 #[test]
 fn the_coat_rack_stands_beside_the_corridor_door() {
-    use crate::layout::CHARACTER_SPRITE_W;
-    let (mut racks, mut in_the_way) = (0, Vec::new());
+    use crate::layout::{CHARACTER_SPRITE_W, coat_rack_ground_at};
+    let (mut racks, mut astray) = (0, Vec::new());
     for l in offices().chain(census()) {
         for f in l.fixtures() {
             let FixtureKind::CoatRack { room } = f.kind else {
@@ -789,31 +789,21 @@ fn the_coat_rack_stands_beside_the_corridor_door() {
                         && (r.y..r.y + r.height).contains(&d.start.y)
                 })
                 .expect("a meeting room has its corridor door");
-            let way_in = Bounds {
-                x: door.start.x - CHARACTER_SPRITE_W,
-                y: door.start.y + 1,
-                width: CHARACTER_SPRITE_W,
-                height: door.end.y - door.start.y - 1,
-            };
-            let foot = Bounds {
-                y: f.visual.y + f.visual.height - 1,
-                height: 1,
-                ..f.visual
-            };
-            if foot.overlaps(way_in) {
-                in_the_way.push(format!(
-                    "{}x{} room {room}: foot {foot:?} on the way in {way_in:?}",
-                    l.buf_w, l.buf_h
+            let (tl, sz) = coat_rack_ground_at(f.at);
+            if tl.y + sz.h != door.start.y || door.start.x - (tl.x + sz.w) >= CHARACTER_SPRITE_W {
+                astray.push(format!(
+                    "{}x{} room {room}: {tl:?} {sz:?} by the door at {:?}",
+                    l.buf_w, l.buf_h, door.start
                 ));
             }
         }
     }
     assert!(racks > 0, "the sweep met a coat rack");
     assert!(
-        in_the_way.is_empty(),
+        astray.is_empty(),
         "{} of {racks} racks:\n{}",
-        in_the_way.len(),
-        in_the_way.join("\n")
+        astray.len(),
+        astray.join("\n")
     );
 }
 

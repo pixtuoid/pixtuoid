@@ -686,7 +686,7 @@ pub(crate) mod tests {
     /// through an evening, in every weather and across transitions, at both
     /// densities on one cache; after a frame that differs from it in any one
     /// of [`Outside::of`]'s arguments alone but the cache's own pack and
-    /// theme; and a drift alone draws no mass anew.
+    /// theme; and a drift alone draws anew only what passes the sun.
     #[test]
     fn the_outside_cache_draws_what_a_fresh_frame_draws() {
         use crate::sky::WeatherMix;

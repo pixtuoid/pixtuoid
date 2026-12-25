@@ -423,7 +423,7 @@ pub(crate) enum BodyKind {
 /// The sky body — sun by day, moon by night (at its rim, lighting
 /// nothing, while it is below the horizon). Luminance + warmth follow altitude
 /// (low body = longer air path = dimmer + warmer). The ONE source the interior
-/// light, the disc and the spill derive from.
+/// light, the disc, the clouds' light and the spill derive from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SkyBody {
     pub(crate) kind: BodyKind,
@@ -431,10 +431,10 @@ pub(crate) struct SkyBody {
     pub(crate) altitude: f32,
     /// Progress along this body's arc: 0 as it rises .. 1 as it sets.
     pub(crate) azimuth: f32,
-    /// Where across the windows its light comes from: -1 their west end, 1 their
-    /// east. The moon's eases over from the set sun's as night falls, and from
-    /// overhead as it rises, so the light never jumps across.
-    pub(crate) side: f32,
+    /// Where its light comes from, on `azimuth`'s scale. The moon's eases over
+    /// from the set sun's as night falls, and from overhead as it rises, so the
+    /// light never jumps across.
+    pub(crate) light_from: f32,
     /// 0 neutral (apex) .. 1 warm/red (horizon).
     pub(crate) warmth: f32,
     /// 0..1 luminance reaching the atmosphere.
@@ -572,20 +572,20 @@ fn body_at(h: f32, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
             kind: BodyKind::Sun,
             altitude,
             azimuth: t,
-            side: 2.0 * t - 1.0,
+            light_from: t,
             warmth: (1.0 - altitude).clamp(0.0, 1.0),
             lum: altitude,
         };
     }
     let t = moon_arc(h, moon_age).unwrap_or(0.0);
     let altitude = libm::sinf(std::f32::consts::PI * t);
-    let suns = if h >= SUN_SET_H { 1.0 } else { -1.0 };
-    let moons = (2.0 * t - 1.0) * (altitude / HORIZON_FADE).min(1.0);
+    let set_sun = if h >= SUN_SET_H { 1.0 } else { 0.0 };
+    let moon = 0.5 + (t - 0.5) * (altitude / HORIZON_FADE).min(1.0);
     SkyBody {
         kind: BodyKind::Moon,
         altitude,
         azimuth: t,
-        side: suns + (moons - suns) * nightfall,
+        light_from: set_sun + (moon - set_sun) * nightfall,
         warmth: (1.0 - altitude).clamp(0.0, 1.0),
         lum: MOON_PEAK_LUM * altitude * moon_phase * nightfall,
     }

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::decor::DESK_GROUND_H;
 use super::mask::pantry_ground_rect;
-use super::placement::rects_overlap;
+use super::placement::{boxed, rects_overlap};
 use super::*;
 
 /// The sweep's size axis: the forced-single-pod widths (floored by
@@ -39,8 +39,6 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (96, 70),
     (96, 100),
     (96, 115),
-    // The only size here whose last pod row is cut to one desk row beside a partial
-    // COLUMN.
     (117, 146),
     (120, 96),
     (128, 80),
@@ -423,6 +421,8 @@ struct Piece {
     /// SKIP a slot whose whole sprite wouldn't fit the band, and that skip is
     /// part of the contract, not just the ground.
     visual_in_container: bool,
+    /// Whether [`SceneLayout::is_visually_clear`] keeps rests out from under it.
+    opaque: bool,
     /// Pieces sharing a group id are ONE physical cluster, exempt from the
     /// pairwise-overlap invariant WITHIN the group. The harness's one exemption
     /// with no compile tooth: a NEW id needs a WHY at the declaration naming the
@@ -449,6 +449,7 @@ impl Piece {
             center_fit: matches!(pivot, Pivot::Center).then_some((pos, def.visual)),
             container,
             visual_in_container: false,
+            opaque: true,
             overlap_group,
         }
     }
@@ -541,6 +542,7 @@ fn pieces(l: &SceneLayout) -> Vec<Piece> {
                             center_fit: Some((wp.pos, counter)),
                             container: Container::Pantry,
                             visual_in_container: false,
+                            opaque: true,
                             overlap_group: None,
                         }
                     }
@@ -643,11 +645,27 @@ fn pieces(l: &SceneLayout) -> Vec<Piece> {
             | FixtureKind::PantryMat
             | FixtureKind::IslandMat
             | FixtureKind::Runner => {}
+            FixtureKind::CoatRack { room } => {
+                let v = f.visual;
+                out.push(Piece {
+                    label: format!("coat_rack[{room}]"),
+                    ground: Some(coat_rack_ground_at(f.at)),
+                    visual: (
+                        Point { x: v.x, y: v.y },
+                        Size {
+                            w: v.width,
+                            h: v.height,
+                        },
+                    ),
+                    center_fit: None,
+                    container: Container::MeetingRoom(room),
+                    visual_in_container: false,
+                    opaque: false,
+                    overlap_group: None,
+                });
+            }
             // Placed by their room's own rect rules, stamping no ground.
-            FixtureKind::CoatRack { .. }
-            | FixtureKind::NoticeBoard { .. }
-            | FixtureKind::WaterCooler
-            | FixtureKind::TrashBin => {}
+            FixtureKind::NoticeBoard { .. } | FixtureKind::WaterCooler | FixtureKind::TrashBin => {}
             // Architecture, not furniture: the door PUNCHES walkability through
             // the band, and its threshold is a walkable POINT the connectivity
             // guards assert.
@@ -1150,11 +1168,28 @@ fn every_wander_destination_is_routable_from_its_desk(
     l: &SceneLayout,
 ) -> Vec<String> {
     let mut v = Vec::new();
+    let racks: Vec<Bounds> = l
+        .fixtures()
+        .filter(|f| matches!(f.kind, FixtureKind::CoatRack { .. }))
+        .map(|f| {
+            let (tl, sz) = coat_rack_ground_at(f.at);
+            boxed(tl, sz)
+        })
+        .collect();
     for leg in wander_legs(l) {
         let Some(path) = &leg.path else {
             v.push(format!("{w}x{h} seed {seed}: {leg} is unroutable"));
             continue;
         };
+        if let Some(p) = path
+            .windows(2)
+            .flat_map(|s| crate::physics::segment_pixels(s[0], s[1]))
+            .find(|&p| racks.iter().any(|rack| rack.contains(p)))
+        {
+            v.push(format!(
+                "{w}x{h} seed {seed}: {leg} steps on a coat rack's base at {p:?}"
+            ));
+        }
         if let Some((p, wall)) = route_through_wall(l, path) {
             v.push(format!(
                 "{w}x{h} seed {seed}: {leg} passes {p:?} inside {:?}",
@@ -1941,7 +1976,7 @@ fn every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
     probed: &mut u32,
 ) -> Vec<String> {
     let mut v = Vec::new();
-    for p in pieces {
+    for p in pieces.iter().filter(|p| p.opaque) {
         let (tl, sz) = p.visual;
         if sz.w == 0 || sz.h == 0 {
             continue; // runtime-sized: the table has no rect to centre on
