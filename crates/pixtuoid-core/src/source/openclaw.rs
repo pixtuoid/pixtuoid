@@ -66,11 +66,27 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// (many per gateway).
 pub(crate) const GATEWAY_PORT_FIELD: &str = "gatewayPort";
 
+/// What starts the `sessionId` of a run OpenClaw hides from its sessions
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/sessions/internal-session-key.ts#L4-L31>).
+/// A detached one sends no `agent_end`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/agents/embedded-agent-runner/run/attempt-finalize.ts#L336-L346>),
+/// and an idle session's cache prewarms are such runs, one per cache lifetime
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/reference/prompt-caching.md#idle-keep-warm>),
+/// so counted as turns they would show an idle gateway Running.
+const HIDDEN_SESSION_PREFIX: &str = "internal-session-effects-";
+
+fn is_hidden_run(obj: &serde_json::Map<String, Value>) -> bool {
+    obj.get("sessionId")
+        .and_then(Value::as_str)
+        .is_some_and(|id| id.starts_with(HIDDEN_SESSION_PREFIX))
+}
+
 /// The turn's pairing key: a non-empty `runId`, else `sessionId`, else `"_"`. The
 /// `!is_empty` filter sits AFTER the pick, so a present-but-EMPTY `runId`
 /// short-circuits to `"_"` rather than falling through to `sessionId`. Coarse BY
-/// DESIGN — the last-seen TTL decay is the real backstop, so the key only affects
-/// running-bubble intensity, never correctness.
+/// DESIGN — [`running_decay_ms`](crate::source::daemon::PresenceTtl::running_decay_ms)
+/// is the real backstop, so the key only affects running-bubble intensity, never
+/// correctness.
 fn turn_key(obj: &serde_json::Map<String, Value>) -> TurnKey {
     TurnKey::Id(
         obj.get("runId")
@@ -107,7 +123,7 @@ fn gateway_instance(obj: &serde_json::Map<String, Value>, event: &str) -> Result
 ///
 /// # Errors
 ///
-/// If the payload lacks `type`, or carries a `gatewayPort` that is not a non-zero `u16` port.
+/// If the payload lacks `type`, or a `gatewayPort` that is a non-zero `u16`.
 #[doc(hidden)]
 pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence> {
     let event = required_or_err(SOURCE_NAME, None, "type", |k| obj.get(k)?.as_str())?;
@@ -124,13 +140,19 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
     // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L615,
     // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L214-L219),
-    // so a gateway already running when pixtuoid boots stays invisible until then.
+    // so a gateway already running when pixtuoid boots stays invisible until its
+    // next event.
     // That is upstream's contract, not a hole to "fix" with a poll.
     let updates = match event {
         "gateway_start" => vec![DaemonPresenceUpdate::GatewayUp { pid }],
         "gateway_stop" => vec![DaemonPresenceUpdate::GatewayDown],
         "session_start" => vec![DaemonPresenceUpdate::SessionStarted],
         "session_end" => vec![DaemonPresenceUpdate::SessionEnded],
+        // No turn, but still a sign of life.
+        "before_agent_run" if is_hidden_run(obj) => pid
+            .map(|pid| DaemonPresenceUpdate::PidSeen { pid })
+            .into_iter()
+            .collect(),
         "before_agent_run" => vec![DaemonPresenceUpdate::TurnStarted {
             turn: turn_key(obj),
         }],
@@ -244,6 +266,33 @@ mod tests {
                 json!({"type": "session_end", "sessionId": "s1", "reason": "idle", "messageCount": 4})
             ),
             vec![DaemonPresenceUpdate::SessionEnded]
+        );
+    }
+
+    #[test]
+    fn a_hidden_runs_start_shows_its_gateway_but_no_turn() {
+        use crate::state::{DaemonState, SceneState};
+
+        let flush = decode_full(json!({
+            "type": "before_agent_run",
+            "runId": "8f501985-fe21-409c-8f42-2c80a185d6c7",
+            "sessionId": "internal-session-effects-8f501985-fe21-409c-8f42-2c80a185d6c7-a7697cb71ac942a4",
+            "_pid": 58444,
+        }));
+        let instance = flush.instance.clone();
+        let mut scene = SceneState::default();
+        for msg in flush.into_msgs(SOURCE_NAME) {
+            crate::source::daemon::apply_presence(
+                &mut scene,
+                &msg.key,
+                msg.delta,
+                std::time::SystemTime::UNIX_EPOCH,
+            );
+        }
+        let gateway = scene.daemon(SOURCE_NAME, &instance).expect("a mascot");
+        assert_eq!(
+            (gateway.display_state(), gateway.current_pid),
+            (DaemonState::Idle, Some(58444))
         );
     }
 

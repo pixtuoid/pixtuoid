@@ -606,8 +606,9 @@ impl core::marker::UnsafeUnpin for pixtuoid_core::source::daemon::PresenceMsg
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::daemon::PresenceMsg
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::daemon::PresenceMsg
 pub fn pixtuoid_core::source::daemon::apply_presence(&mut pixtuoid_core::state::SceneState, &pixtuoid_core::source::daemon::DaemonInstanceKey, pixtuoid_core::source::daemon::DaemonPresenceUpdate, std::time::SystemTime)
+pub fn pixtuoid_core::source::daemon::pid_alive(i32) -> bool
 pub fn pixtuoid_core::source::daemon::spawn_presence_exit_watch(pixtuoid_core::source::daemon::PresenceSender) -> core::option::Option<pixtuoid_core::source::daemon::PresenceExitWatch>
-pub fn pixtuoid_core::source::daemon::sweep_registered(&mut pixtuoid_core::state::SceneState, std::time::SystemTime, impl core::ops::function::Fn(&str) -> bool)
+pub fn pixtuoid_core::source::daemon::sweep_registered(&mut pixtuoid_core::state::SceneState, std::time::SystemTime, impl core::ops::function::Fn(&str) -> bool, impl core::ops::function::Fn(i32) -> bool)
 pub type pixtuoid_core::source::daemon::PresenceSender = tokio::sync::mpsc::unbounded::UnboundedSender<pixtuoid_core::source::daemon::PresenceMsg>
 pub mod pixtuoid_core::source::decoder
 #[non_exhaustive] pub enum pixtuoid_core::source::decoder::DecodeError
