@@ -67,6 +67,29 @@ pub(crate) struct Registration {
     pub(crate) meta_read: bool,
 }
 
+impl Registration {
+    /// Take what a read `said` of its session since: a rename, or a move, whose
+    /// folder names the session (`name_in`) where the old one did.
+    pub(crate) fn follow(&mut self, said: &[AgentEvent], name_in: impl Fn(&Path) -> String) {
+        let own = self.start.agent_id();
+        let AgentEvent::SessionStart { cwd, .. } = &mut self.start else {
+            return;
+        };
+        for ev in said.iter().filter(|ev| ev.agent_id() == own) {
+            match ev {
+                AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
+                AgentEvent::Moved { cwd: to, .. } => {
+                    if self.label.as_deref() == Some(name_in(cwd).as_str()) {
+                        self.label = Some(name_in(to));
+                    }
+                    cwd.clone_from(to);
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// What a decoded event says of its transcript's session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Life {

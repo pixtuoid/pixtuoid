@@ -2544,7 +2544,7 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
     assert_eq!(settings, [false], "{events:?}");
 }
 
-/// A move buried in a skip is re-emitted, and the path's next registration
+/// A move buried in a skip is re-emitted, and the path's every registration
 /// sends the new folder and its name: a desk the idle sweep removed comes back
 /// from it.
 #[tokio::test]
@@ -2558,11 +2558,24 @@ async fn an_oversized_backlog_keeps_its_last_move() {
     let (cursors, seen) = Default::default();
     let decoders = SourceDecoders {
         decode_line: crate::source::claude_code::decode_cc_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
         derive_label: |_, _, cwd| cwd.display().to_string(),
         ..t_decoders()
     };
     let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    let registered = |events: &[(Transport, AgentEvent)]| -> Vec<String> {
+        (events.iter())
+            .filter_map(|(_, e)| match e {
+                AgentEvent::SessionStart { cwd, .. } => Some(cwd.display().to_string()),
+                AgentEvent::Rename { label, .. } | AgentEvent::LabelHint { label, .. } => {
+                    Some(label.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    };
     let events = walk().await;
+    assert_eq!(registered(&events), ["/work/new"; 2], "{events:?}");
     let moves: Vec<_> = (events.iter())
         .filter_map(|(_, e)| match e {
             AgentEvent::Moved { cwd, .. } => Some(cwd.as_path()),
@@ -2576,14 +2589,7 @@ async fn an_oversized_backlog_keeps_its_last_move() {
     body.push_str(&format!("{call}\n"));
     tokio::fs::write(&path, &body).await.unwrap();
     let again = walk().await;
-    let resent: Vec<_> = (again.iter())
-        .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { cwd, .. } => cwd.to_str(),
-            AgentEvent::LabelHint { label, .. } => Some(label),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(resent, ["/work/new"; 2], "{again:?}");
+    assert_eq!(registered(&again), ["/work/new"; 2], "{again:?}");
 }
 
 /// A child's end its CLI recorded in its parent's transcript, a delivered
@@ -5388,6 +5394,11 @@ async fn a_claimed_paths_hint_carries_its_own_last_rename() {
     }
     assert_eq!(
         hints,
-        [vec![], vec!["t"], vec!["Fix login"], vec!["Fix login"]]
+        [
+            vec![],
+            vec!["Fix login"],
+            vec!["Fix login"],
+            vec!["Fix login"]
+        ]
     );
 }

@@ -41,9 +41,7 @@ pub enum Transport {
 }
 
 /// What a tool call runs, each part its own field, so a reader takes the tool,
-/// the target or the kind and never scans the text a row shows. The Agent
-/// Client Protocol splits a tool call the same way, into `name`, `title` and
-/// `kind` (<https://agentclientprotocol.com/protocol/tool-calls>).
+/// the target or the kind and never scans the text a row shows.
 ///
 /// `#[non_exhaustive]`: keeps adding a tool category non-breaking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,11 +97,9 @@ impl ToolDetail {
     }
 }
 
-/// Test-ergonomic conversion from a row's text, [`ToolDetail::display`]'s: `"Agent"`
-/// (CC's dispatch tool) maps to `Task`, so a test written as `Some("Agent".into())` exercises
-/// the real `is_task()` path instead of silently falling to `Generic`. Kept in lockstep
-/// with `decoder::make_tool_detail`'s known-name set — a test-only alias for a
-/// name production no longer recognizes would give false confidence.
+/// From a row's text, [`ToolDetail::display`]'s, for a scripted scene and a
+/// test: `"Agent"` (CC's dispatch tool) maps to `Task`, as
+/// `decoder::make_tool_detail` maps it.
 impl From<&str> for ToolDetail {
     fn from(s: &str) -> Self {
         if s == "Agent" {
@@ -265,7 +261,7 @@ pub enum AgentEvent {
     Moved {
         /// The agent that moved.
         agent_id: AgentId,
-        /// The folder it works in now.
+        /// The folder it works in now, which a resume names again.
         cwd: PathBuf,
     },
     /// A parent's word that `agent_id` is its child and runs on past the

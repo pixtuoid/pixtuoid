@@ -27,6 +27,7 @@ use crate::harness::{
     CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, WireBody, WireLine,
     captures, read_json,
 };
+use crate::source::ToolDetail;
 use crate::source::registry::ChildEndInference;
 use crate::state::ToolKind;
 use crate::{AgentEvent, AgentId};
@@ -813,7 +814,7 @@ fn judge(
     );
     let reached: Vec<Reach> = reaches.iter().map(|&(_, class)| class).collect();
     match scenario.shape {
-        Shape::ToolRun => tool_run(&events, &reached, findings),
+        Shape::ToolRun => tool_run(scenario.name, &events, &reached, findings),
         Shape::Permission => permission(
             &events,
             waits,
@@ -907,7 +908,14 @@ fn started_in(
             ),
         ));
     }
-    let want = canonical(workspace);
+    // The workspace, or a folder the session moved to.
+    let wants: Vec<_> = std::iter::once(workspace)
+        .chain(events.iter().filter_map(|e| match e {
+            AgentEvent::Moved { cwd, .. } => Some(cwd.as_path()),
+            _ => None,
+        }))
+        .map(canonical)
+        .collect();
     // Every cwd an event keyed on `agent` names, wherever it sits in the run.
     let named = |agent: &AgentId| -> Vec<PathBuf> {
         events
@@ -954,24 +962,31 @@ fn started_in(
     }
     if !started {
         findings.push((Label::Fail, "no SessionStart decoded".into()));
-    } else if let Some(bad) = cwds.iter().find(|c| **c != want) {
+    } else if let Some(bad) = cwds.iter().find(|c| !wants.contains(c)) {
         findings.push((
             Label::Fail,
             format!(
                 "cwd {} is not the workspace {}",
                 bad.display(),
-                want.display()
+                workspace.display()
             ),
         ));
     }
 }
 
-fn tool_run(events: &[AgentEvent], reached: &[Reach], findings: &mut Vec<(Label, String)>) {
-    let known = events.iter().any(|e| {
-        matches!(e, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if d.kind() != ToolKind::Other)
+fn tool_run(
+    scenario: &str,
+    events: &[AgentEvent],
+    reached: &[Reach],
+    findings: &mut Vec<(Label, String)>,
+) {
+    let mut kinds = events.iter().filter_map(|e| match e {
+        AgentEvent::ToolUseStart { detail, .. } => detail.as_ref().map(ToolDetail::kind),
+        _ => None,
     });
-    if !known {
+    // Only `tool-run` is sure to run a tool of the CLI's own: grok's
+    // `tool-error` calls one no server has.
+    if scenario == "tool-run" && kinds.all(|kind| kind == ToolKind::Other) {
         findings.push((
             Label::Fail,
             "no tool start decoded of a kind the desk shows (`decoder::tool_kind`)".into(),
@@ -1822,6 +1837,8 @@ mod tests {
     const CP_CHILD_ERROR_SCENE: &str = "agents=[cp\u{b7}proj@0:running(Delegating), \
                                         reader@1:idle]\nagents=[] daemons=[]\n";
     const GK_SCENE: &str = "agents=[gk\u{b7}proj@0:running(read_file)]\nagents=[] daemons=[]\n";
+    const GK_ERROR_SCENE: &str =
+        "agents=[gk\u{b7}proj@0:running(hermetic__probe)]\nagents=[] daemons=[]\n";
     const AG_SCENE: &str =
         "agents=[ag\u{b7}proj@0:running(view_file: NOTE.txt)]\nagents=[] daemons=[]\n";
     const GK_DELEGATE_SCENE: &str = "agents=[gk\u{b7}proj@0:running(Delegating), \
@@ -2808,6 +2825,7 @@ mod tests {
     fn a_recorded_grok_run_passes_each_scenario() {
         for (name, scene) in [
             ("tool-run", GK_SCENE),
+            ("tool-error", GK_ERROR_SCENE),
             ("subagent", GK_DELEGATE_SCENE),
             ("background-subagent", GK_DELEGATE_SCENE),
         ] {
@@ -3171,7 +3189,7 @@ mod tests {
         };
         let judged = |events: &[AgentEvent]| {
             let mut findings = Vec::new();
-            tool_run(events, &[Reach::Running], &mut findings);
+            tool_run("tool-run", events, &[Reach::Running], &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
         assert_eq!(

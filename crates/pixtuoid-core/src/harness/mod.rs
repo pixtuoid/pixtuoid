@@ -972,35 +972,32 @@ impl Fold {
         let sighted = self.sights.get(&id);
         let registers =
             Sight::registers(sighted.map(|s| &s.sight), holds_life(life), verdict, false);
-        let seed = match sighted {
-            _ if !registers => None,
-            // A claim re-sends the start its first sight built, as the watcher's
-            // `Registration` does.
+        let first = |head: &[u8]| {
+            Some(Registration {
+                start: drive.seed(&read, head)?,
+                label: None,
+                meta_read: false,
+            })
+        };
+        let claim = match sighted {
             Some(Sighted {
                 sight: Sight::Claimed(claim),
                 ..
-            }) => Some(claim.start.clone()),
-            Some(Sighted { head, .. }) => drive.seed(&read, head),
-            None => drive.seed(&read, &read),
-        };
-        let meta_read = matches!(
-            sighted,
-            Some(Sighted {
-                sight: Sight::Claimed(Registration {
-                    meta_read: true,
-                    ..
-                }),
-                ..
-            })
-        );
-        let sight = match (verdict, &seed) {
+            }) => Some(claim.clone()),
+            _ if !registers => None,
+            Some(Sighted { head, .. }) => first(head),
+            None => first(&read),
+        }
+        .map(|mut claim| {
+            // Unasked: the claim holds no label to compare.
+            claim.follow(life, |_| String::new());
+            claim
+        });
+        let seed = (claim.as_ref().filter(|_| registers)).map(|claim| claim.start.clone());
+        let sight = match (verdict, claim) {
             (Some(Life::Ended), _) => Sight::Ended,
-            (_, Some(start)) => Sight::Claimed(Registration {
-                start: start.clone(),
-                label: None,
-                meta_read,
-            }),
-            (_, None) => return seed,
+            (_, Some(claim)) => Sight::Claimed(claim),
+            (_, None) => return None,
         };
         match self.sights.entry(id) {
             Entry::Occupied(mut held) => held.get_mut().sight = sight,

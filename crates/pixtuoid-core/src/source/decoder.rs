@@ -376,8 +376,9 @@ pub(crate) const TARGET_KEYS: [TargetKey; 6] = [
 /// A CLI that renames the tool its `tool-run` scenario runs fails that
 /// scenario's next recording.
 pub(crate) fn tool_kind(tool: &str) -> ToolKind {
-    // The names are the recordings' own and, for the tools no scenario runs,
-    // each CLI's list of its tools:
+    // What reads, edits or searches files or runs a command, by the
+    // recordings' names and, for the tools no scenario runs, by each CLI's list
+    // of its tools:
     // <https://code.claude.com/docs/en/tools-reference>,
     // <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>,
     // <https://antigravity.google/docs/hooks#supported-tools>,
@@ -386,15 +387,17 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
     // <https://github.com/codewhale-hq/Codewhale/tree/v0.10.5/crates/engine/src/tools>,
     // <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>,
     // <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>,
+    // <https://github.com/openai/codex/tree/rust-v0.179.0/codex-rs/core/src/tools/handlers>,
+    // <https://github.com/can1357/oh-my-pi/blob/v19.8.6/packages/coding-agent/src/tools/builtin-names.ts>,
+    // <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>,
     // <https://github.com/1jehuang/jcode/blob/v1.11.7/crates/jcode-app-core/src/tool/mod.rs>,
     // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/shell/tool-pwsh/src/index.ts>.
     // The whole name, since a part misleads: grok's `search_replace` edits and
     // Copilot's `write_agent` messages an agent.
     match tool.to_ascii_lowercase().as_str() {
         "edit" | "write" | "create" | "patch" | "apply_patch" | "edit_file" | "write_file"
-        | "multi_edit" | "fim_edit" | "notebook_edit" | "notebookedit" | "search_replace" => {
-            ToolKind::Edit
-        }
+        | "multi_edit" | "fim_edit" | "notebook_edit" | "notebookedit" | "search_replace"
+        | "ast_edit" | "delete_range" | "delete_symbol" => ToolKind::Edit,
         "read" | "read_file" | "view" => ToolKind::Read,
         "bash"
         | "powershell"
@@ -404,11 +407,11 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
         | "exec"
         | "exec_command"
         | "execute_code"
+        | "eval"
         | "run_command"
         | "run_terminal_command" => ToolKind::Bash,
-        "grep" | "glob" | "rg" | "agentgrep" | "search_files" | "grep_files" | "file_search" => {
-            ToolKind::Search
-        }
+        "grep" | "glob" | "rg" | "find" | "ast_grep" | "agentgrep" | "search_files"
+        | "grep_files" | "file_search" => ToolKind::Search,
         _ => ToolKind::Other,
     }
 }
@@ -1920,6 +1923,10 @@ mod tests {
         for (tool, kind) in [
             ("PowerShell", ToolKind::Bash),
             ("search_replace", ToolKind::Edit),
+            ("ast_edit", ToolKind::Edit),
+            ("delete_range", ToolKind::Edit),
+            ("eval", ToolKind::Bash),
+            ("find", ToolKind::Search),
             ("write_agent", ToolKind::Other),
             ("read_agent", ToolKind::Other),
             ("web_search", ToolKind::Other),

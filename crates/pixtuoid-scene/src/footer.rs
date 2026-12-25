@@ -293,6 +293,11 @@ fn cols(s: &str) -> usize {
     s.chars().count()
 }
 
+/// [`cols`] of a run of segments.
+fn segs_cols(segs: &[FooterSegment]) -> usize {
+    segs.iter().map(|s| cols(&s.text)).sum()
+}
+
 /// Clip `s` to at most `budget` columns — no ellipsis, which would read as
 /// content rather than chrome.
 fn clip_cols(s: &str, budget: usize) -> String {
@@ -305,8 +310,8 @@ fn clip_cols(s: &str, budget: usize) -> String {
 /// with zero policy.
 ///
 /// Tiers: **warning** (preempts all; the `▲N need you` alarm stays PINNED through
-/// body truncation) → **full** → **medium** → **minimal** → **fallback** (only
-/// the keybind tail).
+/// body truncation) → **full**, with the tools it has room for → **medium** →
+/// **minimal** → **fallback** (only the keybind tail).
 pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
     let ctx = &inputs.context;
     let mut counts = inputs.counts;
@@ -418,26 +423,30 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
                 FooterTone::Rung(kind),
             ));
         }
-        if !inputs.tools.is_empty() {
-            segs.push(FooterSegment::new(" · ".to_string(), FooterTone::Neutral));
-            for (i, t) in inputs.tools.iter().enumerate() {
-                if i > 0 {
-                    segs.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
-                }
-                segs.push(FooterSegment::new(
-                    format!("{}\u{d7}{}", t.tool, t.count),
-                    FooterTone::Tool(t.kind),
-                ));
-            }
-        }
+        let mut tail = Vec::new();
         if let Some(g) = ctx.gateway {
-            segs.push(FooterSegment::new(" · ".to_string(), FooterTone::Neutral));
-            segs.push(FooterSegment::new(
+            tail.push(FooterSegment::new(" · ".to_string(), FooterTone::Neutral));
+            tail.push(FooterSegment::new(
                 format!("{}gw {}", Icon::Gateway.terminal(), gateway_label(g)),
                 FooterTone::Gateway(g),
             ));
         }
-        segs.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
+        tail.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
+        // A tool no room is left for gives way alone: an MCP tool's name can
+        // be wider than all the rest.
+        let mut room =
+            usize::from(budget).saturating_sub(segs_cols(&segs) + segs_cols(&tail) + cols(&quit));
+        let mut lead = " · ";
+        for t in &inputs.tools {
+            let tally = format!("{}\u{d7}{}", t.tool, t.count);
+            if let Some(left) = room.checked_sub(cols(lead) + cols(&tally)) {
+                room = left;
+                segs.push(FooterSegment::new(lead.to_string(), FooterTone::Neutral));
+                segs.push(FooterSegment::new(tally, FooterTone::Tool(t.kind)));
+                lead = " ";
+            }
+        }
+        segs.extend(tail);
         segs
     };
 
@@ -500,8 +509,7 @@ fn fit_tiers(
     budget: u16,
 ) -> FooterModel {
     for tier in tiers {
-        let stats_len: usize = tier.iter().map(|s| cols(&s.text)).sum();
-        if stats_len + cols(quit) <= budget as usize {
+        if segs_cols(&tier) + cols(quit) <= budget as usize {
             return finish_tier(tier, quit, budget);
         }
     }
@@ -515,8 +523,7 @@ fn fit_tiers(
 /// Right-flush a chosen tier: pad the gap so the keybind suffix sits at the exact
 /// `budget` edge.
 fn finish_tier(mut tier: Vec<FooterSegment>, quit: &str, budget: u16) -> FooterModel {
-    let stats_len: usize = tier.iter().map(|s| cols(&s.text)).sum();
-    let pad = (budget as usize).saturating_sub(stats_len + cols(quit));
+    let pad = (budget as usize).saturating_sub(segs_cols(&tier) + cols(quit));
     if pad > 0 {
         tier.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
     }
@@ -642,6 +649,24 @@ mod tests {
         let tools = footer_tool_tally(&scene);
         assert_eq!(tools.len(), 1);
         assert_eq!(tools[0].tool, "run_command");
+    }
+
+    #[test]
+    fn a_tool_s_name_too_long_for_the_row_gives_way_alone() {
+        let mut scene = SceneState::uniform(16);
+        for (id, tool) in [
+            ("/p/mcp.jsonl", "mcp__github__create_pull_request"),
+            ("/p/run.jsonl", "run_command"),
+        ] {
+            let slot = running_slot(id, tool, ToolKind::Other);
+            scene.agents.insert(slot.agent_id, slot);
+        }
+        let mut inputs = inputs(&scene, &footer_tool_tally(&scene), false, None, None);
+        inputs.context.gateway = Some(DaemonState::Idle);
+        let line = build_footer(&inputs, 80).text();
+        assert!(!line.contains("mcp__"), "{line}");
+        assert!(line.contains("run_command\u{d7}1"), "{line}");
+        assert!(line.contains("gw "), "{line}");
     }
 
     #[test]

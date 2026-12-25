@@ -235,8 +235,8 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let (obj, event) = (hook.obj, hook.event);
     let key = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, key);
-    // Empty in a conversation with no workspace
-    // (<https://antigravity.google/docs/hooks#common-input-fields>).
+    // It lists none where the conversation has no workspace, as `cwd` is then
+    // empty (<https://antigravity.google/docs/hooks#common-input-fields>).
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
         obj.get(k)?.as_array()
     })
@@ -487,8 +487,8 @@ mod tests {
 
     #[test]
     fn ag_tool_target_falls_through_a_present_non_string_key() {
-        let args = serde_json::json!({ "DirectoryPath": 42, "Path": "/repo/x" });
-        assert_eq!(ag_tool_target(Some(&args)), Some("x"));
+        let args = serde_json::json!({ "Path": 42, "CommandLine": "ls" });
+        assert_eq!(ag_tool_target(Some(&args)), Some("ls"));
     }
 
     const LOGS: &str = "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs";
@@ -529,7 +529,7 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_with_no_workspace_names_no_folder_and_is_no_drift() {
+    fn an_empty_workspace_list_names_no_folder_and_is_no_drift() {
         for (paths, drifts) in [
             (serde_json::json!([]), false),
             (serde_json::json!("/repo"), true),

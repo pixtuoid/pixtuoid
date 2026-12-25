@@ -523,7 +523,7 @@ fn footer_medium_width_compact() {
         requires_action("b"),
         idle("c"),
     ]);
-    let line = footer_line(&s, 60, 0, None);
+    let line = footer_line(&s, 54, 0, None);
     assert!(!line.contains("Edit"), "medium drops tools: {line}");
     assert!(line.contains("\u{25cf}1R"), "compact running rung: {line}");
     insta::assert_snapshot!(line);

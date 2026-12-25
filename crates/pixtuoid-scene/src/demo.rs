@@ -217,8 +217,7 @@ impl Actor {
         [start, ask, end]
     }
 
-    /// A subagent dispatch running from `at` for `held`: the typed Task no
-    /// tool display can spell.
+    /// A subagent dispatch running from `at` for `held`.
     pub fn delegate(&self, at: Duration, held: Duration) -> [Cue; 2] {
         self.call(at, held, ToolDetail::Task)
     }
