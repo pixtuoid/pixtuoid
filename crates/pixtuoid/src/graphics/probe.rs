@@ -559,6 +559,10 @@ mod tests {
                 "rio's new tab beside a split counts 42 px of margin too many",
                 hints("xterm-rio", "rio"),
                 RIO,
+                // At 2x: the window is less its margin in logical pixels
+                // (<https://github.com/raphamorim/rio/blob/v0.5.32/frontends/rioterm/src/renderer/utils.rs#L46-L48>),
+                // the rows less it in physical ones
+                // (<https://github.com/raphamorim/rio/blob/v0.5.32/frontends/rioterm/src/layout/mod.rs#L64-L66>).
                 &[(window((100, 36), (1700, 1266)), Some((17, 34)))],
             ),
             (
