@@ -311,8 +311,15 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     })
 }
 
-fn is_registered() -> Result<bool> {
-    Ok(plugin_entry()?.is_some_and(|p| p["enabled"].as_bool() == Some(true)))
+/// A linked plugin's row holds the dir it was linked from
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/installsource/plugin_package.go#L511-L513>).
+fn is_registered(config: &Path) -> Result<bool> {
+    let Some(entry) = plugin_entry()?.filter(|p| p["enabled"].as_bool() == Some(true)) else {
+        return Ok(false);
+    };
+    let (plugin, _) = host_plugin::layout(config, &[MANIFEST])?;
+    let root = entry["root"].as_str().unwrap_or_default();
+    Ok(!host_plugin::moved_from(root, plugin)?)
 }
 
 /// Our row in Reasonix's installed plugins, if any.

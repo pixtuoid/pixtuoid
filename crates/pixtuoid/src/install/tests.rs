@@ -834,6 +834,16 @@ fn verify_target_flags_an_unreadable_config() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn a_disconnect_fails_where_it_cannot_look_for_the_hooks() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let file = tmp.path().join("file");
+    std::fs::write(&file, "").unwrap();
+    let err = uninstall_target(&target::KIMI, Some(file.join("config.toml"))).unwrap_err();
+    assert!(err.to_string().starts_with("config unreadable: "), "{err}");
+}
+
 // CODEWHALE embeds an ABSOLUTE shim path, so a shim file present with no exec bits
 // reaches the not-executable arm rather than the missing-shim one.
 #[cfg(unix)]
@@ -1838,7 +1848,7 @@ s="$REASONIX_HOME/plugin-packages.json"
 echo "reasonix $*" >> "$d/calls.log"
 [ "reasonix $1 $2" = "${FAKE_HOST_FAIL-}" ] && exit 1
 case "$*" in
-"plugin install "*" --link --replace --yes") echo '{"version":1,"plugins":[{"name":"pixtuoid","root":"linked","enabled":true}]}' > "$s" ;;
+"plugin install "*" --link --replace --yes") echo '{"version":1,"plugins":[{"name":"pixtuoid","root":"'"$3"'","enabled":true}]}' > "$s" ;;
 "plugin remove pixtuoid --yes") echo '{"version":1,"plugins":[]}' > "$s" ;;
 esac
 "#;
@@ -1846,9 +1856,10 @@ esac
 const FAKE_REASONIX_CMD: &str = "@echo off\r
 set \"d=%~dp0\"\r
 set \"s=%REASONIX_HOME%\\plugin-packages.json\"\r
+set \"root=%~3\"\r
 >>\"%d%calls.log\" echo reasonix %~1 %~2 %~3 %~4 %~5 %~6\r
 if defined FAKE_HOST_FAIL if \"reasonix %1 %2\"==\"%FAKE_HOST_FAIL%\" exit /b 1\r
-if \"%1 %2\"==\"plugin install\" (>\"%s%\" echo {\"version\":1,\"plugins\":[{\"name\":\"pixtuoid\",\"root\":\"linked\",\"enabled\":true}]}& exit /b 0)\r
+if \"%1 %2\"==\"plugin install\" (>\"%s%\" echo {\"version\":1,\"plugins\":[{\"name\":\"pixtuoid\",\"root\":\"%root:\\=\\\\%\",\"enabled\":true}]}& exit /b 0)\r
 if \"%1 %2\"==\"plugin remove\" (>\"%s%\" echo {\"version\":1,\"plugins\":[]}& exit /b 0)\r
 exit /b 0\r
 ";
@@ -1980,7 +1991,7 @@ fn claude_install_registers_the_plugin() {
 }
 
 #[test]
-fn claude_verify_flags_an_unregistered_plugin() {
+fn claude_verify_flags_an_unregistered_plugin_and_a_moved_one() {
     with_fake_hosts(|_| {
         let tmp = tempfile::TempDir::new().unwrap();
         let hooks = plugin_hooks_path(tmp.path());
@@ -1990,14 +2001,36 @@ fn claude_verify_flags_an_unregistered_plugin() {
             Some(PathBuf::from("/fake/pixtuoid-hook")),
         )
         .unwrap();
-        // No `enabledPlugins` entry, as if the user disabled it.
-        std::fs::write(cc_settings(), "{}").unwrap();
-        let v = verify_installed(&CLAUDE, &hooks);
         let off = format!(
             "the pixtuoid plugin is not installed and enabled in {}",
             CLAUDE.display_name()
         );
-        assert!(v.issues.contains(&off), "{:?}", v.issues);
+        let added_from = |root: &std::path::Path| {
+            serde_json::json!({
+                "enabledPlugins": { "pixtuoid@pixtuoid": true },
+                "extraKnownMarketplaces": {
+                    "pixtuoid": { "source": { "source": "directory", "path": root } }
+                },
+            })
+        };
+        for (settings, flagged) in [
+            (serde_json::json!({}), true),
+            (
+                serde_json::json!({ "enabledPlugins": { "pixtuoid@pixtuoid": false } }),
+                true,
+            ),
+            (added_from(&tmp.path().join("old-home/marketplace")), true),
+            (added_from(&tmp.path().join("marketplace")), false),
+        ] {
+            std::fs::write(cc_settings(), settings.to_string()).unwrap();
+            let v = verify_installed(&CLAUDE, &hooks);
+            assert_eq!(
+                v.issues.contains(&off),
+                flagged,
+                "{settings}: {:?}",
+                v.issues
+            );
+        }
     });
 }
 
@@ -2379,7 +2412,7 @@ fn a_host_state_file_absent_reads_unregistered_and_unparsable_errs() {
             (&REASONIX, reasonix_packages(), "{not json"),
             (&HERMES, hermes_config(), "plugins: [unclosed\n"),
         ] {
-            let is_registered = t.host().unwrap().is_registered;
+            let is_registered = || (t.host().unwrap().is_registered)(std::path::Path::new(""));
             assert!(!is_registered().unwrap(), "{}: absent", t.name);
             std::fs::write(&state, unparsable).unwrap();
             assert!(is_registered().is_err(), "{}: unparsable", t.name);
@@ -2389,7 +2422,7 @@ fn a_host_state_file_absent_reads_unregistered_and_unparsable_errs() {
             r#"{"version":1,"plugins":[{"name":"other","enabled":true}]}"#,
         )
         .unwrap();
-        assert!(!(REASONIX.host().unwrap().is_registered)().unwrap());
+        assert!(!(REASONIX.host().unwrap().is_registered)(std::path::Path::new("")).unwrap());
     });
 }
 
@@ -2530,7 +2563,7 @@ fn a_half_done_hermes_reload_is_finished_by_the_next() {
             );
         };
         let finished = |by: &str| {
-            assert!((host.is_registered)().unwrap(), "{by}");
+            assert!((host.is_registered)(&hermes_plugin()).unwrap(), "{by}");
             assert!(!(r.pending)().unwrap(), "{by}");
         };
         temp_env::with_var(
@@ -2540,7 +2573,10 @@ fn a_half_done_hermes_reload_is_finished_by_the_next() {
         );
         assert!(!(r.pending)().unwrap(), "a reload that unloaded nothing");
         half_done();
-        assert!(!(host.is_registered)().unwrap(), "the plugin is off");
+        assert!(
+            !(host.is_registered)(&hermes_plugin()).unwrap(),
+            "the plugin is off"
+        );
         assert!((r.pending)().unwrap());
         let v = verify_installed(&HERMES, &(HERMES.default_config_path)().unwrap());
         let off = format!(
@@ -2722,7 +2758,7 @@ fn reasonix_connect_links_the_plugin() {
 }
 
 #[test]
-fn reasonix_verify_flags_a_disabled_plugin() {
+fn reasonix_verify_flags_a_disabled_plugin_and_a_moved_one() {
     with_fake_hosts(|_| {
         let tmp = tempfile::TempDir::new().unwrap();
         let manifest = reasonix_manifest_path(tmp.path());
@@ -2732,18 +2768,25 @@ fn reasonix_verify_flags_a_disabled_plugin() {
             Some(PathBuf::from("/fake/pixtuoid-hook")),
         )
         .unwrap();
-        let state = std::fs::read_to_string(reasonix_packages()).unwrap();
-        std::fs::write(
-            reasonix_packages(),
-            state.replace("\"enabled\":true", "\"enabled\":false"),
-        )
-        .unwrap();
-        let v = verify_installed(&REASONIX, &manifest);
         let off = format!(
             "the pixtuoid plugin is not installed and enabled in {}",
             REASONIX.display_name()
         );
-        assert!(v.issues.contains(&off), "{:?}", v.issues);
+        let state = std::fs::read_to_string(reasonix_packages()).unwrap();
+        let state: serde_json::Value = serde_json::from_str(&state).unwrap();
+        for (key, value) in [
+            ("enabled", serde_json::json!(false)),
+            (
+                "root",
+                serde_json::json!(tmp.path().join("old-home/pixtuoid")),
+            ),
+        ] {
+            let mut state = state.clone();
+            state["plugins"][0][key] = value;
+            std::fs::write(reasonix_packages(), state.to_string()).unwrap();
+            let v = verify_installed(&REASONIX, &manifest);
+            assert!(v.issues.contains(&off), "{key}: {:?}", v.issues);
+        }
     });
 }
 
@@ -3074,7 +3117,8 @@ fn antigravity_disconnect_removes_the_plugin_through_agy() {
 #[test]
 fn antigravity_reports_what_agy_lists() {
     with_fake_hosts(|fake| {
-        let is_registered = ANTIGRAVITY.host().unwrap().is_registered;
+        let config = (ANTIGRAVITY.default_config_path)().unwrap();
+        let is_registered = || (ANTIGRAVITY.host().unwrap().is_registered)(&config);
         assert!(!is_registered().unwrap(), "never connected");
         let hook = Some(PathBuf::from("/fake/pixtuoid-hook"));
         install_target_from(&ANTIGRAVITY, None, hook).unwrap();
@@ -3184,7 +3228,7 @@ fn hermes_reconnect_reloads_the_plugin_into_a_running_gateway() {
                 "hermes plugins enable pixtuoid"
             ]
         );
-        assert!((HERMES.host().unwrap().is_registered)().unwrap());
+        assert!((HERMES.host().unwrap().is_registered)(&hermes_plugin()).unwrap());
     });
 }
 
@@ -3197,7 +3241,7 @@ fn hermes_disconnect_disables_the_plugin_before_removing_it() {
         let u = uninstall_target(&HERMES, None).unwrap();
         assert!(matches!(u.outcome, UninstallOutcome::Removed));
         assert!(!hermes_plugin().parent().unwrap().exists());
-        assert!(!(HERMES.host().unwrap().is_registered)().unwrap());
+        assert!(!(HERMES.host().unwrap().is_registered)(&hermes_plugin()).unwrap());
         assert_eq!(
             calls_of(fake, "hermes"),
             [
@@ -3289,12 +3333,12 @@ fn a_hermes_selection_write_that_lost_a_race_is_proposed_again() {
         races(attempts - 1, &|| {
             install_target_from(&HERMES, None, hook()).unwrap();
         });
-        assert!((host.is_registered)().unwrap());
+        assert!((host.is_registered)(&hermes_plugin()).unwrap());
         assert_eq!(calls(), each("enable"), "a connect");
         races(attempts - 1, &|| {
             install_target_from(&HERMES, None, hook()).unwrap();
         });
-        assert!((host.is_registered)().unwrap());
+        assert!((host.is_registered)(&hermes_plugin()).unwrap());
         assert!(!(r.pending)().unwrap());
         assert_eq!(
             calls(),

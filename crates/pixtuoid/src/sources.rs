@@ -271,7 +271,8 @@ fn converge_owned_with(
 /// Re-copy `t`'s plugin when the copy its CLI runs differs from the owned files, and
 /// say whether it did. A disabled plugin stays as the user left it.
 fn recopy(host: &HostRegistration, copy: &PluginCopy, t: &Target) -> Result<bool> {
-    if !(host.is_registered)()? || !(copy.stale)(&(t.default_config_path)()?)? {
+    let config = (t.default_config_path)()?;
+    if !(host.is_registered)(&config)? || !(copy.stale)(&config)? {
         return Ok(false);
     }
     (copy.recopy)()?;
@@ -288,7 +289,9 @@ fn reload_failed(
     t: &Target,
 ) -> bool {
     let reloaded = (reload.pending)()
-        .and_then(|pending| Ok(pending || (rewrote && (host.is_registered)()?)))
+        .and_then(|pending| {
+            Ok(pending || (rewrote && (host.is_registered)(&(t.default_config_path)()?)?))
+        })
         .and_then(|due| if due { (reload.reload)() } else { Ok(()) });
     if let Err(e) = &reloaded {
         tracing::warn!(cli = t.name, error = ?e, "could not reload the plugin into its CLI");
@@ -335,15 +338,13 @@ pub(crate) fn is_connected(cfg: &Path, sid: &str) -> bool {
     is_on(&config::load(cfg, &mut Vec::new()), sid, installed_hooks)
 }
 
-/// Rewrite `[sources]` whole, as the flags [`is_on`] reads once `sid`'s `change`
-/// applies, so a key no reader looks at never outlives a change.
-/// A `change` goes in before any hook write, so a config `update_config` refuses
-/// stops the op with nothing to undo.
-fn write_flags(cfg: &Path, sid: &str, change: Option<bool>) -> Result<()> {
+/// Turn flag-only `sid`'s flag `on` or off, rewriting `[sources]` whole, as the flags
+/// [`is_on`] reads, so a key no reader looks at never outlives a change.
+fn write_flags(cfg: &Path, sid: &str, on: bool) -> Result<()> {
     let keep: Vec<&str> = registry::registered_source_names()
         .filter(|s| by_source(s).is_none())
         .collect();
-    config::save_flag_sources(cfg, &keep, change.map(|on| (sid, on)))
+    config::save_flag_sources(cfg, &keep, (sid, on))
 }
 
 /// Connect a source: install its hooks, or turn on a flag-only source's flag;
@@ -358,7 +359,7 @@ fn write_flags(cfg: &Path, sid: &str, change: Option<bool>) -> Result<()> {
 ///
 /// # Errors
 ///
-/// If `id` is not a registered source, rewriting `[sources]` fails, or the hook install fails.
+/// If `id` is not a registered source, or its flag write or hook install fails.
 pub(crate) fn connect(cfg: &Path, id: &str) -> Result<Made> {
     let sid = registered_id(id)?;
     connect_target(cfg, sid, by_source(sid)).map(|done| connected_change(sid, done))
@@ -371,12 +372,13 @@ fn connect_target(
     sid: &'static str,
     target: Option<&Target>,
 ) -> Result<ConnectOutcome> {
-    write_flags(cfg, sid, target.is_none().then_some(true))?;
-    let Some(t) = target else {
-        return Ok(ConnectOutcome::FlagOnly);
-    };
-    let installed = install::install_target(t, None)?;
-    Ok(ConnectOutcome::Installed(installed))
+    Ok(match target {
+        Some(t) => ConnectOutcome::Installed(install::install_target(t, None)?),
+        None => {
+            write_flags(cfg, sid, true)?;
+            ConnectOutcome::FlagOnly
+        }
+    })
 }
 
 /// [`connect`]'s disconnect: uninstall its hooks, or turn off a flag-only
@@ -384,7 +386,7 @@ fn connect_target(
 ///
 /// # Errors
 ///
-/// If `id` is not a registered source, rewriting `[sources]` fails, or the hook removal fails.
+/// If `id` is not a registered source, or its flag write or hook removal fails.
 pub(crate) fn disconnect(cfg: &Path, id: &str) -> Result<Made> {
     let sid = registered_id(id)?;
     disconnect_target(cfg, sid, by_source(sid)).map(|done| disconnected_change(sid, done))
@@ -395,10 +397,12 @@ fn disconnect_target(
     sid: &'static str,
     target: Option<&Target>,
 ) -> Result<DisconnectOutcome> {
-    write_flags(cfg, sid, Some(false))?;
     Ok(match target {
         Some(t) => DisconnectOutcome::Uninstalled(install::uninstall_target(t, None)?),
-        None => DisconnectOutcome::FlagOnly,
+        None => {
+            write_flags(cfg, sid, false)?;
+            DisconnectOutcome::FlagOnly
+        }
     })
 }
 
@@ -994,12 +998,16 @@ pub(crate) fn status(cfg: &Path, log: &str) -> Vec<SourceStatus> {
         .collect()
 }
 
-/// Which agent CLIs are installed on this machine (target-bearing + probed
-/// present) — the "offer to connect these" set for first-run onboarding.
+/// Which agent CLIs are installed on this machine (their target's probe, or for a
+/// flag-only one the dir pixtuoid would watch) — the "offer to connect these" set for
+/// first-run onboarding.
 pub(crate) fn detect_sources() -> Vec<&'static registry::SourceDescriptor> {
     registry::REGISTRY
         .iter()
-        .filter(|d| by_source(d.name).is_some_and(|t| (t.presence_probe)()))
+        .filter(|d| match by_source(d.name) {
+            Some(t) => (t.presence_probe)(),
+            None => pixtuoid_core::source::resolved_source_root(d.name).is_some_and(|r| r.is_dir()),
+        })
         .collect()
 }
 
@@ -1092,7 +1100,7 @@ mod tests {
         cli: crate::install::target::CLAUDE.host().unwrap().cli,
         register: |_| Ok(()),
         unregister: |_| Ok(crate::install::target::Unregistered::Absent),
-        is_registered: || Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
+        is_registered: |_| Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
         home: || Ok(std::env::temp_dir()),
         refresh: Refresh::Recopy(PluginCopy {
             stale: |_| {
@@ -1183,7 +1191,7 @@ mod tests {
         cli: crate::install::target::HERMES.host().unwrap().cli,
         register: |_| Ok(()),
         unregister: |_| Ok(crate::install::target::Unregistered::Absent),
-        is_registered: || Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
+        is_registered: |_| Ok(ENABLED.load(std::sync::atomic::Ordering::SeqCst)),
         home: || Ok(std::env::temp_dir()),
         refresh: Refresh::Reload(PluginReload {
             pending: || Ok(PENDING.load(std::sync::atomic::Ordering::SeqCst)),
@@ -2114,35 +2122,28 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_install_leaves_no_flag_behind() {
+    fn a_hook_change_never_opens_pixtuoids_own_config() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("config.toml");
-        // A registered hook-bearing id, so a flag written for it would persist.
-        std::fs::write(&cfg, "[sources]\ncodex = true\n").unwrap();
-        let err = connect_target(&cfg, "codex", Some(&FAIL_TARGET)).unwrap_err();
-        assert!(err.to_string().contains("forced install failure"), "{err}");
-        let app = config::load(&cfg, &mut Vec::new());
-        assert!(app.sources.is_empty(), "{:?}", app.sources);
-    }
-
-    #[test]
-    fn a_failed_hook_removal_is_an_error() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
-        assert!(disconnect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).is_err());
-    }
-
-    #[test]
-    fn a_change_over_a_malformed_config_touches_no_hooks() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
+        // A save over it is refused.
         std::fs::write(&cfg, "not = [valid").unwrap();
-        // FAIL_TARGET's install and uninstall would name themselves; the table
-        // write must stop either first.
-        let err = connect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err();
-        assert!(!err.to_string().contains("forced install failure"), "{err}");
-        let err = disconnect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err();
-        assert!(!err.to_string().contains("forced install failure"), "{err}");
+        for err in [
+            connect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err(),
+            disconnect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err(),
+        ] {
+            assert_eq!(err.to_string(), "forced install failure");
+        }
+    }
+
+    #[test]
+    fn a_flag_only_cli_is_detected_by_the_dir_pixtuoid_watches() {
+        let home = tempfile::tempdir().unwrap();
+        temp_env::with_var("COPILOT_HOME", Some(home.path()), || {
+            assert!(!detect().contains(&"copilot"));
+            std::fs::create_dir(pixtuoid_core::source::resolved_source_root("copilot").unwrap())
+                .unwrap();
+            assert!(detect().contains(&"copilot"));
+        });
     }
 
     #[test]

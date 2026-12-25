@@ -218,11 +218,17 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
         let Some(hooks) = doc.get_mut("hooks").and_then(merge::open_toml_table) else {
             return Ok(());
         };
-        if let Some(entries) = hooks.get_mut("hooks").and_then(merge::open_toml_tables) {
-            entries.retain(|entry| !merge::is_toml_managed(entry));
-            if entries.is_empty() {
-                hooks.remove("hooks");
-            }
+        let Some(entries) = hooks.get_mut("hooks").and_then(merge::open_toml_tables) else {
+            return Ok(());
+        };
+        let before = entries.len();
+        entries.retain(|entry| !merge::is_toml_managed(entry));
+        // With no entry of ours, the rest of the table says nothing of who wrote it.
+        if entries.len() == before {
+            return Ok(());
+        }
+        if entries.is_empty() {
+            hooks.remove("hooks");
         }
         // A [hooks] table that is empty, or holds only the `enabled = true` a fresh
         // install writes, was ours — drop it. Install never writes `enabled = false`,
@@ -651,21 +657,15 @@ command = "echo hi"
 
     #[test]
     fn uninstall_removes_only_managed_entries() {
-        let user = r#"
-[hooks]
-enabled = true
-
-[[hooks.hooks]]
-event = "session_start"
-command = "echo hi"
-"#;
-        let installed = merge_install(user, BASE).unwrap();
-        let cleaned = merge_uninstall(&installed.content).unwrap();
-        assert!(cleaned.changed);
-        let v = parse(&cleaned.content);
-        let arr = v["hooks"]["hooks"].as_array().unwrap();
-        assert_eq!(arr.len(), 1, "only the user's own hook remains");
-        assert_eq!(arr[0]["command"].as_str(), Some("echo hi"));
+        for user in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n",
+            "[hooks]\nenabled = true\ndefault_timeout_secs = 30\n",
+        ] {
+            let installed = merge_install(user, BASE).unwrap();
+            let cleaned = merge_uninstall(&installed.content).unwrap();
+            assert!(cleaned.changed);
+            assert_eq!(parse(&cleaned.content), parse(user));
+        }
     }
 
     #[test]
@@ -681,9 +681,13 @@ command = "echo hi"
 
     #[test]
     fn uninstall_no_managed_hooks_is_a_no_op() {
-        let user = "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n";
-        let out = merge_uninstall(user).unwrap();
-        assert!(!out.changed, "no managed entries → semantic no-op");
+        for user in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n",
+            "[hooks]\nenabled = true\n",
+            "[hooks]\n",
+        ] {
+            assert!(!merge_uninstall(user).unwrap().changed, "{user}");
+        }
     }
 
     #[test]

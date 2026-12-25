@@ -330,8 +330,9 @@ pub(crate) struct HostRegistration {
     /// Deregister the plugin and delete its files, `config` included; an
     /// unreachable CLI leaves both in place.
     pub unregister: fn(config: &Path) -> Result<Unregistered>,
-    /// Whether the CLI reports the plugin installed and enabled.
-    pub is_registered: fn() -> Result<bool>,
+    /// Whether the CLI reports the plugin around the owned primary `config` installed
+    /// and enabled.
+    pub is_registered: fn(config: &Path) -> Result<bool>,
     /// The dir the CLI keeps the state its own commands write.
     pub home: fn() -> Result<PathBuf>,
     /// What brings a rewrite of the plugin's files to the CLI.
@@ -765,9 +766,11 @@ pub(crate) fn by_source(source_id: &str) -> Option<&'static Target> {
 }
 
 /// Detection = the config FILE exists, not merely its parent dir: an empty
-/// ~/.codex must NOT count as present.
+/// ~/.codex must NOT count as present, and one we can't look into must.
 pub(crate) fn config_present(path: &Path) -> bool {
-    crate::install::io::resolve_symlink(path).exists()
+    crate::install::io::resolve_symlink(path)
+        .try_exists()
+        .unwrap_or(true)
 }
 
 #[cfg(test)]
