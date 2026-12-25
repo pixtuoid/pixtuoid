@@ -131,10 +131,10 @@ pub(crate) fn verify_target(
         notes.push("could not read the shim path from the managed hook command".into());
     }
     let owned = (t.primary.owned_files())
-        .and_then(|files| verify_owned_drift(t, files, path, &mut issues, &mut notes));
+        .and_then(|files| verify_owned_drift(t, files, path, &shims, &mut issues, &mut notes));
     if let Some(host) = t.host() {
         match (host.is_registered)() {
-            // A launch re-copies nothing from files that give back no shim (`converge`).
+            // A launch re-copies nothing it has no shim to bake into (`converge`).
             Ok(true) => match (host.copy())
                 .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
                 .map(|c| (c.stale)(path))
@@ -325,11 +325,13 @@ pub(crate) fn shim_command(shim: &std::path::Path, source: &str) -> std::process
 /// The HARD issue for owned files that differ from this binary's render, and the state
 /// it read, `None` when it couldn't. Each launch rewrites them ([`converge`]), so the
 /// boot warning shows it only when that failed. A missing file is the primary's read or
-/// [`verify_beside`]'s to report.
+/// [`verify_beside`]'s to report, and a gone one of `shims` [`check_shim_binary`]'s: the
+/// render then names another shim, so every file that bakes it differs.
 fn verify_owned_drift(
     t: &Target,
     files: target::OwnedFiles,
     primary: &std::path::Path,
+    shims: &[verify::ShimRef],
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> Option<OwnedState> {
@@ -342,7 +344,11 @@ fn verify_owned_drift(
             return None;
         }
     };
-    if let OwnedState::Differs(stale) = &state {
+    let shim_gone =
+        (shims.iter()).any(|s| matches!(s, verify::ShimRef::Absolute(p) if shim_is_gone(p)));
+    if let OwnedState::Differs(stale) = &state
+        && !shim_gone
+    {
         let present: Vec<String> = stale
             .iter()
             .filter(|(p, _)| p.exists())
@@ -364,14 +370,13 @@ pub(crate) enum OwnedState {
     Current,
     /// Each file that differs or is missing, with what this binary renders for it.
     Differs(Vec<(PathBuf, String)>),
-    /// The first file is gone or no longer gives back its shim, so only a reconnect
-    /// knows what to bake.
+    /// No shim to bake: the first file is gone or gives none back, so only a reconnect
+    /// knows which, or nothing is at the one it names and [`located_shim`] finds none.
     Unknown,
 }
 
-/// Compare `files` byte for byte with this binary's render, re-rendered with the shim
-/// the install baked, so a build run from elsewhere (a worktree) never re-points a
-/// real plugin at its own shim.
+/// Compare `files` byte for byte with this binary's render, re-rendered with
+/// [`shim_to_bake`].
 pub(crate) fn owned_state(
     files: target::OwnedFiles,
     hook_command: target::HookCommand,
@@ -381,7 +386,7 @@ pub(crate) fn owned_state(
     let Some((entry, _)) = located.first() else {
         return Ok(OwnedState::Unknown);
     };
-    let shim = files.installed_shim(&io::read_config(entry)?);
+    let shim = shim_to_bake(files.installed_shim(&io::read_config(entry)?));
     let Some(hook) = rehook(hook_command, &shim)? else {
         return Ok(OwnedState::Unknown);
     };
@@ -395,6 +400,29 @@ pub(crate) fn owned_state(
     } else {
         OwnedState::Differs(differs)
     })
+}
+
+/// The shim to bake into files that bake `installed`: that one while it is there, so a
+/// build run from elsewhere (a worktree) never re-points a real plugin at its own, else
+/// the one [`located_shim`] finds, since no hook runs from a path nothing is at.
+fn shim_to_bake(installed: verify::ShimRef) -> verify::ShimRef {
+    match installed {
+        verify::ShimRef::Absolute(p) if shim_is_gone(&p) => (located_shim().ok())
+            // `PIXTUOID_HOOK` may name nothing either.
+            .filter(|p| !shim_is_gone(p))
+            .map_or(verify::ShimRef::Unknown, verify::ShimRef::Absolute),
+        kept => kept,
+    }
+}
+
+/// Whether nothing is at `shim`, a name no file can have included
+/// ([`InvalidFilename`](std::io::ErrorKind::InvalidFilename)). A path that only can't be
+/// read isn't gone.
+fn shim_is_gone(shim: &std::path::Path) -> bool {
+    match shim.try_exists() {
+        Ok(there) => !there,
+        Err(e) => e.kind() == std::io::ErrorKind::InvalidFilename,
+    }
 }
 
 /// What a convergence did to a target's owned files.
@@ -455,9 +483,9 @@ pub(crate) fn put_back(rewritten: &[(PathBuf, String)]) -> Result<()> {
     Ok(())
 }
 
-/// The hook command this binary writes for an installed shim: an explicit path
-/// stays explicit and a PATH-resolved bare name stays bare, while the command's
-/// shape is this binary's.
+/// The hook command this binary writes for `shim`: a path is embedded, as a connect
+/// embeds an explicit one, and a PATH-resolved bare name stays bare, while the
+/// command's shape is this binary's.
 fn rehook(hook_command: target::HookCommand, shim: &verify::ShimRef) -> Result<Option<String>> {
     Ok(match shim {
         verify::ShimRef::Absolute(p) => Some(hook_command(p, true)?),
@@ -500,8 +528,10 @@ fn missing_artifact_issue(missing: &[PathBuf]) -> Vec<String> {
 /// differently.
 pub(crate) fn check_shim_binary(p: &std::path::Path, issues: &mut Vec<String>) {
     let shown = crate::display_path(p);
-    if !p.exists() {
+    if shim_is_gone(p) {
         issues.push(format!("shim binary missing: {shown}"));
+    } else if let Err(e) = std::fs::metadata(p) {
+        issues.push(format!("shim binary unreadable: {shown} ({e})"));
     } else if !is_executable(p) {
         issues.push(format!("shim binary not executable: {shown}"));
     }
@@ -575,7 +605,7 @@ fn resolve_hook_binary_from(
             tracing::warn!(
                 %origin,
                 path = ?p,
-                "hook binary does not exist yet; the hook will fail until it does"
+                "hook binary does not exist yet; connect again once it does"
             );
         }
         return Ok((p, true));
