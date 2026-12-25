@@ -559,6 +559,16 @@ mod tests {
         assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");
     }
 
+    #[test]
+    fn a_reviewed_turn_outlives_a_revive_and_goes_with_the_slot() {
+        let mut turns = TurnLedger::default();
+        turns.review(id(), key("a"));
+        turns.end_life(id());
+        assert!(turns.is_reviewed(&id(), &key("a")), "a revive keeps it");
+        turns.retain(|_| false);
+        assert!(!turns.is_reviewed(&id(), &key("a")), "it outlived its slot");
+    }
+
     #[derive(Clone, Debug)]
     enum Op {
         Start(u8),
