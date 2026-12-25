@@ -1290,25 +1290,25 @@ mod tests {
         }
     }
 
-    /// `t2`'s `Stop` hook can keep `t2` going, and the cell `t1` started waits on.
+    /// `t2`'s `Stop` hook can keep `t2` going, and the cell `t1` started waits
+    /// on, whether `t2` asks too, before or after it.
     #[test]
     fn a_stop_answers_no_wait_of_an_earlier_turns_cell() {
-        for t2_asks_too in [false, true] {
+        let (cell, own) = (("exec-1", "t1"), ("call-2", "t2"));
+        for asks in [&[cell][..], &[cell, own], &[own, cell]] {
             let mut office = Office::new();
             office.starts_turn(ROOT, "t1");
             office.ends_turn(ROOT, "t1");
             office.prompts("t2");
             office.starts_turn(ROOT, "t2");
-            office.pre_uses("exec-1", "t1");
-            office.requests_approval(false, "t1");
-            if t2_asks_too {
-                office.pre_uses("call-2", "t2");
-                office.requests_approval(false, "t2");
+            for (call, turn) in asks {
+                office.pre_uses(call, turn);
+                office.requests_approval(false, turn);
             }
             office.hook("Stop", false, json!({TURN_ID: "t2"}));
-            assert!(office.asks(ROOT), "the cell waits, t2 asks: {t2_asks_too}");
+            assert!(office.asks(ROOT), "the cell waits, raised {asks:?}");
             office.ends_turn(ROOT, "t2");
-            assert!(!office.asks(ROOT), "t2 is over, t2 asks: {t2_asks_too}");
+            assert!(!office.asks(ROOT), "t2 is over, raised {asks:?}");
         }
     }
 
