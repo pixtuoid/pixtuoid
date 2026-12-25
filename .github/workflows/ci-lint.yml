@@ -28,18 +28,18 @@ jobs:
         with:
           enable-cache: 'false'
           tools: just shfmt shellcheck yq jq gitleaks lychee uv ruff cargo-deny github:bnjbvr/cargo-machete
-      # pyright and tsc.
       - uses: ./.github/actions/setup-npm
         with:
           directory: .
       - id: first
         run: just lint
-      # A failed check hides no other one, but a failed setup skips the first, and
-      # with it each that asks this. With `!=`, a mistyped id or value runs them;
-      # with `==` it would skip them, actionlint included, and leave the job green.
-      - if: &set-up ${{ !cancelled() && steps.first.outcome != 'skipped' }}
+      # Asks no step: its actionlint is what fails a mistyped `steps.<id>`, which
+      # could skip every check below and leave the job green.
+      - if: ${{ !cancelled() }}
         uses: pixtuoid/.github/.github/actions/workflow-lint@main
-      - if: *set-up
+      # A failed check hides no other one, but a failed setup skips the first, and
+      # with it each that asks this.
+      - if: &set-up ${{ !cancelled() && steps.first.outcome != 'skipped' }}
         uses: pixtuoid/.github/.github/actions/org-rules@main
       # Generated-file freshness is formatter-class, so every PR push runs it
       # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
