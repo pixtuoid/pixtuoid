@@ -746,7 +746,8 @@ impl ClassicReason {
             }
             // `all`, since `on` drops what a hidden pane sends, and `-p`, this
             // pane alone (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
-            // Before 3.4 it is a flag, with no `all`
+            // `all` came with 3.4 (https://github.com/tmux/tmux/blob/3.4/CHANGES#L94);
+            // before it the option is a flag
             // (https://github.com/tmux/tmux/blob/3.3a/options-table.c#L804-L807).
             Self::TmuxPassthroughOff => "inside tmux with allow-passthrough off — \
                  `tmux set -p allow-passthrough all` (`on` before tmux 3.4) lets this \

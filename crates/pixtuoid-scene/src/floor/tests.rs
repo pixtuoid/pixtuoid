@@ -3082,8 +3082,9 @@ fn the_wait_follows_the_last_renders_tier_though_its_picture_held() {
     );
 }
 
-/// A slide never begins during one; it lands on its destination when it
-/// finishes or a floor of it goes, and a cancel lands it at once.
+/// A slide never begins during one; it lands when it finishes or a floor of it
+/// goes, on its destination where that still stands, else on the last floor
+/// left, and a cancel lands it at once.
 #[test]
 fn floor_nav_slides_lands_and_clamps() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -3100,8 +3101,7 @@ fn floor_nav_slides_lands_and_clamps() {
     );
     nav.settle(3, done);
     assert_eq!((nav.current(), nav.transition().is_none()), (1, true));
-    // The top floor goes mid-slide: one from it lands where it was going, one
-    // to it on the last floor left.
+    // The top floor goes mid-slide.
     for (from, to, lands) in [(2, 0, 0), (0, 2, 1)] {
         let mut nav = FloorNav::default();
         nav.navigate(from, t0);
