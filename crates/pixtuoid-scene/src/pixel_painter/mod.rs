@@ -220,16 +220,10 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
         ctx.theme,
         ctx.outside,
     );
-    for spill in &lights.spills {
-        paint_light(ctx.buf, spill, ctx.theme.lighting.sun_spill);
-    }
 
     // An empty ground reads dark because its artificial lights go out with
     // `indoor_scale`, not because the GROUND takes a second darkening of its own.
     paint_ground_wash(ctx.buf, top_wall_h, buf_h, look.ground_wash);
-    if let Some(lamp) = &lights.floor_lamp {
-        paint_light(ctx.buf, lamp, ctx.theme.lighting.floor_lamp_halo);
-    }
 
     let neon = crate::floor::neon_look(frame.neon, ctx.theme);
     let Furnishings {
@@ -237,13 +231,19 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
         sorted: mut drawables,
     } = queue_fixtures(ctx, frame, &lights.desks, neon);
     paint_backdrop(ctx, &backdrop, Wash::Spared);
-    // The rest overwrite the floor, so the overlays above cannot reach them, and
-    // they paint before the drawable snapshot, so that pass cannot either. Hence
-    // their own wash, which also keeps the EMITTERS painted above (the floor-lamp
-    // halo) out of it.
+    // The rest overwrite the floor, so the wash above cannot reach them, and they
+    // paint before the drawable snapshot, so that pass cannot either. Hence their
+    // own wash, ahead of the lights, which it would dim.
     let pre_floor_fixtures = ctx.buf.clone();
     paint_backdrop(ctx, &backdrop, Wash::Washed);
     wash_since(ctx.buf, &pre_floor_fixtures, look.object_wash);
+
+    for spill in &lights.spills {
+        paint_light(ctx.buf, spill, ctx.theme.lighting.sun_spill);
+    }
+    if let Some(lamp) = &lights.floor_lamp {
+        paint_light(ctx.buf, lamp, ctx.theme.lighting.floor_lamp_halo);
+    }
 
     let shadow_strength = crate::ground::shadow_strength(look.darkness);
     let contacts = ctx.layout.fixtures().filter_map(|f| f.contact()).collect();

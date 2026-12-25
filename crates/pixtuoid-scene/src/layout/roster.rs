@@ -75,8 +75,8 @@ impl Fixture {
 /// [`Depth::Backdrop`] fixture paints under every [`Depth::Sorted`] one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Depth {
-    /// Painted flat under the sorted scene, in roster order: the mats, the
-    /// runner, and wall fixtures nothing stands behind.
+    /// Painted flat under the sorted scene, in roster order: the rugs, the
+    /// mats, the runner, and wall fixtures nothing stands behind.
     Backdrop,
     /// Painted in the y-sort at `row`, a [`sort_row_at`] value. At an equal row,
     /// `tie` orders it against a figure and against a fixture of the other tie;
@@ -420,10 +420,6 @@ const NOTICE_BOARD_SILL: u16 = 2;
 /// Clear columns the board keeps from its neighbours.
 const NOTICE_BOARD_GAP: u16 = 1;
 
-/// How far north of the couch centre the lounge rug sorts: under the couch,
-/// which then sits on it.
-const LOUNGE_RUG_Z_LEAD: u16 = 2;
-
 fn top_left(b: Bounds) -> Point {
     Point { x: b.x, y: b.y }
 }
@@ -627,17 +623,17 @@ impl SceneLayout {
                 self.island_bar_mat()
                     .map(|b| backdrop(FixtureKind::IslandMat, b)),
             )
-            .chain(desk_fixtures(home_desks.iter().map(|d| d.at), floor_end))
             .chain(rooms.clone().filter_map(move |(room, _, trio)| {
                 // Off the corridor runner a south room's floor runs into.
                 let rug = trio?.0.rug(corridor.y);
-                Some(Fixture {
-                    kind: FixtureKind::MeetingRug { room },
-                    at: top_left(rug),
-                    visual: rug,
-                    depth: Depth::sorted(rug.y),
-                })
+                Some(backdrop(FixtureKind::MeetingRug { room }, rug))
             }))
+            .chain(lounge.as_ref().map(|l| {
+                let first_desk_row = home_desks.iter().map(|d| d.at.y).min();
+                let rug = l.rug(first_desk_row.unwrap_or(floor_end));
+                backdrop(FixtureKind::LoungeRug, rug)
+            }))
+            .chain(desk_fixtures(home_desks.iter().map(|d| d.at), floor_end))
             .chain(rooms.clone().flat_map(|(room, _, trio)| {
                 trio.into_iter().flat_map(move |(_, sofas, table)| {
                     sofas.into_iter().enumerate().map(move |(seat, sofa)| {
@@ -683,16 +679,6 @@ impl SceneLayout {
                         p.trash_bin_rect()
                             .map(|b| upright(FixtureKind::TrashBin, top_left(b), b)),
                     )
-            }))
-            .chain(lounge.as_ref().map(|l| {
-                let first_desk_row = home_desks.iter().map(|d| d.at.y).min();
-                let rug = l.rug(first_desk_row.unwrap_or(floor_end));
-                Fixture {
-                    kind: FixtureKind::LoungeRug,
-                    at: top_left(rug),
-                    visual: rug,
-                    depth: Depth::sorted(l.couch_center.y.saturating_sub(LOUNGE_RUG_Z_LEAD)),
-                }
             }))
             .chain(
                 couch.map(|at| {
