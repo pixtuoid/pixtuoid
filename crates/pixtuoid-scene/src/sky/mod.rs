@@ -432,8 +432,8 @@ pub(crate) struct SkyBody {
     /// Progress along this body's arc: 0 as it rises .. 1 as it sets.
     pub(crate) azimuth: f32,
     /// Where its light comes from, on `azimuth`'s scale. The moon's eases over
-    /// from the set sun's as night falls, and from overhead as it rises, so the
-    /// light never jumps across.
+    /// from the set sun's as night falls, to the rising sun's before dawn, and from
+    /// overhead as it rises and sets, so the light never jumps across.
     pub(crate) light_from: f32,
     /// 0 neutral (apex) .. 1 warm/red (horizon).
     pub(crate) warmth: f32,
@@ -579,13 +579,13 @@ fn body_at(h: f32, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
     }
     let t = moon_arc(h, moon_age).unwrap_or(0.0);
     let altitude = libm::sinf(std::f32::consts::PI * t);
-    let set_sun = if h >= SUN_SET_H { 1.0 } else { 0.0 };
+    let sun = if h >= SUN_SET_H { 1.0 } else { 0.0 };
     let moon = 0.5 + (t - 0.5) * (altitude / HORIZON_FADE).min(1.0);
     SkyBody {
         kind: BodyKind::Moon,
         altitude,
         azimuth: t,
-        light_from: set_sun + (moon - set_sun) * nightfall,
+        light_from: sun + (moon - sun) * nightfall,
         warmth: (1.0 - altitude).clamp(0.0, 1.0),
         lum: MOON_PEAK_LUM * altitude * moon_phase * nightfall,
     }

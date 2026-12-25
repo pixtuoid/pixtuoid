@@ -373,8 +373,8 @@ pub(crate) enum Emits<'a> {
     Emissive,
     /// Each pixel as its art marks it: a screen that glows, a bulb.
     ByArt,
-    /// As the ground does where it stands over that: a room's glass wall, whose panes
-    /// show it, frame and all.
+    /// A room's glass wall, its frame included: as the ground where it stands over
+    /// that, else [`Lit`](Self::Lit).
     Glass,
     /// Darkened with the room, lifted by its lights: most of it.
     Lit,

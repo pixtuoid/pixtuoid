@@ -27,8 +27,9 @@ const TINT_MAX_STEPS: u8 = 3;
 pub(crate) enum Glow {
     /// Darkened with the room, lifted by its lights: most of it.
     Lit,
-    /// No piece's: [`Lit`](Self::Lit), and the only one a
-    /// [`ground_only`](LightView::ground_only) light lifts.
+    /// The bare ground's, and a glass wall's over it
+    /// ([`Emits::Glass`](crate::display::Emits::Glass)): [`Lit`](Self::Lit), and the
+    /// only one a [`ground_only`](LightView::ground_only) light lifts.
     Backdrop,
     /// Its own light, as painted: the sky in a window, a screen that glows, a
     /// bulb.

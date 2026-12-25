@@ -520,8 +520,8 @@ fn heaviness(weather: Weather) -> f32 {
 /// How the sky body lights the clouds at one time of day.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Lighting {
-    /// The light's lean on the glass: x as far as it leans toward its body, on a
-    /// mass wholly to one side of that, y down.
+    /// The light's direction on the glass: x its greatest lean, which a mass wholly
+    /// to one side of the sun or moon gets, y down.
     dir: (f32, f32),
     /// Its height: a low sun or moon catches only the edges facing it.
     z: f32,
@@ -1049,9 +1049,9 @@ impl Clouds {
     /// Draw up to [`DRAWS_AHEAD`] of the masses the [`AHEAD`] of `moment`
     /// needs and `cache` lacks, the soonest needed first: each quantized
     /// step's bands drawn a few a frame before it lands, not all in the frame
-    /// it does. Its budget is a frame's, so every painted frame calls it. Where a
-    /// mass is lit from steps for it alone, as it passes its light, so the frame
-    /// that step lands in draws it.
+    /// it does. Its budget is a frame's, so every painted frame calls it.
+    /// Where the light falls on a mass from steps for each alone, as it passes the
+    /// sun or moon, so that mass is drawn in the frame its step lands in.
     pub(crate) fn draw_ahead(moment: &Moment, glass: &Glass, d: Density, cache: &mut CloudCache) {
         let _ahead = tracing::trace_span!("clouds.ahead").entered();
         let mut budget = if std::mem::take(&mut cache.warming) {
@@ -1864,7 +1864,6 @@ mod tests {
         }
     }
 
-    /// A mass's bands are drawn in its own undrifted frame.
     #[test]
     fn a_drift_changes_only_where_a_mass_is_lit_from() {
         for weather in Weather::ALL {
@@ -1906,11 +1905,11 @@ mod tests {
     /// [`OutsideCache`](crate::outside::OutsideCache), on Full and Calm,
     /// through a weather transition and across dusk, every frame within
     /// [`AHEAD`] of a step, past the first `lead` frames of warm-up, finds its
-    /// every mass already drawn, but for one now lit from a step on, and
+    /// every mass already drawn, but for one whose `lit_from` has just stepped, and
     /// draws at most [`DRAWS_AHEAD`] ahead: a frame that reuses the last one's
     /// views draws ahead all the same.
     #[test]
-    fn every_step_is_drawn_ahead_of_it() {
+    fn every_step_but_a_mass_s_own_is_drawn_ahead_of_it() {
         use crate::sky::WeatherPolicy;
         let theme = &crate::theme::NORMAL;
         let noon = crate::localclock::at_hour(12);

@@ -388,8 +388,8 @@ pub struct SceneLayout {
     /// Meeting rooms in floor order — the index IS the `room_id` every
     /// waypoint and painter joins on.
     pub meeting_rooms: Vec<MeetingRoom>,
-    /// Each meeting room's coat rack, by its pole top: `None` for a room with no
-    /// place for one.
+    /// Each meeting room's coat rack, by its pole top, indexed as `meeting_rooms`:
+    /// `None` for a room with no place for one.
     pub(crate) coat_racks: Vec<Option<Point>>,
     /// The pantry aggregate (bounds + counter size + island) — `None`
     /// on floors without a pantry (Dense dual-meeting).

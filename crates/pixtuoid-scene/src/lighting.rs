@@ -151,10 +151,10 @@ impl Emitter {
         }
     }
 
-    /// Whether it lights the ground, and a room's glass wall as the ground it
-    /// shows, but no piece: the windows are north of every piece, and a piece shows
-    /// the viewer its south side, which the sun through them never reaches. The
-    /// classic keeps to it by painting the spills before any piece.
+    /// Whether it lights the ground, a room's glass wall over it included, and
+    /// nothing else that stands there: the windows are north of all of it, and what
+    /// stands shows the viewer its south side, which the sun through them never
+    /// reaches. The classic keeps to it by painting the spills first.
     pub(crate) fn ground_only(&self) -> bool {
         matches!(self.light, Light::Spill { .. })
     }

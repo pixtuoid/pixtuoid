@@ -220,9 +220,9 @@ pub(super) fn build_walkable_mask(obs: &MaskObstacles) -> WalkableMask {
             continue;
         };
         let (base, size) = coat_rack_ground_at(pole);
-        // Padded north and south, or a routing cell its base falls in stays
-        // walkable, and not into the room, where that closes a narrow one's way to
-        // the north sofa's near end.
+        // On to the wall, and padded north and south, or a routing cell its base
+        // falls in stays walkable. Not padded west: that closes a narrow room's way
+        // to the north sofa's east end.
         let (y, h) = (base.y - OBSTACLE_PAD_PX, size.h + 2 * OBSTACLE_PAD_PX);
         mask.mark_blocked(base.x, y, room.bounds.right() - base.x, h, 0);
     }

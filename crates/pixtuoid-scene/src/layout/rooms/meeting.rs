@@ -1,6 +1,8 @@
 //! The meeting room aggregate: bounds + the sofa/table trio.
 
 use super::walls::{Doorway, WALL_H};
+use crate::layout::decor::GroundAlign;
+use crate::layout::mask::ground_rect;
 use crate::layout::placement::{boxed, centred};
 use crate::layout::{
     Bounds, Furniture, OBSTACLE_PAD_PX, Pivot, Point, Size, WallDecorItem, anchored_top_left,
@@ -96,17 +98,21 @@ pub(crate) fn coat_rack_rect_at(pos: Point) -> Bounds {
 
 /// The floor a coat rack whose pole top is `pos` stands on: its base.
 pub(crate) fn coat_rack_ground_at(pos: Point) -> (Point, Size) {
-    /// Columns from the pole to the base's end.
-    const BASE_DX: u16 = 1;
-    (
+    const BASE: Size = Size { w: 3, h: 1 };
+    let drawn = coat_rack_rect_at(pos);
+    ground_rect(
+        Pivot::TopLeft,
         Point {
-            x: pos.x.saturating_sub(BASE_DX),
-            y: pos.y + COAT_RACK_BASE_DY,
+            x: drawn.x,
+            y: drawn.y,
         },
+        BASE,
         Size {
-            w: 2 * BASE_DX + 1,
-            h: 1,
+            w: drawn.width,
+            h: drawn.height,
         },
+        GroundAlign::Center,
+        GroundAlign::End,
     )
 }
 
@@ -176,9 +182,9 @@ impl MeetingRoom {
         doorways: &[Doorway],
         wall_decor: &[WallDecorItem],
     ) -> Option<Point> {
-        /// Columns from the pole to the wall, which its coats touch: a narrow room's
-        /// way to the north sofa's near end passes on its other side.
-        const POLE_TO_WALL: u16 = 3;
+        /// As near the wall as its coats allow: farther out, more rooms' sofas are
+        /// too near it.
+        const POLE_TO_WALL: u16 = COAT_HOOK_DX + COAT_W;
         let base = self.corridor_door(doorways)?.start.y.checked_sub(1)?;
         let pole = Point {
             x: self.bounds.right().checked_sub(POLE_TO_WALL)?,

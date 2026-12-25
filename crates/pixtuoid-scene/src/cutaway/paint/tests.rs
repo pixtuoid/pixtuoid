@@ -4138,7 +4138,7 @@ fn a_light_paints_only_inside_its_span() {
     assert!(lit > 0, "no light lifted a pixel, so this pins nothing");
 }
 
-/// The sun through the windows lights the ground, a room wall's glass over it
+/// The sun through the windows lights the ground, a room's glass wall over it
 /// included, and nothing that stands there: a cabinet against the window wall
 /// has no edge across its front where the patch of sunlight starts.
 #[test]

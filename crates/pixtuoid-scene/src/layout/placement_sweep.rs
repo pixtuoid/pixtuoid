@@ -198,7 +198,7 @@ fn every_swept_office_holds_its_invariants() {
     if probed < MIN_PROBED_SPRITES {
         check!(
             found,
-            every_placed_sprite_is_opaque_to_the_visual_clearance_predicate =>
+            the_visual_clearance_predicate_covers_what_the_sweep_says =>
                 [format!("the sweep must reach pieces, saw {probed}")]
         );
     }
@@ -364,7 +364,7 @@ fn check_the_swept_seeds(found: &mut Found, w: u16, h: u16, seed: u64, l: &Scene
     );
     check!(
         found,
-        every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
+        the_visual_clearance_predicate_covers_what_the_sweep_says(
             w,
             h,
             seed,
@@ -421,7 +421,8 @@ struct Piece {
     /// SKIP a slot whose whole sprite wouldn't fit the band, and that skip is
     /// part of the contract, not just the ground.
     visual_in_container: bool,
-    /// Whether [`SceneLayout::is_visually_clear`] keeps rests out from under it.
+    /// Whether [`SceneLayout::is_visually_clear`] keeps rests out from under it,
+    /// held to it by [`the_visual_clearance_predicate_covers_what_the_sweep_says`].
     opaque: bool,
     /// Pieces sharing a group id are ONE physical cluster, exempt from the
     /// pairwise-overlap invariant WITHIN the group. The harness's one exemption
@@ -456,7 +457,7 @@ impl Piece {
 }
 
 /// Enumerate EVERY placed piece of a layout, with rects from the SAME
-/// `mask::ground_rect` / `pantry_ground_rect` the walkable mask stamps — the
+/// `mask::ground_rect` / `pantry_ground_rect` / `coat_rack_ground_at` the walkable mask stamps — the
 /// sweep can never drift from the collision truth. It maps the roster
 /// exhaustively, so a new fixture kind fails compilation here until it is
 /// swept, or skipped with the WHY beside it.
@@ -1967,7 +1968,7 @@ fn scatter_plants_keep_obstacle_clearance_and_survive_by_sliding(
 /// member of an existing one read with the wrong anchor, kind or size — the class
 /// that shipped incomplete twice (lounge + the runtime-sized kinds, then the
 /// free-standing whiteboard).
-fn every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
+fn the_visual_clearance_predicate_covers_what_the_sweep_says(
     w: u16,
     h: u16,
     seed: u64,
@@ -1976,7 +1977,7 @@ fn every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
     probed: &mut u32,
 ) -> Vec<String> {
     let mut v = Vec::new();
-    for p in pieces.iter().filter(|p| p.opaque) {
+    for p in pieces {
         let (tl, sz) = p.visual;
         if sz.w == 0 || sz.h == 0 {
             continue; // runtime-sized: the table has no rect to centre on
@@ -1985,10 +1986,10 @@ fn every_placed_sprite_is_opaque_to_the_visual_clearance_predicate(
             x: tl.x + sz.w / 2,
             y: tl.y + sz.h / 2,
         };
-        if l.is_visually_clear(mid) {
+        if l.is_visually_clear(mid) == p.opaque {
             v.push(format!(
-                "{w}x{h} seed {seed}: {} paints over {mid:?} but the predicate calls it clear",
-                p.label
+                "{w}x{h} seed {seed}: {} paints over {mid:?}, opaque {}, and the predicate says otherwise",
+                p.label, p.opaque
             ));
         }
         *probed += 1;
