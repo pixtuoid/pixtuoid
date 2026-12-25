@@ -7,7 +7,7 @@
 //! (`scripts/gen-fonts.py`); a symbol is an icon, not a glyph
 //! ([`paint_icon`]). [`grid`](super::grid) paints screen text in it too.
 
-use unicode_normalization::char::{compose, decompose_canonical};
+use unicode_normalization::char::compose;
 
 use crate::sprite::{Rgb, RgbBuffer};
 
@@ -80,31 +80,26 @@ fn by_hand(c: char) -> Option<Rows> {
     Some(art.map(|ink| ink << (u8::BITS - u32::from(GLYPH_W))))
 }
 
-/// The characters `cluster` is drawn with. One the face lacks is taken apart into
-/// its letter and marks, a mark joins its letter where the face has the two as
-/// one, and any other is left out: the face has no mark alone. A shaper picks its
-/// glyphs so too
+/// The characters `cluster` is drawn with: each letter as one with its marks,
+/// where the face has what they make, as a shaper picks its glyphs
 /// ([HarfBuzz](https://github.com/harfbuzz/harfbuzz/blob/15.2.0/src/hb-ot-shape-normalize.cc#L47-L50)).
-/// Unicode's NFC would join a letter to marks the face lacks it with.
+/// Otherwise as it is spelled, less the marks: the face has none.
 fn spelled(cluster: &str) -> Vec<char> {
-    let mut drawn: Vec<char> = Vec::new();
-    let mut add = |c: char| {
-        let whole = drawn.last().and_then(|&letter| compose(letter, c));
-        if let Some(whole) = whole.filter(|&w| glyph(w).is_some()) {
-            drawn.pop();
-            drawn.push(whole);
-        } else if own_cells(c) > 0 {
-            drawn.push(c);
-        }
-    };
+    let seen = |c: &char| own_cells(*c) > 0;
+    let mut joined: Vec<char> = Vec::new();
     for c in cluster.chars() {
-        if glyph(c).is_some() {
-            add(c);
-        } else {
-            decompose_canonical(c, &mut add);
+        let whole = joined.last().and_then(|&letter| compose(letter, c));
+        if whole.is_some() {
+            joined.pop();
         }
+        joined.push(whole.unwrap_or(c));
     }
-    drawn
+    joined.retain(seen);
+    if joined.iter().all(|&c| glyph(c).is_some()) {
+        joined
+    } else {
+        cluster.chars().filter(seen).collect()
+    }
 }
 
 /// The cells `c` takes alone.
@@ -594,23 +589,24 @@ mod tests {
     fn a_decomposed_name_draws_as_its_composed_form() {
         for (decomposed, composed) in [
             ("\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}", "한글"),
+            // The font has it, but not the syllable without its last letter.
+            ("\u{110a}\u{1163}\u{11bc}", "썅"),
+            // The other way round: a box, not a syllable of another sound.
+            ("\u{1104}\u{1169}\u{11b7}", "똠"),
             ("\u{30ab}\u{3099}\u{30a4}\u{30c8}\u{3099}", "ガイド"),
             ("cafe\u{301}", "café"),
-            ("Vie\u{323}\u{302}t", "Việt"),
         ] {
             assert_eq!(cells(decomposed), cells(composed), "{composed}");
             assert_eq!(ink(decomposed), ink(composed), "{composed}");
         }
     }
 
-    /// The font has no letter with a dot below, no `u` with a horn and no `d` with
-    /// a caron.
+    /// The font has neither `ệ` nor `ď`.
     #[cfg(feature = "pixel-font")]
     #[test]
-    fn a_letter_the_font_lacks_draws_with_the_accents_it_has() {
-        for (name, drawn) in [("Việt", "Viêt"), ("đường", "đuơng"), ("ďábel", "dábel")]
-        {
-            assert_eq!(ink(name), ink(drawn), "{name}");
+    fn a_letter_the_font_lacks_with_its_mark_draws_without_it() {
+        for (decomposed, bare) in [("Vie\u{323}\u{302}t", "Viet"), ("d\u{30c}abel", "dabel")] {
+            assert_eq!(ink(decomposed), ink(bare), "{bare}");
         }
     }
 

@@ -5448,8 +5448,8 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
     }
 }
 
-/// Whether `line`'s cells cover any of the square at `(x, y)`, its side third,
-/// all in `map`'s real pixels.
+/// Whether `line`'s cells cover any of the `side`-wide square at `(x, y)`, in
+/// `map`'s real pixels.
 fn cells_cover(
     line: crate::display::cells::CellRect,
     map: crate::display::cells::CellMap,
@@ -5476,9 +5476,8 @@ fn z_under_its_badge(
 /// The frames of its z's cycle [`through_a_sleepers_z`] meets each sleeper at.
 const Z_STEPS: u64 = 24;
 
-/// `check` for one sleeper at a desk of each facing, named for its project,
-/// through its z's cycle: the frame, the layout and the pack, and the
-/// badge the classic hangs.
+/// `check` for one sleeper at a desk of each facing, through its z's cycle: the
+/// frame, the layout and the pack, and the badge the classic hangs.
 fn through_a_sleepers_z(
     mut check: impl FnMut(&SimFrame, &SceneLayout, &OfficeArt, &crate::display::Badge),
 ) {
@@ -5495,7 +5494,6 @@ fn through_a_sleepers_z(
             .retain(|_, s| s.desk == Some(FloorDesk::new(0, desk)));
         for slot in scene.agents.values_mut() {
             slot.state = ActivityState::Idle;
-            slot.label = "cc\u{b7}pixtuoid".into();
         }
         let mut owned = OwnedSimStores::new();
         for step in 0..Z_STEPS {

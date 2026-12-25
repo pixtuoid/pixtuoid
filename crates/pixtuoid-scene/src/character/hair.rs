@@ -27,12 +27,11 @@ fn pick(pack: &OfficeArt, agent: AgentId) -> Option<&str> {
         .max_by_key(|name| splitmix64(seed ^ fnv1a(name.bytes().map(u64::from))))
 }
 
-/// How a character frame is dressed: its head, the style its agent wears at
-/// its density where the pack draws that style there, and where the dressed
-/// figure's top lands.
+/// How a character frame is dressed.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct Dress {
     pub(crate) head: HeadMark,
+    /// What its agent wears, where the pack draws that style at its density.
     pub(crate) style: Option<String>,
     /// How many art rows the dressed frame rises over the frame as drawn.
     pub(crate) rise: u16,
