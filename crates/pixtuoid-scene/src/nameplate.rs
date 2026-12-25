@@ -1,5 +1,5 @@
 //! What the office calls each agent: its label, and its own [`Suffix`] where
-//! another agent wears the same label (`cc·api·3f2a`). A badge shows it
+//! another agent's badge would read the same (`cc·api·3f2a`). A badge shows it
 //! [fit](Nameplate::fit) to its cells; a device listing agents beside the
 //! office, whole.
 
@@ -56,7 +56,7 @@ impl Nameplate {
         }
     }
 
-    /// Its suffix, where a namesake shares the label.
+    /// Its suffix, where it has a namesake.
     pub fn suffix(&self) -> Option<Suffix> {
         self.suffix
     }
@@ -66,7 +66,7 @@ impl Nameplate {
     /// (`TikTok-Android·a`); a name with none is cut from its end.
     pub fn fit(&self, cells: u16) -> Cow<'_, str> {
         let Some(suffix) = self.suffix else {
-            return Cow::Borrowed(take_span(&self.label, cells));
+            return Cow::Borrowed(bare(&self.label, cells));
         };
         let whole = self.to_string();
         if span(&whole) <= cells {
@@ -112,8 +112,15 @@ fn take_span(text: &str, budget: u16) -> &str {
     &text[..end]
 }
 
-/// The labels a set of agents wear, counted, so each agent's
-/// [`nameplate`](Self::nameplate) tells it from its namesakes.
+/// What `cells` show of a `label` with no suffix. [`Nameplate::fit`] draws it
+/// and [`Namesakes`] counts it, so two agents never wear one badge uncounted.
+fn bare(label: &str, cells: u16) -> &str {
+    take_span(label, cells)
+}
+
+/// The labels a set of agents wear, counted as their badges cut them, so each
+/// agent's [`nameplate`](Self::nameplate) tells it from its namesakes, the
+/// agents whose badges would read as its own.
 #[derive(Debug)]
 pub struct Namesakes<'a>(HashMap<&'a str, usize>);
 
@@ -124,17 +131,23 @@ impl<'a> Namesakes<'a> {
     pub fn of(agents: impl IntoIterator<Item = &'a AgentSlot>) -> Self {
         let mut counts: HashMap<&str, usize> = HashMap::new();
         for agent in agents {
-            *counts.entry(&*agent.label).or_insert(0) += 1;
+            *counts.entry(Self::cut(agent)).or_insert(0) += 1;
         }
         Self(counts)
     }
 
-    fn shares(&self, agent: &AgentSlot) -> bool {
-        self.0.get(&*agent.label).is_some_and(|&n| n > 1)
+    /// `agent`'s label as a badge with no suffix cuts it. A list with room for
+    /// the whole label counts this too, so it shows the suffix a badge does.
+    fn cut(agent: &AgentSlot) -> &str {
+        bare(&agent.label, crate::badge::name_cells())
     }
 
-    /// `agent`'s name, whole: its label, with its suffix when another counted
-    /// agent wears that label.
+    fn shares(&self, agent: &AgentSlot) -> bool {
+        self.0.get(Self::cut(agent)).is_some_and(|&n| n > 1)
+    }
+
+    /// `agent`'s name, whole: its label, with its suffix when a namesake is
+    /// counted.
     pub fn nameplate(&self, agent: &AgentSlot) -> Nameplate {
         Nameplate::of(agent, self.shares(agent))
     }
@@ -216,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn a_label_no_other_agent_wears_reads_bare() {
+    fn a_name_with_no_namesake_reads_bare() {
         let lone = agent("cc\u{b7}web", "c");
         let all = [
             agent("cc\u{b7}api", "a"),

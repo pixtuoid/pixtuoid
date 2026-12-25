@@ -18,13 +18,13 @@ use crate::walk::{
 };
 use crate::walkable::WalkableMask;
 
+#[cfg(test)]
+pub(crate) use pure::WANDER_WALK_EST_MS;
 pub(crate) use pure::{
     ENTRY_ANIMATION_MS, STALE_RESUME_GAP_BASE_MS, WANDER_DWELL_EST_MS, arriving, dwell_ms,
     stale_resume_gap_ms,
 };
 pub(crate) use pure::{LegPose, Pose};
-#[cfg(test)]
-pub(crate) use pure::{WANDER_WALK_EST_MS, aimless_wander_seed, pick_aimless_dest};
 pub use pure::{
     est_wander_cycle_ms, is_aimless_cycle, seated_dwell_ms, takes_trip, waypoint_index_for_cycle,
 };

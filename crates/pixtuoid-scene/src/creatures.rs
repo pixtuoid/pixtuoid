@@ -249,7 +249,7 @@ pub(crate) struct CreatureWalk {
     /// The roams begun: the next destination is draw `roams + 1`.
     roams: u64,
     advanced_at: SystemTime,
-    /// Whether its last step sideways was to the west: the way it faces on a
+    /// Whether its last step sideways was to the west: the way a pet faces on a
     /// stretch straight up or down, at rest and in hand.
     heads_west: bool,
 }
@@ -300,7 +300,7 @@ impl CreatureWalk {
         self.stance(now).is_some_and(|s| s.walking.is_some())
     }
 
-    /// Whether it faces west.
+    /// Whether a pet on this walk faces west.
     pub(crate) fn heads_west(&self) -> bool {
         self.heads_west
     }
@@ -828,7 +828,7 @@ mod tests {
 
     /// The walker's own ground: a walking creature is always on a cell its
     /// router routes, and a resting one on clear floor no sprite paints over,
-    /// from its home, through its roams, and re-seated after its floor was
+    /// from its home, through its roams, and settled after its floor was
     /// off screen; the narrow offices whose walls close off pockets too.
     #[test]
     fn a_creature_walks_routed_ground_and_rests_on_clear_floor() {
@@ -949,8 +949,8 @@ mod tests {
         );
     }
 
-    /// A floor back on screen after a while re-seats its creatures where they
-    /// would rest, rather than replaying the walks it missed.
+    /// A floor back on screen after a while settles its creatures where they
+    /// stood or were heading, rather than replaying the walks it missed.
     #[test]
     fn an_off_screen_floor_resumes_without_replaying_its_walks() {
         let pack = test_pack();
@@ -972,7 +972,7 @@ mod tests {
         assert_eq!(
             first.at,
             walkable_target(&l, 5, roams),
-            "re-seated at its latest draw"
+            "settled where it stood or was heading"
         );
         assert!(
             resumed

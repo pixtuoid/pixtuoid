@@ -964,7 +964,7 @@ impl WallDecor {
     }
 
     /// Whether it stands on the floor rather than hanging on the wall: it has a
-    /// footprint, which the mask stamps and a sealed lane can drop it for.
+    /// footprint, which the mask stamps.
     pub(crate) fn stands_on_floor(self) -> bool {
         furniture_def(self.furniture()).footprint.is_some()
     }
