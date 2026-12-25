@@ -28,9 +28,9 @@ use crate::creatures::{
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
 use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, WALKING_Y_OFF};
-use crate::pathfind::Router;
+use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
-use crate::pose::{self, Pose, PoseHistory};
+use crate::pose::{self, Pose};
 use crate::walk::WalkState;
 
 use crate::layout::CHARACTER_SPRITE_W;
@@ -48,8 +48,6 @@ pub use anchors::seated_top_left;
 
 /// The mutable world state one `sim_step` advances.
 pub(crate) struct SimStores<'a> {
-    pub router: &'a mut dyn Router,
-    pub history: &'a mut PoseHistory,
     pub walks: &'a mut HashMap<AgentId, WalkState>,
     pub vacancy_dim: &'a mut VacancyDim,
     pub offline_dim: &'a mut VacancyDim,
@@ -357,8 +355,12 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         timing,
     );
 
+    let planner = crate::walk::Planner {
+        router: &AStarRouter,
+        motion: conditions.motion,
+    };
     // The AUTHORITATIVE pose derivation, ONCE per frame: it runs the
-    // advance_wander / walk_path / history side effects, and placement
+    // advance_wander / walk_path / drawn_at side effects, and placement
     // resolution below looks the result up instead of re-deriving. The
     // `exiting_at` filter is INTENTIONALLY absent — an exiting agent's pose is
     // still needed to place its character.
@@ -371,11 +373,7 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
                 now,
                 layout,
                 &mut pose::RouteCtx {
-                    planner: crate::walk::Planner {
-                        router: &mut *stores.router,
-                        motion: conditions.motion,
-                    },
-                    history: &mut *stores.history,
+                    planner,
                     walks: &mut *stores.walks,
                     next_change: &mut next_change,
                 },
@@ -411,19 +409,13 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         &waypoint_visitors,
         now,
     );
-    let mut ground = Ground {
-        layout,
-        planner: crate::walk::Planner {
-            router: &mut *stores.router,
-            motion: conditions.motion,
-        },
-    };
-    let pet = pet_placement(&agents, pack, world, timing, &mut ground, stores.creatures);
+    let ground = Ground { layout, planner };
+    let pet = pet_placement(&agents, pack, world, timing, &ground, stores.creatures);
     let mascots = mascot_placements(
         scene,
         pack,
         timing,
-        &mut ground,
+        &ground,
         stores.creatures,
         &mut next_change,
     );
@@ -541,7 +533,7 @@ fn pet_placement(
     pack: &OfficeArt,
     world: FloorInputs<'_>,
     timing: Timing,
-    ground: &mut Ground<'_>,
+    ground: &Ground<'_>,
     creatures: &mut HashMap<CreatureKey, CreatureWalk>,
 ) -> Option<PetPlacement> {
     let Timing { now, beat } = timing;
@@ -657,7 +649,7 @@ fn mascot_placements(
     scene: &SceneState,
     pack: &OfficeArt,
     timing: Timing,
-    ground: &mut Ground<'_>,
+    ground: &Ground<'_>,
     creatures: &mut HashMap<CreatureKey, CreatureWalk>,
     next_change: &mut SelfChange,
 ) -> Vec<MascotPlacement> {

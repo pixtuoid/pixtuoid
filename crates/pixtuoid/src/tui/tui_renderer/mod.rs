@@ -436,11 +436,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
     }
 
     #[cfg(test)]
-    pub(crate) fn floor_history(&self, floor: usize) -> Option<&pixtuoid_scene::pose::PoseHistory> {
-        self.session.floor(floor).map(|f| &f.ctx.history)
-    }
-
-    #[cfg(test)]
     pub(crate) fn floor_walks(
         &self,
         floor: usize,

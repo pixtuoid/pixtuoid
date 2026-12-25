@@ -2498,7 +2498,7 @@ struct OwnedSimStores {
 impl OwnedSimStores {
     fn new() -> Self {
         Self {
-            route: pose::RouteRig::new(crate::pathfind::AStarRouter::new()),
+            route: pose::RouteRig::new(crate::pathfind::AStarRouter),
             vacancy_dim: VacancyDim::new(),
             offline_dim: VacancyDim::new(),
             neon: crate::floor::NeonState::new(),
@@ -2510,8 +2510,6 @@ impl OwnedSimStores {
 
     fn stores(&mut self) -> SimStores<'_> {
         SimStores {
-            router: &mut self.route.router,
-            history: &mut self.route.history,
             walks: &mut self.route.walks,
             vacancy_dim: &mut self.vacancy_dim,
             offline_dim: &mut self.offline_dim,
@@ -2557,7 +2555,7 @@ fn sim_step_clears_the_route_of_an_agent_without_a_desk_in_the_layout() {
     owned.route.walks.insert(
         id,
         crate::walk::WalkState {
-            walk_path: Some(vec![Point { x: 5, y: 5 }, Point { x: 80, y: 80 }]),
+            walk_path: Some([Point { x: 5, y: 5 }, Point { x: 80, y: 80 }].into()),
             ..Default::default()
         },
     );
@@ -3775,7 +3773,6 @@ fn paint_frame_is_pure_and_byte_identical() {
 
     let light_before = owned.vacancy_dim.level();
     let walks_before = format!("{:?}", owned.route.walks);
-    let history_before = format!("{:?}", owned.route.history);
     let chitchat_before = owned.chitchat.len();
 
     let theme = crate::theme::theme_by_name("normal").expect("normal theme");
@@ -3825,11 +3822,6 @@ fn paint_frame_is_pure_and_byte_identical() {
         format!("{:?}", owned.route.walks),
         walks_before,
         "paint must not move walk state"
-    );
-    assert_eq!(
-        format!("{:?}", owned.route.history),
-        history_before,
-        "paint must not record pose history"
     );
     assert_eq!(
         owned.chitchat.len(),

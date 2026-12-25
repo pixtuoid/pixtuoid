@@ -1,6 +1,6 @@
 //! The pose layer's stateless half: functions of the snapshot inputs only — no
 //! routing, no per-frame history. The routed `derive_with_routing` in the sibling
-//! `pose/mod.rs` composes them against a `Router` and a `PoseHistory` cache.
+//! `pose/mod.rs` composes them against each agent's `WalkState`.
 
 use std::num::NonZeroU16;
 use std::time::SystemTime;
@@ -9,7 +9,6 @@ use crate::layout::{
     Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, DwellWindow, HomeDesk, Pivot, Point,
     SceneLayout, Size, WaypointKind, desk_furniture_def, desk_walk_anchor_facing, furniture_def,
 };
-use crate::physics::LegProgress;
 use crate::sim::anchors::{inside_insets, waypoint_top_left};
 use crate::sprite::Sprite;
 use crate::walk::{WanderKind, WanderTarget};
@@ -189,14 +188,6 @@ pub(crate) enum Pose {
         /// Layout-pixel point its feet hang at.
         at: Point,
     },
-}
-
-/// A walk stated on its whole leg, before it is drawn.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct LegPose {
-    pub(crate) from: Point,
-    pub(crate) to: Point,
-    pub(crate) progress: LegProgress,
 }
 
 /// Per-(agent, cycle) seed for `pick_aimless_dest`.

@@ -1,30 +1,29 @@
 //! Pose layer: re-exports the stateless pieces from the `pure` sibling and adds
-//! the routed machinery — `PoseHistory` plus
-//! `derive_with_routing`, which consults a `&mut dyn Router` so walking poses
-//! follow A*-routed polylines and state transitions are smoothed with a
-//! snap-back walk instead of teleporting back to the desk.
+//! the routed machinery — `derive_with_routing`, whose walks follow A*-routed
+//! polylines and whose state transitions are smoothed with a snap-back walk
+//! instead of teleporting back to the desk.
 
 mod pure;
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::state::{ActivityState, AgentSlot};
 
-use crate::physics::{Segment, WalkIntent, WalkProfile, walk_arrived, walk_progress};
+use crate::physics::{WalkIntent, WalkProfile};
 use crate::walk::{
-    LegPlan, Lifted, Planner, Settle, WalkLeg, WalkState, WanderPhase, WanderState, advance_wander,
+    LegEnd, LegPlan, Lifted, OneShotLeg, Planner, WalkLeg, WalkState, WanderState, advance_wander,
 };
-use crate::walkable::WalkableMask;
 
+pub(crate) use pure::Pose;
 #[cfg(test)]
 pub(crate) use pure::WANDER_WALK_EST_MS;
 pub(crate) use pure::{
     ENTRY_ANIMATION_MS, STALE_RESUME_GAP_BASE_MS, WANDER_DWELL_EST_MS, arriving, dwell_ms,
     stale_resume_gap_ms,
 };
-pub(crate) use pure::{LegPose, Pose};
 pub use pure::{
     est_wander_cycle_ms, is_aimless_cycle, seated_dwell_ms, takes_trip, waypoint_index_for_cycle,
 };
@@ -33,17 +32,14 @@ pub use pure::{
 pub(crate) use pure::{SpotClaims, resolve_wander_target, typing_frame, walk_frame};
 
 use crate::layout::{HomeDesk, Point, SceneLayout, desk_walk_anchor_facing};
+#[cfg(test)]
 use crate::pathfind::Router;
 
-/// The per-frame routing engine state threaded through pose derivation,
-/// character anchoring, hit-testing and label placement. `now`/`layout` stay
-/// separate args — frame inputs, not engine state.
+/// What [`derive_with_routing`] plans walk legs with and records into.
 #[derive(Debug)]
 pub(crate) struct RouteCtx<'a> {
     /// What this frame plans walk legs with.
     pub planner: Planner<'a>,
-    /// Per-agent rendered-position cache.
-    pub history: &'a mut PoseHistory,
     /// Per-agent walk state, keyed by `AgentId`.
     pub walks: &'a mut HashMap<AgentId, WalkState>,
     /// When the frame next changes by itself.
@@ -54,7 +50,6 @@ pub(crate) struct RouteCtx<'a> {
 #[cfg(test)]
 pub(crate) struct RouteRig<R> {
     pub(crate) router: R,
-    pub(crate) history: PoseHistory,
     pub(crate) walks: HashMap<AgentId, WalkState>,
     pub(crate) motion: crate::anim::Motion,
     pub(crate) next_change: crate::sim::SelfChange,
@@ -65,60 +60,70 @@ impl<R: Router> RouteRig<R> {
     pub(crate) fn new(router: R) -> Self {
         Self {
             router,
-            history: PoseHistory::new(),
             walks: HashMap::new(),
             motion: crate::anim::Motion::Full,
             next_change: crate::sim::SelfChange::default(),
         }
     }
 
+    /// `id` last drawn at `at`, walking or at a waypoint.
+    pub(crate) fn draw_at(&mut self, id: AgentId, at: Point) {
+        self.walks.entry(id).or_default().drawn_at = Some(at);
+    }
+
+    pub(crate) fn drawn_at(&self, id: AgentId) -> Option<Point> {
+        self.walks.get(&id)?.drawn_at
+    }
+
     pub(crate) fn rctx(&mut self) -> RouteCtx<'_> {
         RouteCtx {
             planner: Planner {
-                router: &mut self.router,
+                router: &self.router,
                 motion: self.motion,
             },
-            history: &mut self.history,
             walks: &mut self.walks,
             next_change: &mut self.next_change,
         }
     }
 }
 
-/// Where each agent was last drawn walking or at a waypoint, consulted on state
-/// transitions and exits so an agent the viewer last saw away from its desk
-/// walks on from there, however long ago that was, instead of teleporting.
-#[derive(Debug, Default, Clone)]
-pub struct PoseHistory {
-    last: std::collections::HashMap<AgentId, Point>,
+/// A frame's draw of an agent.
+#[derive(Debug, Clone)]
+pub(crate) struct Drawn {
+    pub(crate) pose: Pose,
+    /// [`WalkState::drawn_at`].
+    at: Option<Point>,
+    /// [`WalkState::walk_path`].
+    path: Option<Arc<[Point]>>,
 }
 
-impl PoseHistory {
-    /// A new, empty history.
-    pub(crate) fn new() -> Self {
-        Self::default()
+impl Drawn {
+    /// At its desk or in a pointer's hand, which [`WalkState::drawn_at`] leaves out.
+    pub(crate) fn unrecorded(pose: Pose) -> Self {
+        Self {
+            pose,
+            at: None,
+            path: None,
+        }
     }
-    /// This frame's draw of `agent_id`: where it stands walking or at a
-    /// waypoint, or `None` for a draw elsewhere, which forgets it.
-    pub(crate) fn set(&mut self, agent_id: AgentId, drawn_at: Option<Point>) {
-        match drawn_at {
-            Some(at) => self.last.insert(agent_id, at),
-            None => self.last.remove(&agent_id),
-        };
+
+    /// At its waypoint, seated or on its feet, drawn at `at`.
+    pub(crate) fn at_waypoint(pose: Pose, at: Point) -> Self {
+        Self {
+            pose,
+            at: Some(at),
+            path: None,
+        }
     }
-    /// Drop entries for agents no longer in `scene`. Without this, every AgentId
-    /// ever rendered leaks an entry for the process lifetime, per floor.
-    pub(crate) fn evict_missing(&mut self, scene: &pixtuoid_core::state::SceneState) {
-        self.last.retain(|id, _| scene.agents.contains_key(id));
-    }
-    /// Whether an entry exists for `agent_id`.
-    pub fn contains(&self, agent_id: AgentId) -> bool {
-        self.last.contains_key(&agent_id)
-    }
-    /// Where `agent_id` was last drawn walking or at a waypoint; a draw
-    /// elsewhere forgets it.
-    pub(crate) fn last_drawn(&self, agent_id: AgentId) -> Option<Point> {
-        self.last.get(&agent_id).copied()
+
+    /// On `leg`, `elapsed_ms` into it.
+    pub(crate) fn walking(leg: &WalkLeg, elapsed_ms: u64) -> Self {
+        let segment = leg.segment(elapsed_ms);
+        Self {
+            pose: Pose::Walking { segment },
+            at: Some(segment.at()),
+            path: Some(Arc::clone(&leg.path)),
+        }
     }
 }
 
@@ -157,17 +162,19 @@ pub(crate) fn desk_approach_cell(desk: HomeDesk, layout: &SceneLayout) -> Option
 /// `find_path` snap to the NEAREST walkable cell — the south front for a
 /// south-facing chair — so the agent arrives through the desk front.
 ///
-/// Returns `(routing_endpoint, chair_settle)`: the reachable N/E/W cell to hand
-/// A\*, plus `Some(chair)` to prepend/append via [`Settle`] (the short glide
-/// on/off the seat the router never plans), or `None` in the degenerate boxed-in
-/// layout where the leg reverts to the direct chair target.
-pub(crate) fn desk_leg_endpoint(desk: HomeDesk, layout: &SceneLayout) -> (Point, Option<Point>) {
-    let chair = crate::layout::desk_walk_anchor_facing(desk.at, desk.facing, layout.inner);
+/// The reachable N/E/W cell to hand A\*, and the chair beside it, or the chair on
+/// its own in the degenerate boxed-in layout.
+pub(crate) fn desk_leg_end(desk: HomeDesk, layout: &SceneLayout) -> LegEnd {
+    let chair = desk_walk_anchor_facing(desk.at, desk.facing, layout.inner);
     match desk_approach_cell(desk, layout) {
-        Some(approach) => (approach, Some(chair)),
-        None => (chair, None),
+        Some(cell) => LegEnd {
+            cell,
+            seat: Some(chair),
+        },
+        None => LegEnd::standing(chair),
     }
 }
+
 /// Where a cancelled walkout must re-enter FROM, or `None` when there was no
 /// walkout to cancel.
 enum ReEnter {
@@ -184,24 +191,17 @@ enum ReEnter {
 /// entry branch on its own and the agent would pop onto its chair. The take is
 /// load-bearing on its own: a retained arrived leg is replayed by the NEXT exit,
 /// vanishing the sprite on its first frame instead of walking out.
-fn take_cancelled_walkout(
-    walk: Option<&mut WalkState>,
-    now: SystemTime,
-    live: Option<Point>,
-) -> Option<ReEnter> {
-    let walk = walk?;
-    let leg = walk.exit.take()?;
+fn take_cancelled_walkout(walk: &mut WalkState, now: SystemTime) -> Option<ReEnter> {
+    let OneShotLeg { started_at, leg } = walk.exit.take()?;
     // Its way in now, so neither walk the walkout cut off resumes.
     walk.entry = None;
     walk.snap_back = None;
-    let elapsed = crate::anim::elapsed_ms(now, leg.started_at);
-    Some(
-        if walk_arrived(&leg.profile, exit_elapsed_ms(&leg.profile, elapsed)) {
-            ReEnter::Door
-        } else {
-            live.map_or(ReEnter::Door, ReEnter::Live)
-        },
-    )
+    let elapsed = crate::anim::elapsed_ms(now, started_at);
+    Some(if leg.arrived(exit_elapsed_ms(&leg.profile, elapsed)) {
+        ReEnter::Door
+    } else {
+        walk.drawn_at.map_or(ReEnter::Door, ReEnter::Live)
+    })
 }
 
 /// Time-compressed elapsed for an EXIT leg, so the walk REACHES the door before
@@ -215,7 +215,7 @@ fn take_cancelled_walkout(
 fn exit_elapsed_ms(profile: &WalkProfile, elapsed_ms: u64) -> u64 {
     let budget = (pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW.as_millis() as u64)
         .saturating_sub(EXIT_BUDGET_MARGIN_MS);
-    if profile.duration_ms.saturating_add(profile.pause_ms) > budget {
+    if profile.total_ms() > budget {
         (elapsed_ms.saturating_mul(profile.duration_ms) / budget.max(1)).max(elapsed_ms)
     } else {
         elapsed_ms
@@ -225,85 +225,80 @@ fn exit_elapsed_ms(profile: &WalkProfile, elapsed_ms: u64) -> u64 {
 /// State → pose derivation: Walking poses trace an A*-routed polyline over the
 /// layout mask corner-by-corner instead of cutting through obstacles.
 ///
-/// [`RouteCtx::walks`] drives entry/exit physics — the A* path length is
-/// snapshotted into a `WalkProfile` on first sighting (commit-to-route), and
-/// later frames compute progress against that frozen profile.
-/// [`RouteCtx::history`] is consulted on state transitions so an agent whose
-/// pose flipped mid-wander walks back to the desk instead of teleporting.
+/// Each leg is planned once, as it sets off, and later frames only ask that
+/// [`WalkLeg`] where it is. [`WalkState::drawn_at`] is consulted on state
+/// transitions so an agent whose pose flipped mid-wander walks back to the desk
+/// instead of teleporting.
 pub(crate) fn derive_with_routing(
     slot: &AgentSlot,
     now: SystemTime,
     layout: &SceneLayout,
     rctx: &mut RouteCtx<'_>,
 ) -> Option<Pose> {
-    // Only `route_walking_pose` records a route, so a frame that isn't walking
-    // leaves none for the walkable debug layer to draw.
+    let drawn = routed_pose(slot, now, layout, rctx);
     if let Some(walk) = rctx.walks.get_mut(&slot.agent_id) {
         walk.walk_path = None;
+        if let Some(Drawn { at, path, .. }) = &drawn {
+            (walk.drawn_at, walk.walk_path) = (*at, path.clone());
+        }
     }
-    let (pose, drawn_at) = routed_pose(slot, now, layout, rctx)?;
-    rctx.history.set(slot.agent_id, drawn_at);
-    Some(pose)
+    drawn.map(|d| d.pose)
 }
 
-/// [`derive_with_routing`]'s pose, and where it stands when that is walking or
-/// at a waypoint: every arm says, so no draw can skip the record or its
-/// forgetting.
+/// [`derive_with_routing`]'s draw: every arm says where it stands, so none can
+/// skip the record or its forgetting.
 fn routed_pose(
     slot: &AgentSlot,
     now: SystemTime,
     layout: &SceneLayout,
     rctx: &mut RouteCtx<'_>,
-) -> Option<(Pose, Option<Point>)> {
+) -> Option<Drawn> {
+    let id = slot.agent_id;
     let desk = layout.home_desk_of(slot)?;
-    let (approach, chair_settle) = desk_leg_endpoint(desk, layout);
-    let door = layout.door_threshold;
+    let home = desk_leg_end(desk, layout);
+    let door = LegEnd::standing(layout.door_threshold);
+    let RouteCtx {
+        planner,
+        ref mut walks,
+        ref mut next_change,
+    } = *rctx;
+    let walk = walks.entry(id).or_default();
 
     if let Some(exit_time) = slot.exiting_at {
-        let walk = rctx.walks.entry(slot.agent_id).or_default();
-        let leg = match walk.exit {
-            Some(leg) => leg,
+        let armed = match walk.exit.take() {
+            Some(armed) => armed,
             None => {
                 // From wherever the agent actually is — otherwise one mid-coffee-run at
                 // session end teleports to the desk before walking to the door.
-                let (from, rise) = match walk.lifted.take() {
+                let from = match walk.lifted.take() {
                     Some(Lifted::Held(at) | Lifted::Dropped(at)) => {
-                        (landing(at, approach, layout), None)
+                        LegEnd::standing(landing(at, home.cell, layout))
                     }
-                    Some(Lifted::Home(_)) | None => match rctx.history.last_drawn(slot.agent_id) {
-                        Some(at) => departure(at, walk, (approach, chair_settle)),
-                        None => (approach, chair_settle),
-                    },
+                    Some(Lifted::Home(_)) | None => {
+                        walk.drawn_at.map_or(home, |at| departure(at, walk, home))
+                    }
                 };
-                *walk.exit.insert(WalkLeg::set_off(
-                    &mut rctx.planner,
-                    &layout.walkable,
-                    slot.agent_id,
-                    exit_time,
-                    LegPlan {
-                        from,
-                        to: door,
-                        settle: Settle::from_pair(rise, None),
-                        intent: WalkIntent::Exit,
-                    },
-                ))
+                let plan = LegPlan {
+                    from,
+                    to: door,
+                    intent: WalkIntent::Exit,
+                };
+                planner.one_shot(layout, id, exit_time, plan)
             }
         };
-        let elapsed_ms = crate::anim::elapsed_ms(now, leg.started_at);
-        let elapsed_ms = exit_elapsed_ms(&leg.profile, elapsed_ms);
-        return leg_pose(slot, layout, rctx, leg, elapsed_ms);
+        let OneShotLeg { started_at, leg } = walk.exit.insert(armed);
+        let elapsed_ms = crate::anim::elapsed_ms(now, *started_at);
+        return leg_pose(leg, exit_elapsed_ms(&leg.profile, elapsed_ms));
     }
 
-    let live_now = rctx.history.last_drawn(slot.agent_id);
-    let re_enter = take_cancelled_walkout(rctx.walks.get_mut(&slot.agent_id), now, live_now);
+    let re_enter = take_cancelled_walkout(walk, now);
 
     // A pointer's hold, and the walk home after it, outrank all but the exit,
     // and stand in for the re-entry of a walkout they cancel.
-    if let Some(pose) = lifted_pose(slot, now, layout, desk, rctx) {
-        return Some(pose);
+    if let Some(drawn) = lifted_pose(id, now, layout, home, planner, walk) {
+        return Some(drawn);
     }
 
-    let walk = rctx.walks.entry(slot.agent_id).or_default();
     let entry_started = if re_enter.is_some() {
         Some(now)
     } else {
@@ -312,228 +307,147 @@ fn routed_pose(
     if walk.entry.is_none()
         && let Some(started_at) = entry_started
     {
-        let (from, rise) = match re_enter {
-            Some(ReEnter::Live(at)) => departure(at, walk, (approach, chair_settle)),
-            _ => (door, None),
+        let from = match re_enter {
+            Some(ReEnter::Live(at)) => departure(at, walk, home),
+            _ => door,
         };
         // A cancelled exit can leave the state's start as it was, and
         // `advance_wander` would then take the cut-short trip up again.
         walk.wander = WanderState::fresh();
-        walk.entry = Some(WalkLeg::set_off(
-            &mut rctx.planner,
-            &layout.walkable,
-            slot.agent_id,
-            started_at,
-            LegPlan {
-                from,
-                to: approach,
-                settle: Settle::from_pair(rise, chair_settle),
-                intent: WalkIntent::Entry,
-            },
-        ));
+        let plan = LegPlan {
+            from,
+            to: home,
+            intent: WalkIntent::Entry,
+        };
+        walk.entry = Some(planner.one_shot(layout, id, started_at, plan));
     }
-    if let Some(leg) = walk.entry {
-        let elapsed_ms = crate::anim::elapsed_ms(now, leg.started_at);
-        if let Some(pose) = leg_pose(slot, layout, rctx, leg, elapsed_ms) {
-            return Some(pose);
-        }
+    if let Some(OneShotLeg { started_at, leg }) = &walk.entry
+        && let Some(drawn) = leg_pose(leg, crate::anim::elapsed_ms(now, *started_at))
+    {
+        return Some(drawn);
     }
 
     // Before the state's own pose: one change of state sends an agent home, and
     // the next can come while it is still on its way.
-    if let Some(pose) = snap_back_pose(slot, now, layout, desk, rctx) {
-        return Some(pose);
+    if let Some(drawn) = snap_back_pose(slot, now, layout, home, planner, walk) {
+        return Some(drawn);
     }
     // At its desk and at work it drops its claim, else the frozen `wander.target`
     // holds that spot or place for the whole burst.
-    if !matches!(slot.state, ActivityState::Idle)
-        && let Some(walk) = rctx.walks.get_mut(&slot.agent_id)
-    {
+    if !matches!(slot.state, ActivityState::Idle) {
         walk.wander = WanderState::fresh();
     }
 
     Some(match slot.state {
-        ActivityState::Running { .. } => (Pose::SeatedTyping, None),
-        ActivityState::RequiresAction { .. } => (Pose::SeatedIdle, None),
+        ActivityState::Running { .. } => Drawn::unrecorded(Pose::SeatedTyping),
+        ActivityState::RequiresAction { .. } => Drawn::unrecorded(Pose::SeatedIdle),
         ActivityState::Idle => {
-            // A per-frame snapshot, so the arms below never re-borrow `rctx.walks`.
-            let wf = advance_wander(slot, now, layout, desk, &mut rctx.planner, rctx.walks);
-            if let Some(at) = wf.turns_at {
-                rctx.next_change.at(at);
+            let (drawn, turns_at) = advance_wander(slot, now, layout, desk, planner, walks);
+            if let Some(at) = turns_at {
+                next_change.at(at);
             }
-
-            match wf.phase {
-                WanderPhase::WalkingOut(_) => {
-                    let dest = wf.dest;
-                    let seat = wf.kind.seat();
-                    let settle = Settle::from_pair(chair_settle, seat);
-                    route_walking_pose(
-                        slot,
-                        layout,
-                        rctx,
-                        LegPose {
-                            from: approach,
-                            to: dest,
-                            progress: wf.progress,
-                        },
-                        settle,
-                    )
-                }
-                WanderPhase::AtWaypoint(_) => {
-                    let pose = wf.kind.at_pose(wf.dest);
-                    // The RENDERED position, which snap-back/exit read as their origin:
-                    // the seat cell for a seat waypoint, else `dest`. Recording `dest`
-                    // popped the sprite to the off-side approach cell on frame one.
-                    (pose, Some(wf.kind.seat().unwrap_or(wf.dest)))
-                }
-                WanderPhase::WalkingBack(_) => {
-                    let seat = wf.kind.seat();
-                    let settle = Settle::from_pair(seat, chair_settle);
-                    route_walking_pose(
-                        slot,
-                        layout,
-                        rctx,
-                        LegPose {
-                            from: wf.dest,
-                            to: approach,
-                            progress: wf.progress,
-                        },
-                        settle,
-                    )
-                }
-                WanderPhase::Seated => (Pose::SeatedIdle, None),
-            }
+            drawn
         }
     })
 }
 
-/// `slot`'s walk back to its chair after its state changed with it drawn away
-/// from there, since the state's own pose sits it down at once; `None` once home.
+/// `slot`'s walk back to its chair, by its desk's [`LegEnd`] `home`, after its state
+/// changed with it drawn away from there, since the state's own pose sits it down
+/// at once; `None` once home.
 fn snap_back_pose(
     slot: &AgentSlot,
     now: SystemTime,
     layout: &SceneLayout,
-    desk: HomeDesk,
-    rctx: &mut RouteCtx<'_>,
-) -> Option<(Pose, Option<Point>)> {
-    let walk = rctx.walks.entry(slot.agent_id).or_default();
+    home: LegEnd,
+    planner: Planner<'_>,
+    walk: &mut WalkState,
+) -> Option<Drawn> {
     if walk.snap_back.is_none()
         && crate::anim::elapsed_ms(now, slot.state_started_at) < SNAP_BACK_MS
-        && let Some(at) = rctx.history.last_drawn(slot.agent_id)
+        && let Some(at) = walk.drawn_at
     {
         // To the CHAIR, not the desk origin: the chair is offset, so a
         // desk-origin gate re-fires forever once the agent settles on it.
-        let chair = desk_walk_anchor_facing(desk.at, desk.facing, layout.inner);
+        let chair = home.seat.unwrap_or(home.cell);
         let dist = at.x.abs_diff(chair.x) + at.y.abs_diff(chair.y);
         if dist >= SNAP_BACK_MIN_DIST {
-            let home = desk_leg_endpoint(desk, layout);
-            let (from, rise) = departure(at, walk, home);
-            walk.snap_back = Some(WalkLeg::set_off(
-                &mut rctx.planner,
-                &layout.walkable,
-                slot.agent_id,
-                slot.state_started_at,
-                LegPlan {
-                    from,
-                    to: home.0,
-                    settle: Settle::from_pair(rise, home.1),
-                    intent: WalkIntent::SnapBack,
-                },
-            ));
+            let plan = LegPlan {
+                from: departure(at, walk, home),
+                to: home,
+                intent: WalkIntent::SnapBack,
+            };
+            let leg = planner.one_shot(layout, slot.agent_id, slot.state_started_at, plan);
+            walk.snap_back = Some(leg);
         }
     }
-    let leg = walk.snap_back?;
+    let OneShotLeg { started_at, leg } = walk.snap_back.as_ref()?;
     // PURE physics, no time-compression: `WalkIntent::SnapBack`'s higher
     // accel keeps the urgent return brisk on its own.
-    let elapsed_ms = crate::anim::elapsed_ms(now, leg.started_at);
-    let pose = leg_pose(slot, layout, rctx, leg, elapsed_ms);
-    if pose.is_none()
-        && let Some(walk) = rctx.walks.get_mut(&slot.agent_id)
-    {
+    let drawn = leg_pose(leg, crate::anim::elapsed_ms(now, *started_at));
+    if drawn.is_none() {
         walk.snap_back = None;
     }
-    pose
+    drawn
 }
 
-/// Where the next leg of an agent last drawn at `at` starts, and what it rises
-/// off first: one on a seat, or partway onto or off it, leaves by the cell it
-/// sat down from, where the router's own way could cross the seat's back.
-/// `home` is its desk's [`desk_leg_endpoint`].
-fn departure(at: Point, walk: &WalkState, home: (Point, Option<Point>)) -> (Point, Option<Point>) {
+/// Where the next leg of an agent last drawn at `at` starts, `home` its desk's
+/// [`LegEnd`]: one on a seat, or partway onto or off it, leaves by the cell it sat down
+/// from, where the router's own way could cross the seat's back.
+fn departure(at: Point, walk: &WalkState, home: LegEnd) -> LegEnd {
     let within = |a: u16, b: u16, v: u16| (a.min(b)..=a.max(b)).contains(&v);
-    let trip = walk.wander.target;
-    [home, (trip.dest, trip.kind.seat())]
+    [home, walk.wander.target.leg_end()]
         .into_iter()
-        .find(|&(cell, seat)| {
-            seat.is_some_and(|seat| within(cell.x, seat.x, at.x) && within(cell.y, seat.y, at.y))
+        .find(|end| {
+            end.seat.is_some_and(|seat| {
+                within(end.cell.x, seat.x, at.x) && within(end.cell.y, seat.y, at.y)
+            })
         })
-        .map_or((at, None), |(cell, _)| (cell, Some(at)))
+        .map_or(LegEnd::standing(at), |end| LegEnd {
+            cell: end.cell,
+            seat: Some(at),
+        })
 }
 
-/// `slot` on its one-shot `leg`, `elapsed_ms` into it; `None` once it arrived.
-fn leg_pose(
-    slot: &AgentSlot,
-    layout: &SceneLayout,
-    rctx: &mut RouteCtx<'_>,
-    leg: WalkLeg,
-    elapsed_ms: u64,
-) -> Option<(Pose, Option<Point>)> {
-    if walk_arrived(&leg.profile, elapsed_ms) {
-        return None;
-    }
-    let LegPlan {
-        from, to, settle, ..
-    } = leg.plan;
-    let pose = LegPose {
-        from,
-        to,
-        progress: walk_progress(&leg.profile, elapsed_ms),
-    };
-    Some(route_walking_pose(slot, layout, rctx, pose, settle))
+/// The draw of a one-shot `leg`, `elapsed_ms` into it; `None` once it arrived.
+fn leg_pose(leg: &WalkLeg, elapsed_ms: u64) -> Option<Drawn> {
+    (!leg.arrived(elapsed_ms)).then(|| Drawn::walking(leg, elapsed_ms))
 }
 
-/// `slot`'s pose while a pointer holds it, or on its walk home from where it
-/// was set down, `desk` its desk; `None` once home, or never lifted.
+/// `id`'s draw while a pointer holds it, or on its walk home from where it was
+/// set down, `home` its desk's [`LegEnd`]; `None` once home, or never lifted.
 fn lifted_pose(
-    slot: &AgentSlot,
+    id: AgentId,
     now: SystemTime,
     layout: &SceneLayout,
-    desk: HomeDesk,
-    rctx: &mut RouteCtx<'_>,
-) -> Option<(Pose, Option<Point>)> {
-    let (home, chair_settle) = desk_leg_endpoint(desk, layout);
-    let walk = rctx.walks.get_mut(&slot.agent_id)?;
-    let leg = match walk.lifted? {
-        Lifted::Held(at) => return Some((Pose::Held { at }, None)),
+    home: LegEnd,
+    planner: Planner<'_>,
+    walk: &mut WalkState,
+) -> Option<Drawn> {
+    let walk_home = match walk.lifted.take()? {
+        Lifted::Held(at) => {
+            walk.lifted = Some(Lifted::Held(at));
+            return Some(Drawn::unrecorded(Pose::Held { at }));
+        }
         Lifted::Dropped(at) => {
-            let leg = WalkLeg::set_off(
-                &mut rctx.planner,
-                &layout.walkable,
-                slot.agent_id,
-                now,
-                LegPlan {
-                    from: landing(at, home, layout),
-                    to: home,
-                    settle: Settle::from_pair(None, chair_settle),
-                    intent: WalkIntent::SnapBack,
-                },
-            );
-            walk.lifted = Some(Lifted::Home(leg));
-            leg
+            let plan = LegPlan {
+                from: LegEnd::standing(landing(at, home.cell, layout)),
+                to: home,
+                intent: WalkIntent::SnapBack,
+            };
+            planner.one_shot(layout, id, now, plan)
         }
         Lifted::Home(leg) => leg,
     };
-    let elapsed_ms = crate::anim::elapsed_ms(now, leg.started_at);
-    let pose = leg_pose(slot, layout, rctx, leg, elapsed_ms);
-    if pose.is_none()
-        && let Some(walk) = rctx.walks.get_mut(&slot.agent_id)
-    {
-        walk.lifted = None;
+    let elapsed_ms = crate::anim::elapsed_ms(now, walk_home.started_at);
+    let drawn = leg_pose(&walk_home.leg, elapsed_ms);
+    if drawn.is_some() {
+        walk.lifted = Some(Lifted::Home(walk_home));
+    } else {
         // Its way in now, so the one it was lifted off never resumes.
-        walk.entry = Some(leg);
+        walk.entry = Some(walk_home);
         walk.snap_back = None;
     }
-    pose
+    drawn
 }
 
 /// Where an agent set down at `at` lands: on the nearest floor its legs
@@ -541,76 +455,6 @@ fn lifted_pose(
 fn landing(at: Point, home: Point, layout: &SceneLayout) -> Point {
     crate::pathfind::snap_point_where(&layout.walkable, at, |p| layout.reachable.reaches(p))
         .unwrap_or(home)
-}
-
-fn route_walking_pose(
-    slot: &AgentSlot,
-    layout: &SceneLayout,
-    rctx: &mut RouteCtx<'_>,
-    leg: LegPose,
-    settle: Settle,
-) -> (Pose, Option<Point>) {
-    let router = &mut *rctx.planner.router;
-    let walks = &mut *rctx.walks;
-    let LegPose { from, to, progress } = leg;
-
-    let mut path = route_jittered(router, &layout.walkable, slot.agent_id, from, to);
-    match settle {
-        Settle::End(s) if path.last() != Some(&s) => path.push(s),
-        Settle::Start(s) if path.first() != Some(&s) => path.insert(0, s),
-        Settle::Both { start, end } => {
-            // Append the end first so the prepend can't shift it.
-            if path.last() != Some(&end) {
-                path.push(end);
-            }
-            if path.first() != Some(&start) {
-                path.insert(0, start);
-            }
-        }
-        _ => {}
-    }
-    let segment = if path.len() <= 2 {
-        Segment::straight(from, to, progress)
-    } else {
-        Segment::on_route(&path, progress)
-    };
-    walks.entry(slot.agent_id).or_default().walk_path = Some(path);
-    let at = segment.at();
-    (Pose::Walking { segment }, Some(at))
-}
-
-/// Half-range (px) of the per-agent routing aim's jitter — the offset spans
-/// `-JITTER_MAX_PX..=JITTER_MAX_PX`, so the modulus span is `2*MAX+1`.
-const JITTER_MAX_PX: i32 = 4;
-const JITTER_SPAN: u64 = (2 * JITTER_MAX_PX + 1) as u64;
-
-/// Per-agent routing aim, hashed from the agent_id, so converging agents take
-/// visibly different polylines (breaks the "ant trail"). Output must stay
-/// bit-identical across every call site — a site aiming at the RAW goal
-/// measures a differently-shaped polyline than the one rendered AND mints a
-/// second router-cache key per leg.
-pub(crate) fn jitter_aim(id: AgentId, p: Point) -> Point {
-    const Y_HASH_SHIFT: u32 = 16;
-    let h = id.raw();
-    let jx = ((h % JITTER_SPAN) as i32 - JITTER_MAX_PX) as i16;
-    let jy = (((h >> Y_HASH_SHIFT) % JITTER_SPAN) as i32 - JITTER_MAX_PX) as i16;
-    Point {
-        x: p.x.saturating_add_signed(jx),
-        y: p.y.saturating_add_signed(jy),
-    }
-}
-
-/// Route `from → to` aimed at the per-agent JITTERED goal. EVERY walk leg routes
-/// through here, so the rendered shape, the measured profile length and the
-/// router-cache key can't diverge (the [`jitter_aim`] lockstep contract).
-pub(crate) fn route_jittered(
-    router: &mut dyn Router,
-    mask: &WalkableMask,
-    id: AgentId,
-    from: Point,
-    to: Point,
-) -> Vec<Point> {
-    router.route(mask, from, to, jitter_aim(id, to))
 }
 
 #[cfg(test)]

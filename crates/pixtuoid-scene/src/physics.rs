@@ -74,6 +74,11 @@ impl WalkProfile {
         v_cruise: 0.0,
         accel: 0.0,
     };
+
+    /// The walk and its arrival pause.
+    pub(crate) fn total_ms(&self) -> u64 {
+        self.duration_ms + self.pause_ms
+    }
 }
 
 /// Deterministic per-agent speed multiplier in [SPEED_MULT_MIN, SPEED_MULT_MAX].
@@ -133,7 +138,7 @@ impl WalkKinematics {
         }
     }
 
-    fn total_ms(&self) -> f32 {
+    fn duration_ms(&self) -> f32 {
         match self {
             WalkKinematics::Triangular { t_half } => 2.0 * t_half,
             WalkKinematics::Trapezoidal { t_a, t_c } => 2.0 * t_a + t_c,
@@ -189,7 +194,7 @@ pub(crate) fn walk_profile_for(path_len_octile: u32, gait: Gait) -> WalkProfile 
     } else {
         // Already in ms: a is octile/ms², so T = sqrt(octile / (octile/ms²)) = ms.
         WalkKinematics::resolve(path_len_octile as f32, v, a)
-            .total_ms()
+            .duration_ms()
             .round() as u64
     };
     WalkProfile {
@@ -202,8 +207,8 @@ pub(crate) fn walk_profile_for(path_len_octile: u32, gait: Gait) -> WalkProfile 
 }
 
 pub(crate) use progress::{
-    LegProgress, OCTILE_DIAGONAL_COST, OCTILE_STRAIGHT_COST, Segment, octile_cost, octile_distance,
-    octile_path_len, segment_pixels,
+    LegProgress, OCTILE_DIAGONAL_COST, OCTILE_STRAIGHT_COST, Segment, octile_cost, octile_path_len,
+    segment_pixels,
 };
 
 /// Walk progress, the segment it puts a walker on, and the distances and
@@ -226,8 +231,8 @@ mod progress {
         (u128::from(done) * u128::from(SCALE) / u128::from(total)) as u16
     }
 
-    /// How far along a walk leg, from [`LegProgress::ZERO`] to
-    /// [`LegProgress::DONE`]: the whole walk one profile times.
+    /// How far along a walk leg, from none of it to [`LegProgress::DONE`]: the
+    /// whole walk one profile times.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
     pub(crate) struct LegProgress(u16);
 
@@ -237,7 +242,6 @@ mod progress {
     pub(crate) struct SegmentProgress(u16);
 
     impl LegProgress {
-        pub(crate) const ZERO: Self = Self(0);
         pub(crate) const DONE: Self = Self(SCALE);
 
         /// `done` of `total`, in [`steps`].
@@ -247,7 +251,7 @@ mod progress {
         }
 
         /// `done` of `total` to the nearest step; a ratio below zero or NaN
-        /// (0/0 too) is [`LegProgress::ZERO`], one past one or infinite is
+        /// (0/0 too) is none of it, one past one or infinite is
         /// [`LegProgress::DONE`].
         pub(crate) fn nearest(done: f32, total: f32) -> Self {
             Self(((f32::from(SCALE) * done / total).round() as u16).min(SCALE))
@@ -269,6 +273,7 @@ mod progress {
 
     #[cfg(test)]
     impl LegProgress {
+        pub(crate) const ZERO: Self = Self(0);
         pub(crate) const SCALE: u16 = SCALE;
 
         pub(crate) fn get(self) -> u16 {
@@ -332,7 +337,7 @@ mod progress {
         OCTILE_DIAGONAL_COST * dx.min(dy) + OCTILE_STRAIGHT_COST * (dx.max(dy) - dx.min(dy))
     }
 
-    pub(crate) fn octile_distance(a: Point, b: Point) -> u32 {
+    fn octile_distance(a: Point, b: Point) -> u32 {
         let dx = (i32::from(a.x) - i32::from(b.x)).unsigned_abs();
         let dy = (i32::from(a.y) - i32::from(b.y)).unsigned_abs();
         octile_cost(dx, dy)
@@ -567,7 +572,7 @@ pub(crate) fn walk_progress(p: &WalkProfile, elapsed_ms: u64) -> LegProgress {
 /// Returns `true` when the full walk **and** its arrival pause have elapsed —
 /// the pose flips to seated/at-waypoint only after the settle beat completes.
 pub(crate) fn walk_arrived(p: &WalkProfile, elapsed_ms: u64) -> bool {
-    elapsed_ms >= p.duration_ms + p.pause_ms
+    elapsed_ms >= p.total_ms()
 }
 
 #[cfg(test)]

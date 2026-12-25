@@ -17,9 +17,7 @@ use crate::audio::{AudioCueTracker, AudioFrame};
 use crate::chitchat::{ActiveChitchat, VenueKey};
 use crate::composite::{BLACK, WHITE, blend_rgb};
 use crate::layout::Viewport;
-use crate::pathfind::{AStarRouter, Router};
 use crate::pet::{Pet, PetState};
-use crate::pose::PoseHistory;
 use crate::sim::{SimFrame, SimInputs, SimStores, sim_step};
 use crate::theme::Theme;
 use crate::walk::WalkState;
@@ -144,10 +142,6 @@ impl FloorPlace {
 /// fully independent.
 #[derive(Debug)]
 pub struct FloorCtx {
-    /// This floor's A\* pathfinder.
-    pub(crate) router: AStarRouter,
-    /// Per-agent pose history for the routed pose derivation.
-    pub history: PoseHistory,
     /// This floor's indoor-lighting fade state.
     pub vacancy_dim: VacancyDim,
     /// This floor's neon-sign fade state.
@@ -184,8 +178,6 @@ impl FloorCtx {
     /// Fresh per-floor state.
     pub(crate) fn new() -> Self {
         Self {
-            router: AStarRouter::new(),
-            history: PoseHistory::new(),
             vacancy_dim: VacancyDim::new(),
             neon: NeonState::new(),
             walks: HashMap::new(),
@@ -217,8 +209,6 @@ impl FloorCtx {
         offline_dim: &'a mut VacancyDim,
     ) -> SimStores<'a> {
         SimStores {
-            router: &mut self.router,
-            history: &mut self.history,
             walks: &mut self.walks,
             vacancy_dim: &mut self.vacancy_dim,
             offline_dim,
@@ -255,14 +245,11 @@ impl FloorCtx {
         Some(layout)
     }
 
-    /// Drops what the router, the pose history and the walks derived from the
-    /// last layout, and re-seats each creature at its latest draw, so a refit
+    /// Drops what the walks derived from the last layout, and re-seats each creature at its latest draw, so a refit
     /// draws what a direct fit would. A figure in a pointer's hand, or set down
     /// since the last step, carries over: that point is the pointer's, not the
     /// layout's.
     fn relaid(&mut self, layout: &crate::layout::SceneLayout, now: SystemTime) {
-        self.router.new_layout(layout.corridor);
-        self.history = PoseHistory::new();
         self.walks.values_mut().for_each(WalkState::relaid);
         for creature in self.creatures.values_mut() {
             creature.reseat(layout, now);
@@ -274,7 +261,6 @@ impl FloorCtx {
     /// id would find its previous life's entry/exit legs (they gate on
     /// `is_none()`) and teleport in instead of walking.
     pub(crate) fn evict_missing(&mut self, scene: &SceneState) {
-        self.history.evict_missing(scene);
         self.walks.retain(|id, _| scene.agents.contains_key(id));
     }
 
@@ -289,18 +275,18 @@ impl FloorCtx {
             if walk_arrived(p, elapsed) {
                 0
             } else {
-                p.duration_ms + p.pause_ms
+                p.total_ms()
             }
         };
         self.door_anim_max_ms = self.walks.values().fold(0u64, |acc, walk| {
             let entry = walk
                 .entry
                 .as_ref()
-                .map_or(0, |l| in_flight(l.started_at, &l.profile));
+                .map_or(0, |l| in_flight(l.started_at, &l.leg.profile));
             let exit = walk
                 .exit
                 .as_ref()
-                .map_or(0, |leg| in_flight(leg.started_at, &leg.profile));
+                .map_or(0, |l| in_flight(l.started_at, &l.leg.profile));
             acc.max(entry).max(exit)
         });
     }

@@ -185,7 +185,7 @@ impl Walk {
         from: Point,
         to: Point,
         gait: Gait,
-        ground: &mut Ground<'_>,
+        ground: &Ground<'_>,
         now: SystemTime,
     ) -> Option<Self> {
         // The router answers an unroutable pair with the straight line through
@@ -194,8 +194,8 @@ impl Walk {
         if !reach.reaches(from) || !reach.reaches(to) {
             return None;
         }
-        let planner = &mut ground.planner;
-        let path = (planner.router).route(&ground.layout.walkable, from, to, to);
+        let planner = ground.planner;
+        let path = planner.router.route(ground.layout, from, to, to);
         let len = octile_path_len(&path);
         (len > 0).then(|| Walk {
             started_at: now,
@@ -276,7 +276,7 @@ impl CreatureWalk {
         from: Point,
         seed: u64,
         roam: Roam,
-        ground: &mut Ground<'_>,
+        ground: &Ground<'_>,
         started_at: SystemTime,
         now: SystemTime,
     ) -> Self {
@@ -317,13 +317,7 @@ impl CreatureWalk {
 
     /// Turn and walk out to `exit` from wherever it is at `now`, set down
     /// first if in hand; with no way there it is simply gone.
-    pub(crate) fn leave(
-        &mut self,
-        exit: Point,
-        roam: Roam,
-        ground: &mut Ground<'_>,
-        now: SystemTime,
-    ) {
+    pub(crate) fn leave(&mut self, exit: Point, roam: Roam, ground: &Ground<'_>, now: SystemTime) {
         if let Phase::Carried { at } = self.phase {
             self.set_down(at, ground.layout, now);
         }
@@ -439,7 +433,7 @@ impl CreatureWalk {
     pub(crate) fn step(
         &mut self,
         roam: Roam,
-        ground: &mut Ground<'_>,
+        ground: &Ground<'_>,
         timing: Timing,
     ) -> Option<Stance> {
         let Timing { now, beat } = timing;
@@ -732,17 +726,16 @@ mod tests {
         motion: Motion,
         (from_ms, to_ms): (u64, u64),
     ) -> Vec<Option<Stance>> {
-        let mut router = AStarRouter::new();
-        let mut ground = Ground {
+        let ground = Ground {
             layout,
             planner: Planner {
-                router: &mut router,
+                router: &AStarRouter,
                 motion,
             },
         };
         (from_ms..to_ms)
             .step_by(PAINT_FRAME_MS as usize)
-            .map(|ms| walk.step(roam, &mut ground, motion.timing(at(ms))))
+            .map(|ms| walk.step(roam, &ground, motion.timing(at(ms))))
             .collect()
     }
 
@@ -1159,11 +1152,10 @@ mod tests {
         let pack = test_pack();
         let roam = Roam::pet(pack.inner().stride(PetKind::Cat.walk_anim()));
         let l = layout(192, 80);
-        let mut router = AStarRouter::new();
-        let mut ground = Ground {
+        let ground = Ground {
             layout: &l,
             planner: Planner {
-                router: &mut router,
+                router: &AStarRouter,
                 motion: Motion::Full,
             },
         };
@@ -1172,7 +1164,7 @@ mod tests {
         let held = loop {
             ms += PAINT_FRAME_MS;
             let s = walk
-                .step(roam, &mut ground, Motion::Full.timing(at(ms)))
+                .step(roam, &ground, Motion::Full.timing(at(ms)))
                 .expect("drawn");
             if s.walking.is_some() {
                 break s;
@@ -1184,14 +1176,14 @@ mod tests {
             ms += PAINT_FRAME_MS;
             walk.hold(at(ms));
             let s = walk
-                .step(roam, &mut ground, Motion::Full.timing(at(ms)))
+                .step(roam, &ground, Motion::Full.timing(at(ms)))
                 .expect("drawn");
             assert_eq!(s.at, held.at, "it moved while petted");
         }
         let rest = loop {
             ms += PAINT_FRAME_MS;
             let s = walk
-                .step(roam, &mut ground, Motion::Full.timing(at(ms)))
+                .step(roam, &ground, Motion::Full.timing(at(ms)))
                 .expect("drawn");
             if s.walking.is_none() {
                 break s.at;

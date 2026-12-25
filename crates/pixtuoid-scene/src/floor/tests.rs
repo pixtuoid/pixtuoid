@@ -43,63 +43,6 @@ fn frame_layout_memo_matches_fresh_compute_across_hits_resizes_and_none() {
     );
 }
 
-/// A new layout drops the router's cached paths, a height-only resize's and
-/// an inset change's that keeps the corridor too: `route` never revalidates a
-/// cached path against the mask, so a stale one would walk through the new
-/// layout's walls.
-#[test]
-fn a_new_layout_drops_the_routers_cached_paths() {
-    use crate::layout::Insets;
-    use crate::pathfind::Router;
-    let now = t0();
-    let cache_a_route = |ctx: &mut FloorCtx, l: &crate::layout::SceneLayout| {
-        let mut walkable = (0..l.buf_h)
-            .flat_map(|y| (0..l.buf_w).map(move |x| crate::layout::Point { x, y }))
-            .filter(|p| l.is_walkable(p.x, p.y));
-        let from = walkable.next().expect("a walkable cell");
-        let to = walkable.next_back().expect("another walkable cell");
-        ctx.router.route(&l.walkable, from, to, to);
-        assert!(!ctx.router.is_empty(), "the route was cached");
-    };
-    let mut ctx = FloorCtx::new();
-    let l = ctx.frame_layout(Viewport::full(192, 156), 0, now).unwrap();
-    cache_a_route(&mut ctx, &l);
-    ctx.frame_layout(Viewport::full(192, 156), 0, now).unwrap();
-    assert!(!ctx.router.is_empty(), "the same layout keeps its paths");
-    ctx.frame_layout(Viewport::full(120, 100), 0, now).unwrap();
-    assert!(ctx.router.is_empty(), "a new layout drops its paths");
-    for h in 40..=240 {
-        let Some(l) = ctx.frame_layout(Viewport::full(192, h), 0, now) else {
-            continue;
-        };
-        cache_a_route(&mut ctx, &l);
-        if ctx
-            .frame_layout(Viewport::full(192, h + 1), 0, now)
-            .is_some()
-        {
-            assert!(
-                ctx.router.is_empty(),
-                "192x{h} to 192x{} kept its paths",
-                h + 1
-            );
-        }
-    }
-    let bare = Viewport::full(150, 163);
-    let l = ctx.frame_layout(bare, 0, now).expect("lays out");
-    cache_a_route(&mut ctx, &l);
-    let inset = Viewport {
-        insets: Insets {
-            top: 1,
-            ..Insets::default()
-        },
-        ..bare
-    };
-    let moved = ctx.frame_layout(inset, 0, now).expect("lays out");
-    assert_eq!(moved.corridor, l.corridor, "setup: the corridor holds");
-    assert_ne!(moved.walkable, l.walkable, "setup: the mask moves");
-    assert!(ctx.router.is_empty(), "an inset change kept its paths");
-}
-
 #[test]
 fn daemons_projects_onto_the_ground_floor_only() {
     use pixtuoid_core::state::{DaemonInstanceId, DaemonLiveness, DaemonPresence};
@@ -179,14 +122,11 @@ fn door_anim_excludes_arrived_entry_profiles() {
         accel: 6.5e-4,
     };
     let window = profile.duration_ms + profile.pause_ms;
-    walk.entry = Some(crate::walk::WalkLeg {
+    walk.entry = Some(crate::walk::OneShotLeg {
         started_at: t0,
-        profile,
-        plan: crate::walk::LegPlan {
-            from: crate::layout::Point { x: 0, y: 0 },
-            to: crate::layout::Point { x: 0, y: 0 },
-            settle: crate::walk::Settle::None,
-            intent: crate::physics::WalkIntent::Entry,
+        leg: crate::walk::WalkLeg {
+            profile,
+            path: [crate::layout::Point { x: 0, y: 0 }; 2].into(),
         },
     });
     fctx.walks.insert(id, walk);
@@ -2313,7 +2253,7 @@ fn a_frame_holds_for_the_wait_its_office_names() {
             );
             let walks = &scout.floor().ctx.walks;
             let standing = (walks.get(&idle))
-                .is_some_and(|w| matches!(w.wander.phase, crate::walk::WanderPhase::AtWaypoint(_)));
+                .is_some_and(|w| matches!(w.wander.phase, crate::walk::WanderPhase::AtWaypoint));
             arrived = standing.then(|| arrived.unwrap_or(now));
             if let Some(at) = arrived
                 && now >= at + gap_of(idle) + 2 * beat
@@ -3644,7 +3584,7 @@ fn a_lifted_agent_hangs_from_the_pointer_and_walks_home_when_set_down() {
         .layout
         .home_desk_of(&scene.agents[&id])
         .expect("a desk");
-    let home = crate::pose::desk_leg_endpoint(desk, &landed.layout).0;
+    let home = crate::pose::desk_leg_end(desk, &landed.layout).cell;
     match landed.frame.poses[&id] {
         Some(Pose::Walking { segment, .. }) => {
             assert_eq!(segment.from(), home, "it walks from home");
