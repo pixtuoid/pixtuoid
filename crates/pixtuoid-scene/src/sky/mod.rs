@@ -437,6 +437,9 @@ pub(crate) struct SkyBody {
     pub(crate) lum: f32,
 }
 
+/// The altitude a rising body takes to fade in, and a setting one to fade out.
+pub(crate) const HORIZON_FADE: f32 = 0.1;
+
 // The sun rides the arc over its up-span; the moon's span moves with its age
 // (`moon_arc`), and a full moon's is the night.
 const SUN_RISE_H: f32 = 5.0;

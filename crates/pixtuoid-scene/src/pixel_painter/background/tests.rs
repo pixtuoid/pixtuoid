@@ -517,39 +517,6 @@ fn stars_appear_on_a_clear_night_and_vanish_under_overcast() {
     }
 }
 
-#[test]
-fn disc_never_bleeds_across_a_window_pillar() {
-    // A disc whose `cx` lands near an inter-window gap is wide enough (radius +
-    // glow) to reach the glass on BOTH sides of the solid wall pillar — the
-    // sun/moon showing THROUGH a wall. A wide buffer has many internal gaps;
-    // sweeping the low-sun hours makes `cx` pass over one.
-    let buf_w = 280u16;
-    let top_wall_h = 40u16;
-    let bays: Vec<_> = window_bays(0..buf_w, 0..0).collect();
-    for h in [5u32, 6, 7, 17, 18, 19] {
-        let buf = render_office_at(h, Weather::Clear, buf_w, top_wall_h);
-        let mut wins = std::collections::HashSet::new();
-        // Top third only, so the skyline's lit city dots can't pose as disc pixels.
-        for y in 1..(top_wall_h / 3).max(2) {
-            for x in 0..buf.width() {
-                let p = buf.get(x, y);
-                if !(p.r > 240 && i16::from(p.r) - i16::from(p.b) > 40) {
-                    continue;
-                }
-                if let Some(b) = bays.iter().find(|b| b.span().contains(&x)) {
-                    wins.insert(b.idx);
-                }
-            }
-        }
-        assert!(
-            wins.len() <= 1,
-            "at {h}:00 the disc lit {} windows {:?} — it bled across a wall pillar",
-            wins.len(),
-            wins
-        );
-    }
-}
-
 /// The first whole hour of `day`'s night its moon stands low in the glass,
 /// fully faded in under a clear sky, with that disc: low, since a high moon
 /// clips above the glass like a midday sun. Every pixel inside it is then
@@ -562,7 +529,7 @@ fn low_moon(day: u32, buf_w: u16, top_wall_h: u16) -> Option<(u32, crate::celest
         if !low || sky.nightfall() < 1.0 {
             return None;
         }
-        crate::celestial::Disc::of(&sky, 0..buf_w, top_wall_h).map(|d| (h, d))
+        crate::celestial::Disc::of(&sky, window_run(0..buf_w), top_wall_h).map(|d| (h, d))
     })
 }
 

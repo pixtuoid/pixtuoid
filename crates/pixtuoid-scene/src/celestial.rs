@@ -9,10 +9,10 @@ use std::ops::Range;
 
 use crate::composite::{blend, blend_rgb};
 use crate::dither::FALLOFF_TONES;
-use crate::layout::{WindowBay, glass_rows, window_run};
+use crate::layout::{WindowBay, glass_rows};
 use crate::outside::WindowView;
 use crate::sky::fireworks::{Burst, Hue, LANES};
-use crate::sky::{BodyKind, Sky};
+use crate::sky::{BodyKind, HORIZON_FADE, Sky};
 use crate::theme::Theme;
 
 /// One frame's disc (sun by day, moon by night), arcing across the window
@@ -61,15 +61,25 @@ const ARC_RISE_FRAC: f32 = 0.80;
 /// Below this visibility (cloud transmission, the moon's nightfall and the
 /// horizon fade combined), the disc is not drawn at all.
 pub(crate) const MIN_DISC_VIS: f32 = 0.08;
-/// The altitude a rising body's disc takes to fade in, and a setting one's to
-/// fade out.
-const HORIZON_FADE: f32 = 0.1;
+
+/// The column a body `along` its arc stands at over the windows' columns `bays`,
+/// 0 their west end .. 1 their east.
+pub(crate) fn across(bays: &Range<u16>, along: f32) -> f32 {
+    // Sweep across [first pane, last pane] inset by the radius. NOT the pane
+    // CENTERS (bit-identical to the mullion columns, so the sweep bisected the
+    // disc at its most visible low-altitude moment and froze it there on a
+    // single-window buffer) and NOT a linear `buf_w - WINDOW_W` bound (that
+    // only coincidentally lands inside a window).
+    let left = f32::from(bays.start) + DISC_RADIUS_PX;
+    let right = (f32::from(bays.end) - DISC_RADIUS_PX).max(left);
+    left + along * (right - left)
+}
 
 impl Disc {
-    /// This frame's disc over a wall band `top_wall_h` tall whose windows tile
-    /// the columns `span`, or `None` while its body is below the horizon or its
+    /// This frame's disc over a wall band `top_wall_h` tall whose windows span the
+    /// columns `bays`, or `None` while its body is below the horizon or its
     /// visibility (cloud, nightfall, horizon fade) is under [`MIN_DISC_VIS`].
-    pub(crate) fn of(sky: &Sky, span: Range<u16>, top_wall_h: u16) -> Option<Self> {
+    pub(crate) fn of(sky: &Sky, bays: Range<u16>, top_wall_h: u16) -> Option<Self> {
         let e = sky.body();
         if e.altitude <= 0.0 {
             return None;
@@ -83,15 +93,7 @@ impl Disc {
         if vis < MIN_DISC_VIS {
             return None;
         }
-        // Sweep across [first pane, last pane] inset by the radius. NOT the pane
-        // CENTERS (bit-identical to the mullion columns, so the sweep bisected the
-        // disc at its most visible low-altitude moment and froze `cx` there on a
-        // single-window buffer) and NOT a linear `buf_w - WINDOW_W` bound (that
-        // only coincidentally lands inside a window).
-        let run = window_run(span);
-        let sweep_left = f32::from(run.start) + DISC_RADIUS_PX;
-        let sweep_right = (f32::from(run.end) - DISC_RADIUS_PX).max(sweep_left);
-        let cx = sweep_left + e.azimuth * (sweep_right - sweep_left);
+        let cx = across(&bays, e.azimuth);
         let horizon_y = f32::from(top_wall_h) * HORIZON_FRAC;
         let cy = horizon_y - e.altitude * (f32::from(top_wall_h) * ARC_RISE_FRAC);
         let (lit_frac, lit_right) = match e.kind {
@@ -313,7 +315,8 @@ impl SkyView {
             look.glass_zenith
                 .mix(look.glass_horizon, k as f32 / (SKY_BANDS - 1) as f32)
         });
-        let disc = Disc::of(outlook.sky(), wall.span.clone(), wall.band_h);
+        let bays = wall.bays_span();
+        let disc = Disc::of(outlook.sky(), bays.clone(), wall.band_h);
         let core = match disc.map_or(BodyKind::Sun, |d| d.body) {
             BodyKind::Sun => theme.lighting.sun_core,
             BodyKind::Moon => theme.lighting.moon_core,
@@ -324,7 +327,7 @@ impl SkyView {
         Self {
             disc,
             bursts: outlook.sky().bursts(),
-            bays: wall.bays_span(),
+            bays,
             stars: look.star_strength > 0.0,
             beat: outlook.beat(),
             sky,
@@ -597,26 +600,88 @@ mod tests {
         );
     }
     use crate::sky::Weather;
+    use std::time::{Duration, SystemTime};
 
     fn view(hour: u32) -> SkyView {
         view_in(hour, Weather::Clear)
     }
 
     fn view_in(hour: u32, weather: Weather) -> SkyView {
-        let now = crate::localclock::at_hour(hour);
-        let theme = crate::theme::theme_by_name("normal").expect("theme");
-        let moment = Moment::resolve(
-            Sky::at_with(now, weather),
-            theme,
-            0.0,
-            crate::anim::Motion::Full.timing(now),
-        );
-        let wall = crate::outside::Wall {
-            span: 0..160,
+        view_over(&wall(160), crate::localclock::at_hour(hour), weather)
+    }
+
+    /// A wall `w` wide, windows all along it.
+    fn wall(w: u16) -> crate::outside::Wall {
+        crate::outside::Wall {
+            span: 0..w,
             band_h: 40,
-            bays: Vec::new(),
-        };
-        SkyView::of(&moment.outlook(theme), &wall, theme)
+            bays: crate::layout::window_slots(0..w).collect(),
+        }
+    }
+
+    fn view_over(wall: &crate::outside::Wall, now: SystemTime, weather: Weather) -> SkyView {
+        let theme = crate::theme::theme_by_name("normal").expect("theme");
+        let timing = crate::anim::Motion::Full.timing(now);
+        let moment = Moment::resolve(Sky::at_with(now, weather), theme, 0.0, timing);
+        SkyView::of(&moment.outlook(theme), wall, theme)
+    }
+
+    /// `wall`'s clear sky through a day, ten minutes apart.
+    fn clear_day(wall: &crate::outside::Wall) -> impl Iterator<Item = SkyView> {
+        let midnight = crate::localclock::on_day(0, 0);
+        (0..24 * 60)
+            .step_by(10)
+            .map(move |m| midnight + Duration::from_secs(60 * m))
+            .map(|now| view_over(wall, now, Weather::Clear))
+    }
+
+    /// The door's slot past the last window shows no glass, so a disc that went
+    /// on across it would be gone hours before it sets.
+    #[test]
+    fn the_disc_never_passes_the_last_window() {
+        for w in [80, 120, 160, 240] {
+            let viewport = crate::layout::Viewport::full(w, 96);
+            let layout = crate::layout::SceneLayout::compute(viewport, None, 0).expect("lays out");
+            let wall = crate::outside::Wall::of(&layout);
+            let last = wall.bays.last().expect("a window").span();
+            let discs: Vec<Disc> = clear_day(&wall).filter_map(|v| v.disc).collect();
+            assert!(!discs.is_empty(), "{w}x96: the disc shows");
+            for disc in discs {
+                let cx = disc.cx;
+                assert!(cx < f32::from(last.end), "{w}x96: {cx} past {last:?}");
+            }
+        }
+    }
+
+    /// The disc and its halo reach the glass on both sides of the wall between two
+    /// windows, and show on one: on both, it would shine through the wall.
+    #[test]
+    fn disc_never_bleeds_across_a_window_pillar() {
+        let wall = wall(280);
+        let mut over_a_pillar = 0;
+        for mut view in clear_day(&wall) {
+            let Some(disc) = view.disc else { continue };
+            let reach = disc.r + GLOW_PX;
+            let reaches = |bay: &&WindowBay| {
+                disc.cx + reach > f32::from(bay.x) && disc.cx - reach < f32::from(bay.x + bay.w)
+            };
+            over_a_pillar += usize::from(wall.bays.iter().filter(reaches).count() > 1);
+            let glass = |v: &SkyView| -> Vec<Vec<_>> {
+                let window = |&bay| v.window(bay, 0..wall.band_h, test_density(1), |_| None);
+                let bays = wall.bays.iter().map(window);
+                bays.map(|w| w.cells().collect()).collect()
+            };
+            let with = glass(&view);
+            view.disc = None;
+            let without = glass(&view);
+            let shows = with.iter().zip(&without).filter(|(a, b)| a != b).count();
+            assert!(
+                shows <= 1,
+                "the disc at {} shows on {shows} windows",
+                disc.cx
+            );
+        }
+        assert!(over_a_pillar > 0, "a disc that reaches two windows");
     }
 
     /// A burst lays its sparks in its hue over the open sky, within its
