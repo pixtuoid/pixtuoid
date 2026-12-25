@@ -191,9 +191,9 @@ pub enum AgentEvent {
         /// The turn the request blocks, when the wire names it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         turn: Option<TurnKey>,
-        /// The request's own id, where one call can wait more than once: a
-        /// request under an id its call never met waits again, and one under
-        /// an id it met is a replay (omp `tool_approval_requested`).
+        /// Which of its call's waits this is, where one call can wait more than
+        /// once: a request under an id its call never met waits again, and one
+        /// under an id it met is a replay (omp `tool_approval_requested`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         request_id: Option<String>,
         /// The call that dispatched the gated one, when the wire names it:
