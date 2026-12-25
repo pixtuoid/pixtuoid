@@ -373,6 +373,8 @@ pub(crate) enum Emits<'a> {
     Emissive,
     /// Each pixel as its art marks it: a screen that glows, a bulb.
     ByArt,
+    /// As the ground does where that shows through it: a room wall's glass.
+    Glass,
     /// Darkened with the room, lifted by its lights: most of it.
     Lit,
 }
@@ -388,8 +390,8 @@ impl PieceKind {
             | PieceKind::Animated { .. }
             | PieceKind::Hung { .. }
             | PieceKind::Door { .. } => Emits::ByArt,
-            PieceKind::WallSeg { .. }
-            | PieceKind::Chair { .. }
+            PieceKind::WallSeg { .. } => Emits::Glass,
+            PieceKind::Chair { .. }
             | PieceKind::DeskProp(_)
             | PieceKind::DeskFront { .. }
             | PieceKind::Creature { .. }

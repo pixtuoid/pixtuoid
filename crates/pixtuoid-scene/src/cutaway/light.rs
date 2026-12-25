@@ -13,7 +13,7 @@
 use crate::sprite::{Rgb, RgbBuffer};
 
 use crate::display::light::{Ambient, Flash, LightView};
-use crate::display::pen::{ArtRect, BufferPx, Pen};
+use crate::display::pen::{ArtPx, ArtRect, BufferPx, Pen};
 
 /// The share of the way to its light's colour a pixel is tinted per step of
 /// lift: the brightest cells take the most colour, as they would.
@@ -27,6 +27,9 @@ const TINT_MAX_STEPS: u8 = 3;
 pub(crate) enum Glow {
     /// Darkened with the room, lifted by its lights: most of it.
     Lit,
+    /// No piece's: [`Lit`](Self::Lit), and the only one a
+    /// [`ground_only`](LightView::ground_only) light lifts.
+    Backdrop,
     /// Its own light, as painted: the sky in a window, a screen that glows, a
     /// bulb.
     Emissive,
@@ -46,11 +49,11 @@ pub(crate) struct Emission {
 }
 
 impl Emission {
-    /// A `w`×`h` buffer's, every pixel [`Glow::Lit`].
+    /// A `w`×`h` buffer's, every pixel [`Glow::Backdrop`].
     pub(crate) fn new(w: u16, h: u16) -> Self {
         Self {
             w,
-            glow: vec![Glow::Lit; usize::from(w) * usize::from(h)],
+            glow: vec![Glow::Backdrop; usize::from(w) * usize::from(h)],
         }
     }
 
@@ -59,13 +62,13 @@ impl Emission {
         self.w == w && self.glow.len() == usize::from(w) * usize::from(h)
     }
 
-    /// Every pixel of `xs × ys` back to [`Glow::Lit`]: a repaint resets only
+    /// Every pixel of `xs × ys` back to [`Glow::Backdrop`]: a repaint resets only
     /// what it paints.
     pub(crate) fn reset(&mut self, xs: std::ops::Range<u16>, ys: std::ops::Range<u16>) {
         let w = usize::from(self.w);
         for y in ys {
             let row = usize::from(y) * w;
-            self.glow[row + usize::from(xs.start)..row + usize::from(xs.end)].fill(Glow::Lit);
+            self.glow[row + usize::from(xs.start)..row + usize::from(xs.end)].fill(Glow::Backdrop);
         }
     }
 
@@ -73,7 +76,6 @@ impl Emission {
         self.glow[usize::from(y) * usize::from(self.w) + usize::from(x)] = glow;
     }
 
-    #[cfg(test)]
     pub(crate) fn get(&self, x: u16, y: u16) -> Glow {
         self.glow[usize::from(y) * usize::from(self.w) + usize::from(x)]
     }
@@ -115,7 +117,13 @@ pub(crate) fn net_pass(
             for ax in x0..x1 {
                 let i = usize::from(ay - rect.y.0) * w + usize::from(ax - rect.x.0);
                 let here = l.lift_at(ax, ay);
-                if here > lift[i] {
+                // Every piece paints whole art pixels, so its first buffer
+                // pixel answers for all of one.
+                let lands = || {
+                    let (x, y) = (pen.buffer(ArtPx(ax)).0, pen.buffer(ArtPx(ay)).0);
+                    !l.ground_only() || emission.get(x, y) == Glow::Backdrop
+                };
+                if here > lift[i] && lands() {
                     lift[i] = here;
                     tint[i] = Some(l.tint());
                 }
@@ -182,7 +190,7 @@ impl NetMemo {
         // A strike lights everything, what glows of its own too.
         let c = *self.colours.entry(key).or_insert_with(|| {
             flash.on(match glow {
-                Glow::Lit => net_colour(under, lift, ambient, tint),
+                Glow::Lit | Glow::Backdrop => net_colour(under, lift, ambient, tint),
                 Glow::Emissive => under,
                 Glow::Shaded => ambient.on(under),
                 Glow::Pane => net_colour(under, lift, Ambient::default(), tint),
@@ -217,13 +225,12 @@ mod tests {
     use super::*;
     use crate::display::light::AMBIENT_MAX_STEPS;
     use crate::display::light::tests::{WARM, lamp, pen, view};
-    use crate::display::pen::ArtPx;
     use crate::layout::Point;
 
-    /// A repaint's reset takes its rect back to lit and leaves the rest as
-    /// the last frame marked it.
+    /// A repaint's reset takes its rect back to the backdrop's and leaves the
+    /// rest as the last frame marked it.
     #[test]
-    fn a_reset_lights_only_its_rect() {
+    fn a_reset_bares_only_its_rect() {
         let mut emission = Emission::new(4, 3);
         for y in 0..3 {
             for x in 0..4 {
@@ -231,11 +238,11 @@ mod tests {
             }
         }
         emission.reset(1..3, 1..2);
-        let lit: Vec<(u16, u16)> = (0..3)
+        let bare: Vec<(u16, u16)> = (0..3)
             .flat_map(|y| (0..4).map(move |x| (x, y)))
-            .filter(|&(x, y)| emission.get(x, y) == Glow::Lit)
+            .filter(|&(x, y)| emission.get(x, y) == Glow::Backdrop)
             .collect();
-        assert_eq!(lit, [(1, 1), (2, 1)]);
+        assert_eq!(bare, [(1, 1), (2, 1)]);
     }
 
     const FLOOR: Rgb = Rgb {
