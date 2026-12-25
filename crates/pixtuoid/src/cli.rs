@@ -11,11 +11,8 @@ pub(crate) struct Cli {
 
     /// Log verbosity.
     ///
-    /// The TUI and the floating window always log warn+ to a file per run (in
-    /// ~/.local/state/pixtuoid/logs/ or $XDG_STATE_HOME/pixtuoid/logs/, or the one file
-    /// $PIXTUOID_LOG names); debug/trace raise the file's verbosity. Everything
-    /// else logs to stderr at this level. ($RUST_LOG remains the escape hatch for
-    /// full directive syntax.)
+    /// The TUI and the floating window log to a file, everything else to stderr;
+    /// <https://pixtuoid.dev/config/> says where and at what level.
     #[arg(long, global = true, value_enum, default_value = "info")]
     pub log_level: LogLevel,
 }
@@ -64,6 +61,10 @@ pub(crate) struct LookArgs {
 #[derive(Debug, clap::Args)]
 pub(crate) struct SourceArgs {
     /// Listen for agent hooks on this socket instead of the default.
+    ///
+    /// This moves only pixtuoid's end: an agent's hooks go to the socket
+    /// `$PIXTUOID_SOCKET` names in that agent CLI's own environment, else to the
+    /// default.
     // Empty/whitespace is rejected: an explicit override deserves a loud
     // answer, and bind("") would strand a relative `.lock` in the CWD.
     #[arg(
@@ -202,7 +203,7 @@ pub(crate) enum Cmd {
         #[command(flatten)]
         output: JsonArgs,
     },
-    /// Connect one or more sources: install any hooks they take + persist the choice.
+    /// Connect one or more sources: install any hooks they take.
     ///
     /// A running office reflects it on its next launch.
     Connect {
@@ -211,7 +212,7 @@ pub(crate) enum Cmd {
         #[command(flatten)]
         output: JsonArgs,
     },
-    /// Disconnect one or more sources: remove any pixtuoid hooks + persist the choice.
+    /// Disconnect one or more sources: remove any pixtuoid hooks.
     Disconnect {
         #[command(flatten)]
         sources: SourceIdArgs,

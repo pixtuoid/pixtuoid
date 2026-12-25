@@ -580,8 +580,8 @@ pub(crate) fn connect_source(
     done
 }
 
-/// Both install outcomes read as connected, the flag flip being the real action;
-/// matched whole, so a new one must be ruled on here.
+/// Both install outcomes read as connected; matched whole, so a new one must be
+/// ruled on here.
 fn connected_change(sid: &'static str, done: ConnectOutcome) -> Made {
     let (hook_off_path, step) = match done {
         ConnectOutcome::Installed(InstallReport {
@@ -1583,7 +1583,7 @@ mod tests {
     }
 
     #[test]
-    fn status_from_row_connected_is_present_and_bound_not_persisted_intent() {
+    fn status_from_row_connected_is_present_and_bound() {
         let row = |state| ConnectionRow {
             source_id: "claude-code",
             label_prefix: "cc",
@@ -1597,12 +1597,12 @@ mod tests {
         assert!(connected.connected, "Connected → wire connected:true");
         assert!(connected.cli_present, "Connected → present");
 
-        let nocli_intent_on = status_from_row(&row(ConnState::NoCli { connected: true }));
+        let nocli_hooked = status_from_row(&row(ConnState::NoCli { connected: true }));
         assert!(
-            !nocli_intent_on.connected,
-            "NoCli persisted-intent true must NOT leak as wire connected (present-and-bound is false)"
+            !nocli_hooked.connected,
+            "an absent CLI's installed hooks must NOT leak as wire connected"
         );
-        assert!(!nocli_intent_on.cli_present, "an absent CLI is not present");
+        assert!(!nocli_hooked.cli_present, "an absent CLI is not present");
     }
 
     /// What each surface prescribes, by the one decision.
@@ -1795,7 +1795,7 @@ mod tests {
         assert!(!line.contains("sentinel"), "{line}");
     }
 
-    /// Both install outcomes read as connected: the flag flip is the real action.
+    /// Both install outcomes read as connected.
     #[test]
     fn a_connects_report_rides_its_line() {
         use crate::install::{InstallOutcome, InstallReport};

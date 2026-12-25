@@ -270,9 +270,8 @@ impl SourceDiagnostics {
 }
 
 /// The install check runs whenever the source's target has managed hooks
-/// installed, NOT gated on the connected flag — the report must surface a stale
-/// broken install even on a disconnected source. `config` overrides the primary's path
-/// (`None` in prod) so an install-broken verdict is exercisable hermetically.
+/// installed. `config` overrides the primary's path (`None` in prod) so an
+/// install-broken verdict is exercisable hermetically.
 pub(crate) fn diagnose(
     source: &str,
     log: &str,

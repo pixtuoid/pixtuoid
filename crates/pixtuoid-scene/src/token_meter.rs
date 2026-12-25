@@ -5,7 +5,7 @@
 //! The RAW counters live on the slot (`AgentSlot::{tokens_used, last_usage}`,
 //! core); ALL interpretation happens here. The meter reads FRESH tokens only
 //! (new input + cache writes + output; cache READS are excluded at decode):
-//! cumulative per session, monotone — no ceilings, no model→window tables.
+//! monotone — no ceilings, no model→window tables.
 
 use std::time::SystemTime;
 

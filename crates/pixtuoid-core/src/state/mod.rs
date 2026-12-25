@@ -355,7 +355,8 @@ pub struct AgentSlot {
     /// Its desk; `None` while it is unseated, counted but drawn nowhere. A new
     /// layout ([`SceneState::set_capacities`]) or a remote lender's return moves it.
     pub desk: Option<FloorDesk>,
-    /// Monotonic count of tool calls this agent has made this session.
+    /// Monotonic count of the tool calls pixtuoid has read from this agent, short
+    /// of its session's own when the first read skipped a long transcript.
     pub tool_call_count: u32,
     /// Cumulative milliseconds spent in the `Running` state.
     pub running_ms: u64,
@@ -389,8 +390,9 @@ pub struct AgentSlot {
     /// [`AgentEvent::Ultracode`]: crate::source::AgentEvent::Ultracode
     #[serde(skip_serializing_if = "std::ops::Not::not", default)]
     pub ultracode: bool,
-    /// Session-cumulative FRESH tokens (new input + cache writes + output —
-    /// cache READS excluded), accumulated from `AgentEvent::Usage` deltas. Flat
+    /// FRESH tokens (new input + cache writes + output — cache READS excluded)
+    /// pixtuoid has read from this agent, short of its session's own as
+    /// `tool_call_count` is, accumulated from `AgentEvent::Usage` deltas. Flat
     /// (not inside `last_usage`) on purpose: a monotone accumulator like
     /// `tool_call_count`, independent of any one reading.
     #[serde(skip_serializing_if = "u64_is_zero", default)]

@@ -40,8 +40,8 @@ bounds it.
 
 ### The hook shim (`pixtuoid-hook`)
 
-Your agent CLI runs it, and it forwards one JSON line from its stdin to the
-office over local IPC, never a network.
+Your agent CLI runs it, and it forwards one JSON line, from its stdin or its
+hook's environment, to the office over local IPC, never a network.
 
 - **On Unix** it writes to a Unix domain socket at a per-user path:
   `$XDG_RUNTIME_DIR/pixtuoid.sock`, else `/tmp/pixtuoid-<uid>/pixtuoid.sock` in
@@ -79,9 +79,10 @@ office over local IPC, never a network.
   the Sources and install output) **strips control characters** from untrusted
   wire values (`strip_control_chars`), so a crafted transcript can't smuggle
   escape sequences into piped output.
-- The live half-block TUI draws into its own cell grid rather than echoing raw
-  bytes to the terminal. Its agent labels come from project-directory path
-  components, read over the user's own `0600` socket and transcripts.
+- The live office draws text as pixels or through a cell grid that drops control
+  characters, rather than echoing raw bytes to the terminal. That text includes
+  the session's own words: an agent's label can be a title the model wrote, not
+  only its project folder's name.
 
 ### Hook installation
 
@@ -97,13 +98,15 @@ subcommand where it has one (`converge_owned`).
   that runs pixtuoid's shim, hand-written ones included. A hook running a shim
   renamed through `PIXTUOID_HOOK` is removed only when it carries the
   `PIXTUOID_SOURCE` stamp.
-- Otherwise pixtuoid edits the CLI's config through one writer, advisory-locked
-  and `fsync`ed with an atomic rename, that **keeps the file's permissions,
-  follows stow symlinks, and changes only pixtuoid's own entries**. Every other
-  setting survives: a YAML or TOML file is edited in place, comments and
-  formatting included, and a JSON file is written out again.
+- Otherwise pixtuoid writes a plugin or hooks file of its own in the CLI's
+  directory, entries in the CLI's config, or both, through one writer,
+  advisory-locked and `fsync`ed with an atomic rename, that **keeps the file's
+  permissions, follows stow symlinks, and changes only pixtuoid's own
+  entries**. Every other setting survives: a YAML or TOML file is edited in
+  place, comments and formatting included, and a JSON file is written out again.
 - Installs are idempotent and reversible: *disconnect* removes the plugin or
-  the hook entries.
+  the hook entries. A file pixtuoid wrote in the CLI's directory may stay, and
+  does nothing.
 
 ### `pixtuoid serve`
 

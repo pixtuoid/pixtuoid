@@ -70,7 +70,7 @@ crates/   DAG: pixtuoid-core ← pixtuoid-scene ← {pixtuoid, pixtuoid-web, pix
 ├── pixtuoid-web/    third painter — wasm canvas, publish=false; a site build input
 │                    (`just gen-wasm` → gitignored site/public/wasm/, built in CI)
 ├── pixtuoid-web-music/ the site's ♩ lofi in its own wasm, so the office's carries none
-└── pixtuoid-hook/   tiny shim an agent CLI's hooks invoke — stdin JSON → socket/named pipe
+└── pixtuoid-hook/   tiny shim an agent CLI's hooks invoke — hook payload → socket/named pipe
 scripts/  gen-media.py: the one driver for the README's committed media and the site's CI-rendered demos
           gen-art.py: the generated sprites, every @Nx plus the 1x pieces it owns
           each shipped plugin's selftest; in lib/, its harness and the openclaw tier

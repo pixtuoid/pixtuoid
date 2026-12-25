@@ -5,8 +5,8 @@
 // hook event. INVARIANT #5 is sacred here: NEVER block the agent. So this shim
 // ALWAYS exits 0, NEVER writes to stderr, and NEVER throws — on any failure it
 // exits 0 silently (the visualizer just misses that event; the agent is never
-// blocked). It forwards the JSON payload (stdin) to the native shim, whose send
-// its `transport::WRITE_TIMEOUT` watchdog bounds.
+// blocked). The native shim takes its stdin and environment, and bounds its send
+// with its `transport::WRITE_TIMEOUT` watchdog.
 
 try {
   const fs = require("fs");

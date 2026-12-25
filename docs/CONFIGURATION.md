@@ -10,12 +10,11 @@ command-line flag overrides the file for that run, for example
 ## Example
 
 ```toml
+# Plain keys go first: TOML reads one below a [table] line as that table's.
 theme = "cyberpunk"
 max-desks = 8
 
-# One stanza per pet. Omit the whole section to show all pets with default
-# names; use `pets = []` to disable all pets. `name` is optional (shown in
-# the pet's hover tooltip). Keep [[pets]] last — it's a table section.
+# One stanza per kind of pet the office picks from.
 [[pets]]
 kind = "cat"
 name = "Whiskers"   # optional — omit for "Office Cat"
@@ -50,9 +49,11 @@ graphics, or the classic office in half-block text cells.
 
 An unknown `look` value is ignored with a warning. `run --look <value>`
 overrides the setting for one run. `run --protocol <value>` draws the cutaway
-in that protocol whatever the terminal reports; `pixtuoid run --help` lists
-the protocols. Terminal graphics need macOS or Linux, so on Windows `run` and
-`doctor` stay classic. `pixtuoid doctor` shows what your terminal supports.
+in that protocol whatever protocol the terminal reports; `pixtuoid run --help`
+lists the protocols. Inside tmux the cutaway needs a terminal that speaks kitty
+graphics and `set -g allow-passthrough on`. Terminal graphics need macOS or
+Linux, so on Windows `run` and `doctor` stay classic. `pixtuoid doctor` shows
+what your terminal supports, and why a run is classic.
 
 ### Motion
 
@@ -71,15 +72,15 @@ An unknown value is ignored with a warning.
 
 ### Pets
 
-Each `[[pets]]` stanza adds one pet:
+Each floor shows one pet, picked from your `[[pets]]` stanzas:
 
 - `kind` is `"cat"` or `"dog"`, and required. An unknown `kind` is skipped,
   and the other settings still load.
 - `name` is optional: the pet's hover-tooltip label, `Office Cat` or
   `Office Dog` when left out.
 
-Leave the section out for every pet, or set `pets = []` for none. Keep it last
-in the file, since it's a table section.
+Leave the section out to pick from every kind. For no pets, set `pets = []` up
+with the other plain keys, above the first `[table]` line.
 
 ## Settings pixtuoid writes
 
@@ -88,7 +89,7 @@ Don't edit these: pixtuoid rewrites them.
 | Key | What it holds |
 |-----|---------------|
 | `last-seen-version` | The last version whose upgrade popup you've seen, so the popup shows once per upgrade. pixtuoid rewrites it when the popup shows, on first launch, or to repair a value it can't parse, not on every launch. |
-| `[sources]` | Which hookless CLI, Copilot CLI, is connected (`source-id = true`). Every other CLI is connected when pixtuoid's hooks are in its own config, so it never appears here. |
+| `[sources]` | Which hookless CLI, Copilot CLI, is connected (`source-id = true`). Every other CLI is connected while pixtuoid's plugin or hooks are installed for it, so it never appears here. |
 | `[floating]` | The `pixtuoid floating` window's size, place and zoom: see [The floating window](#the-floating-window). |
 | `[audio]` | Whether the office's sound is muted, and its volume: see [Sound](#sound). |
 
@@ -114,6 +115,8 @@ the window closes.
   zoom pixtuoid leaves the `zoom` key out of the file. The zoom holds where the
   office still lays out.
 - An `opacity` key from an older release is ignored and left in the file.
+- On Wayland the window can't keep itself on top: use the compositor's own
+  always-on-top action or window rule.
 
 ### Sound
 
@@ -122,13 +125,13 @@ uninvited.
 
 - **Turning it on.** Press `m` in the TUI or the floating window. The toggle
   is saved in `[audio]`, so the office starts as you left it, and the sound system
-  only starts on the first unmute, so muted costs nothing. A ♩ in the TUI's
-  footer means you'd hear sound right now.
+  only starts on the first unmute, so muted costs nothing. A ♩ in the footer
+  means you'd hear sound right now.
 - **Volume.** `volume` runs from 0.0 to 1.0, clamped, and defaults to 1.0. It
   scales everything on a perceptual curve, so low percents are really quiet,
   and the whole mix sits under your work audio by design. `+`/`-` nudge it live
-  and save it; a `♩ N%` readout flashes in the TUI's footer, or in the floating
-  window's bottom-right corner. `+` from muted also unmutes.
+  and save it; a `♩ N%` readout flashes in the footer. `+` from muted also
+  unmutes.
 - **What plays.** An endless run of lofi songs. Once the office's night is half
   in (it follows the same sundown as the lights), they turn to night songs. Each
   song darkens in rain and plays as busy as **the floor you're viewing**:

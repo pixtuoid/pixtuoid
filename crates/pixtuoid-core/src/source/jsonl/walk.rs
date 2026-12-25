@@ -22,7 +22,9 @@ use super::liveness::{probe_admits, revouch_gated_files};
 use super::root_watch::{DirId, dir_id};
 use super::{SourceDecoders, TailActivity, WatchCtx};
 
-/// Oversized-span skip threshold: a pending span past this is never replayed.
+/// Oversized-span skip threshold: a pending span past this is never replayed, nor
+/// its calls and tokens totalled, which would read every long transcript whole at
+/// boot.
 pub(super) const MAX_PENDING_BYTES: u64 = 1 << 20;
 
 /// The path form EVERY id derivation runs on. The `normalize_path_key` fold
