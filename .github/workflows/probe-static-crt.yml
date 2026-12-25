@@ -1,0 +1,68 @@
+name: probe-static-crt
+
+on:
+  push:
+    branches: [claude/windows-static-crt-8932bd]
+
+permissions:
+  contents: read
+
+jobs:
+  start-without-the-runtime:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pixtuoid/.github/.github/actions/setup-rust@main
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: pixtuoid/.github/.github/actions/setup-tools@main
+        with:
+          tools: just
+      - run: just build-target x86_64-pc-windows-msvc
+      - name: Move the runtime away, then start v0.24.0 and this branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.24.0 -R $env:GITHUB_REPOSITORY -p 'pixtuoid-v0.24.0-x86_64-pc-windows-msvc.zip' -D dl
+          Expand-Archive dl/pixtuoid-v0.24.0-x86_64-pc-windows-msvc.zip old
+          New-Item -ItemType Directory new | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/pixtuoid.exe,target/x86_64-pc-windows-msvc/release/pixtuoid-hook.exe new
+          $path = $env:PATH
+          function Start-All($label) {
+            # Other tools' folders on PATH carry their own copies of the DLL.
+            $env:PATH = 'C:\Windows\System32;C:\Windows'
+            foreach ($exe in 'old\pixtuoid.exe','old\pixtuoid-hook.exe','new\pixtuoid.exe','new\pixtuoid-hook.exe') {
+              $out = '' | & ".\$exe" --version 2>&1 | Out-String
+              "{0}: {1} exit 0x{2:X8} {3}" -f $label, $exe, $LASTEXITCODE, $out.Trim()
+            }
+            $env:PATH = $path
+          }
+          Start-All 'runtime present'
+          # Only the Redistributable's: the _clr0400 ones are .NET's.
+          $dlls = 'vcruntime140.dll','vcruntime140_1.dll' | ForEach-Object { "C:\Windows\System32\$_" } | Where-Object { Test-Path $_ }
+          foreach ($dll in $dlls) {
+            takeown /f $dll /a | Out-Null
+            icacls $dll /grant 'Administrators:F' | Out-Null
+            Rename-Item $dll "$(Split-Path $dll -Leaf).away"
+            "moved $dll, there now: $(Test-Path $dll)"
+          }
+          Start-All 'runtime away'
+          foreach ($dll in $dlls) { Rename-Item "$dll.away" (Split-Path $dll -Leaf) }
+          exit 0
+
+  servercore-lacks:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Which of pixtuoid.exe's imports the image lacks
+        shell: pwsh
+        run: |
+          $image = 'mcr.microsoft.com/windows/servercore:ltsc2025'
+          Start-Service docker
+          docker pull -q $image
+          docker run --rm $image cmd /c "for %d in (ntdll kernel32 user32 advapi32 oleaut32 ole32 bcryptprimitives mmdevapi opengl32 shell32 userenv gdi32 setupapi dxgi dnsapi ws2_32 bcrypt dwmapi imm32 uxtheme) do @if not exist C:\Windows\System32\%d.dll echo lacks %d.dll"
+          exit 0
