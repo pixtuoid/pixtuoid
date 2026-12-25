@@ -326,6 +326,10 @@ fn check_every_office(found: &mut Found, w: u16, h: u16, seed: u64, l: &SceneLay
         found,
         every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(w, h, seed, l)
     );
+    check!(
+        found,
+        every_seat_is_entered_from_the_floor_beside_it(w, h, seed, l)
+    );
 }
 
 /// The checks the offices at a [`SWEEP_SEEDS`] seed hold, bare and inset.
@@ -1154,6 +1158,44 @@ fn every_wander_destination_is_routable_from_its_desk(
                 "{w}x{h} seed {seed}: {leg} passes {p:?} inside {:?}",
                 wall.footprint()
             ));
+        }
+    }
+    v
+}
+
+/// Every seat has an approach from every desk. A meeting chair blocks no floor of
+/// its own, so what lies blocked between it and its approach is a sofa, which its
+/// visitor would walk over.
+fn every_seat_is_entered_from_the_floor_beside_it(
+    w: u16,
+    h: u16,
+    seed: u64,
+    l: &SceneLayout,
+) -> Vec<String> {
+    let mut v = Vec::new();
+    for wp in &l.waypoints {
+        let furniture = wp.kind.furniture();
+        if !furniture_def(furniture).occupies_pos {
+            continue;
+        }
+        let (kind, seat) = (wp.kind, wp.pos);
+        for desk in &l.home_desks {
+            let Some(a) = l.approach_point(furniture, seat, desk.at, wp.facing) else {
+                v.push(format!(
+                    "{w}x{h} seed {seed}: {kind:?} {seat:?} has no approach"
+                ));
+                break;
+            };
+            let mut between = (seat.x.min(a.x)..=seat.x.max(a.x))
+                .flat_map(|x| (seat.y.min(a.y)..=seat.y.max(a.y)).map(move |y| (x, y)));
+            if kind == super::WaypointKind::MeetingChair
+                && between.any(|(x, y)| !l.is_walkable(x, y))
+            {
+                v.push(format!(
+                    "{w}x{h} seed {seed}: {kind:?} {seat:?} is entered over a sofa, from {a:?}"
+                ));
+                break;
+            }
         }
     }
     v

@@ -5,9 +5,10 @@
 
 use super::placement::{boxed, centred};
 use super::{
-    Bounds, Facing, Furniture, HomeDesk, Lounge, MeetingRoom, MeetingTrio, PantryRoom, Pivot,
-    PlantItem, PlantKind, PodDecor, PodDecorItem, Point, SceneLayout, Size, WallDecor,
-    WallDecorItem, WaypointKind, WindowBay, coat_rack_rect_at, furniture_def, sort_row_at,
+    Bounds, COAT_RACK_BASE_DY, Doorway, Facing, Furniture, HomeDesk, Lounge, MeetingRoom,
+    MeetingTrio, PantryRoom, Pivot, PlantItem, PlantKind, PodDecor, PodDecorItem, Point,
+    SceneLayout, Size, WallDecor, WallDecorItem, WaypointKind, WindowBay, coat_rack_rect_at,
+    furniture_def, sort_row_at,
 };
 use pixtuoid_core::state::FloorLocalDeskIndex;
 
@@ -761,7 +762,7 @@ impl SceneLayout {
             )
             .chain(tank.map(|at| centred_row(FixtureKind::FishTank, at, Furniture::FishTank)))
             .chain(rooms.filter_map(move |(room, r, _)| {
-                let pole = r.coat_rack_pos()?;
+                let pole = self.coat_rack_pos(room, r)?;
                 Some(upright(
                     FixtureKind::CoatRack { room },
                     pole,
@@ -894,17 +895,55 @@ impl SceneLayout {
         }
     }
 
+    /// The doorway from the corridor in the east wall of the room at `b`.
+    fn corridor_door(&self, b: Bounds) -> Option<&Doorway> {
+        self.doorways.iter().find(|d| {
+            d.start.x == b.right()
+                && d.end.x == b.right()
+                && (b.y..b.bottom()).contains(&u16::midpoint(d.start.y, d.end.y))
+        })
+    }
+
+    /// The pole top of the coat rack in meeting room `r`, at index `room`:
+    /// against the wall north of the corridor door, its foot on the row above
+    /// the opening. `None` where the door leaves no wall there, or where a sofa,
+    /// a chair, the bookshelf or the notice board stands.
+    fn coat_rack_pos(&self, room: usize, r: &MeetingRoom) -> Option<Point> {
+        /// Columns from the pole to the wall.
+        const POLE_TO_WALL: u16 = 5;
+        let b = r.bounds;
+        let foot = self.corridor_door(b)?.start.y.checked_sub(1)?;
+        let pole = Point {
+            x: b.right().checked_sub(POLE_TO_WALL)?,
+            y: foot.checked_sub(COAT_RACK_BASE_DY)?,
+        };
+        let rack = coat_rack_rect_at(pole);
+        let sofa = furniture_def(Furniture::MeetingSofaBody).visual;
+        let chairs = self
+            .waypoints
+            .iter()
+            .filter(|wp| wp.kind == WaypointKind::MeetingChair)
+            .map(|wp| centred(wp.pos, furniture_def(Furniture::MeetingChair).visual));
+        let taken = r
+            .trio
+            .into_iter()
+            .flat_map(|t| t.sofas.map(|at| centred(at, sofa)))
+            .chain(chairs)
+            .chain(
+                self.wall_decor
+                    .iter()
+                    .map(|d| boxed(d.pos, furniture_def(d.kind.furniture()).visual)),
+            )
+            .chain(self.notice_board_rect(room));
+        (foot >= b.y && taken.into_iter().all(|t| !rack.overlaps(t))).then_some(pole)
+    }
+
     /// The mat in the doorway of meeting room `r`'s east wall, one column in
     /// from the room, or `None` when the lounge's side table or a plant stands
     /// over it: half hidden, it reads as a stain.
     fn doormat(&self, r: &MeetingRoom) -> Option<Bounds> {
         const DOORMAT: Size = Size { w: 4, h: 5 };
-        let b = r.bounds;
-        let dw = self.doorways.iter().find(|d| {
-            d.start.x == b.right()
-                && d.end.x == b.right()
-                && (b.y..b.bottom()).contains(&u16::midpoint(d.start.y, d.end.y))
-        })?;
+        let dw = self.corridor_door(r.bounds)?;
         let mat = Bounds {
             x: dw.start.x + 1,
             y: u16::midpoint(dw.start.y, dw.end.y) - DOORMAT.h / 2,

@@ -1068,41 +1068,6 @@ fn meeting_table_ends_are_chair_seats_not_stands() {
 }
 
 #[test]
-fn coat_rack_yields_to_the_east_chair_in_narrow_fitted_rooms() {
-    // On fitted rooms ≲40 wide the rack's coats would overprint the east chair body
-    // and its sitter; bare rooms and roomy floors keep it.
-    let narrow =
-        SceneLayout::compute(Viewport::full(120, 160), Some(TEST_DEFAULT_DESKS), 0).expect("fits");
-    let r = &narrow.meeting_rooms[0];
-    assert!(r.trio.is_some(), "120x160 hosts a fitted room");
-    assert_eq!(
-        r.coat_rack_pos(),
-        None,
-        "narrow fitted room drops the rack instead of interpenetrating the chair"
-    );
-    let roomy =
-        SceneLayout::compute(Viewport::full(192, 160), Some(TEST_DEFAULT_DESKS), 0).expect("fits");
-    assert!(
-        roomy.meeting_rooms[0].coat_rack_pos().is_some(),
-        "roomy fitted room keeps the rack"
-    );
-}
-
-#[test]
-fn a_room_too_short_for_the_rack_drops_it() {
-    let room = MeetingRoom {
-        bounds: Bounds {
-            x: 0,
-            y: 0,
-            width: 30,
-            height: 4,
-        },
-        trio: None,
-    };
-    assert_eq!(room.coat_rack_pos(), None);
-}
-
-#[test]
 fn pod_grid_fills_every_desk_row_that_fits() {
     // #552: a phantom trailing aisle below the last pod row starved residual_h, so
     // a bottom row that physically fits never fired.

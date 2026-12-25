@@ -620,6 +620,9 @@ const OVERLAP_BY_DESIGN: &[(&str, &str, Option<Size>)] = &[
     // edge of the one behind it.
     ("MeetingChair", "MeetingSofa", None),
     ("MeetingSofa", "MeetingTable", None),
+    // In a narrow room the west chair's corner hides the foot of the plant
+    // behind it.
+    ("MeetingChair", "Plant", Some(Size { w: 1, h: 1 })),
 ];
 
 /// The [`overlap_key`] pairs still overlapping where they should not, each in
@@ -762,6 +765,56 @@ fn no_meeting_furniture_or_plant_blocks_a_doorway() {
         }
     }
     assert!(met > 0, "the sweep met a doorway");
+}
+
+/// The floor a figure crosses just inside the corridor door is clear of the
+/// coat rack's foot: the mask leaves the rack out, so nobody walks round it.
+#[test]
+fn the_coat_rack_stands_beside_the_corridor_door() {
+    use crate::layout::CHARACTER_SPRITE_W;
+    let (mut racks, mut in_the_way) = (0, Vec::new());
+    for l in offices().chain(census()) {
+        for f in l.fixtures() {
+            let FixtureKind::CoatRack { room } = f.kind else {
+                continue;
+            };
+            racks += 1;
+            let r = l.meeting_rooms[room].bounds;
+            let door = l
+                .doorways
+                .iter()
+                .find(|d| {
+                    d.start.x == d.end.x
+                        && d.start.x == r.x + r.width
+                        && (r.y..r.y + r.height).contains(&d.start.y)
+                })
+                .expect("a meeting room has its corridor door");
+            let way_in = Bounds {
+                x: door.start.x - CHARACTER_SPRITE_W,
+                y: door.start.y + 1,
+                width: CHARACTER_SPRITE_W,
+                height: door.end.y - door.start.y - 1,
+            };
+            let foot = Bounds {
+                y: f.visual.y + f.visual.height - 1,
+                height: 1,
+                ..f.visual
+            };
+            if foot.overlaps(way_in) {
+                in_the_way.push(format!(
+                    "{}x{} room {room}: foot {foot:?} on the way in {way_in:?}",
+                    l.buf_w, l.buf_h
+                ));
+            }
+        }
+    }
+    assert!(racks > 0, "the sweep met a coat rack");
+    assert!(
+        in_the_way.is_empty(),
+        "{} of {racks} racks:\n{}",
+        in_the_way.len(),
+        in_the_way.join("\n")
+    );
 }
 
 const APPLIANCES: [Station; 2] = [Station::VendingMachine, Station::Printer];
