@@ -18,9 +18,9 @@ pub(crate) const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duratio
 /// - whether an event counts as live work or as a replay;
 /// - which pending call a request binds by deduction: one seen on the
 ///   transport that raised it;
-/// - which start answers a request the wire gave no key: one on the
-///   transport that raised it, its call's first there or one naming no call;
-/// - whether a tool end naming no call answers a request: only a hook's does;
+/// - which start answers a request that names nothing and holds on no call: one
+///   on the transport that raised it, its call's first there or one naming no
+///   call;
 /// - whether an unnamed child's activity under its parent's key is dropped:
 ///   only a hook's is.
 ///

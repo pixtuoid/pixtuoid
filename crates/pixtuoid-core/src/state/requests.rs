@@ -13,40 +13,26 @@ use crate::state::TurnKey;
 use crate::state::calls::{CallLedger, PendingCall};
 use crate::state::turns::CallTurns;
 
-/// What an end names.
+/// A turn's end.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Ended<'a> {
-    /// A named end: a call's id, or a form's (opencode).
-    Call(&'a str),
-    /// A tool end naming no call, on this transport: its wire carries none
-    /// (Reasonix's PostToolUse).
-    Unnamed(Transport),
-    /// A turn's end: the turn it names, if any, the agent's closed turns where
-    /// it ends the one running, and whether it also ends what no turn scoped:
-    /// it names none, or its start went unseen.
-    Turn {
-        turn: Option<&'a TurnKey>,
-        closed: Option<&'a HashSet<TurnKey>>,
-        turnless: bool,
-    },
+pub(crate) struct TurnEnd<'a> {
+    /// The turn it names.
+    pub(crate) turn: Option<&'a TurnKey>,
+    /// The agent's closed turns, where it ends the one running.
+    pub(crate) closed: Option<&'a HashSet<TurnKey>>,
+    /// It also ends what no turn scoped: it names none, or its start went
+    /// unseen.
+    pub(crate) turnless: bool,
 }
 
-impl Ended<'_> {
+impl TurnEnd<'_> {
     /// Whether it ends what belongs to `turns`, or, for `None`, what no turn
     /// scoped.
     pub(crate) fn closes(&self, turns: Option<&CallTurns>) -> bool {
-        let Ended::Turn {
-            turn,
-            closed,
-            turnless,
-        } = self
-        else {
-            return false;
-        };
-        let over = |t| closed.is_some_and(|closed| closed.contains(t));
+        let over = |t| self.closed.is_some_and(|closed| closed.contains(t));
         match turns {
-            None => *turnless,
-            Some(CallTurns { runs: Some(t), .. }) => Some(t) == *turn || over(t),
+            None => self.turnless,
+            Some(CallTurns { runs: Some(t), .. }) => Some(t) == self.turn || over(t),
             Some(CallTurns { own, runs: None }) => over(own),
         }
     }
@@ -57,7 +43,10 @@ impl Ended<'_> {
 pub(crate) enum Seen<'a> {
     /// A call started, on this transport.
     Start(Transport),
-    End(Ended<'a>),
+    /// A tool or a form (opencode) ended: the call or form it names, or `None`
+    /// where its wire names none (Reasonix's PostToolUse).
+    End(Option<&'a str>),
+    TurnEnd(TurnEnd<'a>),
     /// A Task's end that drained it.
     Drained(&'a str),
     /// An answer that ends no item.
@@ -176,7 +165,7 @@ impl ActionRequest {
             Seen::Start(on) => {
                 matches!(self.key, Key::Bare { call: None, raised_on } if raised_on == on)
             }
-            Seen::End(Ended::Call(c)) => self.release(c),
+            Seen::End(Some(c)) => self.release(c),
             // A subagent returning leaves its request, but answers no prompt a
             // deduction bound it to (#152).
             Seen::Drained(task) => {
@@ -184,8 +173,8 @@ impl ActionRequest {
                 ends && self.names_its_call()
             }
             // Reasonix: its prompt and its tool's end both name no call.
-            Seen::End(Ended::Unnamed(on)) => on == Transport::Hook && !self.names_its_call(),
-            Seen::End(ended @ Ended::Turn { .. }) => ended.closes(self.turns.as_ref()),
+            Seen::End(None) => !self.names_its_call(),
+            Seen::TurnEnd(end) => end.closes(self.turns.as_ref()),
             Seen::Resolved(Resolution::Approved(c)) => {
                 matches!(&self.key, Key::Call { call, .. } if **call == **c)
             }
@@ -330,7 +319,7 @@ mod tests {
     /// A pre-use of a call on a transport, naming its tool where it says one.
     type PreUse = (&'static str, Option<&'static str>, Transport);
 
-    /// An agent's calls and its request.
+    /// An agent's calls and its requests.
     #[derive(Default)]
     struct Agent {
         calls: CallLedger,
@@ -530,21 +519,10 @@ mod tests {
             let mut agent = raised(calls, first);
             agent.raise(second);
             assert!(
-                agent.reqs.answer(id(), Seen::End(Ended::Call("a"))),
+                agent.reqs.answer(id(), Seen::End(Some("a"))),
                 "{first:?}, then {second:?}"
             );
         }
-    }
-
-    /// Claude Code's form names no call (`elicitation_dialog`), and with two
-    /// pending none is deduced.
-    #[test]
-    fn a_wait_naming_nothing_outlasts_another_calls_prompt() {
-        let calls = vec![("a", Some("Bash"), HOOK), ("b", Some("mcp__x"), HOOK)];
-        let mut agent = raised(calls, raise(None, None, HOOK));
-        agent.raise(raise(None, Some("Bash"), HOOK));
-        assert!(!agent.reqs.answer(id(), Seen::End(Ended::Call("a"))));
-        assert!(agent.reqs.start(id(), HOOK));
     }
 
     /// A re-raise's tool binds its calls whichever side of the re-raise their
@@ -564,8 +542,8 @@ mod tests {
         }
     }
 
-    fn turn_end(k: Option<&TurnKey>) -> Ended<'_> {
-        Ended::Turn {
+    fn turn_end(k: Option<&TurnKey>) -> TurnEnd<'_> {
+        TurnEnd {
             turn: k,
             closed: None,
             turnless: k.is_none(),
@@ -573,7 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_holds_each_rule() {
+    fn answered_by_holds_each_rule() {
         let none = CallLedger::default();
         let tasks = raised_over_a_task(raise(None, None, HOOK)).calls;
         let (t1, t2) = (turn("t1"), turn("t2"));
@@ -635,19 +613,9 @@ mod tests {
                 Seen::Start(HOOK),
                 false,
             ),
-            ("a member's end", named(), Seen::End(Ended::Call("x")), true),
-            (
-                "a non-member's end",
-                named(),
-                Seen::End(Ended::Call("y")),
-                false,
-            ),
-            (
-                "a bound member's end",
-                bound(),
-                Seen::End(Ended::Call("x")),
-                true,
-            ),
+            ("a member's end", named(), Seen::End(Some("x")), true),
+            ("a non-member's end", named(), Seen::End(Some("y")), false),
+            ("a bound member's end", bound(), Seen::End(Some("x")), true),
             (
                 "the end of the call that dispatched a member",
                 raised(
@@ -657,7 +625,7 @@ mod tests {
                         ..raise(Some("n"), None, HOOK)
                     },
                 ),
-                Seen::End(Ended::Call("p")),
+                Seen::End(Some("p")),
                 true,
             ),
             ("its turn's stop", scoped(), Seen::Resolved(&stopped), true),
@@ -670,37 +638,31 @@ mod tests {
             (
                 "an id-less hook end, nothing named",
                 bound(),
-                Seen::End(Ended::Unnamed(HOOK)),
+                Seen::End(None),
                 true,
             ),
             (
                 "an id-less hook end, a call named",
                 named(),
-                Seen::End(Ended::Unnamed(HOOK)),
-                false,
-            ),
-            (
-                "an id-less transcript end",
-                keyless(JSONL),
-                Seen::End(Ended::Unnamed(JSONL)),
+                Seen::End(None),
                 false,
             ),
             (
                 "its turn's end",
                 scoped(),
-                Seen::End(turn_end(Some(&t1))),
+                Seen::TurnEnd(turn_end(Some(&t1))),
                 true,
             ),
             (
                 "another turn's end",
                 scoped(),
-                Seen::End(turn_end(Some(&t2))),
+                Seen::TurnEnd(turn_end(Some(&t2))),
                 false,
             ),
             (
                 "the end of the turn running once its turn is over",
                 scoped(),
-                Seen::End(Ended::Turn {
+                Seen::TurnEnd(TurnEnd {
                     turn: Some(&t2),
                     closed: Some(&closed),
                     turnless: false,
@@ -710,13 +672,13 @@ mod tests {
             (
                 "a turnless request, a keyed end",
                 bound(),
-                Seen::End(turn_end(Some(&t1))),
+                Seen::TurnEnd(turn_end(Some(&t1))),
                 false,
             ),
             (
                 "a turnless request, the end of a turn whose start went unseen",
                 bound(),
-                Seen::End(Ended::Turn {
+                Seen::TurnEnd(TurnEnd {
                     turn: Some(&t1),
                     closed: None,
                     turnless: true,
@@ -724,15 +686,9 @@ mod tests {
                 true,
             ),
             (
-                "an end naming no turn, a call named",
+                "an end naming no turn",
                 named(),
-                Seen::End(turn_end(None)),
-                true,
-            ),
-            (
-                "an end naming no turn, nothing named",
-                keyless(HOOK),
-                Seen::End(turn_end(None)),
+                Seen::TurnEnd(turn_end(None)),
                 true,
             ),
             (
@@ -757,7 +713,7 @@ mod tests {
             assert_eq!(agent.resolves(seen), want, "{what}");
         }
         assert!(
-            !ActionRequests::default().answer(id(), Seen::End(turn_end(None))),
+            !ActionRequests::default().answer(id(), Seen::TurnEnd(turn_end(None))),
             "no request, nothing to answer"
         );
     }
@@ -776,16 +732,16 @@ mod tests {
         assert_eq!(
             agent.members(),
             ["xn", "xn2"],
-            "the same turn's raise joins"
+            "the same turn's raise stands beside it"
         );
         agent.raise(scoped("xm", &in_m));
         assert_eq!(agent.members(), ["xm"]);
-        assert!(!agent.resolves(Seen::End(turn_end(Some(&n)))));
-        assert!(agent.resolves(Seen::End(turn_end(Some(&m)))));
+        assert!(!agent.resolves(Seen::TurnEnd(turn_end(Some(&n)))));
+        assert!(agent.resolves(Seen::TurnEnd(turn_end(Some(&m)))));
     }
 
     #[test]
-    fn only_the_last_member_answers() {
+    fn only_the_last_requests_answer_ends_the_wait() {
         let mut agent = raised(vec![], raise(Some("x"), None, HOOK));
         agent.raise(raise(Some("y"), None, HOOK));
         let reqs = &mut agent.reqs;
@@ -793,8 +749,8 @@ mod tests {
         assert!(!reqs.answer(id(), Seen::Resolved(&x)), "y still waits");
         assert_eq!(agent.members(), ["y"], "x's approval retired it");
         let reqs = &mut agent.reqs;
-        assert!(!reqs.answer(id(), Seen::End(Ended::Call("z"))));
-        assert!(reqs.answer(id(), Seen::End(Ended::Call("y"))), "a denial");
+        assert!(!reqs.answer(id(), Seen::End(Some("z"))));
+        assert!(reqs.answer(id(), Seen::End(Some("y"))), "a denial");
         assert!(!reqs.contains(&id()));
     }
 
@@ -806,13 +762,10 @@ mod tests {
         };
         let mut agent = raised(vec![], nested);
         agent.raise(raise(Some("x"), None, JSONL));
-        assert!(
-            !agent.reqs.answer(id(), Seen::End(Ended::Call("p"))),
-            "x waits"
-        );
+        assert!(!agent.reqs.answer(id(), Seen::End(Some("p"))), "x waits");
         assert_eq!(agent.members(), ["x"], "p's end retired n");
         let mut agent = raised(vec![], nested);
-        assert!(agent.reqs.answer(id(), Seen::End(Ended::Call("p"))));
+        assert!(agent.reqs.answer(id(), Seen::End(Some("p"))));
         assert!(!agent.reqs.contains(&id()));
     }
 

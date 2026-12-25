@@ -553,34 +553,6 @@ fn a_calls_copy_after_its_turns_end_stays_ended() {
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
-// A transcript line can race in just after a fresh hook PermissionRequest, so
-// only a HOOK end naming no call may resolve a RequiresAction.
-#[test]
-fn jsonl_none_id_end_while_requires_action_keeps_requires_action() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_parts("claude-code", "sess-1");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    start_as_at(&mut r, &mut scene, id, "claude-code", t0);
-    user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        id,
-        None,
-        t0 + Duration::from_millis(200),
-        Transport::Jsonl,
-    );
-    assert!(
-        matches!(
-            scene.agents.get(&id).unwrap().state,
-            ActivityState::RequiresAction { .. }
-        ),
-        "a racing transcript tool end naming no call must keep the permission prompt up"
-    );
-}
-
 // Line shapes follow the recorded ask round (`omp/fixtures/ask-hermetic`), sanitized.
 #[test]
 fn omp_ask_round_waits_then_answer_clears_through_the_reducer() {

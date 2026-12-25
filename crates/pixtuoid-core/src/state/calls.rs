@@ -6,9 +6,9 @@
 //! requests. The reducer gates each of a call's state changes on the rise
 //! `observe` reports, but two answers to a wait: an approval, once, since it
 //! ends its request, and a call's first start on the transport that raised a
-//! wait holding on no call. A fact that does not raise its record
-//! otherwise only merges idempotently (its registration, its count flag), so a
-//! fact applied twice applies once. Its registration is all the agent's
+//! wait that names nothing and holds on no call. A fact that does not raise its
+//! record otherwise only merges idempotently (its registration, its count flag),
+//! so a fact applied twice applies once. Its registration is all the agent's
 //! requests bind, its settle shows and its delegation reads of the call.
 
 use std::collections::HashMap;

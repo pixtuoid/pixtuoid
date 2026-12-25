@@ -9,7 +9,7 @@ use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
 use crate::state::fsm::SettleCtx;
-use crate::state::requests::{Ended, Raise, Seen};
+use crate::state::requests::{Raise, Seen, TurnEnd};
 use crate::state::turns::{Brackets, End, Start};
 use crate::state::{
     ActivityState, AgentSlot, SceneState, Today, ToolKind, ToolUse, TurnKey, fsm, scope,
@@ -458,10 +458,7 @@ impl Reducer {
                 agent_id,
                 tool_use_id,
             } => {
-                let ended = tool_use_id
-                    .as_deref()
-                    .map_or(Ended::Unnamed(from), Ended::Call);
-                self.apply_tool_use_end(scene, agent_id, ended, now);
+                self.apply_tool_use_end(scene, agent_id, tool_use_id.as_deref(), now);
             }
             // Its call's record took its name and turn in the pre-pass, which
             // is all the pre-use of a call already over says.
@@ -704,11 +701,10 @@ impl Reducer {
 
     /// The `ToolUseStart` arm, for a Start delegation left to it.
     /// Only a start that raises its call's record ([`Observed::rose`]), or one
-    /// naming no call, runs the call, and one the agent's action request holds
-    /// back
+    /// naming no call, runs the call, and one the agent's requests hold back
     /// ([`ActionRequests::start`](crate::state::requests::ActionRequests::start))
-    /// only counts: a RequiresAction slot shows no call. A start that answers
-    /// that request shows its call's own item, whether or not it raised it.
+    /// only counts: a RequiresAction slot shows no call. A start that answers the
+    /// last of them shows its call's own item, whether or not it raised it.
     fn apply_tool_use_start(
         &mut self,
         scene: &mut SceneState,
@@ -827,7 +823,7 @@ impl Reducer {
             .collect();
         for asked in over {
             self.corr.calls.end(&agent_id, &asked);
-            self.apply_tool_use_end(scene, agent_id, Ended::Call(&asked), now);
+            self.apply_tool_use_end(scene, agent_id, Some(&asked), now);
         }
     }
 
@@ -839,37 +835,36 @@ impl Reducer {
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
-        ended: Ended<'_>,
+        call: Option<&str>,
         now: SystemTime,
     ) {
-        let resolved = (self.corr.action_requests).answer(agent_id, Seen::End(ended));
-        let ends_item =
-            scene
-                .agents
-                .get(&agent_id)
-                .is_some_and(|slot| match (&slot.state, ended) {
-                    (
-                        ActivityState::Running {
-                            item:
-                                Some(ToolUse {
-                                    tool_use_id: Some(shown),
-                                    ..
-                                }),
-                        },
-                        Ended::Call(call),
-                    ) => **shown == *call,
-                    (
-                        ActivityState::Running {
-                            item:
-                                Some(ToolUse {
-                                    tool_use_id: Some(_),
-                                    ..
-                                }),
-                        },
-                        _,
-                    ) => false,
-                    _ => true,
-                });
+        let resolved = (self.corr.action_requests).answer(agent_id, Seen::End(call));
+        let ends_item = scene
+            .agents
+            .get(&agent_id)
+            .is_some_and(|slot| match (&slot.state, call) {
+                (
+                    ActivityState::Running {
+                        item:
+                            Some(ToolUse {
+                                tool_use_id: Some(shown),
+                                ..
+                            }),
+                    },
+                    Some(call),
+                ) => **shown == *call,
+                (
+                    ActivityState::Running {
+                        item:
+                            Some(ToolUse {
+                                tool_use_id: Some(_),
+                                ..
+                            }),
+                    },
+                    _,
+                ) => false,
+                _ => true,
+            });
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
@@ -955,7 +950,7 @@ impl Reducer {
     /// The `end` of `turn`: it ends the calls of the turns it closes, and returns
     /// whether it answers the last standing request.
     fn close_turn(&mut self, agent_id: AgentId, turn: Option<&TurnKey>, end: End) -> bool {
-        let ended = Ended::Turn {
+        let end = TurnEnd {
             turn,
             closed: match end {
                 End::Applied | End::StartUnseen => self.corr.turns.closed(&agent_id),
@@ -969,8 +964,8 @@ impl Reducer {
         };
         self.corr
             .calls
-            .end_turn(&agent_id, |turns| ended.closes(turns));
-        (self.corr.action_requests).answer(agent_id, Seen::End(ended))
+            .end_turn(&agent_id, |turns| end.closes(turns));
+        (self.corr.action_requests).answer(agent_id, Seen::TurnEnd(end))
     }
 
     /// Settle the slot when the last of its requests was answered or the call it
