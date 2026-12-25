@@ -13,12 +13,11 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
     ))
 }
 
-/// Whether `command` is what [`windows_hook_command`] writes for `source`. The whole of it
-/// is compared because no part is pixtuoid's alone: a shim can be renamed, and other
-/// programs take the flag.
+/// Whether `command` is what [`windows_hook_command`] writes for `source`, or what releases
+/// through v0.24.0 did, always unquoted. The whole of it is compared because no part is
+/// pixtuoid's alone: a shim can be renamed, and other programs take the flag.
 pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
     let path = windows_program(command);
-    // Releases through v0.24.0 quoted no path.
     let bare = format!("{path}{}{source}", super::SOURCE_FLAG);
     is_absolute(&path)
         && (command == bare
