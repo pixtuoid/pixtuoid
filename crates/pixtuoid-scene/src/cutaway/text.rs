@@ -7,6 +7,8 @@
 //! (`scripts/gen-fonts.py`); a symbol is an icon, not a glyph
 //! ([`paint_icon`]). [`grid`](super::grid) paints screen text in it too.
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::sprite::{Rgb, RgbBuffer};
 
 use crate::display::pen::{ArtPx, ArtRect, Pen};
@@ -78,15 +80,17 @@ fn by_hand(c: char) -> Option<Rows> {
     Some(art.map(|ink| ink << (u8::BITS - u32::from(GLYPH_W))))
 }
 
-/// What `cluster`'s `n` cells show, each glyph with the cells it takes. When
-/// its characters' own cells add up to `n`, each draws in its own: a letter
-/// under a combining accent, or a letter and a halfwidth sound mark. Otherwise,
-/// as with a VS16 heart or a ZWJ sequence, it is one box `n` cells wide.
+/// What `cluster`'s `n` cells show, each glyph with the cells it takes. It is
+/// composed first ([UAX #15](https://www.unicode.org/reports/tr15/)'s NFC), since
+/// the font holds no combining marks. When its characters' own cells add up to
+/// `n`, each draws in its own: a letter whose accent composes with none, or a
+/// letter and a halfwidth sound mark. Otherwise, as with a VS16 heart or a ZWJ
+/// sequence, it is one box `n` cells wide.
 pub(crate) fn glyphs(cluster: &str, n: u16) -> impl Iterator<Item = (Rows, u16)> + '_ {
     let own = |c: char| cells(c.encode_utf8(&mut [0; 4]));
-    let fits = cluster.chars().map(own).sum::<u16>() == n;
+    let fits = cluster.nfc().map(own).sum::<u16>() == n;
     let each = cluster
-        .chars()
+        .nfc()
         .filter(move |_| fits)
         .map(move |c| (c, own(c)))
         .filter(|&(_, k)| k > 0)
@@ -555,6 +559,21 @@ mod tests {
             after.contains(&(columns(2).0, top)),
             "the I's top bar opens its third cell"
         );
+    }
+
+    /// A name spelled decomposed, as a folder made through macOS's Foundation
+    /// is, draws as its composed form does.
+    #[cfg(feature = "pixel-font")]
+    #[test]
+    fn a_decomposed_name_draws_as_its_composed_form() {
+        for (decomposed, composed) in [
+            ("\u{1112}\u{1161}\u{11ab}\u{1100}\u{1173}\u{11af}", "한글"),
+            ("\u{30ab}\u{3099}\u{30a4}\u{30c8}\u{3099}", "ガイド"),
+            ("cafe\u{301}", "café"),
+        ] {
+            assert_eq!(cells(decomposed), cells(composed), "{composed}");
+            assert_eq!(ink(decomposed), ink(composed), "{composed}");
+        }
     }
 
     /// A grapheme cluster paints inside the cells it takes, and the run after
