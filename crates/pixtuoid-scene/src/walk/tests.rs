@@ -1006,25 +1006,26 @@ fn fill_each_shared_machine(w: u16, h: u16) {
     use crate::layout::{
         Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, FixtureKind, Pivot, Size, furniture_def,
     };
-    use crate::sim::anchors::{inside_insets, waypoint_top_left};
+    use crate::sim::{anchors::inside_insets, seat::Seat};
     let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
     let size = Size {
         w: CHARACTER_SPRITE_W,
         h: CHARACTER_SPRITE_H,
     };
-    let drawn = |p| {
-        let at = inside_insets(&l, Pivot::TopLeft, waypoint_top_left(p, size.w), size);
-        Bounds {
-            x: at.x,
-            y: at.y,
-            width: size.w,
-            height: size.h,
-        }
-    };
     for (machine, wp) in l.waypoints.iter().enumerate() {
         if furniture_def(wp.kind.furniture()).exclusive {
             continue;
         }
+        let drawn = |p| {
+            let stander = Seat::of_visitor(wp, p).render_top_left(size.w);
+            let at = inside_insets(&l, Pivot::TopLeft, stander, size);
+            Bounds {
+                x: at.x,
+                y: at.y,
+                width: size.w,
+                height: size.h,
+            }
+        };
         let art = l
             .fixtures()
             .find(
