@@ -185,7 +185,7 @@ impl ImageProtocol {
     }
 }
 
-/// A terminal cell's size in real pixels.
+/// A terminal cell's size in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CellSize {
     /// Cell width in pixels.

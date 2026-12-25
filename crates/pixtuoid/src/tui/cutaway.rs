@@ -77,7 +77,7 @@ pub(crate) struct TileCutaway {
     /// The plan's cell.
     planned: CellSize,
     /// The window's cell on the first frame that read one.
-    first_window: Option<CellSize>,
+    first_window_cell: Option<CellSize>,
     density: Density,
     route: crate::graphics::Route,
     /// [`kitty::process_base`].
@@ -155,7 +155,7 @@ impl TileCutaway {
     ) -> Self {
         Self {
             planned: cell,
-            first_window: None,
+            first_window_cell: None,
             density: fit.density(),
             route,
             base: kitty::process_base(),
@@ -211,7 +211,8 @@ impl TileCutaway {
         let read = window.and_then(CellSize::of_window);
         match read {
             Some(cell)
-                if read != self.first_window && !window.is_some_and(|w| self.only_resized(w)) =>
+                if read != self.first_window_cell
+                    && !window.is_some_and(|w| self.only_resized(w)) =>
             {
                 cell
             }
@@ -223,7 +224,9 @@ impl TileCutaway {
     /// as Ghostty's may after a resize that adds no row: it holds its cells at
     /// that size and not one more. So may one zoomed by a pixel, but where a
     /// window is whole cells it then divides evenly, so an even one is a zoom.
-    /// tmux's is always even, which says nothing there.
+    /// tmux's is always even
+    /// (<https://github.com/tmux/tmux/blob/3.8a/window.c#L610-L611>), which says
+    /// nothing there.
     fn only_resized(&self, window: WindowSize) -> bool {
         let (cells, px) = (window.columns_rows, window.pixels);
         let holds = |cell: u16, cells: u16, px: u16| {
@@ -249,8 +252,8 @@ impl TileCutaway {
     /// Keep the cell of the first `window` that reports pixels: the baseline a
     /// font zoom moves from.
     pub(crate) fn saw_window(&mut self, window: Option<WindowSize>) {
-        if self.first_window.is_none() {
-            self.first_window = window.and_then(CellSize::of_window);
+        if self.first_window_cell.is_none() {
+            self.first_window_cell = window.and_then(CellSize::of_window);
         }
     }
 

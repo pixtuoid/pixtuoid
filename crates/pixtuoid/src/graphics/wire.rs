@@ -97,7 +97,7 @@ pub(crate) struct Answer {
     pub(crate) kitty: bool,
     /// The device attributes list SIXEL.
     pub(crate) sixel: bool,
-    /// The first well-formed cell size reported.
+    /// The first well-formed cell size reported, in points from some iTerm2s.
     pub(crate) cell: Option<CellSize>,
 }
 
