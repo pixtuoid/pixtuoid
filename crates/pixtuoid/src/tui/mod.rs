@@ -280,7 +280,7 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     let entered = execute!(out, EnterAlternateScreen, EnableMouseCapture);
     // Bracketed, a paste is one `Event::Paste`, which the event loop ignores; else it is
     // typed keys, whose `q` quits and leaves the rest to the shell. Unix-only: crossterm's
-    // Windows reader has no such event, so there the markers would be keys too
+    // Windows reader has no such event
     // (<https://github.com/crossterm-rs/crossterm/issues/737>).
     #[cfg(unix)]
     let entered = entered.and_then(|()| execute!(out, crossterm::event::EnableBracketedPaste));
