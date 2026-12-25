@@ -51,7 +51,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // `:413-417`), and each observer is a detached process
             // (`crates/jcode-base/src/hooks.rs:520-554`), so no ordered stream.
             brackets_turns: false,
-            refused_questions_are_hook_silent: false,
+            asking_calls_run_alone: false,
         },
         // It registers no tool that asks: `ask_user` is a name its turn loop reserves
         // (`crates/jcode-app-core/src/agent/tool_handoff.rs:23-26` at v1.11.7).

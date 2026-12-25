@@ -467,9 +467,8 @@ impl Reducer {
             AgentEvent::ToolUsePending {
                 agent_id,
                 tool_use_id,
-                turn,
                 ..
-            } => self.end_questions_before(scene, agent_id, &tool_use_id, turn.as_ref(), now),
+            } => self.end_asking_calls_before(scene, agent_id, &tool_use_id, now),
             AgentEvent::TurnStart { agent_id, turn } => {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
@@ -800,32 +799,32 @@ impl Reducer {
         today.as_mut()
     }
 
-    /// The pre-use of pending `call` in `turn` ends each earlier question it
-    /// proves over, as its own end would
-    /// ([`SourceCaps::refused_questions_are_hook_silent`]).
-    fn end_questions_before(
+    /// The pre-use of pending `call` ends each earlier asking call it proves
+    /// over, as its own end would ([`SourceCaps::asking_calls_run_alone`]):
+    /// one from another turn too, since a codex cell can outlive its own
+    /// (`codex-rs/core/src/tools/code_mode/mod.rs:377` at rust-v0.180.0).
+    fn end_asking_calls_before(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
         call: &str,
-        turn: Option<&TurnKey>,
         now: SystemTime,
     ) {
         let Some(source) = (scene.agents.get(&agent_id))
             .and_then(|slot| crate::source::registry::descriptor_for(&slot.source))
-            .filter(|source| source.caps().refused_questions_are_hook_silent)
+            .filter(|source| source.caps().asking_calls_run_alone)
         else {
             return;
         };
-        let over: Vec<Arc<str>> = (self.corr.calls.pending_in(&agent_id, turn))
+        let over: Vec<Arc<str>> = (self.corr.calls.pending(&agent_id))
             .take_while(|p| **p.call != *call)
             .filter(|p| !p.seen_on(Transport::Jsonl))
             .filter(|p| p.tool_name.is_some_and(|tool| source.asks(tool)))
             .map(|p| Arc::clone(p.call))
             .collect();
-        for question in over {
-            self.corr.calls.end(&agent_id, &question);
-            let ended = Ended::Call(&question);
+        for asked in over {
+            self.corr.calls.end(&agent_id, &asked);
+            let ended = Ended::Call(&asked);
             self.apply_tool_use_end(scene, agent_id, ended, Transport::Hook, now);
         }
     }

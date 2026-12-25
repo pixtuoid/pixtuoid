@@ -85,17 +85,18 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::OwnTurnEnd,
             child_hooks_unnamed: false,
             brackets_turns: true,
-            // A failed call fires no `PostToolUse`
-            // (`codex-rs/core/src/tools/registry.rs:1132-1136`), and the default
-            // mode refuses every question
-            // (`tools/handlers/request_user_input.rs:70-72`). The calls cells
-            // make share one lock, which a question holds alone to its end
-            // (`tools/parallel.rs:347-358`), and each fires its pre-use hook
-            // inside it (`tools/registry.rs:950`). An open question also keeps
-            // the cell's own call from returning, and so the model from going on
+            // An asking call holds alone the lock that one model response's
+            // cells share (`codex-rs/core/src/tools/code_mode/delegate.rs:208-218`,
+            // `tools/parallel.rs:347-358`), and a call's pre-use hook fires
+            // inside it (`tools/registry.rs:950`). It also keeps its cell from
+            // returning, and so the model from going on
             // (`tools/code_mode/execute_handler.rs:153`,
-            // `tools/code_mode/wait_handler.rs:212`); all at rust-v0.180.0.
-            refused_questions_are_hook_silent: true,
+            // `tools/code_mode/wait_handler.rs:212`), unless the cell had
+            // yielded before it asked. The default mode refuses every question
+            // unless a feature is on (`codex-rs/tools/src/tool_config.rs:6-15`),
+            // and a failed call fires no `PostToolUse`
+            // (`tools/registry.rs:1132-1136`); all at rust-v0.180.0.
+            asking_calls_run_alone: true,
         },
         // Each awaits its answer (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
         // `request_user_input.rs:80-86`), and the rollout leaves out the event that says so

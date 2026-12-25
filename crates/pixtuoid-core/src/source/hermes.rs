@@ -79,7 +79,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
-            refused_questions_are_hook_silent: false,
+            asking_calls_run_alone: false,
         },
         // The wait's own event, `on_human_input_request`, names no call and may name no
         // session (`approval/human_input_hooks.py:38-49`, `:79` at v1.1.1).

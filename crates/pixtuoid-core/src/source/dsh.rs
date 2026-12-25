@@ -32,12 +32,14 @@
 
 use crate::AgentId;
 use crate::source::decoder::Hook;
-use crate::source::decoder::{MAX_DECODED_FIELD_CHARS, asked, ellipsize, non_empty, required};
+use crate::source::decoder::{
+    MAX_DECODED_FIELD_CHARS, approved, asked, ellipsize, non_empty, required,
+};
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind,
 };
-use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, ToolDetail};
 
 /// The dsh source's registry name (its `SourceDescriptor.name`).
 pub const SOURCE_NAME: &str = "dsh";
@@ -82,7 +84,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`packages/session/session-persistence-jsonl/src/index.ts:1817-1819`,
             // same tag), so the plugin never sees that end.
             brackets_turns: false,
-            refused_questions_are_hook_silent: false,
+            asking_calls_run_alone: false,
         },
         // Both ask through the user-questions service
         // (`packages/interaction/tool-ask-user/src/index.ts:101`,
@@ -161,7 +163,7 @@ const ENVELOPE: Envelope = Envelope {
 /// `session_end` emits none — never re-register a closing session. The
 /// approval pair maps onto the reducer's gated-wait mechanics keyed by
 /// `callId`: `asked` opens the wait naming the call it gates,
-/// `allowed-once` resumes it, anything else ends it.
+/// `allowed-once` resumes it as [`approved`] says, anything else ends it.
 ///
 /// # Errors
 ///
@@ -263,39 +265,33 @@ pub(crate) fn decode_dsh_payload(
                 non_empty(obj, k)
             });
             let event = match (outcome == Some(OUTCOME_ALLOWED), call_id()) {
-                // An asking tool asks only once approved, so the wait its
-                // `tool_call` raised lasts until its result.
-                (true, Some(_))
-                    if non_empty(obj, TOOL_NAME).is_some_and(|t| DESCRIPTOR.asks(t)) =>
-                {
-                    return Ok(Some(vec![identity()]));
+                // The resume: the gated call now runs
+                // (`packages/core/tools/src/pipeline.ts:319`, `:394` at
+                // `dsh-v0.3.0-rc.4`); its `tool_call` was already streamed
+                // before the gate (`dsh/fixtures/permission-hermetic`), so only
+                // this lifts the wait.
+                (true, Some(call)) => {
+                    approved(SOURCE_NAME, agent_id, non_empty(obj, TOOL_NAME), call)
                 }
-                // The resume: the gated call now runs; its `tool_call` was
-                // already streamed before the gate (`dsh/fixtures/permission-hermetic`),
-                // so only this lifts the wait.
-                (true, Some(call)) => AgentEvent::UserActionResolved {
-                    agent_id,
-                    by: Resolution::Approved(call),
-                },
                 // A wait that named no call is answered by the agent's next
                 // start (`ActionRequests::resolves`).
-                (true, None) => AgentEvent::ToolUseStart {
+                (true, None) => Some(AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: None,
                     detail: Some(ToolDetail::Generic {
                         display: tool_display(),
                     }),
                     copy_id: None,
-                },
+                }),
                 // rejected | cancelled | unavailable
                 // (`packages/interaction/user-approval/src/types.ts:29-32` at
                 // `dsh-v0.2.2-rc.5`): the call never runs.
-                (false, tool_use_id) => AgentEvent::ToolUseEnd {
+                (false, tool_use_id) => Some(AgentEvent::ToolUseEnd {
                     agent_id,
                     tool_use_id,
-                },
+                }),
             };
-            vec![identity(), event]
+            std::iter::once(identity()).chain(event).collect()
         }
         MODEL => std::iter::once(identity())
             .chain(AgentEvent::model_info(
@@ -327,6 +323,7 @@ pub(crate) fn decode_dsh_payload(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Resolution;
     use crate::source::decoder::test_decode;
     use serde_json::{Value, json};
 

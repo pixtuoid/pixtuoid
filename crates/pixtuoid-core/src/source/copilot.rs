@@ -71,7 +71,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::TaskDrain,
             child_hooks_unnamed: false,
             brackets_turns: false,
-            refused_questions_are_hook_silent: false,
+            asking_calls_run_alone: false,
         },
         // The event that opens either one's dialog is `ephemeral`, so `events.jsonl` leaves it out
         // (<https://github.com/github/copilot-sdk/blob/51b960e490c19e8b593c9fc28f1276922f4a0407/nodejs/src/generated/session-events.ts#L13764-L13777>,

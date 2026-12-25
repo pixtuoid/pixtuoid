@@ -1325,8 +1325,28 @@ fn a_question_codex_refused_and_took_again_ends_with_its_answer() {
     assert!(!requires_action(&scene, id), "the user answered q2");
 }
 
-/// Its cell's yield, another agent's call, another turn's, its own replay and
-/// the late pre-use of a call already over each leave the answer outstanding.
+/// A cell outlives its turn, and what it asks then still names that turn.
+#[test]
+fn a_question_codex_refused_after_its_turn_ends_at_the_next_turns_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&[], t0);
+    for ev in [keyed_turn_end_event(id, "t1"), turn_start_event(id, "t2")] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Jsonl);
+    }
+    for ev in [
+        pending(id, "q1", "request_user_input", "t1"),
+        question(id, "q1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "q1 asked");
+    let next = pending(id, "c1", "Bash", "t2");
+    apply(&mut r, &mut scene, next, t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "q1 was refused");
+}
+
+/// Its cell's yield, another agent's call, its own replay and the late pre-use
+/// of a call already over each leave the answer outstanding.
 #[test]
 fn a_codex_question_waits_through_what_its_agent_did_not_call_next() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -1338,15 +1358,14 @@ fn a_codex_question_waits_through_what_its_agent_did_not_call_next() {
     assert!(requires_action(&scene, id), "its cell yielded");
     let child = AgentId::from_parts("codex", "child");
     start_as_at(&mut r, &mut scene, child, "codex", t0);
-    for (agent, call, tool, k) in [
-        (child, "c1", "Bash", "t1"),
-        (id, "c2", "Bash", "t2"),
-        (id, "q1", "request_user_input", "t1"),
-        (id, "c0", "Bash", "t1"),
+    for (agent, call, tool) in [
+        (child, "c1", "Bash"),
+        (id, "q1", "request_user_input"),
+        (id, "c0", "Bash"),
     ] {
-        let ev = pending(agent, call, tool, k);
+        let ev = pending(agent, call, tool, "t1");
         apply(&mut r, &mut scene, ev, t0, Transport::Hook);
-        assert!(requires_action(&scene, id), "{call} of {agent:?} in {k}");
+        assert!(requires_action(&scene, id), "{call} of {agent:?}");
     }
 }
 

@@ -413,6 +413,7 @@ pub(crate) struct PendingCall<'a> {
     pub(crate) call: &'a Arc<str>,
     /// Its tool's wire name.
     pub(crate) tool_name: Option<&'a str>,
+    turn: Option<&'a TurnKey>,
     seen_on: &'a [Transport],
 }
 
@@ -502,23 +503,32 @@ impl CallLedger {
         self.calls.remove(agent);
     }
 
-    /// `agent`'s pending calls in `turn`, but a Task that outlived its turn.
+    /// `agent`'s pending calls, oldest first, but a Task that outlived its turn.
+    pub(crate) fn pending<'a>(
+        &'a self,
+        agent: &AgentId,
+    ) -> impl Iterator<Item = PendingCall<'a>> + use<'a> {
+        let calls = self.calls.get(agent);
+        calls.into_iter().flat_map(|calls| {
+            calls.pending.iter().filter_map(|call| {
+                let p = &calls.by_id.get(call)?.registration;
+                (!p.outlived_turn).then_some(PendingCall {
+                    call,
+                    tool_name: p.tool_name.as_deref(),
+                    turn: p.turn.as_ref(),
+                    seen_on: &p.seen_on,
+                })
+            })
+        })
+    }
+
+    /// [`Self::pending`], in `turn` alone.
     pub(crate) fn pending_in<'a>(
         &'a self,
         agent: &AgentId,
         turn: Option<&'a TurnKey>,
     ) -> impl Iterator<Item = PendingCall<'a>> + use<'a> {
-        let calls = self.calls.get(agent);
-        calls.into_iter().flat_map(move |calls| {
-            calls.pending.iter().filter_map(move |call| {
-                let p = &calls.by_id.get(call)?.registration;
-                (!p.outlived_turn && p.turn.as_ref() == turn).then_some(PendingCall {
-                    call,
-                    tool_name: p.tool_name.as_deref(),
-                    seen_on: &p.seen_on,
-                })
-            })
-        })
+        self.pending(agent).filter(move |p| p.turn == turn)
     }
 
     /// What `agent`'s `call`'s first start showed, while it has not ended.
