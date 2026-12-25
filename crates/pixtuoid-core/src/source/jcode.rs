@@ -97,12 +97,14 @@ pub(crate) fn decode_jcode_hook_payload(hook: &Hook<'_>) -> DecodeResult<Option<
                 // so no post_tool can pair with it.
                 tool_use_id: None,
                 detail: Some(ToolDetail::Generic {
-                    display: display_safe(required_or_err(
+                    tool: display_safe(required_or_err(
                         SOURCE_NAME,
                         Some(event),
                         "tool_name",
                         |k| non_empty(obj, k),
-                    )?),
+                    )?)
+                    .into(),
+                    target: None,
                 }),
                 copy_id: None,
             }),
@@ -152,8 +154,8 @@ fn session_label(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Transport;
     use crate::source::decoder::DecodeError;
-    use crate::source::{ToolDetail, Transport};
     use crate::{AgentId, Reducer, SceneState};
     use serde_json::{Value, json};
     use std::time::SystemTime;
@@ -200,7 +202,7 @@ mod tests {
         let events = decode(&input).unwrap();
         assert!(matches!(events[0], AgentEvent::Identity { .. }));
         assert!(events.iter().any(|event| matches!(event,
-            AgentEvent::ToolUseStart { tool_use_id: None, detail: Some(ToolDetail::Generic {display}), .. } if display == "bash")));
+            AgentEvent::ToolUseStart { tool_use_id: None, detail: Some(d), .. } if d.display() == "bash")));
         assert!(!format!("{events:?}").contains("private"));
         let turn = decode(&payload("turn_start", "session_fox_123_a")).unwrap();
         assert!(matches!(
@@ -340,9 +342,8 @@ mod tests {
                     model: Some(model), ..
                 } => model,
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
-                } => display,
+                    detail: Some(d), ..
+                } => d.display().into_owned(),
                 _ => continue,
             };
             assert!(!display.contains(['\n', '\u{202e}']));

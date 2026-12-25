@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    every_path_a_session, generic_tool_display, hook_identity, hook_tool_id_key, hook_tool_name,
+    every_path_a_session, generic_tool_detail, hook_identity, hook_tool_id_key, hook_tool_name,
     make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
@@ -429,7 +429,7 @@ fn codex_tool_start(
         tool_use_id,
         detail: Some(match name {
             DISPATCH_TOOL => ToolDetail::Task,
-            CODE_MODE_TOOL => generic_tool_display(name, field("input").and_then(cell_tool)),
+            CODE_MODE_TOOL => generic_tool_detail(name, field("input").and_then(cell_tool)),
             _ => make_tool_detail(SOURCE_NAME, name, None),
         }),
         copy_id: None,
@@ -1146,7 +1146,7 @@ mod tests {
                 "type":"custom_tool_call","call_id":"call_x","name":CODE_MODE_TOOL,"input":input}}));
             assert!(
                 matches!(out.as_slice(), [AgentEvent::ToolUseStart { detail: Some(d), .. }]
-                    if *d == generic_tool_display(CODE_MODE_TOOL, want)),
+                    if *d == generic_tool_detail(CODE_MODE_TOOL, want)),
                 "{input:?}: {out:?}"
             );
         }
@@ -1357,7 +1357,6 @@ mod tests {
 
     #[test]
     fn function_call_without_name_falls_back_to_tool_label() {
-        use crate::source::ToolDetail;
         let out = ev(json!({
             "type": "response_item",
             "payload": { "type": "function_call", "arguments": r#"{"cmd":"ls"}"# }
@@ -1365,10 +1364,9 @@ mod tests {
         match out.as_slice() {
             [
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
+                    detail: Some(d), ..
                 },
-            ] => assert_eq!(display, "tool"),
+            ] => assert_eq!(d.display(), "tool"),
             other => panic!("expected one Generic-detail ToolUseStart, got {other:?}"),
         }
     }

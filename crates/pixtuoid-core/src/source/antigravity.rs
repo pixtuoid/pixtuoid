@@ -5,7 +5,7 @@ use std::path::Path;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    PathKind, TargetKey, extract_top_level_cwd, first_target, generic_tool_display, non_empty,
+    PathKind, TargetKey, extract_top_level_cwd, first_target, generic_tool_detail, non_empty,
     required,
 };
 use crate::source::registry::{
@@ -203,7 +203,7 @@ fn decode_ag_tool_call(
     AgentEvent::ToolUseStart {
         agent_id,
         tool_use_id,
-        detail: Some(generic_tool_display(name, target)),
+        detail: Some(generic_tool_detail(name, target)),
         copy_id: None,
     }
 }
@@ -242,8 +242,8 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let (obj, event) = (hook.obj, hook.event);
     let key = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, key);
-    // Empty in a conversation with no workspace, such as a standalone one in
-    // `agy remote-control`.
+    // Empty in a conversation with no workspace
+    // (<https://antigravity.google/docs/hooks#common-input-fields>).
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
         obj.get(k)?.as_array()
     })
@@ -301,13 +301,10 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 /// The first present path/command field of an Antigravity tool call's `args`,
 /// quote-stripped — the `: target` half of the Generic display.
 fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
-    // Priority order. `Path` is `read_file`'s, `write_file`'s and `edit_file`'s
-    // (https://antigravity.google/docs/hooks#file-and-directory-operations).
-    const KEYS: &[TargetKey] = &[
-        TargetKey::Path("DirectoryPath"),
+    // <https://antigravity.google/docs/hooks#supported-tools>
+    const KEYS: [TargetKey; 3] = [
         TargetKey::Path("Path"),
         TargetKey::Text("CommandLine"),
-        TargetKey::Path("SearchPath"),
         TargetKey::Text("query"),
     ];
     let (key, raw) = first_target(args?, KEYS)?;
@@ -471,30 +468,28 @@ mod tests {
 
     #[test]
     fn tool_call_display_carries_the_quote_stripped_target() {
-        use crate::source::ToolDetail;
         let v = serde_json::json!({
             "type": "PLANNER_RESPONSE",
             "step_index": 1,
             "tool_calls": [
                 { "name": "run_command", "args": { "CommandLine": "\"git status\"" } },
-                { "name": "grep_search", "args": { "SearchPath": "/repo", "query": "TODO" } },
+                { "name": "search_web", "args": { "query": "TODO" } },
                 { "name": "read_file", "args": {} },
             ],
         });
         let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
-        let displays: Vec<&str> = out
+        let displays: Vec<_> = out
             .iter()
             .map(|e| match e {
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
-                } => display.as_str(),
+                    detail: Some(d), ..
+                } => d.display(),
                 other => panic!("expected Generic ToolUseStart, got {other:?}"),
             })
             .collect();
         assert_eq!(
             displays,
-            ["run_command: git status", "grep_search: repo", "read_file",]
+            ["run_command: git status", "search_web: TODO", "read_file",]
         );
     }
 

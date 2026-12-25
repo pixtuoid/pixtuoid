@@ -243,9 +243,10 @@ pub(crate) fn decode_copilot_line(
             });
             std::iter::once(start).chain(moved).collect()
         }
-        // `/cd`, `/worktree` and `/move`; also written, with the folder as it
-        // was, when only the branch changes (`ContextChangedEvent`, 1.0.129's
-        // `schemas/session-events.schema.json:7707`).
+        // `/cd`, `/worktree` and `/move`
+        // (<https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>);
+        // also written, with the folder as it was, when only the branch changes
+        // (`ContextChangedEvent`, 1.0.129's `schemas/session-events.schema.json:7707`).
         SESSION_CONTEXT_CHANGED => required(source, SESSION_CONTEXT_CHANGED, "cwd", |k| {
             data.and_then(|d| str_at(d, k))
         })
@@ -421,17 +422,7 @@ fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == "task" {
         return ToolDetail::Task;
     }
-    // Copilot's own arg vocabulary (bash→command, view/read/write→path,
-    // grep→pattern).
-    use crate::source::decoder::TargetKey::{self, Path, Text};
-    const KEYS: &[TargetKey] = &[
-        Text("command"),
-        Path("path"),
-        Path("filePath"),
-        Text("pattern"),
-        Text("query"),
-    ];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    crate::source::decoder::generic_keyed_detail(tool, args, crate::source::decoder::TARGET_KEYS)
 }
 
 #[cfg(test)]
@@ -629,13 +620,9 @@ mod tests {
         match &decode(line)[..] {
             [
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
+                    detail: Some(d), ..
                 },
-            ] => assert!(
-                display.contains("cargo test"),
-                "bash tool should show its command target, got {display:?}"
-            ),
+            ] => assert_eq!(d.display(), "bash: cargo test"),
             other => panic!("expected Generic ToolUseStart with target, got {other:?}"),
         }
     }

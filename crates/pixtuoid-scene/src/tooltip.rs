@@ -279,20 +279,12 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
                     ..
                 }),
         } = &agent.state
-            && !d.is_empty()
         {
-            let (tool, rest) = d
-                .split_once(char::is_whitespace)
-                .map(|(t, r)| (t.trim_end_matches(':'), r.trim()))
-                .unwrap_or((d.trim_end_matches(':'), ""));
-            if !tool.is_empty() {
+            if !d.tool().is_empty() {
                 state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-                // The hue comes from the TYPED kind, never a re-parse of the name.
-                state.push(TipSpan::new(tool, TipTone::Tool(*tool_kind)));
+                state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
             }
-            if !rest.is_empty() {
-                detail = Some(detail_line(rest));
-            }
+            detail = d.target().map(detail_line);
         } else if let ActivityState::RequiresAction {
             reason: Some(reason),
         } = &agent.state

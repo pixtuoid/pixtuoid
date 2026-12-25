@@ -158,7 +158,7 @@ mod tests {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from("Edit")),
+                detail: Some("Edit".into()),
                 kind: ToolKind::Edit,
             }),
         }

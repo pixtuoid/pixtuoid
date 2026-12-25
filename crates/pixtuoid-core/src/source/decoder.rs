@@ -10,6 +10,7 @@ use crate::AgentId;
 use crate::id::normalize_path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
 use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::state::ToolKind;
 
 /// The JSONL line-decoder fn pointer: `(transcript_path, source, raw_line) ->
 /// events`. Defined HERE, NOT in the `native`-gated `jsonl` module, so the
@@ -359,25 +360,67 @@ impl TargetKey {
     }
 }
 
-/// The target keys of the CLIs that share Claude Code's argument names or a
-/// subset of them. The pattern goes first where a search names a path too: it
-/// is what tells two searches apart.
-pub(crate) const TARGET_KEYS: [TargetKey; 5] = [
+/// The target keys more than one CLI's tools share, in priority order.
+pub(crate) const TARGET_KEYS: [TargetKey; 6] = [
     TargetKey::Text("command"),
     TargetKey::Path("file_path"),
+    // Before `path`, which a search names too: the pattern is what tells two
+    // searches apart.
     TargetKey::Text("pattern"),
     TargetKey::Path("path"),
     TargetKey::Text("url"),
+    TargetKey::Text("query"),
 ];
+
+/// The kind of a tool by its name, whichever CLI's: no name means two things.
+/// A CLI that renames the tool its `tool-run` scenario runs fails that
+/// scenario's next recording.
+pub(crate) fn tool_kind(tool: &str) -> ToolKind {
+    // The names are the recordings' own and, for the tools no scenario runs,
+    // each CLI's list of its tools:
+    // <https://code.claude.com/docs/en/tools-reference>,
+    // <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>,
+    // <https://antigravity.google/docs/hooks#supported-tools>,
+    // <https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md>,
+    // <https://github.com/esengine/DeepSeek-Reasonix/tree/v2.61.0/internal/tools/builtin>,
+    // <https://github.com/codewhale-hq/Codewhale/tree/v0.10.5/crates/engine/src/tools>,
+    // <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>,
+    // <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>,
+    // <https://github.com/1jehuang/jcode/blob/v1.11.7/crates/jcode-app-core/src/tool/mod.rs>,
+    // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/shell/tool-pwsh/src/index.ts>.
+    // The whole name, since a part misleads: grok's `search_replace` edits and
+    // Copilot's `write_agent` messages an agent.
+    match tool.to_ascii_lowercase().as_str() {
+        "edit" | "write" | "create" | "patch" | "apply_patch" | "edit_file" | "write_file"
+        | "multi_edit" | "fim_edit" | "notebook_edit" | "notebookedit" | "search_replace" => {
+            ToolKind::Edit
+        }
+        "read" | "read_file" | "view" => ToolKind::Read,
+        "bash"
+        | "powershell"
+        | "pwsh"
+        | "shell"
+        | "terminal"
+        | "exec"
+        | "exec_command"
+        | "execute_code"
+        | "run_command"
+        | "run_terminal_command" => ToolKind::Bash,
+        "grep" | "glob" | "rg" | "agentgrep" | "search_files" | "grep_files" | "file_search" => {
+            ToolKind::Search
+        }
+        _ => ToolKind::Other,
+    }
+}
 
 /// The first key in `keys` (priority order) whose value on `args` is a
 /// [`non_blank`] string, and that value.
-pub(crate) fn first_target<'a>(
-    args: &'a Value,
-    keys: &[TargetKey],
-) -> Option<(TargetKey, &'a str)> {
+pub(crate) fn first_target(
+    args: &Value,
+    keys: impl IntoIterator<Item = TargetKey>,
+) -> Option<(TargetKey, &str)> {
     let m = args.as_object()?;
-    keys.iter().find_map(|&k| {
+    keys.into_iter().find_map(|k| {
         let value = m.get(k.name())?.as_str().and_then(non_blank)?;
         Some((k, value))
     })
@@ -957,28 +1000,20 @@ pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Val
         }
         ToolDetail::Task
     } else {
-        generic_keyed_detail(tool_name, input, &TARGET_KEYS)
+        generic_keyed_detail(tool_name, input, TARGET_KEYS)
     }
 }
 
-/// The format-agnostic Generic-tool fallback display, shared by every source's
-/// `*_tool_detail` so the cap policy can't drift between them. `tool` is capped
-/// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`] and
-/// rendered as a `: …` suffix.
-pub(crate) fn generic_tool_display(tool: &str, target: Option<&str>) -> ToolDetail {
-    let suffix = target
-        .and_then(non_blank)
-        .map(|t| format!(": {}", ellipsize(t, MAX_TOOL_TARGET_CHARS)))
-        .unwrap_or_default();
+/// The format-agnostic Generic-tool detail, shared by every source's
+/// `*_tool_detail` so the cap policy can't drift between them: `tool` is capped
+/// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`].
+pub(crate) fn generic_tool_detail(tool: &str, target: Option<&str>) -> ToolDetail {
     ToolDetail::Generic {
-        display: format!("{}{suffix}", ellipsize(tool, MAX_DECODED_FIELD_CHARS)),
+        tool: ellipsize(tool, MAX_DECODED_FIELD_CHARS).into(),
+        target: target
+            .and_then(non_blank)
+            .map(|t| ellipsize(t, MAX_TOOL_TARGET_CHARS).into()),
     }
-}
-
-/// The tool's name a [`generic_tool_display`] opens with.
-pub(crate) fn displayed_tool(display: &str) -> &str {
-    let end = display.find(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '-'));
-    &display[..end.unwrap_or(display.len())]
 }
 
 /// The "scan a key list, then assemble" last mile. Bundling the scan and
@@ -988,10 +1023,10 @@ pub(crate) fn displayed_tool(display: &str) -> &str {
 pub(crate) fn generic_keyed_detail(
     tool: &str,
     args: Option<&Value>,
-    keys: &[TargetKey],
+    keys: impl IntoIterator<Item = TargetKey>,
 ) -> ToolDetail {
     let target = args.and_then(|a| first_target(a, keys));
-    generic_tool_display(tool, target.map(|(key, value)| key.shown(value)))
+    generic_tool_detail(tool, target.map(|(key, value)| key.shown(value)))
 }
 
 /// Tighter cap for the tool-target descriptor (the `: file/cmd` suffix on a
@@ -1721,6 +1756,12 @@ mod tests {
                 json!({"url": "https://a/b"}),
                 "WebFetch: https://a/b",
             ),
+            (
+                "claude-code",
+                "WebSearch",
+                json!({"query": "pixel art"}),
+                "WebSearch: pixel art",
+            ),
         ] {
             assert_eq!(
                 make_tool_detail(source, tool, Some(&input)).display(),
@@ -1734,7 +1775,6 @@ mod tests {
     /// part that tells it from its neighbours.
     #[test]
     fn a_path_shows_its_last_part_and_a_text_its_start() {
-        const KEYS: &[TargetKey] = &[TargetKey::Text("command"), TargetKey::Path("path")];
         for (args, shown) in [
             (
                 json!({"path": "/Users/a/shop/src/Button.tsx"}),
@@ -1747,7 +1787,7 @@ mod tests {
             (json!({"command": "cat src/lib.rs"}), "t: cat src/lib.rs"),
         ] {
             assert_eq!(
-                generic_keyed_detail("t", Some(&args), KEYS).display(),
+                generic_keyed_detail("t", Some(&args), TARGET_KEYS).display(),
                 shown
             );
         }
@@ -1840,51 +1880,44 @@ mod tests {
     }
 
     #[test]
-    fn generic_tool_name_is_capped_in_the_display() {
-        let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
-        match make_tool_detail("test", &long, None) {
-            ToolDetail::Generic { display } => {
-                assert_eq!(display.chars().count(), MAX_DECODED_FIELD_CHARS + 1);
-                assert!(display.ends_with('…'));
-            }
-            other => panic!("expected Generic, got {other:?}"),
-        }
-        match make_tool_detail("test", "Read", None) {
-            ToolDetail::Generic { display } => assert_eq!(display, "Read"),
-            other => panic!("expected Generic, got {other:?}"),
+    fn a_tool_s_kind_goes_by_its_whole_name_in_any_case() {
+        for (tool, kind) in [
+            ("PowerShell", ToolKind::Bash),
+            ("search_replace", ToolKind::Edit),
+            ("write_agent", ToolKind::Other),
+            ("read_agent", ToolKind::Other),
+            ("web_search", ToolKind::Other),
+        ] {
+            assert_eq!(tool_kind(tool), kind, "{tool}");
         }
     }
 
     #[test]
-    fn generic_keyed_detail_scans_keys_then_caps_the_target() {
-        const KEYS: &[TargetKey] = &[TargetKey::Text("command"), TargetKey::Path("path")];
-        match generic_keyed_detail("bash", Some(&json!({"command": "ls -la"})), KEYS) {
-            ToolDetail::Generic { display } => assert_eq!(display, "bash: ls -la"),
-            other => panic!("expected Generic, got {other:?}"),
+    fn a_tool_s_name_and_target_are_each_capped() {
+        let long = "T".repeat(MAX_DECODED_FIELD_CHARS * 10);
+        let detail = generic_keyed_detail(&long, Some(&json!({ "path": long })), TARGET_KEYS);
+        for (part, cap) in [
+            (Some(detail.tool()), MAX_DECODED_FIELD_CHARS),
+            (detail.target(), MAX_TOOL_TARGET_CHARS),
+        ] {
+            let part = part.expect("both parts are given");
+            assert_eq!(part.chars().count(), cap + 1);
+            assert!(part.ends_with(ELLIPSIS));
         }
-        let long = "T".repeat(MAX_TOOL_TARGET_CHARS * 5);
-        match generic_keyed_detail("run", Some(&json!({ "path": long })), KEYS) {
-            ToolDetail::Generic { display } => {
-                let target = display.strip_prefix("run: ").expect("has a target suffix");
-                assert_eq!(target.chars().count(), MAX_TOOL_TARGET_CHARS + 1);
-                assert!(target.ends_with('…'));
-            }
-            other => panic!("expected Generic, got {other:?}"),
-        }
-        match generic_keyed_detail("noop", Some(&json!({"other": "x"})), KEYS) {
-            ToolDetail::Generic { display } => assert_eq!(display, "noop"),
-            other => panic!("expected Generic, got {other:?}"),
-        }
-        // A model may leave an optional key blank: the scan reads past it.
-        match generic_keyed_detail("grep", Some(&json!({"command": " ", "path": "src"})), KEYS) {
-            ToolDetail::Generic { display } => assert_eq!(display, "grep: src"),
-            other => panic!("expected Generic, got {other:?}"),
+    }
+
+    #[test]
+    fn a_blank_or_unlisted_argument_is_no_target() {
+        for (args, target) in [
+            (json!({"other": "x"}), None),
+            // A model may leave an optional key blank: the scan reads past it.
+            (json!({"command": " ", "path": "src"}), Some("src")),
+        ] {
+            let detail = generic_keyed_detail("t", Some(&args), TARGET_KEYS);
+            assert_eq!(detail.target(), target, "{args}");
         }
         // A target found without the scan (codex's) is blank-checked too.
-        match generic_tool_display("Read", Some("  ")) {
-            ToolDetail::Generic { display } => assert_eq!(display, "Read"),
-            other => panic!("expected Generic, got {other:?}"),
-        }
+        assert_eq!(generic_tool_detail("Read", Some("  ")).target(), None);
     }
 
     #[test]

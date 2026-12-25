@@ -116,8 +116,8 @@ pub(super) fn running(id: &str, desk: usize, detail: &str, started: SystemTime) 
     s.state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: Some(Arc::from("t")),
-            detail: Some(Arc::from(detail)),
-            kind: ToolKind::from_display(detail),
+            detail: Some(detail.into()),
+            kind: pixtuoid_core::ToolDetail::from(detail).kind(),
         }),
     };
     s.last_event_at = started;

@@ -1149,7 +1149,7 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("toolu_1")),
-                detail: Some(Arc::from("Edit /Users/someone/work/secret.rs")),
+                detail: Some("Edit: /Users/someone/work/secret.rs".into()),
                 kind: ToolKind::Edit,
             }),
         };

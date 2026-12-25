@@ -26,7 +26,7 @@ pub const MAX_FLOORS: usize = 10;
 // serde has no blanket `Arc<T>` impl, and its opt-in `rc` feature wouldn't
 // cover `Arc<Path>` anyway (no `Box<Path>: Deserialize`), so the snapshot
 // crosses through an owned `String` / `PathBuf`.
-mod arc_str_serde {
+pub(crate) mod arc_str_serde {
     use std::sync::Arc;
 
     use serde::{Deserialize, Deserializer, Serializer};
@@ -40,7 +40,7 @@ mod arc_str_serde {
     }
 }
 
-mod opt_arc_str_serde {
+pub(crate) mod opt_arc_str_serde {
     use std::sync::Arc;
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -98,10 +98,9 @@ impl FloorDesk {
     }
 }
 
-/// Semantic category of the tool a `Running` slot is running, derived ONCE at
-/// slot entry ([`ToolKind::from_detail`]) so downstream deciders — the
-/// reducer's stale-window policy and the painter's monitor-glow tint — match on
-/// a typed kind instead of re-parsing the human-facing `detail` string.
+/// Semantic category of the tool a `Running` slot is running
+/// ([`ToolDetail::kind`](crate::source::ToolDetail::kind)), for the reducer's
+/// stale-window policy and the painter's monitor-glow tint.
 ///
 /// Deliberately NOT `#[non_exhaustive]`: the painter's glow map matches every
 /// variant, so adding a kind is a compile error there rather than a silent
@@ -120,42 +119,6 @@ pub enum ToolKind {
     Search,
     /// Anything else, including a detail-less Running.
     Other,
-}
-
-impl ToolKind {
-    /// The one production derivation, run by the reducer at slot entry.
-    pub fn from_detail(detail: &crate::source::ToolDetail) -> Self {
-        match detail {
-            crate::source::ToolDetail::Task => ToolKind::Task,
-            crate::source::ToolDetail::Generic { display } => Self::from_display(display),
-        }
-    }
-
-    /// The Generic-display half: the tool's name, whichever CLI's → kind. The
-    /// whole name, since a part misleads: grok's `search_replace` edits and
-    /// Copilot's `write_agent` messages an agent. Deliberately
-    /// has NO `"Agent" | "Task" | "Delegating"` arm — delegation is carried by
-    /// the typed `ToolDetail::Task`, and a Generic tool merely spelling those
-    /// words must not inherit delegation policy (the stale-window carve-out).
-    pub fn from_display(display: &str) -> Self {
-        let name = crate::source::decoder::displayed_tool(display).to_ascii_lowercase();
-        match name.as_str() {
-            "edit" | "write" | "create" | "patch" | "apply_patch" | "edit_file" | "write_file"
-            | "search_replace" => ToolKind::Edit,
-            "read" | "read_file" | "view" => ToolKind::Read,
-            "bash"
-            | "powershell"
-            | "shell"
-            | "terminal"
-            | "exec"
-            | "exec_command"
-            | "run_command"
-            | "run_terminal_command" => ToolKind::Bash,
-            "grep" | "glob" | "rg" | "search_files" | "grep_search" | "grep_files"
-            | "file_search" => ToolKind::Search,
-            _ => ToolKind::Other,
-        }
-    }
 }
 
 /// What an agent slot is doing right now.
@@ -182,24 +145,23 @@ pub struct ToolUse {
     /// The call's id (pairs Start↔End).
     #[serde(with = "opt_arc_str_serde")]
     pub tool_use_id: Option<Arc<str>>,
-    /// The tool's display detail, when known.
-    #[serde(with = "opt_arc_str_serde")]
-    pub detail: Option<Arc<str>>,
-    /// The bucketed tool kind (drives the per-tool glow/tally).
+    /// The tool and its target, when known.
+    pub detail: Option<crate::source::ToolDetail>,
+    /// The bucketed tool kind (drives the per-tool glow/tally), which a
+    /// [`crate::remote`] line carries without the `detail`.
     pub kind: ToolKind,
 }
 
 impl ToolUse {
-    /// What a start of `call` shows. Its kind is read off the typed `detail`
-    /// before that is erased to the HUD display string.
+    /// What a start of `call` shows.
     pub(crate) fn started(
         call: Option<Arc<str>>,
         detail: Option<&crate::source::ToolDetail>,
     ) -> Self {
         Self {
             tool_use_id: call,
-            detail: detail.map(|d| Arc::<str>::from(d.display())),
-            kind: detail.map_or(ToolKind::Other, ToolKind::from_detail),
+            detail: detail.cloned(),
+            kind: detail.map_or(ToolKind::Other, crate::source::ToolDetail::kind),
         }
     }
 }
@@ -871,41 +833,6 @@ impl SceneState {
 mod tests {
     use super::*;
 
-    /// The names are the CLIs' own: a recording's, else grok's
-    /// `tool_calls.rs:3446`, hermes's and jcode's tool registries, codewhale's
-    /// `ToolSpec` names, <https://antigravity.google/docs/hooks> and
-    /// <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>.
-    #[test]
-    fn a_tool_s_kind_goes_by_its_whole_name() {
-        for (kind, names) in [
-            (
-                ToolKind::Edit,
-                "Edit Write edit write create patch apply_patch edit_file write_file \
-                 search_replace",
-            ),
-            (ToolKind::Read, "Read read read_file view"),
-            (
-                ToolKind::Bash,
-                "Bash PowerShell bash powershell shell terminal exec exec_command \
-                 run_command run_terminal_command",
-            ),
-            (
-                ToolKind::Search,
-                "Grep Glob grep glob rg search_files grep_search grep_files file_search",
-            ),
-            (
-                ToolKind::Other,
-                "WebFetch web_search write_agent read_agent create_goal exec_probe",
-            ),
-        ] {
-            for name in names.split(' ') {
-                for display in [name.to_owned(), format!("{name}: a.rs")] {
-                    assert_eq!(ToolKind::from_display(&display), kind, "{display}");
-                }
-            }
-        }
-    }
-
     #[test]
     fn tokens_used_is_omitted_only_when_it_is_actually_zero() {
         let id = AgentId::from_transcript_path("/p/tok.jsonl");
@@ -966,7 +893,7 @@ mod tests {
         slot_a.state = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("tuid-1")),
-                detail: Some(Arc::from("Read · src/main.rs")),
+                detail: Some("Read: main.rs".into()),
                 kind: ToolKind::Read,
             }),
         };

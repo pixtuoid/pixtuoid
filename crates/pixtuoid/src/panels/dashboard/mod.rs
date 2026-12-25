@@ -168,7 +168,7 @@ fn row_state(state: &ActivityState) -> RowState {
     match state {
         ActivityState::Running {
             item: Some(ToolUse { detail, .. }),
-        } => RowState::Running(detail.clone()),
+        } => RowState::Running(detail.as_ref().map(|d| d.display().into())),
         ActivityState::Running { item: None } => RowState::Running(None),
         ActivityState::RequiresAction { reason } => RowState::RequiresAction(reason.clone()),
         ActivityState::Idle => RowState::Idle,

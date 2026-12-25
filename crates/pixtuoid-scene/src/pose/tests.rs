@@ -54,7 +54,7 @@ fn running_slot(state_started_at: SystemTime, arrived_at: SystemTime) -> AgentSl
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some(Arc::from("Edit")),
+                    detail: Some("Edit".into()),
                     kind: ToolKind::Edit,
                 }),
             },
@@ -1255,7 +1255,7 @@ fn wander_interrupted_by_running_does_not_teleport() {
         state: ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from("Edit")),
+                detail: Some("Edit".into()),
                 kind: ToolKind::Edit,
             }),
         },

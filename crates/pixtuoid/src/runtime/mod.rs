@@ -167,7 +167,7 @@ fn summarize(scene: &SceneState) -> String {
                             ..
                         }),
                 } => {
-                    format!("running({})", sanitize_line(&one_line(detail)))
+                    format!("running({})", sanitize_line(&one_line(&detail.display())))
                 }
                 ActivityState::Running {
                     item: Some(ToolUse { detail: None, .. }),

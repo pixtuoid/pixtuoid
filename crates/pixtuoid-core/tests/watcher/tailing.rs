@@ -224,10 +224,8 @@ async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
     handle.abort();
 }
 
-/// Copilot's `/cd`, `/worktree` and `/move` take the running session to another
-/// folder, which one line names (`ContextChangedEvent`, 1.0.129's
-/// `schemas/session-events.schema.json:7707`): the slot follows it, keeps it
-/// past the next read's repeated registration, and a restart reads it too.
+/// The slot follows its session's move, keeps the folder past the next read's
+/// repeated registration, and a restart reads it too.
 #[tokio::test]
 async fn a_moved_copilot_session_goes_by_its_new_folder() {
     let dir = TempDir::new().unwrap();

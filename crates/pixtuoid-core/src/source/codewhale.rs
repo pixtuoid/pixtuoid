@@ -252,7 +252,7 @@ fn cw_tool_detail(tool: &str, raw_args: Option<&Value>) -> ToolDetail {
     if tool == SUBAGENT_TOOL && agent_call_delegates(parsed.as_ref()) {
         return ToolDetail::Task;
     }
-    generic_keyed_detail(tool, parsed.as_ref(), &TARGET_KEYS)
+    generic_keyed_detail(tool, parsed.as_ref(), TARGET_KEYS)
 }
 
 #[cfg(test)]

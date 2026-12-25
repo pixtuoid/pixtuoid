@@ -358,7 +358,7 @@ fn a_too_small_slide_footers_the_destination_floor() {
     let cap = 16;
     let scene = scene_with(
         vec![
-            running("/d/0.jsonl", 0, "Grep x", t0()),
+            running("/d/0.jsonl", 0, "Grep: x", t0()),
             slot(AgentId::from_transcript_path("/d/1.jsonl"), 1, 0, t0()),
         ],
         cap,

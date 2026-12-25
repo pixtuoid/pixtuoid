@@ -264,7 +264,7 @@ fn rx_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if SUBAGENT_TOOLS.contains(&tool) {
         return ToolDetail::Task;
     }
-    generic_keyed_detail(tool, args, &TARGET_KEYS)
+    generic_keyed_detail(tool, args, TARGET_KEYS)
 }
 
 #[cfg(test)]

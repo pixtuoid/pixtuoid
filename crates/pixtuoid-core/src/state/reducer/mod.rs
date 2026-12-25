@@ -193,11 +193,11 @@ fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
 }
 
 /// Take `slot` to `cwd`, and the name its old folder gave it to the new one's.
-/// The name is compared, not its provenance: the watcher sends a folder's name
-/// as a rename, like a title.
 fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
     let old = derive_prefixed_label(&slot.source, &slot.cwd);
     let new = crate::state::SlotLabel::cwd_derived(derive_prefixed_label(&slot.source, cwd));
+    // The name, not its provenance: the watcher sends a folder's name as a
+    // rename, like a title.
     if *slot.label == *old || slot.label.yields_to(&new) {
         slot.label = new;
     }

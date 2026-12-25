@@ -296,7 +296,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
-                        generic_keyed_detail(tool, obj.get("args"), &TARGET_KEYS)
+                        generic_keyed_detail(tool, obj.get("args"), TARGET_KEYS)
                     }),
                     copy_id: None,
                 },

@@ -40,8 +40,8 @@ pub(super) fn running_on(path: &str, floor: usize, desk: usize) -> pixtuoid_core
         state: ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from("Edit")),
-                kind: ToolKind::from_display("Edit"),
+                detail: Some("Edit".into()),
+                kind: ToolKind::Edit,
             }),
         },
         state_started_at: started,

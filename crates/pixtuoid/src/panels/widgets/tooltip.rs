@@ -995,7 +995,7 @@ mod tests {
 
         let running = render(ActivityState::Running {
             item: Some(ToolUse {
-                detail: Some(Arc::from(format!("Read {payload}").as_str())),
+                detail: Some(format!("Read: {payload}").as_str().into()),
                 kind: ToolKind::Read,
                 tool_use_id: None,
             }),

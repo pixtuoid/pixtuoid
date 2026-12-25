@@ -311,18 +311,12 @@ fn grok_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == SPAWN_TOOL {
         return ToolDetail::Task;
     }
-    use crate::source::decoder::TargetKey::{self, Path, Text};
-    const KEYS: &[TargetKey] = &[
-        Text("command"),
-        Path("target_file"),
-        Path("file_path"),
-        Path("path"),
-        Text("pattern"),
-        Text("url"),
-        Text("query"),
-        Text("description"),
-    ];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    use crate::source::decoder::{TARGET_KEYS, TargetKey};
+    let keys = [TargetKey::Path("target_file")]
+        .into_iter()
+        .chain(TARGET_KEYS)
+        .chain([TargetKey::Text("description")]);
+    crate::source::decoder::generic_keyed_detail(tool, args, keys)
 }
 
 /// A transcript line decodes to nothing, since the hooks carry every activity
@@ -559,6 +553,11 @@ mod tests {
                 "web_search",
                 json!({"query": "pixel art"}),
                 "web_search: pixel art",
+            ),
+            (
+                "grep",
+                json!({"pattern": "fn ", "path": "src"}),
+                "grep: fn ",
             ),
         ] {
             let mut v = payload("pre_tool_use");

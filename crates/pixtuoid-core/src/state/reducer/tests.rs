@@ -117,9 +117,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
         AgentEvent::ToolUseStart {
             agent_id: id,
             tool_use_id: None,
-            detail: Some(ToolDetail::Generic {
-                display: "bash: ls".into(),
-            }),
+            detail: Some("bash: ls".into()),
             copy_id: None,
         },
         SystemTime::UNIX_EPOCH,
@@ -137,7 +135,7 @@ fn delegating_slot_with_hook_silent_caps_gets_the_blocked_window() {
 fn generic_tool_displaying_delegating_keeps_the_running_window() {
     use super::{STALE_TOOL_TIMEOUT, stale_threshold_with_caps};
     use crate::source::registry::SourceCaps;
-    use crate::source::{AgentEvent, ToolDetail, Transport};
+    use crate::source::{AgentEvent, Transport};
     use crate::{AgentId, Reducer, SceneState};
     use std::time::SystemTime;
     let caps = SourceCaps {
@@ -168,9 +166,7 @@ fn generic_tool_displaying_delegating_keeps_the_running_window() {
         AgentEvent::ToolUseStart {
             agent_id: id,
             tool_use_id: None,
-            detail: Some(ToolDetail::Generic {
-                display: "Delegating".into(),
-            }),
+            detail: Some("Delegating".into()),
             copy_id: None,
         },
         SystemTime::UNIX_EPOCH,
@@ -1149,9 +1145,7 @@ fn correlation_maps_stay_bounded_across_a_long_stream() {
             AgentEvent::ToolUseStart {
                 agent_id: a,
                 tool_use_id: Some("gate1".into()),
-                detail: Some(ToolDetail::Generic {
-                    display: "Bash".into(),
-                }),
+                detail: Some("Bash".into()),
                 copy_id: None,
             },
             now,

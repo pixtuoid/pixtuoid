@@ -27,8 +27,8 @@ use crate::harness::{
     CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, WireBody, WireLine,
     captures, read_json,
 };
-use crate::source::decoder::displayed_tool;
 use crate::source::registry::ChildEndInference;
+use crate::state::ToolKind;
 use crate::{AgentEvent, AgentId};
 
 /// The tracing target every drift breadcrumb rides (`source::drift::TARGET`).
@@ -967,14 +967,14 @@ fn started_in(
 }
 
 fn tool_run(events: &[AgentEvent], reached: &[Reach], findings: &mut Vec<(Label, String)>) {
-    let named = events.iter().any(|e| {
+    let known = events.iter().any(|e| {
         matches!(e, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if !displayed_tool(d.display()).is_empty())
+            if d.kind() != ToolKind::Other)
     });
-    if !named {
+    if !known {
         findings.push((
             Label::Fail,
-            "no tool start decoded with a detail naming the tool".into(),
+            "no tool start decoded of a kind the desk shows (`decoder::tool_kind`)".into(),
         ));
     }
     if !reached.contains(&Reach::Running) {
@@ -2421,9 +2421,7 @@ mod tests {
             agent_id,
             tool_use_id: None,
         };
-        let read = || ToolDetail::Generic {
-            display: "read_file".into(),
-        };
+        let read = || ToolDetail::from("read_file");
         // As a reasonix dispatch decodes: no call id, and its return re-states
         // the Task its end closes.
         let run = vec![
@@ -2481,13 +2479,7 @@ mod tests {
             session(parent, "root", None),
             started(parent, "call_1", ToolDetail::Task),
             session(child, "call_1", Some(parent)),
-            started(
-                child,
-                "view_1",
-                ToolDetail::Generic {
-                    display: "view".into(),
-                },
-            ),
+            started(child, "view_1", "view".into()),
             AgentEvent::ToolUseEnd {
                 agent_id: parent,
                 tool_use_id: Some("call_1".into()),
@@ -2655,13 +2647,7 @@ mod tests {
             session(parent, "ses_parent", None),
             started(parent, "dispatch", ToolDetail::Task),
             session(child, "ses_child", Some(parent)),
-            started(
-                child,
-                "read",
-                ToolDetail::Generic {
-                    display: "read".into(),
-                },
-            ),
+            started(child, "read", "read".into()),
             turn_end(child),
         ];
         for inference in [ChildEndInference::Durable, ChildEndInference::OwnTurnEnd] {
@@ -3196,22 +3182,24 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_start_with_no_name_fails_and_a_slot_with_no_tool_never_goes_running() {
+    fn a_tool_of_no_known_kind_fails_and_a_slot_with_no_tool_never_goes_running() {
         let d = recorded("claude-code", "tool-run", CC_SCENE);
         // Both transports name the tool, so both lose it.
-        edit_hooks(d.path(), |mut v| {
-            if v.get("tool_name").is_some() {
-                v["tool_name"] = "".into();
-            }
-            Some(v)
-        });
         blank_transcripts(d.path());
-        let v = verify(d.path()).expect("verify");
-        assert!(
-            has(&v, Label::Fail, "detail naming the tool"),
-            "{:?}",
-            v.findings()
-        );
+        for name in ["", "OpenNote"] {
+            edit_hooks(d.path(), |mut v| {
+                if v.get("tool_name").is_some() {
+                    v["tool_name"] = name.into();
+                }
+                Some(v)
+            });
+            let v = verify(d.path()).expect("verify");
+            assert!(
+                has(&v, Label::Fail, "a kind the desk shows"),
+                "{name:?}: {:?}",
+                v.findings()
+            );
+        }
 
         edit_hooks(d.path(), |v| {
             (v["hook_event_name"] != "PreToolUse").then_some(v)

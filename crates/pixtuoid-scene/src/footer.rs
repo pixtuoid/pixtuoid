@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use crate::sprite::Rgb;
 use pixtuoid_core::SceneState;
+use pixtuoid_core::ToolDetail;
 use pixtuoid_core::state::{ActivityState, DaemonState, MAX_FLOORS, ToolKind, ToolUse};
 
 use crate::display::Icon;
@@ -168,39 +169,36 @@ impl FooterModel {
 
 const TOOL_TALLY_CAP: usize = 4;
 
-/// One aggregate tool-tally entry: the raw display `token` (kept verbatim), the
-/// TYPED [`ToolKind`] for the hue, and how many Running slots show it.
+/// One aggregate tool-tally entry: the tool's name, its [`ToolKind`] for the
+/// hue, and how many Running slots show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ToolTally {
-    pub token: String,
+    pub tool: String,
     pub kind: ToolKind,
     pub count: usize,
 }
 
-/// The aggregate tool tally: group Running slots by their raw display token (the
-/// first alphanumeric run of the detail, kept verbatim) but carry the TYPED
-/// [`ToolKind`] for the hue — a Task slot displays "Delegating" yet tints via
-/// `kind = Task`, never the name. Sorted by count desc then name, capped at
-/// [`TOOL_TALLY_CAP`].
+/// The aggregate tool tally: Running slots grouped by their tool's name, sorted
+/// by count desc then name, capped at [`TOOL_TALLY_CAP`].
 pub(crate) fn footer_tool_tally(scene: &SceneState) -> Vec<ToolTally> {
     let mut tool_counts: HashMap<String, (ToolKind, usize)> = HashMap::new();
     for slot in scene.agents.values() {
         if let ActivityState::Running {
             item: Some(ToolUse { detail, kind, .. }),
         } = &slot.state
-            && let Some(token) = detail
-                .as_deref()
-                .and_then(|d| d.split(|c: char| !c.is_alphanumeric()).next())
+            && let Some(tool) = detail
+                .as_ref()
+                .map(ToolDetail::tool)
                 .filter(|t| !t.is_empty())
         {
-            tool_counts.entry(token.to_string()).or_insert((*kind, 0)).1 += 1;
+            tool_counts.entry(tool.to_string()).or_insert((*kind, 0)).1 += 1;
         }
     }
     let mut tools: Vec<ToolTally> = tool_counts
         .into_iter()
-        .map(|(token, (kind, count))| ToolTally { token, kind, count })
+        .map(|(tool, (kind, count))| ToolTally { tool, kind, count })
         .collect();
-    tools.sort_by(|a, b| b.count.cmp(&a.count).then(a.token.cmp(&b.token)));
+    tools.sort_by(|a, b| b.count.cmp(&a.count).then(a.tool.cmp(&b.tool)));
     tools.truncate(TOOL_TALLY_CAP);
     tools
 }
@@ -288,8 +286,8 @@ impl<'a> FooterContext<'a> {
 /// Column width of a footer string. The footer's own glyph vocabulary is ALL
 /// single-column (ambiguous EAW = 1 in a non-CJK terminal), so
 /// [`cells`](crate::display::text::cells) equals `chars().count()` here. **Accepted
-/// residual**: the ONE variable-content field is the tool-tally TOKEN, and a
-/// hypothetical wide-CJK token would count short of its display width and nudge
+/// residual**: the ONE variable-content field is the tallied tool's name, and a
+/// hypothetical wide-CJK name would count short of its display width and nudge
 /// the right-flush by the excess.
 fn cols(s: &str) -> usize {
     s.chars().count()
@@ -427,7 +425,7 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
                     segs.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
                 }
                 segs.push(FooterSegment::new(
-                    format!("{}\u{d7}{}", t.token, t.count),
+                    format!("{}\u{d7}{}", t.tool, t.count),
                     FooterTone::Tool(t.kind),
                 ));
             }
@@ -565,7 +563,7 @@ mod tests {
             state: ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some(Arc::from(detail)),
+                    detail: Some(detail.into()),
                     kind,
                 }),
             },
@@ -622,22 +620,28 @@ mod tests {
     }
 
     #[test]
-    fn tool_tally_skips_empty_leading_token() {
+    fn tool_tally_skips_a_tool_with_no_name() {
         let mut scene = SceneState::uniform(16);
-        // Leading '/' ⇒ first token after split-on-non-alphanumeric is "".
-        let slot = running_slot("/p/lead.jsonl", "/usr/bin/thing", ToolKind::Other);
+        let slot = running_slot("/p/lead.jsonl", "", ToolKind::Other);
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
-        assert!(
-            tools.is_empty(),
-            "empty leading token yields no tool: {tools:?}"
-        );
+        assert!(tools.is_empty(), "an empty name yields no tool: {tools:?}");
         let line = build_footer(&inputs(&scene, &tools, false, None, None), 200).text();
         assert!(!line.contains('\u{00d7}'), "no × tool count: {line}");
         assert!(
             line.contains("\u{25cf}1 R"),
             "running rung still shows: {line}"
         );
+    }
+
+    #[test]
+    fn a_tool_is_tallied_by_its_whole_name() {
+        let mut scene = SceneState::uniform(16);
+        let slot = running_slot("/p/run.jsonl", "run_command: ls", ToolKind::Bash);
+        scene.agents.insert(slot.agent_id, slot);
+        let tools = footer_tool_tally(&scene);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].tool, "run_command");
     }
 
     #[test]
@@ -662,7 +666,7 @@ mod tests {
     #[test]
     fn full_tier_fills_the_width_in_columns_with_multibyte_glyphs() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/mb.jsonl", "Bash ls", ToolKind::Bash);
+        let slot = running_slot("/p/mb.jsonl", "Bash: ls", ToolKind::Bash);
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
         let width: u16 = 200;
@@ -742,7 +746,7 @@ mod tests {
     #[test]
     fn the_keys_only_rung_degrades_by_tail_not_by_clipping() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/a.jsonl", "Edit x", ToolKind::Edit);
+        let slot = running_slot("/p/a.jsonl", "Edit: x", ToolKind::Edit);
         scene.agents.insert(slot.agent_id, slot);
         // Wide enough for the full hint tail, one column too narrow for the
         // minimal stats tier — so the fallback rung is what renders.

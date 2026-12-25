@@ -206,7 +206,7 @@ mod tests {
     fn call(id: &str) -> ToolUse {
         ToolUse {
             tool_use_id: Some(Arc::from(id)),
-            detail: Some(Arc::from("Read: a.rs")),
+            detail: Some("Read: a.rs".into()),
             kind: ToolKind::Read,
         }
     }
@@ -326,8 +326,8 @@ mod tests {
             ActivityState::Running {
                 item: Some(ToolUse { detail, kind, .. }),
             } => {
-                assert_eq!(detail.as_deref(), Some("Delegating"));
-                assert_eq!(*kind, ToolKind::Task, "delegation is typed, not spelled");
+                assert_eq!(*detail, Some(ToolDetail::Task));
+                assert_eq!(*kind, ToolKind::Task);
             }
             other => panic!("expected Running(Delegating), got {other:?}"),
         }
