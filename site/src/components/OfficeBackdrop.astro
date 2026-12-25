@@ -1127,8 +1127,8 @@ const officeDriverUrl = asset('office-driver.js');
       raf = requestAnimationFrame(frame);
     }
 
-    // Registered UNCONDITIONALLY, not behind the reduced-motion gate: a page loaded reduced then un-reduced
-    // mid-session must not run forever on the single stale snapshot the un-reduce branch measured.
+    // Registered UNCONDITIONALLY, not behind the reduced-motion gate: on a page loaded reduced, only these fill
+    // `blocks`, and the frame loop reads it once motion returns.
     let rraf = 0;
     window.addEventListener('resize', function () {
       if (rraf) return;
@@ -1162,7 +1162,6 @@ const officeDriverUrl = asset('office-driver.js');
           cancelAnimationFrame(raf);
           raf = 0;
         } else if (!mq.matches && !raf) {
-          measure();
           raf = requestAnimationFrame(frame);
         }
       });
