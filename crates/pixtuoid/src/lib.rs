@@ -70,7 +70,8 @@ pub mod dev {
 /// before it reaches a terminal: such a value can carry control bytes that
 /// reposition the cursor or inject escapes, or reorder the text shown. One
 /// chokepoint, so the policy can't drift across its call sites. A line break
-/// becomes a space, so an error of several lines still reads as words.
+/// between two lines becomes a space, so an error of several still reads as
+/// words, and a last one is dropped.
 pub(crate) fn strip_control_chars(s: &str) -> String {
     strip_lines(s, " ")
 }

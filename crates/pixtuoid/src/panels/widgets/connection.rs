@@ -12,6 +12,7 @@ use crate::panels::connection::{
     ConnState, ConnectionFrame, ConnectionRow, LiveFacet, LiveInfo, no_action_hint,
 };
 use crate::panels::keys;
+use pixtuoid_scene::display::text::one_line;
 use pixtuoid_scene::theme::Theme;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -106,14 +107,14 @@ pub(crate) fn paint_connection_panel(
         let room = Panel::max_inner_height(bounds, CONNECTION_POPUP_W, Some(&title))
             .map_or(0, usize::from)
             .saturating_sub(above.len() + around.len());
-        let wrapped: Vec<String> = textwrap::wrap(res, wrap_options(detail_w))
+        let wrapped: Vec<String> = textwrap::wrap(res.trim_end(), wrap_options(detail_w))
             .into_iter()
             .map(std::borrow::Cow::into_owned)
             .collect();
         if wrapped.len() <= room {
             wrapped
         } else {
-            scroll(res)
+            scroll(&one_line(res))
         }
     } else if let Some((row, live)) = rows.get(selected) {
         scroll(&if let Some(op) = live.in_flight {
@@ -702,6 +703,40 @@ mod tests {
             let whole = squash(&text).contains(&squash(&failures));
             wrapped |= whole;
             scrolled |= !whole;
+        }
+        assert!(
+            wrapped && scrolled,
+            "wrapped at some height: {wrapped}, scrolled: {scrolled}"
+        );
+    }
+
+    /// A result of several lines, such as a config's parse error, never runs
+    /// one into the next: each has its own row where it wraps, a space parts
+    /// them where it scrolls, and a last line break leaves no empty row.
+    #[test]
+    fn a_result_of_several_lines_keeps_them_apart() {
+        let result = "Codex CLI: connect failed \u{2014} no\nCaused by:\n  line 3\n";
+        let (mut wrapped, mut scrolled) = (false, false);
+        for h in 1..=30 {
+            let screen = painted(&with_result(result), 100, h);
+            let Some(at) = screen
+                .iter()
+                .position(|row| row.contains("failed \u{2014} no"))
+            else {
+                continue;
+            };
+            if screen[at].contains("no Caused by: line 3") {
+                scrolled = true;
+                continue;
+            }
+            wrapped = true;
+            for (row, text) in [(1, "Caused by:"), (2, "line 3"), (3, "j/k move")] {
+                assert!(
+                    screen[at + row].contains(text),
+                    "{h} rows, `{text}`:\n{}",
+                    screen.join("\n")
+                );
+            }
         }
         assert!(
             wrapped && scrolled,
