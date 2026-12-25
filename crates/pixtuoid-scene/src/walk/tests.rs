@@ -975,12 +975,41 @@ fn a_leaver_gives_up_its_seat() {
     assert!(!spot_claims(&HashMap::from([(sitter, walk)]), me).holds(3));
 }
 
+/// A new layout leaves one in a pointer's hand, or set down out of it, where it
+/// is, and the coffee in its own hand too: its cup is on its desk only once it
+/// sits there.
+#[test]
+fn a_refit_leaves_a_lifted_agent_its_coffee() {
+    for lift in [WalkState::carry, WalkState::set_down] {
+        let mut walk = WalkState {
+            coffee_in_hand: true,
+            ..WalkState::default()
+        };
+        lift(&mut walk, Point { x: 0, y: 0 });
+        walk.relaid();
+        assert!(walk.lifted.is_some(), "premise: it stays where it was put");
+        assert!(walk.coffee_in_hand);
+    }
+}
+
 /// Everyone drawn to a shared machine gets a place of their own there, and
-/// whoever finds it full goes on to the next destination.
+/// whoever finds it full goes on to the next destination: in an open office, and
+/// in one whose printer stands at its east edge.
 #[test]
 fn visitors_fill_a_shared_machine_without_overlapping_then_go_elsewhere() {
-    use crate::layout::{CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, furniture_def};
-    let l = SceneLayout::compute(crate::layout::Viewport::full(240, 160), None, 0).expect("fits");
+    fill_each_shared_machine(240, 160);
+    fill_each_shared_machine(64, 160);
+}
+
+fn fill_each_shared_machine(w: u16, h: u16) {
+    use crate::layout::{CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, Pivot, Size, furniture_def};
+    use crate::sim::anchors::{inside_insets, waypoint_top_left};
+    let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
+    let size = Size {
+        w: CHARACTER_SPRITE_W,
+        h: CHARACTER_SPRITE_H,
+    };
+    let drawn = |p| inside_insets(&l, Pivot::TopLeft, waypoint_top_left(p, size.w), size);
     let origin = l.home_desks[0];
     for (machine, wp) in l.waypoints.iter().enumerate() {
         if furniture_def(wp.kind.furniture()).exclusive {
@@ -1001,11 +1030,11 @@ fn visitors_fill_a_shared_machine_without_overlapping_then_go_elsewhere() {
             match target.kind {
                 WanderKind::Named { wp_idx, kind, .. } if wp_idx == machine => {
                     assert!(l.may_stop_at(target.dest), "{kind:?}: {:?}", target.dest);
-                    for p in &places {
+                    for &p in &places {
+                        let (a, b) = (drawn(p), drawn(target.dest));
                         assert!(
-                            p.x.abs_diff(target.dest.x) >= CHARACTER_SPRITE_W
-                                || p.y.abs_diff(target.dest.y) >= CHARACTER_SPRITE_H,
-                            "{kind:?}: {:?} overlaps {p:?}",
+                            a.x.abs_diff(b.x) >= size.w || a.y.abs_diff(b.y) >= size.h,
+                            "{w}x{h} {kind:?}: {:?} overlaps {p:?}",
                             target.dest
                         );
                     }

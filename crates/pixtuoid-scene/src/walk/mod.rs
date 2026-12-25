@@ -66,7 +66,6 @@ pub(crate) struct WalkLeg {
 }
 
 impl WalkLeg {
-    /// `id` sets off on `plan` at `started_at`.
     pub(crate) fn set_off(
         planner: &mut Planner<'_>,
         mask: &WalkableMask,
@@ -264,11 +263,13 @@ impl WalkState {
     }
 
     /// On a new layout: fresh, as a floor fitted there directly finds it, but
-    /// for where a pointer holds or set it down, which is the pointer's.
+    /// for where a pointer holds or set it down, which is the pointer's, and the
+    /// coffee in its hand, which nothing else says is off its desk.
     pub(crate) fn relaid(&mut self) {
         let lifted = self.lifted.take().filter(|l| !matches!(l, Lifted::Home(_)));
         *self = Self {
             lifted,
+            coffee_in_hand: self.coffee_in_hand,
             ..Self::default()
         };
     }
@@ -502,14 +503,14 @@ fn sit_down(walk: &mut WalkState, walk_total: u64) {
     advance_phase_clock(walk, walk_total);
 }
 
-/// What every OTHER agent on this floor out on a named trip holds. Read from the
+/// What every OTHER agent on this floor out on a named trip claims. Read from the
 /// live wander targets, so it must be built BEFORE the caller takes its own
 /// `&mut WalkState`.
 ///
 /// Gating on **phase ≠ Seated** (not on the kind) is the honest "is this agent
 /// actually out" signal: the bootstrap / stale-resume path re-seats an agent
 /// WITHOUT touching its target. One leaving the office keeps its target too, for
-/// the seat it rises off, and holds nothing.
+/// the seat it rises off, and claims nothing.
 fn spot_claims(walks: &HashMap<AgentId, WalkState>, exclude: AgentId) -> SpotClaims {
     let mut claims = SpotClaims::default();
     for (id, walk) in walks {

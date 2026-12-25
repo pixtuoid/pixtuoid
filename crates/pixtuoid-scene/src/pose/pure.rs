@@ -6,10 +6,11 @@ use std::num::NonZeroU16;
 use std::time::SystemTime;
 
 use crate::layout::{
-    Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, DwellWindow, HomeDesk, Point, SceneLayout,
-    WaypointKind, desk_furniture_def, desk_walk_anchor_facing, furniture_def,
+    Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, DwellWindow, HomeDesk, Pivot, Point,
+    SceneLayout, Size, WaypointKind, desk_furniture_def, desk_walk_anchor_facing, furniture_def,
 };
 use crate::physics::LegProgress;
+use crate::sim::anchors::{inside_insets, waypoint_top_left};
 use crate::sprite::Sprite;
 use crate::walk::{WanderKind, WanderTarget};
 use pixtuoid_core::AgentId;
@@ -301,12 +302,19 @@ impl SpotClaims {
         self.spots.contains(&wp_idx)
     }
 
-    /// Whether a figure at `p` stands clear of everyone at a shared machine.
-    fn leaves_room_at(&self, p: Point) -> bool {
-        self.places.iter().all(|taken| {
-            p.x.abs_diff(taken.x) >= CHARACTER_SPRITE_W
-                || p.y.abs_diff(taken.y) >= CHARACTER_SPRITE_H
-        })
+    /// Whether a figure at `p` is drawn clear of everyone at a shared machine:
+    /// `layout`'s insets push one that stands at their edge back in.
+    fn leaves_room_at(&self, p: Point, layout: &SceneLayout) -> bool {
+        let size = Size {
+            w: CHARACTER_SPRITE_W,
+            h: CHARACTER_SPRITE_H,
+        };
+        let drawn = |p| inside_insets(layout, Pivot::TopLeft, waypoint_top_left(p, size.w), size);
+        let at = drawn(p);
+        self.places
+            .iter()
+            .map(|&p| drawn(p))
+            .all(|taken| at.x.abs_diff(taken.x) >= size.w || at.y.abs_diff(taken.y) >= size.h)
     }
 }
 
@@ -334,7 +342,7 @@ fn place_at_machine(
         });
     std::iter::once(approach)
         .chain(beside)
-        .find(|p| claimed.leaves_room_at(*p))
+        .find(|p| claimed.leaves_room_at(*p, layout))
 }
 
 /// Resolve the wander destination for `(agent_id, cycle_n)` on `layout`, with
