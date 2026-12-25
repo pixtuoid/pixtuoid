@@ -991,44 +991,20 @@ fn an_old_floating_opacity_key_loads_and_survives_a_save() {
 }
 
 #[test]
-fn save_flag_sources_replaces_the_table_and_keeps_the_rest_of_the_file() {
+fn save_source_flag_changes_its_key_and_keeps_the_rest_of_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("config.toml");
-    std::fs::write(
-        &p,
-        "# hand-tuned\ntheme = \"normal\"\nfuture-key = 1\n\n[sources]\nclaude-code = true\nantigravity = true\n\n[[pets]]\nkind = \"cat\"\n",
-    )
-    .unwrap();
+    let before = "# hand-tuned\ntheme = \"normal\"\nfuture-key = 1\n\n[sources]\nother = true # mine\n\n[[pets]]\nkind = \"cat\"\n";
+    std::fs::write(&p, before).unwrap();
 
-    save_flag_sources(&p, &["copilot", "antigravity"], ("copilot", true)).unwrap();
-    let cfg = load(&p, &mut Vec::new());
+    save_source_flag(&p, "copilot", true).unwrap();
     assert_eq!(
-        cfg.sources,
-        ["antigravity", "copilot"]
-            .map(|s| (s.to_string(), true))
-            .into()
+        std::fs::read_to_string(&p).unwrap(),
+        before.replace("# mine\n", "# mine\ncopilot = true\n")
     );
-    assert_eq!(cfg.theme.as_deref(), Some("normal"), "theme survives");
-    assert_eq!(
-        cfg.pets,
-        Some(vec![PetEntry {
-            kind: Some("cat".into()),
-            name: None
-        }]),
-        "pets survive"
-    );
-    let after = std::fs::read_to_string(&p).unwrap();
-    assert!(after.contains("# hand-tuned"), "comment survives");
-    assert!(after.contains("future-key = 1"), "unknown key survives");
 
-    for id in ["copilot", "antigravity"] {
-        save_flag_sources(&p, &["copilot", "antigravity"], (id, false)).unwrap();
-    }
-    let after = std::fs::read_to_string(&p).unwrap();
-    assert!(
-        !after.contains("[sources]"),
-        "an empty table is dropped: {after}"
-    );
+    save_source_flag(&p, "copilot", false).unwrap();
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), before);
 }
 
 #[test]

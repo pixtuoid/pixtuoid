@@ -15,7 +15,7 @@ const INSTALL_DIRS = [
   join(homedir(), ".local", "bin"),
 ];
 
-/** Tells `PATH`'s line from what the shell's rc files print. */
+/** Tells `PATH`'s line from what the shell's rc files print, which can end inside a line. */
 const MARK = "_PIXTUOID_PATH_";
 
 /** The `PATH` that `shell` gives a terminal. Interactive as well as login, as VS Code asks
@@ -30,7 +30,7 @@ async function shellPath(shell: string, deadlineMs: number): Promise<string | un
   // An rc file that asks a question reads this end instead of waiting.
   asked.child.stdin?.end();
   const { stdout } = await asked;
-  return new RegExp(`^${MARK}\n(.+)$`, "m").exec(stdout)?.[1];
+  return new RegExp(`${MARK}\n(.+)$`, "m").exec(stdout)?.[1];
 }
 
 /** Give this process, and so each child it starts, the user's own `PATH`: Raycast's has no

@@ -522,7 +522,8 @@ fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersi
     let Some((cmd, args)) = argv.split_first() else {
         return InstalledVersion::Unknown("its probe names no command".into());
     };
-    // std's own lookup on Windows finds only an `.exe`.
+    // On Windows std's own lookup adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new).
     let program = which::which(cmd).unwrap_or_else(|_| cmd.into());
     let mut command = std::process::Command::new(program);
     command.args(args);
@@ -545,8 +546,7 @@ fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersi
 }
 
 /// Whether `doctor` may spawn this source's `<cli> --version` probe: only with
-/// evidence the user already runs that CLI — CONNECTED, or its install target
-/// probed PRESENT. `cli_detected` is `None` for a transcript-only source.
+/// evidence the user already runs that CLI — CONNECTED, or PRESENT.
 ///
 /// `--version` is not side-effect-free on the other side: several agent CLIs
 /// bootstrap their own state dir on ANY invocation, and those dirs are exactly
@@ -557,8 +557,8 @@ fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersi
 /// construction: a CLI that has already written its own state cannot be
 /// perturbed into existence by one more `--version`. Pinned by
 /// `doctor_never_spawns_a_version_probe_for_a_cli_it_has_no_evidence_of`.
-fn may_probe_version(connected: bool, cli_detected: Option<bool>) -> bool {
-    connected || cli_detected.unwrap_or(false)
+fn may_probe_version(connected: bool, cli_present: bool) -> bool {
+    connected || cli_present
 }
 
 /// The focus backend's name and whether it can work AT ALL here — the verdict
@@ -860,8 +860,7 @@ fn collect(
                 .map(|t| crate::install::has_hooks(t, None))
                 .unwrap_or(false);
             let is_connected = connected.contains(src);
-            let cli_present = crate::sources::cli_present(target);
-            let cli_detected = target.map(|_| cli_present);
+            let cli_present = crate::sources::cli_present(src, target);
             let row = DoctorSourceRow {
                 desc,
                 connected: is_connected,
@@ -873,7 +872,7 @@ fn collect(
             };
             let probe = desc
                 .version_probe
-                .filter(|_| may_probe_version(is_connected, cli_detected));
+                .filter(|_| may_probe_version(is_connected, cli_present));
             (row, probe)
         })
         .unzip();
@@ -2129,11 +2128,9 @@ mod tests {
 
     #[test]
     fn version_probe_is_gated_on_evidence_the_user_runs_that_cli() {
-        assert!(may_probe_version(true, Some(false)));
-        assert!(may_probe_version(true, None));
-        assert!(may_probe_version(false, Some(true)));
-        assert!(!may_probe_version(false, Some(false)));
-        assert!(!may_probe_version(false, None));
+        assert!(may_probe_version(true, false));
+        assert!(may_probe_version(false, true));
+        assert!(!may_probe_version(false, false));
     }
 
     /// A stand-in CLI at `dir/name` running `body`.

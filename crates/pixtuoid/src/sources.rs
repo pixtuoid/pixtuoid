@@ -327,8 +327,7 @@ fn refreshed_notice_over(t: &Target, primary: &str, reconnect: &str) -> String {
 }
 
 /// Onboarding opens when nothing is connected — unless the config failed to
-/// load, which means "previously configured": every write its apply makes
-/// would be refused by `update_config`.
+/// load, which means "previously configured".
 pub(crate) fn is_first_run(connected: &HashSet<String>, load_degraded: bool) -> bool {
     !load_degraded && connected.is_empty()
 }
@@ -336,15 +335,6 @@ pub(crate) fn is_first_run(connected: &HashSet<String>, load_degraded: bool) -> 
 /// [`connected`] for one source, as the live gate re-reads it after a change.
 pub(crate) fn is_connected(cfg: &Path, sid: &str) -> bool {
     is_on(&config::load(cfg, &mut Vec::new()), sid, installed_hooks)
-}
-
-/// Turn flag-only `sid`'s flag `on` or off, rewriting `[sources]` whole, as the flags
-/// [`is_on`] reads, so a key no reader looks at never outlives a change.
-fn write_flags(cfg: &Path, sid: &str, on: bool) -> Result<()> {
-    let keep: Vec<&str> = registry::registered_source_names()
-        .filter(|s| by_source(s).is_none())
-        .collect();
-    config::save_flag_sources(cfg, &keep, (sid, on))
 }
 
 /// Connect a source: install its hooks, or turn on a flag-only source's flag;
@@ -375,7 +365,7 @@ fn connect_target(
     Ok(match target {
         Some(t) => ConnectOutcome::Installed(install::install_target(t, None)?),
         None => {
-            write_flags(cfg, sid, true)?;
+            config::save_source_flag(cfg, sid, true)?;
             ConnectOutcome::FlagOnly
         }
     })
@@ -400,7 +390,7 @@ fn disconnect_target(
     Ok(match target {
         Some(t) => DisconnectOutcome::Uninstalled(install::uninstall_target(t, None)?),
         None => {
-            write_flags(cfg, sid, false)?;
+            config::save_source_flag(cfg, sid, false)?;
             DisconnectOutcome::FlagOnly
         }
     })
@@ -684,7 +674,7 @@ fn device_change_with(
         tracing::info!(device = ?who, source = ?source, on, outcome = %"unsupported", "a device changed a source");
         return None;
     };
-    let made = change_from(cfg, connected, sid, on, || cli_present(target_of(sid)));
+    let made = change_from(cfg, connected, sid, on, || cli_present(sid, target_of(sid)));
     let outcome = made.outcome();
     tracing::info!(device = ?who, source = ?source, on, outcome = %outcome, "a device changed a source");
     Some(made.into_changed())
@@ -814,8 +804,7 @@ pub(crate) fn connect_command(ids: &[&str]) -> String {
     format!("run `pixtuoid connect {}`", ids.join(" "))
 }
 
-/// Per-target filesystem facts, injected so `build_rows_from` is pure. `Some`
-/// exactly when the row has an install target.
+/// What the filesystem says of a row, injected so `build_rows_from` is pure.
 #[derive(Debug, Clone)]
 pub(crate) struct RowFacts {
     pub present: bool,
@@ -826,15 +815,19 @@ pub(crate) struct RowFacts {
 pub(crate) struct RowInput {
     pub source: &'static registry::SourceDescriptor,
     pub target: Option<&'static Target>,
+    /// `None` until they are read.
     pub facts: Option<RowFacts>,
     pub connected: bool,
     pub health: Option<Health>,
 }
 
-/// Whether `target`'s CLI is on this machine, which a source with no install
-/// target has none to miss.
-pub(crate) fn cli_present(target: Option<&Target>) -> bool {
-    target.is_none_or(|t| (t.presence_probe)())
+/// Whether `source`'s CLI is on this machine: its `target`'s probe, or for a source
+/// with none the dir pixtuoid would watch.
+pub(crate) fn cli_present(source: &str, target: Option<&Target>) -> bool {
+    match target {
+        Some(t) => (t.presence_probe)(),
+        None => pixtuoid_core::source::resolved_source_root(source).is_some_and(|r| r.is_dir()),
+    }
 }
 
 /// A row's state: an absent CLI's before its connection.
@@ -865,10 +858,7 @@ pub(crate) fn build_rows_from(inputs: Vec<RowInput>) -> Vec<ConnectionRow> {
     inputs
         .into_iter()
         .map(|input| {
-            let no_cli = matches!(
-                (&input.target, &input.facts),
-                (Some(_), Some(f)) if !f.present
-            );
+            let no_cli = input.facts.as_ref().is_some_and(|f| !f.present);
             let state = conn_state(no_cli, input.connected);
             ConnectionRow {
                 source_id: input.source.name,
@@ -910,10 +900,9 @@ pub(crate) fn build_rows(connected: &HashSet<String>, log: &str) -> Vec<Connecti
             // Join on the SOURCE id via `core_source`, NOT `by_name`: Claude's
             // target is "claude" but its source is "claude-code".
             let target = by_source(d.name);
-            let present = cli_present(target);
-            let facts = target.map(|t| RowFacts {
-                present,
-                config_path: (t.default_config_path)().ok(),
+            let facts = Some(RowFacts {
+                present: cli_present(d.name, target),
+                config_path: target.and_then(|t| (t.default_config_path)().ok()),
             });
             let connected = connected.contains(d.name);
             RowInput {
@@ -998,16 +987,12 @@ pub(crate) fn status(cfg: &Path, log: &str) -> Vec<SourceStatus> {
         .collect()
 }
 
-/// Which agent CLIs are installed on this machine (their target's probe, or for a
-/// flag-only one the dir pixtuoid would watch) — the "offer to connect these" set for
+/// Which agent CLIs are installed on this machine — the "offer to connect these" set for
 /// first-run onboarding.
 pub(crate) fn detect_sources() -> Vec<&'static registry::SourceDescriptor> {
     registry::REGISTRY
         .iter()
-        .filter(|d| match by_source(d.name) {
-            Some(t) => (t.presence_probe)(),
-            None => pixtuoid_core::source::resolved_source_root(d.name).is_some_and(|r| r.is_dir()),
-        })
+        .filter(|d| cli_present(d.name, by_source(d.name)))
         .collect()
 }
 
@@ -1899,13 +1884,15 @@ mod tests {
         let cfg = dir.path().join("config.toml");
         let connected = ConnectedSources::default();
 
-        let on = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
-        assert_eq!(on.outcome(), Outcome::Connected);
-        assert!(connected.is_connected("copilot"));
-        assert!(is_connected(&cfg, "copilot"));
+        with_copilot(|| {
+            let on = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
+            assert_eq!(on.outcome(), Outcome::Connected);
+            assert!(connected.is_connected("copilot"));
+            assert!(is_connected(&cfg, "copilot"));
 
-        let again = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
-        assert_eq!(again.outcome(), Outcome::NoOp, "a retry changes nothing");
+            let again = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
+            assert_eq!(again.outcome(), Outcome::NoOp, "a retry changes nothing");
+        });
 
         let off = device_change(&cfg, &connected, "dev", "copilot", false).unwrap();
         assert_eq!(off.outcome(), Outcome::Disconnected);
@@ -1972,12 +1959,14 @@ mod tests {
         let reason = connect_source(&cfg, &connected, "copilot").unwrap_err();
         assert!(format!("{reason:#}").contains("sentinel"), "{reason:#}");
 
-        let failed = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
-        assert_eq!(failed.outcome(), Outcome::Failed);
-        let said = failed.line("Copilot CLI");
-        assert!(said.contains("`pixtuoid connect copilot`"), "{said}");
-        let line = serde_json::to_string(&Answer::Changed(failed)).unwrap();
-        assert!(!line.contains("sentinel"), "{line}");
+        with_copilot(|| {
+            let failed = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
+            assert_eq!(failed.outcome(), Outcome::Failed);
+            let said = failed.line("Copilot CLI");
+            assert!(said.contains("`pixtuoid connect copilot`"), "{said}");
+            let line = serde_json::to_string(&Answer::Changed(failed)).unwrap();
+            assert!(!line.contains("sentinel"), "{line}");
+        });
     }
 
     /// On every path a change takes, its token is the answer's outcome.
@@ -2004,11 +1993,14 @@ mod tests {
         ];
         let mut answers = Vec::new();
         let out = crate::test_capture::capture(|| {
-            for (cfg, source, on, target) in asks {
-                let target_of = |sid: &str| target.or_else(|| by_source(sid));
-                let answer = device_change_with(cfg, &connected, "a1b2c3d4", source, on, target_of);
-                answers.push(answer);
-            }
+            with_copilot(|| {
+                for (cfg, source, on, target) in asks {
+                    let target_of = |sid: &str| target.or_else(|| by_source(sid));
+                    let answer =
+                        device_change_with(cfg, &connected, "a1b2c3d4", source, on, target_of);
+                    answers.push(answer);
+                }
+            });
         });
         let outcomes: Vec<_> = answers.iter().flatten().map(Changed::outcome).collect();
         use Outcome::{Connected, Disconnected, Failed, NoOp};
@@ -2096,32 +2088,6 @@ mod tests {
     }
 
     #[test]
-    fn a_change_rewrites_sources_as_exactly_the_flag_only_sources_that_are_on() {
-        let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
-        std::fs::write(
-            &cfg,
-            "theme = \"x\"\n[sources]\nantigravity = true\nclaude-code = true\ncodex = false\n",
-        )
-        .unwrap();
-        connect(&cfg, "copilot").unwrap();
-        let app = config::load(&cfg, &mut Vec::new());
-        assert_eq!(app.sources, flags(&[("copilot", true)]).sources);
-        assert_eq!(
-            app.theme.as_deref(),
-            Some("x"),
-            "only [sources] is rewritten"
-        );
-
-        disconnect(&cfg, "copilot").unwrap();
-        let raw = std::fs::read_to_string(&cfg).unwrap();
-        assert!(
-            !raw.contains("[sources]"),
-            "an all-off table is dropped: {raw}"
-        );
-    }
-
-    #[test]
     fn a_hook_change_never_opens_pixtuoids_own_config() {
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("config.toml");
@@ -2135,15 +2101,20 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_flag_only_cli_is_detected_by_the_dir_pixtuoid_watches() {
+    /// Run `then` where Copilot, whose dir pixtuoid watches, is installed.
+    fn with_copilot(then: impl FnOnce()) {
         let home = tempfile::tempdir().unwrap();
         temp_env::with_var("COPILOT_HOME", Some(home.path()), || {
             assert!(!detect().contains(&"copilot"));
             std::fs::create_dir(pixtuoid_core::source::resolved_source_root("copilot").unwrap())
                 .unwrap();
-            assert!(detect().contains(&"copilot"));
+            then();
         });
+    }
+
+    #[test]
+    fn a_flag_only_cli_is_detected_by_the_dir_pixtuoid_watches() {
+        with_copilot(|| assert!(detect().contains(&"copilot")));
     }
 
     #[test]

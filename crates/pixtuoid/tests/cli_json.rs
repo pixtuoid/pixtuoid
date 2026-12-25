@@ -6,10 +6,8 @@
 //! Determinism: the goldens are a function of the REGISTRY, not of what's
 //! installed on the test machine — SO LONG AS the environment is fully isolated,
 //! which is why every arm clears the env and points HOME at an empty tempdir.
-//! Every row is then `connected: false` (no hooks installed, no flag set), so
-//! `cli_present` is the only field that varies,
-//! and it splits on registry shape: a target-bearing source probes absent in the
-//! empty HOME → `false`, a no-target one has no target to probe → `true`.
+//! Every row is then `connected: false` (no hooks installed, no flag set) and
+//! `cli_present: false` (nothing in the empty HOME).
 //! Unix-only: the Windows home-var isolation differs and can't be verified here.
 #![cfg(unix)]
 

@@ -487,6 +487,9 @@ async fn pair_lists_the_paired_devices_and_forgets_one_by_its_listed_id() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_device_connects_a_cli_over_pinned_tls() {
     let world = World::new();
+    // Copilot counts as detected by the dir pixtuoid watches.
+    let home = std::path::Path::new(world.env.var_os("HOME").expect("a sandboxed home"));
+    std::fs::create_dir_all(home.join(".copilot/session-state")).expect("its dir");
     let (_server, port) = world.serve();
     let link = world.pair(port);
     let mut device = Device::connect(&link).await;

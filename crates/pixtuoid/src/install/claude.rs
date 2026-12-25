@@ -33,7 +33,7 @@ pub(crate) const EVENTS: &[&str] = &[
 /// The settings key a user-scope install is recorded under.
 const ENABLED_PLUGINS: &str = "enabledPlugins";
 /// The one `claude plugin marketplace add` declares a local marketplace's dir under
-/// (<https://code.claude.com/docs/en/settings-reference#extraknownmarketplaces>).
+/// (<https://code.claude.com/docs/en/plugins/loading#check-which-stage-a-plugin-reached>).
 const MARKETPLACES: &str = "extraKnownMarketplaces";
 /// The `claude plugin` subcommand that installs one.
 const INSTALL: &str = "install";

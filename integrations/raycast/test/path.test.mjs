@@ -29,6 +29,14 @@ test("a child finds what only the user's shell has on its PATH", async () => {
   assert.equal(onPath("some-cli"), join(dir, "some-cli"));
 });
 
+// iTerm2's zsh integration leaves one
+// (https://github.com/gnachman/iTerm2-shell-integration/blob/4f464bce7ebcdec8c97a680c24b499c7cc186c6b/shell_integration/zsh#L668).
+test("a line an rc file leaves unfinished doesn't hide the shell's PATH", async () => {
+  const dir = scratch();
+  await adoptShellPath(shellWith(`printf title\nexport PATH='${dir}':"$PATH"`));
+  assert.ok(process.env.PATH.startsWith(`${dir}:`), process.env.PATH);
+});
+
 test("a shell that gives no PATH leaves the one there was", async () => {
   await adoptShellPath(shellWith("exit 1"));
   assert.ok(process.env.PATH.startsWith(`${RAYCASTS}:`), process.env.PATH);

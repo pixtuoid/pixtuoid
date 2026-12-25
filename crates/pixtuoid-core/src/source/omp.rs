@@ -551,6 +551,7 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 /// [`engines`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/package.json#L57-L59)
 /// requires is [`bun_dotenv::parse`], then only NUL-free values
 /// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
+/// Its filter of names is left out, since it drops none that the overlay reads.
 /// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
 /// upstream lets it OVERRIDE an explicit `PI_` key. The pairs keep the object's
 /// order: on Windows two of its keys can name one var, and the overlay's first
@@ -2491,7 +2492,7 @@ mod tests {
                 &exists("/xdg/omp")
             ),
             Some(PathBuf::from("/custom/agent/sessions")),
-            "an agent-dir override makes isDefault false, which disables XDG"
+            "an agent dir other than the default makes isDefault false, which disables XDG"
         );
         assert_eq!(
             resolve_omp_sessions_dir(

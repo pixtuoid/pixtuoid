@@ -265,20 +265,14 @@ fn a_disconnected_row_shows_no_health_line() {
 
 #[test]
 fn build_rows_honors_the_connected_set() {
-    let mut set = HashSet::new();
-    set.insert("copilot".to_string()); // no-target → flag alone drives it
-    let rows = build_rows(&set, "");
-    let cp = rows.iter().find(|r| r.source_id == "copilot").unwrap();
-    assert_eq!(cp.state, ConnState::Connected);
-    for r in &rows {
-        if r.source_id != "copilot" {
-            assert_ne!(
-                r.state,
-                ConnState::Connected,
-                "source {:?} not in the set but rendered Connected",
-                r.source_id
-            );
-        }
+    let set: HashSet<String> = ["copilot".to_string()].into();
+    for r in build_rows(&set, "") {
+        // Whether its CLI is here depends on the machine.
+        let on = matches!(
+            r.state,
+            ConnState::Connected | ConnState::NoCli { connected: true }
+        );
+        assert_eq!(on, set.contains(r.source_id), "{}", r.source_id);
     }
 }
 

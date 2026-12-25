@@ -31,8 +31,10 @@ const IN_BUFFER_SIZE: u32 = 1 << 20;
 /// Our user only, as `unix.rs`'s `Listener::bind` leaves the socket: a pipe's
 /// default DACL grants read to Everyone and the anonymous account
 /// (<https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights>).
-/// Never `OW`, the owner: an elevated process's is the Administrators group, which
-/// refuses the same user's unelevated CLIs.
+/// Never `OW`, the owner:
+/// [an elevated process's is the Administrators group](https://devblogs.microsoft.com/oldnewthing/20150610-00/?p=45411),
+/// which the same user's unelevated CLIs hold
+/// [for deny checks only](https://learn.microsoft.com/en-us/windows/win32/secauthz/sid-attributes-in-an-access-token).
 pub(crate) fn our_user_only() -> std::io::Result<SecurityDescriptor> {
     // SAFETY: the pseudo-handle needs no close.
     let user = unsafe { token_info(GetCurrentProcess(), TokenUser) }

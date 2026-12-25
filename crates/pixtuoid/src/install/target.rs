@@ -330,8 +330,8 @@ pub(crate) struct HostRegistration {
     /// Deregister the plugin and delete its files, `config` included; an
     /// unreachable CLI leaves both in place.
     pub unregister: fn(config: &Path) -> Result<Unregistered>,
-    /// Whether the CLI reports the plugin around the owned primary `config` installed
-    /// and enabled.
+    /// Whether the CLI reports the plugin installed and enabled, and, where it loads the
+    /// plugin in place, from around the owned primary `config`.
     pub is_registered: fn(config: &Path) -> Result<bool>,
     /// The dir the CLI keeps the state its own commands write.
     pub home: fn() -> Result<PathBuf>,

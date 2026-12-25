@@ -2035,7 +2035,7 @@ fn claude_verify_flags_an_unregistered_plugin_and_a_moved_one() {
         )
         .unwrap();
         let off = format!(
-            "the pixtuoid plugin is not installed and enabled in {}",
+            "this pixtuoid's plugin is not installed and enabled in {}",
             CLAUDE.display_name()
         );
         let added_from = |root: &std::path::Path| {
@@ -2320,7 +2320,7 @@ fn codex_verify_flags_a_disabled_plugin() {
         .unwrap();
         let v = verify_installed(&CODEX, &hooks);
         let off = format!(
-            "the pixtuoid plugin is not installed and enabled in {}",
+            "this pixtuoid's plugin is not installed and enabled in {}",
             CODEX.display_name()
         );
         assert!(v.issues.contains(&off), "{:?}", v.issues);
@@ -2614,7 +2614,7 @@ fn a_half_done_hermes_reload_is_finished_by_the_next() {
         assert!((r.pending)().unwrap());
         let v = verify_installed(&HERMES, &(HERMES.default_config_path)().unwrap());
         let off = format!(
-            "the pixtuoid plugin is not installed and enabled in {}",
+            "this pixtuoid's plugin is not installed and enabled in {}",
             HERMES.display_name()
         );
         assert!(v.issues.contains(&off), "{:?}", v.issues);
@@ -2803,7 +2803,7 @@ fn reasonix_verify_flags_a_disabled_plugin_and_a_moved_one() {
         )
         .unwrap();
         let off = format!(
-            "the pixtuoid plugin is not installed and enabled in {}",
+            "this pixtuoid's plugin is not installed and enabled in {}",
             REASONIX.display_name()
         );
         let state = std::fs::read_to_string(reasonix_packages()).unwrap();

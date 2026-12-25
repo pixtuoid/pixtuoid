@@ -200,7 +200,7 @@ fn sync_parent_after_rename(path: &Path) {
     }
 }
 
-/// Read raw config content, following symlinks; "" for a missing file. For a
+/// Read a config's text, following symlinks; "" for a missing file. For a
 /// locked read→merge→write round use [`ConfigLock::read`] instead, so the read
 /// shares the guard's pinned resolution.
 pub(crate) fn read_config(path: &Path) -> Result<String> {
@@ -213,7 +213,8 @@ fn read_resolved(target: &Path) -> Result<String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         read => read.with_context(|| format!("reading {}", target.display()))?,
     };
-    // An editor's byte order mark, which no parser of these configs takes.
+    // An editor's byte order mark, no start of a value to serde_json
+    // (https://github.com/serde-rs/json/blob/v1.0.157/src/de.rs#L1573).
     Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }
 
@@ -1382,7 +1383,8 @@ mod tests {
         );
     }
 
-    /// Linux's filesystems take such a name, macOS's refuse it.
+    /// Linux only: APFS refuses such a name
+    /// (<https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/FAQ/FAQ.html>).
     #[cfg(target_os = "linux")]
     #[test]
     fn a_config_under_a_home_that_is_not_utf8_is_written() {

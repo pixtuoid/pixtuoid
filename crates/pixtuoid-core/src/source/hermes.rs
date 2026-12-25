@@ -127,10 +127,11 @@ pub fn hermes_home() -> Option<PathBuf> {
 }
 
 /// `root`, or the home of the profile `hermes profile use` last chose in it, as
-/// every `hermes` command resolves it
+/// a bare `hermes` command resolves it
 /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L380-L400>,
 /// <https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L388-L393>).
-/// A profile that is gone gets no fallback: `hermes` refuses to run there, and says why.
+/// A profile that is gone gets no fallback: the connect's own `hermes` command refuses it,
+/// and says why.
 fn active_profile_home(root: PathBuf) -> PathBuf {
     let chosen = std::fs::read_to_string(root.join("active_profile")).unwrap_or_default();
     let name = chosen.strip_prefix('\u{feff}').unwrap_or(&chosen);

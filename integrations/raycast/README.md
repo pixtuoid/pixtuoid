@@ -19,9 +19,9 @@ does **not** bundle the binary.
 Install the `pixtuoid` binary by any route of its [install guide](https://pixtuoid.dev/#install).
 
 The extension auto-detects it on your shell's `PATH`, then in the common
-Homebrew / Cargo / `~/.local/bin` locations, and Pixtuoid looks your agent CLIs
-up there too. If yours lives elsewhere, set **Pixtuoid Binary** in the extension
-preferences to its absolute path.
+Homebrew / Cargo / `~/.local/bin` locations. If it lives elsewhere, set
+**Pixtuoid Binary** in the extension preferences to its absolute path. Pixtuoid
+looks your agent CLIs up in the same places.
 
 ## How it works
 

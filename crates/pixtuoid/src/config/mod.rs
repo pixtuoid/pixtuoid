@@ -350,7 +350,9 @@ where
     };
     let before = doc.clone();
     mutate(&mut doc);
-    // toml_edit holds a line's trailing comment on its value, so a replaced value drops it.
+    // toml_edit holds a line's trailing comment on its value
+    // (https://github.com/toml-rs/toml/blob/v0.25.21/crates/toml_edit/src/repr.rs#L185-L187),
+    // so a replaced value drops it.
     for (key, old) in before.iter() {
         if let Some(old) = old.as_value()
             && let Some(new) = doc.get_mut(key).and_then(toml_edit::Item::as_value_mut)
@@ -397,29 +399,16 @@ pub(crate) fn save_version(path: &Path, version: &str) -> Result<()> {
     })
 }
 
-/// Rewrite `[sources]` as exactly the `ids` that are on once `changed` is as given,
-/// each `= true`, dropping the table when none is. The current flags are read
-/// under the config lock, so a concurrent writer's change survives.
-pub(crate) fn save_flag_sources(path: &Path, ids: &[&str], changed: (&str, bool)) -> Result<()> {
+/// Set `sid`'s flag in `[sources]`, where one that is off is no key.
+pub(crate) fn save_source_flag(path: &Path, sid: &str, on: bool) -> Result<()> {
     update_config(path, |doc| {
-        let mut table = toml_edit::Table::new();
-        for &sid in ids {
-            let on = if sid == changed.0 {
-                changed.1
-            } else {
-                doc.get("sources")
-                    .and_then(|s| s.get(sid))
-                    .and_then(toml_edit::Item::as_bool)
-                    == Some(true)
-            };
-            if on {
-                table[sid] = toml_edit::value(true);
-            }
-        }
-        if table.is_empty() {
-            doc.as_table_mut().remove("sources");
-        } else {
-            doc["sources"] = toml_edit::Item::Table(table);
+        if on {
+            doc["sources"][sid] = toml_edit::value(true);
+        } else if let Some(flags) = doc
+            .get_mut("sources")
+            .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            flags.remove(sid);
         }
     })
 }
