@@ -174,6 +174,10 @@ impl std::fmt::Debug for JsonlWatcher {
 
 const DEFAULT_INITIAL_WINDOW: Duration = Duration::from_secs(3600);
 
+/// How far a sprite may lag a transcript that only a look at the file itself shows
+/// has grown. A quiet one costs an open and a close each time.
+const HELD_OPEN_INTERVAL: Duration = Duration::from_secs(1);
+
 /// Test-only seam: forces every recursive root watch in this process onto a
 /// polling backend (`notify::PollWatcher`) at `interval`, instead of the native
 /// FSEvents/inotify watcher. Set once — later calls are ignored. Integration
@@ -448,6 +452,8 @@ impl JsonlWatcher {
         poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         // An interval's first tick completes immediately; the seed already scanned.
         poll.tick().await;
+        let mut held_open = tokio::time::interval(HELD_OPEN_INTERVAL);
+        held_open.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
 
         loop {
             let source_arc = source_arc.clone();
@@ -480,6 +486,22 @@ impl JsonlWatcher {
                     root_watch.reconcile_logged(Wake::Poll).await;
                     self.run_scan_pass(&ctx, &mut scan_state, exit_watch.as_ref(), decoders)
                         .await;
+                }
+                // NTFS reports a write to a file its writer holds open only once a handle
+                // on it closes (https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813).
+                // No `Follower`: the open-fd probe its release rides is a no-op here, and a
+                // look needs none.
+                _ = held_open.tick(), if cfg!(windows) && self.writer_holds_open => {
+                    let claimed: Vec<PathBuf> = seen_sessions
+                        .lock()
+                        .await
+                        .iter()
+                        .filter(|(_, sight)| matches!(sight, Sight::Claimed(_)))
+                        .map(|(path, _)| path.clone())
+                        .collect();
+                    for path in claimed {
+                        walk_jsonl(&path, decoders, &ctx, false).await;
+                    }
                 }
                 Some(pid) = exit_rx.recv() => {
                     // `pid_died` translates through the pid→ids binding AND disarms

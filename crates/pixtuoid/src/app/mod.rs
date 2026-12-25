@@ -21,6 +21,10 @@ use clap::Parser;
 /// The subcommand's failure, which `main` reports through
 /// [`crate::report_fatal`].
 pub fn run() -> Result<()> {
+    // Asking is what turns a classic console's color codes on, stderr's log lines
+    // included.
+    #[cfg(windows)]
+    let _ = crossterm::ansi_support::supports_ansi();
     crash::install_crash_hook();
     let (log_level, cmd) = Cli::parse().cmd_or_default();
 

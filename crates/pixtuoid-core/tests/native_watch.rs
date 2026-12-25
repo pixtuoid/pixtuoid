@@ -309,10 +309,9 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 /// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>).
 /// Each source's own poll is `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
 ///
-/// Not on Windows: NTFS reports a held-open file's writes "when the last
-/// handle to a file object is closed"
-/// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>), and
-/// the open-fd probe the tail's release rides is a no-op there.
+/// Not on Windows, where first lines written to a file already held open wait for the
+/// poll: only a claimed transcript is looked at sooner, which
+/// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds.
 #[cfg(unix)]
 mod held_open {
     use std::io::Write;
@@ -485,6 +484,75 @@ mod held_open {
         assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
         handle.abort();
     }
+}
+
+/// omp publishes a new transcript by renaming it into place, then appends to it
+/// through one handle it keeps
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-storage.ts#L387-L391>),
+/// and NTFS reports such an append only once some handle on the file closes
+/// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>).
+#[tokio::test]
+async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
+    use std::io::Write;
+
+    use pixtuoid_core::source::Source;
+    use pixtuoid_core::source::omp::OmpSource;
+
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("sessions");
+    let project = root.join("--Users-me-proj--");
+    std::fs::create_dir_all(&project).unwrap();
+    let publish = |stem: &str| {
+        let head = serde_json::json!({
+            "type": "session", "version": 3, "id": stem,
+            "timestamp": "2026-10-26T00:00:00.000Z", "cwd": "/Users/me/proj"
+        });
+        let staged = project.join(format!("{stem}.tmp"));
+        let path = project.join(format!("{stem}.jsonl"));
+        std::fs::write(&staged, format!("{head}\n")).unwrap();
+        std::fs::rename(&staged, &path).unwrap();
+        path
+    };
+    let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
+    let handle = tokio::spawn(Box::new(OmpSource::single_root(root)).run(tx));
+
+    // Lower-case stems, which the Windows id fold leaves alone.
+    let canary = "01a1cafe-0000-7000-8000-0000000000b2";
+    publish(canary);
+    let canary_id = AgentId::from_parts("omp", canary);
+    collect_until(&mut rx, "the watch going live", |e| is_start(e, &canary_id)).await;
+    let stem = "01a10000-0000-7000-8000-0000000000b2";
+    let path = publish(stem);
+    let id = AgentId::from_parts("omp", stem);
+    collect_until(&mut rx, "the published transcript", |e| is_start(e, &id)).await;
+
+    // The registering walk's own handle, were it to close after the append,
+    // would report the append.
+    collect_for(&mut rx, TRAIL, "past the registering walk").await;
+    let activity = serde_json::json!({
+        "type": "message", "id": "m1", "parentId": null,
+        "timestamp": "2026-10-26T00:00:01.000Z",
+        "message": { "role": "assistant", "content": [
+            { "type": "toolCall", "id": "call_1", "name": "read",
+              "arguments": { "path": "NOTE.txt" } }
+        ] }
+    });
+    let mut held = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    held.write_all(format!("{activity}\n").as_bytes()).unwrap();
+    let is_activity =
+        |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
+    collect_until(
+        &mut rx,
+        "an append to the held-open transcript",
+        is_activity,
+    )
+    .await;
+    drop(held);
+    assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
+    handle.abort();
 }
 
 fn is_start(event: &AgentEvent, id: &AgentId) -> bool {
