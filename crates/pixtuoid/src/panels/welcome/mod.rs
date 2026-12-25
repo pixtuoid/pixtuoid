@@ -12,7 +12,7 @@ mod tests;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WelcomeRow {
     pub source_id: &'static str,
-    /// 2-char badge id (`cc`/`cx`/…) — the same one the dashboard/panel render.
+    /// 2-char tag (`cc`/`cx`/…) — the same one the dashboard/panel render.
     pub label_prefix: &'static str,
     pub display_name: String,
     pub checked: bool,

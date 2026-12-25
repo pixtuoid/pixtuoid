@@ -386,7 +386,7 @@ fn flat_rows(n: usize) -> Vec<DashboardRow> {
 }
 
 #[test]
-fn move_selection_steps_and_clamps_and_reanchors() {
+fn move_selection_steps_and_clamps() {
     let rows = flat_rows(3);
     let r = |i: usize| rows[i].agent_id;
     assert_eq!(move_selection(&rows, Some(r(0)), 1), Some(r(1)));
@@ -400,18 +400,6 @@ fn move_selection_steps_and_clamps_and_reanchors() {
         Some(r(0)),
         "clamp at top"
     );
-    assert_eq!(
-        move_selection(&rows, None, 1),
-        Some(r(0)),
-        "no selection -> first"
-    );
-    let gone = id("/p/gone.jsonl");
-    assert_eq!(
-        move_selection(&rows, Some(gone), 1),
-        Some(r(0)),
-        "vanished -> first"
-    );
-    assert_eq!(move_selection(&[], None, 1), None, "empty -> none");
 }
 
 #[test]

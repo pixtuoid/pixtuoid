@@ -852,6 +852,12 @@ mod tests {
         // Walking out, whatever it last did.
         let e = AgentId::from_transcript_path("/p/e.jsonl");
         seat(&mut reducer, &mut scene, e);
+        reducer.apply(
+            &mut scene,
+            AgentEvent::tool_use_start(e, Some("t2".into()), Some("Bash: ls".into())),
+            now,
+            Transport::Hook,
+        );
         scene.agents.get_mut(&e).expect("seated").exiting_at = Some(now);
 
         let summary = summarize(&scene);

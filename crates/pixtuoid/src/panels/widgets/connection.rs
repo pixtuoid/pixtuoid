@@ -36,7 +36,7 @@ const INDENT: &str = "  ";
 
 /// The column header, kept as one fn so the "Live" position can't drift from the
 /// data row. The two trailing spaces before "Live" mirror the fixed 2-col
-/// `health_flag` slot each data row carries — without them "Live" sits 2 cols
+/// health-flag slot each data row carries — without them "Live" sits 2 cols
 /// left of its data.
 fn column_header() -> String {
     format!("  {:<CLI_W$}{:<CONN_W$}  Live", "CLI", "Connection")
@@ -340,27 +340,6 @@ mod tests {
                 .style
                 .add_modifier
                 .contains(Modifier::REVERSED)
-        );
-    }
-
-    /// Selected, a blank shows its ink as a block, so a healthy row's empty
-    /// flag slot takes none of a warning's.
-    #[test]
-    fn a_healthy_row_wears_no_warning() {
-        let r = row("codex", "cx", ConnState::Connected);
-        let live = LiveInfo::default();
-        let line = connection_line(
-            &r,
-            &live,
-            true,
-            SystemTime::UNIX_EPOCH,
-            CONNECTION_POPUP_W,
-            &NORMAL,
-        );
-        let warn = Some(to_color(NORMAL.ui.label_warn));
-        assert!(
-            line.spans.iter().all(|span| span.style.fg != warn),
-            "{line:?}"
         );
     }
 

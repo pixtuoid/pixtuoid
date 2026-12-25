@@ -121,7 +121,7 @@ fn connection_panel_renders_both_facets_borderless() {
 }
 
 /// The Sources panel open on one row, `reasonix` in `state` with `health`.
-fn health_panel(state: ConnState, health: Health) -> String {
+fn one_source(state: ConnState, health: Option<Health>) -> ratatui::buffer::Buffer {
     use crate::panels::connection::{ConnectionRow, LiveInfo};
     let mut r = build(120, 44, vec![]);
     let scene = scene_with(vec![], 16);
@@ -133,7 +133,7 @@ fn health_panel(state: ConnState, health: Health) -> String {
             state,
             config_path: Some(std::path::PathBuf::from("~/.reasonix/settings.json")),
             target: None,
-            health: Some(health),
+            health,
         },
         LiveInfo::default(),
     )];
@@ -150,7 +150,27 @@ fn health_panel(state: ConnState, health: Health) -> String {
         t0(),
     );
     r.render(&scene, t0()).unwrap();
-    frame_text(r.frame_buffer())
+    r.frame_buffer().clone()
+}
+
+/// [`one_source`]'s text, with `health` to report.
+fn health_panel(state: ConnState, health: Health) -> String {
+    frame_text(&one_source(state, Some(health)))
+}
+
+/// A reversed blank shows its ink as a block, so the selected row's empty flag
+/// slot takes none of a warning's.
+#[test]
+fn a_healthy_selected_source_shows_no_warning() {
+    use ratatui::style::Modifier;
+    let frame = one_source(ConnState::Connected, None);
+    let mut selected = (frame.content().iter())
+        .filter(|c| c.modifier.contains(Modifier::REVERSED))
+        .peekable();
+    assert!(selected.peek().is_some(), "premise: a row is selected");
+    let ui = &pixtuoid_scene::theme::NORMAL.ui;
+    let warn = crate::panels::widgets::to_color(ui.label_warn);
+    assert!(selected.all(|c| c.fg != warn));
 }
 
 #[test]

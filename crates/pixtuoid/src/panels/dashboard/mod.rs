@@ -150,20 +150,16 @@ fn row_for(
 }
 
 /// Move the selection one visible row up (`dir = -1`) or down (`dir = +1`),
-/// clamped at the ends.
+/// clamped at the ends; `None` where `current` has no row, which
+/// [`reanchor_selection`] gives it.
 pub(crate) fn move_selection(
     rows: &[DashboardRow],
     current: Option<AgentId>,
     dir: i32,
 ) -> Option<AgentId> {
-    if rows.is_empty() {
-        return None;
-    }
-    let new_idx = match current.and_then(|c| rows.iter().position(|r| r.agent_id == c)) {
-        Some(i) => (i as i32 + dir).clamp(0, rows.len() as i32 - 1) as usize,
-        None => 0,
-    };
-    Some(rows[new_idx].agent_id)
+    let at = rows.iter().position(|r| Some(r.agent_id) == current)?;
+    let to = (at as i32 + dir).clamp(0, rows.len() as i32 - 1) as usize;
+    Some(rows[to].agent_id)
 }
 
 /// The selection `rows` can show: `current`, else the nearest lead over it that

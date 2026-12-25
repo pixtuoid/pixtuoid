@@ -246,7 +246,7 @@ pub fn for_hit(
     }
 }
 
-/// An agent's card: its badge, label and suffix, then its state and
+/// An agent's card: its source's tag, label and suffix, then its state and
 /// tool, what it works on, under whom, where, on which model, and its
 /// session's stats. An exiting agent shows none of the live affordances: the
 /// walking-out slot keeps its Running/RequiresAction payload, so the exiting-first

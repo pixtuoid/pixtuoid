@@ -137,9 +137,9 @@ fn dashboard_line(
         Style::default()
     };
 
-    let prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
+    let label_prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
 
-    let [marker, tag] = source_tag(prefix, theme);
+    let [marker, tag] = source_tag(label_prefix, theme);
     Line::from(vec![
         marker,
         tag,
