@@ -818,7 +818,6 @@ impl Reducer {
         };
         let over: Vec<Arc<str>> = (self.corr.calls.pending(&agent_id))
             .take_while(|p| **p.call != *call)
-            .filter(|p| !p.seen_on(Transport::Jsonl))
             .filter(|p| p.tool_name.is_some_and(|tool| source.asks(tool)))
             .map(|p| Arc::clone(p.call))
             .collect();

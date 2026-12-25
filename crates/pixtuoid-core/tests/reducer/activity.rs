@@ -1305,16 +1305,29 @@ fn asking(calls: &[&str], at: SystemTime) -> (Reducer, SceneState, AgentId) {
     (r, scene, id)
 }
 
+/// The rollout names a question the model asked directly, in a line read before
+/// or after the next call's hook.
 #[test]
 fn a_question_codex_refused_ends_at_its_agents_next_call() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (mut r, mut scene, id) = asking(&["q1"], t0);
-    let next = pending(id, "c1", "Bash", "t1");
-    apply(&mut r, &mut scene, next, t0, Transport::Hook);
-    assert!(!requires_action(&scene, id), "q1 was refused");
-    let late = question(id, "q1");
-    apply(&mut r, &mut scene, late, t0, Transport::Hook);
-    assert!(!requires_action(&scene, id), "q1 is over");
+    for named_first in [true, false] {
+        let (mut r, mut scene, id) = asking(&["q1"], t0);
+        let (q1, tool) = ("q1".into(), "request_user_input".into());
+        let named = AgentEvent::tool_use_start(id, Some(q1), Some(tool));
+        let next = pending(id, "c1", "Bash", "t1");
+        let mut events = [(named, Transport::Jsonl), (next, Transport::Hook)];
+        if !named_first {
+            events.reverse();
+        }
+        for (ev, from) in events {
+            apply(&mut r, &mut scene, ev, t0, from);
+        }
+        let between_items = ActivityState::Running { item: None };
+        assert_eq!(
+            scene.agents[&id].state, between_items,
+            "named first: {named_first}"
+        );
+    }
 }
 
 #[test]
@@ -1367,21 +1380,6 @@ fn a_codex_question_waits_through_what_its_agent_did_not_call_next() {
         apply(&mut r, &mut scene, ev, t0, Transport::Hook);
         assert!(requires_action(&scene, id), "{call} of {agent:?}");
     }
-}
-
-/// The model's own question holds codex's direct calls, not those an earlier
-/// cell still makes, and the rollout names it.
-#[test]
-fn a_codex_question_the_rollout_names_waits_through_a_cells_call() {
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (mut r, mut scene, id) = asking(&["q1"], t0);
-    let (q1, tool) = (Some("q1"), Some("request_user_input"));
-    tool_use_start(&mut r, &mut scene, id, q1, tool, t0, Transport::Jsonl);
-    let next = pending(id, "c1", "Bash", "t1");
-    apply(&mut r, &mut scene, next, t0, Transport::Hook);
-    assert!(requires_action(&scene, id), "q1 still waits");
-    tool_use_end(&mut r, &mut scene, id, q1, t0, Transport::Jsonl);
-    assert!(!requires_action(&scene, id), "the rollout ended q1");
 }
 
 #[test]
