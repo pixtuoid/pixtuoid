@@ -73,7 +73,7 @@ fn coffee_persists_through_floor_transition() {
         .collect();
 
     // Pass 1 (scratch): find the first frame where the NORMAL render path detects a
-    // floor-0 wanderer walking back from the pantry.
+    // floor-0 wanderer at the pantry.
     let mut scratch = build(100, 40, vec![]);
     let mut now = t0();
     scratch.render(&scene, now).unwrap();

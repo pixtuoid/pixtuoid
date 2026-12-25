@@ -316,8 +316,8 @@ fn routed_pose(
             Some(ReEnter::Live(at)) => departure(at, walk, (approach, chair_settle)),
             _ => (door, None),
         };
-        // An office shown again after another cancels an exit with the state as
-        // old as before, which reads as no fresh start.
+        // A cancelled exit can leave the state's start as it was, and
+        // `advance_wander` would then take the cut-short trip up again.
         walk.wander = WanderState::fresh();
         walk.entry = Some(WalkLeg::set_off(
             &mut rctx.planner,
