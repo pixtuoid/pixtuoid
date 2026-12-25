@@ -64,7 +64,7 @@ test(
     for (const [script, mode] of /** @type {const} */ ([
       // Found by the override but not executable, so starting it fails.
       ["#!/bin/sh\n", 0o644],
-      // As macOS ends a truncated binary.
+      // Starts, and is killed.
       ["#!/bin/sh\nkill -9 $$\n", 0o755],
     ])) {
       writeFileSync(bin, script);

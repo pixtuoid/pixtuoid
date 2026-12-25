@@ -261,8 +261,10 @@ test(
       assert.equal(r.status, status, `${which}: ${r.stderr}`);
       assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
       const [pid, name, ...rest] = readFileSync(record, "utf8").split("\n");
+      // A shell in the launcher's place has its pid; one it started doesn't.
       const found =
         Number(pid) === process.pid ? "whoever ran the launcher"
+        : Number(pid) !== r.pid ? "a child of the launcher"
         : /sh$/.test(name) ? "a shell"
         : "the launcher";
       assert.equal(found, parent, `${which}: the binary's parent, ${name}`);
