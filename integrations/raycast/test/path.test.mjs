@@ -34,7 +34,7 @@ test("a child finds what only the user's shell has on its PATH", async () => {
 // and a trap that sets the terminal's title prints before each command.
 test("nothing an rc file prints hides the shell's PATH", async () => {
   const [home, dir] = [scratch(), scratch()];
-  const rc = `export PATH='${dir}':"$PATH"\ntrap 'printf "title %s" "$BASH_COMMAND"' DEBUG\nprintf title\n`;
+  const rc = `export PATH='${dir}':"$PATH"\ntrap 'echo -ne "\\033]0;$BASH_COMMAND\\007"' DEBUG\nprintf title\n`;
   writeFileSync(join(home, ".bash_profile"), rc);
   process.env.HOME = home;
   await adoptShellPath("/bin/bash");

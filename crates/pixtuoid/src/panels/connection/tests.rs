@@ -86,7 +86,7 @@ fn build_rows_from_state_follows_connected_set_with_nocli_override() {
         present(true),          // present + connected → Connected
         present(false),         // present + unbound → Disconnected
         absent(true),           // CLI absent → NoCli even if it is still connected
-        no_target(true, true),  // the same for a source with no install target
+        no_target(true, true),  // no install target, present + connected → Connected
         no_target(true, false), // → Disconnected
         no_target(false, true), // → NoCli
     ]);
