@@ -143,7 +143,7 @@ expression: l.waypoints
     },
     Waypoint {
         pos: Point {
-            x: 12,
+            x: 10,
             y: 75,
         },
         kind: MeetingChair,
@@ -154,7 +154,7 @@ expression: l.waypoints
     },
     Waypoint {
         pos: Point {
-            x: 30,
+            x: 32,
             y: 75,
         },
         kind: MeetingChair,
@@ -231,7 +231,7 @@ expression: l.waypoints
     },
     Waypoint {
         pos: Point {
-            x: 12,
+            x: 10,
             y: 131,
         },
         kind: MeetingChair,
@@ -242,7 +242,7 @@ expression: l.waypoints
     },
     Waypoint {
         pos: Point {
-            x: 30,
+            x: 32,
             y: 131,
         },
         kind: MeetingChair,
