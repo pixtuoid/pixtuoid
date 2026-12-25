@@ -1331,8 +1331,8 @@ fn a_question_codex_refused_ends_at_its_agents_next_call() {
     }
 }
 
-/// A call waits for the cell before it in its response, so the rollout can name
-/// it before that cell asks.
+/// A direct call waits for the cell before it (codex's `asking_calls_run_alone`),
+/// so the rollout can name it before that cell asks.
 #[test]
 fn a_question_codex_refused_ends_at_a_call_the_rollout_named_before_it() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -1421,7 +1421,9 @@ fn a_question_whose_refusal_would_report_its_end_waits_through_the_next_call() {
     assert!(requires_action(&scene, id), "q1 still waits");
 }
 
-/// Two commands run side by side, so one's start answers no approval.
+/// Two commands run side by side
+/// (`codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:172-174` at
+/// rust-v0.180.0), so one's start answers no approval.
 #[test]
 fn a_codex_approval_waits_through_its_agents_next_call() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
