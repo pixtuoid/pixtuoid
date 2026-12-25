@@ -505,7 +505,6 @@ fn spot_claims(walks: &HashMap<AgentId, WalkState>, exclude: AgentId) -> SpotCla
     claims
 }
 
-/// One end of a walk leg.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LegEnd {
     /// The cell the router's way ends at.
@@ -516,13 +515,11 @@ pub(crate) struct LegEnd {
 }
 
 impl LegEnd {
-    /// On its feet at `cell`.
     pub(crate) fn standing(cell: Point) -> Self {
         Self { cell, seat: None }
     }
 }
 
-/// One walk leg to plan.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LegPlan {
     pub(crate) from: LegEnd,
@@ -534,9 +531,7 @@ pub(crate) struct LegPlan {
 /// What a frame plans its walk legs with.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Planner<'a> {
-    /// What routes a leg.
     pub(crate) router: &'a dyn Router,
-    /// How much of the office moves.
     pub(crate) motion: Motion,
 }
 
@@ -551,7 +546,6 @@ impl Planner<'_> {
         }
     }
 
-    /// `id`'s walk on `plan`, set off now.
     pub(crate) fn leg(self, layout: &SceneLayout, id: AgentId, plan: LegPlan) -> WalkLeg {
         let LegPlan { from, to, intent } = plan;
         let aim = jitter_aim(id, to.cell);
@@ -569,7 +563,6 @@ impl Planner<'_> {
         }
     }
 
-    /// `id`'s one-shot walk on `plan`, armed at `started_at`.
     pub(crate) fn one_shot(
         self,
         layout: &SceneLayout,

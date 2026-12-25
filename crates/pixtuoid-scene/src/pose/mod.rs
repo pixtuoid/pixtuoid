@@ -65,7 +65,6 @@ impl<R: Router> RouteRig<R> {
         }
     }
 
-    /// `id` last drawn at `at`, walking or at a waypoint.
     pub(crate) fn draw_at(&mut self, id: AgentId, at: Point) {
         self.walks.entry(id).or_default().drawn_at = Some(at);
     }
@@ -86,7 +85,6 @@ impl<R: Router> RouteRig<R> {
     }
 }
 
-/// A frame's draw of an agent.
 #[derive(Debug, Clone)]
 pub(crate) struct Drawn {
     pub(crate) pose: Pose,
@@ -106,7 +104,6 @@ impl Drawn {
         }
     }
 
-    /// At its waypoint, seated or on its feet, drawn at `at`.
     pub(crate) fn at_waypoint(pose: Pose, at: Point) -> Self {
         Self {
             pose,
@@ -115,7 +112,6 @@ impl Drawn {
         }
     }
 
-    /// On `leg`, `elapsed_ms` into it.
     pub(crate) fn walking(leg: &WalkLeg, elapsed_ms: u64) -> Self {
         let segment = leg.segment(elapsed_ms);
         Self {
