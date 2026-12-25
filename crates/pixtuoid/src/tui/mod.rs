@@ -178,6 +178,17 @@ struct Held {
 const BEGIN_SYNC: &[u8] = b"\x1b[?2026h";
 const END_SYNC: &[u8] = b"\x1b[?2026l";
 
+/// What ratatui writes for a frame that changes no cell, read off ratatui.
+static UNCHANGED: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+    use ratatui::backend::Backend as _;
+    let mut bytes = Vec::new();
+    let mut backend = CrosstermBackend::new(&mut bytes);
+    // Neither fails: a `Vec` takes every write.
+    let _ = backend.draw(std::iter::empty());
+    let _ = backend.hide_cursor();
+    bytes
+});
+
 impl FrameOut {
     /// `out`, a frame at a time; inside a synchronized update when `sync`.
     pub(crate) fn new(out: impl std::io::Write + Send + 'static, sync: bool) -> Self {
@@ -215,7 +226,8 @@ impl FrameOut {
         self.held().out = Box::new(std::io::sink());
     }
 
-    /// Write what was held since [`Self::begin`] in one write, and flush.
+    /// Write what was held since [`Self::begin`] in one write, and flush; a
+    /// frame that changes nothing isn't written.
     ///
     /// # Errors
     ///
@@ -223,7 +235,13 @@ impl FrameOut {
     pub(crate) fn present(&self) -> std::io::Result<()> {
         let mut held = self.held();
         held.holding = false;
-        if held.sync {
+        // A terminal draws its window again even for a write that changes no cell:
+        // <https://github.com/kovidgoyal/kitty/blob/1dadc7931b7ccfa1b05d2fbe044e1c094e766862/kitty/screen.c#L4145-L4150>,
+        // <https://github.com/ghostty-org/ghostty/blob/83fb95624b0439ee660c2679b43b38c8b63769cd/src/termio/Termio.zig#L714-L716>.
+        let drawn = held.frame.strip_prefix(BEGIN_SYNC).unwrap_or(&held.frame);
+        if drawn.is_empty() || drawn == UNCHANGED.as_slice() {
+            held.frame.clear();
+        } else if held.sync {
             held.frame.extend_from_slice(END_SYNC);
         }
         let Held { out, frame, .. } = &mut *held;
@@ -765,6 +783,39 @@ mod frame_out_tests {
                 2,
                 "outside a frame: straight through"
             );
+        }
+    }
+
+    /// A frame that changes no cell never reaches the terminal, which would
+    /// redraw its window for it: not even the first one after a change.
+    /// Unix-only, as `a_failed_restore_leaves_ratatui_nothing_to_retry_on_drop`.
+    #[cfg(unix)]
+    #[test]
+    fn a_frame_that_changes_nothing_is_not_written() {
+        use ratatui::{
+            Terminal, TerminalOptions, Viewport, backend::CrosstermBackend, layout::Rect,
+        };
+        for sync in [true, false] {
+            let tty = Tty::default();
+            let out = FrameOut::new(tty.clone(), sync);
+            let mut term = Terminal::with_options(
+                CrosstermBackend::new(out.clone()),
+                TerminalOptions {
+                    viewport: Viewport::Fixed(Rect::new(0, 0, 4, 1)),
+                },
+            )
+            .expect("a fixed viewport needs no size query");
+            let mut writes = |text: &str| {
+                out.begin();
+                term.draw(|f| f.render_widget(text, f.area()))
+                    .expect("drawn");
+                out.present().expect("presented");
+                std::mem::take(&mut tty.seen().writes).len()
+            };
+            assert_eq!(writes("a"), 1, "sync {sync}: the first frame");
+            assert_eq!(writes("a"), 0, "sync {sync}: nothing changed");
+            assert_eq!(writes("b"), 1, "sync {sync}: a change goes out");
+            assert_eq!(writes("b"), 0, "sync {sync}: nothing changed since");
         }
     }
 }
