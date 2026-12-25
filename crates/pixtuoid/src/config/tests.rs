@@ -362,8 +362,14 @@ fn config_path_xdg_home_and_relative_branches() {
 fn load_unreadable_path_returns_defaults() {
     let dir = tempfile::tempdir().unwrap();
     // A directory is an existing, non-NotFound, unreadable "file".
-    let cfg = load(dir.path(), &mut Vec::new());
+    let mut warnings = Vec::new();
+    let (cfg, degraded) = load_with_status(dir.path(), &mut warnings);
     assert!(cfg.theme.is_none());
+    assert!(degraded);
+    assert!(
+        warnings.iter().any(|w| w.contains("cannot read config")),
+        "{warnings:?}"
+    );
 }
 
 #[test]
@@ -733,7 +739,7 @@ fn save_version_refuses_to_overwrite_a_malformed_config() {
 fn save_preserves_comments_and_unknown_keys_byte_for_byte() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("config.toml");
-    let original = "# pixtuoid config — hand-tuned\ntheme = \"normal\"\nfuture-key = 1 # written by a newer pixtuoid\n\n[[pets]]\nkind = \"cat\" # the office cat\n";
+    let original = "# pixtuoid config — hand-tuned\ntheme = \"normal\" # or dracula\nfuture-key = 1 # written by a newer pixtuoid\n\n[[pets]]\nkind = \"cat\" # the office cat\n";
     std::fs::write(&p, original).unwrap();
 
     save_appearance(&p, "cyberpunk", None).unwrap();

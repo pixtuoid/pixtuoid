@@ -490,7 +490,7 @@ pub(crate) const CODEWHALE: Target = Target {
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "`codewhale install` leaves a plugin disabled and untrusted until `/plugin trust` and `/plugin enable` run in a session (`docs/PLUGINS.md:79-81,151-152` @ v0.10.2)",
+        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (`docs/PLUGINS.md:279-280`, `docs/HOOKS.md:32`, `docs/INSTALL.md:44-46` @ v0.10.6)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,

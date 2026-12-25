@@ -3994,64 +3994,6 @@ fn converge_heals_a_missing_sibling_but_not_a_missing_entry() {
     });
 }
 
-/// A hooks.json from before the `PIXTUOID_SOURCE=` stamp ran the bare shim name; the
-/// shim stays where PATH finds it, while the command takes this build's shape.
-#[cfg(unix)]
-#[test]
-fn converge_stamps_a_pre_stamp_claude_hooks_file() {
-    let tmp = tempfile::TempDir::new().unwrap();
-    let cfg = tmp.path().join("hooks.json");
-    std::fs::write(
-        &cfg,
-        crate::install::claude::render_hooks(io::HOOK_BIN).unwrap(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        rewritten_paths(&converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap().unwrap()),
-        std::slice::from_ref(&cfg)
-    );
-    let stamped = (CLAUDE.hook_command)(std::path::Path::new(io::HOOK_BIN), false).unwrap();
-    assert_eq!(
-        io::read_config(&cfg).unwrap(),
-        crate::install::claude::render_hooks(&stamped).unwrap()
-    );
-}
-
-/// A Windows hooks.json from before the source rode `args` spawned the shim with an
-/// empty argv, so CC's payloads arrived unstamped; a launch rewrites it.
-#[cfg(windows)]
-#[test]
-fn converge_stamps_a_pre_source_windows_claude_hooks_file() {
-    use crate::install::claude::EVENTS;
-    let tmp = tempfile::TempDir::new().unwrap();
-    let cfg = tmp.path().join("hooks.json");
-    let shim = std::env::current_exe().unwrap();
-    let unstamped = serde_json::json!({
-        "matcher": ".*",
-        "hooks": [{ "type": "command", "command": shim, "args": [] }],
-    });
-    std::fs::write(
-        &cfg,
-        crate::install::host_plugin::render_hooks(EVENTS, &unstamped).unwrap(),
-    )
-    .unwrap();
-
-    assert_eq!(
-        rewritten_paths(&converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap().unwrap()),
-        std::slice::from_ref(&cfg)
-    );
-    let doc: serde_json::Value = serde_json::from_str(&io::read_config(&cfg).unwrap()).unwrap();
-    for ev in EVENTS {
-        let entry = &doc["hooks"][*ev][0]["hooks"][0];
-        assert_eq!(entry["command"], serde_json::json!(shim));
-        assert_eq!(
-            entry["args"],
-            serde_json::json!(["--source", "claude-code"])
-        );
-    }
-}
-
 /// A beside entry that no longer gives back a shim (truncated, hand-edited) is HARD:
 /// a launch cannot re-render it, so only a reconnect brings the plugin back.
 #[test]

@@ -806,13 +806,12 @@ command = "echo hi"
     }
 
     #[test]
-    fn codewhale_events_pins_the_exact_registered_set() {
-        // The pinned bool is `env_mode`: flipping one silently changes whether
-        // `--event <name>` is baked into the installed command.
-        crate::install::assert_event_roster(
-            "CODEWHALE_EVENTS",
+    fn each_codewhale_event_keeps_its_env_mode() {
+        // Flipping one silently changes whether `--event <name>` is baked into the
+        // installed command.
+        assert_eq!(
             CODEWHALE_EVENTS,
-            &[
+            [
                 ("session_start", true),
                 ("message_submit", true),
                 ("tool_call_before", true),
@@ -822,7 +821,7 @@ command = "echo hi"
                 ("session_end", true),
                 ("subagent_spawn", false),
                 ("subagent_complete", false),
-            ],
+            ]
         );
     }
 }

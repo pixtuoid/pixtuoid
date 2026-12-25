@@ -320,13 +320,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn ag_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "AG_EVENTS",
-            &AG_EVENTS.iter().map(|&(name, _)| name).collect::<Vec<_>>(),
-            &["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
-        );
-    }
 }

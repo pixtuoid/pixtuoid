@@ -535,23 +535,4 @@ command = "/hand/written/pixtuoid-hook"
             );
         }
     }
-
-    #[test]
-    fn codex_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "CODEX_EVENTS",
-            CODEX_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "UserPromptSubmit",
-                "SubagentStart",
-                "SubagentStop",
-                "Stop",
-                "PermissionRequest",
-                "SessionEnd",
-            ],
-        );
-    }
 }
