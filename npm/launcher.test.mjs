@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The launcher shims' own failure paths; a binary that runs to its end is
-// generate.test.mjs's, over the packages it generates.
+// The launcher shims when something is wrong: the platform, the binary or the
+// working directory. generate.test.mjs runs them over the packages it generates.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

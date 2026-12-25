@@ -17,8 +17,8 @@ try {
     process.exit(0);
   }
   const args = process.argv.slice(2);
-  // Takes fd 2, the lowest one free. A shell can complain before its first
-  // command runs, so the script itself can't silence it.
+  // On Unix this takes fd 2, the lowest one free. A shell can complain before
+  // its first command runs, so the script itself can't silence it.
   fs.closeSync(2);
   fs.openSync(os.devNull, "w");
   // The native shim takes its nearest ancestor that isn't a shell for the agent
