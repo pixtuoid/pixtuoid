@@ -471,8 +471,8 @@ pub struct BoardContext<'a> {
     /// How long the office has been up.
     pub uptime_secs: u64,
     /// The drawn floor's `FloorPlace::of_floors`, `(floor, floors)` counted
-    /// from 1; `None` draws none. Yields second: the sign over the elevator
-    /// names the floor too.
+    /// from 1; `None` draws none. Yields second: the floor indicator over the
+    /// elevator names it too.
     pub of_floors: Option<(usize, usize)>,
     /// The day's count in words, which yields first when the row can't hold it.
     pub headline: Option<&'a str>,
@@ -1223,7 +1223,9 @@ mod tests {
         let whole = "up 12h34m  F1/2  \u{2b22}gw down";
         assert_eq!(row(crate::display::text::cells(whole).into()), whole);
         let narrower = usize::from(crate::display::text::cells(whole)) - 1;
-        assert_eq!(row(narrower), "up 12h34m  \u{2b22}gw down");
+        for room in [narrower, 0] {
+            assert_eq!(row(room), "up 12h34m  \u{2b22}gw down", "{room} cells");
+        }
     }
 
     fn board_of(today: Option<Today>) -> String {

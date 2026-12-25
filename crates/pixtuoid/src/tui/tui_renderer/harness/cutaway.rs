@@ -555,13 +555,13 @@ fn the_signs_text_keeps_inside_its_frame_on_every_cell() {
         38,
     ));
     for (w, h, lines) in [
-        // Narrower than a unit, so a line's first cell can start on the frame,
-        // and three places a row apart in the office skip one here.
-        (14, 28, 3),
+        // Narrower than a unit, so a line's first cell can start on the frame.
         (14, 34, 3),
         (15, 32, 3),
+        // And short, so three places a row apart in the office skip a row here.
         (7, 14, 3),
         (10, 20, 3),
+        (14, 28, 3),
         // Wider than a unit, so the sign holds fewer cells than it is units
         // wide.
         (14, 25, 3),

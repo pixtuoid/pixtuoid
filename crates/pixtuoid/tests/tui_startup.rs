@@ -158,7 +158,7 @@ impl Office {
     /// Start `run` (an [`common::isolated`] `run`) on a pty whose terminal
     /// replies with `answer`, each reply `link_rtt` after its query, in order,
     /// and wait until the office is past its queries and every reply is in.
-    /// Over ssh, where a `run` that names no look isn't asked for graphics: the
+    /// Over ssh, where a `run` that names no look doesn't ask for graphics: the
     /// truecolor and sync queries are its whole startup.
     fn start(mut run: std::process::Command, link_rtt: Duration, answer: Answer) -> Self {
         run.env("TERM", "xterm-256color")

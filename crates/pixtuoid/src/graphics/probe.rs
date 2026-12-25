@@ -95,7 +95,7 @@ impl Pick {
 
 impl Terminal {
     /// The terminal its own `name` gives. Where it gave none, `env` is trusted
-    /// for the two known to give none alone: a terminal inherits the
+    /// only to name Tabby or Hyper: any other terminal can have inherited the
     /// environment of the shell it was started from.
     fn of(name: Option<&str>, env: &TermEnv) -> Self {
         let Some(name) = name else {
@@ -664,7 +664,11 @@ mod tests {
     fn passthrough_is_read_only_for_a_tmux_clients_own_pane() {
         let carried = env("tmux-256color", "");
         assert!(!passthrough_off(&carried, || Some(false)));
-        assert!(passthrough_off(&client(carried), || Some(false)));
+        let own = TermEnv {
+            tmux_client: true,
+            ..carried
+        };
+        assert!(passthrough_off(&own, || Some(false)));
     }
 
     /// The same `TERM`/`TERM_PROGRAM` test ratatui-image applies.
