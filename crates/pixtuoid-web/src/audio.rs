@@ -3,15 +3,21 @@
 //! sink commands each tick for the site's WebAudio glue to flush.
 //!
 //! Time is a PARAMETER (`now_ms` from JS): the driver never reads a clock, and
-//! dt is CLAMPED — a backgrounded tab whose `now_ms` jumps seconds neither
-//! ramp-snaps a gain nor replays a keystroke backlog.
+//! a tick makes up at most [`HIDDEN_TICK`] of it, so a page back from a sleep
+//! doesn't replay a keystroke backlog.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use pixtuoid_scene::audio::bank::{AssetBank, Synthesis};
 use pixtuoid_scene::audio::mixer::LoopStem;
-use pixtuoid_scene::audio::{AudioEngine, AudioFrame, MAX_DT_S, OneShotPool, TickCommands};
+use pixtuoid_scene::audio::{AudioEngine, AudioFrame, MAX_DT_S, MusicCmd, OneShotPool, PlayCmd};
 use serde::Serialize;
+
+/// How often a hidden page ticks the sound: WebKit holds its timers to a
+/// second even while it plays
+/// (<https://github.com/WebKit/WebKit/blob/d8e21fca1191590f19ad135448892b63e175a221/Source/WebCore/page/Page.cpp#L3487-L3493>).
+pub(crate) const HIDDEN_TICK: Duration = Duration::from_secs(1);
 
 #[derive(Debug)]
 pub(crate) struct WebAudioDriver {
@@ -53,13 +59,24 @@ impl WebAudioDriver {
 
     /// `now_ms` is the site's PAUSE-SHIFTED clock, so pause freezes the sound
     /// coherently.
-    pub(crate) fn tick(&mut self, now_ms: f64, frame: AudioFrame) -> TickCommands {
-        let dt = match self.last_ms {
-            Some(prev) => (((now_ms - prev) / 1000.0) as f32).clamp(0.0, MAX_DT_S),
-            None => 0.0,
-        };
-        self.last_ms = Some(now_ms);
-        self.engine.tick(dt, Some(frame))
+    pub(crate) fn tick(&mut self, now_ms: f64, frame: AudioFrame) -> Tick {
+        let elapsed_s = (self.last_ms.replace(now_ms))
+            .map_or(0.0, |prev| ((now_ms - prev) / 1000.0) as f32)
+            .clamp(0.0, HIDDEN_TICK.as_secs_f32());
+        // The engine takes at most `MAX_DT_S` a step.
+        let steps = (elapsed_s / MAX_DT_S).ceil().max(1.0);
+        let dt = elapsed_s / steps;
+        let mut frame = Some(frame);
+        let mut tick = Tick::default();
+        for step in 0..steps as u16 {
+            let cmd = self.engine.tick(dt, frame.take());
+            let after_s = f32::from(step) * dt;
+            tick.plays
+                .extend(cmd.plays.into_iter().map(|play| (play, after_s)));
+            tick.gains = cmd.gains;
+            tick.music = cmd.music;
+        }
+        tick
     }
 
     /// JS reads this zero-copy, so it must re-read after any wasm call that
@@ -82,12 +99,21 @@ impl WebAudioDriver {
     }
 }
 
-/// A tick's commands as the site's WebAudio glue reads them
+/// What a page's tick plays: the gains its last engine step left, and every
+/// step's one-shots, each with the seconds after the tick it starts at.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Tick {
+    gains: [f32; LoopStem::ALL.len()],
+    plays: Vec<(PlayCmd, f32)>,
+    music: Option<MusicCmd>,
+}
+
+/// A [`Tick`] as the site's WebAudio glue reads it
 /// ([`Office::audio_tick`](crate::Office::audio_tick)).
 #[derive(Serialize)]
 struct Commands {
     gains: [f32; LoopStem::ALL.len()],
-    plays: Vec<(u8, usize, f32)>,
+    plays: Vec<(u8, usize, f32, f32)>,
     music: Option<Music>,
 }
 
@@ -97,13 +123,13 @@ struct Music {
     gain: f32,
 }
 
-pub(crate) fn commands_json(cmd: &TickCommands) -> serde_json::Result<String> {
+pub(crate) fn commands_json(tick: &Tick) -> serde_json::Result<String> {
     let commands = Commands {
-        gains: cmd.gains,
-        plays: (cmd.plays.iter())
-            .map(|p| (p.pool.wire(), p.index, p.gain))
+        gains: tick.gains,
+        plays: (tick.plays.iter())
+            .map(|(p, after_s)| (p.pool.wire(), p.index, p.gain, *after_s))
             .collect(),
-        music: cmd.music.map(|m| Music {
+        music: tick.music.map(|m| Music {
             controls: pixtuoid_scene::audio::controls_wire(m.controls),
             gain: m.gain,
         }),
@@ -115,7 +141,7 @@ pub(crate) fn commands_json(cmd: &TickCommands) -> serde_json::Result<String> {
 mod tests {
     use super::*;
     use pixtuoid_scene::audio::bank::{DROP_POOL, KEYSTROKE_POOL};
-    use pixtuoid_scene::audio::{Controls, PlayCmd, bank, controls_from_wire};
+    use pixtuoid_scene::audio::{Controls, bank, controls_from_wire};
 
     /// The index of `stem` in a tick's `gains` and the loop wire.
     fn at(stem: LoopStem) -> usize {
@@ -187,21 +213,20 @@ mod tests {
 
     #[test]
     fn commands_json_is_parseable_and_pool_wire_round_trips() {
-        let cmd = TickCommands {
+        let keystroke = PlayCmd {
+            pool: OneShotPool::Keystroke,
+            index: 7,
+            gain: 0.12,
+        };
+        let printer = PlayCmd {
+            pool: OneShotPool::PrinterWhir,
+            index: 0,
+            gain: 0.5,
+        };
+        let cmd = Tick {
             gains: [0.35; LoopStem::ALL.len()],
-            plays: vec![
-                PlayCmd {
-                    pool: OneShotPool::Keystroke,
-                    index: 7,
-                    gain: 0.12,
-                },
-                PlayCmd {
-                    pool: OneShotPool::PrinterWhir,
-                    index: 0,
-                    gain: 0.5,
-                },
-            ],
-            music: Some(pixtuoid_scene::audio::MusicCmd {
+            plays: vec![(keystroke, 0.25), (printer, 0.0)],
+            music: Some(MusicCmd {
                 controls: Controls::default()
                     .with_daylight(0.25)
                     .with_intensity(1.0)
@@ -219,15 +244,15 @@ mod tests {
             cmd.music.map(|m| m.controls),
             "the worker hands back what the wire carried"
         );
-        let silent: serde_json::Value = serde_json::from_str(
-            &commands_json(&TickCommands::default()).expect("the commands serialize"),
-        )
-        .expect("valid JSON");
+        let silent: serde_json::Value =
+            serde_json::from_str(&commands_json(&Tick::default()).expect("the commands serialize"))
+                .expect("valid JSON");
         assert!(silent["music"].is_null(), "no frame, no song");
         assert_eq!(v["gains"].as_array().unwrap().len(), LoopStem::ALL.len());
         assert_eq!(v["gains"][at(LoopStem::Rain)].as_f64().unwrap(), 0.35);
         assert_eq!(v["plays"][0][0], 0, "keystroke wire = 0");
         assert_eq!(v["plays"][0][1], 7, "keystroke index");
+        assert_eq!(v["plays"][0][3], 0.25, "keystroke start");
         assert_eq!(v["plays"][1][0], 3, "printer wire = 3");
         for p in OneShotPool::ALL {
             assert_eq!(OneShotPool::from_wire(p.wire()), Some(p));
@@ -239,9 +264,9 @@ mod tests {
     /// the same value, rather than at a fixed precision.
     #[test]
     fn a_gain_crosses_in_its_shortest_form() {
-        let cmd = TickCommands {
+        let cmd = Tick {
             gains: [0.35; LoopStem::ALL.len()],
-            ..TickCommands::default()
+            ..Tick::default()
         };
         let json = commands_json(&cmd).expect("the commands serialize");
         let want = format!("\"gains\":[{}]", ["0.35"; LoopStem::ALL.len()].join(","));
@@ -252,9 +277,9 @@ mod tests {
     /// that fails the whole tick's `JSON.parse`.
     #[test]
     fn a_non_finite_gain_still_makes_valid_json() {
-        let cmd = TickCommands {
+        let cmd = Tick {
             gains: [f32::NAN; LoopStem::ALL.len()],
-            ..TickCommands::default()
+            ..Tick::default()
         };
         let v: serde_json::Value =
             serde_json::from_str(&commands_json(&cmd).expect("the commands serialize"))
@@ -297,7 +322,7 @@ mod tests {
             typed += cmd
                 .plays
                 .iter()
-                .filter(|p| p.pool == OneShotPool::Keystroke)
+                .filter(|(p, _)| p.pool == OneShotPool::Keystroke)
                 .count();
         }
         assert!(last_rain > 0.0, "rain gain ramped up");
@@ -314,25 +339,48 @@ mod tests {
         );
     }
 
+    /// A hidden page's keys are a shown page's: as many, each as far into its
+    /// tick as the key fell in the time the tick makes up.
     #[test]
-    fn a_big_time_gap_does_not_snap_the_ramp_or_burst_typing() {
-        let mut d = WebAudioDriver::new();
-        while d.warmup_step() > 0 {}
-        d.tick(0.0, running_rainy());
-        let cmd = d.tick(30_000.0, running_rainy());
-        assert!(
-            cmd.gains[at(LoopStem::Rain)]
-                <= pixtuoid_scene::audio::mixer::RAMP_PER_S * MAX_DT_S + 1e-4,
-            "one clamped tick can't snap the rain gain to full"
-        );
-        assert!(
-            cmd.plays
-                .iter()
-                .filter(|p| p.pool == OneShotPool::Keystroke)
-                .count()
-                < 50,
-            "the scheduler clock advanced by the clamped dt, not 30s of backlog"
-        );
+    fn a_hidden_page_types_as_a_shown_one_does() {
+        const FRAME: Duration = Duration::from_millis(33);
+        let typed_at = |every: Duration| {
+            let mut d = WebAudioDriver::new();
+            while d.warmup_step() > 0 {}
+            let mut at = Vec::new();
+            // A whole number of both ticks.
+            for n in 0..=(FRAME * 1_000).div_duration_f64(every) as u32 {
+                let now = every * n;
+                let tick = d.tick(now.as_secs_f64() * 1000.0, running_rainy());
+                let made_up_from = now.saturating_sub(every).as_secs_f32();
+                at.extend(
+                    (tick.plays.iter())
+                        .filter(|(p, _)| p.pool == OneShotPool::Keystroke)
+                        .map(|(_, after_s)| made_up_from + after_s),
+                );
+            }
+            at
+        };
+        let (hidden, shown) = (typed_at(HIDDEN_TICK), typed_at(FRAME));
+        assert!(!shown.is_empty(), "premise: the office types");
+        assert_eq!(hidden.len(), shown.len());
+        for (hidden, shown) in hidden.iter().zip(&shown) {
+            assert!(
+                (hidden - shown).abs() <= MAX_DT_S,
+                "{hidden} s for {shown} s"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gap_of_any_length_makes_up_one_hidden_tick() {
+        let after = |gap: Duration| {
+            let mut d = WebAudioDriver::new();
+            while d.warmup_step() > 0 {}
+            d.tick(0.0, running_rainy());
+            d.tick(gap.as_secs_f64() * 1000.0, running_rainy())
+        };
+        assert_eq!(after(30 * HIDDEN_TICK), after(HIDDEN_TICK));
     }
 
     const ONESHOT_POOL_SIZES: [(OneShotPool, usize); 5] = [

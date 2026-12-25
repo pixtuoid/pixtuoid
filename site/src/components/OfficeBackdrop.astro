@@ -1,5 +1,5 @@
 ---
-import { asset, DIM_RESTING } from '../consts';
+import { asset, DIM_RESTING, FRAME_MS } from '../consts';
 
 const officeDriverUrl = asset('office-driver.js');
 ---
@@ -89,6 +89,9 @@ const officeDriverUrl = asset('office-driver.js');
   .backdrop {
     position: fixed;
     inset: 0;
+    /* Not the height the address bar leaves: each time it hides or returns, the office would be laid out anew.
+       https://drafts.csswg.org/css-values-4/#large-viewport-size */
+    height: 100lvh;
     z-index: -1;
     background: var(--bg);
     pointer-events: none;
@@ -309,7 +312,7 @@ const officeDriverUrl = asset('office-driver.js');
   }
 </style>
 
-<script is:inline data-office-driver-url={officeDriverUrl}>
+<script is:inline data-office-driver-url={officeDriverUrl} data-frame-ms={FRAME_MS}>
   (function () {
     const script = document.currentScript;
     const { officeDriverUrl } = script.dataset;
@@ -346,7 +349,7 @@ const officeDriverUrl = asset('office-driver.js');
     if (hasWasm && !mq.matches) cover();
     else markEngineResolved();
 
-    const FRAME_MS = 33;
+    const FRAME_MS = Number(script.dataset.frameMs);
     // ONE office for the whole page (user-pinned): seed 0 is the app's 1F Standard look.
     const SEED = 0;
     const REVEAL_MS = 1600;
@@ -563,7 +566,7 @@ const officeDriverUrl = asset('office-driver.js');
       // A paused repaint leaves the sound's clock where the pause froze it.
       const audio = audioReady && !paused;
       hero
-        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, overlay: draw === 1, audio })
+        .frame({ now: nowMs, w: unitsW, h: unitsH, draw, audio })
         .then(
           function (r) {
             markEngineResolved();
@@ -773,7 +776,7 @@ const officeDriverUrl = asset('office-driver.js');
           const s = audioCtx.createBufferSource();
           s.buffer = buf;
           s.connect(g);
-          s.start();
+          s.start(now + p[3]);
         }
       } catch (e) {
         audioDisable();
@@ -960,7 +963,7 @@ const officeDriverUrl = asset('office-driver.js');
         })
         .then(function (host) {
           hostOffThread = host.offThread;
-          return host.open(SEED, canvas);
+          return host.open(SEED, canvas, { words: true });
         })
         .then(function (o) {
           hero = o;
@@ -1013,13 +1016,13 @@ const officeDriverUrl = asset('office-driver.js');
       if (document.hidden) {
         stop();
         // Background PLAYBACK (owner decision): the office is a radio first, so switching tabs must not stop the music. The
-        // SAME full tick as frame() at 1 Hz keeps the sim advancing, so the cue tracker sees real edges, not a return-burst volley.
+        // SAME full tick as frame(), slower, keeps the sim advancing, so the cue tracker sees real edges, not a return-burst volley.
         if (audioCtx && audible() && !bgTimer) {
           bgTimer = setInterval(function () {
             // reduced-motion may engage while hidden: paint() would re-live the poster-still office
             if (!audible()) return;
             paint(Date.now() - pauseOffset);
-          }, 1000);
+          }, hero.audio.hiddenTickS * 1000);
         }
       } else {
         stopBgTicks();

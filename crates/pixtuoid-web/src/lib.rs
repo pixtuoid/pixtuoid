@@ -164,6 +164,9 @@ pub struct Office {
     theme: &'static Theme,
     /// The cutaway at the pack's densest art, which the browser upscales.
     fit: PixelFit,
+    /// Who sets the office's words: its page, or no one. Never the frame: this
+    /// wasm carries no pixel font, so its letters would draw as boxes.
+    world_text: WorldText,
     reducer: Reducer,
     show: Show,
     /// Visitor hires — outside the loop machinery, so one never replays on wrap.
@@ -194,17 +197,6 @@ enum Show {
     Journey,
 }
 
-impl Show {
-    /// Who draws the office's words: the hero's page lays them over the canvas
-    /// ([`Office::overlay_json`]), and the journey's frame carries its own.
-    const fn world_text(&self) -> WorldText {
-        match self {
-            Show::Hero(_) => WorldText::Host,
-            Show::Journey => WorldText::Baked,
-        }
-    }
-}
-
 /// The lines [`Office::journey_lines`] hands the page: Claude Code reading one
 /// file, recorded as its shim forwarded them.
 const JOURNEY: &str = include_str!(
@@ -221,14 +213,20 @@ const MIN_UPSCALE: u16 = 2;
 
 #[wasm_bindgen]
 impl Office {
-    /// Build an office seeded with `seed` (drives the layout variant).
+    /// Build an office seeded with `seed` (drives the layout variant), its page
+    /// laying the office's words from [`Office::overlay_json`] where `words`.
     ///
     /// # Errors
     ///
     /// If the bundled sprite pack fails to parse.
     #[wasm_bindgen(constructor)]
-    pub fn new(seed: u32) -> Result<Office, JsError> {
-        Self::on_screen(seed, page_clock(), Show::Hero(None))
+    pub fn new(seed: u32, words: bool) -> Result<Office, JsError> {
+        let world_text = if words {
+            WorldText::Host
+        } else {
+            WorldText::Hidden
+        };
+        Self::on_screen(seed, page_clock(), Show::Hero(None), world_text)
             .map_err(|e| JsError::new(&format!("{e:#}")))
     }
 
@@ -239,7 +237,7 @@ impl Office {
     ///
     /// If the bundled sprite pack fails to parse.
     pub fn journey(seed: u32) -> Result<Office, JsError> {
-        Self::on_screen(seed, page_clock(), Show::Journey)
+        Self::on_screen(seed, page_clock(), Show::Journey, WorldText::Hidden)
             .map_err(|e| JsError::new(&format!("{e:#}")))
     }
 
@@ -500,6 +498,12 @@ impl Office {
         pixtuoid_scene::audio::LIMITER_RELEASE.as_secs_f32()
     }
 
+    /// How often JS ticks the sound while the page is hidden, in seconds:
+    /// `HIDDEN_TICK`.
+    pub fn audio_hidden_tick_s(&self) -> f32 {
+        audio::HIDDEN_TICK.as_secs_f32()
+    }
+
     /// How many loop stems a tick's `gains` carry:
     /// [`LoopStem::ALL`](pixtuoid_scene::audio::mixer::LoopStem::ALL)'s.
     pub fn audio_loop_count(&self) -> usize {
@@ -550,9 +554,10 @@ impl Office {
 
     /// Advance the audio one tick at `now_ms` (the site's pause-shifted clock,
     /// same as `step`) and return the JS glue commands as JSON:
-    /// `{"gains":[g…],"plays":[[poolWire,idx,gain],…],"music":{"controls":[…],"gain":g}|null}`,
+    /// `{"gains":[g…],"plays":[[poolWire,idx,gain,afterS],…],"music":{"controls":[…],"gain":g}|null}`,
     /// one gain per [`LoopStem::ALL`](pixtuoid_scene::audio::mixer::LoopStem::ALL)
-    /// stem — JS ramps each GainNode to its gain, spawns the one-shots, ramps
+    /// stem — JS ramps each GainNode to its gain, starts each one-shot `afterS`
+    /// seconds on, ramps
     /// the music's GainNode and hands its controls, unread, to the music
     /// worker (`null` until the first frame).
     ///
@@ -560,11 +565,7 @@ impl Office {
     ///
     /// If the commands fail to serialize; JS sees a thrown `Error`.
     pub fn audio_tick(&mut self, now_ms: f64) -> Result<String, JsError> {
-        let silent = || {
-            Ok(audio::commands_json(
-                &pixtuoid_scene::audio::TickCommands::default(),
-            )?)
-        };
+        let silent = || Ok(audio::commands_json(&audio::Tick::default())?);
         let Some(now) = self.last_now else {
             return silent();
         };
@@ -586,7 +587,12 @@ const GAIN_DEZIPPER: Duration = Duration::from_millis(30);
 
 impl Office {
     /// An office playing `show`, its flash hold on `clock`.
-    fn on_screen(seed: u32, clock: ScreenClock, show: Show) -> Result<Office, PackError> {
+    fn on_screen(
+        seed: u32,
+        clock: ScreenClock,
+        show: Show,
+        world_text: WorldText,
+    ) -> Result<Office, PackError> {
         #[cfg(target_arch = "wasm32")]
         pixtuoid_scene::localclock::read_viewer_offset_with(page_offset);
         let pack = std::sync::Arc::new(load_bundled_pack()?);
@@ -603,6 +609,7 @@ impl Office {
             rgba: Vec::new(),
             theme: &NORMAL,
             fit,
+            world_text,
             reducer: Reducer::new().counting(pixtuoid_scene::tally::local_day),
             show,
             hires: VisitorHires::default(),
@@ -631,7 +638,8 @@ impl Office {
         h: u32,
     ) -> Result<Office, PackError> {
         let screen = ManualClock::default();
-        let mut office = Self::on_screen(seed, screen.clock(), Show::Hero(None))?;
+        let mut office =
+            Self::on_screen(seed, screen.clock(), Show::Hero(None), WorldText::Hidden)?;
         office.set_weather(weather);
         office.step(t0_ms, w, h);
         // No one sees the anchor frame, so its flash hold lapses before the
@@ -732,10 +740,8 @@ impl Office {
         // Too small to lay out: draws nothing, and `step` fills the frame; never panics.
         let conditions = self.conditions();
         self.session.render(
-            self.fit.look(
-                pixtuoid_scene::look::LookKind::Cutaway,
-                self.show.world_text(),
-            ),
+            self.fit
+                .look(pixtuoid_scene::look::LookKind::Cutaway, self.world_text),
             RenderInputs {
                 world: FloorInputs {
                     scene: &self.scene,
@@ -896,11 +902,29 @@ mod tests {
     const SEED: u32 = 1;
 
     /// `Office::new`'s error arm constructs a `JsError`, so unwrap via match.
-    fn office() -> Office {
-        match Office::new(SEED) {
+    fn opened(office: Result<Office, JsError>) -> Office {
+        match office {
             Ok(o) => o,
             Err(_) => panic!("bundled pack must parse"),
         }
+    }
+
+    /// The hero's, whose page lays its words.
+    fn office() -> Office {
+        opened(Office::new(SEED, true))
+    }
+
+    /// The board and the plates hang only where a page sets their words, so no
+    /// other office shows an empty one.
+    #[test]
+    fn an_office_whose_page_lays_no_words_hangs_nothing_for_them() {
+        let first = |mut o: Office| {
+            o.step(T0_MS, 160, 96);
+            o.frame().to_vec()
+        };
+        let bare = first(opened(Office::new(SEED, false)));
+        assert!(first(office()) != bare, "premise: a board hangs");
+        assert!(first(opened(Office::journey(SEED))) == bare);
     }
 
     /// Anchor sim time well past 0 so `exiting_at`-style guards never see the
@@ -1074,24 +1098,12 @@ mod tests {
         );
     }
 
-    /// The site backdrop's paint gate, read from its authority,
-    /// `OfficeBackdrop.astro`'s `FRAME_MS`.
-    fn backdrop_frame_ms() -> u64 {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../site/src/components/OfficeBackdrop.astro"
-        );
-        let page = std::fs::read_to_string(path).expect("the backdrop page");
-        page.split("const FRAME_MS = ")
-            .nth(1)
-            .and_then(|rest| rest.split(';').next())
-            .and_then(|ms| ms.trim().parse().ok())
-            .expect("OfficeBackdrop.astro declares FRAME_MS")
-    }
-
     /// A storm office whose flashes are held on a screen clock the test moves.
     fn storm_on_screen() -> (Office, ManualClock) {
-        let mut o = office();
+        storm(office())
+    }
+
+    fn storm(mut o: Office) -> (Office, ManualClock) {
         o.set_weather(Some("storm".into()));
         let screen = ManualClock::default();
         o.screen = Screen::on(screen.clock());
@@ -1180,7 +1192,9 @@ mod tests {
     fn each_strike_phase_holds_the_floor_on_the_page() {
         use pixtuoid_scene::anim::PHOTOSENSITIVE_PHASE_MIN_MS;
         let strike = storm_strike();
-        let frame = backdrop_frame_ms();
+        // The page's gate is this one in whole ms: the scene's
+        // `the_site_paints_its_offices_at_paint_fps`.
+        let frame = pixtuoid_scene::anim::PAINT_FRAME.as_millis() as u64;
         // The dark before has shown the floor, as the gap between strikes sees to.
         let lead = frame * (PHOTOSENSITIVE_PHASE_MIN_MS.div_ceil(frame) + 1);
         for offset in [0, frame / 2] {
@@ -1306,7 +1320,7 @@ mod tests {
     fn a_still_anchored_in_a_strike_is_the_frame_the_page_shows_after_it() {
         let strike = storm_strike();
         let (t0, at) = (strike.changes[0], strike.end);
-        let (mut page, screen) = storm_on_screen();
+        let (mut page, screen) = storm(opened(Office::new(SEED, false)));
         step_at(&mut page, &screen, t0);
         let anchor = page.frame().to_vec();
         step_at(&mut page, &screen, at);
@@ -1568,20 +1582,12 @@ mod tests {
 
     #[test]
     fn the_journey_walks_one_agent_in_through_its_read_and_out() {
-        let mut o = match Office::journey(SEED) {
-            Ok(o) => o,
-            Err(_) => panic!("bundled pack must parse"),
-        };
+        let mut o = opened(Office::journey(SEED));
         let mut t = T0_MS;
         o.step(t, 160, 96);
         t += 60_000.0;
         o.step(t, 160, 96);
         assert!(o.scene.agents.is_empty(), "it plays nothing on its own");
-        assert!(
-            o.session.picture().is_some_and(|p| p.text.is_none()),
-            "its frame carries its own words, which the page lays no overlay over"
-        );
-
         let lines = Office::journey_lines();
         let mut landed = Vec::new();
         for line in &lines {
@@ -1916,12 +1922,12 @@ mod tests {
 
     #[test]
     fn set_weather_forces_that_weather_and_two_offices_dont_fight() {
-        let mut storm = Office::new(1).unwrap();
+        let mut storm = Office::new(1, false).unwrap();
         storm.set_weather(Some("storm".into()));
         storm.step(T0_MS, 160, 96);
         let storm_frame = storm.frame().to_vec();
 
-        let mut clear = Office::new(1).unwrap();
+        let mut clear = Office::new(1, false).unwrap();
         clear.set_weather(Some("clear".into()));
         clear.step(T0_MS, 160, 96);
         let clear_frame = clear.frame().to_vec();
@@ -1934,12 +1940,12 @@ mod tests {
             "storm office must keep its own weather after another office stepped"
         );
 
-        let mut typo = Office::new(1).unwrap();
+        let mut typo = Office::new(1, false).unwrap();
         typo.set_weather(Some("stormy".into()));
         typo.step(T0_MS, 160, 96);
         let typo_frame = typo.frame().to_vec();
 
-        let mut unforced = Office::new(1).unwrap();
+        let mut unforced = Office::new(1, false).unwrap();
         unforced.step(T0_MS, 160, 96);
         // `assert!` over the slices, not `assert_eq!`: a mismatch would otherwise
         // dump two whole frames into the failure output.
@@ -1958,12 +1964,12 @@ mod tests {
             let conditions = o.conditions();
             o.session.audio_frame(&o.scene, conditions, now).stems
         };
-        let mut storm = Office::new(1).unwrap();
+        let mut storm = Office::new(1, false).unwrap();
         storm.set_weather(Some("storm".into()));
         storm.step(T0_MS, 160, 96);
         let alone = rain(&mut storm);
 
-        let mut clear = Office::new(1).unwrap();
+        let mut clear = Office::new(1, false).unwrap();
         clear.set_weather(Some("clear".into()));
         clear.step(T0_MS, 160, 96);
         assert_ne!(rain(&mut clear), alone, "storm vs clear must sound apart");
@@ -1976,7 +1982,7 @@ mod tests {
 
     #[test]
     fn set_theme_recolors_and_unknown_is_noop() {
-        let mut a = Office::new(2).unwrap();
+        let mut a = Office::new(2, false).unwrap();
         a.step(T0_MS, 160, 96);
         let normal = a.frame().to_vec();
 

@@ -6,6 +6,7 @@ import {
   asset,
   FEATURES,
   featureForChannel,
+  FRAME_MS,
 } from '../consts';
 import { floorById, floorName } from '../../config/floors.mjs';
 import ChannelStage from './ChannelStage.astro';
@@ -128,6 +129,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
   is:inline
   define:vars={{
     officeDriverUrl: asset('office-driver.js'),
+    FRAME_MS,
   }}
 >
   (function () {
@@ -244,12 +246,22 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     let vOffice = null; // its handle on the office host
     let vDriver = null; // office-driver.js
     let vRaf = 0;
+    let vLast = 0;
     let vRunning = false; // the loop's gate
     let vOwed = false; // a control's change that no frame has shown
     let vBooted = false;
-    let scrubHour = vibingTime ? parseFloat(vibingTime.value) : 18;
-    let vBase = anchorForHour(scrubHour);
+    let vHour = vibingTime ? parseFloat(vibingTime.value) : 18; // the hour the controls read
+    // The office's clock: `vBase` at `vStart`, running on from there. Until the first hour is set, today's midnight.
+    let vBase = new Date().setHours(0, 0, 0, 0);
     let vStart = Date.now();
+    function officeNow() {
+      return vBase + (Date.now() - vStart);
+    }
+    // The next time the office's day comes round to the hour the controls read, and on from there.
+    function anchorOffice() {
+      vBase = vDriver.nextHour(vHour, officeNow());
+      vStart = Date.now();
+    }
 
     // Sets `aria-valuetext` as well as the label, so a screen reader announces
     // "18:00" instead of the raw 0–24 range value.
@@ -261,7 +273,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       if (vibingTimeLabel) vibingTimeLabel.textContent = t;
       if (vibingTime) vibingTime.setAttribute('aria-valuetext', t);
     }
-    updateClock(scrubHour);
+    updateClock(vHour);
 
     // Sky-scrubber phase: the day/night boundary is the ENGINE's own Office.is_day,
     // not a second copy in JS, so the sun/moon can't drift from the office it
@@ -269,32 +281,33 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     function setSliderPhase(h) {
       if (!vibingTimeWrap || !vOffice) return;
       vOffice.call('is_day', h).then(function (day) {
-        if (h === scrubHour) vibingTimeWrap.dataset.phase = day ? 'day' : 'night'; // a later scrub's answer wins
+        if (h === vHour) vibingTimeWrap.dataset.phase = day ? 'day' : 'night'; // a later hour's answer wins
       });
     }
 
-    function anchorForHour(h) {
-      const d = new Date();
-      d.setHours(Math.floor(h), Math.round((h % 1) * 60), 0, 0);
-      return d.getTime();
+    function showHour(h) {
+      // The slider's top is the 24:00 its bottom starts the next day from.
+      if (h === vHour % 24) return;
+      vHour = h;
+      if (vibingTime) vibingTime.value = h;
+      updateClock(h);
+      setSliderPhase(h);
     }
     function drawOffice(now, draw) {
-      return vOffice.frame({
-        now,
-        w: vUnits[0],
-        h: vUnits[1],
-        draw,
-        overlay: false,
-        audio: false,
-      });
+      return vOffice.frame({ now, w: vUnits[0], h: vUnits[1], draw, audio: false });
     }
-    function vFrame() {
+    function vFrame(t) {
       vRaf = 0;
       if (!vRunning && !vOwed) return;
       vRaf = requestAnimationFrame(vFrame);
-      if (vOffice.busy) return;
+      if (vOffice.busy || t - vLast < FRAME_MS) return;
+      vLast = t;
       vOwed = false;
-      drawOffice(vBase + (Date.now() - vStart), 1).then(
+      const now = officeNow();
+      const at = new Date(now);
+      // Cut to the minute, as the office's own wall clock is.
+      showHour(at.getHours() + at.getMinutes() / 60);
+      drawOffice(now, 1).then(
         function (r) {
           // The engine's flash hold kept this frame back, so the change is still to show.
           if (!r.written) redraw();
@@ -319,6 +332,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       import(officeDriverUrl)
         .then(function (drv) {
           vDriver = drv;
+          anchorOffice();
           return drv.officeHost();
         })
         .then(function (host) {
@@ -334,8 +348,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           if (w0) vOffice.call('set_weather', w0.dataset.weather);
           const t0 = vibingStage.querySelector('.osd__chip[data-theme].is-active');
           if (t0) vOffice.call('set_theme', t0.dataset.theme);
-          setSliderPhase(scrubHour);
-          if (vOwed) drawOffice(vBase + (Date.now() - vStart) - STILL_ADVANCE_MS, null);
+          setSliderPhase(vHour);
+          if (vOwed) drawOffice(officeNow() - STILL_ADVANCE_MS, null);
           wake();
         })
         .catch(function () {
@@ -349,14 +363,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     }
     if (vibingTime) {
       vibingTime.addEventListener('input', function () {
-        scrubHour = parseFloat(vibingTime.value);
-        updateClock(scrubHour);
-        setSliderPhase(scrubHour);
-        // re-anchor: the office keeps living at this hour. A jump can land
-        // mid-strike, so it lands on a strike-free instant instead.
-        const at = anchorForHour(scrubHour);
-        vBase = vDriver ? vDriver.quietInstant(at) : at;
-        vStart = Date.now();
+        showHour(parseFloat(vibingTime.value));
+        if (vDriver) anchorOffice(); // else the boot anchors at the hour shown
         redraw();
       });
     }

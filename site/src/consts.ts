@@ -39,6 +39,9 @@ export const THEME_BG: Record<ThemeId, string> = {
 // 'lights N%' readout from it (100·(1 − DIM_RESTING)).
 export const DIM_RESTING = 0.74;
 
+// The live offices' paint gate, in ms: pixtuoid-scene's PAINT_FRAME, whose test pins it.
+export const FRAME_MS = 33;
+
 // A page of a wing: one of the reading rooms Wing.astro's shell frames.
 export interface WingPage {
   route: string; // base-path-relative, slashed as its page's canonical URL (asset(route))

@@ -70,9 +70,9 @@ panic         = "abort"
 
 # The browser engines (`just gen-wasm`). `release` is tuned for the native
 # binary's speed; the office's wasm is a DOWNLOAD every visitor pays for before
-# the hero goes live, its frame step is a rounding error against a frame budget
-# and its synth runs in a worker — so it trades the other way. `z` vs `s` is empirical,
-# not principled: `just gen-wasm-check` prints the size to re-judge it by.
+# the hero goes live, so it trades the other way. The price is the frame step: the
+# cutaway's heaviest frames take longer than under `2`, which doesn't fit
+# `gen-wasm-check`'s cap, and a slow machine can miss its paints.
 [profile.wasm-release]
 inherits  = "release"
 opt-level = "z"

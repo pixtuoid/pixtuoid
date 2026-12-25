@@ -1067,7 +1067,7 @@ test('♩ music: the music worker streams lofi into the worklet, which plays it'
     const host = await drv.officeHost();
     const office = await host.open(0, document.createElement('canvas'));
     // The controls as a tick hands them over.
-    const tick = { now: Date.now(), w: 64, h: 64, draw: null, overlay: false };
+    const tick = { now: Date.now(), w: 64, h: 64, draw: null };
     await office.frame({ ...tick, audio: false });
     await office.warmAudio(false);
     const { controls } = JSON.parse((await office.frame({ ...tick, audio: true })).audio).music;
@@ -1170,7 +1170,13 @@ test('background playback: a hidden tab keeps ticking, reduced-motion stops it c
 }) => {
   const errors = watchErrors(page);
   await page.addInitScript(() => {
-    const w = window as unknown as { __onairLive: number };
+    const w = window as unknown as { __onairLive: number; __hiddenLeads: number[] };
+    w.__hiddenLeads = [];
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (when = 0, ...rest) {
+      if (document.hidden) w.__hiddenLeads.push(when - this.context.currentTime);
+      return Reflect.apply(start, this, [when, ...rest]);
+    };
     w.__onairLive = 0;
     document.addEventListener('pix:onair', (e) => {
       if ((e as CustomEvent).detail?.live) w.__onairLive++;
@@ -1193,7 +1199,15 @@ test('background playback: a hidden tab keeps ticking, reduced-motion stops it c
     });
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.waitForTimeout(2500); // ≥2 background ticks
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          Math.max(...(window as unknown as { __hiddenLeads: number[] }).__hiddenLeads)
+        ),
+      { message: 'every key and drop of a tick falls at its start', timeout: 20_000 }
+    )
+    .toBeGreaterThan(0.1);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.waitForTimeout(2500);
   expect(await liveFires()).toBe(baseline);
@@ -2940,6 +2954,79 @@ test('VIBING’s pressed theme chip names its office’s theme, whatever the pag
   await page.locator('[data-stage="vibing"] .osd__chip[data-theme="cyberpunk"]').click();
   await page.locator('#theme-toggle').click();
   await expect(pressed).toHaveAttribute('data-theme', 'cyberpunk');
+});
+
+/** Record each frame the VIBING demo asks the office host for, its canvas's size telling it from the page's office. */
+async function recordVibingFrames(page: Page): Promise<() => Promise<VibingFrame[]>> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __vibingFrames: VibingFrame[] };
+    w.__vibingFrames = [];
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      const { unitsW, unitsH } =
+        document.querySelector<HTMLElement>('[data-vibing-canvas]')?.dataset ?? {};
+      if (msg.op === 'frame' && msg.w === Number(unitsW) && msg.h === Number(unitsH))
+        w.__vibingFrames.push({ now: msg.now, at: performance.now() });
+      return Reflect.apply(post, this, [msg, ...rest]);
+    };
+  });
+  return () =>
+    page.evaluate(() => (window as unknown as { __vibingFrames: VibingFrame[] }).__vibingFrames);
+}
+type VibingFrame = { now: number; at: number };
+
+test('VIBING’s clock, thumb and sun or moon tell the hour its office is drawn at, which only moves on', async ({
+  page,
+}) => {
+  const frames = await recordVibingFrames(page);
+  const drawnAt = async () => (await frames()).at(-1)?.now ?? 0;
+  const opened = Date.parse('2026-01-02T12:00:00Z');
+  await page.clock.setSystemTime(opened);
+  await gotoLive(page);
+  await page.locator('#studio').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect.poll(drawnAt, { timeout: 15_000 }).toBeGreaterThan(0);
+
+  // Carries the slider's first hour, 18:00, just past the engine's sunset at 20:00.
+  const TWO_HOURS_MS = 2 * 60 * 60_000;
+  const before = await drawnAt();
+  await page.clock.setSystemTime(opened + TWO_HOURS_MS + 5 * 60_000);
+  await expect.poll(drawnAt).toBeGreaterThan(before + TWO_HOURS_MS);
+  const slider = page.locator('[data-vibing-time]');
+  const office = await page.evaluate(
+    (ms) => {
+      const at = new Date(ms);
+      return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+    },
+    await drawnAt()
+  );
+  await expect(page.locator('[data-vibing-time-label]')).toHaveText(office);
+  await expect(slider).toHaveAttribute('aria-valuetext', office);
+  await expect(slider).toHaveValue('20');
+  await expect(page.locator('[data-stage="vibing"] .vibing__time')).toHaveAttribute(
+    'data-phase',
+    'night'
+  );
+
+  const reached = await drawnAt();
+  await slider.fill('9');
+  await expect(slider).toHaveAttribute('aria-valuetext', '09:00');
+  const asked = (await frames()).length;
+  await expect.poll(async () => (await frames()).length).toBeGreaterThan(asked);
+  expect(await drawnAt(), 'an earlier hour is the next day’s').toBeGreaterThan(reached);
+});
+
+test('VIBING asks for frames no faster than the page’s own office does', async ({ page }) => {
+  const FRAMES = 40;
+  const frames = await recordVibingFrames(page);
+  await gotoLive(page);
+  await page.locator('#studio').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect
+    .poll(async () => (await frames()).length, { timeout: 15_000 })
+    .toBeGreaterThan(FRAMES);
+  const asked = await frames();
+  const perFrame = (asked.at(-1)!.at - asked.at(-FRAMES)!.at) / (FRAMES - 1);
+  // Two of a 60 Hz screen's frames a paint, less the last callback's jitter.
+  expect(perFrame).toBeGreaterThan(30);
 });
 
 for (const theme of VALID_THEMES) {

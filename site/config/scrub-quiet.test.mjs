@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { quietInstant } from '../public/office-driver.js';
+import { nextHour, quietInstant } from '../public/office-driver.js';
 
 const read = (rel) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const SKY = read('../../crates/pixtuoid-scene/src/sky/mod.rs');
@@ -29,7 +29,21 @@ test('quietInstant lands in its own bucket\u2019s strike-free tail', () => {
   }
 });
 
-test('the Showcase scrubber lands its jumps through quietInstant', () => {
+test('nextHour reads the hour asked for, strike-free, and never goes back', () => {
+  let reached = Date.now();
+  for (const hour of [18, 9, 8.5, 0, 24, 23.5]) {
+    const next = nextHour(hour, reached);
+    const at = new Date(next);
+    assert.equal(at.getHours() + at.getMinutes() / 60, hour % 24);
+    assert.equal(next, quietInstant(next));
+    assert.ok(next >= reached, `${hour}: ${next} < ${reached}`);
+    reached = next;
+  }
+});
+
+test('the Showcase clock is anchored through nextHour alone', () => {
   const showcase = read('../src/components/Showcase.astro');
-  assert.match(showcase, /vBase = vDriver \? vDriver\.quietInstant\(at\) : at;/);
+  assert.deepEqual(showcase.match(/vBase = (?!new Date\().*/g), [
+    'vBase = vDriver.nextHour(vHour, officeNow());',
+  ]);
 });
