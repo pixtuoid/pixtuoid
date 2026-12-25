@@ -7,7 +7,7 @@ use crate::sprite::Rgb;
 use crate::sprite::format::Density;
 use std::ops::Range;
 
-use crate::composite::{blend, blend_rgb};
+use crate::composite::blend_rgb;
 use crate::dither::FALLOFF_TONES;
 use crate::layout::{WindowBay, glass_rows};
 use crate::outside::WindowView;
@@ -250,40 +250,6 @@ const SKY_BANDS: usize = 4;
 /// A colour for each band of the sky, zenith first.
 type Bands = [Rgb; SKY_BANDS];
 
-/// Below this [`SkyTones::golden_hour`](crate::atmosphere::SkyTones::golden_hour) the
-/// blaze is too faint to paint.
-const BLAZE_MIN: f32 = 0.05;
-/// How far a full golden hour pulls open sky toward [`BLAZE`].
-const BLAZE_SHARE: f32 = 0.35;
-/// The golden hour's colour, and how far each channel leans toward it: red
-/// most, so the cast reads orange over any sky tone.
-const BLAZE: Rgb = Rgb {
-    r: 255,
-    g: 160,
-    b: 60,
-};
-const BLAZE_LEAN: [f32; 3] = [0.4, 0.25, 0.1];
-
-/// The golden hour's warm cast over open sky, at one strength a frame.
-#[derive(Clone, Copy, PartialEq)]
-struct Blaze(f32);
-
-impl Blaze {
-    fn of(golden_hour: f32) -> Option<Self> {
-        (golden_hour > BLAZE_MIN).then_some(Self(golden_hour * BLAZE_SHARE))
-    }
-
-    /// `cur` under the blaze.
-    fn over(self, cur: Rgb) -> Rgb {
-        let [r, g, b] = BLAZE_LEAN.map(|lean| self.0 * lean);
-        Rgb {
-            r: blend(cur.r, BLAZE.r, r),
-            g: blend(cur.g, BLAZE.g, g),
-            b: blend(cur.b, BLAZE.b, b),
-        }
-    }
-}
-
 /// The window sky one frame shows: its disc, stars and bursts, and every tone
 /// they paint in, resolved once so a pixel only picks among them.
 #[derive(PartialEq)]
@@ -300,7 +266,6 @@ pub(crate) struct SkyView {
     lit: Bands,
     dark: Bands,
     halo: [[Rgb; FALLOFF_TONES as usize]; SKY_BANDS],
-    blaze: Option<Blaze>,
 }
 
 impl SkyView {
@@ -335,13 +300,12 @@ impl SkyView {
             lit: over(core, vis),
             dark: over(MOON_SHADOW, vis),
             halo: sky.map(|s| std::array::from_fn(|k| blend_rgb(s, core, tone(k)))),
-            blaze: Blaze::of(look.golden_hour),
         }
     }
 
     /// `bay`'s window over `rows`, on a grid of `d` cells to the unit, its
-    /// glass showing this sky under the golden hour's cast wherever `front`
-    /// stands nothing before it. A cell `front` fills never resolves the sky.
+    /// glass showing this sky wherever `front` stands nothing before it. A cell
+    /// `front` fills never resolves the sky.
     pub(crate) fn window(
         &self,
         bay: WindowBay,
@@ -356,10 +320,7 @@ impl SkyView {
             d,
         );
         WindowView::new(bay, rows, d, |cell| {
-            front(cell).unwrap_or_else(|| {
-                let open = pane.colour(cell.at, cell.glass_offset.1);
-                self.blaze.map_or(open, |b| b.over(open))
-            })
+            front(cell).unwrap_or_else(|| pane.colour(cell.at, cell.glass_offset.1))
         })
     }
 
@@ -786,12 +747,11 @@ mod tests {
         assert!(!view_in(12, Weather::Clear).stars, "a clear noon");
     }
 
-    /// A window's glass is its pane's sky under the blaze, read from the
-    /// glass's top, at every density.
+    /// A window's glass is its pane's sky, read from the glass's top, at every
+    /// density.
     #[test]
-    fn a_window_shows_its_pane_s_sky_under_the_blaze() {
+    fn a_window_shows_its_pane_s_sky() {
         let v = view(19);
-        let blaze = v.blaze.expect("a clear 19h casts the golden hour");
         let bay = WindowBay {
             x: 30,
             w: crate::layout::WINDOW_W,
@@ -809,7 +769,7 @@ mod tests {
             let mut cells = 0;
             for (at, c) in window.cells() {
                 let ay = at.1 - rows.start * d;
-                assert_eq!(c, blaze.over(pane.colour(at, ay - d)), "{d}: {at:?}");
+                assert_eq!(c, pane.colour(at, ay - d), "{d}: {at:?}");
                 cells += 1;
             }
             assert!(cells > 0, "{d}: the window has glass");

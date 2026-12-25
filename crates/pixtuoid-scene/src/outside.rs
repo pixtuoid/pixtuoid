@@ -521,11 +521,10 @@ pub(crate) mod tests {
             }
         }
         assert!(
-            skies.iter().any(|s| {
-                crate::atmosphere::SkyTones::resolve(&s.sky, &crate::theme::NORMAL).golden_hour
-                    > 0.1
-            }),
-            "the sweep reaches a sunset's blaze"
+            skies
+                .iter()
+                .any(|s| crate::atmosphere::golden_hour(&s.sky) > 0.1),
+            "the sweep reaches a sunset's colours"
         );
         skies
     }

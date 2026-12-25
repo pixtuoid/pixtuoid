@@ -3,7 +3,7 @@ use crate::anim::Motion;
 use crate::layout::{WINDOW_W, window_bays, window_run};
 use crate::lighting::SPILL_DEPTH;
 use crate::pack::test_office;
-use crate::sky::{Weather, hour_is_day};
+use crate::sky::Weather;
 use std::time::SystemTime;
 
 /// A wall `w` wide with its band `top_wall_h` tall, and no door.
@@ -748,19 +748,16 @@ fn pane(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
     )
 }
 
-/// Local midnight. It is NOT the brightest RENDERED
-/// night pane (the pre-dawn twilight tint reads brighter on every theme), which
-/// is why the two ordering pins below sweep [`night_hours`] instead of sampling
-/// this one.
+/// Local midnight: one of [`night_hours`], whose panes the moon's height tells
+/// apart, so the two ordering pins below sweep those instead.
 const NIGHT_HOUR: u32 = 0;
 /// Solar noon — the daytime reference the pane orderings measure against.
 const NOON_HOUR: u32 = 12;
 
-/// Every whole hour at which the sky shows the MOON, straight off
-/// [`hour_is_day`] — the ONE day/night boundary, so this sweep can't drift
-/// from a second hand-written hour list.
+/// Every whole hour night has wholly fallen by, the twilight's colours gone
+/// from the glass.
 fn night_hours() -> impl Iterator<Item = u32> {
-    (0..24u32).filter(|h| !hour_is_day(*h as f32))
+    (0..24u32).filter(|&h| Sky::clock(crate::localclock::at_hour(h)).nightfall() >= 1.0)
 }
 
 /// The most of its OWN solar-noon brightness a pane may still show at any night
