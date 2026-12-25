@@ -31,15 +31,12 @@ jobs:
       - uses: ./.github/actions/setup-npm
         with:
           directory: .
-      - id: first
-        run: just lint
-      # Asks no step: its actionlint is what fails a mistyped `steps.<id>`, which
-      # could skip every check below and leave the job green.
+      - run: just lint
+      # Every check from here on runs whatever failed before it: a step without an
+      # `if` is skipped once one is red.
       - if: ${{ !cancelled() }}
         uses: pixtuoid/.github/.github/actions/workflow-lint@main
-      # A failed check hides no other one, but a failed setup skips the first, and
-      # with it each that asks this.
-      - if: &set-up ${{ !cancelled() && steps.first.outcome != 'skipped' }}
+      - if: ${{ !cancelled() }}
         uses: pixtuoid/.github/.github/actions/org-rules@main
       # Generated-file freshness is formatter-class, so every PR push runs it
       # (https://docs.mergify.com/merge-queue/two-step/#the-two-phases: the
@@ -47,7 +44,7 @@ jobs:
       # checks").
       - name: Generated-file drift
         id: generated
-        if: *set-up
+        if: ${{ !cancelled() }}
         run: just gen-check
       # gen-icons-check's overlays.
       - name: Upload drift overlays
@@ -58,14 +55,14 @@ jobs:
           path: target/gen-check-diff/
           retention-days: 7
           if-no-files-found: ignore
-      - if: *set-up
+      - if: ${{ !cancelled() }}
         run: just npm-check
       # The host install is the cost, so a PR that leaves every input of the
       # verdict alone skips it; path-changed treats a push as unchanged. Each
       # host's pin sits in its source module, which a bump PR moves.
       - uses: ./.github/actions/path-changed
         id: plugin-types
-        if: *set-up
+        if: ${{ !cancelled() }}
         with:
           paths: crates/pixtuoid/src/install crates/pixtuoid-core/src/source crates/pixtuoid-core/src/harness/hermetic/profiles crates/pixtuoid-core/examples/bump.rs package.json package-lock.json justfile .github/workflows/ci-lint.yml .github/actions/setup-npm site/package.json
       # `bump plugin-types` names each host at its pin.
@@ -75,15 +72,14 @@ jobs:
       # a PR's new crates are the dependency review's.
       - uses: ./.github/actions/path-changed
         id: policy
-        if: *set-up
+        if: ${{ !cancelled() }}
         with:
           paths: deny.toml
       - if: ${{ !cancelled() && steps.policy.outputs.changed == 'true' }}
         run: just deny-advisories
       # Judges only the dependencies a PR adds or changes, in every manifest the
       # dependency graph reads: an advisory published against code the PR leaves
-      # alone is Dependabot alerts' to report, not this PR's to fail on. It reads
-      # GitHub's API alone, so it needs no setup.
+      # alone is Dependabot alerts' to report, not this PR's to fail on.
       - if: ${{ !cancelled() }}
         uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
@@ -112,13 +108,12 @@ jobs:
       - uses: ./.github/actions/setup-cargo-just
         with:
           tools: just yq cargo:cargo-public-api
-      - id: first
-        run: just clippy
+      - run: just clippy
       # rustdoc warnings and doctests are invisible to clippy and nextest.
-      - if: *set-up
+      - if: ${{ !cancelled() }}
         run: just doc-check
       # cargo-public-api complements release-plz's semver check: that one classifies
       # compatibility on the release PR, this golden shows the exact public surface
       # change at review time.
-      - if: *set-up
+      - if: ${{ !cancelled() }}
         run: just api-surface-check
