@@ -9,9 +9,6 @@
 //! its terminal emulator does. GNOME Wayland forbids focus-steal by design —
 //! every channel simply fails there → the caller's silent no-op, per the ONE
 //! failure rule.
-//!
-//! The walk logic is tested in `focus::tests`, the channel choice and niri's
-//! window lookup here.
 
 use super::ProcessTable;
 
