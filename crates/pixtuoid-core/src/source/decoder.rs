@@ -591,8 +591,8 @@ pub(crate) fn hook_identity(
 
 /// Decode one hook payload into the event sequence the reducer applies.
 ///
-/// The shared tool/permission arms (PreToolUse / PostToolUse / Notification /
-/// PermissionRequest) lead with an [`AgentEvent::Identity`] carrying
+/// The shared tool/permission arms (PreToolUse / PostToolUse / PermissionRequest)
+/// lead with an [`AgentEvent::Identity`] carrying
 /// source/session_id/cwd (#221), the claim an unknown id registers from; the
 /// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
 /// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
@@ -788,17 +788,6 @@ pub(crate) fn shared_hook_arms(
                     agent_id,
                     tool_use_id,
                 },
-            ]
-        }
-        "Notification" => {
-            let msg = obj.get("message").and_then(|s| s.as_str());
-            vec![
-                hook_identity(agent_id, source, session_id, obj),
-                AgentEvent::user_action_request(
-                    agent_id,
-                    msg.map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
-                    RequestKeys::default(),
-                ),
             ]
         }
         // The prompt names its tool, and kimi's its call too
@@ -1433,27 +1422,6 @@ mod tests {
         assert!(matches!(evs[1], AgentEvent::UserActionRequest { .. }));
     }
 
-    #[test]
-    fn a_shared_notification_without_a_message_carries_no_reason() {
-        let evs = decode_hook_payload(json!({
-            "hook_event_name": "Notification",
-            "session_id": "s",
-            "cwd": "/r",
-            "_pixtuoid_source": "kimi"
-        }))
-        .expect("decodes");
-        assert!(
-            matches!(
-                evs.as_slice(),
-                [
-                    AgentEvent::Identity { .. },
-                    AgentEvent::UserActionRequest { reason: None, .. }
-                ]
-            ),
-            "{evs:?}"
-        );
-    }
-
     /// A failed or denied call's hook ends it as a successful one's does, under
     /// the call-id key each source spells.
     #[test]
@@ -1515,6 +1483,7 @@ mod tests {
         let evs = decode_hook_payload(json!({
             "_pixtuoid_source": "claude-code",
             "hook_event_name": "Notification",
+            "notification_type": "permission_prompt",
             "session_id": "ses-abc",
             "transcript_path": "/p/ses-abc.jsonl",
             "cwd": "",
@@ -2076,7 +2045,7 @@ mod tests {
                         claude_code::SOURCE_NAME,
                         &json!({
                         "hook_event_name":"Notification","session_id":"s","cwd":"/r",
-                        "message":raw}),
+                        "notification_type":"permission_prompt","message":raw}),
                     )
                     .expect("cc decodes")
                 }),
@@ -2222,14 +2191,13 @@ mod tests {
                 }),
             ),
             (
-                // kimi's `extend` arms decline Notification, so the shared arm's cap applies.
                 kimi::SOURCE_NAME,
-                ReasonKind::Wire,
+                ReasonKind::Fixed,
                 Box::new(|| {
                     test_decode(
                         kimi::SOURCE_NAME,
                         &json!({
-                        "hook_event_name":"Notification","session_id":"s","cwd":"/r",
+                        "hook_event_name":"PermissionRequest","session_id":"s","cwd":"/r",
                         "message":raw}),
                     )
                     .expect("kimi decodes")
