@@ -25,9 +25,19 @@ exclude                = [
 [lints]
 workspace = true
 
+# No benchmark lives in the library or the binary, and linking a test program of
+# each beside the benches' takes more memory than codspeed.yml's runner has:
+# `cargo codspeed build` passes `--benches`
+# (https://github.com/CodSpeedHQ/codspeed-rust/blob/v6.0.0/crates/cargo-codspeed/src/build.rs#L264),
+# which builds one for every target whose `bench` is on
+# (https://doc.rust-lang.org/cargo/commands/cargo-bench.html#target-selection).
+[lib]
+bench = false
+
 [[bin]]
-name = "pixtuoid"
-path = "src/main.rs"
+name  = "pixtuoid"
+path  = "src/main.rs"
+bench = false
 
 [dependencies]
 pixtuoid-core  = { path = "../pixtuoid-core", version = "0.24.0" }
