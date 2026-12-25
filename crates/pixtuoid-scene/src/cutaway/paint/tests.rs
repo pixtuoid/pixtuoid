@@ -324,7 +324,7 @@ fn both_profiles_seat_an_occupant_on_the_side_the_layout_chose() {
 }
 
 /// A run's spans step on one grid, wide characters included, on a plate
-/// or off one: the span after `text` starts
+/// or off one, as a wall board's line is: the span after `text` starts
 /// [`advance`](crate::display::text::advance)`(text)` on.
 #[test]
 fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
@@ -335,9 +335,10 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
         Pen::new(RenderScale::new(4).expect("nonzero"), test_density(4)).expect("4 divides 4");
     let (first, second) = ("I日b", "I");
     let (a, b) = (Rgb { r: 255, g: 0, b: 0 }, Rgb { r: 0, g: 255, b: 0 });
-    for (align, role) in [
-        (Align::Left, TextRole::Board),
-        (Align::Centre, TextRole::Indicator),
+    let plate = Rgb { r: 1, g: 1, b: 1 };
+    for (align, role, plated) in [
+        (Align::Left, TextRole::Board, false),
+        (Align::Centre, TextRole::Indicator, true),
     ] {
         let run = TextRun {
             at: Point { x: 8, y: 0 },
@@ -345,7 +346,7 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
             align,
             within: crate::layout::BARE_OFFICE,
             spans: vec![TextSpan::new(first, a), TextSpan::new(second, b)],
-            plate: Rgb { r: 1, g: 1, b: 1 },
+            plate,
             ring: None,
             role,
         };
@@ -359,6 +360,7 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
             left(b).expect("the second span"),
         );
         assert_eq!(lb - la, advance(first).0, "{align:?}");
+        assert_eq!(buf.as_slice().contains(&plate), plated, "{align:?}");
     }
 }
 
