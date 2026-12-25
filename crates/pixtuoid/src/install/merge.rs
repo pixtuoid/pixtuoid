@@ -439,8 +439,9 @@ fn strip_shim_toml_value(v: &mut toml_edit::Value) -> Stripped {
 /// (<https://github.com/jelmer/yaml-edit/blob/v0.3.6/README.md?plain=1#L9>, "Error recovery").
 pub(crate) fn yaml_file(content: &str, file: &str) -> anyhow::Result<yaml_edit::YamlFile> {
     single_yaml_doc(content, file)?;
+    // yaml-edit's reason can quote a value.
     <yaml_edit::YamlFile as std::str::FromStr>::from_str(content)
-        .map_err(|e| anyhow::anyhow!("{file} does not parse as YAML: {e}"))
+        .map_err(|_| anyhow::anyhow!("{file} does not parse as YAML"))
 }
 
 /// `out` in `content`'s line ending, CRLF when `content` broke every line with one,

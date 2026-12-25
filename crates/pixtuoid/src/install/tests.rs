@@ -1598,7 +1598,7 @@ fn a_config_no_edit_can_parse_is_never_quoted() {
         "[a]\nkey = \"old\"\nkey = \"made-up-key\"\n",
         "key = made-up-key\n",
         "key = \"made-up-key\n",
-        // Past `i64`, where the reason `toml` gives quotes the value.
+        // Past `u64`, where the reason `toml` gives quotes the value.
         "key = 99999999999999999999\n",
         "{\"key\": \"made-up-key\" \"b\": 1}",
         "{\"key\": made-up-key}",
@@ -1609,27 +1609,28 @@ fn a_config_no_edit_can_parse_is_never_quoted() {
     ];
     let quotes = |text: &str| KEYS.iter().any(|key| text.contains(key));
     assert!(broken.iter().all(|doc| quotes(doc)));
-    for t in crate::install::TARGETS {
-        let mut edits: Vec<Box<dyn Fn(&str) -> anyhow::Result<MergeOutcome>>> = Vec::new();
-        if let Primary::Config { merge_install, .. } = t.primary {
-            edits.push(Box::new(move |doc| merge_install(doc, "/unused")));
-            edits.push(Box::new(|doc| t.primary.uninstall(doc)));
+    let check = |name: &str, edit: &dyn Fn(&str) -> anyhow::Result<MergeOutcome>| {
+        let refusals: Vec<String> = broken
+            .iter()
+            .filter_map(|doc| edit(doc).err())
+            .map(|e| format!("{e:?}"))
+            .collect();
+        assert!(!refusals.is_empty(), "{name}: every document parsed");
+        for said in refusals {
+            assert!(!quotes(&said), "{name}: {said}");
         }
-        if let Some(config) = t.host().and_then(|host| host.shim_hooks.as_ref()) {
-            edits.push(Box::new(|doc| (config.strip)(doc)));
-        }
-        for edit in edits {
-            let refusals: Vec<String> = broken
-                .iter()
-                .filter_map(|doc| edit(doc).err())
-                .map(|e| format!("{e:?}"))
-                .collect();
-            assert!(!refusals.is_empty(), "{}: every document parsed", t.name);
-            for said in refusals {
-                assert!(!quotes(&said), "{}: {said}", t.name);
+    };
+    with_owned_homes(|| {
+        for t in crate::install::TARGETS {
+            if let Primary::Config { merge_install, .. } = t.primary {
+                check(t.name, &|doc| merge_install(doc, "/unused"));
+                check(t.name, &|doc| t.primary.uninstall(doc));
+            }
+            if let Some(config) = t.host().and_then(|host| host.shim_hooks.as_ref()) {
+                check(t.name, &|doc| (config.strip)(doc));
             }
         }
-    }
+    });
 }
 
 /// [`verify_installed`] over `content` written to a fresh config.
@@ -2401,19 +2402,20 @@ fn a_connect_without_the_host_cli_leaves_the_legacy_hooks() {
 }
 
 /// Each host reads its own state file: absent is not registered, and one it cannot
-/// parse is an error rather than a guess.
+/// parse is an error rather than a guess, which never quotes the file.
 #[test]
 fn a_host_state_file_absent_reads_unregistered_and_unparsable_errs() {
     with_fake_hosts(|_| {
         for (t, state, unparsable) in [
-            (&CODEX, codex_config(), "not = = toml [[["),
-            (&REASONIX, reasonix_packages(), "{not json"),
-            (&HERMES, hermes_config(), "plugins: [unclosed\n"),
+            (&CODEX, codex_config(), "key = = \"made-up-key\" [[["),
+            (&REASONIX, reasonix_packages(), "{\"key\": made-up-key"),
+            (&HERMES, hermes_config(), "plugins: [made-up-key\n"),
         ] {
             let is_registered = t.host().unwrap().is_registered;
             assert!(!is_registered().unwrap(), "{}: absent", t.name);
             std::fs::write(&state, unparsable).unwrap();
-            assert!(is_registered().is_err(), "{}: unparsable", t.name);
+            let said = format!("{:?}", is_registered().unwrap_err());
+            assert!(!said.contains("made-up-key"), "{}: {said}", t.name);
         }
         std::fs::write(
             reasonix_packages(),
