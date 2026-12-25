@@ -860,7 +860,7 @@ test('reduced motion never leaves the hero copy faded', async ({ page }) => {
   await page.locator('.install__tab[data-tab="cargo"]').click();
   // teeth: a tab of the same height resizes nothing.
   expect(await bodyHeight()).not.toBe(before);
-  // Past the frame that delivers the resize, or the check below reads the opacity before it.
+  // Past the frame that delivers the resize: measured after the scroll back up, it would fade nothing.
   await page.evaluate(
     () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
   );
