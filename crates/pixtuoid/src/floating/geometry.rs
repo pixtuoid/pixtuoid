@@ -119,7 +119,7 @@ pub(crate) fn near_resize_corner(cursor: (f64, f64), size: (u32, u32), corner_px
 pub struct WindowSize {
     pub physical: PhysicalSize<u32>,
     /// Physical px per logical one.
-    pub scale_factor: f64,
+    pub(crate) scale_factor: f64,
 }
 
 impl WindowSize {
@@ -132,7 +132,7 @@ impl WindowSize {
     }
 }
 
-/// `window`'s natural real px per logical unit, which is as many points on
+/// `window`'s natural real px per logical unit, which is as many logical px on
 /// every screen: what keeps the office near `OFFICE_TARGET_H` units tall, so
 /// its art stays chunky, and at least what `density` takes on a 1x screen, so
 /// its text stays legible.
@@ -217,8 +217,8 @@ fn lays_out(scale: u16, density: Density, size: PhysicalSize<u32>) -> bool {
 }
 
 /// [`natural_scale`] at the nearest multiple of the pack's `density`, the only
-/// scales its art draws whole at, so a fractional scale factor shows a unit
-/// somewhat larger or smaller. Then stepped down to the largest scale whose
+/// scales its art draws whole at, so a unit can show somewhat larger or smaller
+/// than on another screen. Then stepped down to the largest scale whose
 /// office lays out, which a narrow or a small window's natural one may not.
 fn auto_scale(window: WindowSize, density: Density) -> u16 {
     let size = window.physical;
@@ -635,8 +635,9 @@ mod tests {
     }
 
     /// A unit, and so the text on it, is as large on every screen as the
-    /// window asks for on a 1x one. The art's whole multiples snap it, within
-    /// √2 by ratio, and a whole factor never snaps it under its 1x size.
+    /// window asks for on a 1x one, but for the snap to the art's whole
+    /// multiples: within √2 of it in these windows, and at a whole factor never
+    /// under the density.
     #[test]
     fn a_unit_is_as_large_on_every_screen_but_for_the_snap() {
         let d = f64::from(density().get());
@@ -652,15 +653,15 @@ mod tests {
             for factor in FACTORS {
                 let window = WindowSize::on_screen(logical, factor);
                 let at = window_geometry(window, density(), Zoom::default());
-                let points = f64::from(at.scale().get()) / factor;
-                let off = (points / asked).max(asked / points);
+                let unit = f64::from(at.scale().get()) / factor;
+                let off = (unit / asked).max(asked / unit);
                 assert!(
                     off <= std::f64::consts::SQRT_2,
-                    "{logical:?} at {factor}x: {points} points a unit, {asked} asked"
+                    "{logical:?} at {factor}x: {unit} logical px a unit, {asked} asked"
                 );
                 assert!(
-                    factor.fract() != 0.0 || points >= d,
-                    "{logical:?} at {factor}x: {points} points a unit, {d} at 1x"
+                    factor.fract() != 0.0 || unit >= d,
+                    "{logical:?} at {factor}x: {unit} logical px a unit, under the density"
                 );
             }
         }
@@ -829,8 +830,8 @@ mod tests {
         }
     }
 
-    /// A window too narrow for any scale to lay out keeps the scale its
-    /// height asks for, as it did before the step down existed.
+    /// A window too narrow for any scale to lay out keeps its natural scale,
+    /// as it did before the step down existed.
     #[test]
     fn a_window_nothing_lays_out_in_keeps_its_natural_scale() {
         let d = density();
@@ -844,8 +845,8 @@ mod tests {
     }
 
     /// A window the office lays out in lays it out with no zoom, however
-    /// tall: the automatic scale follows the height alone, so a narrow one
-    /// takes the largest scale whose office still fits across.
+    /// tall: its natural scale never reads the width, so a narrow one takes
+    /// the largest scale whose office still fits across.
     #[test]
     fn a_window_that_can_lay_out_does_with_no_zoom() {
         let min = pixtuoid_scene::layout::min_layout_size();

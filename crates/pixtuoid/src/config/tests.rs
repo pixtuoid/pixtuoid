@@ -1230,6 +1230,7 @@ fn the_docs_state_each_settings_values_and_default() {
             audio.volume
         ),
         format!("{} when left out", pets.join(" or ")),
+        format!("At the default size, {FLOATING_DEFAULT_W}×{FLOATING_DEFAULT_H}, pixtuoid leaves"),
         format!(
             "`kind` is {}",
             pixtuoid_scene::pet::PetKind::ALL
