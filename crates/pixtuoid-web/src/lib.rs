@@ -922,9 +922,18 @@ mod tests {
             o.step(T0_MS, 160, 96);
             o.frame().to_vec()
         };
-        let bare = first(opened(Office::new(SEED, false)));
-        assert!(first(office()) != bare, "premise: a board hangs");
-        assert!(first(opened(Office::journey(SEED))) == bare);
+        let wordless: [fn() -> Result<Office, JsError>; 2] =
+            [|| Office::new(SEED, false), || Office::journey(SEED)];
+        for open in wordless {
+            let set_by = |words| {
+                let mut o = opened(open());
+                o.world_text = words;
+                first(o)
+            };
+            let shown = first(opened(open()));
+            assert!(shown == set_by(WorldText::Hidden));
+            assert!(shown != set_by(WorldText::Host), "premise: a board hangs");
+        }
     }
 
     /// Anchor sim time well past 0 so `exiting_at`-style guards never see the

@@ -88,13 +88,13 @@ test('the docs sidebar is an elevator panel: current-doc LED + a building bank f
   await expect(panel).toHaveClass(/hw-panel/);
   await expect(panel.locator('a[aria-current="page"] .led-dot')).toHaveClass(/led-selected/);
   expect(await panel.locator('.led-dot.led-selected').count()).toBe(1);
-  // the building bank lists every floor the landing page stamps from FLOORS
   // A bank's label sits nearer the list it names than the one above it.
   const [above, label, list] = await panel
     .locator('.wing__list, .wing__bank')
     .evaluateAll((els) => els.slice(1).map((el) => el.getBoundingClientRect()))
     .then((r) => r.map(({ y, height }) => ({ y, end: y + height })));
   expect(label.y - above.end).toBeGreaterThan(list.y - label.end);
+  // the building bank lists every floor the landing page stamps from FLOORS
   const building = panel.locator('.wing__list--building a');
   await expect(building.first()).toHaveAttribute('href', /^\/#/);
   const listed = await building.count();

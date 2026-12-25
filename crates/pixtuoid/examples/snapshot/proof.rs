@@ -595,6 +595,7 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
     let (buf_w, buf_h) = pixtuoid::dev::scene_buf_size(job.cols, job.rows);
     let seat = SceneLayout::compute(Viewport::full(buf_w, buf_h), None, floor_seed(0))
         .and_then(|l| l.home_desks.iter().position(|d| d.facing == Facing::North))
+        .map(|index| FloorDesk::new(0, index))
         .context("no home desk shows its screen")?;
 
     let Timeline { fps, secs, .. } = job.timeline;
@@ -612,8 +613,11 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
         // session's events are drained.
         reducer.tick(&mut scene, now);
         for slot in scene.agents.values_mut() {
-            slot.desk = Some(FloorDesk::new(0, seat));
+            slot.desk = Some(seat);
         }
+        // Read off the session, so no callout points at a desk it isn't at.
+        let sat_at = scene.agents.values().find_map(|slot| slot.desk);
+        let called_out = sat_at.unwrap_or(seat).index;
         let mut draw_ctx = DrawCtx::offscreen(
             &mut floor,
             office.stores(),
@@ -627,11 +631,11 @@ pub(crate) fn render_proof(job: &ProofJob) -> Result<()> {
         // The burned callout's anchor, on the layout the office side was drawn on.
         let desk_px = match &pixel {
             Some(pixel) => {
-                let desk = pixel.layout().and_then(|l| l.home_desks.get(seat));
+                let desk = pixel.layout().and_then(|l| l.home_desk(called_out));
                 desk.map(|desk| pixel.frame_px(desk.at))
             }
             None => {
-                let desk = hits.as_ref().and_then(|h| h.layout().home_desks.get(seat));
+                let desk = hits.as_ref().and_then(|h| h.layout().home_desk(called_out));
                 desk.map(|desk| {
                     let cell_y = desk.at.y / pixtuoid_scene::layout::CELL_ROWS;
                     (u32::from(desk.at.x) * CELL_W, u32::from(cell_y) * CELL_H)

@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { nextHour, quietInstant } from '../public/office-driver.js';
 
@@ -30,8 +31,10 @@ test('quietInstant lands in its own bucket\u2019s strike-free tail', () => {
 });
 
 test('nextHour reads the hour asked for, strike-free, and never goes back', () => {
-  let reached = Date.now();
-  for (const hour of [18, 9, 8.5, 0, 24, 23.5]) {
+  // A day whose clocks skip its first hour, so the 0:00 asked for is the next day's.
+  process.env.TZ = 'Africa/Cairo';
+  let reached = Date.parse('2026-04-24T01:00:00Z');
+  for (const hour of [0, 18, 9, 8.5, 24, 23.5]) {
     const next = nextHour(hour, reached);
     const at = new Date(next);
     assert.equal(at.getHours() + at.getMinutes() / 60, hour % 24);

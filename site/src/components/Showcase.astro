@@ -178,7 +178,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     }
 
     // A clip plays iff its stage is picked AND in view AND reduced-motion is off AND
-    // the office isn't paused; under reduced-motion it shows native controls instead.
+    // the office isn't paused; under reduced-motion, or where the browser refuses to play it, it shows
+    // native controls instead.
     let userPaused = false;
     function syncVideos() {
       stages.forEach(function (st) {
@@ -215,9 +216,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         syncVideos();
         syncCanvas();
       });
-    // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide): the clips carry no visible
-    // controls in normal motion, so the page-wide #office-pause button IS their pause
-    // affordance.
+    // WCAG 2.2.2 (https://www.w3.org/TR/WCAG22/#pause-stop-hide): a clip that plays by itself carries
+    // no visible controls, so the page-wide #office-pause button IS its pause affordance.
     document.addEventListener('pix:paused', function (e) {
       userPaused = !!(e.detail && e.detail.paused);
       syncVideos();
@@ -238,7 +238,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       vibingStage && vibingStage.querySelector('.stage__osd[data-group="weather"]');
     const vibingTheme = vibingStage && vibingStage.querySelector('.stage__osd[data-group="theme"]');
     const VIBING_SEED = 11; // distinct from OfficeBackdrop's page office (seed 0)
-    // How far into its show a still finds a new office, whose first frame is an empty room: the poster's.
+    // A new office's first frame is an empty room, so a still finds it this far into its show: the vibing
+    // poster's `advance_ms`.
     const STILL_ADVANCE_MS = 100000;
     const vUnits = vibingCanvas
       ? [Number(vibingCanvas.dataset.unitsW), Number(vibingCanvas.dataset.unitsH)]
@@ -635,7 +636,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     min-width: 0;
   }
   .studio__stages > span {
-    /* More than the studio still rises by when a jump to it is measured, and air above the demo after. */
+    /* More than `.reveal`'s rise (global.css), which a jump measures before it plays out, and air above
+       the demo after. */
     scroll-margin-top: 1.5rem;
   }
   .studio__panel {

@@ -124,7 +124,7 @@
   --chip-accent: #f0a07f;
 
   /* Bare-over-office ink (no plate/scrim behind it): text read against the office
-     through the dimmer, whose lightest level is consts.ts's DIM_RESTING. DAY's
+     through the dimmer, tuned down to consts.ts's DIM_RESTING. DAY's
      dimmer LIGHTENS the office (its --bg is the light --paper) while NIGHT's
      DARKENS it, so day needs a dark ink and night a light one, each further out
      than --fg-muted and --coral-deep. --office-ink is for plain text,
@@ -133,7 +133,7 @@
   --office-ink-accent: #6b2a10;
 }
 
-/* A theme's rules hold on screen alone. A browser prints no page ground by default
+/* A theme's inks hold on screen alone. A browser prints no page ground by default
    (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/print-color-adjust), so
    on paper only day's inks can be read. */
 @media screen {
@@ -142,7 +142,7 @@
     --coral: #e3845f;
     --coral-deep: #f0a07f;
     --amber: #ecae66;
-    --ok: #788c5d; /* 4.79:1 on the night --bg */
+    --ok: #788c5d;
     --grad-2: #ecae66; /* light amber — high contrast on the dark night --bg */
     --focus-ring: #e3845f; /* literal; matches the night --coral (see :root note) */
     --bg: #1d1813;
@@ -166,7 +166,7 @@
     --office-ink: var(--chip-ink);
     --office-ink-accent: #f5c9a0;
     /* the office composite is already dark here, so the raw LED is the legible
-       one (9.34:1 measured) — day's darkening would invert the problem. */
+       one — day's darkening would invert the problem. */
     --led-ink: var(--led);
   }
 }
@@ -621,6 +621,10 @@ section {
   [aria-current] {
     outline: 2px solid Highlight;
   }
+  /* Thicker than the picked one's, which it lands on in a tablist. */
+  :focus-visible {
+    outline-width: 4px;
+  }
 }
 /* Guaranteed-legibility scrim for text overlapping the live office, so a
    stalled scroll can never show low-contrast copy regardless of the dimmer's
@@ -640,9 +644,8 @@ section {
    pushing text ~7px past the edge). */
 /* Every bare muted-text surface over the office rides the hero's tuned inks
    (day LIGHTENS the composite, night DARKENS it — stock --fg-muted clears
-   neither extreme; see --office-ink's doc comment above). Lens B measured the
-   studio lead at 2.69-3.88:1 day before this rule; .roster__body gets the same
-   token in Showcase.astro's scoped styles (scoped specificity wins there). */
+   neither extreme; see --office-ink's doc comment above). .roster__body gets
+   the same token in Showcase.astro's scoped styles (scoped specificity wins there). */
 section[data-lit] .section-head .lead {
   color: var(--office-ink);
 }
@@ -832,7 +835,7 @@ code {
     --coral: #bd93f9;
     --coral-deep: #caa6fb;
     --amber: #ff79c6;
-    --ok: #9db87e; /* 6.50:1 on the dracula --bg */
+    --ok: #9db87e;
     --grad-2: #ff79c6; /* light pink — high contrast on the dark dracula --bg */
     --focus-ring: #caa6fb; /* literal; matches the dracula --coral-deep (see :root note) */
     --bg: #282a36;
@@ -844,11 +847,8 @@ code {
     /* Dracula's own palette steps much further from --bg (#282a36) to --surface-2
        (#44475a, upstream "Selection": https://draculatheme.com/spec#color-palette)
        than day/night do, so the muted ink has
-       to climb to match: the old #8b92bd measured 3.03:1 on the terminal bar and
-       3.90:1 on --surface (the OSD chips, the stage caption, the sky ticks, the
-       docs pager). Lightening the INK, not darkening the plate — no ink clears
-       4.5:1 on #44475a from below #8b92bd's luminance, and the plate hexes are
-       upstream Dracula. */
+       to climb to match. The INK is lightened, not the plate darkened: the
+       plate hexes are upstream Dracula. */
     --fg-muted: #b2b9e0;
     --border: color-mix(in srgb, #f8f8f2 13%, transparent);
     --border-strong: color-mix(in srgb, #f8f8f2 24%, transparent);
@@ -861,7 +861,7 @@ code {
        measured under AA (smoke.spec's office moments): both are lifted, keeping the eyebrow purple. */
     --office-ink: var(--chip-bright);
     --office-ink-accent: color-mix(in srgb, var(--coral-deep) 35%, white);
-    /* dark office composite, same as night — raw LED stays legible (7.52:1). */
+    /* dark office composite, same as night — raw LED stays legible. */
     --led-ink: var(--led);
   }
 }
@@ -1002,7 +1002,7 @@ code {
      mobile viewport — body{overflow-x:hidden} would clip them unreachably */
   overflow-wrap: anywhere;
 }
-/* fenced code blocks (Shiki sets the colors; we frame them) */
+/* fenced code blocks (Prism's sheet sets the colors; we frame them) */
 .prose pre {
   margin: 1.2rem 0;
   padding: 1rem 1.1rem;

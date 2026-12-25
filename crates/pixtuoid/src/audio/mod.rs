@@ -948,9 +948,8 @@ mod thread_class_tests {
 }
 
 /// The per-tick dt, CLAMPED to `MAX_DT_S` — the shell's half of the engine's
-/// gap-immunity (the wasm painter clamps its `now_ms` delta the same way). A
-/// scheduler-starvation gap must not cover seconds and snap a ramp or burst
-/// the schedulers.
+/// gap-immunity. A scheduler-starvation gap must not cover seconds and snap a
+/// ramp or burst the schedulers.
 #[cfg(feature = "audio")]
 fn clamped_dt(prev: Instant, now: Instant) -> f32 {
     now.saturating_duration_since(prev)

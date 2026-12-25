@@ -13,9 +13,9 @@ use super::bank::{
 use super::mixer::{DropScheduler, LoopStem, Mixer, TypingScheduler};
 use super::{AudioFrame, Controls, DROP_SEED, OneShot, PICK_SEED, StemLevels, TYPING_SEED};
 
-/// dt ceiling (s): a bigger inter-tick gap (a starved native thread, a
-/// backgrounded wasm tab, a GC pause) is clamped so one tick can neither snap
-/// a ramp nor burst-replay the schedulers. BOTH shells clamp to it.
+/// dt ceiling (s) of one engine step: a longer one would snap a ramp and
+/// burst-replay the schedulers. The native shell drops what a gap has past it;
+/// the web's driver steps through the gap in slices of it.
 pub const MAX_DT_S: f32 = 0.10;
 
 /// One one-shot to spawn this tick: a fresh source from `(pool, index)` at

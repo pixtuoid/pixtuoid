@@ -143,13 +143,39 @@ test('the floating-window still gap is retired (wb-4 owns the slot)', async ({ p
   await expect(page.locator('.office-gap')).toHaveCount(2);
 });
 
+test('the statusline names the floor in the middle of a window that shrinks', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const next = page.locator('[data-floor]').nth(1);
+  // Below the middle until the shorter window lays the hero out shorter. Without scroll anchoring,
+  // as in Safari before 27, no scroll event tells of it
+  // (https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/overflow-anchor).
+  await next.evaluate((el) => {
+    document.documentElement.style.overflowAnchor = 'none';
+    const landed = new Promise((resolve) =>
+      window.addEventListener('scrollend', () => resolve(true), { once: true })
+    );
+    window.scrollTo({
+      top: el.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.7,
+      behavior: 'instant',
+    });
+    return landed;
+  });
+  await expect(page.locator('[data-lift-digit]')).toHaveText(TOP);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  await expect(page.locator('[data-lift-digit]')).toHaveText(
+    (await next.getAttribute('data-floor'))!
+  );
+});
+
 test('every floor is reachable from the floor popover, and the statusline digit reads that floor', async ({
   page,
 }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
   await expect(page.locator('[data-lift-digit]')).toHaveText(TOP);
-  // A floor whose section is too short to ever own the floor-spy band
+  // A floor whose section can't bring its top to the floor-spy's line
   // settles on a DIFFERENT floor here instead of its own.
   for (const { fl } of FLOORS) {
     await page.locator('[data-floor-toggle]').click();

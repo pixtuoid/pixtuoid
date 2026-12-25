@@ -227,7 +227,7 @@ async function officeGrounds(
 
 /**
  * The worst contrast ratio the element's text, or with `inkOf: 'outlineColor'` its outline, ACTUALLY renders at: every ancestor background composited down and every ancestor
- * `opacity` folded into the ink, over the office composite where a live office is the ground and the page's own plate where it is not.
+ * `opacity` folded into the ink, over the office composite where the office, live or still, is the ground and the page's own plate where it is not.
  * Folding `opacity` is the difference between graded and rendered — a group at `opacity: .7` shows 30% of its ground through the glyph.
  */
 async function paintedContrast(
@@ -3257,6 +3257,12 @@ test('forced colours keep what is on or picked apart from what is not', async ({
   for (const picked of ['#dial-vibing', '.install__tab.is-active', '.osd__chip.is-active']) {
     await expect(page.locator(picked).first()).toHaveCSS('outline-style', 'solid');
   }
+  const tab = page.locator('#dial-vibing');
+  const ring = () => tab.evaluate((el) => getComputedStyle(el).outlineWidth);
+  const picked = await ring();
+  await tab.press('Shift');
+  await expect(tab).toBeFocused();
+  expect(await ring(), 'focus shows on the picked tab').not.toBe(picked);
 });
 
 test('no horizontal overflow at phone widths (mobile pan guard)', async ({ browser }) => {
@@ -3540,7 +3546,7 @@ for (const theme of VALID_THEMES) {
 
 test('a recording is smoothed as it shrinks, so the words in it stay whole', async ({ page }) => {
   for (const [path, recordings] of [
-    ['./', 'video, img.terminal__screen:not([data-vibing-poster])'],
+    ['./', 'video, .pantry__still img, img.terminal__screen:not([data-vibing-poster])'],
     ['./404.html', 'img.terminal__screen'],
   ]) {
     await page.goto(path);

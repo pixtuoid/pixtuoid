@@ -212,10 +212,14 @@ export function quietInstant(t) {
 // The next strike-free instant the viewer's clock reads `hour` (0–24), not before `reached`: an office's show and its
 // walks play only forward, so a clock set back would stop them until it caught up.
 export function nextHour(hour, reached) {
-  const at = new Date(reached);
-  at.setHours(Math.floor(hour), Math.round((hour % 1) * 60), 0, 0);
-  if (quietInstant(at.getTime()) < reached) at.setDate(at.getDate() + 1);
-  return quietInstant(at.getTime());
+  const from = new Date(reached);
+  // Built for its own day, since a clock change can move the hour on one of the two.
+  const on = (date) =>
+    quietInstant(
+      +new Date(from.getFullYear(), from.getMonth(), date, hour, Math.round((hour % 1) * 60))
+    );
+  const today = on(from.getDate());
+  return today < reached ? on(from.getDate() + 1) : today;
 }
 
 // "Compute reduction gain to be compressor gain multiplied by the return value of computing the makeup gain",
