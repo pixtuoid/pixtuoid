@@ -966,7 +966,7 @@ fn verify_target_flags_any_byte_drift_in_every_owned_file() {
                     install_target_from(
                         t,
                         Some(cfg.clone()),
-                        Some(std::env::current_exe().unwrap()),
+                        Some(PathBuf::from("/fake/pixtuoid-hook")),
                     )
                     .unwrap();
                     let body = std::fs::read_to_string(&p).unwrap();
@@ -3392,9 +3392,14 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                 };
                 let tmp = tempfile::TempDir::new().unwrap();
                 let cfg = plugin_hooks_path(tmp.path());
-                install_target_from(t, Some(cfg.clone()), Some(std::env::current_exe().unwrap()))
-                    .unwrap();
-                let state = owned_state(files, t.hook_command, &cfg).unwrap();
+                install_target_from(
+                    t,
+                    Some(cfg.clone()),
+                    Some(PathBuf::from("/fake/pixtuoid-hook")),
+                )
+                .unwrap();
+                let state =
+                    owned_state(files, t.hook_command, &cfg, std::convert::identity).unwrap();
                 assert!(
                     matches!(state, OwnedState::Current),
                     "{}: {state:?}",
@@ -3404,7 +3409,7 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                 let entry = files.render(&cfg, io::HOOK_BIN).unwrap().remove(0).0;
                 let body = io::read_config(&entry).unwrap();
                 std::fs::write(&entry, drift_edit(&entry, &body)).unwrap();
-                match owned_state(files, t.hook_command, &cfg).unwrap() {
+                match owned_state(files, t.hook_command, &cfg, std::convert::identity).unwrap() {
                     OwnedState::Differs(d) => assert_eq!(
                         d.iter().map(|(p, _)| p).collect::<Vec<_>>(),
                         [&entry],
@@ -3415,7 +3420,8 @@ fn owned_state_is_current_after_install_and_differs_after_any_byte_edit() {
                 }
 
                 std::fs::write(&entry, "").unwrap();
-                let state = owned_state(files, t.hook_command, &cfg).unwrap();
+                let state =
+                    owned_state(files, t.hook_command, &cfg, std::convert::identity).unwrap();
                 assert!(
                     matches!(state, OwnedState::Unknown),
                     "{}: {state:?}",
@@ -3571,22 +3577,25 @@ fn converge_bakes_the_located_shim_once_the_installed_one_is_gone() {
 /// `set PIXTUOID_HOOK="C:\..."` leaves its quotes in the value
 /// (<https://ss64.com/nt/set.html>), which no Windows file name can have.
 #[test]
-fn converge_re_points_an_override_no_file_can_be_named() {
-    let too_long = format!("/{}", "x".repeat(300));
-    let chosen = abs_fixture(&too_long, r#""C:\Jane Doe\pixtuoid-hook.exe""#);
+fn converge_re_points_a_path_no_file_can_have() {
     let tmp = tempfile::TempDir::new().unwrap();
     let cfg = plugin_hooks_path(tmp.path());
-    install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(chosen)).unwrap();
+    let too_long = format!("/{}", "x".repeat(300));
+    let bad_name = abs_fixture(&too_long, r#""C:\Jane Doe\pixtuoid-hook.exe""#);
+    let a_file = tmp.path().join("pixtuoid");
+    std::fs::write(&a_file, "").unwrap();
     let files = CLAUDE_FILE.primary.owned_files().unwrap();
     let baked = || match files.installed_shim(&io::read_config(&cfg).unwrap()) {
         verify::ShimRef::Absolute(p) => p,
         other => panic!("{other:?}"),
     };
-    let kind = baked().try_exists().map_err(|e| e.kind());
-    assert_eq!(kind, Err(std::io::ErrorKind::InvalidFilename));
     with_a_shim_on_path(|_| {
-        converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap();
-        assert_eq!(baked(), located_shim().unwrap());
+        for chosen in [bad_name, a_file.join(io::hook_sibling_name())] {
+            install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(chosen)).unwrap();
+            let installed = baked();
+            converge(&CLAUDE_FILE, Some(cfg.clone())).unwrap();
+            assert_eq!(baked(), located_shim().unwrap(), "{installed:?}");
+        }
     });
 }
 
@@ -3649,7 +3658,8 @@ fn converge_keeps_an_installed_shim_it_only_cannot_read() {
     });
 }
 
-/// A gone shim is one fact, though the files a launch would write name another one.
+/// A gone shim is one fact, though the files a launch would write name another one, and
+/// a file that differs otherwise is a second.
 #[test]
 fn verify_target_reports_a_gone_shim_as_missing_not_as_drift() {
     with_owned_homes(|| {
@@ -3658,17 +3668,27 @@ fn verify_target_reports_a_gone_shim_as_missing_not_as_drift() {
                 let gone = bin.join("gone").join(io::hook_sibling_name());
                 let missing = format!("shim binary missing: {}", crate::display_path(&gone));
                 for t in target::TARGETS {
-                    if t.primary.owned_files().is_none() {
+                    let Some(files) = t.primary.owned_files() else {
                         continue;
-                    }
+                    };
                     let tmp = tempfile::TempDir::new().unwrap();
                     let cfg = plugin_hooks_path(tmp.path());
                     install_target_from(t, Some(cfg.clone()), Some(gone.clone())).unwrap();
-                    let v = verify_installed(t, &cfg);
-                    let of_the_files: Vec<_> = (v.issues.iter())
-                        .filter(|i| i.contains("shim") || i.contains("differs from the plugin"))
-                        .collect();
-                    assert_eq!(of_the_files, [&missing], "{}", t.name);
+                    let of_the_files = || -> Vec<String> {
+                        let issues = verify_installed(t, &cfg).issues.into_iter();
+                        issues
+                            .filter(|i| i.contains("shim") || i.contains("differs from the plugin"))
+                            .collect()
+                    };
+                    assert_eq!(of_the_files(), [missing.as_str()], "{}", t.name);
+                    let entry = files.render(&cfg, io::HOOK_BIN).unwrap().remove(0).0;
+                    let edited = drift_edit(&entry, &io::read_config(&entry).unwrap());
+                    std::fs::write(&entry, edited).unwrap();
+                    let differs = format!(
+                        "{} differs from the plugin this pixtuoid ships",
+                        crate::display_path(&entry)
+                    );
+                    assert_eq!(of_the_files(), [missing.clone(), differs], "{}", t.name);
                 }
             })
         })

@@ -131,10 +131,10 @@ pub(crate) fn verify_target(
         notes.push("could not read the shim path from the managed hook command".into());
     }
     let owned = (t.primary.owned_files())
-        .and_then(|files| verify_owned_drift(t, files, path, &shims, &mut issues, &mut notes));
+        .and_then(|files| verify_owned_drift(t, files, path, &mut issues, &mut notes));
     if let Some(host) = t.host() {
         match (host.is_registered)() {
-            // A launch re-copies nothing it has no shim to bake into (`converge`).
+            // A launch re-copies nothing from files that give back no shim (`converge`).
             Ok(true) => match (host.copy())
                 .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
                 .map(|c| (c.stale)(path))
@@ -325,17 +325,16 @@ pub(crate) fn shim_command(shim: &std::path::Path, source: &str) -> std::process
 /// The HARD issue for owned files that differ from this binary's render, and the state
 /// it read, `None` when it couldn't. Each launch rewrites them ([`converge`]), so the
 /// boot warning shows it only when that failed. A missing file is the primary's read or
-/// [`verify_beside`]'s to report, and a gone one of `shims` [`check_shim_binary`]'s: the
-/// render then names another shim, so every file that bakes it differs.
+/// [`verify_beside`]'s to report, and a gone shim [`check_shim_binary`]'s, so the render
+/// bakes the shim the files name, gone or not.
 fn verify_owned_drift(
     t: &Target,
     files: target::OwnedFiles,
     primary: &std::path::Path,
-    shims: &[verify::ShimRef],
     issues: &mut Vec<String>,
     notes: &mut Vec<String>,
 ) -> Option<OwnedState> {
-    let state = match owned_state(files, t.hook_command, primary) {
+    let state = match owned_state(files, t.hook_command, primary, std::convert::identity) {
         Ok(state) => state,
         Err(e) => {
             notes.push(format!(
@@ -344,11 +343,7 @@ fn verify_owned_drift(
             return None;
         }
     };
-    let shim_gone =
-        (shims.iter()).any(|s| matches!(s, verify::ShimRef::Absolute(p) if shim_is_gone(p)));
-    if let OwnedState::Differs(stale) = &state
-        && !shim_gone
-    {
+    if let OwnedState::Differs(stale) = &state {
         let present: Vec<String> = stale
             .iter()
             .filter(|(p, _)| p.exists())
@@ -375,18 +370,19 @@ pub(crate) enum OwnedState {
     Unknown,
 }
 
-/// Compare `files` byte for byte with this binary's render, re-rendered with
-/// [`shim_to_bake`].
+/// Compare `files` byte for byte with this binary's render, baked with what `bake` makes
+/// of the shim they name.
 pub(crate) fn owned_state(
     files: target::OwnedFiles,
     hook_command: target::HookCommand,
     primary: &std::path::Path,
+    bake: fn(verify::ShimRef) -> verify::ShimRef,
 ) -> Result<OwnedState> {
     let located = files.render(primary, io::HOOK_BIN)?;
     let Some((entry, _)) = located.first() else {
         return Ok(OwnedState::Unknown);
     };
-    let shim = shim_to_bake(files.installed_shim(&io::read_config(entry)?));
+    let shim = bake(files.installed_shim(&io::read_config(entry)?));
     let Some(hook) = rehook(hook_command, &shim)? else {
         return Ok(OwnedState::Unknown);
     };
@@ -415,13 +411,13 @@ fn shim_to_bake(installed: verify::ShimRef) -> verify::ShimRef {
     }
 }
 
-/// Whether nothing is at `shim`, a name no file can have included
-/// ([`InvalidFilename`](std::io::ErrorKind::InvalidFilename)). A path that only can't be
-/// read isn't gone.
+/// Whether nothing is at `shim`, a path no file can have included: a name the platform
+/// refuses, or one under a file. A path that only can't be read isn't gone.
 fn shim_is_gone(shim: &std::path::Path) -> bool {
+    use std::io::ErrorKind::{InvalidFilename, NotADirectory};
     match shim.try_exists() {
         Ok(there) => !there,
-        Err(e) => e.kind() == std::io::ErrorKind::InvalidFilename,
+        Err(e) => matches!(e.kind(), InvalidFilename | NotADirectory),
     }
 }
 
@@ -452,7 +448,8 @@ fn converge_files(
     primary: &std::path::Path,
 ) -> Result<Option<Converged>> {
     let mut done = Converged::default();
-    let stale = match owned_state(files, hook_command, primary)? {
+    let state = || owned_state(files, hook_command, primary, shim_to_bake);
+    let stale = match state()? {
         OwnedState::Differs(stale) => stale,
         OwnedState::Current => return Ok(Some(done)),
         OwnedState::Unknown => return Ok(None),
@@ -460,7 +457,7 @@ fn converge_files(
     for (p, _) in stale {
         // Re-derived under the lock: a concurrent connect may have re-pointed the shim.
         let wrote = write_owned_file(&p, || {
-            Ok(match owned_state(files, hook_command, primary)? {
+            Ok(match state()? {
                 OwnedState::Differs(now) => now.into_iter().find(|(q, _)| *q == p).map(|(_, w)| w),
                 OwnedState::Current | OwnedState::Unknown => None,
             })
