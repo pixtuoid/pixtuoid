@@ -1375,7 +1375,7 @@ fn a_dense_mark_reads_against_its_ring_in_every_theme() {
             "{}: the mark is not ringed",
             theme.name
         );
-        let (ink, ring) = (theme.effects.requires_action_bubble.srgb(), line.srgb());
+        let (ink, ring) = (theme.effects.requires_action_mark.srgb(), line.srgb());
         assert!(
             ink.has_min_contrast_graphics(ring),
             "{}: {:.2}:1",

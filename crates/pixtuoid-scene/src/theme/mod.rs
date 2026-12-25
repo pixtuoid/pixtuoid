@@ -177,7 +177,7 @@ pub(crate) struct FurnitureColors {
     pub(crate) paper_shade: Rgb,
 }
 
-/// Transient effect cues (glow, sleep z, steam, dust, bubble).
+/// Transient effect cues (glow, sleep z, steam, dust, mark).
 #[derive(Debug, Clone)]
 pub(crate) struct EffectColors {
     /// Lit monitor bezel on a running agent's screen.
@@ -191,7 +191,7 @@ pub(crate) struct EffectColors {
     /// Dust puff kicked up while walking.
     pub(crate) walking_dust: Rgb,
     /// The mark beside a requires-action agent's head.
-    pub(crate) requires_action_bubble: Rgb,
+    pub(crate) requires_action_mark: Rgb,
 }
 
 /// Per-tool monitor-glow hues (the screen glow while a tool runs).

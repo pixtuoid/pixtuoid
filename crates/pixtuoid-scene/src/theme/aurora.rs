@@ -75,7 +75,7 @@ pub(crate) static AURORA: Theme = Theme {
         sleep_z: Rgb::from_u32(0xc3a6ff),
         coffee_steam: Rgb::from_u32(0xcfe6e4),
         walking_dust: Rgb::from_u32(0x2c4a50),
-        requires_action_bubble: Rgb::from_u32(0xf2c27a),
+        requires_action_mark: Rgb::from_u32(0xf2c27a),
     },
     tool_glow: ToolGlowColors {
         edit: Rgb::from_u32(0x7fb4ff),

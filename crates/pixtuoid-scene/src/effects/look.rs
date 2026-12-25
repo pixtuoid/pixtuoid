@@ -29,7 +29,7 @@ impl Inks {
         let e = &theme.effects;
         Self {
             sleep_z: e.sleep_z,
-            requires_action: e.requires_action_bubble,
+            requires_action: e.requires_action_mark,
             dust: e.walking_dust,
             steam: e.coffee_steam,
         }

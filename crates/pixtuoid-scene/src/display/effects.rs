@@ -251,9 +251,9 @@ fn dense_look(
                 .inked()
                 .map(|(dx, dy)| ((i32::from(dx), i32::from(dy)), inks.requires_action))
                 .collect();
-            // Ringed, it stands at the foot of the box the base art's fills: a
-            // terminal sets the badge in whole cells, which can reach past the
-            // anchor that box is level with.
+            // Ringed, it stands at the foot of `REQUIRES_ACTION_MARK_1X`'s box: a
+            // terminal sets the badge in whole cells, which can reach below the
+            // anchor that the box's top is level with.
             let foot = (i32::from(e.at.y) + i32::from(REQUIRES_ACTION_MARK_1X.height())) * d;
             let at = |(dx, dy)| ArtPoint {
                 x: i32::from(e.at.x) * d + 1 + dx,
