@@ -6,6 +6,8 @@
 
 use std::path::PathBuf;
 
+use crate::install::hook_cmd::{SOURCE_FLAG, windows_program};
+
 /// How a managed hook command references the shim binary — extracted PURELY from
 /// the config content; the filesystem check is layered on by
 /// `install::verify_target`, the only part with I/O.
@@ -181,13 +183,14 @@ pub(crate) fn assemble(
 
 /// The shim a shell-form managed command names, a path or the bare name. The
 /// form `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
-/// (single-quoted) and Windows `<path> --source <source>` (bare), either followed
-/// by the shim's own arguments (CodeWhale's ` --event <name>`).
+/// (single-quoted) and Windows [`windows_program`]'s two, each followed by the shim's
+/// own arguments, if any (CodeWhale's ` --event <name>`).
 pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
     // The Unix form's shim is the shell word its first quote opens, split as
     // `/bin/sh` splits it, so what follows that word is an argument, whatever it
-    // spells. A Windows bare path's apostrophe (`C:\O'Brien\…`) opens no word,
-    // since `hook_cmd::shell_hook_command` writes that path free of ASCII whitespace.
+    // spells. An apostrophe in a Windows path opens none: the unquoted form holds no
+    // ASCII whitespace, and in the quoted one the path's closing `"` stays unpaired,
+    // which `split` refuses.
     if let Some(start) = command.find('\'')
         && command[..start]
             .chars()
@@ -198,8 +201,8 @@ pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
     {
         return named_shim(shim);
     }
-    if let Some((path, _)) = command.split_once(crate::install::hook_cmd::SOURCE_FLAG) {
-        return named_shim(path.trim_ascii());
+    if command.contains(SOURCE_FLAG) {
+        return named_shim(&windows_program(command));
     }
     // Unquoted fallback (hand-edited configs): the last whitespace token —
     // `split_ascii_whitespace` never yields an empty one, so no emptiness guard.
@@ -266,8 +269,8 @@ mod tests {
     #[test]
     fn shell_shim_ref_windows_bare_path_with_apostrophes_is_not_mis_quoted() {
         assert_eq!(
-            shell_shim_ref(r"C:\Bob's O'Brien\pixtuoid-hook.exe --source reasonix"),
-            ShimRef::Absolute(PathBuf::from(r"C:\Bob's O'Brien\pixtuoid-hook.exe"))
+            shell_shim_ref(r"C:\Bob's\O'Brien\pixtuoid-hook.exe --source reasonix"),
+            ShimRef::Absolute(PathBuf::from(r"C:\Bob's\O'Brien\pixtuoid-hook.exe"))
         );
         assert_eq!(
             shell_shim_ref(r"C:\O'Brien\hook.exe --source codewhale --event session_start"),

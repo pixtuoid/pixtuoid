@@ -130,10 +130,11 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
         {
             return Ok(short);
         }
-        // No such short form: the PowerShell call-operator form, correct for
-        // grok's DEFAULT shells. A Git-Bash or `GROK_SHELL=cmd` setup with a
-        // spacey shim path and no clean short form is the accepted residual.
-        Ok(format!("& '{}'", path.replace('\'', "''")))
+        // No such short form: the spelling PowerShell, grok's default shell, runs
+        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/shell.rs#L66-L87>).
+        // Under `GROK_SHELL=cmd` grok hands cmd the command as one argument, its quotes
+        // escaped, so no quoted path runs there: the accepted residual.
+        crate::install::hook_cmd::windows_word(path)
     }
 }
 
@@ -230,8 +231,8 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
     }
 }
 
-/// Undo `hook_command`'s three shapes: bare path, `'…'` (Unix shell route),
-/// `& '…'` (PowerShell route).
+/// Undo `hook_command`'s shapes, and the `& '…'` that releases through v0.24.0 wrote for
+/// PowerShell.
 fn extract_shim_path(cmd: &str) -> Option<PathBuf> {
     let cmd = cmd.trim();
     let inner = if let Some(rest) = cmd.strip_prefix("& ") {
@@ -242,6 +243,8 @@ fn extract_shim_path(cmd: &str) -> Option<PathBuf> {
     } else if cmd.starts_with('\'') {
         let [path] = <[String; 1]>::try_from(shell_words::split(cmd).ok()?).ok()?;
         path
+    } else if cfg!(windows) {
+        crate::install::hook_cmd::windows_program(cmd)
     } else {
         cmd.to_string()
     };
@@ -320,16 +323,24 @@ mod tests {
             "/opt/bin/pixtuoid-hook"
         );
         // On Windows the 8.3 short name is preferred first, but this fixture path
-        // doesn't exist → GetShortPathNameW fails → the `& '…'` form.
+        // doesn't exist, so GetShortPathNameW fails.
         let spacey = hook_command(Path::new("/Users/Foo Bar/bin/pixtuoid-hook"), false).unwrap();
         #[cfg(unix)]
         assert_eq!(spacey, "'/Users/Foo Bar/bin/pixtuoid-hook'");
         #[cfg(windows)]
-        assert_eq!(spacey, "& '/Users/Foo Bar/bin/pixtuoid-hook'");
+        assert_eq!(spacey, r#"/"Users/Foo Bar/bin/pixtuoid-hook""#);
         for p in ["/opt/bin/pixtuoid-hook", "/Users/Foo Bar/bin/pixtuoid-hook"] {
             let cmd = hook_command(Path::new(p), false).unwrap();
             assert_eq!(extract_shim_path(&cmd), Some(PathBuf::from(p)), "{cmd}");
         }
+    }
+
+    #[test]
+    fn the_powershell_call_a_release_wrote_gives_back_its_path() {
+        assert_eq!(
+            extract_shim_path(r"& 'C:\Users\Bob O''Brien\pixtuoid-hook.exe'"),
+            Some(PathBuf::from(r"C:\Users\Bob O'Brien\pixtuoid-hook.exe"))
+        );
     }
 
     #[test]

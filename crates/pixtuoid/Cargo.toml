@@ -171,8 +171,8 @@ x11rb = "0.13"
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 zbus = { version = "6.2", default-features = false, features = ["tokio", "proxy"], optional = true }
 
-# GetShortPathNameW, to try a hook path's DOS 8.3 short form when cmd.exe /C or
-# grok's shell can't invoke the long one.
+# GetShortPathNameW, to try the DOS 8.3 short form of a hook path that grok would
+# otherwise hand a shell.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Storage_FileSystem",

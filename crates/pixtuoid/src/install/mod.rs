@@ -545,7 +545,7 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
         return Ok(p);
     }
     // Plain join, not canonicalize — Windows canonicalize yields a \\?\ verbatim
-    // path that the cmd.exe bare form can't take. A failed cwd query must NOT fall
+    // path that cmd.exe can't take. A failed cwd query must NOT fall
     // back to embedding the relative path — that re-creates the never-fires bug
     // absolutization exists to prevent.
     let cwd = std::env::current_dir().with_context(|| {

@@ -216,9 +216,9 @@ pub(crate) fn detect_installed() -> bool {
         || pixtuoid_core::platform::go_user_home_dir().is_some_and(|h| h.join(HOME_DIR).exists())
 }
 
-/// The shell [`shell_hook_command`] writes for: `auto` is `sh` on Unix
+/// A shell [`shell_hook_command`] writes for: `auto` is `sh` on Unix
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1408>),
-/// but Git Bash or PowerShell on Windows
+/// but on Windows Git Bash, which it doesn't, or PowerShell
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L380-L383>).
 const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
 
@@ -226,11 +226,6 @@ const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Reasonix always
     // embeds the absolute path, so the flag changes nothing here.
-    //
-    // Reasonix would run a quoted path on Windows
-    // (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/batch_command_windows.go#L30-L33>);
-    // the bare form, which refuses a path with no 8.3 name, is the one every shell
-    // host shares.
     shell_hook_command(merge::hook_path_str(resolved)?, SOURCE_NAME)
 }
 
@@ -511,8 +506,8 @@ mod tests {
     fn every_event_runs_the_shim_through_a_shell_and_reads_it_back() {
         let (shim, command, shell) = if cfg!(windows) {
             (
-                r"C:\tools\pixtuoid-hook.exe",
-                r"C:\tools\pixtuoid-hook.exe --source reasonix",
+                r"C:\Users\Jane Doe\bin\pixtuoid-hook.exe",
+                r#"C":\Users\Jane Doe\bin\pixtuoid-hook.exe" --source reasonix"#,
                 "cmd",
             )
         } else {
@@ -554,7 +549,7 @@ mod tests {
     #[test]
     fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
         let root = Path::new(if cfg!(windows) { r"C:\" } else { "/" });
-        for dir in [root.to_path_buf(), root.join("pixtuoid-gone")] {
+        for dir in [root.to_path_buf(), root.join("pixtuoid gone")] {
             let command = hook_command(&dir.join(io::hook_sibling_name()), false).unwrap();
             #[cfg(unix)]
             let out = std::process::Command::new("sh")
