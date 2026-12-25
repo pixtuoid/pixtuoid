@@ -5728,6 +5728,72 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
     }
 }
 
+/// `layout`'s pantry waypoint, and agents whose first trip goes there.
+fn pantry_goers(layout: &SceneLayout) -> (usize, Vec<pixtuoid_core::AgentId>) {
+    use crate::pose::{is_aimless_cycle, takes_trip, waypoint_index_for_cycle};
+    let pantry = (layout.waypoints.iter())
+        .position(|w| w.kind == crate::layout::WaypointKind::Pantry)
+        .expect("the layout has a pantry");
+    let goers = (0..4_000)
+        .map(|i| pixtuoid_core::AgentId::from_transcript_path(&format!("/p/meet{i}.jsonl")))
+        .filter(|&id| {
+            takes_trip(id, 0)
+                && !is_aimless_cycle(id, 0)
+                && waypoint_index_for_cycle(id, 0, layout.waypoints.len()) == pantry
+        })
+        .collect();
+    (pantry, goers)
+}
+
+/// The coffee an agent fetches is in its hand, then on its desk, and never both.
+#[test]
+fn a_coffee_on_its_way_to_the_desk_is_not_on_it_yet() {
+    use crate::anim::{PAINT_FRAME, frames_in};
+    use crate::pose::Pose;
+    use std::time::Duration;
+
+    let (mut scene, layout, _, now0, pack) = sim_rig();
+    let id = pantry_goers(&layout).1[0];
+    scene.agents.clear();
+    let mut slot = make_slot(id, ActivityState::Idle);
+    (slot.state_started_at, slot.arrived_at) = (now0, None);
+    let desk = slot.desk.expect("holds a desk").index.0;
+    scene.agents.insert(id, slot);
+    let mut coffee = crate::floor::CoffeeState::default();
+    let mut owned = OwnedSimStores::new();
+    let mut carried = false;
+    for i in 0..frames_in(Duration::from_secs(80)) {
+        let now = now0 + PAINT_FRAME * i;
+        let frame = sim_step(
+            &mut owned.stores(),
+            SimInputs {
+                world: FloorInputs {
+                    scene: &crate::floor::project_floor_scene(&scene, 0),
+                    now,
+                    conditions: crate::floor::Conditions::default(),
+                    pets: PetInputs::default(),
+                },
+                pack: &pack,
+                layout: &layout,
+                coffee: coffee.map(),
+                door_anim_max_ms: 0,
+            },
+        );
+        let (carries, cup) = (!frame.new_coffee_carriers.is_empty(), frame.desks[desk].cup);
+        assert!(
+            !(carries && cup.is_some()),
+            "frame {i}: one coffee, drawn twice"
+        );
+        coffee.record(frame.new_coffee_carriers.iter().copied(), now);
+        if carried && matches!(frame.poses[&id], Some(Pose::SeatedIdle)) {
+            assert_eq!(cup, Some(crate::sim::Cup::Steaming), "it set the cup down");
+            return;
+        }
+        carried |= carries;
+    }
+    panic!("it never brought a coffee home");
+}
+
 /// Two idle agents meet at the pantry counter, each followed frame by frame
 /// from its desk and home again. A continuity test of one agent can't see what
 /// another's arrival or departure does to where it is drawn.
@@ -5735,26 +5801,14 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
 fn two_visitors_meeting_at_the_pantry_never_jump() {
     use crate::anim::{PAINT_FRAME, frames_in};
     use crate::layout::WaypointKind;
-    use crate::pose::{
-        Pose, is_aimless_cycle, seated_dwell_ms, takes_trip, waypoint_index_for_cycle,
-    };
+    use crate::pose::{Pose, seated_dwell_ms};
     use pixtuoid_core::AgentId;
     use std::time::Duration;
 
     // Well over a stroll's pixel a frame, under a step aside.
     const MAX_STEP: u16 = CHARACTER_SPRITE_W / 2;
     let (mut scene, layout, _, now0, pack) = sim_rig();
-    let pantry = (layout.waypoints.iter())
-        .position(|w| w.kind == WaypointKind::Pantry)
-        .expect("the layout has a pantry");
-    let goers: Vec<AgentId> = (0..4_000)
-        .map(|i| AgentId::from_transcript_path(&format!("/p/meet{i}.jsonl")))
-        .filter(|&id| {
-            takes_trip(id, 0)
-                && !is_aimless_cycle(id, 0)
-                && waypoint_index_for_cycle(id, 0, layout.waypoints.len()) == pantry
-        })
-        .collect();
+    let (pantry, goers) = pantry_goers(&layout);
     // The second gets up while the first is there: a stay lasts 10 s or more.
     let (first, second) = (goers.iter())
         .find_map(|&a| {

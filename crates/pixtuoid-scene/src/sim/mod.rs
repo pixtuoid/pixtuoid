@@ -420,7 +420,14 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         stores.creatures,
         &mut next_change,
     );
-    let desks = desk_props(&agents, layout, pack, coffee, conditions.motion, timing);
+    let desks = desk_props(
+        &agents,
+        layout,
+        pack,
+        (coffee, &new_coffee_carriers),
+        conditions.motion,
+        timing,
+    );
 
     let through_door: Vec<&AgentSlot> = agents
         .iter()
@@ -788,13 +795,13 @@ fn mascot_placements(
         .collect()
 }
 
-/// Each home desk's live props, from its occupant: the coffee it fetched and the
-/// tokens it has spent.
+/// Each home desk's live props, from its occupant: the tokens it has spent and
+/// the coffee it `fetched`, unless that is still `in_hand`.
 fn desk_props(
     agents: &[AgentSlot],
     layout: &SceneLayout,
     pack: &OfficeArt,
-    coffee: &HashMap<AgentId, SystemTime>,
+    (fetched, in_hand): (&HashMap<AgentId, SystemTime>, &[AgentId]),
     motion: crate::anim::Motion,
     timing: Timing,
 ) -> Vec<DeskProps> {
@@ -805,7 +812,10 @@ fn desk_props(
         .enumerate()
         .map(|(i, desk)| {
             let occupant = desk_occupant(agents, FloorLocalDeskIndex(i));
-            let fetched_at = occupant.and_then(|a| coffee.get(&a.agent_id));
+            let fetched_at = occupant
+                .map(|a| a.agent_id)
+                .filter(|id| !in_hand.contains(id))
+                .and_then(|id| fetched.get(&id));
             let cup = fetched_at.map(|t| {
                 let fresh = now
                     .duration_since(*t)

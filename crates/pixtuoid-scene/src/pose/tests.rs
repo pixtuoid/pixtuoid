@@ -107,7 +107,7 @@ fn the_entry_walk_keys_on_arrival_not_age() {
 }
 
 #[test]
-fn seated_waypoint_snap_back_starts_from_the_seat_not_the_approach_cell() {
+fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
     // Unlike the hand-injected snap-back tests, this drives the real AtWaypoint
     // arm — the one seated departure the WalkingBack Settle machinery misses.
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
@@ -148,14 +148,21 @@ fn seated_waypoint_snap_back_starts_from_the_seat_not_the_approach_cell() {
     }
 
     let running = running_slot(now, now - Duration::from_secs(60));
+    let leaving = AgentSlot {
+        exiting_at: Some(now),
+        ..idle.clone()
+    };
     let then = now + Duration::from_millis(50);
-    match derive_with_routing(&running, then, &l, &mut rig.rctx()) {
-        Some(Pose::Walking { segment, .. }) => assert_eq!(
-            segment.from(),
-            seat,
-            "snap-back must start from the rendered seat {seat:?}, not the approach cell {approach:?}"
-        ),
-        other => panic!("expected snap-back Walking pose, got {other:?}"),
+    let (walks, history) = (rig.walks.clone(), rig.history.clone());
+    for (why, slot) in [("to work", running), ("home for good", leaving)] {
+        (rig.walks, rig.history) = (walks.clone(), history.clone());
+        let pose = derive_with_routing(&slot, then, &l, &mut rig.rctx());
+        assert!(
+            matches!(pose, Some(Pose::Walking { .. })),
+            "{why}: {pose:?}"
+        );
+        let route = (rig.walks[&slot.agent_id].walk_path.as_ref()).expect("a route");
+        assert_eq!(route[..2], [seat, approach], "called {why}: {route:?}");
     }
 }
 
@@ -163,8 +170,7 @@ fn seated_waypoint_snap_back_starts_from_the_seat_not_the_approach_cell() {
 fn snap_back_origin_is_frozen_across_frames() {
     let now0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let l = layout();
-    // state_started_at == now0: the leg arms on frame 0 and stays armed (the
-    // re-arm guard keys on state_started_at, which is constant here).
+    // state_started_at == now0: the leg arms on frame 0 and stays armed.
     let slot = running_slot(now0, now0 - Duration::from_secs(60));
     let desk = l.home_desks[0];
     // Far from the desk so the pre-fix integer-pixel drift surfaces inside the
@@ -626,54 +632,36 @@ fn snap_back_progress_is_physics_eased_not_linear() {
     }
 }
 
+/// A walk home armed again on each change of state would start over from a
+/// standstill, and never arrive while they keep coming.
 #[test]
-fn snap_back_rearms_on_new_state_transition() {
+fn a_change_of_state_on_the_walk_home_keeps_its_pace() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let l = layout();
     let desk = l.home_desks[0];
-    let mut rig = RouteRig::new(StubRouter::straight());
-
-    let t0 = now;
-    let slot0 = running_slot(t0, now - Duration::from_secs(60));
-    let prev0 = Point {
+    let away = Point {
         x: desk.at.x + 50,
         y: desk.at.y + 30,
     };
-    rig.history.set(slot0.agent_id, Some(prev0));
-    let _ = derive_with_routing(&slot0, t0, &l, &mut rig.rctx());
-    let stored0 = rig
-        .walks
-        .get(&slot0.agent_id)
-        .and_then(|walk| walk.snap_back.as_ref())
-        .map(|leg| leg.started_at)
-        .expect("snap_back armed at T0");
-    assert_eq!(stored0, t0, "first arm should key on T0 state_started_at");
-
-    // A NEW transition inside the window. Same agent_id (running_slot uses a fixed
-    // transcript path) so its walk state is reused; only state_started_at moved.
-    let t1_state = t0 + Duration::from_millis(400);
-    let slot1 = running_slot(t1_state, now - Duration::from_secs(60));
-    let now1 = t1_state;
-    let prev1 = Point {
-        x: desk.at.x + 40,
-        y: desk.at.y + 25,
+    let at_work = running_slot(now, now - Duration::from_secs(60));
+    let asked_at = now + Duration::from_millis(400);
+    let asked = AgentSlot {
+        state: ActivityState::RequiresAction { reason: None },
+        state_started_at: asked_at,
+        ..at_work.clone()
     };
-    rig.history.set(slot1.agent_id, Some(prev1));
-    let _ = derive_with_routing(&slot1, now1, &l, &mut rig.rctx());
-    let stored1 = rig
-        .walks
-        .get(&slot1.agent_id)
-        .and_then(|walk| walk.snap_back.as_ref())
-        .map(|leg| leg.started_at)
-        .expect("snap_back still present after new transition");
-    assert_eq!(
-        stored1, t1_state,
-        "snap-back must re-arm to the NEW state_started_at, not the stale T0"
-    );
-    assert_ne!(
-        stored1, t0,
-        "re-armed clock must differ from the old T0 clock"
-    );
+    let later = asked_at + PAINT_FRAME;
+    let walk_on = |then: &AgentSlot| {
+        let mut rig = RouteRig::new(StubRouter::straight());
+        rig.history.set(at_work.agent_id, Some(away));
+        derive_with_routing(&at_work, now, &l, &mut rig.rctx());
+        derive_with_routing(&at_work, asked_at - PAINT_FRAME, &l, &mut rig.rctx());
+        derive_with_routing(then, asked_at, &l, &mut rig.rctx());
+        derive_with_routing(then, later, &l, &mut rig.rctx())
+    };
+    let undisturbed = walk_on(&at_work);
+    assert!(matches!(undisturbed, Some(Pose::Walking { .. })), "premise");
+    assert_eq!(walk_on(&asked), undisturbed);
 }
 
 fn entry_slot_near(arrived_at: SystemTime) -> AgentSlot {
@@ -1262,22 +1250,59 @@ fn wander_interrupted_by_running_does_not_teleport() {
         state_started_at: now + PAINT_FRAME * flip_frame,
         ..idle.clone()
     };
-    let mut prev = last_pos;
-    let mut max_step = 0i32;
-    for i in (flip_frame + 1)..(flip_frame + 46) {
+    // One fast tool: at work for a few frames, then idle again with the walk home
+    // still ahead, painted until a second after it sits.
+    const BURST_FRAMES: u32 = 8;
+    let idle_from = flip_frame + BURST_FRAMES;
+    let idle_again = AgentSlot {
+        state_started_at: now + PAINT_FRAME * idle_from,
+        ..idle.clone()
+    };
+    let sat_for = frames_in(Duration::from_secs(1));
+    let give_up = flip_frame + frames_in(Duration::from_millis(STALE_RESUME_GAP_BASE_MS));
+    let (mut prev, mut seated_frames) = (last_pos, 0);
+    for i in (flip_frame + 1).. {
+        assert!(i < give_up, "it never sat, or a stale resume seated it");
+        let slot = if i < idle_from { &running } else { &idle_again };
         let t = now + PAINT_FRAME * i;
-        if let Some(a) = character_top_left(&running, &l, t, &mut rig.rctx()) {
-            let step = (i32::from(a.x) - i32::from(prev.x))
-                .abs()
-                .max((i32::from(a.y) - i32::from(prev.y)).abs());
-            max_step = max_step.max(step);
-            prev = a;
+        let a = character_top_left(slot, &l, t, &mut rig.rctx()).expect("drawn every frame");
+        let step = (i32::from(a.x) - i32::from(prev.x))
+            .abs()
+            .max((i32::from(a.y) - i32::from(prev.y)).abs());
+        assert!(
+            step <= MAX_FRAME_STEP_PX,
+            "frame {i}: it jumped {step}px, {prev:?} to {a:?}"
+        );
+        prev = a;
+        seated_frames = if a == seated { seated_frames + 1 } else { 0 };
+        if seated_frames == sat_for {
+            break;
         }
     }
-    assert!(
-        max_step <= MAX_FRAME_STEP_PX,
-        "interrupted wander teleported back to desk: max frame jump {max_step}px (> {MAX_FRAME_STEP_PX})"
-    );
+}
+
+/// A tool that starts and ends between two frames leaves no frame at work: the
+/// agent is idle on both, its idle time alone starting over.
+#[test]
+fn a_burst_no_frame_shows_walks_the_agent_home_too() {
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let l = layout();
+    let slot = entry_slot(now - Duration::from_secs(60));
+    let slot = AgentSlot {
+        state_started_at: now,
+        ..slot
+    };
+    let desk = l.home_desks[0];
+    let away = Point {
+        x: desk.at.x + 50,
+        y: desk.at.y + 30,
+    };
+    let mut rig = RouteRig::new(StubRouter::straight());
+    rig.history.set(slot.agent_id, Some(away));
+    match derive_with_routing(&slot, now, &l, &mut rig.rctx()) {
+        Some(Pose::Walking { segment, .. }) => assert_eq!(segment.from(), away),
+        other => panic!("it jumped to its desk: {other:?}"),
+    }
 }
 
 #[test]
@@ -2078,11 +2103,11 @@ fn a_resurrect_mid_walkout_re_enters_from_the_live_position() {
         .as_ref()
         .expect("an in-flight resurrect must re-arm entry");
     assert_eq!(
-        leg.from, live,
+        leg.plan.from, live,
         "it re-enters from the sprite's real position, not the door"
     );
     assert_ne!(
-        leg.from, l.door_threshold,
+        leg.plan.from, l.door_threshold,
         "starting at the door would jump the walker backwards"
     );
     assert!(
@@ -2143,7 +2168,7 @@ fn a_cast_switched_back_mid_walkout_turns_round_as_a_resurrect_does() {
     );
     let pose = derive_with_routing(back, mid, &l, &mut rig.rctx());
     let leg = (rig.walks[&id].entry.as_ref()).expect("the switch-back re-arms entry");
-    assert_eq!(leg.from, walking_at, "it turns round where it walks");
+    assert_eq!(leg.plan.from, walking_at, "it turns round where it walks");
     assert!(
         matches!(pose, Some(Pose::Walking { .. })),
         "and renders that walk, never its desk"
@@ -2347,11 +2372,11 @@ fn an_exit_after_an_instant_walk_back_starts_at_the_desk() {
         ..slot.clone()
     };
     derive_with_routing(&leaving, leave, &l, &mut rig.rctx());
-    let desk = l.home_desks[0];
     let exit = rig.walks[&id].exit.as_ref().expect("an exit leg");
+    let (beside, chair) = desk_leg_endpoint(l.home_desks[0], &l);
     assert_eq!(
-        exit.from,
-        desk_walk_anchor_facing(desk.at, desk.facing, l.inner),
+        (exit.plan.from, exit.plan.settle),
+        (beside, Settle::from_pair(chair, None)),
         "it leaves from its desk"
     );
 }
@@ -2551,7 +2576,7 @@ fn the_resurrect_check_reads_the_same_compressed_clock_as_the_exit_render() {
         "the re-armed leg runs on a fresh clock, not the un-restamped birth"
     );
     assert_eq!(
-        leg.from, l.door_threshold,
+        leg.plan.from, l.door_threshold,
         "past the COMPRESSED arrival the sprite is gone — the door is the only \
          honest origin, and raw elapsed would re-enter from where the walkout was last drawn"
     );

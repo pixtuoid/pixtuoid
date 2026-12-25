@@ -182,7 +182,12 @@ fn door_anim_excludes_arrived_entry_profiles() {
     walk.entry = Some(crate::walk::WalkLeg {
         started_at: t0,
         profile,
-        from: crate::layout::Point { x: 0, y: 0 },
+        plan: crate::walk::LegPlan {
+            from: crate::layout::Point { x: 0, y: 0 },
+            to: crate::layout::Point { x: 0, y: 0 },
+            settle: crate::walk::Settle::None,
+            intent: crate::physics::WalkIntent::Entry,
+        },
     });
     fctx.walks.insert(id, walk);
 

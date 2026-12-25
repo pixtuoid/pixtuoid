@@ -54,14 +54,32 @@ pub(crate) struct WanderFrame {
 }
 
 /// A one-shot walk leg (entry / exit / snap-back / walk home).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct WalkLeg {
     /// Wall-clock instant the leg armed.
     pub(crate) started_at: SystemTime,
     /// Frozen physics profile for the leg.
     pub(crate) profile: WalkProfile,
-    /// Frozen leg origin, recorded at arm-time so the leg doesn't drift.
-    pub(crate) from: Point,
+    /// What `profile` measured, frozen with it: a leg drawn from anywhere else
+    /// drifts, or ends before or after its time.
+    pub(crate) plan: LegPlan,
+}
+
+impl WalkLeg {
+    /// `id` sets off on `plan` at `started_at`.
+    pub(crate) fn set_off(
+        planner: &mut Planner<'_>,
+        mask: &WalkableMask,
+        id: AgentId,
+        started_at: SystemTime,
+        plan: LegPlan,
+    ) -> Self {
+        Self {
+            started_at,
+            profile: snapshot_leg_profile(planner, mask, id, plan),
+            plan,
+        }
+    }
 }
 
 /// A resolved wander destination: the walkable target cell plus WHAT it is.
@@ -149,17 +167,15 @@ pub struct WanderState {
 pub struct WalkState {
     /// The arrival walk, snapshotted at door-crossing and again on a new layout
     /// ([`relaid`](Self::relaid)), or a pointer's walk home ([`Lifted::Home`])
-    /// once that arrives. Carries its own `from` because a resurrect that
-    /// cancels an IN-FLIGHT walkout re-enters from wherever the sprite is.
+    /// once that arrives. A resurrect that cancels an IN-FLIGHT walkout re-enters
+    /// from wherever the sprite is.
     pub(crate) entry: Option<WalkLeg>,
     /// The walkout, snapshotted when `exiting_at` fires and again on a new
-    /// layout. `from` is where a pointer's hold lands it, else where it was last
+    /// layout, from where a pointer's hold lands it, else where it was last
     /// drawn walking or at a waypoint (a new layout forgets that), else the desk
     /// anchor, so the exit doesn't teleport to the desk.
     pub(crate) exit: Option<WalkLeg>,
-    /// The state-transition snap-back walk. `from` is the FROZEN origin recorded
-    /// when the leg armed, reused every frame so the walk doesn't drift toward
-    /// the desk (mirrors `exit`).
+    /// The walk home of an agent whose state changed while it was out.
     pub(crate) snap_back: Option<WalkLeg>,
 
     /// The elastic cyclic-wander timeline state machine. See [`WanderState`].
@@ -175,7 +191,7 @@ pub struct WalkState {
 }
 
 /// An agent a pointer lifted.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum Lifted {
     /// In hand, its feet at this point.
     Held(Point),
