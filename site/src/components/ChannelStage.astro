@@ -58,7 +58,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
       dial/OSD are JS-only anyway. */}
   {isClip ? (
     <video
-      class="terminal__screen px"
+      class="terminal__screen"
       width={c.w}
       height={c.h}
       muted
@@ -97,7 +97,7 @@ function defaultVariant(g: EnrichedVariantGroup): LiveVariant | undefined {
     </div>
   ) : (
     <img
-      class="terminal__screen px"
+      class="terminal__screen"
       width={c.w ?? 1600}
       height={c.h ?? 1440}
       src={active ? asset(`demos/${defVariant!.src}`) : undefined}

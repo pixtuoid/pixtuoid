@@ -95,12 +95,12 @@ const steps = [
   }
   .how__detail h3::after {
     content: ' — ';
-    color: var(--fg-muted);
+    color: var(--office-ink);
   }
   .how__detail p {
     display: inline;
     font-family: var(--font-body);
-    color: var(--fg-muted);
+    color: var(--office-ink);
     margin: 0;
   }
   .how__more {
@@ -109,11 +109,9 @@ const steps = [
     font-size: 0.9rem;
   }
   .how__more a {
-    color: var(--coral-deep); /* AA 5.2:1; plain --coral was ~2.7:1 on day */
+    color: var(--office-ink-accent);
     text-decoration: none;
   }
-  /* color hover was a no-op (rest already --coral-deep; night's a:not(.btn)
-     outranks it) — nudge the arrow instead, contrast-safe in both themes. */
   .how__arrow {
     display: inline-block;
     transition: transform 0.18s ease;

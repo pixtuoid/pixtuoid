@@ -646,6 +646,9 @@ section {
 section[data-lit] .section-head .lead {
   color: var(--office-ink);
 }
+section[data-lit] .section-head .lead a {
+  color: var(--office-ink-accent);
+}
 section[data-lit] .section-head .eyebrow {
   /* same nudge for the coral eyebrows (hero's own scoped rule pioneered it) */
   color: var(--office-ink-accent);
@@ -706,10 +709,10 @@ section[data-lit] .section-head .eyebrow {
   mix-blend-mode: multiply;
 }
 
-/* crisp pixel art at any scale */
+/* Pixel art shown at its own size or larger. Shrunk, it would lose whole rows and columns of
+   pixels, so a recording goes without. */
 .px {
   image-rendering: pixelated;
-  image-rendering: crisp-edges;
 }
 
 /* visually hidden, still screen-reader available (shared; previously copied

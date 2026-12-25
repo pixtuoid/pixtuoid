@@ -259,10 +259,10 @@ async function paintedContrast(
     chain.filter((c) => c.image !== 'none').map((c) => c.image),
     `${selector}[${nth}]: a background-image lies under the ink, and only background-color is composited`
   ).toEqual([]);
-  const inkRgb = parseRgb(ink).slice(0, 3) as [number, number, number];
+  const [inkR, inkG, inkB, inkOwnAlpha] = parseRgb(ink);
   // `opacity` fades a node's OWN background and everything inside it, never an
   // ancestor's — so a layer's group factor is the product from the ROOT down.
-  const inkAlpha = chain.reduce((p, c) => p * c.opacity, 1);
+  const inkAlpha = chain.reduce((p, c) => p * c.opacity, inkOwnAlpha);
   const groupAt = chain.map((_, k) => chain.slice(k).reduce((p, c) => p * c.opacity, 1));
   // An opaque plate makes whatever is under the page immaterial, so only a
   // chain translucent all the way out pays for the office sample's scroll.
@@ -278,7 +278,8 @@ async function paintedContrast(
       const [r, g, b, a] = parseRgb(chain[k].bg);
       if (a * groupAt[k] > 0) ground = compositeOver([r, g, b, a * groupAt[k]], ground);
     }
-    worst = Math.min(worst, contrastRatio(compositeOver([...inkRgb, inkAlpha], ground), ground));
+    const painted = compositeOver([inkR, inkG, inkB, inkAlpha], ground);
+    worst = Math.min(worst, contrastRatio(painted, ground));
   }
   return worst;
 }
@@ -3401,8 +3402,13 @@ const BARE_TEXT = [
   ".dial__ch[aria-selected='true'] .dial__num",
   '.dial__live',
   '#how .eyebrow',
+  '.how__detail p',
+  '.how__more a',
   '#tools .section-head .lead',
+  '#tools .section-head .lead a',
   '#install .section-head .lead',
+  '.install__tab.is-active',
+  '.install__tab:not(.is-active)',
   '#amenities .eyebrow',
   '.pantry__cite',
   '.pantry__cite a',
@@ -3418,6 +3424,45 @@ async function bareTextClears(page: Page, label: string): Promise<void> {
     ).toBeGreaterThanOrEqual(AA_TEXT);
   }
 }
+
+for (const theme of VALID_THEMES) {
+  test(`each install method's lines clear WCAG AA, under a tab picked out by more than its colour: ${theme}`, async ({
+    page,
+  }) => {
+    await page.goto(`./?theme=${theme}`);
+    await settleReveals(page);
+    const LINES = '.install__panel.is-active .line span';
+    for (const tab of await page.locator('.install__tab').all()) {
+      await tab.click();
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      const underlined = await page
+        .locator('.install__tab')
+        .evaluateAll((tabs) =>
+          tabs
+            .filter((t) => getComputedStyle(t).textDecorationLine === 'underline')
+            .map((t) => t.id)
+        );
+      expect(underlined).toEqual([await tab.getAttribute('id')]);
+      const lines = await page.locator(LINES).allTextContents();
+      expect(lines.length).toBeGreaterThan(0);
+      for (const [i, text] of lines.entries())
+        expect(await paintedContrast(page, LINES, i), text).toBeGreaterThanOrEqual(AA_TEXT);
+    }
+  });
+}
+
+test('a recording is smoothed as it shrinks, so the words in it stay whole', async ({ page }) => {
+  for (const [path, recordings] of [
+    ['./', 'video, img.terminal__screen:not([data-vibing-poster])'],
+    ['./404.html', 'img.terminal__screen'],
+  ]) {
+    await page.goto(path);
+    const scaling = await page
+      .locator(recordings)
+      .evaluateAll((all) => all.map((el) => getComputedStyle(el).imageRendering));
+    expect(new Set(scaling), path).toEqual(new Set(['auto']));
+  }
+});
 
 for (const theme of VALID_THEMES) {
   test(`bare text over the still office of reduced motion clears WCAG AA: ${theme}`, async ({

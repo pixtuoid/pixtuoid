@@ -51,7 +51,7 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
         aria-labelledby={`install-tab-${t.id}`}
         data-panel={t.id}
       >
-        <Code code={t.cmds.join('\n')} lang="bash" theme="vesper" />
+        <Code code={t.cmds.join('\n')} lang="bash" theme="css-variables" />
         {/* no aria-label: the visible "Copy" text IS the accessible name
               (https://www.w3.org/TR/html-aam-1.0/#button-element-accessible-name-computation),
               so the textContent swap stays exposed. A name change alone isn't
@@ -187,13 +187,15 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     padding: 0.25rem 0;
     border: 0;
     background: none;
-    color: var(--fg-muted);
+    color: var(--office-ink);
     cursor: pointer;
   }
   .install__tab.is-active {
-    /* 5.2:1 on the day bg; the tab label is the ONLY text conveying which
-       install method is selected, so --led green (~1.4:1) won't do */
-    color: var(--coral-deep);
+    color: var(--office-ink-accent);
+    /* The two inks look alike to some readers
+       (https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html). */
+    text-decoration: underline;
+    text-underline-offset: 0.35em;
   }
   .install__panel {
     display: none;
@@ -201,6 +203,12 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     overflow: hidden;
     border: 1px solid var(--chip-line);
     background: var(--screen);
+    /* The code theme's inks (https://docs.astro.build/en/guides/syntax-highlighting/). */
+    --astro-code-background: transparent;
+    --astro-code-foreground: #fff;
+    --astro-code-token-comment: var(--chip-dim);
+    --astro-code-token-function: #ffc799;
+    --astro-code-token-string: #99ffe4;
     /* lifted off the office, but the edge stays sharp: it's a terminal screen */
     box-shadow: var(--shadow-lg);
   }
@@ -213,7 +221,6 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
     overflow-x: auto;
     font-size: clamp(1.1rem, 2.6vw, 2rem);
     line-height: 1.5;
-    background: transparent !important;
   }
   .install__panel :global(pre code) {
     font-family: var(--font-mono);
