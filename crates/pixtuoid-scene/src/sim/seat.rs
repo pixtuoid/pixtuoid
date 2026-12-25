@@ -93,8 +93,8 @@ impl Seat {
         }
     }
 
-    /// Where a visitor to `wp` is, its walk there ended at `dest`: on `wp` itself
-    /// if it sits there, else standing at `dest`.
+    /// Where a visitor to `wp` is, `dest` its trip's end: on `wp` itself if it
+    /// sits there, else standing at `dest`.
     pub(crate) fn of_visitor(wp: &crate::layout::Waypoint, dest: Point) -> Self {
         let sits = crate::layout::furniture_def(wp.kind.furniture()).occupies_pos;
         Self::at_waypoint(wp.kind, if sits { wp.pos } else { dest }, wp.facing)

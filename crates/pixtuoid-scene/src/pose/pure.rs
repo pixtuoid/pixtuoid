@@ -172,7 +172,8 @@ pub(crate) enum Pose {
         wp: usize,
         /// Kind of the target waypoint (selects the concrete sprite).
         kind: WaypointKind,
-        /// Where its walk there ended ([`WanderTarget::dest`]).
+        /// Its trip's [`WanderTarget::dest`]: where a standing visitor stands, and
+        /// the cell a sitter settles from.
         dest: Point,
     },
     /// Walking along the current leg, drawn on the segment it is on.
@@ -209,9 +210,9 @@ pub(crate) fn aimless_wander_seed(agent_id: AgentId, cycle_n: u64) -> u64 {
 }
 
 /// Pick an aimless wander destination: a weighted zone choice, then
-/// rejection-sampling within it for a walkable pixel. The weights are taste —
+/// rejection-sampling within it for a cell it [`may_stop_at`](SceneLayout::may_stop_at). The weights are taste —
 /// the window strip and pantry are where people drift on a break, the meeting
-/// room is a rare drift-in. Falls back to the nearest walkable corridor-midline
+/// room is a rare drift-in. Falls back to the nearest such corridor-midline
 /// cell, then to `home_desk`'s walk anchor — never a cell inside furniture.
 pub(crate) fn pick_aimless_dest(layout: &SceneLayout, seed: u64, home_desk: HomeDesk) -> Point {
     let window_strip = Bounds {
@@ -319,25 +320,25 @@ impl SpotClaims {
 /// pixel of daylight.
 const STEP_ASIDE_DX: i16 = CHARACTER_SPRITE_W as i16 + 1;
 
-/// Where a visitor of the shared machine at `machine` stands, `spot` its
-/// approach: there, or a step aside of it, never into the machine. `None` once
+/// Where a visitor of the shared machine at `machine` stands, `approach` the
+/// cell it comes by: there, or a step aside of it, never into the machine. `None` once
 /// each is taken.
 fn place_at_machine(
     layout: &SceneLayout,
     machine: Point,
-    spot: Point,
+    approach: Point,
     claimed: &SpotClaims,
 ) -> Option<Point> {
     let aside = |dx: i16| Point {
-        x: spot.x.saturating_add_signed(dx),
-        y: spot.y,
+        x: approach.x.saturating_add_signed(dx),
+        y: approach.y,
     };
     let beside = [aside(STEP_ASIDE_DX), aside(-STEP_ASIDE_DX)]
         .into_iter()
         .filter(|p| {
-            p.x.abs_diff(machine.x) >= spot.x.abs_diff(machine.x) && layout.may_stop_at(*p)
+            p.x.abs_diff(machine.x) >= approach.x.abs_diff(machine.x) && layout.may_stop_at(*p)
         });
-    std::iter::once(spot)
+    std::iter::once(approach)
         .chain(beside)
         .find(|p| claimed.leaves_room_at(*p))
 }

@@ -1176,7 +1176,7 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
 /// The COARSE twin of [`walkable_is_one_connected_region`]: that one is a
 /// 4-connected PIXEL flood, but the router runs on the 4×4 grid, so a ≤3px
 /// channel is pixel-connected and coarse-IMPASSABLE — `desk_approach_cell` then
-/// returns its no-valid-approach sentinel and every leg for the severed desks
+/// returns `None` and every leg for the severed desks
 /// degrades to a straight `door→chair` line through furniture.
 fn every_home_desk_approach_is_routable_from_the_door(
     w: u16,

@@ -60,7 +60,7 @@ impl ReachSet {
     /// **Conservative at cell boundaries** (a walkable px in a coarse cell whose
     /// largest `walk_piece` is under `COARSE_CELL_WALKABLE_MIN` reads unreachable), but
     /// NEVER a false positive:
-    /// `reaches(p) ⇒ A* can route to p`, so `approach_point` can safely drop any
+    /// `reaches(p) ⇒ A* can route to p`, so `approach_cells` can safely drop any
     /// side `reaches` rejects.
     pub(crate) fn reaches(&self, p: Point) -> bool {
         cell_holding(self.origin, p).is_some_and(|(cx, cy)| self.grid.get_or(cx, cy, false))

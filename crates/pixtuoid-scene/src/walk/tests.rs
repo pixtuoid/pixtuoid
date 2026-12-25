@@ -910,10 +910,7 @@ fn spot_claims_holds_only_exclusive_spots_of_other_agents_out_on_a_trip() {
     let claims = spot_claims(&walks, me);
     assert!(claims.holds(3), "another agent's seat must be claimed");
     assert!(claims.holds(9), "a phone booth is exclusive → claimed");
-    assert!(
-        !claims.holds(7),
-        "a shareable queue obstacle is not claimed"
-    );
+    assert!(!claims.holds(7), "a shared machine is never held whole");
     assert!(
         !claims.holds(5),
         "an agent must not claim a spot against itself"

@@ -670,7 +670,7 @@ impl SceneLayout {
 
     /// Would a figure standing at `p` cover whoever sits in a seat here, its feet
     /// nearer to the seat than half a figure on both axes? The mask can't say: a
-    /// desk's chair is walkable.
+    /// back-turned desk's chair is walkable.
     pub(crate) fn is_on_a_seat(&self, p: Point) -> bool {
         let desks = self
             .home_desks

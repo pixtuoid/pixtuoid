@@ -246,9 +246,10 @@ impl WalkState {
         matches!(self.lifted, Some(Lifted::Held(_)))
     }
 
-    /// In a pointer's hand, its feet at `at`.
+    /// In a pointer's hand, its feet at `at`, which ends its trip.
     pub(crate) fn carry(&mut self, at: Point) {
         self.lifted = Some(Lifted::Held(at));
+        self.wander.target.kind = WanderKind::Aimless;
     }
 
     /// Set down at `at`, to walk home from there.

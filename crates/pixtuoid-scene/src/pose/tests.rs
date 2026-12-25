@@ -152,17 +152,65 @@ fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
         exiting_at: Some(now),
         ..idle.clone()
     };
-    let then = now + Duration::from_millis(50);
+    let back = |slot: &AgentSlot, at| AgentSlot {
+        state_started_at: at,
+        exiting_at: None,
+        ..slot.clone()
+    };
     let (walks, history) = (rig.walks.clone(), rig.history.clone());
-    for (why, slot) in [("to work", running), ("home for good", leaving)] {
+    for (why, calls) in [
+        ("to work", vec![running.clone()]),
+        ("home for good", vec![leaving.clone()]),
+        ("home for good from work", vec![running, leaving.clone()]),
+        ("back in", vec![leaving.clone(), back(&leaving, now)]),
+    ] {
         (rig.walks, rig.history) = (walks.clone(), history.clone());
-        let pose = derive_with_routing(&slot, then, &l, &mut rig.rctx());
-        assert!(
-            matches!(pose, Some(Pose::Walking { .. })),
-            "{why}: {pose:?}"
-        );
-        let route = (rig.walks[&slot.agent_id].walk_path.as_ref()).expect("a route");
-        assert_eq!(route[..2], [seat, approach], "called {why}: {route:?}");
+        for (slot, i) in calls.iter().zip(1..) {
+            let at = rig.history.last_drawn(slot.agent_id).expect("drawn");
+            let pose = derive_with_routing(slot, now + PAINT_FRAME * i, &l, &mut rig.rctx());
+            assert!(
+                matches!(pose, Some(Pose::Walking { .. })),
+                "{why}: {pose:?}"
+            );
+            let route = (rig.walks[&slot.agent_id].walk_path.as_ref()).expect("a route");
+            assert_eq!(route[..2], [at, approach], "called {why}: {route:?}");
+        }
+    }
+}
+
+/// A walk out takes the place of the walk home it cuts off, which an agent back
+/// at its desk since would otherwise be put back on.
+#[test]
+fn a_walk_home_cut_off_by_an_exit_never_resumes() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let l = layout();
+    let desk = l.home_desks[0];
+    let mut slot = running_slot(t0, t0 - Duration::from_secs(60));
+    let mut rig = RouteRig::new(StubRouter::straight());
+    let far = Point {
+        x: desk.at.x + 90,
+        y: desk.at.y + 30,
+    };
+    rig.history.set(slot.agent_id, Some(far));
+    derive_with_routing(&slot, t0, &l, &mut rig.rctx());
+    let walk_home = rig.walks[&slot.agent_id].snap_back.expect("armed").profile;
+
+    // Carried to its desk, it leaves and comes back from there.
+    let near = desk_leg_endpoint(desk, &l).0;
+    rig.walks.get_mut(&slot.agent_id).expect("seen").lifted = Some(Lifted::Held(near));
+    slot.exiting_at = Some(t0 + PAINT_FRAME);
+    derive_with_routing(&slot, t0 + PAINT_FRAME, &l, &mut rig.rctx());
+    slot.exiting_at = None;
+    slot.state_started_at = t0 + PAINT_FRAME * 2;
+    let mut last = near;
+    for i in 2..crate::anim::frames_in(Duration::from_millis(walk_home.duration_ms)) {
+        derive_with_routing(&slot, t0 + PAINT_FRAME * i, &l, &mut rig.rctx());
+        let Some(at) = rig.history.last_drawn(slot.agent_id) else {
+            continue;
+        };
+        let step = at.x.abs_diff(last.x) + at.y.abs_diff(last.y);
+        assert!(step < SNAP_BACK_MIN_DIST, "frame {i}: {last:?} to {at:?}");
+        last = at;
     }
 }
 
@@ -2102,19 +2150,21 @@ fn a_resurrect_mid_walkout_re_enters_from_the_live_position() {
         .entry
         .as_ref()
         .expect("an in-flight resurrect must re-arm entry");
-    assert_eq!(
-        leg.plan.from, live,
-        "it re-enters from the sprite's real position, not the door"
-    );
     assert_ne!(
         leg.plan.from, l.door_threshold,
         "starting at the door would jump the walker backwards"
     );
-    assert!(
-        matches!(pose, Some(Pose::Walking { .. })),
-        "and it RENDERS that walk — the entry branch runs before the wander \
-         dispatch, which would otherwise return a seated pose and teleport it"
-    );
+    match pose {
+        Some(Pose::Walking { segment, .. }) => assert_eq!(
+            segment.from(),
+            live,
+            "it re-enters from the sprite's real position, not the door"
+        ),
+        other => panic!(
+            "it must RENDER that walk: the entry branch runs before the wander \
+             dispatch, which would return a seated pose and teleport it: {other:?}"
+        ),
+    }
 }
 
 /// A device's cast switched back to within its grace comes back as a local

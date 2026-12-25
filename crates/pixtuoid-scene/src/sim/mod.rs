@@ -1078,8 +1078,8 @@ pub(crate) fn resolve_characters(
                 mut carrying_coffee,
             } => {
                 let (from, to, travelled) = (segment.from(), segment.to(), segment.travelled());
-                // Exit walks: core sets carrying_coffee=false (it holds no
-                // render-side state), but the coffee map knows better.
+                // An exit's pose knows only the coffee of the trip it cut short;
+                // the map knows the cup it takes along from its desk too.
                 if agent.exiting_at.is_some() && coffee.contains_key(&agent.agent_id) {
                     carrying_coffee = true;
                 }

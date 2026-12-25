@@ -191,7 +191,9 @@ fn take_cancelled_walkout(
 ) -> Option<ReEnter> {
     let walk = walk?;
     let leg = walk.exit.take()?;
+    // Its way in now, so neither walk the walkout cut off resumes.
     walk.entry = None;
+    walk.snap_back = None;
     let elapsed = crate::anim::elapsed_ms(now, leg.started_at);
     Some(
         if walk_arrived(&leg.profile, exit_elapsed_ms(&leg.profile, elapsed)) {
@@ -302,10 +304,6 @@ fn routed_pose(
     }
 
     let walk = rctx.walks.entry(slot.agent_id).or_default();
-    let entry_from = match re_enter {
-        Some(ReEnter::Live(p)) => p,
-        _ => door,
-    };
     let entry_started = if re_enter.is_some() {
         Some(now)
     } else {
@@ -314,15 +312,19 @@ fn routed_pose(
     if walk.entry.is_none()
         && let Some(started_at) = entry_started
     {
+        let (from, rise) = match re_enter {
+            Some(ReEnter::Live(at)) => departure(at, walk, (approach, chair_settle)),
+            _ => (door, None),
+        };
         walk.entry = Some(WalkLeg::set_off(
             &mut rctx.planner,
             &layout.walkable,
             slot.agent_id,
             started_at,
             LegPlan {
-                from: entry_from,
+                from,
                 to: approach,
-                settle: Settle::from_pair(None, chair_settle),
+                settle: Settle::from_pair(rise, chair_settle),
                 intent: WalkIntent::Entry,
             },
         ));
@@ -336,16 +338,15 @@ fn routed_pose(
 
     // Before the state's own pose: one change of state sends an agent home, and
     // the next can come while it is still on its way.
-    let walking_home = snap_back_pose(slot, now, layout, desk, rctx);
-    // At work it drops any exclusive-spot claim, else the frozen `wander.target`
-    // blocks that spot for the whole burst.
+    if let Some(pose) = snap_back_pose(slot, now, layout, desk, rctx) {
+        return Some(pose);
+    }
+    // At its desk and at work it drops its claim, else the frozen `wander.target`
+    // holds that spot or place for the whole burst.
     if !matches!(slot.state, ActivityState::Idle)
         && let Some(walk) = rctx.walks.get_mut(&slot.agent_id)
     {
         walk.wander.target.kind = WanderKind::Aimless;
-    }
-    if walking_home.is_some() {
-        return walking_home;
     }
 
     Some(match slot.state {
@@ -483,11 +484,16 @@ fn leg_pose(
     let LegPlan {
         from, to, settle, ..
     } = leg.plan;
+    // Off a trip cut short on its way back, what it fetched is still in hand.
+    let carrying_coffee = rctx.walks.get(&slot.agent_id).is_some_and(|walk| {
+        matches!(walk.wander.phase, WanderPhase::WalkingBack(_))
+            && walk.wander.target.kind.carries_coffee()
+    });
     let pose = LegPose {
         from,
         to,
         progress: walk_progress(&leg.profile, elapsed_ms),
-        carrying_coffee: false,
+        carrying_coffee,
     };
     Some(route_walking_pose(slot, layout, rctx, pose, settle))
 }
@@ -536,7 +542,6 @@ fn lifted_pose(
         walk.wander.phase = WanderPhase::Seated;
         walk.wander.phase_started_at = now;
         walk.wander.last_advanced_at = now;
-        walk.wander.target.kind = WanderKind::Aimless;
     }
     pose
 }

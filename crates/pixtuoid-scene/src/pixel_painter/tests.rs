@@ -4678,29 +4678,33 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
     };
     scene.agents.get_mut(&id).expect("slot").state_started_at = now;
     let mut stores = owned.stores();
-    now += Duration::from_millis(250);
-    sim_step(
-        &mut stores,
-        SimInputs {
-            world: FloorInputs {
-                scene: &crate::floor::project_floor_scene(&scene, 0),
-                now,
-                conditions: crate::floor::Conditions::default(),
-                pets: PetInputs::default(),
+    let at_work = (0..2_000).any(|_| {
+        now += Duration::from_millis(250);
+        let frame = sim_step(
+            &mut stores,
+            SimInputs {
+                world: FloorInputs {
+                    scene: &crate::floor::project_floor_scene(&scene, 0),
+                    now,
+                    conditions: crate::floor::Conditions::default(),
+                    pets: PetInputs::default(),
+                },
+                pack: &pack,
+                layout: &layout,
+                coffee: &coffee,
+                door_anim_max_ms: 0,
             },
-            pack: &pack,
-            layout: &layout,
-            coffee: &coffee,
-            door_anim_max_ms: 0,
-        },
-    );
+        );
+        frame.poses[&id] == Some(Pose::SeatedTyping)
+    });
+    assert!(at_work, "it never got back to its desk");
 
     assert!(
         matches!(
             owned.route.walks[&id].wander.target.kind,
             WanderKind::Aimless
         ),
-        "an agent that left the wander machine must release its seat claim"
+        "an agent back at work must release its seat claim"
     );
 }
 
@@ -5745,9 +5749,18 @@ fn pantry_goers(layout: &SceneLayout) -> (usize, Vec<pixtuoid_core::AgentId>) {
     (pantry, goers)
 }
 
-/// The coffee an agent fetches is in its hand, then on its desk, and never both.
+/// The coffee an agent fetches is in its hand all the way home and on its desk
+/// from there, whether it strolls home with it or is called to work on the way.
 #[test]
 fn a_coffee_on_its_way_to_the_desk_is_not_on_it_yet() {
+    for called in [false, true] {
+        bring_a_coffee_home(called);
+    }
+}
+
+/// One coffee run, frame by frame until its agent sits at its desk again,
+/// `called` to work once the coffee is in hand.
+fn bring_a_coffee_home(called: bool) {
     use crate::anim::{PAINT_FRAME, frames_in};
     use crate::pose::Pose;
     use std::time::Duration;
@@ -5780,14 +5793,28 @@ fn a_coffee_on_its_way_to_the_desk_is_not_on_it_yet() {
             },
         );
         let (carries, cup) = (!frame.new_coffee_carriers.is_empty(), frame.desks[desk].cup);
-        assert!(
-            !(carries && cup.is_some()),
-            "frame {i}: one coffee, drawn twice"
-        );
+        if carried || carries {
+            let on_its_way = matches!(frame.poses[&id], Some(Pose::Walking { .. }));
+            assert_eq!(
+                (carries, cup.is_some()),
+                (on_its_way, !on_its_way),
+                "in hand, on the desk: frame {i}, called {called}"
+            );
+        }
         coffee.record(frame.new_coffee_carriers.iter().copied(), now);
-        if carried && matches!(frame.poses[&id], Some(Pose::SeatedIdle)) {
+        if carried
+            && matches!(
+                frame.poses[&id],
+                Some(Pose::SeatedIdle | Pose::SeatedTyping)
+            )
+        {
             assert_eq!(cup, Some(crate::sim::Cup::Steaming), "it set the cup down");
             return;
+        }
+        if called && carries && !carried {
+            let slot = scene.agents.get_mut(&id).expect("inserted");
+            slot.state = ActivityState::Running { item: None };
+            slot.state_started_at = now + PAINT_FRAME;
         }
         carried |= carries;
     }
