@@ -193,9 +193,14 @@ const officeDriverUrl = asset('office-driver.js');
     opacity: var(--dim-rest);
     pointer-events: none;
   }
+  /* `!important`: the light switch's inline styles stay, and it goes on from them when motion returns. */
   @media (prefers-reduced-motion: reduce) {
     #dimmer {
       opacity: var(--dim-rest) !important;
+    }
+    [data-lit='fade'] {
+      opacity: 1 !important;
+      transform: none !important;
     }
   }
   :root {
@@ -1104,7 +1109,6 @@ const officeDriverUrl = asset('office-driver.js');
     }
 
     function measure() {
-      if (mq.matches) return; // with the frame loop off, a block faded here would stay faded
       const y = window.scrollY;
       blocks = Array.prototype.map.call(document.querySelectorAll('[data-lit]'), function (el) {
         const r = el.getBoundingClientRect();
@@ -1154,14 +1158,6 @@ const officeDriverUrl = asset('office-driver.js');
         if (mq.matches && raf) {
           cancelAnimationFrame(raf);
           raf = 0;
-          dimmer.style.opacity = ''; // CSS reduced-motion rule takes over
-          // Reset EVERY faded block, not just `active`: one left at inline opacity 0.001 (invisible h1/CTA)
-          // has no recovery while reduce stays on, and the stranded block is often no longer the active one.
-          document.querySelectorAll('[data-lit="fade"]').forEach(function (el) {
-            el.style.opacity = '';
-            el.style.transform = '';
-          });
-          active = null;
         } else if (!mq.matches && !raf) {
           measure();
           raf = requestAnimationFrame(frame);

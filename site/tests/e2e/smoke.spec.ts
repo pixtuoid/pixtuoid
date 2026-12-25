@@ -843,7 +843,7 @@ test('the dimmer tracks live geometry across a Showcase channel swap', async ({ 
   }
 });
 
-test('reduced motion never leaves the hero copy faded', async ({ page }) => {
+test('reduced motion shows the hero copy, and motion brings the lights back', async ({ page }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./');
@@ -869,12 +869,18 @@ test('reduced motion never leaves the hero copy faded', async ({ page }) => {
 
   // Switched on while the copy is parked.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  // Only a block the running dimmer has lit is parked when another takes over.
-  await page.waitForFunction(() => typeof window.__pixLights === 'number');
   await toInstall();
   await expect(hero).toHaveCSS('opacity', '0.001');
+  const dimmer = page.locator('#dimmer');
+  const lit = await dimmer.evaluate((el) => getComputedStyle(el).opacity);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(hero).toHaveCSS('opacity', '1');
+  await expect(hero).toHaveCSS('transform', 'none');
+  await expect(dimmer).not.toHaveCSS('opacity', lit);
+
+  // Switched off at the same scroll position.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(dimmer).toHaveCSS('opacity', lit);
 });
 
 test('the hero pause switch freezes the office and resumes it seamlessly', async ({ page }) => {
