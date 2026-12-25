@@ -211,7 +211,7 @@ pub(crate) fn run_rect(run: &TextRun, pen: Pen) -> ArtRect {
 }
 
 /// Where `run`'s line starts in `rect`, its [`run_rect`]: inside its ring and
-/// gap, else a plate's pad in.
+/// gap, a plate's pad in where it is [on one](on_plate), else at its corner.
 pub(crate) fn line_start(run: &TextRun, rect: ArtRect) -> (ArtPx, ArtPx) {
     let (dx, dy) = match ring_insets(run) {
         Some(insets) => (insets.line(), insets.line()),
