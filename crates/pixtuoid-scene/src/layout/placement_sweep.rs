@@ -1023,7 +1023,8 @@ const WALL_SCAN_RIGHT_W: u16 = 240;
 const WALL_SCAN_W_STEP: usize = 23;
 
 /// Walkable cells NOT reachable from `seed` by 4-connected flood (a sealed
-/// pocket). None when `seed` itself is blocked: it can't judge connectivity.
+/// pocket). Empty when every walkable cell is reachable, or when `seed` itself
+/// is blocked: a blocked seed can't judge connectivity.
 fn unreachable_walkable_cells(mask: &WalkableMask, seed: Point) -> Vec<Point> {
     let (w, h) = (mask.width(), mask.height());
     if !mask.is_walkable(seed.x, seed.y) {
