@@ -2,4 +2,4 @@
 source: crates/pixtuoid/src/panels/widgets/tests.rs
 expression: line
 ---
- ⚠ claude-code source died — its agents are frozen; restart pixtuoid (see log)               [q]uit
+ ⚠ claude-code source died — see the log, then restart pixtuoid                              [q]uit
