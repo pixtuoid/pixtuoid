@@ -595,7 +595,7 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         | AgentEvent::TurnNamed { .. }
         | AgentEvent::UserActionRequest { .. }
         | AgentEvent::UserActionResolved {
-            by: Resolution::Approved(_) | Resolution::Turn(_),
+            by: Resolution::Approved(_) | Resolution::Turn(_) | Resolution::Reviewer(_),
             ..
         }
         | AgentEvent::Usage { .. }

@@ -853,6 +853,7 @@ fn judge(
         1
     };
     judge_scene(p, scene, scenario.shape.shown(), owed, findings);
+    asks_nobody(scenario, scene, findings);
     new_types(
         p,
         dir,
@@ -1437,6 +1438,21 @@ fn judge_scene(
     breadcrumbs(scene, findings);
 }
 
+/// A TUI turn whose shape answers no dialog raises none, so none of its agents
+/// waits on the user. A headless one's may, until its CLI refuses the request
+/// for want of a user (codex's `custom-tool`).
+fn asks_nobody(scenario: &Scenario, scene: &str, findings: &mut Vec<(Label, String)>) {
+    let raises_none = matches!(scenario.surface, Surface::Tui { .. })
+        && !matches!(scenario.shape.answer(), tui::Answer::Gate { .. });
+    let waits = |roster: &&str| holds(roster, "", Shape::Permission.shown());
+    if raises_none && agent_rosters(scene).iter().any(waits) {
+        findings.push((
+            Label::Fail,
+            "an agent waited on the user in a turn that asks nobody".into(),
+        ));
+    }
+}
+
 /// The presence a daemon's turn of `shape` settles to, where presence can show
 /// one.
 pub(super) fn settled(shape: Shape) -> Option<&'static str> {
@@ -2015,6 +2031,23 @@ mod tests {
         let d = recorded("codex", "permission", CX_REQUIRES_ACTION_SCENE);
         let v = verify(d.path()).expect("verify");
         assert_eq!(v.label(), Label::Pass, "{:?}", v.findings());
+    }
+
+    /// Only the scene judges it: each transport is driven alone, and the hooks
+    /// raise the request that the rollout's `Resolution::Reviewer` drops.
+    #[test]
+    fn a_tui_turn_that_raises_no_dialog_fails_on_an_agent_that_waits() {
+        let asked = CX_SCENE.replacen("idle", "requires_action(permission)", 1);
+        for (name, scene, label) in [
+            ("auto-review", CX_SCENE, Label::Pass),
+            ("auto-review", &asked, Label::Fail),
+            // Headless, its CLI refuses the question it raised.
+            ("ask-refused", &asked, Label::Pass),
+        ] {
+            let d = recorded("codex", name, scene);
+            let v = verify(d.path()).expect("verify");
+            assert_eq!(v.label(), label, "{name}: {:?}", v.findings());
+        }
     }
 
     #[test]

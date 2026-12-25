@@ -15,7 +15,7 @@ use crate::source::first_sight::{
     first_sight_start, holds_life, last_life, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
-use crate::source::{AgentEvent, TaggedSender, Transport};
+use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};
 
 use super::health::FailureLatch;
 use super::liveness::{probe_admits, revouch_gated_files};
@@ -320,7 +320,18 @@ pub(super) async fn walk_jsonl(
         if !cursors.lock().await.contains_key(path) {
             match judge_head(path, filter).await {
                 HeadVerdict::Admits => {}
-                HeadVerdict::Undecided => return,
+                HeadVerdict::Undecided => {
+                    // The file's writer may hold it open before its first line,
+                    // which FSEvents then reports only at close: codex can run
+                    // `git` in between
+                    // (`codex-rs/rollout/src/recorder.rs:2127-2129,2229-2238` at
+                    // rust-v0.180.0). Walked again once followed, for a write
+                    // that beat the knote.
+                    if follower.is_some_and(|follower| follower.follow(path)) {
+                        Box::pin(walk_jsonl(path, decoders, ctx, replaying)).await;
+                    }
+                    return;
+                }
                 HeadVerdict::Refuses => {
                     seen.lock().await.insert(path.to_path_buf(), Sight::Refused);
                     return;
@@ -352,9 +363,8 @@ pub(super) async fn walk_jsonl(
         return;
     }
     // A first sight may be a transcript its writer holds open, whose later
-    // writes FSEvents reports only at close: codex's first line among them,
-    // written after it runs `git`. Re-measured once followed, so a write that
-    // landed before the knote is this walk's to read.
+    // writes FSEvents reports only at close. Re-measured once followed, so a
+    // write that landed before the knote is this walk's to read.
     let file_len = match follower {
         Some(follower) if !known && follower.follow(path) => tokio::fs::symlink_metadata(path)
             .await
@@ -723,10 +733,10 @@ async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
 }
 
 /// How much of a new file a head filter reads first: enough for a header, so the
-/// boot scan of every old transcript stays cheap. omp's own header read starts
-/// at the same size (`SESSION_HEADER_FIRST_READ`, `session/session-loader.ts:185`
-/// at v18.20.2).
-pub(super) const HEAD_FIRST_READ: usize = 16 * 1024;
+/// boot scan of every old transcript stays cheap. codex's is the longest: it
+/// holds its model's `instructions_template`
+/// (`codex-rs/models-manager/models.json` at rust-v0.180.0).
+pub(super) const HEAD_FIRST_READ: usize = 64 * 1024;
 
 /// `path`'s opening bytes judged by `filter`: the first [`HEAD_FIRST_READ`], then
 /// up to [`HEAD_BYTES`] only when those hold no deciding record. A read that
@@ -763,8 +773,9 @@ pub(super) const SKIP_RESCAN_BYTES: u64 = 256 * 1024;
 
 /// Tail-scan an oversized skipped span and re-emit what the skip buried: its
 /// IN-FLIGHT Task dispatches' `ToolUseStart`s (#222), its last turn bracket, a
-/// start or a keyed end, each child end, its last ultracode setting, and each
-/// agent's last model and level. Mid-attach to a delegating session whose backlog exceeds
+/// start or a keyed end, each child end, its last ultracode setting, the last
+/// turn its CLI's own reviewer decides, and each agent's last model and level.
+/// Mid-attach to a delegating session whose backlog exceeds
 /// `MAX_PENDING_BYTES` never decodes the in-flight dispatch line, leaving the
 /// reducer no Task in flight: the parent never shows Delegating and the b1
 /// completion cascade never arms. A re-emitted start shows the turn the session
@@ -788,6 +799,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
+    let mut last_reviewer = None;
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
     let parsed = crate::source::admit::lines(&buf)
@@ -826,6 +838,11 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
                 }
                 // No TTL ends ultracode, so a buried exit would leave it on.
                 AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
+                // Buried, it would leave each approval of its turn asking.
+                AgentEvent::UserActionResolved {
+                    by: Resolution::Reviewer(_),
+                    ..
+                } => last_reviewer = Some(ev),
                 // Nothing else restores a buried model or level until the
                 // source names it again, and a line may name only one. Kept per
                 // agent: a copilot child writes into its root's file.
@@ -858,6 +875,7 @@ async fn rescan_skipped_tail(path: &Path, decoders: SourceDecoders, ctx: &WatchC
         .chain(end)
         .chain(ended)
         .chain(last_ultracode)
+        .chain(last_reviewer)
         .chain(info);
     for ev in start.into_iter().chain(rest) {
         debug!(path = ?path, event = ?ev, "re-emitting from the oversized tail");

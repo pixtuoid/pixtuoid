@@ -903,6 +903,9 @@ mod tests {
     /// also known by its name, so only one upstream renamed needs the field.
     const RENAMED_DISPATCH: &str =
         "the semantic dispatch detector, which a named dispatch never needs";
+    /// Why the head of codex's reviewer needs no fixture: a renamed one is
+    /// admitted, and `auto-review`'s live run then decodes to a second agent.
+    const REFUSED_HEAD: &str = "the head of a rollout the walk refuses, so no capture holds it";
     const GROK_SESSION_RECORD: &str = "grok's session record, which no capture records";
 
     const fn item(module: &'static str, name: &'static str, why: &'static str) -> Exempt {
@@ -994,6 +997,8 @@ mod tests {
         item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex.rs", "HOME_ENV", PATH_AXIS),
         item("codex/native.rs", "is_rollout_filename", PATH_AXIS),
+        item("codex.rs", "REVIEWER", REFUSED_HEAD),
+        item("codex.rs", "codex_head", REFUSED_HEAD),
         item("grok.rs", "classify_path", PATH_AXIS),
         item("grok.rs", "AGENT_HOST_DIR", PATH_AXIS),
         item("grok.rs", "PROJECTS_DIR", PATH_AXIS),

@@ -142,12 +142,7 @@ pub(crate) fn classify_path(path: &Path) -> PathKind {
 /// rule. A prefix with no parseable record decides nothing: the record that does
 /// may lie past it.
 pub(crate) fn omp_head(head: &[u8]) -> HeadVerdict {
-    use crate::source::admit::{lines, whole};
-    let parse = |line: std::result::Result<&str, std::str::Utf8Error>| {
-        line.ok()
-            .and_then(|l| serde_json::from_str::<Value>(l).ok())
-    };
-    let mut records = lines(whole(head)).map(parse).peekable();
+    let mut records = crate::source::admit::records(head).peekable();
     if records
         .peek()
         .is_some_and(|first| first.as_ref().is_some_and(|v| v["type"] == TITLE))

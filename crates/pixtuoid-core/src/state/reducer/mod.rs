@@ -489,7 +489,9 @@ impl Reducer {
                 turn,
                 request_id: _,
                 parent_tool_use_id,
+                reviewer_may_decide,
             } => {
+                let turns = self.corr.turns.place(&agent_id, turn.as_ref());
                 self.apply_user_action_request(
                     scene,
                     agent_id,
@@ -497,9 +499,10 @@ impl Reducer {
                     Raise {
                         call: tool_use_id.as_deref(),
                         tool_name: tool_name.as_deref(),
-                        turn: turn.as_ref(),
+                        turns: turns.as_ref(),
                         from,
                         parent: parent_tool_use_id.as_deref(),
+                        reviewer_may_decide,
                     },
                     now,
                 );
@@ -667,8 +670,12 @@ impl Reducer {
                 if !scene.agents.contains_key(&id) {
                     return Preprocessed::Drop;
                 }
-                let open = self.corr.turns.open(&id);
-                let observed = self.corr.calls.observe(id, call, fact, from, open);
+                let wire = match event {
+                    AgentEvent::ToolUsePending { turn, .. } => turn.as_ref(),
+                    _ => None,
+                };
+                let turns = self.corr.turns.place(&id, wire);
+                let observed = self.corr.calls.observe(id, call, fact, from, turns);
                 if observed.registered {
                     self.corr.action_requests.join(id, call, &self.corr.calls);
                 }
@@ -913,12 +920,7 @@ impl Reducer {
             return;
         };
         if let Some(open) = superseded {
-            let ended = Ended::Turn {
-                turn: Some(&open),
-                implied: None,
-                turnless: false,
-            };
-            let resolved = self.close_turn(scene, agent_id, ended, from);
+            let resolved = self.close_turn(scene, agent_id, Some(&open), End::Applied, from);
             self.end_item(scene, agent_id, resolved, true, now);
         }
         if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
@@ -946,18 +948,9 @@ impl Reducer {
         }) else {
             return;
         };
-        let (applies, implied, turnless) =
-            match self.corr.turns.end(agent_id, turn.as_ref(), brackets) {
-                End::Applied { implied } => (true, implied, turn.is_none()),
-                End::StartUnseen => (true, None, true),
-                End::Stale => (false, None, false),
-            };
-        let ended = Ended::Turn {
-            turn: turn.as_ref(),
-            implied: implied.as_ref(),
-            turnless,
-        };
-        let resolved = self.close_turn(scene, agent_id, ended, from);
+        let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
+        let resolved = self.close_turn(scene, agent_id, turn.as_ref(), end, from);
+        let applies = end != End::Stale;
         self.end_item(scene, agent_id, resolved, applies, now);
         let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
         if no_turn_named_ahead
@@ -970,15 +963,28 @@ impl Reducer {
         }
     }
 
-    /// A turn's `ended`, on `from`: it ends the calls of the turns it closes,
-    /// and returns whether it answers the standing request.
+    /// The `end` of `turn`, on `from`: it ends the calls of the turns it
+    /// closes, and returns whether it answers the standing request.
     fn close_turn(
         &mut self,
         scene: &SceneState,
         agent_id: AgentId,
-        ended: Ended<'_>,
+        turn: Option<&TurnKey>,
+        end: End,
         from: Transport,
     ) -> bool {
+        let ended = Ended::Turn {
+            turn,
+            closed: match end {
+                End::Applied | End::StartUnseen => self.corr.turns.closed(&agent_id),
+                End::Stale => None,
+            },
+            turnless: match end {
+                End::Applied => turn.is_none(),
+                End::StartUnseen => true,
+                End::Stale => false,
+            },
+        };
         self.corr
             .calls
             .end_turn(&agent_id, |turn| ended.closes(turn));
@@ -1041,17 +1047,15 @@ impl Reducer {
         now: SystemTime,
     ) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let open = self.corr.turns.open(&agent_id).cloned();
+            let turns = &self.corr.turns;
+            let reviewed = (raise.turns).is_some_and(|t| turns.is_reviewed(&agent_id, &t.own));
+            if raise.reviewer_may_decide && reviewed {
+                return;
+            }
             let requires_action = matches!(slot.state, ActivityState::RequiresAction { .. });
-            self.corr.action_requests.raise(
-                agent_id,
-                Raise {
-                    turn: raise.turn.or(open.as_ref()),
-                    ..raise
-                },
-                requires_action,
-                &self.corr.calls,
-            );
+            self.corr
+                .action_requests
+                .raise(agent_id, raise, requires_action, &self.corr.calls);
             fsm::enter_requires_action(slot, reason.map(Arc::<str>::from), now);
         }
     }
@@ -1065,6 +1069,9 @@ impl Reducer {
         by: &Resolution,
         now: SystemTime,
     ) {
+        if let Resolution::Reviewer(turn) = by {
+            self.corr.turns.review(agent_id, turn.clone());
+        }
         let resolved =
             self.corr
                 .action_requests

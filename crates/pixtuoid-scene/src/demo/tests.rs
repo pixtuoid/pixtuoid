@@ -555,6 +555,13 @@ fn a_lap_names_every_merge_key_apart() {
             TurnKey::Id("t#3".into()),
         ),
         (
+            AgentEvent::UserActionResolved {
+                agent_id,
+                by: Resolution::Reviewer(turn_id()),
+            },
+            TurnKey::Id("t#3".into()),
+        ),
+        (
             AgentEvent::TurnStart {
                 agent_id,
                 turn: TurnKey::Seq(2),

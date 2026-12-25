@@ -15,8 +15,8 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    asked, every_path_a_session, generic_tool_display, hook_identity, hook_tool_id_key,
-    hook_tool_name, make_tool_detail, non_empty, required,
+    HeadVerdict, asked, every_path_a_session, generic_tool_display, hook_identity,
+    hook_tool_id_key, hook_tool_name, make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
@@ -46,7 +46,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The rollout filename's trailing UUID (the stem also has a timestamp).
             id_from_path: codex_id_from_path,
             classifier: every_path_a_session,
-            head_filter: None,
+            head_filter: Some(codex_head),
             meta_file: None,
             cwd_extractor: extract_codex_cwd,
             parent_extractor: Some(extract_codex_parent),
@@ -152,11 +152,11 @@ const TURN_ID: &str = "turn_id";
 
 /// Codex's source-specific hook arms: [`decode_call_hook`]'s, around a call
 /// and a stop, `SubagentStart`, which changes the event's SUBJECT to a child's
-/// AgentId, and a child's `UserPromptSubmit`, which names its turn; every
-/// other session event falls through to the shared arms, a child's under its
-/// own id.
+/// AgentId, and `UserPromptSubmit`, which names its turn; every other session
+/// event falls through to the shared arms, a child's under its own id.
 pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<AgentEvent>>> {
-    use crate::source::decoder::{subagent_fired, subagent_id, subagent_start};
+    use crate::source::decoder::{shared_hook_arms, subagent_fired, subagent_id, subagent_start};
+    use crate::source::registry::descriptor_for;
     let call_hook = |kind| decode_call_hook(hook, kind).map(Some);
     match hook.event {
         // The subagent owns a SEPARATE rollout (filename UUID == this payload's
@@ -165,18 +165,19 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // rollout and joins the parent's scope tree (cascade / liveness /
         // readiness).
         "SubagentStart" => subagent_start(hook, str::to_owned).map(Some),
-        // A child's prompt names the turn it opens
-        // (`codex-rs/core/src/hook_runtime.rs:709-718` at rust-v0.172.0), and
+        // A prompt names its turn
+        // (`codex-rs/core/src/hook_runtime.rs:786-789` at rust-v0.179.0), and
         // can arrive before the watcher reads the earlier turn's end, which then
-        // can't end the child mid-turn.
+        // can't end a child mid-turn, nor a wait the new turn runs.
         "UserPromptSubmit" => {
-            let Some(mut evs) = subagent_fired(hook, str::to_owned)? else {
-                return Ok(None);
+            let evs = match subagent_fired(hook, str::to_owned)? {
+                None => shared_hook_arms(hook, descriptor_for(SOURCE_NAME))?,
+                child => child,
             };
-            let agent_id = AgentId::from_parts(SOURCE_NAME, subagent_id(hook)?);
-            let named = turn_of(hook.obj, hook.event);
-            evs.extend(named.map(|turn| AgentEvent::TurnNamed { agent_id, turn }));
-            Ok(Some(evs))
+            let agent_id = AgentId::from_parts(SOURCE_NAME, fired_by(hook)?);
+            let named =
+                turn_of(hook.obj, hook.event).map(|turn| AgentEvent::TurnNamed { agent_id, turn });
+            Ok(evs.map(|evs| evs.into_iter().chain(named).collect()))
         }
         // A child's `Stop`, which names its child
         // (`codex-rs/hooks/src/schema.rs:607-623` at rust-v0.172.0); its turn's
@@ -190,7 +191,7 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         "Stop" => call_hook(CallHook::Stop),
         // A child's other events name it in `agent_id` beside the root's
         // `session_id`; a root's name none (`codex-rs/hooks/src/schema.rs:280-286`,
-        // `core/src/hook_runtime.rs:1089-1108` at rust-v0.172.0).
+        // `codex-rs/core/src/hook_runtime.rs:1089-1108` at rust-v0.172.0).
         _ => subagent_fired(hook, str::to_owned),
     }
 }
@@ -205,18 +206,22 @@ enum CallHook {
     Stop,
 }
 
-/// The hooks around a call and a stop, on the subagent that fired one, else
-/// the root session. `PreToolUse`
+/// The session that fired `hook`: the subagent it names, else the root.
+fn fired_by<'a>(hook: &Hook<'a>) -> Result<&'a str> {
+    match non_empty(hook.obj, crate::source::decoder::SUBAGENT_ID) {
+        Some(child) => Ok(child),
+        None => hook.session(),
+    }
+}
+
+/// The hooks around a call and a stop, on the session that fired one. `PreToolUse`
 /// fires only for a tool with a pre-use payload, and `PostToolUse` only on a
 /// success whose tool has a post-use payload (`codex-rs/core/src/tools/registry.rs:1178`,
 /// `:142-149`, `:1030-1037` at rust-v0.172.0), so the rollout's call is the
 /// item, and its output the one end of a call no `PostToolUse` reports.
 fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> {
     let (obj, event) = (hook.obj, hook.event);
-    let session_id = match non_empty(obj, crate::source::decoder::SUBAGENT_ID) {
-        Some(child) => child,
-        None => hook.session()?,
-    };
+    let session_id = fired_by(hook)?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, session_id);
     let turn = turn_of(obj, event);
     let identity = || hook_identity(agent_id, SOURCE_NAME, session_id, obj);
@@ -256,8 +261,9 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
         }
         // The rollout never persists an approval (`codex-rs/rollout/src/policy.rs:198-204`
         // at rust-v0.172.0), so this is its only signal. A `write_stdin`
-        // prompt names its own call (`core/src/tools/approvals.rs:200-226`),
-        // which no `PreToolUse` announces.
+        // prompt names its own call (`codex-rs/core/src/tools/approvals.rs:200-226`),
+        // which no `PreToolUse` announces. It runs before codex picks who
+        // decides, and says nothing of it (`:628-650` at rust-v0.179.0).
         CallHook::PermissionRequest => vec![
             identity(),
             AgentEvent::user_action_request(
@@ -271,6 +277,7 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
                         .map(str::to_owned),
                     tool_name: tool_name(),
                     turn,
+                    reviewer_may_decide: true,
                     ..RequestKeys::default()
                 },
             ),
@@ -314,6 +321,25 @@ pub(crate) fn extract_codex_parent(v: &Value) -> Option<String> {
         .as_str()
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
+}
+
+/// The name codex saves its own reviewer's sessions under
+/// (`codex-rs/ext/guardian-reviewer/src/session.rs:8`,
+/// `codex-rs/core/src/thread_manager.rs:3381-3391` at rust-v0.180.0).
+const REVIEWER: &str = "guardian";
+
+/// Refuses the rollout of codex's own reviewer, a model that decides approvals:
+/// it names the session it reviews as its parent, which delegated nothing to it.
+fn codex_head(head: &[u8]) -> HeadVerdict {
+    let Some(first) = crate::source::admit::records(head).flatten().next() else {
+        return HeadVerdict::Undecided;
+    };
+    let source = &first["payload"]["source"];
+    if source["subagent"]["other"] == REVIEWER {
+        HeadVerdict::Refuses
+    } else {
+        HeadVerdict::Admits
+    }
 }
 
 pub(crate) const EVENT_MSG: &str = "event_msg";
@@ -426,14 +452,23 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
         // only refreshes on Some.
         (TURN_CONTEXT, _) => {
-            let model = payload
-                .and_then(|p| p.get("model"))
-                .and_then(|m| m.as_str());
-            let effort = payload
-                .and_then(|p| p.get("effort"))
-                .and_then(|e| e.as_str());
-            AgentEvent::model_info(agent_id, model, effort)
-                .into_iter()
+            let field = |key| payload.and_then(|p| p.get(key));
+            let model = field("model").and_then(Value::as_str);
+            let effort = field("effort").and_then(Value::as_str);
+            // Codex's own reviewer decides under both
+            // (`codex-rs/ext/guardian-reviewer/src/routing.rs:64-72` at rust-v0.179.0).
+            let reviewed = field("approvals_reviewer").is_some_and(|r| r == "auto_review")
+                && field("approval_policy")
+                    .is_some_and(|p| p == "on-request" || p.get("granular").is_some());
+            let turn = reviewed
+                .then(|| payload.and_then(|p| turn_of(p, TURN_CONTEXT)))
+                .flatten();
+            let decided = turn.map(|turn| AgentEvent::UserActionResolved {
+                agent_id,
+                by: Resolution::Reviewer(turn),
+            });
+            (AgentEvent::model_info(agent_id, model, effort).into_iter())
+                .chain(decided)
                 .collect()
         }
         _ => vec![],
@@ -774,7 +809,7 @@ mod tests {
 
     #[test]
     fn a_roots_session_events_fall_through_to_shared_arms() {
-        for event in ["SessionStart", "UserPromptSubmit", "SessionEnd"] {
+        for event in ["SessionStart", "SessionEnd"] {
             let v = json!({"hook_event_name": event, "session_id": "s"});
             assert!(
                 matches!(
@@ -861,34 +896,29 @@ mod tests {
                         parent_id: None,
                         ..
                     },
-                    AgentEvent::ModelHint { .. }
+                    AgentEvent::ModelHint { .. },
+                    AgentEvent::TurnNamed { .. }
                 ]
             ),
             "{evs:?}"
         );
     }
 
-    /// Only a child's turn end is its end, so only its prompt names a turn.
     #[test]
-    fn a_childs_prompt_names_its_turn() {
+    fn a_prompt_names_its_threads_turn() {
         const TURN: &str = "01a14e36-7827-7f92-a603-b700dc3aa71c";
-        let evs = hook("UserPromptSubmit", true, json!({"prompt": "CHILD-TASK"}));
-        let named: Vec<_> = evs
-            .iter()
-            .filter_map(|e| match e {
-                AgentEvent::TurnNamed { agent_id, turn } => Some((*agent_id, turn.clone())),
-                _ => None,
-            })
-            .collect();
-        let child = AgentId::from_parts(SOURCE_NAME, CHILD);
-        assert_eq!(named, [(child, TurnKey::Id(TURN.into()))], "{evs:?}");
-        let root = hook("UserPromptSubmit", false, json!({"prompt": "go"}));
-        assert!(
-            !root
+        for (child, thread) in [(true, CHILD), (false, ROOT)] {
+            let evs = hook("UserPromptSubmit", child, json!({"prompt": "go"}));
+            let named: Vec<_> = evs
                 .iter()
-                .any(|e| matches!(e, AgentEvent::TurnNamed { .. })),
-            "{root:?}"
-        );
+                .filter_map(|e| match e {
+                    AgentEvent::TurnNamed { agent_id, turn } => Some((*agent_id, turn.clone())),
+                    _ => None,
+                })
+                .collect();
+            let thread = AgentId::from_parts(SOURCE_NAME, thread);
+            assert_eq!(named, [(thread, TurnKey::Id(TURN.into()))], "{evs:?}");
+        }
         let logs = crate::test_capture::capture_logs(|| {
             let unnamed = hook("UserPromptSubmit", true, json!({"turn_id": ""}));
             assert!(
@@ -1011,6 +1041,346 @@ mod tests {
                 tool_use_id: Some(c), .. }] if c == "call_stdin"),
             "a write_stdin prompt names its own call: {stdin:?}"
         );
+    }
+
+    /// One office reading codex's hooks and rollout lines in the order given.
+    struct Office {
+        reducer: crate::Reducer,
+        scene: crate::SceneState,
+    }
+
+    impl Office {
+        fn new() -> Self {
+            let mut office = Self {
+                reducer: crate::Reducer::new(),
+                scene: crate::SceneState::uniform(4),
+            };
+            office.hook("SessionStart", false, json!({"source": "startup"}));
+            office
+        }
+
+        fn apply(&mut self, events: Vec<AgentEvent>, from: crate::Transport) {
+            for event in events {
+                let now = std::time::SystemTime::UNIX_EPOCH;
+                self.reducer.apply(&mut self.scene, event, now, from);
+            }
+        }
+
+        fn hook(&mut self, event: &str, child: bool, extra: Value) {
+            self.apply(hook(event, child, extra), crate::Transport::Hook);
+        }
+
+        fn line(&mut self, thread: &str, outer: &str, payload: Value) {
+            let path = format!("/x/rollout-1-{thread}.jsonl");
+            let line = json!({"type": outer, "payload": payload});
+            let read = decode_codex_line(&path, SOURCE_NAME, line);
+            self.apply(read, crate::Transport::Jsonl);
+        }
+
+        fn starts_turn(&mut self, thread: &str, turn: &str) {
+            let payload = json!({"type": "task_started", TURN_ID: turn});
+            self.line(thread, EVENT_MSG, payload);
+        }
+
+        fn turn_context(&mut self, thread: &str, turn: &str, policy: &Value, reviewer: &str) {
+            let payload = json!({TURN_ID: turn, "cwd": "/repo", "model": "gpt-5.5",
+                                 "approval_policy": policy, "approvals_reviewer": reviewer});
+            self.line(thread, TURN_CONTEXT, payload);
+        }
+
+        fn ends_turn(&mut self, thread: &str, turn: &str) {
+            let payload = json!({"type": "turn_aborted", TURN_ID: turn});
+            self.line(thread, EVENT_MSG, payload);
+        }
+
+        fn prompts(&mut self, turn: &str) {
+            let prompt = json!({TURN_ID: turn, "prompt": "go"});
+            self.hook("UserPromptSubmit", false, prompt);
+        }
+
+        fn pre_uses(&mut self, call: &str, turn: &str) {
+            let payload = json!({TURN_ID: turn, "tool_use_id": call, "tool_name": "Bash",
+                                 "tool_input": {"command": "git push"}});
+            self.hook("PreToolUse", false, payload);
+        }
+
+        fn post_uses(&mut self, call: &str, turn: &str) {
+            let payload = json!({TURN_ID: turn, "tool_use_id": call, "tool_name": "Bash",
+                                 "tool_input": {"command": "git push"}, "tool_response": "ok"});
+            self.hook("PostToolUse", false, payload);
+        }
+
+        fn requests_approval(&mut self, child: bool, turn: &str) {
+            let gated = json!({TURN_ID: turn, "tool_name": "Bash",
+                               "tool_input": {"command": "git push"}});
+            self.hook("PermissionRequest", child, gated);
+        }
+
+        fn asks(&self, thread: &str) -> bool {
+            let id = AgentId::from_parts(SOURCE_NAME, thread);
+            let state = &self.scene.agents[&id].state;
+            matches!(state, crate::ActivityState::RequiresAction { .. })
+        }
+    }
+
+    #[test]
+    fn a_turn_codexs_own_reviewer_decides_never_asks_for_the_user() {
+        let granular = json!({"granular": {"sandbox_approval": true, "rules": true,
+                                           "mcp_elicitations": true}});
+        for (policy, reviewer, asks) in [
+            (json!("on-request"), "user", true),
+            (json!("untrusted"), "auto_review", true),
+            (json!("on-request"), "auto_review", false),
+            (granular, "auto_review", false),
+        ] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.turn_context(ROOT, "t1", &policy, reviewer);
+            office.requests_approval(false, "t1");
+            assert_eq!(office.asks(ROOT), asks, "{policy} decided by {reviewer}");
+        }
+    }
+
+    /// The hook lands anywhere among its turn's lines, which keep their order.
+    #[test]
+    fn codexs_own_reviewer_answers_its_turn_whenever_the_hook_lands() {
+        for lands in 0..3 {
+            let mut office = Office::new();
+            for at in 0..3 {
+                if at == lands {
+                    office.requests_approval(false, "t1");
+                }
+                match at {
+                    0 => office.starts_turn(ROOT, "t1"),
+                    1 => office.turn_context(ROOT, "t1", &json!("on-request"), "auto_review"),
+                    _ => {}
+                }
+            }
+            assert!(!office.asks(ROOT), "after {lands} lines");
+        }
+    }
+
+    /// A turn whose line is unread may be one the user decides, whether its hook
+    /// lands before or after the line of the turn ahead of it.
+    #[test]
+    fn codexs_own_reviewer_decides_no_later_turn() {
+        let on_request = json!("on-request");
+        for hook_ahead in [false, true] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            if hook_ahead {
+                office.requests_approval(false, "t2");
+            }
+            office.turn_context(ROOT, "t1", &on_request, "auto_review");
+            office.starts_turn(ROOT, "t2");
+            if !hook_ahead {
+                office.requests_approval(false, "t2");
+            }
+            assert!(office.asks(ROOT), "t2's line is unread: {hook_ahead}");
+            office.turn_context(ROOT, "t2", &on_request, "user");
+            assert!(office.asks(ROOT), "the user decides t2: {hook_ahead}");
+        }
+    }
+
+    /// A cell outlives its turn, and what it asks then still names that turn.
+    #[test]
+    fn codexs_own_reviewer_decides_a_turn_past_its_end() {
+        let on_request = json!("on-request");
+        let mut office = Office::new();
+        for turn in ["t1", "t2"] {
+            office.starts_turn(ROOT, turn);
+            office.turn_context(ROOT, turn, &on_request, "auto_review");
+        }
+        office.requests_approval(false, "t1");
+        assert!(!office.asks(ROOT));
+    }
+
+    /// A cell `t1` started asks during `t2`, whose own rollout lines land around
+    /// the hooks, with `t2`'s prompt or with none: `t2`'s end ends the wait and
+    /// the call, and `t2`'s reviewer decides neither.
+    #[test]
+    fn a_wait_past_its_turn_goes_with_the_turn_it_runs_in() {
+        let on_request = json!("on-request");
+        for (prompted, hooks_ahead) in [(true, false), (true, true), (false, false), (false, true)]
+        {
+            let case = format!("prompted: {prompted}, hooks ahead: {hooks_ahead}");
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t0");
+            office.ends_turn(ROOT, "t0");
+            office.starts_turn(ROOT, "t1");
+            office.turn_context(ROOT, "t1", &on_request, "user");
+            office.ends_turn(ROOT, "t1");
+            if prompted {
+                office.prompts("t2");
+            }
+            if !hooks_ahead {
+                office.starts_turn(ROOT, "t2");
+            }
+            office.pre_uses("exec-1", "t1");
+            office.requests_approval(false, "t1");
+            office.ends_turn(ROOT, "t0");
+            assert!(office.asks(ROOT), "a replay of t0's end, {case}");
+            if hooks_ahead {
+                office.starts_turn(ROOT, "t2");
+            }
+            office.turn_context(ROOT, "t2", &on_request, "auto_review");
+            assert!(office.asks(ROOT), "t2 still runs, {case}");
+            office.ends_turn(ROOT, "t2");
+            assert!(!office.asks(ROOT), "t2 is over, {case}");
+            let root = AgentId::from_parts(SOURCE_NAME, ROOT);
+            for turn in ["t1", "t2"] {
+                let key = crate::state::TurnKey::Id(turn.into());
+                let left = office.reducer.pending_in(&root, Some(&key));
+                assert_eq!(left, [""; 0], "{turn}'s calls, {case}");
+            }
+        }
+    }
+
+    /// A turn's first hooks can come before the watcher reads the end of the
+    /// turn before: a cell's as soon as a queued prompt's turn starts, or the
+    /// own ones of a turn no prompt started.
+    #[test]
+    fn an_earlier_turns_end_read_late_ends_no_later_wait() {
+        for (before, prompted, named) in
+            [("t1", true, "t1"), ("t2", true, "t1"), ("t2", false, "t3")]
+        {
+            let case = format!("{before} before, prompted: {prompted}, the hooks name {named}");
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            if before == "t2" {
+                office.ends_turn(ROOT, "t1");
+                office.starts_turn(ROOT, "t2");
+            }
+            if prompted {
+                office.prompts("t3");
+            }
+            office.pre_uses("exec-1", named);
+            office.requests_approval(false, named);
+            office.ends_turn(ROOT, before);
+            assert!(office.asks(ROOT), "its end, {case}");
+            office.starts_turn(ROOT, "t3");
+            assert!(office.asks(ROOT), "t3's start, {case}");
+            office.ends_turn(ROOT, "t3");
+            assert!(!office.asks(ROOT), "t3's end, {case}");
+        }
+    }
+
+    /// Two waits of the turn running, one of them a cell's an earlier turn
+    /// started: answering one leaves the other.
+    #[test]
+    fn a_cells_wait_and_its_running_turns_own_stand_together() {
+        let waits = [("exec-1", "t1"), ("call-2", "t2")];
+        for order in [[0, 1], [1, 0]] {
+            for answers in [[0, 1], [1, 0]] {
+                let mut office = Office::new();
+                office.starts_turn(ROOT, "t1");
+                office.ends_turn(ROOT, "t1");
+                office.prompts("t2");
+                office.starts_turn(ROOT, "t2");
+                for (call, turn) in order.map(|i: usize| waits[i]) {
+                    office.pre_uses(call, turn);
+                    office.requests_approval(false, turn);
+                }
+                let [first, last] = answers.map(|i: usize| waits[i]);
+                office.post_uses(first.0, first.1);
+                assert!(office.asks(ROOT), "{last:?} waits, raised {order:?}");
+                office.post_uses(last.0, last.1);
+                assert!(!office.asks(ROOT), "both ran, raised {order:?}");
+            }
+        }
+    }
+
+    /// `t2`'s `Stop` hook can keep `t2` going, and the cell `t1` started waits
+    /// on, whether `t2` asks too, before or after it.
+    #[test]
+    fn a_stop_answers_no_wait_of_an_earlier_turns_cell() {
+        let (cell, own) = (("exec-1", "t1"), ("call-2", "t2"));
+        for asks in [&[cell][..], &[cell, own], &[own, cell]] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.ends_turn(ROOT, "t1");
+            office.prompts("t2");
+            office.starts_turn(ROOT, "t2");
+            for (call, turn) in asks {
+                office.pre_uses(call, turn);
+                office.requests_approval(false, turn);
+            }
+            office.hook("Stop", false, json!({TURN_ID: "t2"}));
+            assert!(office.asks(ROOT), "the cell waits, raised {asks:?}");
+            office.ends_turn(ROOT, "t2");
+            assert!(!office.asks(ROOT), "t2 is over, raised {asks:?}");
+        }
+    }
+
+    /// A cell's command that asks nothing, seen before or after the running
+    /// turn's own approval, holds no wait.
+    #[test]
+    fn a_running_turns_answer_waits_for_no_cells_command() {
+        for cell_first in [true, false] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.ends_turn(ROOT, "t1");
+            office.prompts("t2");
+            office.starts_turn(ROOT, "t2");
+            if cell_first {
+                office.pre_uses("exec-1", "t1");
+            }
+            office.pre_uses("call-2", "t2");
+            office.requests_approval(false, "t2");
+            if !cell_first {
+                office.pre_uses("exec-1", "t1");
+            }
+            office.post_uses("call-2", "t2");
+            assert!(
+                !office.asks(ROOT),
+                "answered, the cell's first: {cell_first}"
+            );
+        }
+    }
+
+    /// A question asks the user whoever decides its turn's approvals, one that
+    /// shares its wait with an approval included.
+    #[test]
+    fn codexs_own_reviewer_answers_no_question() {
+        let line: fn(&mut Office) =
+            |office| office.turn_context(ROOT, "t1", &json!("on-request"), "auto_review");
+        let approval: fn(&mut Office) = |office| office.requests_approval(false, "t1");
+        let question: fn(&mut Office) = |office| {
+            let asked = json!({TURN_ID: "t1", "tool_use_id": "q1",
+                               "tool_name": "request_user_input", "tool_input": {}});
+            office.hook("PreToolUse", false, asked);
+        };
+        for (order, steps) in [
+            ("line, question, approval", [line, question, approval]),
+            ("question, approval, line", [question, approval, line]),
+            ("approval, question, line", [approval, question, line]),
+        ] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            for step in steps {
+                step(&mut office);
+            }
+            assert!(office.asks(ROOT), "{order}");
+        }
+    }
+
+    /// A child's hook names its root's `session_id`, but its own turn and
+    /// thread, whose rollout has its own line.
+    #[test]
+    fn a_child_goes_by_whether_codexs_own_reviewer_decides_its_own_turn() {
+        let on_request = json!("on-request");
+        for (root, child) in [("user", "auto_review"), ("auto_review", "user")] {
+            let mut office = Office::new();
+            let prompt = json!({TURN_ID: "c1", "prompt": "CHILD-TASK"});
+            office.hook("UserPromptSubmit", true, prompt);
+            for (thread, turn, reviewer) in [(ROOT, "t1", root), (CHILD, "c1", child)] {
+                office.starts_turn(thread, turn);
+                office.turn_context(thread, turn, &on_request, reviewer);
+            }
+            office.requests_approval(true, "c1");
+            assert_eq!(office.asks(CHILD), child == "user", "the child's {child}");
+            assert!(!office.asks(ROOT), "the root asked for nothing");
+        }
     }
 
     #[test]
@@ -1281,6 +1651,33 @@ mod tests {
             ),
             "{logs}"
         );
+    }
+
+    #[test]
+    fn the_rollout_of_codexs_own_reviewer_is_no_session() {
+        let filter = DESCRIPTOR.head_filter().expect("codex judges a head");
+        let meta = |source: Value| {
+            let payload = json!({"id": CHILD, "parent_thread_id": ROOT, "source": source});
+            format!("{}\n", json!({"type": "session_meta", "payload": payload}))
+        };
+        let spawned = json!({"thread_spawn": {"parent_thread_id": ROOT, "depth": 1}});
+        for (source, verdict) in [
+            (
+                json!({"subagent": {"other": "guardian"}}),
+                HeadVerdict::Refuses,
+            ),
+            (
+                json!({"subagent": {"other": "another"}}),
+                HeadVerdict::Admits,
+            ),
+            (json!({"subagent": spawned}), HeadVerdict::Admits),
+            (json!({"subagent": "review"}), HeadVerdict::Admits),
+            (json!("cli"), HeadVerdict::Admits),
+        ] {
+            assert_eq!(filter(meta(source.clone()).as_bytes()), verdict, "{source}");
+        }
+        let torn = meta(json!("cli"));
+        assert_eq!(filter(torn.trim_end().as_bytes()), HeadVerdict::Undecided);
     }
 
     #[test]
