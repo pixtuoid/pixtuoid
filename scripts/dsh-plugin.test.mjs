@@ -124,3 +124,10 @@ test("forwards only the allowlist, never content", { skip: !POSIX }, async (t) =
   ]);
 });
 
+test("a missing shim never throws into dsh", async (t) => {
+  const { module, outFile } = await render(t, SOURCE, { shim: "missing" });
+  const { handlers } = apply(module);
+  handlers.get("agent/created")?.({ agent: { session } });
+  handlers.get("agent/disposed")?.({ agent: { session } });
+  assert.deepEqual(await recorded(outFile), []);
+});
