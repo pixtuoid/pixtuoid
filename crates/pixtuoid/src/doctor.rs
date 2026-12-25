@@ -1831,6 +1831,7 @@ mod tests {
             fit: cutaway_fit(cell, area, density).expect("fits"),
             route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
             cell,
+            window_cell: None,
             chosen: crate::graphics::Chosen::Answer,
         });
         r.run_plan = Some(r.graphics_plan);

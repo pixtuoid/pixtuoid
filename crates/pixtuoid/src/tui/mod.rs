@@ -483,7 +483,7 @@ fn paint_plan<B: ratatui::backend::Backend<Error: Send + Sync + 'static>>(
     });
     let tiles = plan
         .cutaway()
-        .map(|c| cutaway::TileCutaway::new(c.fit, c.cell, c.route, Box::new(out.clone())));
+        .map(|c| cutaway::TileCutaway::new(c, Box::new(out.clone())));
     renderer.set_looks(motions, tiles, plan.start());
     if plan.start() == LookKind::Classic {
         tracing::info!(plan = ?plan, "painting classic");
