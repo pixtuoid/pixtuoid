@@ -1003,13 +1003,13 @@ fn duplicate_session_start_never_overwrites_established_cwd_or_label() {
     assert_eq!(&*slot.label, "cc·repo-a");
 }
 
-/// A desk its folder named goes by the new one, however the watcher sent the
-/// old name, and a title stays.
+/// A desk its folder named goes by the new one, and a rename stays, even one
+/// that spells the old folder's name.
 #[test]
 fn a_moved_session_takes_its_new_folder_and_the_name_the_old_one_gave() {
     for (name, want) in [
         (None, "cc·repo-b"),
-        (Some("cc·repo-a"), "cc·repo-b"),
+        (Some("cc·repo-a"), "cc·repo-a"),
         (Some("fix login"), "fix login"),
     ] {
         let mut scene = SceneState::uniform(4);
@@ -1096,40 +1096,6 @@ fn backfill_does_not_clobber_a_renamed_label() {
         "cwd healed"
     );
     assert_eq!(&*slot.label, "code-explorer", "renamed label kept");
-}
-
-/// agy's transcript names no cwd, so its first sight renames to the bare
-/// prefix; the hook's workspace names the session whichever lands first.
-#[test]
-fn a_bare_prefix_rename_never_replaces_a_cwd_label() {
-    let id = AgentId::from_parts("antigravity", "conv");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let start = |cwd: &str| AgentEvent::SessionStart {
-        agent_id: id,
-        source: "antigravity".into(),
-        session_id: "conv".into(),
-        cwd: PathBuf::from(cwd),
-        parent_id: None,
-    };
-    let hook = vec![(start("/tmp/proj"), Transport::Hook)];
-    let sight = vec![
-        (start(""), Transport::Jsonl),
-        (
-            AgentEvent::Rename {
-                agent_id: id,
-                label: "ag".into(),
-            },
-            Transport::Jsonl,
-        ),
-    ];
-    for order in [[&hook, &sight], [&sight, &hook]] {
-        let mut scene = SceneState::uniform(4);
-        let mut r = Reducer::new();
-        for (ev, from) in order.into_iter().flatten() {
-            r.apply(&mut scene, ev.clone(), t0, *from);
-        }
-        assert_eq!(&*scene.agents[&id].label, "ag·proj");
-    }
 }
 
 #[test]
@@ -1947,20 +1913,18 @@ fn a_hook_identity_heals_a_missing_cwd_and_the_name_it_left_open() {
         let mut r = Reducer::new();
         let id = AgentId::from_parts("antigravity", "c1");
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let first_sight = [
-            AgentEvent::SessionStart {
-                agent_id: id,
-                source: "antigravity".into(),
-                session_id: "c1".into(),
-                cwd: PathBuf::new(),
-                parent_id: None,
-            },
-            AgentEvent::Rename {
-                agent_id: id,
-                label: title.unwrap_or("ag").into(),
-            },
-        ];
-        for event in first_sight {
+        let start = AgentEvent::SessionStart {
+            agent_id: id,
+            source: "antigravity".into(),
+            session_id: "c1".into(),
+            cwd: PathBuf::new(),
+            parent_id: None,
+        };
+        let rename = title.map(|label| AgentEvent::Rename {
+            agent_id: id,
+            label: label.into(),
+        });
+        for event in [Some(start), rename].into_iter().flatten() {
             r.apply(&mut scene, event, t0, Transport::Jsonl);
         }
         let identity = AgentEvent::Identity {

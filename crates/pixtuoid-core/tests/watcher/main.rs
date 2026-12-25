@@ -239,8 +239,8 @@ fn a_replay_closes() -> impl FnMut(&AgentEvent) -> bool {
 }
 
 /// `done` for `transcript`'s first sight at boot when it holds `lines`: the
-/// replay's closing bracket, or its `Rename` when the lines decode to no event
-/// and the watcher brackets nothing.
+/// replay's closing bracket, or, when the lines decode to no event and the
+/// watcher brackets nothing, its folder, its start where that names none.
 fn a_first_sight_ends(
     source: &str,
     transcript: &Path,
@@ -251,7 +251,10 @@ fn a_first_sight_ends(
     let mut closes = a_replay_closes();
     move |event| match brackets {
         true => closes(event),
-        false => matches!(event, AgentEvent::Rename { .. }),
+        false => match event {
+            AgentEvent::SessionStart { cwd, .. } => cwd.as_os_str().is_empty(),
+            _ => matches!(event, AgentEvent::Moved { .. }),
+        },
     }
 }
 
@@ -332,6 +335,8 @@ fn stage(transcript: &Path, dir: &Path, head: &str) -> (tempfile::TempDir, PathB
 }
 
 fn append(path: &Path, text: &str) {
-    let mut file = std::fs::OpenOptions::new().append(true).open(path).unwrap();
+    let mut file = (std::fs::OpenOptions::new().create(true).append(true))
+        .open(path)
+        .unwrap();
     std::io::Write::write_all(&mut file, text.as_bytes()).unwrap();
 }

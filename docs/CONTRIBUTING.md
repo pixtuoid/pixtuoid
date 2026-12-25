@@ -409,10 +409,10 @@ that fails without it.
        decoder reads.
 2. **Write the source module**, `crates/pixtuoid-core/src/source/<name>.rs`:
    `SOURCE_NAME`, a `LineDecoder` fn (one JSONL line → `Vec<AgentEvent>`), a
-   label deriver, and unit tests for mappings no fixture reaches. Format
-   knowledge lives here, but for its tools' kinds, which join
-   `decoder::tool_kind`, and an argument name another CLI shares, which joins
-   `decoder::TARGET_KEYS`.
+   `PathLabel` where a path names its agent, and unit tests for mappings no
+   fixture reaches. Format knowledge lives here, but for its tools' kinds,
+   which join `decoder::tool_kind`, and an argument name another CLI shares,
+   which joins `decoder::TARGET_KEYS`.
 3. **Implement the `Source` trait**: an async `run(self, tx)` that watches and
    decodes until the session universe ends.
    - **Hook-only CLI?** Skip the decoder, the trait and step 7. Put

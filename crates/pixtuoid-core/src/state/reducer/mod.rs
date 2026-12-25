@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::AgentId;
-use crate::source::decoder::{derive_prefixed_label, label_prefix_for};
+use crate::source::decoder::label_prefix_for;
 use crate::source::registry::{ChildEndInference, SourceCaps};
 use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
@@ -143,20 +143,6 @@ fn idle_threshold(caps: Option<crate::source::registry::SourceCaps>) -> Duration
     }
 }
 
-/// Exactly the registry prefix (a `LabelDeriver`'s empty-cwd fallback) is a
-/// [`LabelProvenance::PrefixFallback`](crate::state::LabelProvenance::PrefixFallback) the back-fill may still upgrade;
-/// anything else is a real display name. Judged at the mint, not at back-fill
-/// time — a bare-prefix Rename always lands on a slot whose source is already
-/// set, so the slot's prefix is the right yardstick.
-fn classify_rename(label: &str, source: &str) -> crate::state::SlotLabel {
-    let prefix = label_prefix_for(source);
-    if !prefix.is_empty() && label == prefix {
-        crate::state::SlotLabel::prefix_fallback(label)
-    } else {
-        crate::state::SlotLabel::renamed(label)
-    }
-}
-
 /// The two RAW wire strings a `ModelInfo` carries, bundled so the two
 /// `Option<&str>`s (positionally interchangeable) can't be silently swapped at
 /// the call site — the same hazard [`IdentityCtx`] exists to prevent.
@@ -185,21 +171,16 @@ fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
     {
         slot.cwd = Arc::<std::path::Path>::from(cwd);
         slot.unknown_cwd = false;
-        let derived = crate::state::SlotLabel::cwd_derived(named);
-        if slot.label.yields_to(&derived) {
-            slot.label = derived;
+        if slot.label.is_upgradable() {
+            slot.label = crate::state::SlotLabel::cwd_derived(named);
         }
     }
 }
 
-/// Take `slot` to `cwd`, and the name its old folder gave it to the new one's.
+/// Take `slot` to `cwd`, and its name too unless a rename gave it.
 fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
-    let old = derive_prefixed_label(&slot.source, &slot.cwd);
-    let new = crate::state::SlotLabel::cwd_derived(derive_prefixed_label(&slot.source, cwd));
-    // The name, not its provenance: the watcher sends a folder's name as a
-    // rename, like a title.
-    if *slot.label == *old || slot.label.yields_to(&new) {
-        slot.label = new;
+    if !slot.label.is_renamed() {
+        slot.label = crate::state::SlotLabel::of_folder(&slot.source, cwd);
     }
     slot.cwd = Arc::from(cwd);
     slot.unknown_cwd = false;
@@ -1102,7 +1083,6 @@ impl Reducer {
 
     fn apply_rename(scene: &mut SceneState, agent_id: AgentId, label: &str, now: SystemTime) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let label = classify_rename(label, &slot.source);
             fsm::rename(slot, label, now);
         }
     }
@@ -1111,11 +1091,10 @@ impl Reducer {
     /// transcript last gave it. No liveness: the start it rides behind already
     /// wrote that.
     fn apply_label_hint(scene: &mut SceneState, agent_id: AgentId, label: &str) {
-        if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let label = classify_rename(label, &slot.source);
-            if slot.label.yields_to_hint(&label) {
-                slot.label = label;
-            }
+        if let Some(slot) = scene.agents.get_mut(&agent_id)
+            && !slot.label.is_renamed()
+        {
+            slot.label = crate::state::SlotLabel::renamed(label);
         }
     }
 

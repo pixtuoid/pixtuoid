@@ -207,25 +207,17 @@ async fn codex_rollout_yields_uuid_keyed_session_start() {
     f.flush().await.unwrap();
     drop(f);
 
-    let expected = AgentId::from_parts("codex", uuid);
-    let mut saw_session_start = false;
-    let mut default_label = None;
-    collect_until(&mut rx, "the codex SessionStart and its label", |e| {
-        match e {
-            AgentEvent::SessionStart { agent_id, .. } => {
-                assert_eq!(*agent_id, expected, "Codex SessionStart must be UUID-keyed");
-                saw_session_start = true;
-            }
-            AgentEvent::Rename { label, .. } => default_label = Some(label.clone()),
-            _ => {}
-        }
-        saw_session_start && default_label.is_some()
+    let started = first_of(&mut rx, "the codex SessionStart", |e| match e {
+        AgentEvent::SessionStart { agent_id, cwd, .. } => Some((*agent_id, cwd.clone())),
+        _ => None,
     })
     .await;
     assert_eq!(
-        default_label.as_deref(),
-        Some("cx·dotfiles"),
-        "the default LabelDeriver must emit the source-prefixed cwd basename"
+        started,
+        (
+            AgentId::from_parts("codex", uuid),
+            std::path::PathBuf::from("/Users/me/dotfiles")
+        )
     );
     handle.abort();
 }
@@ -252,41 +244,18 @@ async fn watcher_skips_oversized_pending_tail() {
     f.flush().await.unwrap();
     drop(f);
 
-    let mut got_start = false;
-    let mut got_rename = None;
     let mut first_sight = collect_until(
         &mut rx,
         "a first-sight oversized transcript must register an agent (#204)",
-        |e| {
-            match e {
-                AgentEvent::SessionStart { cwd, .. } => {
-                    got_start = true;
-                    assert_eq!(
-                        *cwd,
-                        std::path::PathBuf::from(""),
-                        "a no-newline head yields an empty-cwd SessionStart"
-                    );
-                }
-                AgentEvent::Rename { label, .. } => got_rename = Some(label.clone()),
-                _ => {}
-            }
-            got_start && got_rename.is_some()
-        },
+        |e| matches!(e, AgentEvent::SessionStart { .. }),
     )
     .await;
     first_sight.extend(collect_for(&mut rx, TRAIL, "past the oversized registration").await);
-    assert_eq!(
-        got_rename.as_deref(),
-        Some("cp"),
-        "empty-cwd Rename falls back to the bare source prefix"
-    );
-    let activity_before = first_sight
-        .iter()
-        .filter(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }))
-        .count();
-    assert_eq!(
-        activity_before, 0,
-        "the oversized backlog must not be replayed (got {activity_before} ToolUseStart)"
+    assert!(
+        matches!(&first_sight[..], [(_, AgentEvent::SessionStart { cwd, .. })]
+            if cwd.as_os_str().is_empty()),
+        "a head with no newline names no folder and no name, and the backlog isn't replayed: \
+         {first_sight:?}"
     );
 
     let valid = copilot_tool_line("tu_after_junk", "bash");
@@ -340,17 +309,14 @@ async fn watcher_registers_large_transcript_on_first_sight() {
     let handle = tokio::spawn(async move { watcher.run(tx).await });
 
     let mut start_cwd = None;
-    let mut label = None;
     let mut first_sight = collect_until(
         &mut rx,
-        "the large first-sight transcript's SessionStart and label",
+        "the large first-sight transcript's SessionStart",
         |e| {
-            match e {
-                AgentEvent::SessionStart { cwd, .. } => start_cwd = Some(cwd.clone()),
-                AgentEvent::Rename { label: l, .. } => label = Some(l.clone()),
-                _ => {}
+            if let AgentEvent::SessionStart { cwd, .. } = e {
+                start_cwd = Some(cwd.clone());
             }
-            start_cwd.is_some() && label.is_some()
+            start_cwd.is_some()
         },
     )
     .await;
@@ -360,15 +326,10 @@ async fn watcher_registers_large_transcript_on_first_sight() {
         .filter(|(_, e)| matches!(e, AgentEvent::ToolUseStart { .. }))
         .count();
     let start_cwd = start_cwd.expect("collect_until saw it");
-    let label = label.expect("collect_until saw it");
     assert_eq!(
         start_cwd,
         std::path::PathBuf::from("/Users/me/work/bigrepo"),
         "cwd must come from the bounded head read of the first line"
-    );
-    assert_eq!(
-        label, "cx·bigrepo",
-        "label must derive from the head-read cwd basename"
     );
     assert!(
         activity_count < 5,

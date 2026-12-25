@@ -4,7 +4,7 @@
 //!
 //! Usage: `cargo run --release --example cutaway_snapshot -- <out.png> [OPTIONS]`
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -12,7 +12,7 @@ use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use image::{Rgb as ImgRgb, RgbImage};
 use pixtuoid_core::source::claude_code;
-use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
+use pixtuoid_core::state::{ActivityState, SceneState, SlotLabel, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::floor::{Conditions, FloorInputs, PerFloor, PerOffice, project_floor_scene};
 use pixtuoid_scene::hit::HoverTarget;
@@ -61,10 +61,7 @@ fn populate(scene: &mut SceneState, now: SystemTime, n: usize, repos: &[String],
                 source: Arc::from(claude_code::SOURCE_NAME),
                 session_id: Arc::from(format!("cut-{i:04x}").as_str()),
                 cwd: Arc::from(cwd.as_path()),
-                // No transcript path: only a subagent's would name the label.
-                label: claude_code::cc_derive_label(Path::new(""), claude_code::SOURCE_NAME, &cwd)
-                    .as_str()
-                    .into(),
+                label: SlotLabel::of_folder(claude_code::SOURCE_NAME, &cwd),
                 state,
                 state_started_at: seated,
                 created_at: seated,

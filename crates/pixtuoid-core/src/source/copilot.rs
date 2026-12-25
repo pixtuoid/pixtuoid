@@ -184,7 +184,9 @@ pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
 
 const SESSION_START: &str = "session.start";
 const SESSION_RESUME: &str = "session.resume";
-/// Its `data` is the `context` a start carries.
+/// Its `data` is the `context` a start and a resume carry
+/// (<https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L5994-L6033>,
+/// <https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L2880>).
 const SESSION_CONTEXT_CHANGED: &str = "session.context_changed";
 const TOOL_EXECUTION_START: &str = "tool.execution_start";
 const TOOL_EXECUTION_COMPLETE: &str = "tool.execution_complete";

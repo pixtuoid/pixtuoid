@@ -322,14 +322,6 @@ pub(crate) fn label_prefix_for(source: &str) -> &str {
         .unwrap_or(source)
 }
 
-/// `"{prefix}·{basename}"` from a working directory, prefix looked up from the
-/// registry by `source`; falls back to the bare prefix when `cwd` has no
-/// basename.
-pub(crate) fn derive_prefixed_label(source: &str, cwd: &Path) -> String {
-    let prefix = label_prefix_for(source);
-    cwd_basename_label(prefix, cwd).unwrap_or_else(|| prefix.to_string())
-}
-
 /// An argument a tool call's target is read from, by what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TargetKey {
@@ -1738,28 +1730,16 @@ mod tests {
         assert_eq!(cwd_basename_label("cc", Path::new("/")), None);
     }
 
-    #[cfg(feature = "native")]
     #[test]
-    fn transcript_deriver_empty_cwd_fallback_equals_registry_prefix() {
-        use crate::source::registry;
-        for d in registry::REGISTRY {
-            let Some(row) = registry::transcript_for(d.name) else {
-                continue;
-            };
-            let got = row.native.derive_label.map_or_else(
-                || derive_prefixed_label(d.name, Path::new("")),
-                |derive| derive(Path::new(""), d.name, Path::new("")),
-            );
-            assert_eq!(
-                got, d.label_prefix,
-                "{} deriver empty-cwd fallback must equal its registry prefix",
-                d.name
-            );
+    fn a_folder_names_its_agent_and_none_leaves_the_bare_prefix() {
+        for (cwd, want) in [
+            ("/Users/me/dotfiles", "cx·dotfiles"),
+            ("/", "cx"),
+            ("", "cx"),
+        ] {
+            let got = crate::state::SlotLabel::of_folder("codex", Path::new(cwd));
+            assert_eq!(&*got, want, "{cwd:?}");
         }
-        assert_eq!(
-            derive_prefixed_label("codex", Path::new("/Users/me/dotfiles")),
-            "cx·dotfiles"
-        );
     }
 
     /// Kimi names Claude Code's tools and gives their file under `path`

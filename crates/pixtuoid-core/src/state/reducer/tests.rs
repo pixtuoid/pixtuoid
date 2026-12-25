@@ -13,32 +13,6 @@ fn every_registered_source_has_two_char_label_prefix() {
     }
 }
 
-/// Only a derivation fallback (ordinal ghost / bare prefix) may be upgraded by
-/// a later back-fill; a cwd- or Rename-derived label is real information.
-#[test]
-fn rename_classification_and_upgradability_cover_each_provenance() {
-    use super::classify_rename;
-    use crate::state::{LabelProvenance, SlotLabel};
-    for (label, source, expect) in [
-        ("cx", "codex", LabelProvenance::PrefixFallback),
-        ("cc·repo", "claude-code", LabelProvenance::Renamed),
-        ("code-explorer", "claude-code", LabelProvenance::Renamed),
-        ("cc#3", "claude-code", LabelProvenance::Renamed),
-        ("", "claude-code", LabelProvenance::Renamed),
-    ] {
-        assert_eq!(
-            classify_rename(label, source).provenance(),
-            expect,
-            "{label:?} under source {source:?} must classify as {expect:?}"
-        );
-    }
-    assert!(SlotLabel::ordinal_ghost("cc#3").is_upgradable());
-    assert!(SlotLabel::ordinal_ghost("#1").is_upgradable());
-    assert!(SlotLabel::prefix_fallback("cx").is_upgradable());
-    assert!(!SlotLabel::cwd_derived("cc·repo").is_upgradable());
-    assert!(!SlotLabel::renamed("code-explorer").is_upgradable());
-}
-
 /// Every timing test derives its offsets FROM these constants, so mutating a
 /// window also mutates each test's own expectation — only a direct pin catches
 /// a collapsed or typo'd duration. Change it deliberately, never to pass.

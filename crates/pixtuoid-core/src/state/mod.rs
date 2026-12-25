@@ -167,15 +167,14 @@ impl ToolUse {
 }
 
 /// How an [`AgentSlot`]'s display label came to be — recorded at mint time so
-/// whether a later label replaces it ([`SlotLabel::yields_to`])
-/// doesn't rest on string-shape sniffing. One variant per REAL mint site.
+/// whether a later label replaces it doesn't rest on string-shape sniffing. One
+/// variant per REAL mint site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LabelProvenance {
     /// Monotonic `{prefix}#N` ordinal minted with no cwd — no information, upgradable.
     OrdinalGhost,
-    /// Bare registry prefix from an empty-cwd deriver fallback — upgradable.
-    PrefixFallback,
-    /// Derived from the cwd basename (`cc·repo`-style) — real information.
+    /// Derived from the cwd basename (`cc·repo`-style) — real information, which
+    /// follows the session to another folder.
     CwdDerived,
     /// Externally supplied display name (subagent name, a rename) — real information.
     Renamed,
@@ -211,12 +210,18 @@ impl SlotLabel {
         Self::new(text, LabelProvenance::OrdinalGhost)
     }
 
-    pub(crate) fn prefix_fallback(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::PrefixFallback)
-    }
-
     pub(crate) fn cwd_derived(text: impl Into<Arc<str>>) -> Self {
         Self::new(text, LabelProvenance::CwdDerived)
+    }
+
+    /// The name the folder `cwd` gives `source`'s agent: the bare prefix when
+    /// `cwd` has no last part.
+    pub fn of_folder(source: &str, cwd: &Path) -> Self {
+        let prefix = crate::source::decoder::label_prefix_for(source);
+        Self::cwd_derived(
+            crate::source::decoder::cwd_basename_label(prefix, cwd)
+                .unwrap_or_else(|| prefix.to_string()),
+        )
     }
 
     pub(crate) fn renamed(text: impl Into<Arc<str>>) -> Self {
@@ -228,29 +233,14 @@ impl SlotLabel {
         Arc::clone(&self.text)
     }
 
-    #[cfg(test)]
-    pub(crate) fn provenance(&self) -> LabelProvenance {
-        self.provenance
-    }
-
     /// Whether this label is a placeholder, which any later label replaces.
     pub(crate) fn is_upgradable(&self) -> bool {
-        matches!(
-            self.provenance,
-            LabelProvenance::OrdinalGhost | LabelProvenance::PrefixFallback
-        )
+        self.provenance == LabelProvenance::OrdinalGhost
     }
 
-    /// Whether `incoming` replaces this label: a rename's own name replaces
-    /// any, and anything else only a placeholder.
-    pub(crate) fn yields_to(&self, incoming: &Self) -> bool {
-        incoming.provenance == LabelProvenance::Renamed || self.is_upgradable()
-    }
-
-    /// Whether a [`LabelHint`](crate::AgentEvent::LabelHint)'s `hint` replaces
-    /// this label: as [`yields_to`](Self::yields_to), unless a rename named it.
-    pub(crate) fn yields_to_hint(&self, hint: &Self) -> bool {
-        self.provenance != LabelProvenance::Renamed && self.yields_to(hint)
+    /// Whether a rename gave this label, which only another replaces.
+    pub(crate) fn is_renamed(&self) -> bool {
+        self.provenance == LabelProvenance::Renamed
     }
 }
 

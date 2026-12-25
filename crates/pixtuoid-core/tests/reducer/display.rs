@@ -157,11 +157,6 @@ fn a_label_hint_names_only_a_slot_nothing_has_named() {
             vec![start(), rename("cc·named"), hint("cc·title")],
             Some("cc·named"),
         ),
-        (
-            "a bare prefix never replaces a cwd label",
-            vec![start(), hint("cc")],
-            Some("cc·repo"),
-        ),
         ("an absent slot stays absent", vec![hint("cc·title")], None),
     ];
     for (row, events, label) in rows {

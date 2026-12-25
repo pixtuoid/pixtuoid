@@ -773,23 +773,17 @@ fn omp_label(source: &str, text: &str) -> String {
 
 /// omp label: a NESTED transcript is a subagent, and its file STEM is the
 /// human-authored `tasks[].name` the parent dispatched it under (`Alpha`,
-/// `OmpWireFormat`) — which the default deriver throws away. omp subagents run
-/// IN-PROCESS, so a child's `session` header repeats the parent's `cwd`
-/// verbatim: `prefix·<cwd-basename>` renders a whole delegation fan-out as N
-/// identical labels, separated only by the disambiguation suffix. A ROOT keeps
-/// the shared cwd derivation as its FLOOR — superseded by the session title,
-/// which reaches first sight through [`omp_head_title`] and the live stream
-/// through the decoder's `title_change` arm.
-// The watcher wiring is `native`, and the registry conformance test is the only
-// other caller.
+/// `OmpWireFormat`). omp subagents run IN-PROCESS, so a child's `session` header
+/// repeats the parent's `cwd` verbatim: `prefix·<cwd-basename>` renders a whole
+/// delegation fan-out as N identical labels, separated only by the
+/// disambiguation suffix. A ROOT's folder is its FLOOR — superseded by the
+/// session title, which reaches first sight through [`omp_head_title`] and the
+/// live stream through the decoder's `title_change` arm.
 #[cfg(any(feature = "native", test))]
-pub(crate) fn omp_derive_label(path: &Path, source: &str, cwd: &Path) -> String {
-    if omp_parent_key_from_path(path).is_some()
-        && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-    {
-        return omp_label(source, stem);
-    }
-    crate::source::decoder::derive_prefixed_label(source, cwd)
+pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
+    omp_parent_key_from_path(path)?;
+    let stem = path.file_stem()?.to_str()?;
+    Some(omp_label(SOURCE_NAME, stem))
 }
 
 /// The session title off ONE head line, for the first-sight label. omp writes
@@ -800,8 +794,9 @@ pub(crate) fn omp_derive_label(path: &Path, source: &str, cwd: &Path) -> String 
 /// basename every concurrent session in a repo shares.
 ///
 /// EMPTY is not a title: omp writes the slot at birth and fills it later, and
-/// leaves SUBAGENT titles empty forever — `None` keeps the stem/cwd deriver.
-// Same gate as `omp_derive_label`: the only non-test caller is the `native`
+/// leaves SUBAGENT titles empty forever — `None` keeps the stem's or the
+/// folder's name.
+// Same gate as `omp_path_label`: the only non-test caller is the `native`
 // watcher wiring.
 #[cfg(any(feature = "native", test))]
 pub(crate) fn omp_head_title(v: &Value) -> Option<String> {
@@ -1417,39 +1412,18 @@ mod tests {
         assert_eq!(omp_parent_key_from_path(Path::new(&p)), None);
     }
 
-    /// omp subagents run IN-PROCESS and inherit the parent's `cwd`, so the
-    /// default cwd-basename deriver renders a fan-out as N identical labels.
     #[test]
-    fn subagent_labels_come_from_the_task_name_not_the_shared_cwd() {
-        let cwd = Path::new("/home/u/proj");
-        let child = format!("/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/OmpWireFormat.jsonl");
-        assert_eq!(
-            omp_derive_label(Path::new(&child), SOURCE_NAME, cwd),
-            "om·OmpWireFormat",
-            "a subagent is named by the task it was dispatched under"
-        );
-        // Siblings sharing that cwd must NOT collapse onto one label.
-        let sibling =
-            format!("/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/OmpConfigDirs.jsonl");
-        assert_ne!(
-            omp_derive_label(Path::new(&sibling), SOURCE_NAME, cwd),
-            omp_derive_label(Path::new(&child), SOURCE_NAME, cwd)
-        );
+    fn a_subagent_goes_by_its_task_and_a_root_by_its_folder() {
+        let named = |stem: &str| {
+            let child = format!("/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/{stem}.jsonl");
+            omp_path_label(Path::new(&child)).expect("a subagent's path names it")
+        };
+        assert_eq!(named("OmpWireFormat"), "om·OmpWireFormat");
         // A ROOT's own stem is a timestamp+uuid, so the cwd stays the better name.
-        assert_eq!(
-            omp_derive_label(Path::new(ROOT), SOURCE_NAME, cwd),
-            "om·proj"
-        );
+        assert_eq!(omp_path_label(Path::new(ROOT)), None);
         // The stem is MODEL-authored, so it rides the same cap as every other
         // content-derived label.
-        let long = "N".repeat(MAX_DECODED_FIELD_CHARS * 4);
-        let capped = omp_derive_label(
-            Path::new(&format!(
-                "/home/u/.omp/agent/sessions/-dev-proj/{ROOT_KEY}/{long}.jsonl"
-            )),
-            SOURCE_NAME,
-            cwd,
-        );
+        let capped = named(&"N".repeat(MAX_DECODED_FIELD_CHARS * 4));
         assert_eq!(
             capped.chars().count(),
             "om·".chars().count() + MAX_DECODED_FIELD_CHARS + 1

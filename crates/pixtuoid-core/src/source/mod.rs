@@ -245,23 +245,23 @@ pub enum AgentEvent {
         /// The new display label.
         label: String,
     },
-    /// The label a transcript last gave its session, for a slot nothing has
+    /// The name a transcript last gave its session, for a slot nothing has
     /// named since: a rename's name is never replaced, and an absent slot
     /// stays absent.
     LabelHint {
         /// The agent the label names.
         agent_id: AgentId,
-        /// The label, minted as a [`Rename`](Self::Rename)'s is.
+        /// The name.
         label: String,
     },
-    /// The session moved to another folder and runs on there (Claude Code's and
-    /// Copilot's `/cd`). A start that repeats never replaces a slot's folder;
-    /// this does, and the name the old folder gave it. An absent slot stays
-    /// absent.
+    /// The folder a session's transcript says it works in: where its head puts
+    /// it, or where it moved since (Claude Code's and Copilot's `/cd`). A start
+    /// that repeats never replaces a slot's folder; this does, and the name the
+    /// old folder gave it. An absent slot stays absent.
     Moved {
-        /// The agent that moved.
+        /// The session's agent.
         agent_id: AgentId,
-        /// The folder it works in now, which can be the one it was in.
+        /// The folder, which can be the one it was in.
         cwd: PathBuf,
     },
     /// A parent's word that `agent_id` is its child and runs on past the

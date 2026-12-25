@@ -680,27 +680,30 @@ async fn emit_registration(
     let AgentEvent::SessionStart { cwd, .. } = &registration.start else {
         return;
     };
+    let agent_id = registration.start.agent_id();
+    // A hook can have made the slot first, in the folder a `cd` took Claude Code
+    // to (`cwd`, <https://code.claude.com/docs/en/hooks#common-input-fields>),
+    // which a start never replaces.
+    let folder = (!cwd.as_os_str().is_empty()).then(|| AgentEvent::Moved {
+        agent_id,
+        cwd: cwd.clone(),
+    });
     // The session's own name beats its folder's, which every concurrent session
     // in a repo shares.
-    let label = (registration.label).unwrap_or_else(|| (decoders.derive_label)(path, source, cwd));
-    let id = registration.start.agent_id();
-    let _ = tx.send((Transport::Jsonl, registration.start)).await;
-    // A first sight renames even a slot a hook created first. A claimed path
-    // only hints: a `Rename` on every live read would clobber a name another
-    // producer gave the session since, which `Registration.label` never holds
-    // (`SlotLabel::yields_to_hint`).
-    let named = if claimed {
-        AgentEvent::LabelHint {
-            agent_id: id,
-            label,
-        }
-    } else {
-        AgentEvent::Rename {
-            agent_id: id,
-            label,
-        }
-    };
-    let _ = tx.send((Transport::Jsonl, named)).await;
+    let label = (registration.label).or_else(|| (decoders.path_label)?(path));
+    let named = label.map(|label| match claimed {
+        // A `Rename` on every live read would clobber a name another producer
+        // gave the session since, which `Registration.label` never holds.
+        true => AgentEvent::LabelHint { agent_id, label },
+        // A first sight renames even a slot a hook created first.
+        false => AgentEvent::Rename { agent_id, label },
+    });
+    for ev in [Some(registration.start), folder, named]
+        .into_iter()
+        .flatten()
+    {
+        let _ = tx.send((Transport::Jsonl, ev)).await;
+    }
 }
 
 /// Read a file's first [`HEAD_BYTES`]. Returned raw because first-sight pulls

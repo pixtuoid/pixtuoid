@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
-use super::{SOURCE_NAME, cc_derive_label, claude_config_dir};
+use super::{SOURCE_NAME, cc_path_label, claude_config_dir};
 use crate::platform::NO_HOME;
 use crate::source::cc_probe::cc_sessions_dir;
 pub use crate::source::cc_probe::live_cc_session_ids;
@@ -91,7 +91,10 @@ impl Source for ClaudeCodeSource {
 pub(crate) const TRANSCRIPT: NativeTranscript = NativeTranscript {
     activity_recency: Some(super::cc_activity_recency),
     head_label: None,
-    derive_label: Some(cc_derive_label),
+    path_label: Some(cc_path_label),
+    // The project dir writes the cwd's '/', '.' and '_' alike as '-' (observed;
+    // <https://github.com/anthropics/claude-code/issues/19972>), so no folder
+    // reads back from it.
     cwd_derive: None,
 };
 

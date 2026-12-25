@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Transport;
-use pixtuoid_core::{AgentId, Reducer};
+use pixtuoid_core::{AgentId, Reducer, SceneState};
 
 use crate::{
     TRAIL, Watched, a_replay_closes, append, cc_watcher, collect_for, collect_until,
@@ -280,6 +280,49 @@ async fn a_moved_copilot_session_goes_by_its_new_folder() {
     let (handle, mut restarted) = watch();
     restarted.until("a restart", starts_call("after")).await;
     assert_eq!(goes_by(&restarted), new, "a restart");
+    handle.abort();
+}
+
+/// A Claude Code hook names the folder a `cd` took the session to
+/// (<https://code.claude.com/docs/en/hooks#common-input-fields>), and can come
+/// before the first read, or before the one that brings a swept desk back.
+#[tokio::test]
+async fn a_desk_a_hook_put_in_another_folder_goes_by_its_transcripts() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("repo").join("ses.jsonl");
+    tokio::fs::create_dir_all(path.parent().unwrap())
+        .await
+        .unwrap();
+    let call = |id: &str| {
+        serde_json::json!({"type": "assistant", "cwd": "/work/repo", "message": {
+        "content": [{"type": "tool_use", "id": id, "name": "Bash", "input": {}}]}})
+    };
+    let id = AgentId::from_parts("claude-code", "ses");
+    let hooked = |fold: &mut Watched| {
+        let hook = AgentEvent::Identity {
+            agent_id: id,
+            source: "claude-code".into(),
+            session_id: "ses".into(),
+            cwd: Some(PathBuf::from("/work/repo/sub")),
+            pid: None,
+        };
+        fold.scene = SceneState::uniform(4);
+        (fold.reducer) = Reducer::new();
+        (fold.reducer).apply(&mut fold.scene, hook, fold.at, Transport::Hook);
+        assert_eq!(&*fold.scene.agents[&id].label, "cc·sub");
+    };
+    let (tx, rx) = mpsc::channel(64);
+    let watcher = cc_watcher(dir.path().to_path_buf());
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    for (case, line) in [("a first sight", "one"), ("a swept desk", "two")] {
+        hooked(&mut fold);
+        append(&path, &format!("{}\n", call(line)));
+        fold.until(case, starts_call(line)).await;
+        let slot = &fold.scene.agents[&id];
+        let got = (&*slot.cwd, &*slot.label);
+        assert_eq!(got, (Path::new("/work/repo"), "cc·repo"), "{case}");
+    }
     handle.abort();
 }
 

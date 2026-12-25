@@ -154,11 +154,9 @@ pub(crate) fn resurrect_in_place(slot: &mut AgentSlot, now: SystemTime) {
     slot.state_started_at = now;
 }
 
-/// Apply a display rename the label yields to, and refresh liveness.
-pub(crate) fn rename(slot: &mut AgentSlot, label: crate::state::SlotLabel, now: SystemTime) {
-    if slot.label.yields_to(&label) {
-        slot.label = label;
-    }
+/// Apply a display rename, and refresh liveness.
+pub(crate) fn rename(slot: &mut AgentSlot, label: &str, now: SystemTime) {
+    slot.label = crate::state::SlotLabel::renamed(label);
     slot.last_event_at = now;
 }
 

@@ -431,7 +431,6 @@ impl core::marker::UnsafeUnpin for pixtuoid_core::source::claude_code::ClaudeCod
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::claude_code::ClaudeCodeSource
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::claude_code::ClaudeCodeSource
 pub const pixtuoid_core::source::claude_code::SOURCE_NAME: &str
-pub fn pixtuoid_core::source::claude_code::cc_derive_label(&std::path::Path, &str, &std::path::Path) -> alloc::string::String
 pub fn pixtuoid_core::source::claude_code::cc_id_from_path(&std::path::Path) -> alloc::string::String
 pub fn pixtuoid_core::source::claude_code::decode_cc_line(&str, &str, serde_json::value::Value) -> alloc::vec::Vec<pixtuoid_core::source::AgentEvent>
 pub fn pixtuoid_core::source::claude_code::live_cc_session_ids(&std::path::Path) -> core::option::Option<pixtuoid_core::source::jsonl::ProbeSnapshot>
@@ -1673,6 +1672,7 @@ impl<'a> core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::ScopeTre
 pub struct pixtuoid_core::state::SlotLabel
 impl pixtuoid_core::state::SlotLabel
 pub const pixtuoid_core::state::SlotLabel::SEP: char
+pub fn pixtuoid_core::state::SlotLabel::of_folder(&str, &std::path::Path) -> Self
 pub fn pixtuoid_core::state::SlotLabel::text(&self) -> alloc::rcs::arc::Arc<str>
 impl core::clone::Clone for pixtuoid_core::state::SlotLabel
 pub fn pixtuoid_core::state::SlotLabel::clone(&self) -> Self
@@ -2179,6 +2179,7 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::SceneState
 pub struct pixtuoid_core::SlotLabel
 impl pixtuoid_core::state::SlotLabel
 pub const pixtuoid_core::state::SlotLabel::SEP: char
+pub fn pixtuoid_core::state::SlotLabel::of_folder(&str, &std::path::Path) -> Self
 pub fn pixtuoid_core::state::SlotLabel::text(&self) -> alloc::rcs::arc::Arc<str>
 impl core::clone::Clone for pixtuoid_core::state::SlotLabel
 pub fn pixtuoid_core::state::SlotLabel::clone(&self) -> Self
