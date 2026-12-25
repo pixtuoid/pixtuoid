@@ -115,6 +115,17 @@ fn on_screen(
     (r, wire, screen)
 }
 
+/// Render `scene` at `now`, on the `screen` clock too: no one paused the office.
+fn render_at(
+    r: &mut TuiRenderer<Window>,
+    screen: &pixtuoid_scene::screen::ManualClock,
+    scene: &SceneState,
+    now: std::time::SystemTime,
+) {
+    screen.at(now);
+    r.render(scene, now).expect("render");
+}
+
 /// The plan's fit over a `cols`×`rows` terminal's scene.
 fn fit(cols: u16, rows: u16) -> pixtuoid_scene::render_scale::PixelFit {
     let area = crate::tui::renderer::scene_rect(Rect::new(0, 0, cols, rows)).as_size();
@@ -892,6 +903,49 @@ fn the_protocols_cadence_gates_its_transmits() {
     assert!(wire.take().contains(SIXEL));
 }
 
+/// The scene's cells last written with text the world does not set there now,
+/// such as a tooltip's or a panel's, open or gone: ratatui skips an image cell,
+/// so its backend keeps there what a terminal would.
+fn overlay_text(r: &TuiRenderer<Window>) -> std::collections::BTreeSet<(u16, u16)> {
+    &text_cells(r.frame_buffer()) - &text_cells(&world_text(r))
+}
+
+/// A tooltip shown between two sends has its tiles sent again at the next one,
+/// around whatever of it is still there: gone, its cells are the image's, and
+/// there, a terminal may have dropped the image it was written over.
+#[test]
+fn text_shown_between_two_sends_has_its_tiles_sent_again() {
+    for stays in [false, true] {
+        let (mut r, wire, screen) = on_screen(120, 40, ImageProtocol::Sixel);
+        r.set_motion(pixtuoid_scene::anim::Motion::Still);
+        let seated = t0() - Duration::from_secs(120);
+        let scene = scene_with(vec![idle("/k/0.jsonl", 0, seated)], 16);
+        let cadence = ImageProtocol::Sixel.cadence();
+        render_at(&mut r, &screen, &scene, t0());
+        let image = sixel_cells(&wire.take());
+        hover_agent(&mut r, AgentId::from_transcript_path("/k/0.jsonl"));
+        render_at(&mut r, &screen, &scene, t0() + cadence / 3);
+        let tooltip = overlay_text(&r);
+        assert!(!tooltip.is_empty(), "premise: it shows");
+        if !stays {
+            r.set_mouse_pos(None);
+        }
+        render_at(&mut r, &screen, &scene, t0() + cadence * 2 / 3);
+        assert_eq!(wire.take(), "", "premise: both inside the cadence");
+
+        render_at(&mut r, &screen, &scene, t0() + cadence);
+        let sent = sixel_cells(&wire.take());
+        let shape = r.cutaway.as_ref().expect("a cutaway").tile_shape();
+        let tile = |&(x, y): &(u16, u16)| (x / shape.cols, y / shape.rows);
+        let touched: std::collections::BTreeSet<_> = tooltip.iter().map(tile).collect();
+        let kept: Vec<_> = image
+            .difference(&sent)
+            .filter(|c| touched.contains(&tile(c)) && !(stays && tooltip.contains(c)))
+            .collect();
+        assert!(kept.is_empty(), "stays {stays}, not sent again: {kept:?}");
+    }
+}
+
 /// A cleared screen shows nothing to wait for: the frame after a redraw
 /// sends every tile at once, inside the cadence.
 #[test]
@@ -1420,12 +1474,7 @@ fn the_cells_a_modal_held_go_back_to_the_image_when_it_closes() {
 
     r.set_frames(RenderFrames::default(), t0());
     r.render(&scene, t0() + cadence * 2).expect("render");
-    let sent = sixel_cells(&wire.take());
-    let text = text_cells(&world_text(&r));
-    let lost: Vec<_> = held
-        .iter()
-        .filter(|c| !text.contains(c) && !sent.contains(c))
-        .collect();
+    let lost = &overlay_text(&r) - &sixel_cells(&wire.take());
     assert!(lost.is_empty(), "left to the modal's text: {lost:?}");
 }
 
@@ -1469,7 +1518,7 @@ fn no_image_is_drawn_over_text() {
         let world = text_cells(&world_text(&r));
         let modal = modal.get_or_insert_with(|| {
             assert!(!sent.is_empty(), "the cells the modal leaves free are sent");
-            &text_cells(r.frame_buffer()) - &world
+            overlay_text(&r)
         });
         assert!(sent.is_disjoint(modal), "tick {tick}: over the modal");
         assert!(

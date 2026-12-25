@@ -107,8 +107,7 @@ pub(crate) struct TileImage {
     pub(crate) rgb: Vec<u8>,
 }
 
-/// A tile whose pixels, or the text cells carved out of it, differ from what
-/// it was last [`sent`](Tiles::sent) with.
+/// A tile to send again, and what [`Tiles::sent`] records of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Changed {
     /// The tile.
@@ -137,10 +136,12 @@ pub(crate) struct Tiles {
     upscale: u32,
     /// The buffer size `sent` describes.
     size: (u16, u16),
-    /// Per tile, what it was last sent with; `None` until then.
+    /// Per tile, what it was last sent with; `None` where it is sent again
+    /// whatever it shows.
     sent: Vec<Option<Sent>>,
-    /// The tiles a frame reached that may still differ from what was sent: a
-    /// frame whose bytes never reached the terminal leaves its tiles here.
+    /// The tiles that may need sending again, since a frame painted there or
+    /// their text moved: a frame whose bytes never reached the terminal leaves
+    /// its tiles here.
     owed: BTreeSet<u32>,
 }
 
@@ -158,8 +159,10 @@ impl Tiles {
         }
     }
 
-    /// The tiles whose pixels differ from what was last [`sent`](Self::sent)
-    /// for them, among those `dirty` and every frame since reached.
+    /// The tiles to send again, of those owed and those `dirty` reaches: their
+    /// pixels differ from what was last [`sent`](Self::sent) for them, or that
+    /// no longer stands ([`forget`](Self::forget),
+    /// [`owe_recarved`](Self::owe_recarved)).
     pub(crate) fn changed(&mut self, buf: &RgbBuffer, dirty: &Dirty) -> Vec<Changed> {
         let size = (buf.width(), buf.height());
         if size != self.size {
@@ -238,6 +241,19 @@ impl Tiles {
             })
             .chain(recarved)
             .collect()
+    }
+
+    /// Owe each tile whose text cells, `carves` by tile index, are no longer
+    /// those it was sent around. Text that came counts as text that went: a
+    /// terminal may drop the whole image it is written over
+    /// (<https://github.com/KDE/konsole/blob/213952f5d0cd76a8b9517bf6d839297deb322552/src/Screen.cpp#L1285-L1298>).
+    pub(crate) fn owe_recarved(&mut self, carves: &[Carve]) {
+        for ((index, sent), &carve) in (0u32..).zip(&mut self.sent).zip(carves) {
+            if sent.is_some_and(|s| s.carve != carve) {
+                *sent = None;
+                self.owed.insert(index);
+            }
+        }
     }
 
     /// Every tile of the grid [`changed`](Self::changed) last cut.

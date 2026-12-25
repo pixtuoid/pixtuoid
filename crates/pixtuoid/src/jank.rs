@@ -65,7 +65,8 @@ pub(crate) struct FrameSend {
     /// Sent whole for a floor or slide the terminal had not shown, whatever
     /// the scene repainted.
     pub(crate) fresh: bool,
-    /// The tiles whose pixels changed.
+    /// The tiles [`Tiles::changed`](crate::graphics::tiles::Tiles::changed)
+    /// found.
     pub(crate) changed: usize,
     /// The tiles written.
     pub(crate) sent: usize,

@@ -348,7 +348,7 @@ impl TileCutaway {
     /// Send SIXEL's or iTerm2's tiles after ratatui's flush, each carved
     /// around the text cells `carves` marks: only then are they known. A tile
     /// whose text moved is sent again, to give the cells text left back to
-    /// the image.
+    /// the image: now, or once the cadence allows.
     pub(crate) fn after_flush(&mut self, carves: &[Carve], now: SystemTime) -> std::io::Result<()> {
         if self.route.protocol() == ImageProtocol::Kitty {
             return Ok(());
@@ -356,7 +356,9 @@ impl TileCutaway {
         if let Some(pending) = self.pending.as_mut().filter(|p| p.due) {
             pending.tiles = self.tiles.carved(&pending.tiles, carves);
         }
-        self.send(now)
+        self.send(now)?;
+        self.tiles.owe_recarved(carves);
+        Ok(())
     }
 
     /// Encode and write the queued tiles, to land with the frame, counting them
