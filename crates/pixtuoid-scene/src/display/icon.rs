@@ -181,8 +181,9 @@ mod tests {
         }
     }
 
-    /// The marker says whose agent it is. In [`Icon::Running`]'s glyph, a green
-    /// source's read as a running light.
+    /// The marker says whose agent it is. If it were also an icon's glyph, it
+    /// would say that icon too: in [`Icon::Running`]'s, a green source's marker
+    /// would look like a running light.
     #[test]
     fn no_icon_writes_the_badges_marker() {
         let marker = BADGE_MARKER.to_string();

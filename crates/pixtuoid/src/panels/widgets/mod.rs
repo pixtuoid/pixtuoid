@@ -181,7 +181,8 @@ fn dim_cell(f: &mut ratatui::Frame<'_>, x: u16, y: u16, bounds: Rect, top_half_o
 
 /// Blank the half that `area` leaves of each wide character its edges cut in
 /// two, before `area` is written: ratatui's diff skips the second cell of a
-/// character the buffer still holds, so what is written there never shows.
+/// character the buffer still holds, so what is written there never shows
+/// (<https://docs.rs/ratatui-core/0.1.2/ratatui_core/buffer/struct.Buffer.html#method.diff_iter>).
 fn blank_cut_halves(buf: &mut ratatui::buffer::Buffer, area: Rect) {
     let (before, after) = (area.x.wrapping_sub(1), area.right());
     for y in area.top()..area.bottom() {

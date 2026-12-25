@@ -203,6 +203,22 @@ mod tests {
         }
     }
 
+    /// Counted by any other cut, two agents could wear one badge with no
+    /// suffix.
+    #[test]
+    fn a_label_is_counted_as_its_bare_badge_shows_it() {
+        for label in [
+            "cc\u{b7}api",
+            "cc\u{b7}acme-backend-worker",
+            "cc\u{b7}客户管理系统前端",
+            "cc\u{b7}team-\u{1f469}\u{200d}\u{1f4bb}\u{1f469}\u{200d}\u{1f4bb}\u{1f469}\u{200d}\u{1f4bb}",
+        ] {
+            let a = agent(label, "one");
+            let shown = crate::badge::badge_text(&Nameplate::of(&a, false));
+            assert_eq!(Namesakes::cut(&a), shown, "{label}");
+        }
+    }
+
     /// Each namesake carries its own suffix after its whole label, whatever
     /// floor it works on: a host can draw a whole office in one view.
     #[test]
