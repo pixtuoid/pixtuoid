@@ -77,11 +77,16 @@ pub fn badge_ink(agent: &AgentSlot, theme: &Theme) -> BadgeInk {
     }
 }
 
-/// `name` as a badge shows it, with no marker: [fit](Nameplate::fit) to the
-/// cells the marker leaves.
-pub(crate) fn badge_text(name: &Nameplate) -> String {
+/// The cells of a badge its marker leaves the name.
+pub(crate) fn name_cells() -> u16 {
     let marker = crate::display::text::cells(BADGE_MARKER.encode_utf8(&mut [0; 4]));
-    name.fit(BADGE_CELLS.saturating_sub(marker)).into_owned()
+    BADGE_CELLS.saturating_sub(marker)
+}
+
+/// `name` as a badge shows it, with no marker: [fit](Nameplate::fit) to its
+/// [`name_cells`].
+pub(crate) fn badge_text(name: &Nameplate) -> String {
+    name.fit(name_cells()).into_owned()
 }
 
 /// `agent`'s badge tone: exiting over whatever it last did.
@@ -244,13 +249,36 @@ mod tests {
             &crate::theme::NORMAL,
         );
         let (shown, whole) = (badge.name.text(), namesakes.nameplate(&a));
-        let marker = crate::display::text::cells(super::BADGE_MARKER.encode_utf8(&mut [0; 4]));
         assert!(
             shown.len() < whole.to_string().len(),
             "premise: {whole} is cut"
         );
-        assert_eq!(shown, whole.fit(super::BADGE_CELLS - marker));
+        assert_eq!(shown, whole.fit(super::name_cells()));
         assert!(shown.ends_with(&Suffix::of(a.agent_id).tail()), "{shown:?}");
+    }
+
+    /// Two labels a badge cuts to one text are told apart as equal labels are,
+    /// each by its own agent's suffix.
+    #[test]
+    fn labels_a_badge_cuts_alike_carry_their_suffixes() {
+        for (one, other) in [
+            ("cc\u{b7}acme-backend-api", "cc\u{b7}acme-backend-worker"),
+            ("cc\u{b7}客户管理系统前端", "cc\u{b7}客户管理系统后端"),
+            (
+                "om\u{b7}Investigate flaky CI",
+                "om\u{b7}Investigate slow boot",
+            ),
+        ] {
+            let a = slot(one, "session-aaaa", 0, running());
+            let b = slot(other, "session-bbbb", 1, running());
+            let both = [a.clone(), b.clone()];
+            let (on_a, on_b) = (shown(&both, &a), shown(&both, &b));
+            assert_ne!(on_a, on_b, "{one} and {other} wear one badge");
+            for (badge, agent) in [(on_a, &a), (on_b, &b)] {
+                let tail = Suffix::of(agent.agent_id).tail();
+                assert!(badge.ends_with(&tail), "{badge:?} lacks {tail}");
+            }
+        }
     }
 
     /// The snapshot casts share each team's label, so every team badge is suffixed.
@@ -302,8 +330,7 @@ mod tests {
     /// only a namesake's suffix is kept by cutting the label.
     #[test]
     fn a_lone_label_just_past_its_badge_keeps_its_source_prefix() {
-        let marker = crate::display::text::cells(super::BADGE_MARKER.encode_utf8(&mut [0; 4]));
-        let budget = usize::from(super::BADGE_CELLS - marker);
+        let budget = usize::from(super::name_cells());
         let label = format!("cc\u{b7}{}", "r".repeat(budget - 2));
         let a = slot(&label, "sess-abcd", 0, running());
         let text = shown(std::slice::from_ref(&a), &a);
