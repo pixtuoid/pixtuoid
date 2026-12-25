@@ -23,7 +23,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
 use super::cadence::Due;
-use super::geometry::{DESKTOP_UNIT, Monitor, WindowSize};
+use super::geometry::{DESKTOP_UNIT, Monitor, ScaledWindow};
 use super::offscreen::{OfficeRenderer, WindowFrame};
 use crate::config::{self, FloatingConfig};
 use pixtuoid_scene::cutaway::chrome_cell;
@@ -147,7 +147,7 @@ pub(crate) struct Appearance {
     pub(crate) motion: pixtuoid_scene::anim::Motion,
 }
 
-impl From<&Window> for WindowSize {
+impl From<&Window> for ScaledWindow {
     fn from(window: &Window) -> Self {
         Self {
             physical: window.inner_size(),
@@ -444,7 +444,7 @@ impl FloatingApp {
         let Some(window) = self.window.as_ref() else {
             return;
         };
-        let size = WindowSize::from(&**window);
+        let size = ScaledWindow::from(&**window);
         let (win_w, win_h) = size.physical.into();
         if win_w == 0 || win_h == 0 {
             return; // a 0-area window: nothing to draw
@@ -711,7 +711,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         // Pinned by `the_boot_seed_tracks_the_physical_window_not_the_logical_config`.
         if let Some(boot) = self.boot.take() {
             self.live = Some(boot.spawn(
-                WindowSize::from(&*window),
+                ScaledWindow::from(&*window),
                 self.pack.max_density_variant(),
                 self.zoom,
             ));
@@ -769,7 +769,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                         &event.logical_key,
                         self.modifiers,
                         self.zoom,
-                        WindowSize::from(&**window),
+                        ScaledWindow::from(&**window),
                         self.pack.max_density_variant(),
                     )
                 {

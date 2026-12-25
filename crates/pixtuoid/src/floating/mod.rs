@@ -168,7 +168,7 @@ impl PipelineBoot {
     /// two background consumers that need the event-loop proxy.
     pub(crate) fn spawn(
         self,
-        window: geometry::WindowSize,
+        window: geometry::ScaledWindow,
         density: pixtuoid_scene::sprite::format::Density,
         zoom: geometry::Zoom,
     ) -> LivePipeline {

@@ -1203,6 +1203,7 @@ fn the_docs_state_each_settings_values_and_default() {
         .volume
     };
     let audio = resolve_audio(&unset);
+    let floating = resolve_floating(&unset);
     let pets: Vec<String> = resolve_pets(&unset, &mut w)
         .iter()
         .map(|p| format!("`{}`", p.name))
@@ -1230,7 +1231,10 @@ fn the_docs_state_each_settings_values_and_default() {
             audio.volume
         ),
         format!("{} when left out", pets.join(" or ")),
-        format!("At the default size, {FLOATING_DEFAULT_W}×{FLOATING_DEFAULT_H}, pixtuoid leaves"),
+        format!(
+            "At the default size, {}×{}, pixtuoid leaves",
+            floating.width, floating.height
+        ),
         format!(
             "`kind` is {}",
             pixtuoid_scene::pet::PetKind::ALL

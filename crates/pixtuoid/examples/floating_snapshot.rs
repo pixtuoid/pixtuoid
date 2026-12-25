@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result, anyhow};
 use clap::Parser;
 use image::{Rgb as ImgRgb, RgbImage};
-use pixtuoid::dev::{OfficeRenderer, WindowFrame, WindowSize, XrgbSurface, window_geometry};
+use pixtuoid::dev::{OfficeRenderer, ScaledWindow, WindowFrame, XrgbSurface, window_geometry};
 use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::cutaway::chrome_cell;
@@ -104,7 +104,7 @@ fn populate_demo_agents(scene: &mut SceneState, now: SystemTime, n: usize) {
     }
 }
 
-/// A window point, in px.
+/// A window point, in physical px, as the PNG's.
 type Point = (f64, f64);
 
 #[derive(Debug, Parser)]
@@ -147,7 +147,7 @@ struct FloatingArgs {
 }
 
 fn parse_point(s: &str) -> Result<Point, String> {
-    pixtuoid::dev::parse_pair(s, ',', "X,Y window px")
+    pixtuoid::dev::parse_pair(s, ',', "X,Y physical px")
 }
 
 fn parse_drag(s: &str) -> Result<(Point, Point), String> {
@@ -178,7 +178,7 @@ fn main() -> Result<()> {
         ),
         LogicalSize::from,
     );
-    let window = WindowSize::on_screen(logical, scale_factor);
+    let window = ScaledWindow::on_screen(logical, scale_factor);
     let zoom = pixtuoid::dev::Zoom::new(zoom);
 
     let theme =

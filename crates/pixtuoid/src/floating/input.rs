@@ -5,7 +5,7 @@
 use crossterm::event::{KeyCode, KeyModifiers};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
-use super::geometry::{WindowSize, Zoom, ZoomKey};
+use super::geometry::{ScaledWindow, Zoom, ZoomKey};
 
 use super::compose::Presented;
 use super::offscreen::OfficeRenderer;
@@ -108,7 +108,7 @@ pub(crate) fn zoomed(
     key: &Key,
     mods: ModifiersState,
     zoom: Zoom,
-    window: WindowSize,
+    window: ScaledWindow,
     density: pixtuoid_scene::sprite::format::Density,
 ) -> Option<Zoom> {
     zoom_key(key, mods).map(|step| zoom.stepped(step, window, density))

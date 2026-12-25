@@ -63,7 +63,7 @@ impl RenderScale {
     /// A density of 1 — a pack with no variants — makes every scale a
     /// multiple, so this is exactly [`RenderScale::new`] there.
     pub(crate) fn fit(natural: u16, density: Density) -> Option<Self> {
-        let nearest = Self::nearest_multiple(natural, density);
+        let nearest = Self::nearest_multiple(f64::from(natural), density);
         // u64: a square of a u16-range value times the bound overflows u32.
         let (n, m) = (u64::from(natural), u64::from(nearest.get()));
         let (lo, hi) = (m.min(n), m.max(n));
@@ -74,19 +74,23 @@ impl RenderScale {
     /// itself at the least: the multiplier `k` is 0 only for a `natural` under
     /// the density, where the multiple above, the density, is the nearer, so
     /// the last line is `k.max(1)` as a `NonZeroU16`.
-    fn nearest_multiple(natural: u16, density: Density) -> NonZeroU16 {
+    ///
+    /// `natural` comes unrounded: 5.6 is nearest 4, and its rounding, 6, is
+    /// nearest 8.
+    fn nearest_multiple(natural: f64, density: Density) -> NonZeroU16 {
         let d = density.as_nonzero();
-        let below = natural / d;
+        let step = f64::from(d.get());
+        // The cast saturates, so `min` keeps the multiple itself in range.
+        let below = ((natural / step) as u16).min(u16::MAX / d);
         // A multiple past `u16::MAX` is no scale at all, so it is no candidate.
         let above = below
             .checked_add(1)
             .filter(|k| k.checked_mul(d.get()).is_some());
-        let (n, step) = (u64::from(natural), u64::from(d.get()));
         let k = match above {
-            // `n/below < above/n` ⇔ `n² < below·above`, compared exactly in
-            // integers; adjacent multiples `kd` and `(k+1)d` never tie, since
-            // that needs `k(k+1)` to be a square.
-            Some(a) if n * n >= u64::from(below) * step * u64::from(a) * step => a,
+            // `n/below < above/n` ⇔ `n² < below·above`, exact in `f64` for a
+            // whole `natural`; adjacent multiples `kd` and `(k+1)d` never tie
+            // there, since that needs `k(k+1)` to be a square.
+            Some(a) if natural * natural >= f64::from(below) * step * f64::from(a) * step => a,
             _ => below,
         };
         d.saturating_mul(NonZeroU16::MIN.saturating_add(k.saturating_sub(1)))
@@ -171,8 +175,12 @@ impl PixelFit {
     /// [`Self::new`] for a surface that has no other look to fall back to: a
     /// `natural` below `density` takes the density itself, so the office
     /// shrinks rather than its art coarsening.
-    pub fn at_least_density(natural: u16, density: Density, px: crate::layout::Size) -> Self {
-        let scale = RenderScale::nearest_multiple(natural.max(density.get()), density);
+    pub fn at_least_density(
+        natural: impl Into<f64>,
+        density: Density,
+        px: crate::layout::Size,
+    ) -> Self {
+        let scale = RenderScale::nearest_multiple(natural.into(), density);
         Self::at(RenderScale(scale), density, px)
     }
 
@@ -303,8 +311,10 @@ mod tests {
             }
             // The nearest multiple by ratio: at 4, 9 → 8 (9/8 < 12/9) and 10 → 12.
             if d == 4 {
-                let at = |n| PixelFit::at_least_density(n, density, px).scale().get();
-                assert_eq!([at(5), at(6), at(9), at(10)], [4, 8, 8, 12]);
+                let at = |n: f64| PixelFit::at_least_density(n, density, px).scale().get();
+                assert_eq!([at(5.0), at(6.0), at(9.0), at(10.0)], [4, 8, 8, 12]);
+                // 4 and 8 turn at √32, 5.657: unrounded, 5.6 is still under it.
+                assert_eq!([at(5.6), at(5.7)], [4, 8]);
             }
             // Below the density the office shrinks; the art keeps its density.
             let below = PixelFit::at_least_density(d - 1, density, px);
@@ -381,6 +391,9 @@ mod tests {
         assert_eq!(fit(u16::MAX, 8), Some(u16::MAX / 8 * 8));
         assert_eq!(fit(u16::MAX, 1), Some(u16::MAX));
         assert_eq!(fit(u16::MAX - 3, 16), Some((u16::MAX - 3) / 16 * 16));
+        let px = crate::layout::Size { w: 640, h: 480 };
+        let past = PixelFit::at_least_density(f64::MAX, test_density(8), px);
+        assert_eq!(past.scale().get(), u16::MAX / 8 * 8);
     }
 
     /// A pack with no variants must be untouched: every scale is a multiple of

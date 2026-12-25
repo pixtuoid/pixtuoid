@@ -116,13 +116,13 @@ pub(crate) fn near_resize_corner(cursor: (f64, f64), size: (u32, u32), corner_px
 /// A window's size and its screen's scale factor, read together: physical px
 /// alone don't say how large anything in the window looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WindowSize {
+pub struct ScaledWindow {
     pub physical: PhysicalSize<u32>,
     /// Physical px per logical one.
     pub(crate) scale_factor: f64,
 }
 
-impl WindowSize {
+impl ScaledWindow {
     /// A `logical` window on a screen of `scale_factor`.
     pub fn on_screen(logical: LogicalSize<u32>, scale_factor: f64) -> Self {
         Self {
@@ -132,15 +132,15 @@ impl WindowSize {
     }
 }
 
-/// `window`'s natural real px per logical unit, which is as many logical px on
-/// every screen: what keeps the office near `OFFICE_TARGET_H` units tall, so
-/// its art stays chunky, and at least what `density` takes on a 1x screen, so
-/// its text stays legible.
-fn natural_scale(window: WindowSize, density: Density) -> u16 {
+/// `window`'s natural physical px per office unit, held to one size in logical
+/// px on every screen: what keeps the office near `OFFICE_TARGET_H` units tall,
+/// so its art stays chunky, and at least what `density` takes on a 1x screen,
+/// so its text stays legible.
+fn natural_scale(window: ScaledWindow, density: Density) -> f64 {
     const OFFICE_TARGET_H: f64 = 180.0;
     let by_height = f64::from(window.physical.height) / OFFICE_TARGET_H;
     let legible = f64::from(density.get()) * window.scale_factor;
-    by_height.max(legible).round() as u16
+    by_height.max(legible)
 }
 
 /// How far the window is zoomed from its automatic scale, in steps of the
@@ -168,7 +168,7 @@ impl Zoom {
     /// The zoom `key` leaves `window` at: one step from the zoom in effect, so
     /// a step back from past the largest that lays out always shows.
     #[must_use]
-    pub(crate) fn stepped(self, key: ZoomKey, window: WindowSize, density: Density) -> Self {
+    pub(crate) fn stepped(self, key: ZoomKey, window: ScaledWindow, density: Density) -> Self {
         let step = match key {
             ZoomKey::In => 1,
             ZoomKey::Out => -1,
@@ -179,7 +179,7 @@ impl Zoom {
 
     /// The zoom `window` shows for this one: [`zoom_scale`]'s clamps read back
     /// as steps.
-    fn in_effect(self, window: WindowSize, density: Density) -> Self {
+    fn in_effect(self, window: ScaledWindow, density: Density) -> Self {
         let d = i32::from(density.get());
         let moved =
             i32::from(zoom_scale(window, density, self)) - i32::from(auto_scale(window, density));
@@ -220,7 +220,7 @@ fn lays_out(scale: u16, density: Density, size: PhysicalSize<u32>) -> bool {
 /// scales its art draws whole at, so a unit can show somewhat larger or smaller
 /// than on another screen. Then stepped down to the largest scale whose
 /// office lays out, which a narrow or a small window's natural one may not.
-fn auto_scale(window: WindowSize, density: Density) -> u16 {
+fn auto_scale(window: ScaledWindow, density: Density) -> u16 {
     let size = window.physical;
     let natural =
         PixelFit::at_least_density(natural_scale(window, density), density, px_size(size))
@@ -235,7 +235,7 @@ fn auto_scale(window: WindowSize, density: Density) -> u16 {
 /// The scale `zoom` draws `window` at: the automatic scale moved that
 /// many density steps, never below the density, and never so far in that the
 /// office stops laying out, unless the automatic scale already doesn't.
-fn zoom_scale(window: WindowSize, density: Density, zoom: Zoom) -> u16 {
+fn zoom_scale(window: ScaledWindow, density: Density, zoom: Zoom) -> u16 {
     let d = density.get();
     let auto = auto_scale(window, density);
     let want = (i32::from(auto) + i32::from(zoom.0) * i32::from(d)).max(i32::from(d));
@@ -253,10 +253,10 @@ fn zoom_scale(window: WindowSize, density: Density, zoom: Zoom) -> u16 {
 /// `footer_band`. The ONE place this geometry lives, so the desk capacity
 /// derived from it can't drift from the office drawn.
 ///
-/// Takes a [`WindowSize`] rather than two bare `u32`s so the UNIT is carried by
+/// Takes a [`ScaledWindow`] rather than two bare `u32`s so the UNIT is carried by
 /// the type: the `[floating]` config size is LOGICAL, and handing it here is a compile
 /// error instead of a silent HiDPI mis-seed (#803).
-pub fn window_geometry(window: WindowSize, density: Density, zoom: Zoom) -> PixelFit {
+pub fn window_geometry(window: ScaledWindow, density: Density, zoom: Zoom) -> PixelFit {
     fit_at(
         zoom_scale(window, density, zoom),
         density,
@@ -308,7 +308,7 @@ pub fn floor_caps_for_buffer(buf_w: u16, buf_h: u16) -> [usize; MAX_FLOORS] {
 /// publishes the honest 0 for a window too small to lay out, and a fallback points the
 /// WRONG way, seating `FALLBACK_DESKS` agents at desks that do not exist.
 pub(crate) fn boot_capacities_for_window(
-    window: WindowSize,
+    window: ScaledWindow,
     density: Density,
     zoom: Zoom,
 ) -> [usize; MAX_FLOORS] {
@@ -506,12 +506,12 @@ mod tests {
     fn the_natural_scale_is_the_heights_or_the_densitys() {
         let d = density();
         let natural =
-            |h, factor| natural_scale(WindowSize::on_screen(LogicalSize::new(1, h), factor), d);
-        assert_eq!(natural(1440, 1.0), 8);
-        assert_eq!(natural(1440, 2.0), 16);
+            |h, factor| natural_scale(ScaledWindow::on_screen(LogicalSize::new(1, h), factor), d);
+        assert_eq!(natural(1440, 1.0), 8.0);
+        assert_eq!(natural(1440, 2.0), 16.0);
         for h in [0, 180, 360] {
-            assert_eq!(natural(h, 1.0), d.get(), "{h}");
-            assert_eq!(natural(h, 2.0), 2 * d.get(), "{h}");
+            assert_eq!(natural(h, 1.0), f64::from(d.get()), "{h}");
+            assert_eq!(natural(h, 2.0), f64::from(2 * d.get()), "{h}");
         }
     }
 
@@ -553,8 +553,9 @@ mod tests {
         assert!(caps.iter().all(|&c| c > 0), "{caps:?}");
     }
 
-    /// The scale factors a screen commonly has.
-    const FACTORS: [f64; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 3.0];
+    /// Whole factors, and fractional ones the default window snaps down at
+    /// (1.25, 1.4) and up at (1.5, 1.75). 1.4 is just under the turn, √2.
+    const FACTORS: [f64; 7] = [1.0, 1.25, 1.4, 1.5, 1.75, 2.0, 3.0];
 
     const DEFAULT_SIZE: LogicalSize<u32> = LogicalSize::new(
         crate::config::FLOATING_DEFAULT_W,
@@ -562,15 +563,15 @@ mod tests {
     );
 
     /// The default window on a screen of `factor`.
-    fn default_window(factor: f64) -> WindowSize {
-        WindowSize::on_screen(DEFAULT_SIZE, factor)
+    fn default_window(factor: f64) -> ScaledWindow {
+        ScaledWindow::on_screen(DEFAULT_SIZE, factor)
     }
 
     #[test]
     fn the_smallest_window_seats_every_floor_at_any_scale_factor() {
         let min = min_window(density());
         for factor in FACTORS {
-            let window = WindowSize::on_screen(min, factor);
+            let window = ScaledWindow::on_screen(min, factor);
             let caps = boot_capacities_for_window(window, density(), Zoom::default());
             assert!(caps.iter().all(|&c| c > 0), "{factor}x: {caps:?}");
         }
@@ -634,24 +635,19 @@ mod tests {
         }
     }
 
-    /// A unit, and so the text on it, is as large on every screen as the
-    /// window asks for on a 1x one, but for the snap to the art's whole
-    /// multiples: within √2 of it in these windows, and at a whole factor never
-    /// under the density.
+    /// A unit, and so the text on it, is as many logical px on every screen as
+    /// the window asks for, but for the snap to the art's whole multiples:
+    /// within √2 of it, and at a whole factor never under the density.
     #[test]
     fn a_unit_is_as_large_on_every_screen_but_for_the_snap() {
         let d = f64::from(density().get());
-        for logical in [
-            DEFAULT_SIZE,
-            LogicalSize::new(1440, 900),
-            LogicalSize::new(2560, 1440),
+        for (logical, asked) in [
+            (DEFAULT_SIZE, d),
+            (LogicalSize::new(1440, 900), 5.0),
+            (LogicalSize::new(2560, 1440), 8.0),
         ] {
-            let asked = f64::from(natural_scale(
-                WindowSize::on_screen(logical, 1.0),
-                density(),
-            ));
             for factor in FACTORS {
-                let window = WindowSize::on_screen(logical, factor);
+                let window = ScaledWindow::on_screen(logical, factor);
                 let at = window_geometry(window, density(), Zoom::default());
                 let unit = f64::from(at.scale().get()) / factor;
                 let off = (unit / asked).max(asked / unit);
