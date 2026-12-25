@@ -621,7 +621,7 @@ mod controls_tests {
             }
         );
         assert_eq!(st.volume, 50 + VOLUME_STEP);
-        assert_eq!(st.handle.volume(), 0.55);
+        assert_eq!(st.handle.master(), 0.55);
         let p = apply_audio_action(&mut st, AudioAction::Volume(false), false, |_, _| {
             panic!("live system must not respawn")
         });
@@ -770,7 +770,7 @@ impl AudioHandle {
     }
 
     /// The volume as the mixer takes it, 0..=1.
-    pub(crate) fn volume(&self) -> f32 {
+    pub(crate) fn master(&self) -> f32 {
         f32::from(self.volume.load(std::sync::atomic::Ordering::Relaxed)) / 100.0
     }
 
@@ -782,7 +782,7 @@ impl AudioHandle {
 
     /// Whether the user would hear an open output.
     fn wants_output(&self) -> bool {
-        !self.is_muted() && self.volume() > 0.0
+        !self.is_muted() && self.master() > 0.0
     }
 
     /// The ONE audibility predicate both painters' footer ♩ indicators read.
@@ -1025,7 +1025,7 @@ fn run_loop<S: AudioSink>(
         "audio: one-shots + rain synthesized"
     );
 
-    let mut engine = AudioEngine::new(handle.volume());
+    let mut engine = AudioEngine::new(handle.master());
     let mut last_step = Instant::now();
     // Open only while the office can be heard: macOS won't idle-sleep over an
     // open output, silent or not (CoreAudio's AudioHardware.h,
@@ -1048,7 +1048,7 @@ fn run_loop<S: AudioSink>(
 
         let msg = rx.recv_timeout(std::time::Duration::from_millis(TICK_MS));
         engine.set_muted(handle.is_muted());
-        engine.set_master(handle.volume());
+        engine.set_master(handle.master());
 
         let now = Instant::now();
         let dt = clamped_dt(last_step, now);
@@ -1063,10 +1063,10 @@ fn run_loop<S: AudioSink>(
         let cmds = engine.tick(dt, frame);
         let Some(sink) = &mut device else { continue };
         // Not reopened: another output could be the speakers, right after a
-        // headset came off. A Mac and Windows move there by themselves
+        // headset came off. A Mac, Windows and PipeWire move there by themselves
         // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/mod.rs#L255-L259>,
-        // <https://learn.microsoft.com/en-us/windows/win32/coreaudio/automatic-stream-routing>),
-        // so a loss there is of the last one.
+        // <https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/wasapi/device.rs#L346-L350>,
+        // <https://github.com/PipeWire/wireplumber/blob/0.5.21/docs/rst/policies/linking.rst?plain=1#L94-L101>).
         if sink.lost() {
             handle.no_output.store(true, Relaxed);
             break;

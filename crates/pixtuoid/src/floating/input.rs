@@ -451,11 +451,11 @@ mod tests {
         // The harness starts muted at full volume, so down comes first: up
         // then both raises the volume and unmutes.
         k.hold(VOLUME_DOWN);
-        let lowered = k.audio_ctl.handle().volume();
+        let lowered = k.audio_ctl.handle().master();
         assert!(lowered < 1.0, "a held volume-down stopped");
         k.hold(VOLUME_UP);
         assert!(
-            k.audio_ctl.handle().volume() > lowered,
+            k.audio_ctl.handle().master() > lowered,
             "a held volume-up stopped"
         );
         assert!(!k.audio_ctl.handle().is_muted());
