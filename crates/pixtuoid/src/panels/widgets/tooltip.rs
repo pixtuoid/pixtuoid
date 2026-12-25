@@ -697,17 +697,19 @@ mod tests {
     }
 
     /// The same for a tooltip: all of it shows over wide characters, whichever
-    /// column they start on.
+    /// column they start on, and the cell past its first row keeps their
+    /// colours.
     #[test]
     fn a_tooltip_cuts_no_wide_character_in_two() {
-        let shown = |from: u16| -> Vec<(u16, u16)> {
+        let under = super::Color::Rgb(1, 2, 3);
+        let shown = |from: u16| -> (Vec<(u16, u16)>, super::Color) {
             let mut term = Terminal::new(TestBackend::new(81, 12)).unwrap();
             term.draw(|f| {
                 let scene_rect = f.area();
                 for y in scene_rect.top()..scene_rect.bottom() {
                     let row = "\u{5ba2}".repeat(40);
                     f.buffer_mut()
-                        .set_string(from, y, row, super::Style::default());
+                        .set_string(from, y, row, super::Style::default().bg(under));
                 }
                 let at = TooltipAt {
                     mx: 40,
@@ -720,18 +722,21 @@ mod tests {
             let card = super::to_color(theme::NORMAL.ui.tooltip_bg);
             let buf = term.backend().buffer();
             let on_card = |&p: &ratatui::layout::Position| buf[p].bg == card;
-            buf.area
-                .positions()
+            let cells: Vec<(u16, u16)> = (buf.area.positions())
                 .filter(on_card)
                 .map(Into::into)
-                .collect()
+                .collect();
+            let top = cells[0].1;
+            let past = cells.iter().filter(|c| c.1 == top).count() as u16 + cells[0].0;
+            (cells, buf[(past, top)].bg)
         };
         let (even, odd) = (shown(0), shown(1));
         assert!(
-            even.iter().all(|&(x, _)| x > 0),
+            even.0.iter().all(|&(x, _)| x > 0),
             "premise: it has a left edge"
         );
         assert_eq!(even, odd);
+        assert_eq!(even.1, under);
     }
 
     /// A badge's text centres on its anchor, the sprite's top-centre.
