@@ -123,7 +123,8 @@ telemetry:
             expects: &[
                 "on_session_start",
                 "pre_tool_call",
-                "pre_approval_request",
+                "on_human_input_request",
+                "on_human_input_resolved",
                 "post_tool_call",
                 "on_session_end",
                 "on_session_finalize",
@@ -137,6 +138,8 @@ telemetry:
             expects: &[
                 "on_session_start",
                 "pre_tool_call",
+                "on_human_input_request",
+                "on_human_input_resolved",
                 "post_tool_call",
                 "on_session_end",
                 "on_session_finalize",

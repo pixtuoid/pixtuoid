@@ -8,11 +8,12 @@
 //! extension (`pixtuoid/src/install/omp_extension.ts`, auto-discovered from the
 //! agent dir's `extensions/`) whose payloads `decode_omp_hook_payload` claims
 //! (#951). It forwards what the transcript can never carry: pre-persist
-//! presence, empty-session shutdown, and the process's own `_pid`. Both
-//! transports key on the sessionFile stem chain
-//! ([`omp_id_from_path`]), so they mint ONE AgentId per session, as grok's do;
-//! under `omp --no-extensions`, or with the bridge broken, the transcript alone
-//! carries the session. Wire shape: upstream
+//! presence, empty-session shutdown, a plan review waiting on the user
+//! (`omp/fixtures/plan-review-hermetic`), and the process's own `_pid`. Both
+//! transports key on the sessionFile stem chain ([`omp_id_from_path`]), so they
+//! mint ONE AgentId per session, as grok's do; under `omp --no-extensions`, or
+//! with the bridge broken, the transcript alone carries the session. Wire shape:
+//! upstream
 //! [`session/`](https://github.com/can1357/oh-my-pi/tree/v19.3.0/packages/coding-agent/src/session)
 //! (transcript) and
 //! [`extensibility/`](https://github.com/can1357/oh-my-pi/tree/v19.3.0/packages/coding-agent/src/extensibility)
@@ -1011,9 +1012,8 @@ fn omp_approval(
     };
     Some(
         match required(source, record, "approved", |k| data.get(k)?.as_bool()) {
-            // The resume. copilot's approve-emits-nothing shape doesn't fit omp:
-            // the call's block precedes the request, so only this can lift the
-            // wait. The gate comes before the tool runs
+            // The resume: the call's block precedes the request, so only this can
+            // lift the wait. The gate comes before the tool runs
             // (`extensibility/extensions/wrapper.ts:442`, `:686` at v19.8.6).
             Some(true) => return approved(source, acting, Some(tool()), call.to_owned()),
             // A denial lifts the wait now; the isError toolResult that follows
@@ -1038,14 +1038,16 @@ fn omp_approval_reason(data: &serde_json::Map<String, Value>, tool: &str) -> Str
 
 // --- extension-bridge hook payloads (#951) ---------------------------------
 
-/// The bridge extension's lifecycle event names, verbatim from omp's
-/// extension API
-/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/shared-events.ts#L29-L119>),
+/// The bridge extension's event names, verbatim from omp's extension API
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/extensibility/shared-events.ts#L29-L119>,
+/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/types.ts#L1791-L1818>),
 /// forwarded by `install/omp_extension.ts`.
 const HOOK_SESSION_START: &str = "session_start";
 const HOOK_SESSION_SWITCH: &str = "session_switch";
 const HOOK_SESSION_BRANCH: &str = "session_branch";
 const HOOK_SESSION_SHUTDOWN: &str = "session_shutdown";
+const HOOK_PLAN_REVIEW_REQUESTED: &str = "plan_review_requested";
+const HOOK_PLAN_REVIEW_RESOLVED: &str = "plan_review_resolved";
 
 /// The hook event types this decoder turns into events, pinned to the dispatch arms by
 /// `every_exported_set_is_exactly_its_dispatch_arms` and to the TS
@@ -1057,6 +1059,8 @@ pub const DECODED_HOOK_EVENTS: &[&str] = &[
     HOOK_SESSION_SWITCH,
     HOOK_SESSION_BRANCH,
     HOOK_SESSION_SHUTDOWN,
+    HOOK_PLAN_REVIEW_REQUESTED,
+    HOOK_PLAN_REVIEW_RESOLVED,
 ];
 
 /// Where the bridge extension's payload (`install/omp_extension.ts`) names its
@@ -1124,6 +1128,7 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
             .map(|p| AgentId::from_parts(SOURCE_NAME, p)),
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, key.clone(), cwd());
+    let review_id = || required(SOURCE_NAME, ty, "reviewId", |k| non_empty(obj, k));
 
     Ok(Some(match ty {
         // The trailing `identity()` is the focus-pid carrier (the declaration
@@ -1153,6 +1158,23 @@ pub(crate) fn decode_omp_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         HOOK_SESSION_SHUTDOWN => vec![AgentEvent::SessionEnd {
             agent_id,
             as_child: parent_key.is_some(),
+        }],
+        // The review opens once its turn is aborted, so no call holds it
+        // (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/modes/interactive-mode.ts#L6325-L6326>).
+        HOOK_PLAN_REVIEW_REQUESTED => vec![
+            identity(),
+            AgentEvent::user_action_request(
+                agent_id,
+                Some("plan review".to_string()),
+                RequestKeys::ended_by(review_id()),
+            ),
+        ],
+        // No Identity: a shutdown closes an open review too
+        // (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/types.ts#L1808-L1811>),
+        // and one after the session's end would register it again.
+        HOOK_PLAN_REVIEW_RESOLVED => vec![AgentEvent::ToolUseEnd {
+            agent_id,
+            tool_use_id: review_id().map(String::from),
         }],
         _ => return Ok(None),
     }))
@@ -3124,6 +3146,29 @@ mod tests {
                 [AgentEvent::SessionStart { .. }, AgentEvent::Identity { .. }]
             ),
             "same-path branch must not End: {evs:?}"
+        );
+    }
+
+    #[test]
+    fn a_plan_review_waits_under_its_own_id_until_it_closes() {
+        let review = |ty: &str| {
+            hook(
+                json!({"type": ty, "sessionFile": HOOK_ROOT, "sessionId": "x",
+                "cwd": "/repo", "reviewId": "rev_1"}),
+            )
+        };
+        let asked = review("plan_review_requested");
+        assert!(
+            matches!(&asked[..], [AgentEvent::Identity { .. }, AgentEvent::UserActionRequest {
+                agent_id, tool_use_id: Some(id), reason: Some(why), .. }]
+                if *agent_id == hook_id(HOOK_ROOT) && id == "rev_1" && why == "plan review"),
+            "{asked:?}"
+        );
+        let closed = review("plan_review_resolved");
+        assert!(
+            matches!(&closed[..], [AgentEvent::ToolUseEnd { agent_id, tool_use_id: Some(id) }]
+                if *agent_id == hook_id(HOOK_ROOT) && id == "rev_1"),
+            "{closed:?}"
         );
     }
 

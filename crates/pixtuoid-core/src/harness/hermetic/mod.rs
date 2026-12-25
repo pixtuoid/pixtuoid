@@ -1572,9 +1572,9 @@ mod tests {
         // The recorder's `note_survived` is only evidence of a refusal if the
         // refused call would have removed the note, and an approval's is the
         // note in the gated call's result, which no refused call returns. A
-        // question's gate calls nothing that could, so those rows are held to
+        // question's gate, or a plan's, calls nothing that could, so those rows are held to
         // the note alone.
-        const QUESTIONS: &[&str] = &["ask-user", "ask-question", "ask", "dismiss"];
+        const QUESTIONS: &[&str] = &["ask-user", "ask-question", "ask", "dismiss", "plan-review"];
         for p in PROFILES {
             for s in p
                 .scenarios

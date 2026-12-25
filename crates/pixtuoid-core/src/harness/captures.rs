@@ -413,6 +413,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("omp", "nested-approve-hermetic"),
     ("omp", "new-session-hermetic"),
     ("omp", "permission-hermetic"),
+    ("omp", "plan-review-hermetic"),
     ("omp", "re-ask-hermetic"),
     ("omp", "resume-hermetic"),
     ("omp", "subagent-hermetic"),

@@ -2211,17 +2211,17 @@ mod tests {
                 }),
             ),
             (
-                // The recorded gate carries its WHY on `description` ("recursive
-                // delete": `hermes/fixtures/permission-hermetic`), so the reason must
-                // route through `ellipsize` too.
+                // hermes may add kinds
+                // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1666>),
+                // so the reason must route through `ellipsize` too.
                 hermes::SOURCE_NAME,
                 ReasonKind::Wire,
                 Box::new(|| {
                     test_decode(
                         hermes::SOURCE_NAME,
                         &json!({
-                        "hook_event_name":"pre_approval_request","session_id":"s","cwd":"/r",
-                        "description":raw}),
+                        "hook_event_name":"on_human_input_request","session_id":"s","cwd":"/r",
+                        "request_id":"r1","kind":raw}),
                     )
                     .expect("hermes decodes")
                 }),
