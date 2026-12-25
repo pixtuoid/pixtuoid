@@ -243,12 +243,6 @@ fn reachset_never_claims_an_unroutable_cell() {
     }
 }
 
-/// The AIMLESS wander branch is the one destination producer that never
-/// consults `ReachSet`, so it can hand A\* a goal in a coarse-unroutable pocket
-/// and walk the agent through furniture for the whole leg.
-///
-/// Swept over the PRODUCTION floor seeds with `max_desks: None` deliberately —
-/// capping the desk count hides the very floors that fail.
 #[test]
 fn every_aimless_wander_destination_is_routable_from_its_home_desk() {
     use crate::floor::floor_seed;
