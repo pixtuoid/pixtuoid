@@ -4,10 +4,10 @@
 //! until the summary's reader leaves.
 //!
 //! Only a test that runs the binary reaches `run` and `run_async` (a real tokio
-//! runtime + `block_on` + the quit arms + socket bind), so this file is
-//! coverage-excluded and stays a shell: a DECISION lives in a covered sibling,
-//! as the connection gate does in [`super::gate`], or behind an injected seam
-//! tested here, as the headless loop's signal and stdout are.
+//! runtime + `block_on` + the quit arms + socket bind), so they stay a shell: a
+//! DECISION lives in a sibling, as the connection gate does in [`super::gate`],
+//! or behind an injected seam tested here, as the headless loop's signal and
+//! stdout are.
 
 use std::path::PathBuf;
 use std::sync::Arc;

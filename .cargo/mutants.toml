@@ -29,13 +29,13 @@ exclude_globs = [
 exclude_re = [
     # The winit loop floating/window.rs above runs on.
     'floating/mod\.rs.*replace run ->',
-    # Equivalent mutants — each verified UNOBSERVABLE by hand, not merely untested.
-    'compute\.rs.*plant_ground_in_bounds',                      # asked of a sealed office, which none is
-    'jsonl/mod\.rs.*replace no_cwd_from_path ->',               # sole caller collapses both spellings
+    # Equivalent: its sole caller collapses both spellings.
+    'jsonl/mod\.rs.*replace no_cwd_from_path ->',
+    # Runs only on an office its decor cut in two; a sweep of layouts found none.
+    'compute\.rs.*plant_ground_in_bounds',
     # cfg(windows), as hook/windows.rs above.
     'tui/mod\.rs.*delete ! in setup_terminal',
-    # #828: pure substitutions into a tested core one line down. Keep them so:
-    # logic added here is unmeasurable.
+    # Driving it would touch the real per-user dir, as its doc says (#828).
     'unix\.rs.*replace vet_owned_tmp_path ->',
     # #828: the open-fd probes. Under test the proc walk finds nothing, so the
     # empty answer is the real one. Pinned to that spelling: tests catch the rest.

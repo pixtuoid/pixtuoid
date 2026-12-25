@@ -289,8 +289,7 @@ fn build_run_config(
 /// would otherwise have to look for: each of `cfg_warnings`, each CLI with a newer
 /// plugin to load ([`sources::converge_owned`]), and each connected source whose
 /// install is `broken`, which renders zero sprites with no other hint.
-/// A headless run converges too, since its CLIs load the plugin, and prints none:
-/// its stderr is the log, which has the first two.
+/// A headless run converges too, and prints none.
 fn converge_and_report(
     cfg_warnings: &[String],
     connected: &std::collections::HashSet<String>,
@@ -300,6 +299,7 @@ fn converge_and_report(
     out: &mut impl Write,
 ) {
     if headless {
+        // Its stderr is the log, which has the warnings and the refreshes.
         converge(connected);
         return;
     }
