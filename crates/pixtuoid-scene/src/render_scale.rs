@@ -71,12 +71,12 @@ impl RenderScale {
     }
 
     /// The multiple of `density` nearest `natural` by ratio, the density
-    /// itself at the least: the multiplier `k` is 0 only for a `natural` under
-    /// the density, where the multiple above, the density, is the nearer, so
-    /// the last line is `k.max(1)` as a `NonZeroU16`.
+    /// itself at the least: `below` is 0 only for a `natural` under the
+    /// density, where the multiple above, the density, is the nearer, so `k`
+    /// is never 0 and the last line is `k` as a `NonZeroU16`.
     ///
-    /// `natural` comes unrounded: 5.6 is nearest 4, and its rounding, 6, is
-    /// nearest 8.
+    /// `natural` comes unrounded: at a density of 4, 5.6 is nearest 4, and its
+    /// rounding, 6, is nearest 8.
     fn nearest_multiple(natural: f64, density: Density) -> NonZeroU16 {
         let d = density.as_nonzero();
         let step = f64::from(d.get());
