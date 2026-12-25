@@ -1,6 +1,8 @@
 //! The graphics probe's bytes both ways: the questions it writes, the reader
-//! for the terminal's answer, and tmux's passthrough, which kitty's images
-//! ride too.
+//! for the terminal's answer, and what kitty's images share with them: how an
+//! image is loaded, and tmux's passthrough.
+
+use miniz_oxide::deflate::{CompressionLevel, compress_to_vec_zlib};
 
 /// How an escape reaches the terminal: as written, or inside tmux's
 /// passthrough (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>), which takes the
@@ -31,6 +33,45 @@ impl Passthrough {
     }
 }
 
+/// How an image's raw RGB reaches a kitty-protocol terminal.
+pub(crate) struct Load {
+    transport_keys: String,
+    /// What the escapes carry.
+    pub(crate) payload: String,
+}
+
+impl Load {
+    /// `rgb` in the escapes, compressed
+    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#compression>).
+    pub(crate) fn zlib(rgb: &[u8]) -> Self {
+        let zlib = tracing::trace_span!("tile.zlib")
+            .in_scope(|| compress_to_vec_zlib(rgb, CompressionLevel::BestSpeed as u8));
+        Self {
+            transport_keys: "o=z".to_owned(),
+            payload: tracing::trace_span!("tile.base64")
+                .in_scope(|| base64_simd::STANDARD.encode_to_string(zlib)),
+        }
+    }
+
+    /// The shared-memory object `name`, holding exactly the RGB's `len` bytes
+    /// (`S`: a mapping's size is a whole number of pages).
+    #[cfg(unix)]
+    pub(crate) fn shm(name: &str, len: usize) -> Self {
+        Self {
+            transport_keys: format!("t=s,S={len}"),
+            payload: base64_simd::STANDARD.encode_to_string(name),
+        }
+    }
+
+    /// The keys that load it as image `id`, `width` by `height` pixels, to
+    /// show through Unicode placeholders: a tile's transmit (`a=T`) and the
+    /// probe's query (`a=q`) both.
+    pub(crate) fn keys(&self, action: char, id: u32, (width, height): (u32, u32)) -> String {
+        let transport = &self.transport_keys;
+        format!("a={action},U=1,i={id},f=24,{transport},s={width},v={height}")
+    }
+}
+
 /// The 1x1 RGB image a [`Question::Kitty`] loads.
 #[cfg(unix)]
 pub(crate) const PIXEL: [u8; 3] = [0; 3];
@@ -39,10 +80,18 @@ pub(crate) const PIXEL: [u8; 3] = [0; 3];
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Question<'a> {
+    /// The terminal's name and version (`CSI > q`, XTVERSION,
+    /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
+    Name,
     /// kitty's query action: load [`PIXEL`] as image `id` without storing it,
     /// from the escape, or with `shm` from this host's shared-memory object of
     /// that name
     /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
+    /// It asks with a tile's [own keys](Load::keys): Contour takes a plain image
+    /// and refuses a compressed one
+    /// (<https://github.com/contour-terminal/contour/blob/v0.8.0.9335/src/vtbackend/screen/Screen.cpp#L5670-L5671>),
+    /// and Zellij refuses the placeholders
+    /// (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/panes/kitty_graphics/parser.rs#L494-L502>).
     Kitty { id: u32, shm: Option<&'a str> },
     /// The primary device attributes, which list SIXEL as `4` (`CSI Ps c`,
     /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
@@ -60,24 +109,18 @@ pub(crate) enum Question<'a> {
 pub(crate) fn ask(questions: &[Question<'_>], passthrough: Passthrough) -> String {
     use std::fmt::Write as _;
     let Passthrough { open, esc, close } = passthrough;
-    let b64 = |bytes: &[u8]| base64_simd::STANDARD.encode_to_string(bytes);
     let mut out = String::from(open);
     for question in questions {
         let _ = match *question {
-            Question::Kitty { id, shm: None } => write!(
-                out,
-                "{esc}_Gi={id},s=1,v=1,a=q,t=d,f=24;{}{esc}\\",
-                b64(&PIXEL)
-            ),
-            Question::Kitty {
-                id,
-                shm: Some(name),
-            } => write!(
-                out,
-                "{esc}_Gi={id},s=1,v=1,a=q,t=s,f=24,S={};{}{esc}\\",
-                PIXEL.len(),
-                b64(name.as_bytes())
-            ),
+            Question::Name => write!(out, "{esc}[>q"),
+            Question::Kitty { id, shm } => {
+                let load = match shm {
+                    None => Load::zlib(&PIXEL),
+                    Some(name) => Load::shm(name, PIXEL.len()),
+                };
+                let (keys, payload) = (load.keys('q', id, (1, 1)), load.payload);
+                write!(out, "{esc}_G{keys};{payload}{esc}\\")
+            }
             Question::Attributes => write!(out, "{esc}[c"),
             Question::CellSize => write!(out, "{esc}[16t"),
         };
@@ -88,8 +131,10 @@ pub(crate) fn ask(questions: &[Question<'_>], passthrough: Passthrough) -> Strin
 
 /// What the terminal answered, as far as the [`Question`]s go.
 #[cfg(unix)]
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Answer {
+    /// The name the terminal gives itself, its version after it.
+    pub(crate) name: Option<String>,
     /// The kitty query answered `OK`.
     pub(crate) kitty: bool,
     /// The device attributes list SIXEL.
@@ -109,17 +154,18 @@ pub(crate) struct ReportedCell {
 }
 
 /// Where the [`Reader`] is in an escape sequence: the DEC parser's states
-/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC's text is kept, since
-/// kitty answers in one.
+/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC's text is kept
+/// as a DCS's is, since kitty answers in one.
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Ground,
     Escape,
     Csi,
-    Apc,
-    /// An ESC inside an APC: the ST's first byte, or a new escape.
-    ApcEscape,
+    /// A DCS or an APC, its introducer first in [`Reader::seq`].
+    Text,
+    /// An ESC inside one: the ST's first byte, or a new escape.
+    TextEscape,
 }
 
 #[cfg(unix)]
@@ -132,7 +178,7 @@ const ESC: u8 = 0x1b;
 pub(crate) struct Reader {
     kitty_id: u32,
     state: State,
-    /// The current sequence's bytes after its introducer.
+    /// The current sequence's bytes: a CSI's after its introducer.
     seq: Vec<u8>,
     answer: Answer,
     ended: bool,
@@ -163,33 +209,34 @@ impl Reader {
         self.ended
     }
 
-    pub(crate) fn answer(&self) -> Answer {
-        self.answer
+    pub(crate) fn answer(&self) -> &Answer {
+        &self.answer
     }
 
     fn step(&mut self, byte: u8) {
-        if self.state == State::ApcEscape {
+        if self.state == State::TextEscape {
             if byte == b'\\' {
-                self.apc();
+                self.text();
                 self.state = State::Ground;
                 return;
             }
             self.state = State::Escape;
         }
         self.state = match (self.state, byte) {
-            (State::Apc, ESC) => State::ApcEscape,
-            (State::Apc, _) => {
+            (State::Text, ESC) => State::TextEscape,
+            (State::Text, _) => {
                 self.seq.push(byte);
-                State::Apc
+                State::Text
             }
             (_, ESC) => State::Escape,
             (State::Escape, b'[') => {
                 self.seq.clear();
                 State::Csi
             }
-            (State::Escape, b'_') => {
+            (State::Escape, b'P' | b'_') => {
                 self.seq.clear();
-                State::Apc
+                self.seq.push(byte);
+                State::Text
             }
             // Parameter and intermediate bytes.
             (State::Csi, 0x20..=0x3f) => {
@@ -229,9 +276,13 @@ impl Reader {
         }
     }
 
-    /// A kitty reply, `G` then its keys, `;` and `OK` or an error.
-    fn apc(&mut self) {
-        let Some(body) = self.seq.strip_prefix(b"G") else {
+    /// The terminal's name, `DCS > | name ST`, or a kitty reply, APC `G` then
+    /// its keys, `;` and `OK` or an error.
+    fn text(&mut self) {
+        if let Some(name) = self.seq.strip_prefix(b"P>|") {
+            self.answer.name = String::from_utf8(name.to_vec()).ok();
+        }
+        let Some(body) = self.seq.strip_prefix(b"_G") else {
             return;
         };
         let mut parts = body.splitn(2, |&b| b == b';');
@@ -262,58 +313,82 @@ mod tests {
     fn read(id: u32, reply: &[u8]) -> (Answer, bool) {
         let mut reader = Reader::new(id);
         let ended = reader.feed(reply);
-        (reader.answer(), ended)
+        (reader.answer().clone(), ended)
     }
 
-    const CAPABILITIES: [Question<'static>; 3] = [
-        Question::Kitty { id: 31, shm: None },
+    const QUESTIONS: [Question<'static>; 4] = [
+        Question::Name,
+        Question::Kitty {
+            id: 7,
+            shm: Some("/pxt1-0"),
+        },
         Question::Attributes,
         Question::CellSize,
     ];
 
     #[test]
-    fn the_capability_query_asks_each_question_then_for_the_status() {
+    fn a_query_asks_each_question_then_for_the_status() {
         assert_eq!(
-            ask(&CAPABILITIES, Passthrough::new(false)),
-            "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[c\x1b[16t\x1b[5n"
+            ask(&QUESTIONS, Passthrough::new(false)),
+            "\x1b[>q\x1b_Ga=q,U=1,i=7,f=24,t=s,S=3,s=1,v=1;L3B4dDEtMA==\x1b\\\
+             \x1b[c\x1b[16t\x1b[5n"
         );
-        assert_eq!(ask(&[], Passthrough::new(false)), "\x1b[5n");
     }
 
     /// Inside tmux the whole query rides one passthrough, its ESCs doubled.
     #[test]
     fn inside_tmux_the_query_rides_one_passthrough() {
         assert_eq!(
-            ask(&CAPABILITIES, Passthrough::new(true)),
-            "\x1bPtmux;\x1b\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\x1b\\\
+            ask(&QUESTIONS, Passthrough::new(true)),
+            "\x1bPtmux;\x1b\x1b[>q\
+             \x1b\x1b_Ga=q,U=1,i=7,f=24,t=s,S=3,s=1,v=1;L3B4dDEtMA==\x1b\x1b\\\
              \x1b\x1b[c\x1b\x1b[16t\x1b\x1b[5n\x1b\\"
         );
     }
 
+    /// The query is a 1x1 tile's own transmit but for its action, its
+    /// placement and its silence, so an `OK` covers what a tile needs.
     #[test]
-    fn the_shared_memory_query_names_the_object_and_its_size() {
+    fn the_kitty_query_asks_for_a_tiles_own_transmit() {
+        let tile = crate::graphics::tiles::Tile {
+            index: 0,
+            col: 0,
+            row: 0,
+            cols: 1,
+            rows: 1,
+        };
+        let image = crate::graphics::tiles::TileImage {
+            tile,
+            width: 1,
+            height: 1,
+            rgb: PIXEL.to_vec(),
+        };
+        let sent =
+            crate::graphics::kitty::transmit(31, &image, false, crate::graphics::Medium::Direct);
+        let sent = String::from_utf8(sent).expect("ascii");
+        let asked = ask(
+            &[Question::Kitty { id: 31, shm: None }],
+            Passthrough::new(false),
+        );
         assert_eq!(
-            ask(
-                &[Question::Kitty {
-                    id: 7,
-                    shm: Some("/pxt1-0")
-                }],
-                Passthrough::new(false)
-            ),
-            "\x1b_Gi=7,s=1,v=1,a=q,t=s,f=24,S=3;L3B4dDEtMA==\x1b\\\x1b[5n"
+            asked,
+            sent.replace("a=T", "a=q").replace(",c=1,r=1,q=2,m=0", "") + "\x1b[5n"
         );
     }
 
-    /// A kitty-and-SIXEL terminal's reply: the kitty acknowledgement, a DA1
-    /// with SIXEL, the cell size, and the status reply that ends it.
-    const KITTY_SIXEL_REPLY: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;22c\x1b[6;41;17t\x1b[0n";
+    /// Ghostty's name, and a kitty-and-SIXEL terminal's other replies: the
+    /// kitty acknowledgement, a DA1 with SIXEL, the cell size, and the status
+    /// reply that ends it.
+    const FULL_REPLY: &[u8] =
+        b"\x1bP>|ghostty 1.4.0\x1b\\\x1b_Gi=31;OK\x1b\\\x1b[?62;4;22c\x1b[6;41;17t\x1b[0n";
 
     #[test]
     fn a_full_reply_ends_at_the_status_reply_and_keeps_what_came_before() {
         assert_eq!(
-            read(31, KITTY_SIXEL_REPLY),
+            read(31, FULL_REPLY),
             (
                 Answer {
+                    name: Some("ghostty 1.4.0".into()),
                     kitty: true,
                     sixel: true,
                     cell: Some(ReportedCell { w: 17, h: 41 }),
@@ -325,24 +400,31 @@ mod tests {
 
     #[test]
     fn a_reply_split_across_reads_ends_on_its_last_chunk() {
-        for at in 1..KITTY_SIXEL_REPLY.len() {
-            let (head, tail) = KITTY_SIXEL_REPLY.split_at(at);
+        for at in 1..FULL_REPLY.len() {
+            let (head, tail) = FULL_REPLY.split_at(at);
             let mut reader = Reader::new(31);
             assert!(!reader.feed(head), "split at {at}");
             assert!(reader.feed(tail), "split at {at}");
-            assert_eq!(
-                reader.answer(),
-                read(31, KITTY_SIXEL_REPLY).0,
-                "split at {at}"
-            );
+            assert_eq!(*reader.answer(), read(31, FULL_REPLY).0, "split at {at}");
         }
     }
 
-    /// An APC cut short gives way to the next escape, so the status reply
-    /// still ends the answer.
+    /// An APC or a DCS cut short gives way to the next escape, so the status
+    /// reply still ends the answer.
     #[test]
-    fn an_unterminated_apc_gives_way_to_the_status_reply() {
-        assert_eq!(read(31, b"\x1b_Gi=31;OK\x1b[0n"), (Answer::default(), true));
+    fn an_unterminated_text_gives_way_to_the_status_reply() {
+        for cut in [&b"\x1b_Gi=31;OK\x1b[0n"[..], b"\x1bP>|kitty(0.51.1)\x1b[0n"] {
+            assert_eq!(read(31, cut), (Answer::default(), true), "{cut:?}");
+        }
+    }
+
+    /// Only an XTVERSION reply is a name: not another DCS, nor an APC of the
+    /// same text.
+    #[test]
+    fn only_the_name_reply_form_is_a_name() {
+        for other in [&b"\x1bP1$r0m\x1b\\"[..], b"\x1b_>|kitty(0.51.1)\x1b\\"] {
+            assert_eq!(read(31, other).0.name, None, "{other:?}");
+        }
     }
 
     /// Nothing after the status reply is read: it answers another query.
@@ -351,7 +433,7 @@ mod tests {
         let mut reader = Reader::new(31);
         assert!(reader.feed(b"\x1b[0n\x1b[?62;4c"));
         assert!(reader.feed(b"\x1b_Gi=31;OK\x1b\\"));
-        assert_eq!(reader.answer(), Answer::default());
+        assert_eq!(*reader.answer(), Answer::default());
     }
 
     /// Only the reader's own image answering `OK` counts: an error, or
@@ -417,7 +499,7 @@ mod tests {
     /// is read without a panic, and only a status reply ends the answer.
     #[test]
     fn every_byte_in_every_state_is_read() {
-        let prefixes: [&[u8]; 7] = [
+        let prefixes: [&[u8]; 9] = [
             b"",
             b"\x1b",
             b"\x1b[",
@@ -425,6 +507,8 @@ mod tests {
             b"\x1b_G",
             b"\x1b_Gi=31;OK",
             b"\x1b_Gi=31;OK\x1b",
+            b"\x1bP>|kitty",
+            b"\x1bP>|kitty\x1b",
         ];
         for prefix in prefixes {
             for byte in 0..=u8::MAX {

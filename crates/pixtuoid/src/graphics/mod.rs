@@ -584,9 +584,7 @@ pub(crate) struct Detected {
 /// The outcome of asking the terminal — [`resolve`]'s input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Probe {
-    /// What the terminal's reply and the environment established — the
-    /// environment alone where the reply never completed but the environment
-    /// names a protocol (see [`probe()`]).
+    /// What the terminal's reply and the environment established.
     #[cfg_attr(
         all(not(unix), not(test)),
         expect(dead_code, reason = "only the Unix graphics probe returns it")
@@ -599,8 +597,7 @@ pub(crate) enum Probe {
         expect(dead_code, reason = "only the Unix graphics probe returns it")
     )]
     NotQueried,
-    /// The terminal was asked, its reply never completed, and the environment
-    /// names no protocol to fall back on.
+    /// The terminal was asked and its reply never completed.
     #[cfg_attr(
         all(not(unix), not(test)),
         expect(dead_code, reason = "only the Unix graphics probe returns it")

@@ -117,6 +117,12 @@ def run_pty(argv, env, geometry, secs, hover):
         struct.pack("HHHH", rows, cols, cols * cell_w, rows * cell_h),
     )
     os.kill(pid, signal.SIGWINCH)
+    # A terminal without images, which ends the graphics probe's wait:
+    # `--protocol` then picks the protocol.
+    asked = b""
+    while b"\x1b[5n" not in asked and (read := os.read(fd, 4096)):
+        asked += read
+    os.write(fd, b"\x1b[0n")
     # `cat` drains the pty: a reader slower than the binary's writes would
     # block them, and charge this script's speed to its frames.
     drain = subprocess.Popen(["cat"], stdin=fd, stdout=subprocess.DEVNULL)
@@ -224,10 +230,10 @@ def main():
     elif args.live:
         run_live(argv, env, args.secs)
     else:
-        # No pty answers the probe: a terminal the environment names plans
-        # without one, and `--protocol` then picks it.
-        env.update(TERM="xterm-256color", TERM_PROGRAM="WezTerm")
-        env.pop("TMUX", None)
+        # A local terminal, whatever this script runs in: any other goes unasked.
+        for name in ("TERM_PROGRAM", "TMUX", "STY", "SSH_CONNECTION", "SSH_TTY"):
+            env.pop(name, None)
+        env.update(TERM="xterm-256color")
         geometry = tuple(
             int(n)
             for n in pacing("terminal", "16" if args.scale == "classic" else args.scale)
