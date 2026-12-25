@@ -57,7 +57,7 @@ pub const CHILD_END_RELINK_TTL: Duration = Duration::from_secs(300);
 /// staleness sweeps (#220). The probe is ground truth that the OWNING PROCESS
 /// is alive, while every `stale_threshold` window only models event silence — so a
 /// vouched slot must not be swept on silence alone: two missed polls plus
-/// slack.
+/// slack, aged only over time a poll could run in ([`Correlation::gc`]).
 #[doc(hidden)]
 pub const PROOF_OF_LIFE_TTL: Duration = DEFAULT_POLL_INTERVAL
     .saturating_mul(2)
@@ -289,6 +289,8 @@ pub(super) struct Correlation {
     /// ends the child. Kept by id, since the call's start, and its end, can
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
+    /// The last [`Correlation::gc`]'s `now`.
+    last_gc: Option<SystemTime>,
 }
 
 #[cfg(test)]
@@ -309,6 +311,7 @@ impl Correlation {
             model_set_by_info,
             background,
             dispatched,
+            last_gc: _,
         } = self;
         [
             ("lifecycles", lifecycles.len()),
@@ -470,6 +473,19 @@ impl Correlation {
     /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
     /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
     pub(super) fn gc(&mut self, now: SystemTime) {
+        // The machine slept, the process was stopped or the clock was set: no
+        // poll could run in the gap, so none was missed. Not told by `Instant`,
+        // which leaves open whether it counts a sleep
+        // (https://doc.rust-lang.org/1.100.0/std/time/struct.Instant.html).
+        if self
+            .last_gc
+            .replace(now)
+            .is_some_and(|last| !is_fresh(now, last, DEFAULT_POLL_INTERVAL))
+        {
+            for vouched_at in self.recent_proof_of_life.values_mut() {
+                *vouched_at = now;
+            }
+        }
         self.recent_proof_of_life
             .retain(|_, ts| is_fresh(now, *ts, PROOF_OF_LIFE_TTL));
         self.call_holders.expire(now);
@@ -594,6 +610,23 @@ mod tests {
             !corr.vouch_fresh(&id, t0() + PROOF_OF_LIFE_TTL),
             "freshness is strict: elapsed == TTL is expired"
         );
+    }
+
+    #[test]
+    fn a_vouch_ages_only_across_a_gc_gap_under_a_poll() {
+        let id = AgentId::from_parts("claude-code", "s1");
+        let step = Duration::from_millis(1);
+        for (now, stamp) in [
+            (t0() + DEFAULT_POLL_INTERVAL - step, t0()),
+            (t0() + DEFAULT_POLL_INTERVAL, t0() + DEFAULT_POLL_INTERVAL),
+            (t0() - step, t0() - step),
+        ] {
+            let mut corr = Correlation::default();
+            corr.gc(t0());
+            corr.recent_proof_of_life.insert(id, t0());
+            corr.gc(now);
+            assert_eq!(corr.recent_proof_of_life.get(&id), Some(&stamp));
+        }
     }
 
     #[test]

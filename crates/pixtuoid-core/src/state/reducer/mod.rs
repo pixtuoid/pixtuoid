@@ -336,7 +336,9 @@ impl Reducer {
 
     /// Run the GC + exit-sweep without applying an event. Must be called
     /// periodically so exiting slots are reclaimed, deferred cascades fire and a
-    /// day that has passed is retired even when no event arrives to drive `apply`.
+    /// day that has passed is retired even when no event arrives to drive `apply`,
+    /// and more often than a watcher polls ([`DEFAULT_POLL_INTERVAL`](crate::source::DEFAULT_POLL_INTERVAL)):
+    /// a longer gap reads as the machine's sleep, across which no vouch ages.
     pub fn tick(&mut self, scene: &mut SceneState, now: SystemTime) {
         self.corr.gc(now);
         self.sweep_exited(scene, now);

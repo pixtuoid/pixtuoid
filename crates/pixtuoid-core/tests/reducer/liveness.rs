@@ -314,6 +314,47 @@ fn a_swept_sessions_claiming_hook_re_registers_it_after_its_walkout() {
     );
 }
 
+/// Ticks each second after `from` through `to`, as the runtime's sweep does: a
+/// single tick that far on reads as the machine's sleep, which ages no vouch.
+fn sweep_through(r: &mut Reducer, scene: &mut SceneState, from: SystemTime, to: SystemTime) {
+    for s in 1..=to.duration_since(from).unwrap().as_secs() {
+        r.tick(scene, from + Duration::from_secs(s));
+    }
+}
+
+#[test]
+fn a_vouch_outlives_a_clock_jump_and_still_lapses_after_it() {
+    use pixtuoid_core::state::reducer::{PROOF_OF_LIFE_TTL, STALE_IDLE_TIMEOUT};
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let vouch_at = t0 + STALE_IDLE_TIMEOUT + Duration::from_secs(60);
+    let id = AgentId::from_parts(HOOK_AND_TRANSCRIPT, "vouched");
+    let other = AgentId::from_parts(HOOK_AND_TRANSCRIPT, "other");
+    let exiting = |scene: &SceneState| scene.agents[&id].exiting_at.is_some();
+    for (jump, after) in [
+        ("a sleep", vouch_at + PROOF_OF_LIFE_TTL * 2),
+        ("a clock set back", vouch_at - Duration::from_secs(1)),
+    ] {
+        for event_first in [false, true] {
+            let case = format!("{jump}, another session's event first: {event_first}");
+            let mut scene = SceneState::uniform(4);
+            let mut r = Reducer::new();
+            identity(&mut r, &mut scene, id, HOOK_AND_TRANSCRIPT, t0);
+            proof_of_life(&mut r, &mut scene, id, vouch_at, Transport::Jsonl);
+            r.tick(&mut scene, vouch_at);
+            assert!(!exiting(&scene), "{case}: premise, the vouch holds it");
+
+            if event_first {
+                identity(&mut r, &mut scene, other, HOOK_AND_TRANSCRIPT, after);
+            }
+            r.tick(&mut scene, after);
+            assert!(!exiting(&scene), "{case}: no poll was missed");
+
+            sweep_through(&mut r, &mut scene, after, after + PROOF_OF_LIFE_TTL);
+            assert!(exiting(&scene), "{case}: the polls after it were");
+        }
+    }
+}
+
 #[test]
 fn proof_of_life_lapse_restores_normal_sweep() {
     use pixtuoid_core::state::reducer::{PROOF_OF_LIFE_TTL, STALE_TOOL_TIMEOUT};
@@ -340,14 +381,14 @@ fn proof_of_life_lapse_restores_normal_sweep() {
     proof_of_life(&mut r, &mut scene, id, vouch_at, Transport::Jsonl);
 
     let exempt_at = t0 + STALE_TOOL_TIMEOUT + Duration::from_secs(1);
-    r.tick(&mut scene, exempt_at);
+    sweep_through(&mut r, &mut scene, vouch_at, exempt_at);
     assert!(
         scene.agents.get(&id).unwrap().exiting_at.is_none(),
         "still inside the vouch TTL — exempt"
     );
 
     let lapsed_at = vouch_at + PROOF_OF_LIFE_TTL + Duration::from_secs(1);
-    r.tick(&mut scene, lapsed_at);
+    sweep_through(&mut r, &mut scene, exempt_at, lapsed_at);
     assert!(
         scene.agents.get(&id).unwrap().exiting_at.is_some(),
         "a lapsed vouch must fall back to the normal stale sweep"
@@ -600,7 +641,7 @@ fn vouch_lapse_restores_subtree_sweep() {
     proof_of_life(&mut r, &mut scene, parent, vouch_at, Transport::Jsonl);
 
     let lapsed_at = vouch_at + PROOF_OF_LIFE_TTL + Duration::from_secs(1);
-    r.tick(&mut scene, lapsed_at);
+    sweep_through(&mut r, &mut scene, vouch_at, lapsed_at);
     assert!(
         scene.agents.get(&parent).unwrap().exiting_at.is_some(),
         "a lapsed vouch must restore the parent's normal stale sweep"
