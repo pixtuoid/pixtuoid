@@ -556,8 +556,8 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
     let quitting = tokio::spawn(async move {
         let signal = arms.signalled().await;
         let _ = tell.send(signal);
-        // Unix only: elsewhere no signal ends the process, and the loop's own
-        // restore would run after this one.
+        // Unix only: elsewhere a re-raised signal ends nothing, and the loop's
+        // own restore would run after this one.
         #[cfg(unix)]
         {
             tokio::time::sleep(crate::EXIT_WAIT).await;

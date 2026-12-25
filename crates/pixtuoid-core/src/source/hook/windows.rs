@@ -28,7 +28,9 @@ const IN_BUFFER_SIZE: u32 = 1 << 20;
 /// Owner-only, as `unix.rs`'s `Listener::bind` leaves the socket: a pipe's
 /// default DACL grants read to Everyone and the anonymous account
 /// (<https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights>).
-const OWNER_ONLY: &str = "D:P(A;;GA;;;OW)";
+pub(crate) fn owner_only() -> std::io::Result<SecurityDescriptor> {
+    SecurityDescriptor::from_sddl("D:P(A;;GA;;;OW)")
+}
 
 /// A hook pipe instance under `sd`. `first` claims `first_pipe_instance`: ONLY
 /// the initial bind may, so a taken name surfaces as the typed `SocketBusy`.
@@ -146,8 +148,7 @@ fn hook_pipe_options(first: bool) -> ServerOptions {
 impl Listener {
     pub(super) async fn bind(path: &Path) -> Result<Self> {
         let name = path.to_string_lossy().into_owned();
-        let sd = SecurityDescriptor::from_sddl(OWNER_ONLY)
-            .context("converting owner-only SDDL into a pipe security descriptor")?;
+        let sd = owner_only().context("making the hook pipe's security descriptor")?;
         // The server stays DUPLEX (tokio default): the shim's client opens
         // read+write, so an inbound-only pipe would reject it with
         // ACCESS_DENIED — a silent event drop.
@@ -213,9 +214,8 @@ impl Listener {
 mod tests {
     use super::*;
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Security::Authorization::SE_KERNEL_OBJECT;
 
-    use crate::win32::test_support::held_dacl;
+    use crate::win32::test_support::assert_owner_only;
 
     #[test]
     fn another_user_is_not_us() {
@@ -273,19 +273,12 @@ mod tests {
         }
     }
 
-    /// One protected ACE, for the owner alone, read back off the pipe `bind`
-    /// creates: a bind that drops the descriptor reads the default DACL here.
+    /// Read back off the pipe `bind` creates: a bind that drops the descriptor
+    /// reads the default DACL here.
     #[tokio::test]
     async fn the_hook_pipe_is_owner_only() {
         let name = format!(r"\\.\pipe\pixtuoid-sd-{}", std::process::id());
         let listener = Listener::bind(Path::new(&name)).await.expect("bind");
-        let sddl = held_dacl(listener.server.as_raw_handle(), SE_KERNEL_OBJECT);
-        let (flags, aces) = sddl.split_once('(').expect("an ACE");
-        assert!(flags.starts_with("D:") && flags.contains('P'), "{sddl}");
-        assert_eq!(aces.matches('(').count(), 0, "one ACE: {sddl}");
-        assert!(
-            aces.starts_with("A;;") && aces.ends_with(";;;OW)"),
-            "{sddl}"
-        );
+        assert_owner_only(listener.server.as_raw_handle());
     }
 }

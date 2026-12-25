@@ -28,7 +28,7 @@ mod recorder {
     use pixtuoid_core::source::{AgentEvent, registry, resolved_source_root};
 
     use pixtuoid_core::harness::hermetic::{self, MANIFEST, Manifest, PerOs, TURN_BUDGET};
-    use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir};
+    use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir, lifeline};
     use pixtuoid_core::harness::plan::{CapturePlan, DaemonPlan, Invocation};
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
@@ -900,7 +900,7 @@ mod recorder {
     struct RunningDaemon {
         child: std::process::Child,
         /// Its stdin's write end, held until it should stop.
-        lifeline: Option<std::process::ChildStdin>,
+        lifeline: Option<std::io::PipeWriter>,
         /// Its start, which names it.
         start: String,
         /// Its stdout and stderr, which say why it failed.
@@ -927,14 +927,15 @@ mod recorder {
             let log_path = own.join(DAEMON_LOG);
             let log = std::fs::File::create(&log_path)?;
             let (start, ready) = (daemon.start.strings(), daemon.ready.strings());
-            let mut child = wired(&start, ws, wiring, env)?
+            let (stdin, held) = lifeline(wiring.scratch)?;
+            let child = wired(&start, ws, wiring, env)?
                 .envs(daemon.env.iter())
-                .stdin(std::process::Stdio::piped())
+                .stdin(stdin)
                 .stdout(log.try_clone()?)
                 .stderr(log)
                 .spawn()?;
             let mut running = Self {
-                lifeline: child.stdin.take(),
+                lifeline: Some(held),
                 child,
                 start: start.join(" "),
                 log: log_path,

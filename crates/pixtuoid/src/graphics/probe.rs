@@ -578,6 +578,15 @@ mod tests {
         assert_eq!(detected(&sixel, &env, None).cell, None);
     }
 
+    /// An answer nobody asked for never comes, and reads as a "no".
+    #[test]
+    fn every_terminal_is_asked_for_its_name_its_protocols_and_its_cell() {
+        let query = query(&TermEnv::default());
+        for question in ["\x1b[>q", "\x1b_Ga=q,", "\x1b[c", "\x1b[16t"] {
+            assert!(query.contains(question), "{question:?} in {query:?}");
+        }
+    }
+
     /// What each terminal draws through by its own name and answers, and
     /// whether the name alone says so; the same wherever it runs, since what
     /// the environment names may be another: the terminal whose shell started
@@ -603,7 +612,7 @@ mod tests {
             ("Bobcat 0.9.9", SIXEL, Some(Sixel), false),
             ("XTerm(415)", SIXEL, None, false),
             ("ghostty 1.4.0", KITTY, Some(Kitty), false),
-            ("Contour 0.8.0.9335", SIXEL, Some(Sixel), false),
+            ("contour 0.8.0.9335", SIXEL, Some(Sixel), false),
             ("Zellij(4602)", NOTHING, None, false),
         ];
         let tmux_client = TermEnv {
@@ -628,15 +637,16 @@ mod tests {
 
     /// Tabby and Hyper give no name, so the environment does: they draw
     /// iTerm2's images, once their image addon lists SIXEL. Any other terminal
-    /// that gives none draws what it answers.
+    /// that gives none draws what it answers, kitty's before SIXEL.
     #[test]
     fn a_terminal_that_gives_no_name_is_told_by_the_environment() {
-        use ImageProtocol::{Iterm2, Sixel};
+        use ImageProtocol::{Iterm2, Kitty, Sixel};
         for (program, answers, want) in [
             ("Tabby", SIXEL, Some(Iterm2)),
             ("Hyper", SIXEL, Some(Iterm2)),
             ("Tabby", NOTHING, None),
             ("foot", SIXEL, Some(Sixel)),
+            ("", BOTH, Some(Kitty)),
         ] {
             let d = detected(&answer("", answers), &env("xterm-256color", program), None);
             assert_eq!(d.protocol, want, "{program}");
@@ -648,7 +658,7 @@ mod tests {
     #[test]
     fn a_terminal_without_a_protocol_that_animates_says_so_and_keeps_its_cell() {
         let cell = Some(CellSize { w: 9, h: 18 });
-        for (name, unanimated) in [("Warp(v0.2026.09.30)", true), ("Alacritty", false)] {
+        for (name, unanimated) in [("Warp(v0.2026.09.30)", true), ("Zellij(4602)", false)] {
             let d = detected(&answer(name, NOTHING), &TermEnv::default(), window_9x18());
             assert_eq!((d.protocol, d.cell, d.unanimated), (None, cell, unanimated));
         }
