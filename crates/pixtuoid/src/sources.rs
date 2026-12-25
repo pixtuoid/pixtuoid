@@ -1775,7 +1775,7 @@ mod tests {
         assert_eq!(marked, ["codex", "kimi"]);
     }
 
-    /// `health` can quote another CLI's config, and `config_path` is the user's.
+    /// `health` can quote a path, and `config_path` is one.
     #[cfg(feature = "serve")]
     #[test]
     fn neither_a_path_nor_a_health_line_reaches_a_device() {
@@ -1949,8 +1949,8 @@ mod tests {
         assert!(!is_connected(&cfg, "copilot"));
     }
 
-    /// A failure's reason can quote a path or another CLI's config, so the line
-    /// names the command that reproduces it instead.
+    /// A failure's reason can quote a path, a line of pixtuoid's own config or a
+    /// host CLI's output, so the line names the command that reproduces it instead.
     #[cfg(feature = "serve")]
     #[test]
     fn a_failed_changes_reason_never_reaches_the_wire() {
