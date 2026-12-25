@@ -331,14 +331,15 @@ impl std::error::Error for ConfigBusy {}
 
 /// `e`'s chain as the user who asked for the change reads it: after a
 /// [`ConfigBusy`], that asking again works once the other pixtuoid finishes,
-/// which a caller that retries on its own must not say.
+/// which a caller that retries on its own must not say. A parser's text ends in
+/// a line break, dropped here, as the Sources panel would paint it as a row.
 pub(crate) fn failure_reason(e: &anyhow::Error) -> String {
     let retry = if e.downcast_ref::<ConfigBusy>().is_some() {
         "; try again once it finishes"
     } else {
         ""
     };
-    format!("{e:#}{retry}")
+    format!("{}{retry}", format!("{e:#}").trim_end())
 }
 
 fn create_parent(target: &Path) -> Result<()> {
