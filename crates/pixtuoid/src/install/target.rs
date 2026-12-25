@@ -104,10 +104,6 @@ pub struct Target {
     /// (`every_hook_a_profiled_cli_forwards_is_fired_or_owed`).
     #[cfg(test)]
     pub(crate) registers: fn() -> Vec<&'static str>,
-    /// Those the artifact consumes itself and never forwards, so no capture
-    /// holds them.
-    #[cfg(test)]
-    pub(crate) consumes: &'static [&'static str],
 }
 
 impl Target {
@@ -430,8 +426,6 @@ pub(crate) const CLAUDE: Target = Target {
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::claude::HOST),
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || crate::install::claude::EVENTS.to_vec(),
 };
 
@@ -460,8 +454,6 @@ pub(crate) const CODEX: Target = Target {
     )),
     pickup: Pickup::Plugin(&crate::install::codex::HOST),
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || crate::install::codex::CODEX_EVENTS.to_vec(),
 };
 
@@ -482,8 +474,6 @@ pub(crate) const REASONIX: Target = Target {
     presence_probe: crate::install::reasonix::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::reasonix::HOST),
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || crate::install::reasonix::REASONIX_EVENTS.to_vec(),
 };
@@ -508,8 +498,6 @@ pub(crate) const CODEWHALE: Target = Target {
     // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
     // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
     pickup: Pickup::NextStart,
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || {
         crate::install::codewhale::CODEWHALE_EVENTS
@@ -542,8 +530,6 @@ pub(crate) const OPENCODE: Target = Target {
     // `packages/core/src/plugin/supervisor.ts:219` watches `plugins/`.
     pickup: Pickup::Watches,
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || pixtuoid_core::source::opencode::DECODED_EVENTS.to_vec(),
 };
 
@@ -567,8 +553,6 @@ pub(crate) const GROK: Target = Target {
     // (`10-hooks.md:944-946` of the user guide grok unpacks).
     pickup: Pickup::NextStart,
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || crate::install::grok::GROK_EVENTS.to_vec(),
 };
 
@@ -591,8 +575,6 @@ pub(crate) const HERMES: Target = Target {
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::hermes::HOST),
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || pixtuoid_core::source::hermes::DECODED_EVENTS.to_vec(),
 };
 
@@ -607,7 +589,7 @@ pub(crate) const OPENCLAW: Target = Target {
         verify_schema: crate::install::openclaw::verify_schema,
         beside: Some(crate::install::openclaw::plugin_artifacts),
         #[cfg(test)]
-        no_owned_route: "the conversation-hook grant is `plugins.entries.<id>.hooks.allowConversationAccess` in the user's config (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L126)",
+        no_owned_route: "a running gateway loads no new plugin folder until startup or an explicit owner update (https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/plugins/manage-plugins.md?plain=1#L322-L323), and a non-empty `plugins.allow` in the user's config keeps out a plugin it does not name (https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/tools/plugin.md?plain=1#L201)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     // openclaw.json is created by OpenClaw itself; probe its own dir so
@@ -622,15 +604,7 @@ pub(crate) const OPENCLAW: Target = Target {
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L302-L303).
     pickup: Pickup::NextStart,
     #[cfg(test)]
-    registers: || {
-        [
-            crate::install::openclaw::OPENCLAW_EVENTS,
-            crate::install::openclaw::OPENCLAW_VERDICT_EVENTS,
-        ]
-        .concat()
-    },
-    #[cfg(test)]
-    consumes: crate::install::openclaw::OPENCLAW_VERDICT_EVENTS,
+    registers: || crate::install::openclaw::OPENCLAW_EVENTS.to_vec(),
 };
 
 pub(crate) const JCODE: Target = Target {
@@ -653,8 +627,6 @@ pub(crate) const JCODE: Target = Target {
     // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:323-343`,
     // `:416-418` @ v1.0.3).
     pickup: Pickup::Watches,
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || crate::install::jcode::JCODE_EVENTS.to_vec(),
 };
@@ -681,8 +653,6 @@ pub(crate) const KIMI: Target = Target {
     // when config.toml reloads (`externalHooksRunnerService.ts:42-46` under
     // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.8.1).
     pickup: Pickup::NextStart,
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || crate::install::kimi::KIMI_EVENTS.to_vec(),
 };
@@ -711,8 +681,6 @@ pub(crate) const DSH: Target = Target {
     )),
     pickup: Pickup::NextStart,
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: crate::install::dsh::plugin_events,
 };
 
@@ -738,8 +706,6 @@ pub(crate) const OMP: Target = Target {
     // (`packages/coding-agent/src/sdk.ts:3204-3208` @ v19.3.0).
     pickup: Pickup::NextStart,
     #[cfg(test)]
-    consumes: &[],
-    #[cfg(test)]
     registers: || pixtuoid_core::source::omp::DECODED_HOOK_EVENTS.to_vec(),
 };
 
@@ -760,8 +726,6 @@ pub(crate) const ANTIGRAVITY: Target = Target {
     presence_probe: crate::install::antigravity::detect_installed,
     own_step: None,
     pickup: Pickup::Plugin(&crate::install::antigravity::HOST),
-    #[cfg(test)]
-    consumes: &[],
     #[cfg(test)]
     registers: || {
         crate::install::antigravity::AG_EVENTS
@@ -924,11 +888,7 @@ mod tests {
         for p in pixtuoid_core::harness::hermetic::PROFILES {
             // A CLI with no install target forwards no hook (copilot).
             let forwarded: BTreeSet<&str> = by_source(p.source)
-                .map(|t| {
-                    let mut hooks = (t.registers)();
-                    hooks.retain(|h| !t.consumes.contains(h));
-                    hooks
-                })
+                .map(|t| (t.registers)())
                 .unwrap_or_default()
                 .into_iter()
                 .collect();

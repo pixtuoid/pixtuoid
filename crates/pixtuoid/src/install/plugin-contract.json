@@ -16,8 +16,7 @@
         "tool/call",
         "tool/result",
         "turn/end"
-      ],
-      "consumes": []
+      ]
     },
     {
       "source": "hermes",
@@ -32,7 +31,6 @@
         "subagent_start",
         "subagent_stop"
       ],
-      "consumes": [],
       "fields": [
         "session_id",
         "cwd",
@@ -63,8 +61,7 @@
         "session_switch",
         "session_branch",
         "session_shutdown"
-      ],
-      "consumes": []
+      ]
     },
     {
       "source": "openclaw",
@@ -74,12 +71,7 @@
         "gateway_stop",
         "session_start",
         "session_end",
-        "before_agent_run",
-        "agent_end",
-        "model_call_ended"
-      ],
-      "consumes": [
-        "model_call_ended"
+        "lifecycle"
       ],
       "id": "pixtuoid",
       "name": "Pixtuoid"
@@ -98,7 +90,6 @@
         "session.tool.failed",
         "permission.asked"
       ],
-      "consumes": [],
       "data_fields": [
         "sessionID",
         "parentID",

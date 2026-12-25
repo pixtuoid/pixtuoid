@@ -50,7 +50,8 @@ pub enum DaemonPresenceUpdate {
     SessionStarted,
     /// `session_end` — a session ended.
     SessionEnded,
-    /// `before_agent_run` — a turn entered flight, keyed so a turn's Running state self-heals.
+    /// A turn entered flight, or renewed its lease on a retry; keyed so its Running
+    /// state self-heals.
     TurnStarted {
         /// Correlates this turn with its later `TurnEnded`/`TurnFailed`.
         turn: TurnKey,
@@ -161,8 +162,8 @@ impl DecodedPresence {
 /// Per-daemon decay/stale knobs: how long each state lingers without fresh deltas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct PresenceTtl {
-    /// How long a turn with no `agent_end` shows Running. A turn reports nothing
-    /// until it ends, so a shorter lease cuts off one still working, and a longer
+    /// How long a turn with no end shows Running. A turn reports only its attempts'
+    /// starts until it ends, so a shorter lease cuts off one still working, and a longer
     /// one strands Running after a lost end.
     pub(crate) running_decay_ms: u64,
     /// With no activity for this long the sweep asks after the daemon's process,
@@ -336,7 +337,7 @@ pub fn apply_presence(
 /// Decay one daemon source's stale presence on the reducer's sweep tick,
 /// INSTANCE-LOCALLY: each instance decays on its OWN `last_seen`, so traffic from
 /// gateway A can never renew gateway B. Per instance: each in-flight TURN expires
-/// `ttl.running_decay_ms` after ITS OWN last observation (so a dropped `agent_end`
+/// `ttl.running_decay_ms` after ITS OWN last observation (so a dropped end
 /// self-heals even while the gateway keeps serving other turns — never a latch),
 /// any live state → DOWN after `ttl.silence_ms` of total silence unless
 /// `alive` finds its process running, since a quiet gateway sends nothing either,
@@ -1095,6 +1096,33 @@ mod tests {
     }
 
     #[test]
+    fn a_retrys_start_renews_its_turns_lease_and_one_end_ends_it() {
+        let ttl = PresenceTtl::DEFAULT;
+        let turn = || TurnKey::Id("r".into());
+        for src in SOURCES {
+            let mut s = SceneState::default();
+            up(&mut s, src, 7, 0);
+            for at in [0, ttl.running_decay_ms - 1] {
+                apply(
+                    &mut s,
+                    src,
+                    DaemonPresenceUpdate::TurnStarted { turn: turn() },
+                    ms(at),
+                );
+            }
+            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1), RUNS);
+            assert_eq!(st(&s, src), DaemonState::Running);
+            apply(
+                &mut s,
+                src,
+                DaemonPresenceUpdate::TurnEnded { turn: turn() },
+                ms(ttl.running_decay_ms + 1),
+            );
+            assert_eq!(st(&s, src), DaemonState::Idle);
+        }
+    }
+
+    #[test]
     fn sweep_removes_a_down_entry_after_down_remove_ms() {
         let ttl = PresenceTtl::DEFAULT;
         for src in SOURCES {
@@ -1531,7 +1559,7 @@ mod tests {
                 0,
             );
         }
-        // B keeps working; A's `agent_end` was dropped.
+        // B keeps working; A's end was dropped.
         let t = ttl.running_decay_ms;
         apply_at(
             &mut s,

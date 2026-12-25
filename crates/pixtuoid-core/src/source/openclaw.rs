@@ -1,9 +1,6 @@
 //! OpenClaw — the first DAEMON source (`SourceKind::Daemon`), producing NO agent
 //! activity: each observed gateway earns a presence mascot instead, Running
-//! through a turn whose agent runtime
-//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/concepts/agent-runtimes.md?plain=1#L31-L40>)
-//! emits `before_agent_run`, which not every one does
-//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L174-L181>).
+//! through its turns.
 //! A managed turn on the `claude-cli` backend is a Claude Code session that
 //! loads no user or project settings and none of Claude's hooks
 //! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/gateway/cli-backends.md?plain=1#L25>,
@@ -23,11 +20,7 @@
 //! INSTANCE-tagged SIBLING channel merged by `daemon::apply_presence` — never
 //! `Reducer::apply`, which is `AgentId`-pure (invariant #2).
 //!
-//! `before_agent_run`/`agent_end` require `allowConversationAccess`
-//! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/hooks.md?plain=1#L125-L130>),
-//! and `session_end` fires on a clean stop (`openclaw/fixtures/tool-run-hermetic`)
-//! but not on a SIGKILL, which "cannot be caught"
-//! (<https://pubs.opengroup.org/onlinepubs/9799919799/basedefs/signal.h.html#tag_14_45_03>).
+//! The shim drops a send that outlasts its bound, so a turn's end can be lost.
 //! Running is therefore a self-healing decay keyed PER TURN, never a latch —
 //! the daemon-wide `last_seen` is refreshed by every proof-of-life update, so keying the decay on it
 //! latched Running on a gateway that kept serving other traffic.
@@ -48,7 +41,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "OpenClaw",
     label_prefix: "ok",
-    verified_version: "2026.11.3",
+    verified_version: "2026.12.20",
     version_probe: Some(&["openclaw", "--version"]),
     home_env: None,
     kind: SourceKind::Daemon {
@@ -65,38 +58,6 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// restart on a different port), the pid (changes every restart), or the session id
 /// (many per gateway).
 pub(crate) const GATEWAY_PORT_FIELD: &str = "gatewayPort";
-
-/// What starts the `sessionId` of a run OpenClaw hides from its sessions
-/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/sessions/internal-session-key.ts#L4-L31>).
-/// A detached one sends no `agent_end`
-/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/agents/embedded-agent-runner/run/attempt-finalize.ts#L336-L346>),
-/// and an idle session's cache prewarms are such runs, one per cache lifetime
-/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/reference/prompt-caching.md#idle-keep-warm>),
-/// so counted as turns they would show an idle gateway Running.
-const HIDDEN_SESSION_PREFIX: &str = "internal-session-effects-";
-
-fn is_hidden_run(obj: &serde_json::Map<String, Value>) -> bool {
-    obj.get("sessionId")
-        .and_then(Value::as_str)
-        .is_some_and(|id| id.starts_with(HIDDEN_SESSION_PREFIX))
-}
-
-/// The turn's pairing key: a non-empty `runId`, else `sessionId`, else `"_"`. The
-/// `!is_empty` filter sits AFTER the pick, so a present-but-EMPTY `runId`
-/// short-circuits to `"_"` rather than falling through to `sessionId`. Coarse BY
-/// DESIGN — [`running_decay_ms`](crate::source::daemon::PresenceTtl::running_decay_ms)
-/// is the real backstop, so the key only affects running-bubble intensity, never
-/// correctness.
-fn turn_key(obj: &serde_json::Map<String, Value>) -> TurnKey {
-    TurnKey::Id(
-        obj.get("runId")
-            .and_then(|s| s.as_str())
-            .or_else(|| obj.get("sessionId").and_then(|s| s.as_str()))
-            .filter(|s| !s.is_empty())
-            .unwrap_or("_")
-            .into(),
-    )
-}
 
 /// Narrow the wire `gatewayPort` to this gateway's stable instance id; a payload
 /// without a usable one is REJECTED rather than bucketed with another gateway's.
@@ -123,7 +84,8 @@ fn gateway_instance(obj: &serde_json::Map<String, Value>, event: &str) -> Result
 ///
 /// # Errors
 ///
-/// If the payload lacks `type`, or a `gatewayPort` that is a non-zero `u16`.
+/// If the payload lacks `type`, or a `gatewayPort` that is a non-zero `u16`, or a
+/// turn's event lacks its `runId` or `phase`.
 #[doc(hidden)]
 pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence> {
     let event = required_or_err(SOURCE_NAME, None, "type", |k| obj.get(k)?.as_str())?;
@@ -148,24 +110,24 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
         "gateway_stop" => vec![DaemonPresenceUpdate::GatewayDown],
         "session_start" => vec![DaemonPresenceUpdate::SessionStarted],
         "session_end" => vec![DaemonPresenceUpdate::SessionEnded],
-        // No turn, but still a sign of life.
-        "before_agent_run" if is_hidden_run(obj) => pid
-            .map(|pid| DaemonPresenceUpdate::PidSeen { pid })
-            .into_iter()
-            .collect(),
-        "before_agent_run" => vec![DaemonPresenceUpdate::TurnStarted {
-            turn: turn_key(obj),
-        }],
-        "agent_end" => {
-            // The plugin's `errored` is the turn's verdict. Degraded is sticky (no TTL
-            // heals it), so a missing field is no evidence of an error.
-            let failed = obj.get("errored").and_then(Value::as_bool) == Some(true);
-            let turn = turn_key(obj);
-            vec![if failed {
-                DaemonPresenceUpdate::TurnFailed { turn }
-            } else {
-                DaemonPresenceUpdate::TurnEnded { turn }
-            }]
+        "lifecycle" => {
+            let run = required_or_err(SOURCE_NAME, Some(event), "runId", |k| obj.get(k)?.as_str())?;
+            let phase =
+                required_or_err(SOURCE_NAME, Some(event), "phase", |k| obj.get(k)?.as_str())?;
+            let turn = TurnKey::Id(run.into());
+            // A user's cancel can settle as an `error` too, and Degraded is sticky (no
+            // TTL heals it)
+            // (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/agents/run-termination.ts#L253-L281).
+            let aborted = obj.get("aborted").and_then(Value::as_bool) == Some(true);
+            match phase {
+                "start" => vec![DaemonPresenceUpdate::TurnStarted { turn }],
+                "error" if !aborted => vec![DaemonPresenceUpdate::TurnFailed { turn }],
+                "end" | "error" => vec![DaemonPresenceUpdate::TurnEnded { turn }],
+                other => {
+                    crate::source::drift::unknown_event(SOURCE_NAME, other);
+                    vec![]
+                }
+            }
         }
         // An unmapped forwarded hook is a benign skip, but it breadcrumbs at `warn`:
         // the consumers (the warn-floor log `pixtuoid doctor` scans, the counting
@@ -269,94 +231,43 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_hidden_runs_start_shows_its_gateway_but_no_turn() {
-        use crate::state::{DaemonState, SceneState};
-
-        let flush = decode_full(json!({
-            "type": "before_agent_run",
-            "runId": "8f501985-fe21-409c-8f42-2c80a185d6c7",
-            "sessionId": "internal-session-effects-8f501985-fe21-409c-8f42-2c80a185d6c7-a7697cb71ac942a4",
-            "_pid": 58444,
-        }));
-        let instance = flush.instance.clone();
-        let mut scene = SceneState::default();
-        for msg in flush.into_msgs(SOURCE_NAME) {
-            crate::source::daemon::apply_presence(
-                &mut scene,
-                &msg.key,
-                msg.delta,
-                std::time::SystemTime::UNIX_EPOCH,
-            );
-        }
-        let gateway = scene.daemon(SOURCE_NAME, &instance).expect("a mascot");
-        assert_eq!(
-            (gateway.display_state(), gateway.current_pid),
-            (DaemonState::Idle, Some(58444))
-        );
+    fn turn() -> TurnKey {
+        TurnKey::Id("run_1".into())
     }
 
     #[test]
-    fn before_agent_run_and_agent_end_pair_on_runid() {
-        assert_eq!(
-            decode(json!({"type": "before_agent_run", "runId": "run_1", "sessionId": "s1"})),
-            vec![DaemonPresenceUpdate::TurnStarted {
-                turn: TurnKey::Id("run_1".into())
-            }]
-        );
-        assert_eq!(
-            decode(json!({"type": "agent_end", "runId": "run_1", "sessionId": "s1"})),
-            vec![DaemonPresenceUpdate::TurnEnded {
-                turn: TurnKey::Id("run_1".into())
-            }]
-        );
-    }
-
-    /// `success` says nothing of a provider failure; the plugin's `errored` does.
-    #[test]
-    fn errored_alone_decides_a_failed_turn() {
-        for success in [true, false] {
-            assert_eq!(
-                decode(json!({"type": "agent_end", "runId": "r", "sessionId": "s",
-                              "success": success, "errored": true})),
-                vec![DaemonPresenceUpdate::TurnFailed {
-                    turn: TurnKey::Id("r".into())
-                }],
-                "success: {success}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_cancelled_turn_ends_without_degrading_the_gateway() {
-        for v in [
-            json!({"type": "agent_end", "runId": "run_1", "sessionId": "s1",
-                      "success": false, "errored": false}),
-            json!({"type": "agent_end", "runId": "run_1", "sessionId": "s1", "success": false}),
+    fn a_turn_is_its_start_and_its_settled_outcome() {
+        let lifecycle = |phase: &str, aborted: Option<bool>| {
+            decode(
+                json!({"type": "lifecycle", "runId": "run_1", "phase": phase, "aborted": aborted}),
+            )
+        };
+        let started = vec![DaemonPresenceUpdate::TurnStarted { turn: turn() }];
+        let ended = vec![DaemonPresenceUpdate::TurnEnded { turn: turn() }];
+        let failed = vec![DaemonPresenceUpdate::TurnFailed { turn: turn() }];
+        for (phase, aborted, want) in [
+            ("start", None, &started),
+            ("end", Some(false), &ended),
+            ("end", Some(true), &ended),
+            ("error", None, &failed),
+            ("error", Some(false), &failed),
+            ("error", Some(true), &ended),
         ] {
             assert_eq!(
-                decode(v.clone()),
-                vec![DaemonPresenceUpdate::TurnEnded {
-                    turn: TurnKey::Id("run_1".into())
-                }],
-                "an abort is an ordinary end, not a degradation: {v}"
+                &lifecycle(phase, aborted),
+                want,
+                "{phase}, aborted {aborted:?}"
             );
         }
     }
 
     #[test]
-    fn agent_end_success_true_or_absent_decodes_to_turn_ended() {
+    fn a_turn_without_its_run_or_phase_is_an_error() {
         for v in [
-            json!({"type": "agent_end", "runId": "r", "sessionId": "s", "success": true}),
-            json!({"type": "agent_end", "runId": "r", "sessionId": "s"}),
+            json!({"type": "lifecycle", "phase": "start", "gatewayPort": TEST_PORT}),
+            json!({"type": "lifecycle", "runId": "run_1", "gatewayPort": TEST_PORT}),
         ] {
-            assert_eq!(
-                decode(v),
-                vec![DaemonPresenceUpdate::TurnEnded {
-                    turn: TurnKey::Id("r".into())
-                }],
-                "success:true/absent must never false-degrade a healthy gateway"
-            );
+            assert!(decode_openclaw_hook_payload(test_obj(&v)).is_err(), "{v}");
         }
     }
 
@@ -367,14 +278,13 @@ mod tests {
             (d.updates, d.pid),
             (vec![DaemonPresenceUpdate::SessionStarted], Some(7777))
         );
-        let d = decode_full(json!({"type": "agent_end", "runId": "r", "_pid": 8888,
-                                   "success": false, "errored": true}));
+        let d = decode_full(
+            json!({"type": "lifecycle", "runId": "run_1", "phase": "error", "_pid": 8888}),
+        );
         assert_eq!(
             (d.updates, d.pid),
             (
-                vec![DaemonPresenceUpdate::TurnFailed {
-                    turn: TurnKey::Id("r".into())
-                }],
+                vec![DaemonPresenceUpdate::TurnFailed { turn: turn() }],
                 Some(8888)
             )
         );
@@ -390,21 +300,11 @@ mod tests {
     }
 
     #[test]
-    fn turn_without_runid_falls_back_to_session_key() {
-        assert_eq!(
-            decode(json!({"type": "before_agent_run", "sessionId": "s9"})),
-            vec![DaemonPresenceUpdate::TurnStarted {
-                turn: TurnKey::Id("s9".into())
-            }]
-        );
-    }
-
-    #[test]
     fn message_content_and_session_file_never_reach_the_updates() {
         let updates = decode(json!({
-            "type": "agent_end",
+            "type": "lifecycle",
             "runId": "run_1",
-            "sessionId": "s1",
+            "phase": "end",
             "messages": [{"role": "assistant", "content": "SECRET_TEXT"}],
             "sessionFile": "/Users/x/.openclaw/agents/main/sessions/SECRET_PATH.jsonl",
             "prompt": "SECRET_PROMPT"
@@ -416,9 +316,7 @@ mod tests {
         );
         assert_eq!(
             updates,
-            vec![DaemonPresenceUpdate::TurnEnded {
-                turn: TurnKey::Id("run_1".into())
-            }]
+            vec![DaemonPresenceUpdate::TurnEnded { turn: turn() }]
         );
     }
 
@@ -462,10 +360,11 @@ mod tests {
             "gateway_stop",
             "session_start",
             "session_end",
-            "before_agent_run",
-            "agent_end",
+            "lifecycle",
         ] {
-            let d = decode_full(json!({"type": ty, "gatewayPort": 19789, "sessionId": "s1"}));
+            let d = decode_full(
+                json!({"type": ty, "gatewayPort": 19789, "runId": "run_1", "phase": "start"}),
+            );
             assert_eq!(d.instance.as_str(), "19789", "{ty} lost its identity");
         }
     }
@@ -525,23 +424,6 @@ mod tests {
         assert!(
             !logs.contains(crate::source::drift::TARGET),
             "a port-bearing payload must be silent, got:\n{logs}"
-        );
-    }
-
-    #[test]
-    fn turn_key_fallbacks_are_coarse_by_design() {
-        assert_eq!(
-            decode(json!({"type": "before_agent_run"})),
-            vec![DaemonPresenceUpdate::TurnStarted {
-                turn: TurnKey::Id("_".into())
-            }]
-        );
-        assert_eq!(
-            decode(json!({"type": "before_agent_run", "runId": "", "sessionId": "s5"})),
-            vec![DaemonPresenceUpdate::TurnStarted {
-                turn: TurnKey::Id("_".into())
-            }],
-            "an empty runId short-circuits to \"_\" (filter is after the or)"
         );
     }
 }
