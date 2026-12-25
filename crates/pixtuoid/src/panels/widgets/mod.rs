@@ -222,9 +222,9 @@ fn cast_drop_shadow(f: &mut ratatui::Frame<'_>, area: Rect) {
     }
 }
 
-/// Paint the shared backing for a borderless modal card over `area`: drop shadow, `Clear`,
-/// then a solid `tooltip_bg` fill. Tooltips fill themselves in `Tooltip::card` and cast the
-/// same [`cast_drop_shadow`].
+/// Paint the shared backing for a borderless modal card over `area`: drop shadow,
+/// [`blank_cut_halves`], `Clear`, then a solid `tooltip_bg` fill. Tooltips take the same
+/// first two steps and fill themselves in `Tooltip::card`.
 fn paint_card_backing(f: &mut ratatui::Frame<'_>, area: Rect, theme: &Theme) {
     cast_drop_shadow(f, area);
     blank_cut_halves(f.buffer_mut(), area);

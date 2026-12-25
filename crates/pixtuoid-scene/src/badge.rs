@@ -261,7 +261,10 @@ mod tests {
     /// each by its own agent's suffix.
     #[test]
     fn labels_a_badge_cuts_alike_carry_their_suffixes() {
+        // A whole badge of one text, the names parting in the next cell.
+        let full = "r".repeat(usize::from(super::name_cells()));
         for (one, other) in [
+            (&*format!("{full}a"), &*format!("{full}b")),
             ("cc\u{b7}acme-backend-api", "cc\u{b7}acme-backend-worker"),
             ("cc\u{b7}客户管理系统前端", "cc\u{b7}客户管理系统后端"),
             (
