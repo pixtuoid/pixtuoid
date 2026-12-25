@@ -501,7 +501,6 @@ mod tests {
         assert!(!near_resize_corner((100.0, 595.0), size, 18.0));
     }
 
-    /// A tall window's height sets the scale, a short one's density does.
     #[test]
     fn the_natural_scale_is_the_heights_or_the_densitys() {
         let d = density();
@@ -553,8 +552,9 @@ mod tests {
         assert!(caps.iter().all(|&c| c > 0), "{caps:?}");
     }
 
-    /// Every whole percent from 1x to 5x, as a scale factor.
     fn scale_factors() -> impl Iterator<Item = f64> {
+        // Every percent: at the default size, a scale rounded before its snap
+        // shows only from 1.38x to 1.41x.
         (100..=500).map(|percent| f64::from(percent) / 100.0)
     }
 
@@ -634,9 +634,6 @@ mod tests {
         }
     }
 
-    /// A unit, and so the text on it, is as many logical px on every screen as
-    /// the window asks for, but for the snap to the art's whole multiples:
-    /// within √2 of it, and at a whole factor never under the density.
     #[test]
     fn a_unit_is_as_large_on_every_screen_but_for_the_snap() {
         let coarser = Density::new(2).expect("2 is a density");
@@ -652,10 +649,12 @@ mod tests {
                 let at = window_geometry(window, density, Zoom::default());
                 let unit = f64::from(at.scale().get()) / factor;
                 let off = (unit / asked).max(asked / unit);
+                // The furthest a snap can miss: one and two densities turn there.
                 assert!(
                     off <= std::f64::consts::SQRT_2,
                     "{logical:?} at {factor}x: {unit} logical px a unit, {asked} asked"
                 );
+                // A whole factor times the density is itself a multiple.
                 assert!(
                     factor.fract() != 0.0 || unit >= d,
                     "{logical:?} at {factor}x: {unit} logical px a unit, under the density"

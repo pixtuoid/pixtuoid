@@ -988,14 +988,13 @@ mod tests {
         assert_eq!(fit_of(&office(), (1440, 900)), (180, 113, 8));
     }
 
-    /// Up to 8K, a surface twice as wide as it is tall takes the whole upscale
-    /// nearest by ratio to `FRAMING_UNITS_H` units tall, `MIN_UPSCALE` at the
-    /// least, wherever the office lays out at it.
     #[test]
     fn every_height_takes_the_nearest_whole_upscale() {
         let o = office();
         let d = u32::from(o.fit.density().get());
+        // Up to an 8K screen's height.
         for ph in 1..=4320u32 {
+            // Wide enough that only the height can keep the office from laying out.
             let pw = 2 * ph;
             let exact = f64::from(ph) / f64::from(FRAMING_UNITS_H);
             let asked = exact.max(f64::from(u32::from(MIN_UPSCALE) * d));

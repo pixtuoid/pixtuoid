@@ -927,7 +927,6 @@ fn save_floating_writes_a_zoom_and_drops_a_reset_one() {
     );
 }
 
-/// A window resized back to the default size saves as one never resized.
 #[test]
 fn save_floating_writes_a_size_and_drops_the_default_one() {
     let dir = tempfile::tempdir().unwrap();

@@ -13,7 +13,6 @@ pub(super) fn density() -> Density {
     crate::test_flash::pack().max_density_variant()
 }
 
-/// A `w`×`h` px window on a 1x screen.
 pub(super) fn window_1x(w: u32, h: u32) -> ScaledWindow {
     ScaledWindow::on_screen(LogicalSize::new(w, h), 1.0)
 }
