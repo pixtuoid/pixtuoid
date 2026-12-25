@@ -57,7 +57,7 @@ pub const CHILD_END_RELINK_TTL: Duration = Duration::from_secs(300);
 /// staleness sweeps (#220). The probe is ground truth that the OWNING PROCESS
 /// is alive, while every `stale_threshold` window only models event silence — so a
 /// vouched slot must not be swept on silence alone: two missed polls plus
-/// slack, aged only over time a poll could run in ([`Correlation::gc`]).
+/// slack, not aged across a gap [`Correlation::gc`] takes for a sleep.
 #[doc(hidden)]
 pub const PROOF_OF_LIFE_TTL: Duration = DEFAULT_POLL_INTERVAL
     .saturating_mul(2)
@@ -253,9 +253,9 @@ pub(super) struct Correlation {
     /// One record per id, outliving its slot, read by
     /// [`Reducer::authorizes`](super::reducer::Reducer::authorizes).
     pub(super) lifecycles: HashMap<AgentId, Lifecycle>,
-    /// Sweep-exemption timestamps from [`AgentEvent::ProofOfLife`](crate::AgentEvent::ProofOfLife) (#220):
-    /// a slot vouched for within [`PROOF_OF_LIFE_TTL`] is skipped by
-    /// `sweep_stale`'s candidate collection.
+    /// Sweep-exemption timestamps from [`AgentEvent::ProofOfLife`](crate::AgentEvent::ProofOfLife) (#220)
+    /// or [`Correlation::gc`]'s restamp: a slot vouched for within
+    /// [`PROOF_OF_LIFE_TTL`] is skipped by `sweep_stale`'s candidate collection.
     pub(super) recent_proof_of_life: HashMap<AgentId, SystemTime>,
     pub(super) action_requests: ActionRequests,
     pub(super) turns: TurnLedger,
@@ -473,10 +473,9 @@ impl Correlation {
     /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
     /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
     pub(super) fn gc(&mut self, now: SystemTime) {
-        // The machine slept, the process was stopped or the clock was set: no
-        // poll could run in the gap, so none was missed. Not told by `Instant`,
-        // which leaves open whether it counts a sleep
-        // (https://doc.rust-lang.org/1.100.0/std/time/struct.Instant.html).
+        // The machine slept, the process was stopped or the clock was set, so no
+        // poll was missed. Judged on `now`, since the reducer reads no clock of
+        // its own: `Instant::now` panics on wasm32.
         if self
             .last_gc
             .replace(now)

@@ -350,7 +350,7 @@ fn a_vouch_outlives_a_clock_jump_and_still_lapses_after_it() {
             assert!(!exiting(&scene), "{case}: no poll was missed");
 
             sweep_through(&mut r, &mut scene, after, after + PROOF_OF_LIFE_TTL);
-            assert!(exiting(&scene), "{case}: the polls after it were");
+            assert!(exiting(&scene), "{case}: a vouch no poll renews lapses");
         }
     }
 }
@@ -524,7 +524,7 @@ fn codex_vouched_idle_slot_outlives_short_idle_reap() {
 
     let sweep_at = t0 + STALE_SHORT_IDLE_TIMEOUT + Duration::from_secs(1);
     assert!(sweep_at.duration_since(vouch_at).unwrap() < PROOF_OF_LIFE_TTL);
-    r.tick(&mut scene, sweep_at);
+    sweep_through(&mut r, &mut scene, vouch_at, sweep_at);
     assert!(
         scene.agents.get(&vouched).unwrap().exiting_at.is_none(),
         "an fd-vouched codex slot must outlive the short-idle reap"
