@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 // with `npm run gen:contract`.
 import type { SourceStatus } from "./contract";
 import type { OutcomeRow } from "./contract-outcome";
-import { notesOf, rowsOf } from "./conforms";
+import { rowsOf } from "./conforms";
 import { LaunchFailedError, launchUntilReady } from "./launch";
 import { adoptShellPath, isExecutable, onPath } from "./path";
 // Pinned against the binary by `cli_packaging`'s `the_floating_launch_contract_holds`.
@@ -60,38 +60,38 @@ export async function resolveBinary(): Promise<string> {
 
 /** Run pixtuoid with `args` — no shell, so a source id can never be interpreted
  *  as a shell token. */
-async function runPixtuoid(args: string[]): Promise<{ stdout: string; stderr: string }> {
+async function runPixtuoid(args: string[]): Promise<string> {
   const bin = await resolveBinary();
   try {
-    return await pExecFile(bin, args, { timeout: 20000 });
+    const { stdout } = await pExecFile(bin, args, { timeout: 20000 });
+    return stdout;
   } catch (e) {
     // `connect`/`disconnect --json` print their outcome rows to stdout AND exit
     // non-zero when any op failed, so promisified execFile rejects — with the
-    // child's output attached to the error. Recover that JSON array; a genuine
+    // child's stdout attached to the error. Recover that JSON array; a genuine
     // failure (missing binary, panic, non-JSON output) still rethrows.
-    const { stdout, stderr } = e as { stdout?: unknown; stderr?: unknown };
+    const stdout = (e as { stdout?: unknown }).stdout;
     if (typeof stdout === "string" && stdout.trim().startsWith("[")) {
-      return { stdout, stderr: String(stderr ?? "") };
+      return stdout;
     }
     throw e;
   }
 }
 
 export async function getSources(): Promise<SourceStatus[]> {
-  const { stdout } = await runPixtuoid(["sources", "--json"]);
-  return rowsOf<SourceStatus>(stdout, sourceStatusSchema, "sources --json");
+  const out = await runPixtuoid(["sources", "--json"]);
+  return rowsOf<SourceStatus>(out, sourceStatusSchema, "sources --json");
 }
 
-/** The change's row, and the notes the CLI printed beside it. */
-export async function toggleSource(id: string, connected: boolean): Promise<{ row: OutcomeRow; notes: string[] }> {
+export async function toggleSource(id: string, connected: boolean): Promise<OutcomeRow> {
   const cmd = connected ? "disconnect" : "connect";
-  const { stdout, stderr } = await runPixtuoid([cmd, id, "--json"]);
-  const row = rowsOf<OutcomeRow>(stdout, outcomeRowSchema, `${cmd} --json`)[0];
+  const out = await runPixtuoid([cmd, id, "--json"]);
+  const row = rowsOf<OutcomeRow>(out, outcomeRowSchema, `${cmd} --json`)[0];
   // An empty array means the change was NOT applied — never a silent success.
   if (!row) {
     throw new Error(`pixtuoid ${cmd} ${id} returned no outcome`);
   }
-  return { row, notes: notesOf(stderr, id) };
+  return row;
 }
 
 /** Open `pixtuoid floating`, settling once its window is up: a boot that fails

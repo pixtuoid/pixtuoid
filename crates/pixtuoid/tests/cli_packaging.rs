@@ -673,6 +673,21 @@ fn doctor_never_spawns_a_version_probe_for_a_cli_it_has_no_evidence_of() {
     );
 }
 
+/// A CLI pixtuoid only watches has no hooks to go by, so its folder alone is the
+/// evidence.
+#[cfg(unix)]
+#[test]
+fn doctor_asks_an_unconnected_copilot_its_version_once_its_folder_is_there() {
+    let home = tempfile::TempDir::new().expect("tempdir");
+    let bin = home.path().join(".fake-bin");
+    std::fs::create_dir_all(&bin).expect("fake bin dir");
+    fake_cli(&bin, "copilot", "echo it-was-asked");
+    let asked = || doctor_stdout(home.path(), &[("PATH", &path_to(&bin))]).contains("it-was-asked");
+    assert!(!asked(), "no folder, no evidence");
+    std::fs::create_dir_all(home.path().join(".copilot/session-state")).expect("copilot home");
+    assert!(asked());
+}
+
 /// A CLI whose `--version` never exits costs doctor its deadline, and its row
 /// says why its version is unknown.
 #[cfg(unix)]

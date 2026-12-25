@@ -39,7 +39,7 @@ export default function ManageSources() {
       title: item.connected ? `Disconnecting ${item.display_name}…` : `Connecting ${item.display_name}…`,
     });
     try {
-      const { row, notes } = await toggleSource(item.id, item.connected);
+      const row = await toggleSource(item.id, item.connected);
       if (row.outcome === "failed") {
         toast.style = Toast.Style.Failure;
         toast.title = `${item.display_name}: failed`;
@@ -47,7 +47,7 @@ export default function ManageSources() {
       } else {
         toast.style = Toast.Style.Success;
         toast.title = `${item.display_name} — ${row.outcome}`;
-        toast.message = notes.join(" · ");
+        toast.message = row.notes?.join(" · ");
       }
     } catch (e) {
       toast.style = Toast.Style.Failure;

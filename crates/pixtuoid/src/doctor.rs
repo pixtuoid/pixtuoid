@@ -374,15 +374,12 @@ fn drift_detail(s: &LogScanResult) -> String {
 /// text before painting — escape bytes inside a `{:<N}` pad would break the
 /// columns.
 fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
-    let conn = format!(
-        "{:<12}",
-        if row.connected {
-            "connected"
-        } else {
-            "disconnected"
-        }
-    );
-    let conn = if row.connected { conn } else { ink.dim(&conn) };
+    let conn = format!("{:<12}", row.state().word());
+    let conn = if row.state() == crate::sources::ConnState::Connected {
+        conn
+    } else {
+        ink.dim(&conn)
+    };
     let state = if !row.has_target {
         "transcript-only"
     } else if !row.hooks_installed {
@@ -549,8 +546,8 @@ fn probe_version(argv: &[&str], deadline: std::time::Duration) -> InstalledVersi
 /// evidence the user already runs that CLI — CONNECTED, or PRESENT.
 ///
 /// `--version` is not side-effect-free on the other side: several agent CLIs
-/// bootstrap their own state dir on ANY invocation, and those dirs are exactly
-/// what `presence_probe` / `detect_installed` key on, so an unconditional probe
+/// bootstrap their own state dir on ANY invocation, and those dirs are what
+/// [`cli_present`](crate::sources::cli_present) keys on, so an unconditional probe
 /// MANUFACTURED the presence it was diagnosing and the natural `doctor` →
 /// `setup --yes` order then installed hooks into CLIs `setup --yes` alone had
 /// just declined to touch. Gating on presence removes the observer effect by
@@ -2768,6 +2765,16 @@ mod tests {
             "connected:false → disconnected: {s}"
         );
         assert!(!s.contains('\n'), "no problem → single line: {s}");
+    }
+
+    /// Copilot CLI's flag outlives its folder.
+    #[test]
+    fn a_connected_row_whose_cli_is_absent_says_no_cli() {
+        let mut row = summary_row("copilot");
+        row.cli_present = false;
+        let s = format_doctor_row(&row, &Ink { on: false });
+        assert!(s.contains(" no CLI "), "{s}");
+        assert!(!s.contains("connected"), "{s}");
     }
 
     #[test]

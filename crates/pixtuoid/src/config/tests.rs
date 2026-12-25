@@ -753,6 +753,74 @@ fn save_preserves_comments_and_unknown_keys_byte_for_byte() {
 }
 
 #[test]
+fn every_save_keeps_the_trailing_comment_of_the_value_it_replaces() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path().join("config.toml");
+    let before = r#"theme = "normal" # a
+look = "classic" # b
+last-seen-version = "0.1.0" # c
+
+[audio]
+muted = true # d
+volume = 0.5 # e
+
+[sources]
+copilot = false # f
+
+[floating]
+width = 500 # g
+height = 400 # h
+x = 1 # i
+y = 2 # j
+zoom = 1 # k
+"#;
+    std::fs::write(&p, before).unwrap();
+
+    save_appearance(
+        &p,
+        "cyberpunk",
+        Some(pixtuoid_scene::look::LookKind::Cutaway),
+    )
+    .unwrap();
+    save_version(&p, "9.9.9").unwrap();
+    save_audio_muted(&p, false).unwrap();
+    save_audio_volume(&p, 0.25).unwrap();
+    save_source_flag(&p, "copilot", true).unwrap();
+    save_floating(
+        &p,
+        &FloatingSave {
+            width: 640,
+            height: 480,
+            position: Some(DesktopSpot { x: 12, y: 34 }),
+            zoom: Zoom::new(3),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(&p).unwrap(),
+        r#"theme = "cyberpunk" # a
+look = "auto" # b
+last-seen-version = "9.9.9" # c
+
+[audio]
+muted = false # d
+volume = 0.25 # e
+
+[sources]
+copilot = true # f
+
+[floating]
+width = 640 # g
+height = 480 # h
+x = 12 # i
+y = 34 # j
+zoom = 3 # k
+"#
+    );
+}
+
+#[test]
 fn save_version_inserts_new_key_before_pets_section() {
     // A new scalar landing after the `[[pets]]` array-of-tables would re-parent
     // into the pet.

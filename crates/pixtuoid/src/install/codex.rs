@@ -181,8 +181,8 @@ fn register(config: &Path) -> Result<()> {
     add_plugin()
 }
 
-/// Whether Codex records our marketplace from a dir other than `root`. `codex plugin marketplace add` records a local
-/// source as `[marketplaces.<name>] source`, canonicalized
+/// Whether Codex records our marketplace from a dir other than `root`. `codex plugin
+/// marketplace add` records a local source as `[marketplaces.<name>] source`, canonicalized
 /// (`codex-rs/core-plugins/src/marketplace_add.rs:336-358` and
 /// `marketplace_add/source.rs:149-163` @ rust-v0.162.1).
 fn marketplace_moved_from(root: &Path) -> Result<bool> {

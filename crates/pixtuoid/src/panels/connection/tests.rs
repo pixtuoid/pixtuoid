@@ -246,7 +246,11 @@ fn move_selection_clamps_at_both_ends() {
 #[test]
 fn build_rows_covers_every_registry_source() {
     let rows = build_rows(&HashSet::new(), "");
-    assert!(rows.len() >= 5, "expected the 5 install targets + sources");
+    assert!(
+        rows.iter()
+            .map(|r| r.source_id)
+            .eq(pixtuoid_core::source::registry::registered_source_names())
+    );
     assert!(
         rows.iter()
             .any(|r| r.source_id == "copilot" && r.target.is_none()),
@@ -271,14 +275,27 @@ fn a_disconnected_row_shows_no_health_line() {
 #[test]
 fn build_rows_honors_the_connected_set() {
     let set: HashSet<String> = ["copilot".to_string()].into();
-    for r in build_rows(&set, "") {
-        // Whether its CLI is here depends on the machine.
-        let on = matches!(
-            r.state,
-            ConnState::Connected | ConnState::NoCli { connected: true }
-        );
-        assert_eq!(on, set.contains(r.source_id), "{}", r.source_id);
-    }
+    let home = tempfile::tempdir().unwrap();
+    temp_env::with_var("COPILOT_HOME", Some(home.path()), || {
+        for (present, state) in [
+            (false, ConnState::NoCli { connected: true }),
+            (true, ConnState::Connected),
+        ] {
+            if present {
+                std::fs::create_dir(home.path().join("session-state")).unwrap();
+            }
+            for r in build_rows(&set, "") {
+                let on = matches!(
+                    r.state,
+                    ConnState::Connected | ConnState::NoCli { connected: true }
+                );
+                assert_eq!(on, set.contains(r.source_id), "{}", r.source_id);
+                if r.source_id == "copilot" {
+                    assert_eq!(r.state, state);
+                }
+            }
+        }
+    });
 }
 
 // A namespace drift between `SourceDescriptor.name` and `Target.core_source`

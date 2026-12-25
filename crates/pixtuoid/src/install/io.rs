@@ -1189,7 +1189,7 @@ mod tests {
     }
 
     #[test]
-    fn read_config_returns_raw_content() {
+    fn read_config_returns_the_files_text() {
         let dir = TempDir::new().unwrap();
         let p = dir.path().join("c.toml");
         std::fs::write(&p, "a = 1\n").unwrap();

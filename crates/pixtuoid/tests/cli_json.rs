@@ -113,7 +113,7 @@ fn setup_connects_only_on_yes_and_the_plain_reports_show_it() {
 
     stdout(&["setup", "--yes"]);
     assert_eq!(state("claude-code"), "connected");
-    assert_eq!(state("codex"), "not installed");
+    assert_eq!(state("codex"), "no CLI");
     let report = stdout(&["doctor"]);
     assert!(
         report.contains("fix: run `pixtuoid connect claude-code`"),

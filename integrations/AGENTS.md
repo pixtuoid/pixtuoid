@@ -18,8 +18,7 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
 - `raycast/src/pixtuoid.ts` is the CLI bridge; `raycast/src/manage-sources.tsx`
   and `raycast/src/start-floating.tsx` are the command UIs.
 - No server and no state of its own: every fact comes from the CLI, its
-  `--json` rows, a change's `<id>: <note>` lines on stderr, and Start Floating's
-  ready line, exit code and stderr.
+  `--json` rows, and Start Floating's ready line, exit code and stderr.
 
 ## The wire types are generated
 

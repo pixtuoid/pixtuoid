@@ -68,12 +68,13 @@ impl std::fmt::Display for WireOutcome {
     }
 }
 
-/// One `{id, outcome, message?}` row of the `--json` batch envelope
+/// One `{id, outcome, message?, notes?}` row of the `--json` batch envelope
 /// `connect`/`disconnect`/`sources set` print.
 ///
 /// Treat this wire as PUBLISHED: installed Raycast store copies parse it
-/// independently of the binary's version, so a further shape change needs a
-/// version handshake, never another flag-day edit. The token spelling is pinned
+/// independently of the binary's version. They ignore a field they don't know, so
+/// one can be added if it is optional; any other shape change needs a version
+/// handshake, never another flag-day edit. The token spelling is pinned
 /// by `wire_outcome_tokens_are_stable_and_round_trip`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 // `deny_unknown_fields` ⇒ `additionalProperties: false` (rationale on `SourceStatus`).
@@ -87,13 +88,18 @@ pub(crate) struct OutcomeRow {
     /// (`failed`) and OMITTED rather than `null` otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// What a change that was made still asks of the user or warns of, OMITTED when
+    /// that is nothing.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, schemars(default))]
+    pub notes: Vec<String>,
 }
 
 impl OutcomeRow {
     /// `done`'s row, a failure's reason control-char-stripped.
     pub(crate) fn new(id: &str, done: &Result<Made>) -> Self {
-        let (outcome, message) = match done {
-            Ok(made) => (made.outcome(), None),
+        let (outcome, message, notes) = match done {
+            Ok(made) => (made.outcome(), None, made.changed().notes()),
             Err(e) => (
                 WireOutcome::Failed,
                 // Where the untrusted value enters the row: it can quote what
@@ -102,12 +108,14 @@ impl OutcomeRow {
                 Some(crate::strip_control_chars(
                     &crate::install::io::failure_reason(e),
                 )),
+                Vec::new(),
             ),
         };
         OutcomeRow {
             id: id.to_owned(),
             outcome,
             message,
+            notes,
         }
     }
 }
@@ -352,23 +360,14 @@ pub(crate) fn is_connected(cfg: &Path, sid: &str) -> bool {
 /// If `id` is not a registered source, or its flag write or hook install fails.
 pub(crate) fn connect(cfg: &Path, id: &str) -> Result<Made> {
     let sid = registered_id(id)?;
-    connect_target(cfg, sid, by_source(sid)).map(|done| connected_change(sid, done))
-}
-
-/// The core of [`connect`], with `target` passed EXPLICITLY so tests can inject
-/// a deterministic-fail fake.
-fn connect_target(
-    cfg: &Path,
-    sid: &'static str,
-    target: Option<&Target>,
-) -> Result<ConnectOutcome> {
-    Ok(match target {
+    let done = match by_source(sid) {
         Some(t) => ConnectOutcome::Installed(install::install_target(t, None)?),
         None => {
             config::save_source_flag(cfg, sid, true)?;
             ConnectOutcome::FlagOnly
         }
-    })
+    };
+    Ok(connected_change(sid, done))
 }
 
 /// [`connect`]'s disconnect: uninstall its hooks, or turn off a flag-only
@@ -379,21 +378,14 @@ fn connect_target(
 /// If `id` is not a registered source, or its flag write or hook removal fails.
 pub(crate) fn disconnect(cfg: &Path, id: &str) -> Result<Made> {
     let sid = registered_id(id)?;
-    disconnect_target(cfg, sid, by_source(sid)).map(|done| disconnected_change(sid, done))
-}
-
-fn disconnect_target(
-    cfg: &Path,
-    sid: &'static str,
-    target: Option<&Target>,
-) -> Result<DisconnectOutcome> {
-    Ok(match target {
+    let done = match by_source(sid) {
         Some(t) => DisconnectOutcome::Uninstalled(install::uninstall_target(t, None)?),
         None => {
             config::save_source_flag(cfg, sid, false)?;
             DisconnectOutcome::FlagOnly
         }
-    })
+    };
+    Ok(disconnected_change(sid, done))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -574,8 +566,8 @@ pub(crate) fn connect_source(
     done
 }
 
-/// Both install outcomes read as connected, the flag flip being the real action;
-/// matched whole, so a new one must be ruled on here.
+/// Both install outcomes leave the source connected; matched whole, so a new one
+/// must be ruled on here.
 fn connected_change(sid: &'static str, done: ConnectOutcome) -> Made {
     let (hook_off_path, step) = match done {
         ConnectOutcome::Installed(InstallReport {
@@ -710,6 +702,17 @@ pub enum ConnState {
     NoCli {
         connected: bool,
     },
+}
+
+impl ConnState {
+    /// The word every terminal surface shows it by.
+    pub(crate) fn word(self) -> &'static str {
+        match self {
+            Self::Connected => "connected",
+            Self::Disconnected => "disconnected",
+            Self::NoCli { .. } => "no CLI",
+        }
+    }
 }
 
 /// One row = one agent CLI (the union of registry sources + install targets).
@@ -2064,17 +2067,30 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_change_never_opens_pixtuoids_own_config() {
+    fn a_hook_change_never_saves_pixtuoids_own_config() {
+        let sid = crate::install::target::CODEWHALE.core_source;
         let dir = tempfile::tempdir().unwrap();
-        let cfg = dir.path().join("config.toml");
+        let config = dir.path().join("config.toml");
+        let cfg = dir.path().join("pixtuoid.toml");
+        let hook = std::env::current_exe().unwrap();
         // A save over it is refused.
         std::fs::write(&cfg, "not = [valid").unwrap();
-        for err in [
-            connect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err(),
-            disconnect_target(&cfg, "rollbacktest", Some(&FAIL_TARGET)).unwrap_err(),
-        ] {
-            assert_eq!(err.to_string(), "forced install failure");
-        }
+        temp_env::with_vars(
+            [
+                ("CODEWHALE_CONFIG_PATH", Some(config.as_path())),
+                (install::io::HOOK_OVERRIDE_ENV, Some(hook.as_path())),
+            ],
+            || {
+                assert_eq!(
+                    connect(&cfg, sid).unwrap().outcome(),
+                    WireOutcome::Connected
+                );
+                assert_eq!(
+                    disconnect(&cfg, sid).unwrap().outcome(),
+                    WireOutcome::Disconnected
+                );
+            },
+        );
     }
 
     /// Run `then` where Copilot is installed, on the dir of it that pixtuoid watches.
@@ -2141,37 +2157,6 @@ mod tests {
         let app = config::load(&cfg, &mut Vec::new());
         assert_eq!(app.sources.get("copilot"), None, "an off flag is not kept");
     }
-
-    // Its `default_config_path` errs, so `install_target` bails before any FS —
-    // a deterministic, cross-platform install failure.
-    const FAIL_TARGET: Target = Target {
-        name: "rollbacktest",
-        core_source: "rollbacktest",
-        default_config_path: || Err(anyhow::anyhow!("forced install failure")),
-        hook_command: |_, _| Ok(String::new()),
-        primary: crate::install::target::Primary::Config {
-            merge_install: |c, _| {
-                Ok(crate::install::target::MergeOutcome {
-                    content: c.to_string(),
-                    changed: false,
-                })
-            },
-            merge_uninstall: |c| {
-                Ok(crate::install::target::MergeOutcome {
-                    content: c.to_string(),
-                    changed: false,
-                })
-            },
-            verify_schema: |_| crate::install::verify::SchemaParse::broken("test fake"),
-            beside: None,
-            no_owned_route: "",
-        },
-        binary_strategy: crate::install::target::BinaryStrategy::EmbedAbsolute,
-        presence_probe: || false,
-        own_step: None,
-        pickup: Pickup::NextStart,
-        registers: Vec::new,
-    };
 
     #[test]
     fn connect_rejects_an_unknown_source_without_writing() {
@@ -2255,7 +2240,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_string(&OutcomeRow::new("codex", &Ok(made))).unwrap(),
-            r#"{"id":"codex","outcome":"connected"}"#
+            r#"{"id":"codex","outcome":"connected","notes":["restart it"]}"#
         );
         let failed = OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom")));
         assert_eq!(
