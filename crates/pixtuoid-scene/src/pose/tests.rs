@@ -168,8 +168,8 @@ fn a_sitter_called_away_rises_by_the_cell_it_sat_down_from() {
     let (walks, history) = (rig.walks.clone(), rig.history.clone());
     for (why, calls) in [
         ("to work", vec![running.clone()]),
-        ("home for good", vec![leaving.clone()]),
-        ("home for good from work", vec![running, leaving.clone()]),
+        ("out for good", vec![leaving.clone()]),
+        ("out for good from work", vec![running, leaving.clone()]),
         ("back in", vec![leaving.clone(), back(&leaving, now)]),
     ] {
         (rig.walks, rig.history) = (walks.clone(), history.clone());
@@ -199,15 +199,41 @@ fn a_cancelled_exit_ends_the_trip_it_cut_short() {
         ..idle.clone()
     };
     derive_with_routing(&leaving, now + PAINT_FRAME, &l, &mut rig.rctx());
-    let mut home = 0;
+    comes_back_to_stay(&idle, now, &l, &mut rig);
+}
+
+/// A burst no frame shows ends the trip it cuts short, however soon after the
+/// agent sat down there it came.
+#[test]
+fn a_burst_ends_the_trip_it_cut_short() {
+    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let l = layout();
+    let idle = entry_slot(now - Duration::from_secs(60));
+    let (mut rig, _) = sitting_out(&idle, now, &l);
+    let idle_again = AgentSlot {
+        state_started_at: now + Duration::from_micros(1),
+        ..idle
+    };
+    comes_back_to_stay(&idle_again, now, &l, &mut rig);
+}
+
+/// From the second frame after `now`, `slot` walks back to its desk and is
+/// nowhere else again.
+fn comes_back_to_stay(
+    slot: &AgentSlot,
+    now: SystemTime,
+    l: &SceneLayout,
+    rig: &mut RouteRig<StubRouter>,
+) {
+    let mut seated = 0;
     for i in 2..frames_in(Duration::from_secs(10)) {
-        match derive_with_routing(&idle, now + PAINT_FRAME * i, &l, &mut rig.rctx()) {
-            Some(Pose::SeatedIdle) => home += 1,
-            Some(Pose::Walking { .. }) if home == 0 => {}
-            pose => panic!("frame {i}, {home} of them at its desk: {pose:?}"),
+        match derive_with_routing(slot, now + PAINT_FRAME * i, l, &mut rig.rctx()) {
+            Some(Pose::SeatedIdle) => seated += 1,
+            Some(Pose::Walking { .. }) if seated == 0 => {}
+            pose => panic!("frame {i}, {seated} of them at its desk: {pose:?}"),
         }
     }
-    assert!(home > 0, "it never came home");
+    assert!(seated > 0, "it never came back");
 }
 
 /// A walk out takes the place of the snap-back it cuts off, which an agent back
@@ -1364,7 +1390,7 @@ fn wander_interrupted_by_running_does_not_teleport() {
 /// A tool that starts and ends between two frames leaves no frame at work: the
 /// agent is idle on both, its idle time alone starting over.
 #[test]
-fn a_burst_no_frame_shows_walks_the_agent_home_too() {
+fn a_burst_no_frame_shows_still_snaps_the_agent_back() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let l = layout();
     let slot = entry_slot(now - Duration::from_secs(60));

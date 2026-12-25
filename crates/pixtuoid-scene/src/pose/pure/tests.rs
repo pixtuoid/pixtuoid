@@ -244,7 +244,7 @@ fn aimless_fallback_scans_the_midline_for_a_walkable_cell() {
 }
 
 #[test]
-fn no_stroll_ends_on_a_seat() {
+fn no_aimless_wander_ends_on_a_seat() {
     for (w, h) in [(120, 96), (155, 167), (240, 160)] {
         let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
         for seed in (0..4_000).map(|i| aimless_wander_seed(aid(i), 0)) {

@@ -954,6 +954,27 @@ fn a_lifted_sitter_gives_up_its_seat() {
     }
 }
 
+/// One called out of the office is off its trip for good, so whoever wants the
+/// seat may take it.
+#[test]
+fn a_leaver_gives_up_its_seat() {
+    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
+    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
+    let mut walk = tripping_at(sitter, 3, WaypointKind::MeetingChair);
+    let at = walk.wander.target.dest;
+    walk.exit = Some(WalkLeg {
+        started_at: SystemTime::UNIX_EPOCH,
+        profile: crate::physics::walk_profile(100, WalkIntent::Exit, sitter),
+        plan: LegPlan {
+            from: at,
+            to: at,
+            settle: Settle::None,
+            intent: WalkIntent::Exit,
+        },
+    });
+    assert!(!spot_claims(&HashMap::from([(sitter, walk)]), me).holds(3));
+}
+
 /// Everyone drawn to a shared machine gets a place of their own there, and
 /// whoever finds it full goes on to the next destination.
 #[test]

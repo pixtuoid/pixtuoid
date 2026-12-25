@@ -642,7 +642,6 @@ pub(super) fn compute(
     // From the door, where agents enter, so always in the main component.
     let reachable = ReachSet::from_mask(&walkable, door_threshold);
 
-    // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
     let footing = Footing {
         mask: &walkable,
         reachable: &reachable,
@@ -653,6 +652,7 @@ pub(super) fn compute(
         .map(|&HomeDesk { at, facing }| {
             let chair = desk_walk_anchor_facing(at, facing, inner);
             let mut ways_in = approach_cells(footing, Furniture::Desk, chair, facing);
+            // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
             let facing = if facing == Facing::North && ways_in.next().is_none() {
                 Facing::South
             } else {

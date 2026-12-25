@@ -5765,8 +5765,8 @@ enum Cut {
     Lifted {
         at: fn(&crate::pose::Pose) -> bool,
     },
-    /// Out, and back a second later as nothing of its state changed.
-    OutAndBack {
+    /// An exit, cancelled a second later with the agent's state as it was.
+    ExitCancelled {
         at: fn(&crate::pose::Pose) -> bool,
     },
 }
@@ -5788,8 +5788,8 @@ fn a_coffee_is_in_the_hand_or_on_the_desk() {
         Cut::CalledToWork { at: walking },
         Cut::Lifted { at: at_counter },
         Cut::Lifted { at: walking },
-        Cut::OutAndBack { at: at_counter },
-        Cut::OutAndBack { at: walking },
+        Cut::ExitCancelled { at: at_counter },
+        Cut::ExitCancelled { at: walking },
     ] {
         bring_a_coffee_home(cut);
     }
@@ -5949,11 +5949,11 @@ fn bring_a_coffee_home(cut: Cut) {
                 let held = run.owned.grip.held.take().expect("still in hand");
                 run.owned.grip.dropped.push(held);
             }
-            Cut::OutAndBack { at } if cut_at.is_none() && at(&seen.pose) => {
+            Cut::ExitCancelled { at } if cut_at.is_none() && at(&seen.pose) => {
                 slot.exiting_at = Some(now + PAINT_FRAME);
                 cut_at = Some(i);
             }
-            Cut::OutAndBack { .. } if since == Some(second) => slot.exiting_at = None,
+            Cut::ExitCancelled { .. } if since == Some(second) => slot.exiting_at = None,
             _ => {}
         }
     }
@@ -5971,7 +5971,7 @@ fn two_visitors_meeting_at_the_pantry_never_jump() {
     use pixtuoid_core::AgentId;
     use std::time::Duration;
 
-    // Well over a stroll's pixel a frame, under a step aside.
+    // Well over a walk's pixel a frame, under a step aside.
     const MAX_STEP: u16 = CHARACTER_SPRITE_W / 2;
     let (mut scene, layout, _, now0, pack) = sim_rig();
     let (pantry, goers) = pantry_goers(&layout);

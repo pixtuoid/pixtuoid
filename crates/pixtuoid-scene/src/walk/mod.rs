@@ -85,7 +85,8 @@ impl WalkLeg {
 /// A resolved wander destination: the walkable target cell plus WHAT it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WanderTarget {
-    /// Destination pixel of the current trip (the walkable approach/amble cell).
+    /// Destination pixel of the current trip: an amble cell, a waypoint's approach,
+    /// or a later visitor's place a step aside of a shared machine's.
     pub dest: Point,
     /// Whether `dest` is a named waypoint (with optional seat) or an aimless amble.
     pub kind: WanderKind,
@@ -329,7 +330,7 @@ pub(crate) fn advance_wander(
     // A fresh WalkState's epoch `phase_started_at` is below any real
     // `state_started_at`; we also re-seed when the slot (re-)entered Idle after a
     // different state.
-    let is_fresh = walk.wander.phase_started_at + Duration::from_millis(1) <= slot.state_started_at;
+    let is_fresh = walk.wander.phase_started_at < slot.state_started_at;
 
     // Stale resume: advanced before, but more than a full wander cycle ago — its
     // floor was off-screen (only the current floor renders) or `now` was frozen
@@ -507,11 +508,13 @@ fn sit_down(walk: &mut WalkState, walk_total: u64) {
 ///
 /// Gating on **phase ≠ Seated** (not on the kind) is the honest "is this agent
 /// actually out" signal: the bootstrap / stale-resume path re-seats an agent
-/// WITHOUT touching its target.
+/// WITHOUT touching its target. One leaving the office keeps its target too, for
+/// the seat it rises off, and holds nothing.
 fn spot_claims(walks: &HashMap<AgentId, WalkState>, exclude: AgentId) -> SpotClaims {
     let mut claims = SpotClaims::default();
     for (id, walk) in walks {
-        if *id == exclude || matches!(walk.wander.phase, WanderPhase::Seated) {
+        if *id == exclude || walk.exit.is_some() || matches!(walk.wander.phase, WanderPhase::Seated)
+        {
             continue;
         }
         let WanderTarget { dest, kind } = walk.wander.target;
