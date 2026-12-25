@@ -1,6 +1,6 @@
 //! What the crate's Windows code shares: wide strings, known folders, and a
 //! security descriptor built from SDDL for each object created under it (the
-//! hook's pipe, the capture rig's private directory).
+//! hook's pipe, the capture rig's private directory and lifeline).
 
 use std::ffi::OsStr;
 
@@ -170,7 +170,7 @@ pub(crate) mod test_support {
     use windows_sys::Win32::Foundation::{HANDLE, LocalFree};
     use windows_sys::Win32::Security::Authorization::{
         ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
-        SE_OBJECT_TYPE,
+        SE_KERNEL_OBJECT, SE_OBJECT_TYPE,
     };
     use windows_sys::Win32::Security::{DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
 
@@ -198,6 +198,18 @@ pub(crate) mod test_support {
         // SAFETY: LocalAlloc'd by GetSecurityInfo, freed once here.
         unsafe { LocalFree(psd) };
         sddl
+    }
+
+    /// That the pipe `handle` is open on has one protected ACE, for its owner.
+    pub(crate) fn assert_owner_only(handle: HANDLE) {
+        let sddl = held_dacl(handle, SE_KERNEL_OBJECT);
+        let (flags, aces) = sddl.split_once('(').expect("an ACE");
+        assert!(flags.starts_with("D:") && flags.contains('P'), "{sddl}");
+        assert_eq!(aces.matches('(').count(), 0, "one ACE: {sddl}");
+        assert!(
+            aces.starts_with("A;;") && aces.ends_with(";;;OW)"),
+            "{sddl}"
+        );
     }
 
     pub(super) fn dacl_of(psd: PSECURITY_DESCRIPTOR) -> String {
