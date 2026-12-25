@@ -28,10 +28,9 @@ use pixtuoid_scene::audio::bank::Synthesis;
 /// The volume keys' increment ([`VOLUME_UP`](crate::panels::keys::VOLUME_UP),
 /// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN)), in percent.
 pub(crate) const VOLUME_STEP: u8 = 5;
-/// How long the transient volume readout stays up after a nudge, and the
-/// warning of a missing output — also the volume-persist debounce window on
-/// both painters.
-pub(crate) const VOLUME_FLASH_MS: u128 = 1000;
+/// How long the volume readout stays up after a nudge, and the warning of a
+/// missing output — also the volume-persist debounce window on both painters.
+pub(crate) const FLASH_MS: u128 = 1000;
 
 /// The two gestures both painters drive, decoded by the one
 /// [`dispatch_key`](crate::panels::dispatch_key) and applied by [`apply_audio_action`].
@@ -118,9 +117,9 @@ pub(crate) struct AudioController {
     no_output_at: Option<std::time::Instant>,
 }
 
-/// Whether `at` is within [`VOLUME_FLASH_MS`] of `now`.
+/// Whether `at` is within [`FLASH_MS`] of `now`.
 fn flashing(at: Option<std::time::Instant>, now: std::time::Instant) -> bool {
-    at.is_some_and(|t| now.duration_since(t).as_millis() < VOLUME_FLASH_MS)
+    at.is_some_and(|t| now.duration_since(t).as_millis() < FLASH_MS)
 }
 
 impl AudioController {
@@ -405,11 +404,11 @@ mod controller_tests {
             "volume save NOT queued mid-flash (debounced, not per-repeat)"
         );
         assert_eq!(
-            k.c.tick(t0 + Duration::from_millis(VOLUME_FLASH_MS as u64 / 2)),
+            k.c.tick(t0 + Duration::from_millis(FLASH_MS as u64 / 2)),
             Some(55)
         );
         assert_eq!(k.saved(), [], "still within the window → no flush");
-        let after = t0 + Duration::from_millis(VOLUME_FLASH_MS as u64 + 50);
+        let after = t0 + Duration::from_millis(FLASH_MS as u64 + 50);
         assert_eq!(k.c.tick(after), None, "readout expired");
         assert_eq!(k.saved(), [saved_ok(Setting::Volume)]);
         assert!(
@@ -427,7 +426,7 @@ mod controller_tests {
         k.c.handle().no_output.store(true, Ordering::Relaxed);
         k.c.tick(t0);
         assert!(k.c.no_output(t0));
-        let after = t0 + Duration::from_millis(VOLUME_FLASH_MS as u64 + 50);
+        let after = t0 + Duration::from_millis(FLASH_MS as u64 + 50);
         k.c.tick(after);
         assert!(!k.c.no_output(after));
     }
@@ -443,7 +442,7 @@ mod controller_tests {
         };
         let t0 = Instant::now();
         k.c.apply(AudioAction::Volume(false), false, t0, |_, _| {});
-        let after = t0 + Duration::from_millis(VOLUME_FLASH_MS as u64 + 50);
+        let after = t0 + Duration::from_millis(FLASH_MS as u64 + 50);
         k.c.tick(after);
         assert_eq!(k.saved(), [failed(Setting::Volume)]);
         k.c.apply(AudioAction::ToggleMute, false, after, |_, _| {});

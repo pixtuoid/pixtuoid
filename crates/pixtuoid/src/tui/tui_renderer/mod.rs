@@ -85,7 +85,7 @@ struct Chrome {
     /// Transient volume readout (percent) after
     /// [`VOLUME_UP`](crate::panels::keys::VOLUME_UP) or
     /// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN); `None` past
-    /// [`crate::audio::VOLUME_FLASH_MS`].
+    /// [`crate::audio::FLASH_MS`].
     volume_flash: Option<u8>,
     weather: pixtuoid_scene::sky::WeatherPolicy,
     motion: pixtuoid_scene::anim::Motion,

@@ -165,18 +165,19 @@ pub(crate) fn activate_os(pid: i32) -> bool {
             let criteria = format!("[pid={pid}] focus");
             run_detached("swaymsg", &[criteria.as_str()])
         }
-        LinuxFocusChannel::Hyprland => {
-            // Lua, which `dispatch` evaluates
-            // (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/advanced-configuration/using-hyprctl.md#dispatch>).
-            let focus = format!("hl.dsp.focus({{ window = \"pid:{pid}\" }})");
-            run_detached("hyprctl", &["dispatch", &focus])
-        }
+        LinuxFocusChannel::Hyprland => run_detached("hyprctl", &["dispatch", &hyprland_focus(pid)]),
         LinuxFocusChannel::Niri => niri_window_id(pid).is_some_and(|id| {
             let id = id.to_string();
             run_detached("niri", &["msg", "action", "focus-window", "--id", &id])
         }),
         LinuxFocusChannel::X11 => x11_activate(pid).unwrap_or(false),
     }
+}
+
+/// The Lua `hyprctl dispatch` evaluates to focus `pid`'s window
+/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/advanced-configuration/using-hyprctl.md#dispatch>).
+fn hyprland_focus(pid: i32) -> String {
+    format!("hl.dsp.focus({{ window = \"pid:{pid}\" }})")
 }
 
 /// Run a compositor IPC command with EVERY stdio stream nulled, and report
@@ -248,6 +249,14 @@ mod tests {
         let windows: serde_json::Value = serde_json::from_str(NIRI_WINDOWS).unwrap();
         assert_eq!(niri_window_of(&windows, 4242), None);
         assert_eq!(niri_window_of(&serde_json::json!({"Err": "x"}), 4242), None);
+    }
+
+    #[test]
+    fn hyprland_is_asked_in_lua_for_the_pids_window() {
+        assert_eq!(
+            hyprland_focus(4242),
+            r#"hl.dsp.focus({ window = "pid:4242" })"#
+        );
     }
 
     #[test]

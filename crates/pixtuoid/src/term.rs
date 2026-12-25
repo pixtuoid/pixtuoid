@@ -9,8 +9,8 @@
 //! SGR back — a truecolor terminal echoes the RGB triple, a 256-color one
 //! downsamples it, and one that can't even parse the query stays silent.
 //! `$COLORTERM=truecolor` (the terminal declaring itself) is honored purely to
-//! skip the round-trip, and `$PIXTUOID_NO_TRUECOLOR_WARN` is an explicit user
-//! override; neither is a heuristic.
+//! skip the round-trip, and [`NO_WARN_ENV`] is an explicit user override;
+//! neither is a heuristic.
 
 /// How long [`query_tty`] waits for a reply. Each query ends on a request the
 /// terminal answers last ([`DA1`], or the graphics probe's device status), so
@@ -31,13 +31,13 @@ fn colorterm_is_truecolor(colorterm: Option<&str>) -> bool {
 /// The variable that silences the truecolor warning.
 pub(crate) const NO_WARN_ENV: &str = "PIXTUOID_NO_TRUECOLOR_WARN";
 
-/// The values of `$PIXTUOID_NO_TRUECOLOR_WARN` that suppress the warning,
+/// The values of [`NO_WARN_ENV`] that suppress the warning,
 /// case-insensitive and trimmed.
 const SUPPRESS_TOKENS: [&str; 4] = ["1", "true", "yes", "on"];
 
-/// True iff `$PIXTUOID_NO_TRUECOLOR_WARN` is set to one of [`SUPPRESS_TOKENS`].
+/// True iff [`NO_WARN_ENV`] is set to one of [`SUPPRESS_TOKENS`].
 /// Everything else — including an empty value — is NOT suppressed, so a
-/// leftover `PIXTUOID_NO_TRUECOLOR_WARN=` doesn't silently kill the warning.
+/// variable left empty doesn't silently kill the warning.
 fn truecolor_warn_suppressed(suppress_env: Option<&str>) -> bool {
     suppress_env
         .map(str::trim)

@@ -101,8 +101,11 @@ fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
 /// path, which comes back kernel-canonicalized from the fd probe and is
 /// deliberately not matched on.
 fn pid_for_session(sessions_root: &Path, uuid: &str) -> Option<i32> {
-    let shared = shared_app_servers(sessions_root.parent()?);
-    live_codex_rollout_ids(sessions_root)?.focus_pid_but(uuid, &shared)
+    pid_in(&live_codex_rollout_ids(sessions_root)?, sessions_root, uuid)
+}
+
+fn pid_in(live: &ProbeSnapshot, sessions_root: &Path, uuid: &str) -> Option<i32> {
+    live.focus_pid_but(uuid, &shared_app_servers(sessions_root.parent()?))
 }
 
 /// Bounds Codex's pid record, a few short fields.
@@ -213,13 +216,13 @@ mod tests {
             "2026/06/10/rollout-2026-06-10T08-00-00-{UUID}.jsonl"
         ));
         let clicked = |holders: &[i32]| {
-            ProbeSnapshot::from_open_fd_pairs(
+            let live = ProbeSnapshot::from_open_fd_pairs(
                 &root,
                 holders.iter().map(|&p| (p, path.clone())),
                 is_rollout_filename,
                 codex_id_from_path,
-            )
-            .focus_pid_but(UUID, &shared_app_servers(home.path()))
+            );
+            pid_in(&live, &root, UUID)
         };
         assert_eq!(clicked(&[SERVER]), Some(SERVER), "no server is recorded");
         let state = home.path().join("app-server-daemon");

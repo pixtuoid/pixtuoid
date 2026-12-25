@@ -67,7 +67,7 @@ pub fn run() -> Result<()> {
     // Rather than guess truecolor from a $TERM allowlist, ASK the terminal
     // (DECRQSS) when $COLORTERM hasn't declared it, and only WARN — never gate on
     // Unix (Windows hard-gates VT separately in `tui::mod`).
-    // $PIXTUOID_NO_TRUECOLOR_WARN is the escape hatch for a terminal we can't
+    // `NO_WARN_ENV` is the escape hatch for a terminal we can't
     // auto-detect. The query runs only inside `warn_zone`, so a healthy truecolor
     // session pays nothing.
     if crate::term::warn_zone(
@@ -82,8 +82,8 @@ pub fn run() -> Result<()> {
             "⚠ pixtuoid: your terminal didn't confirm truecolor support — the \
              pixel-art office renders in 24-bit color and may look wrong. Use a \
              truecolor terminal (Windows Terminal, iTerm2, Ghostty, Alacritty, kitty, \
-             WezTerm), run `pixtuoid doctor` to check, or set \
-             PIXTUOID_NO_TRUECOLOR_WARN=1 to silence."
+             WezTerm), run `pixtuoid doctor` to check, or set {}=1 to silence.",
+            crate::term::NO_WARN_ENV
         );
     }
     let file_log = is_run_tui || matches!(&cmd, Cmd::Floating { .. });

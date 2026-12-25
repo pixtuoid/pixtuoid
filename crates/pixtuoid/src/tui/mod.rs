@@ -1775,7 +1775,7 @@ mod apply_key_action_tests {
         std::fs::write(&h.config_path, "not = [valid").unwrap();
         h.apply(KeyAction::AdjustVolume(false));
         let faded = std::time::Instant::now()
-            + std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+            + std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
         assert_eq!(h.audio_ctl.tick(faded), None, "the readout has faded");
         h.settle();
         let footer = h.footer();
@@ -1800,8 +1800,7 @@ mod apply_key_action_tests {
             }),
             ("the volume's flush", |h| {
                 h.apply(KeyAction::AdjustVolume(false));
-                let faded =
-                    std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+                let faded = std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
                 h.audio_ctl.tick(std::time::Instant::now() + faded);
             }),
         ];
