@@ -30,14 +30,15 @@ const VERTEX_BYTES: u64 = (VERTEX_FLOATS * std::mem::size_of::<f32>()) as u64;
 /// Two triangles a quad.
 const QUAD_VERTICES: u32 = 6;
 
-/// The adapter to draw with: a GPU, else a software one, which wgpu
-/// [sorts last](https://github.com/gfx-rs/wgpu/blob/wgpu-v30.0.1/wgpu-core/src/instance.rs#L586-L603).
+/// The adapter to draw with: a GPU, else a software one.
 pub(super) fn adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> anyhow::Result<wgpu::Adapter> {
     pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        // An ambient window has no reason to wake a discrete GPU.
+        // An ambient window has no reason to wake a discrete GPU. Without a
+        // preference wgpu wouldn't sort the software adapters last
+        // (https://github.com/gfx-rs/wgpu/blob/wgpu-v30.0.1/wgpu-core/src/instance.rs#L571-L603).
         power_preference: wgpu::PowerPreference::LowPower,
         force_fallback_adapter: false,
         compatible_surface: surface,
