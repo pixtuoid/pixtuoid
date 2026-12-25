@@ -658,9 +658,9 @@ fn paint_piece(
         PieceKind::Neon {
             at,
             tube,
-            hue,
+            edge,
             interior,
-        } => paint_neon(at, [tube, hue, interior], Pen::for_pack(scale, pack), buf),
+        } => paint_neon(at, [tube, edge, interior], Pen::for_pack(scale, pack), buf),
         PieceKind::Clock { at, reading, hand } => {
             paint_clock(at, reading, hand, pack, &recolours.art, scale, buf);
         }
@@ -1309,7 +1309,7 @@ fn paint_door(at: Point, frame: usize, pack: &OfficeArt, scale: RenderScale, buf
 /// pixels of its hue.
 fn paint_neon(
     at: Bounds,
-    [tube, hue, interior]: [crate::sprite::Rgb; 3],
+    [tube, edge, interior]: [crate::sprite::Rgb; 3],
     pen: Pen,
     buf: &mut RgbBuffer,
 ) {
@@ -1329,13 +1329,13 @@ fn paint_neon(
     let border = pen.art(crate::layout::NEON_PANEL_BORDER).0;
     let ring = |buf: &mut RgbBuffer, i: u16, c| {
         let (x, y, w, h) = (x + i, y + i, w - 2 * i, h - 2 * i);
-        for edge in [
+        for side in [
             rect(x, y, w, 1),
             rect(x, y + h - 1, w, 1),
             rect(x, y, 1, h),
             rect(x + w - 1, y, 1, h),
         ] {
-            pen.fill(buf, edge, c);
+            pen.fill(buf, side, c);
         }
     };
     if border == 1 {
@@ -1343,10 +1343,10 @@ fn paint_neon(
         return;
     }
     let core = border / 2;
-    ring(buf, core - 1, hue);
+    ring(buf, core - 1, edge);
     ring(buf, core, tube);
     if core + 1 < border {
-        ring(buf, core + 1, hue);
+        ring(buf, core + 1, edge);
     }
 }
 

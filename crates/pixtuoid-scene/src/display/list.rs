@@ -321,9 +321,9 @@ pub(crate) fn fingerprint(kind: &PieceKind) -> u64 {
         PieceKind::Neon {
             at,
             tube,
-            hue,
+            edge,
             interior,
-        } => (at, tube, hue, interior).hash(&mut h),
+        } => (at, tube, edge, interior).hash(&mut h),
         PieceKind::Clock { at, reading, hand } => (at, reading, hand).hash(&mut h),
         // The body follows from `at` and `key`.
         PieceKind::Character {
@@ -490,7 +490,7 @@ pub(crate) enum PieceKind {
     Neon {
         at: Bounds,
         tube: crate::sprite::Rgb,
-        hue: crate::sprite::Rgb,
+        edge: crate::sprite::Rgb,
         interior: crate::sprite::Rgb,
     },
     /// The wall clock's dial from its top-left `at`, its hands at `reading`.

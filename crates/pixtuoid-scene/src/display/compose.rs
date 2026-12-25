@@ -999,7 +999,7 @@ fn push_fixture(
                 PieceKind::Neon {
                     at: b,
                     tube: look.tube,
-                    hue: look.halo,
+                    edge: look.edge,
                     interior: look.interior,
                 },
             ));

@@ -4205,7 +4205,7 @@ fn the_neon_glow_takes_its_tubes_hue() {
         scale: RenderScale::from(pack.max_density_variant()),
     };
     for neon in [
-        crate::floor::NeonLevels::CALM,
+        crate::floor::NeonLevels::RUNNING,
         crate::floor::NeonLevels::ALERT,
         crate::floor::NeonLevels {
             alert: 0.5,
@@ -4217,11 +4217,11 @@ fn the_neon_glow_takes_its_tubes_hue() {
             ..empty_frame(&layout)
         };
         let list = list_at(&frame, office, 23);
-        let hue = list
+        let edge = list
             .pieces()
             .iter()
             .find_map(|p| match p.kind {
-                PieceKind::Neon { hue, .. } => Some(hue),
+                PieceKind::Neon { edge, .. } => Some(edge),
                 _ => None,
             })
             .expect("the sign is drawn");
@@ -4230,7 +4230,61 @@ fn the_neon_glow_takes_its_tubes_hue() {
             .iter()
             .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
             .map(|l| l.view.tint());
-        assert_eq!(glow, Some(hue), "{neon:?}");
+        assert_eq!(glow, Some(edge), "{neon:?}");
+    }
+}
+
+/// Nothing in the sign outshines its tube, so a starved sign is dark whole
+/// and a stutter's flash lights it whole.
+#[test]
+fn no_part_of_the_sign_outshines_its_tube() {
+    let theme = crate::theme::theme_by_name("normal").expect("theme");
+    let pack = test_office();
+    let layout = lively_office();
+    let scale = RenderScale::from(pack.max_density_variant());
+    let office = Office {
+        layout: &layout,
+        pack: &pack,
+        theme,
+        scale,
+    };
+    let luma = crate::sprite::Rgb::lightness;
+    for neon in [
+        crate::floor::NeonLevels::RUNNING,
+        crate::floor::NeonLevels::FLASH,
+        crate::floor::NeonLevels::CALM,
+        crate::floor::NeonLevels::VACANT,
+    ] {
+        let frame = SimFrame {
+            neon,
+            ..empty_frame(&layout)
+        };
+        let list = list_at(&frame, office, 23);
+        let sign = list
+            .pieces()
+            .iter()
+            .find(|p| matches!(p.kind, PieceKind::Neon { .. }))
+            .expect("the sign is drawn");
+        let mut buf = RgbBuffer::filled(
+            scale.to_buffer(layout.buf_w),
+            scale.to_buffer(layout.buf_h),
+            crate::sprite::Rgb { r: 0, g: 0, b: 0 },
+        );
+        paint_piece(
+            &sign.kind,
+            &pack,
+            list.recolours(),
+            scale,
+            &mut CutawayCache::default(),
+            &mut buf,
+        );
+        let brightest = buf
+            .as_slice()
+            .iter()
+            .copied()
+            .max_by(|&a, &b| luma(a).total_cmp(&luma(b)));
+        let tube = crate::floor::neon_look(neon, theme).tube;
+        assert_eq!(brightest, Some(tube), "{neon:?}");
     }
 }
 
