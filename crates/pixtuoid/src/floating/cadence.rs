@@ -59,6 +59,13 @@ impl FrameClock {
         }
     }
 
+    /// [`set_occluded`](Self::set_occluded), from whether [winit has the window
+    /// minimized](winit::window::Window::is_minimized). Where it can't tell
+    /// (`None`), the window may be seen, so it paints on.
+    pub(crate) fn set_minimized(&mut self, minimized: Option<bool>, now: Instant) {
+        self.set_occluded(minimized == Some(true), now);
+    }
+
     /// The redraw a [`Due::Paint`] asked for has come.
     pub(crate) fn answered(&mut self) {
         self.unanswered = false;
@@ -240,6 +247,16 @@ mod tests {
         clock.answered();
         let shown = deadline - REST_TICK / 2;
         assert_eq!(clock.poll(shown, None), (None, shown + PAINT_FRAME));
+    }
+
+    #[test]
+    fn only_a_window_known_to_be_minimized_is_held_back() {
+        let t0 = Instant::now();
+        for (minimized, held) in [(Some(true), true), (Some(false), false), (None, false)] {
+            let mut clock = FrameClock::new(t0);
+            clock.set_minimized(minimized, t0);
+            assert_eq!(clock.occluded(), held, "{minimized:?}");
+        }
     }
 
     /// An occluded window paints nothing, however busy its office, but hears

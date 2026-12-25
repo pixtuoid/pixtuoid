@@ -781,8 +781,8 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                 if cfg!(windows)
                     && let Some(window) = &self.window
                 {
-                    let minimized = window.is_minimized() == Some(true);
-                    self.clock.set_occluded(minimized, Instant::now());
+                    let minimized = window.is_minimized();
+                    self.clock.set_minimized(minimized, Instant::now());
                 }
                 self.request_redraw();
             }

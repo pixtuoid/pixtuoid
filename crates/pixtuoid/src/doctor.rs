@@ -1484,6 +1484,9 @@ mod tests {
             assert!(bucket(label).contains(theirs), "{theirs} is {label}: {s}");
             assert_eq!(s.matches(theirs).count(), 1, "and nothing else: {s}");
         }
+        for probed in ["cc\u{b7}claude-code", "cx\u{b7}codex", "gk\u{b7}grok"] {
+            assert_eq!(s.matches(probed).count(), 1, "a probe is a channel: {s}");
+        }
         assert!(!s.contains("openclaw"), "daemons are excluded: {s}");
         assert!(s.contains(crate::focus::KNOWN_MISSES), "{s}");
     }
