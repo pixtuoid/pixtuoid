@@ -449,7 +449,7 @@ command = "/hand/written/pixtuoid-hook"
 
     #[test]
     #[cfg(windows)]
-    fn hook_command_emits_bare_exec_form_with_source_flag_on_windows() {
+    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
         let cmd = hook_command(std::path::Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
         assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codex");
     }

@@ -152,8 +152,8 @@ fn running_exe_dir() -> Result<PathBuf> {
 /// `which` is PATHEXT-aware on Windows, so `npm i -g pixtuoid` (which
 /// materialises `pixtuoid-hook.cmd`, `.ps1` and an extensionless sh script in
 /// the global bin dir) resolves to a NON-PE before the real `pixtuoid-hook.exe`
-/// that the same install placed beside `pixtuoid.exe` — and every
-/// `EmbedAbsolute` target spawns the embedded path WITHOUT a shell, so the hook
+/// that the same install placed beside `pixtuoid.exe` — and Claude Code
+/// spawns the embedded path WITHOUT a shell (`claude::hook_entry`), so the hook
 /// silently never fires. Rejecting the shim lets the exe-sibling arm answer.
 ///
 /// `exe_extension` is a parameter (fed [`std::env::consts::EXE_EXTENSION`]) so

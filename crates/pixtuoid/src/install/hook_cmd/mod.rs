@@ -47,7 +47,7 @@ pub(crate) fn shell_single_quote(s: &str) -> String {
 /// fork for that strategy.
 ///
 /// - **Unix**: env-prefix form [`SOURCE_ENV`]`=<source> '<path>'`.
-/// - **Windows**: BARE exec form `<path> --source <source>` — cmd.exe can't
+/// - **Windows**: BARE form `<path> --source <source>` — cmd.exe can't
 ///   express the env-prefix, so the source rides the shim's `--source` flag and a
 ///   space/metacharacter path tries its DOS 8.3 short form (`windows_short_path`).
 ///

@@ -1411,7 +1411,7 @@ fn a_torn_owned_primary_reads_installed_until_a_disconnect_replaces_it() {
 /// The fallback's ONE marker-carrier that is not the shim path: kimi ships no
 /// `_pixtuoid` sentinel, so where the embedded path happens not to name us its only
 /// trace is the UPPERCASE `PIXTUOID_SOURCE=kimi` — which is why `config_mentions_us`
-/// folds case. Unix-only by construction: Windows uses the bare exec form, so there
+/// folds case. Unix-only by construction: Windows uses the bare form, so there
 /// a marker-less path leaves no trace and the probe answers "not ours" (safe — it
 /// under-reports on a CORRUPT config rather than inventing "install broken").
 #[cfg(unix)]

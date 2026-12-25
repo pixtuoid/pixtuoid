@@ -10,12 +10,12 @@
 //!   regex, and a malformed one never runs, blocking the gating PreToolUse
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1076-L1077>,
 //!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/unevaluable.go#L62-L88>).
-//! - `timeout` is OMITTED: it is in MILLISECONDS, and running past it BLOCKS the
-//!   user's prompt or tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L146-L147>, `#L967-L970`).
+//! - `timeout` is OMITTED, for Reasonix's own 5 s: running past either BLOCKS the
+//!   user's prompt or tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L95-L102>, `#L967-L970`).
 //! - SHELL form: a hook that can't START blocks them too (`#L962-L965`), so exec
-//!   form would refuse every one once the shim is gone, while a shell exits
-//!   non-zero, which only warns. Without `shell`, a command that is no absolute path
-//!   resolves inside the plugin root
+//!   form would refuse every one once the shim is gone. A shell starts, and of its
+//!   exit codes only 2 blocks (`#L974-L977`). Without `shell`, a command that is no
+//!   absolute path resolves inside the plugin root
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_posix_script.go#L26-L30>).
 //! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L446-L447>).
@@ -216,8 +216,9 @@ pub(crate) fn detect_installed() -> bool {
         || pixtuoid_core::platform::go_user_home_dir().is_some_and(|h| h.join(HOME_DIR).exists())
 }
 
-/// The shell [`shell_hook_command`] writes for: `auto` is `sh` on Unix, but Git Bash
-/// or PowerShell on Windows
+/// The shell [`shell_hook_command`] writes for: `auto` is `sh` on Unix
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1408>),
+/// but Git Bash or PowerShell on Windows
 /// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L380-L383>).
 const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
 
@@ -543,6 +544,29 @@ mod tests {
         let v = verify_schema(&rendered);
         assert!(v.issues.is_empty(), "{:?}", v.issues);
         assert_eq!(v.shim, ShimRef::Absolute(PathBuf::from(shim)));
+    }
+
+    #[test]
+    fn a_shim_that_is_gone_exits_with_a_code_reasonix_lets_through() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        for dir in [tmp.path().to_path_buf(), tmp.path().join("gone")] {
+            let command = hook_command(&dir.join(io::hook_sibling_name()), false).unwrap();
+            #[cfg(unix)]
+            let out = std::process::Command::new("sh")
+                .args(["-c", &command])
+                .output();
+            // The line Reasonix hands `cmd.exe`, unescaped
+            // (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_compat.go#L111-L113>).
+            #[cfg(windows)]
+            let out = {
+                use std::os::windows::process::CommandExt;
+                std::process::Command::new("cmd.exe")
+                    .raw_arg(format!("/d /s /c \"{command}\""))
+                    .output()
+            };
+            let code = out.unwrap().status.code();
+            assert!(code.is_some_and(|c| c != 2), "{command} exited {code:?}");
+        }
     }
 
     #[test]

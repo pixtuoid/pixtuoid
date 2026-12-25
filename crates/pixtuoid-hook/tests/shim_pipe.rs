@@ -171,7 +171,7 @@ async fn codewhale_event_mode_builds_payload_from_env_and_ignores_stdin() {
 async fn codex_cmd_c_invocation_of_hook_command_stamps_source() {
     // Reproduces codex's Windows hook spawn, which is the layer that defeats a
     // QUOTED path: codex's Command::arg escapes inner quotes and cmd.exe then
-    // mangles it, so the installer must emit the BARE exec form. CARGO_BIN_EXE has
+    // mangles it, so the installer must emit the BARE form. CARGO_BIN_EXE has
     // no spaces on CI, i.e. this pins the bare form's working case only.
     let name = format!(r"\\.\pipe\pixtuoid-test-cmdc-{}", std::process::id());
     let mut server = ServerOptions::new()
