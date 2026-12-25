@@ -2,9 +2,6 @@
 //! for the terminal's answer, and tmux's passthrough, which kitty's images
 //! ride too.
 
-#[cfg(unix)]
-use super::CellSize;
-
 /// How an escape reaches the terminal: as written, or inside tmux's
 /// passthrough (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>), which takes the
 /// escape's own ESCs doubled (<https://github.com/tmux/tmux/blob/3.8/input.c#L683-L699>).
@@ -97,8 +94,18 @@ pub(crate) struct Answer {
     pub(crate) kitty: bool,
     /// The device attributes list SIXEL.
     pub(crate) sixel: bool,
-    /// The first well-formed cell size reported, in points from some iTerm2s.
-    pub(crate) cell: Option<CellSize>,
+    /// The first well-formed cell size reported.
+    pub(crate) cell: Option<ReportedCell>,
+}
+
+/// A cell's size as the terminal reports it: some iTerm2s do in points, so only
+/// `probe::detected`, which names them, makes a [`CellSize`](super::CellSize) of
+/// one.
+#[cfg(unix)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReportedCell {
+    pub(crate) w: u16,
+    pub(crate) h: u16,
 }
 
 /// Where the [`Reader`] is in an escape sequence: the DEC parser's states
@@ -213,7 +220,7 @@ impl Reader {
                     let cell = number(h)
                         .zip(number(w))
                         .filter(|&(h, w)| h > 0 && w > 0)
-                        .map(|(h, w)| CellSize { w, h });
+                        .map(|(h, w)| ReportedCell { w, h });
                     self.answer.cell = self.answer.cell.or(cell);
                 }
             }
@@ -309,7 +316,7 @@ mod tests {
                 Answer {
                     kitty: true,
                     sixel: true,
-                    cell: Some(CellSize { w: 17, h: 41 }),
+                    cell: Some(ReportedCell { w: 17, h: 41 }),
                 },
                 true
             )
@@ -377,7 +384,7 @@ mod tests {
             read(31, b"\x1b[6;7;14t\x1bgarbage...\x1b[?64;5c\x1b[0n"),
             (
                 Answer {
-                    cell: Some(CellSize { w: 14, h: 7 }),
+                    cell: Some(ReportedCell { w: 14, h: 7 }),
                     ..Answer::default()
                 },
                 true

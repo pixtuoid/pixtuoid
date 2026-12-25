@@ -6,7 +6,7 @@
 
 use ratatui::backend::{Backend, CrosstermBackend, WindowSize};
 
-use super::wire::{self, Answer, Passthrough, Question, Reader};
+use super::wire::{self, Answer, Passthrough, Question, Reader, ReportedCell};
 use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv, env_set};
 
 /// The capability query's kitty image: kitty's own example's id
@@ -243,11 +243,14 @@ fn detected(answer: &Answer, hints: &EnvHints, window: Option<WindowSize>) -> De
     // (<https://github.com/gnachman/iTerm2/commit/a064a1ca48>). The window's
     // cell is then twice the answer.
     let in_points =
-        |cell: &CellSize| divided.is_some_and(|d| d.w / 2 >= cell.w && d.h / 2 >= cell.h);
+        |cell: &ReportedCell| divided.is_some_and(|d| d.w / 2 >= cell.w && d.h / 2 >= cell.h);
     // Inside tmux the window counts tmux's cell, 16x32 until it learns one
     // (<https://github.com/tmux/tmux/blob/3.8a/window.c#L414-L417>), so it
     // says nothing about the terminal's answer.
-    let answered = answer.cell.filter(|cell| tmux || !in_points(cell));
+    let answered = answer
+        .cell
+        .filter(|cell| tmux || !in_points(cell))
+        .map(|ReportedCell { w, h }| CellSize { w, h });
     Detected {
         protocol: pick.map(Pick::protocol),
         named: pick == Some(Pick::Iterm2(Iterm2Sign::Name)),
@@ -413,14 +416,14 @@ mod tests {
 
     #[test]
     fn an_answer_is_in_points_only_when_both_its_sides_are() {
-        for cell in [CellSize { w: 9, h: 9 }, CellSize { w: 4, h: 18 }] {
+        for (w, h) in [(9, 9), (4, 18)] {
             let a = Answer {
-                cell: Some(cell),
+                cell: Some(ReportedCell { w, h }),
                 ..Answer::default()
             };
             assert_eq!(
                 detected(&a, &hints("xterm", ""), window_9x18()).cell,
-                Some(cell)
+                Some(CellSize { w, h })
             );
         }
     }

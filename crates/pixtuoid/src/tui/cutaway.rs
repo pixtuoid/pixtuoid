@@ -229,8 +229,8 @@ impl TileCutaway {
     }
 
     /// Whether a `window` that divides into another cell still has the plan's,
-    /// as Ghostty's may after a resize that adds no row: it holds its cells at
-    /// that size and not one more.
+    /// as Ghostty's may after a resize that adds no row
+    /// ([`CellSize::of_window`]): it holds its cells at that size and not one more.
     fn only_resized(&self, window: WindowSize) -> bool {
         let (cells, px) = (window.columns_rows, window.pixels);
         let holds = |cell: u16, cells: u16, px: u16| {
