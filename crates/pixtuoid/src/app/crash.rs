@@ -99,7 +99,6 @@ fn extract_panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
 /// Low enough for a signed-out user, who reaches the form through a login link
 /// that encodes this one again: GitHub refuses a URL past a limit it doesn't state
 /// (<https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/creating-an-issue#creating-an-issue-from-a-url-query>).
-/// Measured on 2026-12-25 with every character of the text escaped.
 const MAX_URL_LEN: usize = 4000;
 
 /// Ends a trace the link has no room for.
@@ -108,16 +107,16 @@ const TRUNCATED: &str = "...truncated";
 /// The bug form's link, with what a public issue may show filled in. The panic
 /// message isn't: a formatted one can hold any path, name or text of the user's.
 fn build_issue_url(version: &str, location: &str, backtrace: &str) -> String {
-    let place = public_place(location);
+    let public = public_location(location);
     // With blank issues off, a link that names no form opens the template picker
     // and loses its text (https://github.com/orgs/community/discussions/148713).
     let mut url = format!(
         "{}/issues/new?template=bug_report.yml&title={}&version={}&logs={}",
         pixtuoid_scene::hit::REPO_URL,
-        percent_encode(&format!("Crash at {place}")),
+        percent_encode(&format!("Crash at {public}")),
         percent_encode(version),
         percent_encode(&format!(
-            "{}/{}\n{place}\n\n",
+            "{}/{}\n{public}\n\n",
             std::env::consts::OS,
             std::env::consts::ARCH
         )),
@@ -144,7 +143,7 @@ fn build_issue_url(version: &str, location: &str, backtrace: &str) -> String {
 /// default (<https://doc.rust-lang.org/cargo/reference/profiles.html#trim-paths>).
 /// An absolute path in neither layout below keeps no folder, since any of them
 /// could be the user's.
-fn public_place(location: &str) -> String {
+fn public_location(location: &str) -> String {
     let parts: Vec<&str> = location.split(['/', '\\']).collect();
     let absolute = parts[0].is_empty() || parts[0].ends_with(':');
     let first = match parts.as_slice() {
@@ -460,8 +459,8 @@ mod tests {
     }
 
     #[test]
-    fn the_issue_link_shortens_every_absolute_place() {
-        for (location, place) in [
+    fn the_issue_link_shortens_every_absolute_location() {
+        for (location, public) in [
             ("crates/app/src/c.rs:1:2", "crates/app/src/c.rs:1:2"),
             (
                 "/home/ada/.cargo/registry/src/index/dep-1.0.0/src/a/b.rs:1:2",
@@ -487,12 +486,12 @@ mod tests {
             ("/home/ada/src/app/target/out/gen.rs:1:2", "gen.rs:1:2"),
             ("/home/ada/registry/src/gen.rs:1:2", "gen.rs:1:2"),
         ] {
-            let place = percent_encode(place);
+            let public = percent_encode(public);
             for location in [location, &location.replace('/', "\\")] {
                 let url = build_issue_url("0.4.0", location, "bt");
                 for before in ["title=Crash%20at%20", "%0A"] {
                     assert!(
-                        url.contains(&format!("{before}{place}")),
+                        url.contains(&format!("{before}{public}")),
                         "{location}: {url}"
                     );
                 }
