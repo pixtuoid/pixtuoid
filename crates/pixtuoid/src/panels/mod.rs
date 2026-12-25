@@ -294,8 +294,10 @@ pub(crate) fn mouse_ladder(
         PointerEvent::Move => office.moved(),
         PointerEvent::Release => match office.release().filter(|_| modal == ModalMouse::Office) {
             Some(HitAction::Focus(id)) => {
-                if let Some(slot) = cx.scene.and_then(|scene| scene.agents.get(&id)) {
-                    (cx.focus)(slot);
+                if let Some(scene) = cx.scene
+                    && let Some(slot) = scene.agents.get(&id)
+                {
+                    (cx.focus)(crate::focus::focus_target(scene, slot));
                 }
             }
             Some(HitAction::Pet(kind)) => office.pet(kind),
@@ -1129,7 +1131,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
                 .dashboard_focus()
                 .and_then(|id| cx.snapshot.agents.get(&id))
             {
-                (cx.focus)(slot);
+                (cx.focus)(crate::focus::focus_target(cx.snapshot, slot));
             }
         }
         KeyAction::ToggleConnection => {
@@ -2787,6 +2789,19 @@ mod mouse_tests {
             carried
         };
         let url = pixtuoid_scene::hit::REPO_URL;
+        let child = AgentId::from_parts("claude-code", "agent-a");
+        let mut family = scene_of(id);
+        let mut subagent = family.agents[&id].clone();
+        (subagent.agent_id, subagent.parent_id) = (child, Some(id));
+        family.agents.insert(child, subagent);
+        assert_eq!(
+            release(HitAction::Focus(child), Some(&family)),
+            Carried {
+                focused: vec![id],
+                ..Carried::default()
+            },
+            "a subagent is reached through its session"
+        );
         assert_eq!(
             release(HitAction::Focus(id), Some(&scene)),
             Carried {

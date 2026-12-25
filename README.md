@@ -80,7 +80,7 @@ Then:
 2. Press <kbd>s</kbd> and connect your agent CLI — pixtuoid sets it up for you, and `pixtuoid doctor` checks it if something's off.
 3. Start that agent in another terminal — a coworker walks in from the elevator within a second.
 
-<kbd>Tab</kbd> agent dashboard · <kbd>t</kbd> themes, and the look where the terminal draws the cutaway · <kbd>m</kbd> sound · click a coworker to bring its terminal to the front · <kbd>?</kbd> every other key
+<kbd>Tab</kbd> agent dashboard · <kbd>t</kbd> themes, and the look where the terminal draws the cutaway · <kbd>m</kbd> sound · click a coworker to bring its terminal, or its session in the Claude desktop app, to the front · <kbd>?</kbd> every other key
 
 **More ways to install** are on the **[install guide ↗](https://pixtuoid.dev/#install)**.
 
