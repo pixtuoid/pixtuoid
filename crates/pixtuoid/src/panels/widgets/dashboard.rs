@@ -9,15 +9,18 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::{Overflow, Panel, marquee_or_truncate, source_badge_span, to_color};
-use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow, RowState};
+use super::{Overflow, Panel, SOURCE_TAG_W, marquee_or_truncate, source_tag, to_color};
+use crate::panels::dashboard::{DASHBOARD_VIEWPORT_ROWS, DashboardFrame, DashboardRow};
+use pixtuoid_scene::display::text::{cells, one_line};
+use pixtuoid_scene::footer::FooterTone;
 use pixtuoid_scene::theme::Theme;
 
-const LABEL_W: usize = 32;
 /// The floor cell of an unseated agent, on no floor yet.
 const UNSEATED: &str = "—";
-const STATE_W: usize = 28;
 const POPUP_W: u16 = 76;
+/// A row's cells beside its two texts, which halve the rest: the source's tag
+/// with its gap, ` F1  `, and the state's sign with its gap.
+const FIXED_W: usize = SOURCE_TAG_W + " ".len() + " F1  ".len() + "x ".len();
 
 pub(crate) fn paint_dashboard(
     f: &mut ratatui::Frame<'_>,
@@ -50,6 +53,9 @@ pub(crate) fn paint_dashboard(
         return;
     }
 
+    let Some(inner_w) = Panel::inner_width(bounds, POPUP_W) else {
+        return;
+    };
     let title = format!(
         " Agents ({})  [\u{2191}\u{2193} \u{2190}\u{2192} {} \u{23ce} esc] ",
         rows.len(),
@@ -61,7 +67,10 @@ pub(crate) fn paint_dashboard(
     let selected_idx = selected.and_then(|s| rows.iter().position(|r| r.agent_id == s));
     let list: Vec<Line<'static>> = rows
         .iter()
-        .map(|row| dashboard_line(row, selected == Some(row.agent_id), now, theme))
+        .map(|row| {
+            let is_selected = selected == Some(row.agent_id);
+            dashboard_line(row, is_selected, now, inner_w, theme)
+        })
         .collect();
     Panel {
         title: Some(&title),
@@ -82,8 +91,11 @@ fn dashboard_line(
     row: &DashboardRow,
     is_selected: bool,
     now: SystemTime,
+    inner_w: u16,
     theme: &Theme,
 ) -> Line<'static> {
+    let texts_w = usize::from(inner_w).saturating_sub(FIXED_W);
+    let name_w = texts_w / 2;
     let prefix = match (row.depth, row.collapsed, row.child_count) {
         (0, _, 0) => "  ".to_string(),
         (0, true, _) => "▸ ".to_string(),
@@ -100,29 +112,23 @@ fn dashboard_line(
     let shown = if is_selected {
         std::borrow::Cow::Owned(row.name.to_string())
     } else {
-        let room = LABEL_W.saturating_sub(prefix.chars().count() + count.chars().count());
+        let room = name_w.saturating_sub(usize::from(cells(&prefix) + cells(&count)));
         row.name.fit(u16::try_from(room).unwrap_or(u16::MAX))
     };
-    let name = format!("{prefix}{shown}{count}");
-    let label_cell = format!(
-        "{:<LABEL_W$}",
-        marquee_or_truncate(&name, LABEL_W, is_selected, now)
-    );
+    let mut label_cell =
+        marquee_or_truncate(&format!("{prefix}{shown}{count}"), name_w, is_selected, now);
+    // By cells: a format width pads by chars, and a wide one takes two cells.
+    label_cell.extend(std::iter::repeat_n(
+        ' ',
+        name_w.saturating_sub(cells(&label_cell).into()),
+    ));
 
-    use pixtuoid_scene::display::text::one_line;
-    use pixtuoid_scene::footer::{FooterTone, RungKind};
-    let (kind, text) = match &row.state {
-        RowState::Running(Some(detail)) => (RungKind::Running, one_line(detail)),
-        RowState::Running(None) => (RungKind::Running, "running".to_string()),
-        RowState::RequiresAction(Some(reason)) => (RungKind::RequiresAction, one_line(reason)),
-        RowState::RequiresAction(None) => (RungKind::RequiresAction, "requires action".to_string()),
-        RowState::Idle => (RungKind::Idle, "idle".to_string()),
-    };
-    let color = FooterTone::Rung(kind).rgb(theme);
-    let glyph = kind.glyph();
+    let text = (row.doing.as_deref()).map_or_else(|| row.state.word().to_lowercase(), one_line);
+    let color = FooterTone::Rung(row.state).rgb(theme);
     let state_cell = format!(
-        "{glyph} {}",
-        marquee_or_truncate(&text, STATE_W, is_selected, now)
+        "{} {}",
+        row.state.glyph(),
+        marquee_or_truncate(&text, texts_w - name_w, is_selected, now)
     );
 
     let base = if is_selected {
@@ -133,8 +139,10 @@ fn dashboard_line(
 
     let badge_tag = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
 
+    let [marker, tag] = source_tag(badge_tag, theme);
     Line::from(vec![
-        source_badge_span(badge_tag, theme),
+        marker,
+        tag,
         Span::raw(" "),
         Span::styled(label_cell, base.fg(to_color(color))),
         Span::styled(
@@ -155,25 +163,33 @@ mod tests {
     use super::*;
     use pixtuoid_core::AgentId;
     use pixtuoid_core::state::ActivityState;
+    use pixtuoid_scene::footer::RungKind;
     use pixtuoid_scene::nameplate::{Nameplate, Namesakes};
     use pixtuoid_scene::theme::NORMAL;
     use std::sync::Arc;
 
+    /// The name's cells in a full panel.
+    const NAME_W: usize = (POPUP_W as usize - FIXED_W) / 2;
+
     /// The row of a lone agent labelled `label`.
-    fn make_row(source: &str, state: RowState, label: &str) -> DashboardRow {
+    fn make_row(source: &str, state: (RungKind, Option<&str>), label: &str) -> DashboardRow {
         let slot = slot_with(ActivityState::Idle, label);
         row_named(source, state, Namesakes::of([&slot]).nameplate(&slot))
     }
 
-    fn row_named(source: &str, state: RowState, name: Nameplate) -> DashboardRow {
+    fn row_named(
+        source: &str,
+        (state, doing): (RungKind, Option<&str>),
+        name: Nameplate,
+    ) -> DashboardRow {
         DashboardRow {
             agent_id: AgentId::from_transcript_path("/x.jsonl"),
-            parent_id: None,
             depth: 0,
             name,
             source: Arc::from(source),
             floor: Some(0),
             state,
+            doing: doing.map(Arc::from),
             child_count: 0,
             collapsed: false,
         }
@@ -181,10 +197,10 @@ mod tests {
 
     #[test]
     fn the_floor_cell_reads_the_floor_or_a_dash_while_unseated() {
-        let mut row = make_row("cc", RowState::Idle, "cc\u{b7}a");
+        let mut row = make_row("cc", (RungKind::Idle, None), "cc\u{b7}a");
         let cell = |row: &DashboardRow| {
-            let line = dashboard_line(row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-            line.spans[3].content.to_string()
+            let line = dashboard_line(row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
+            line.spans[4].content.to_string()
         };
         assert_eq!(cell(&row), " F1  ");
         row.floor = None;
@@ -196,10 +212,10 @@ mod tests {
     #[test]
     fn a_lone_label_just_past_the_column_keeps_its_source_prefix() {
         let label = format!("cc\u{b7}{}", "r".repeat(28));
-        let row = make_row("cc", RowState::Idle, &label);
-        let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-        let cell = line.spans[2].content.to_string();
-        let room = LABEL_W - 2;
+        let row = make_row("cc", (RungKind::Idle, None), &label);
+        let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
+        let cell = line.spans[3].content.to_string();
+        let room = NAME_W - 2;
         assert_eq!(
             cell.trim_start(),
             label.chars().take(room).collect::<String>()
@@ -219,10 +235,10 @@ mod tests {
         for agent in [&a, &b] {
             let name = namesakes.nameplate(agent);
             let tail = name.suffix().expect("a namesake's suffix").tail();
-            let row = row_named("cc", RowState::Idle, name);
-            let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-            let cell = line.spans[2].content.to_string();
-            assert_eq!(cell.chars().count(), LABEL_W, "{cell:?}");
+            let row = row_named("cc", (RungKind::Idle, None), name);
+            let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
+            let cell = line.spans[3].content.to_string();
+            assert_eq!(cell.chars().count(), NAME_W, "{cell:?}");
             assert!(cell.ends_with(&tail), "{cell:?}");
             assert!(cell.trim_start().starts_with("cc\u{b7}a-very"), "{cell:?}");
             cells.push(cell);
@@ -232,8 +248,8 @@ mod tests {
 
     #[test]
     fn dashboard_line_badge_uses_source_color_and_is_never_reversed() {
-        let row = make_row("codex", RowState::Running(None), "cxagent");
-        let line = dashboard_line(&row, true, SystemTime::UNIX_EPOCH, &NORMAL);
+        let row = make_row("codex", (RungKind::Running, None), "cxagent");
+        let line = dashboard_line(&row, true, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
         let badge = &line.spans[0];
         assert_eq!(
             badge.style.fg,
@@ -246,41 +262,44 @@ mod tests {
         );
     }
 
+    /// A row wears its state: the name in its tone, then its sign and, on one
+    /// line, what the agent does, or the state's word where nothing names it.
     #[test]
-    fn dashboard_line_name_tinted_by_state() {
-        let row = make_row("cc", RowState::Running(None), "agent");
-        let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-        assert_eq!(
-            line.spans[2].style.fg,
-            Some(to_color(NORMAL.ui.label_running)),
-            "running: name must be tinted label_running"
-        );
-
-        let row = make_row(
-            "cc",
-            RowState::RequiresAction(Some(Arc::from("permission"))),
-            "agent",
-        );
-        let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-        assert_eq!(
-            line.spans[2].style.fg,
-            Some(to_color(NORMAL.ui.label_requires_action)),
-            "requires-action: name must be tinted label_requires_action"
-        );
-
-        let row = make_row("cc", RowState::Idle, "agent");
-        let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-        assert_eq!(
-            line.spans[2].style.fg,
-            Some(to_color(NORMAL.ui.label_idle)),
-            "idle: name must be tinted label_idle"
-        );
+    fn a_row_reads_its_state_and_wears_its_tone() {
+        let ui = &NORMAL.ui;
+        for (state, doing, reads, tone) in [
+            (RungKind::Running, None, "running", ui.label_running),
+            (
+                RungKind::Running,
+                Some("cd a\nb"),
+                "cd a b",
+                ui.label_running,
+            ),
+            (
+                RungKind::RequiresAction,
+                None,
+                "requires action",
+                ui.label_requires_action,
+            ),
+            (
+                RungKind::RequiresAction,
+                Some("allow\r\nthis"),
+                "allow this",
+                ui.label_requires_action,
+            ),
+            (RungKind::Idle, None, "idle", ui.label_idle),
+        ] {
+            let row = make_row("cc", (state, doing), "agent");
+            let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
+            assert_eq!(line.spans[3].style.fg, Some(to_color(tone)), "{reads}");
+            assert_eq!(line.spans[5].content, format!("{} {reads}", state.glyph()));
+        }
     }
 
     #[test]
     fn dashboard_line_selected_reverses_name_and_state_not_badge() {
-        let row = make_row("cc", RowState::Running(None), "agent");
-        let line = dashboard_line(&row, true, SystemTime::UNIX_EPOCH, &NORMAL);
+        let row = make_row("cc", (RungKind::Running, None), "agent");
+        let line = dashboard_line(&row, true, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
         assert!(
             !line.spans[0]
                 .style
@@ -289,14 +308,14 @@ mod tests {
             "badge must not be reversed"
         );
         assert!(
-            line.spans[2]
+            line.spans[3]
                 .style
                 .add_modifier
                 .contains(Modifier::REVERSED),
             "name must be reversed when selected"
         );
         assert!(
-            line.spans[4]
+            line.spans[5]
                 .style
                 .add_modifier
                 .contains(Modifier::REVERSED),
@@ -306,58 +325,36 @@ mod tests {
 
     #[test]
     fn dashboard_line_unknown_source_falls_back_without_panic() {
-        let row = make_row("not-a-source", RowState::Idle, "mystery");
-        let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-        let badge = &line.spans[0];
-        assert!(
-            badge.content.contains("??"),
-            "unknown source badge must contain '??', got: {}",
-            badge.content
-        );
+        let row = make_row("not-a-source", (RungKind::Idle, None), "mystery");
+        let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
+        let (marker, tag) = (&line.spans[0], &line.spans[1]);
+        assert_eq!(tag.content, "??", "an unknown source's tag");
         assert_eq!(
-            badge.style.fg,
+            marker.style.fg,
             Some(to_color(NORMAL.ui.label_idle)),
             "unknown source badge fg must fall back to label_idle"
         );
-    }
-
-    /// A multi-line tool detail and reason keep their words apart, as on the
-    /// tooltip card.
-    #[test]
-    fn a_rows_multi_line_detail_keeps_its_words_apart() {
-        for (state, shown) in [
-            (RowState::Running(Some(Arc::from("cd a\nb"))), "cd a b"),
-            (
-                RowState::RequiresAction(Some(Arc::from("allow\r\nthis"))),
-                "allow this",
-            ),
-        ] {
-            let row = make_row("cc", state, "agent");
-            let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-            let cell = line.spans[4].content.to_string();
-            assert!(cell.contains(shown), "{cell:?}");
-        }
     }
 
     #[test]
     fn dashboard_line_selected_long_field_scrolls_unselected_truncates() {
         let long = "a-very-long-agent-name-that-far-exceeds-the-label-budget-here";
         let detail = "Edit: some/very/long/path/to/a/file/that/overflows.rs";
-        let row = make_row("cc", RowState::Running(Some(Arc::from(detail))), long);
-        let unsel = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, &NORMAL);
-        let name_unsel = unsel.spans[2].content.to_string();
-        assert_eq!(name_unsel.chars().count(), LABEL_W, "{name_unsel:?}");
+        let row = make_row("cc", (RungKind::Running, Some(detail)), long);
+        let unsel = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
+        let name_unsel = unsel.spans[3].content.to_string();
+        assert_eq!(name_unsel.chars().count(), NAME_W, "{name_unsel:?}");
         assert!(
             long.starts_with(name_unsel.trim()),
             "unselected long name must be cut to the column: {name_unsel:?}"
         );
         let t0 = SystemTime::UNIX_EPOCH;
         let t1 = SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(3000);
-        let sel0 = dashboard_line(&row, true, t0, &NORMAL);
-        let sel1 = dashboard_line(&row, true, t1, &NORMAL);
+        let sel0 = dashboard_line(&row, true, t0, POPUP_W, &NORMAL);
+        let sel1 = dashboard_line(&row, true, t1, POPUP_W, &NORMAL);
         let (n0, n1) = (
-            sel0.spans[2].content.to_string(),
-            sel1.spans[2].content.to_string(),
+            sel0.spans[3].content.to_string(),
+            sel1.spans[3].content.to_string(),
         );
         assert!(
             !n0.contains('\u{2026}'),
@@ -365,9 +362,97 @@ mod tests {
         );
         assert_ne!(n0, n1, "selected name must animate across time");
         let (s0, s1) = (
-            sel0.spans[4].content.to_string(),
-            sel1.spans[4].content.to_string(),
+            sel0.spans[5].content.to_string(),
+            sel1.spans[5].content.to_string(),
         );
         assert_ne!(s0, s1, "selected state must animate across time");
+    }
+
+    /// The row reading `mark` as a screen `cols` wide shows it.
+    fn shown(frame: &DashboardFrame, mark: &str, cols: u16, now: SystemTime) -> String {
+        const ROWS: u16 = 24;
+        let mut term =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(cols, ROWS)).unwrap();
+        term.draw(|f| {
+            paint_dashboard(f, frame, now, f.area(), &NORMAL);
+        })
+        .unwrap();
+        let buf = term.backend().buffer();
+        (0..ROWS)
+            .map(|y| (0..cols).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .find(|line| line.contains(mark))
+            .expect("the agent's row")
+            .trim_end()
+            .to_owned()
+    }
+
+    /// An agent walking out reads so, as on its badge and in the footer's
+    /// count, whatever it last waited on.
+    #[test]
+    fn a_leaving_agents_row_reads_exiting() {
+        use crate::panels::dashboard::{DashboardFolds, build_dashboard_rows};
+        let reason = Some(Arc::from("permission"));
+        let mut slot = slot_with(ActivityState::RequiresAction { reason }, "leaving");
+        slot.exiting_at = Some(SystemTime::UNIX_EPOCH);
+        let mut scene = pixtuoid_core::SceneState::uniform(16);
+        scene.agents.insert(slot.agent_id, slot);
+        let frame = DashboardFrame {
+            open: true,
+            rows: build_dashboard_rows(&scene, &DashboardFolds::default()),
+            ..Default::default()
+        };
+        let line = shown(&frame, "leaving", 80, SystemTime::UNIX_EPOCH);
+        let glyph = RungKind::Exiting.glyph();
+        assert!(line.ends_with(&format!("{glyph} exiting")), "{line}");
+    }
+
+    /// A name in wide characters takes the cells its column has, so the
+    /// columns after it stay under its neighbours'.
+    #[test]
+    fn a_wide_names_row_lines_up_with_its_neighbours() {
+        let row =
+            |label: &str, detail: &str| make_row("cc", (RungKind::Running, Some(detail)), label);
+        let frame = DashboardFrame {
+            open: true,
+            rows: vec![row("cc\u{b7}web", "plain"), row("cc\u{b7}项目", "wide")],
+            ..Default::default()
+        };
+        let floor_at = |detail| {
+            let line = shown(&frame, detail, 80, SystemTime::UNIX_EPOCH);
+            let at = line.find("F1").expect("the floor's cell");
+            line[..at].chars().count()
+        };
+        assert_eq!(floor_at("wide"), floor_at("plain"));
+    }
+
+    /// A detail longer than its column says so on a resting row, and on the
+    /// selected one scrolls to its end, whatever width the panel has.
+    #[test]
+    fn a_long_detail_is_marked_as_cut_or_scrolls_to_its_end() {
+        use super::super::{MARQUEE_END_PAUSE_MS, MARQUEE_MS_PER_CHAR};
+        const DETAIL: &str = "Edit: /Users/dev/web/src/checkout/cart.rs";
+        let row = |label: &str| DashboardRow {
+            agent_id: AgentId::from_transcript_path(label),
+            ..make_row("cc", (RungKind::Running, Some(DETAIL)), label)
+        };
+        let rows = vec![row("resting"), row("chosen")];
+        let frame = DashboardFrame {
+            open: true,
+            selected: Some(rows[1].agent_id),
+            rows,
+            scroll: 0,
+        };
+        // At least one whole cycle, in steps that cannot miss the hold at the tail.
+        let cycle = 2 * (MARQUEE_END_PAUSE_MS + DETAIL.len() as u64 * MARQUEE_MS_PER_CHAR);
+        // From the full panel down to a small desktop window's.
+        for cols in [200, 76, 72, 60, 55, 40] {
+            let resting = shown(&frame, "resting", cols, SystemTime::UNIX_EPOCH);
+            assert!(resting.ends_with('\u{2026}'), "{cols} cells: {resting}");
+            let ends = (0..cycle)
+                .step_by(MARQUEE_END_PAUSE_MS as usize)
+                .map(|ms| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms))
+                .any(|now| shown(&frame, "chosen", cols, now).ends_with("cart.rs"));
+            assert!(ends, "{cols} cells: the file's name never shows");
+        }
     }
 }

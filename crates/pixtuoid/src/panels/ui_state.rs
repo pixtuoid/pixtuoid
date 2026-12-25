@@ -60,6 +60,13 @@ pub struct VersionPopupFrame {
 }
 
 impl RenderFrames {
+    /// Every panel closed: a still's.
+    pub(crate) fn closed() -> &'static Self {
+        static CLOSED: std::sync::LazyLock<RenderFrames> =
+            std::sync::LazyLock::new(RenderFrames::default);
+        &CLOSED
+    }
+
     /// Its panels as `paint_overlays` draws them,
     /// the version popup at `popup_scale` ([`popup_whole`] for a painter with
     /// no animation of its own) and `host_keys` after the help's shared rows.
@@ -81,11 +88,18 @@ impl RenderFrames {
             onboarding: &self.onboarding,
         }
     }
+
+    /// Whether a panel is open, and so takes the keys: the version popup by
+    /// its state, not its scale, since the keys leave it before it has closed.
+    pub(crate) fn any_open(&self) -> bool {
+        self.overlays(popup_whole(self.version_popup.open), &[])
+            .any_open()
+    }
 }
 
 /// The version popup's scale for a painter that draws it whole, with no
 /// animation of its own.
-pub fn popup_whole(open: bool) -> f32 {
+pub(crate) fn popup_whole(open: bool) -> f32 {
     if open { 1.0 } else { 0.0 }
 }
 
@@ -331,7 +345,8 @@ impl UiState {
         self.dashboard.open = !self.dashboard.open;
         if self.dashboard.open {
             let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected = dashboard::reanchor_selection(&rows, self.dashboard.selected);
+            self.dashboard.selected =
+                dashboard::reanchor_selection(scene, &rows, self.dashboard.selected);
         }
     }
 
@@ -344,16 +359,14 @@ impl UiState {
         self.dashboard.selected = dashboard::move_selection(&rows, self.dashboard.selected, delta);
     }
 
-    /// `←/h`: on a child, collapse its parent and move the cursor up to the
-    /// (now collapsed) root so it stays visible; on a root, collapse it.
+    /// `←/h`: collapse the root the selection is under, or is.
     pub(crate) fn dashboard_fold_left(&mut self, scene: &SceneState) {
         let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
         if let Some(sel) = self.dashboard.selected
-            && let Some(row) = rows.iter().find(|r| r.agent_id == sel)
+            && let Some(at) = rows.iter().position(|r| r.agent_id == sel)
+            && let Some(root) = rows[..=at].iter().rfind(|r| r.depth == 0)
         {
-            let root = row.parent_id.unwrap_or(sel);
-            self.dashboard.folds.fold_all([root]);
-            self.dashboard.selected = Some(root);
+            self.dashboard.folds.fold_all([root.agent_id]);
         }
     }
 
@@ -361,24 +374,19 @@ impl UiState {
     pub(crate) fn dashboard_fold_right(&mut self, scene: &SceneState) {
         let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
         if let Some(sel) = self.dashboard.selected
-            && rows
-                .iter()
-                .any(|r| r.agent_id == sel && r.parent_id.is_none())
+            && rows.iter().any(|r| r.agent_id == sel && r.depth == 0)
         {
             self.dashboard.folds.unfold_all([sel]);
         }
     }
 
     /// [`keys::DASHBOARD_FOLD_ALL`](super::keys::DASHBOARD_FOLD_ALL): fold-all / unfold-all toggle
-    /// across every root.
+    /// across every root that has subagents.
     pub(crate) fn dashboard_fold_all(&mut self, scene: &SceneState) {
-        let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-        let roots: Vec<_> = rows
-            .iter()
-            .filter(|r| r.parent_id.is_none())
-            .map(|r| r.agent_id)
-            .collect();
-        let any_expanded = rows.iter().any(|r| r.parent_id.is_none() && !r.collapsed);
+        let mut roots = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
+        roots.retain(|r| r.depth == 0 && r.child_count > 0);
+        let any_expanded = roots.iter().any(|r| !r.collapsed);
+        let roots = roots.iter().map(|r| r.agent_id);
         if any_expanded {
             self.dashboard.folds.fold_all(roots);
         } else {
@@ -466,6 +474,19 @@ impl UiState {
             || self.connection.open
     }
 
+    /// Show every row of an onboarding card still typing them out; whether it
+    /// was. Until it has, the card names neither the CLIs a confirm connects
+    /// nor the key that confirms.
+    pub(crate) fn show_onboarding_rows(&mut self) -> bool {
+        let shown = super::widgets::rows_shown_after(self.onboarding_ui.rows.len());
+        let typing = |opened: &Instant| opened.elapsed() < shown;
+        let Some(opened) = self.onboarding_opened_at.filter(typing) else {
+            return false;
+        };
+        self.onboarding_opened_at = Some(Instant::now().checked_sub(shown).unwrap_or(opened));
+        true
+    }
+
     /// Confirm/skip both end the overlay the same way: card gone, close fade
     /// armed from the open ramp's current dim.
     pub(crate) fn close_onboarding(&mut self) {
@@ -497,7 +518,8 @@ impl UiState {
         // Re-anchor the selection by AgentId — an agent may have exited.
         let dashboard_frame = if self.dashboard.open {
             let rows = dashboard::build_dashboard_rows(scene, &self.dashboard.folds);
-            self.dashboard.selected = dashboard::reanchor_selection(&rows, self.dashboard.selected);
+            self.dashboard.selected =
+                dashboard::reanchor_selection(scene, &rows, self.dashboard.selected);
             self.dashboard.scroll = dashboard::clamp_scroll(
                 &rows,
                 self.dashboard.selected,

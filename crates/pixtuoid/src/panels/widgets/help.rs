@@ -20,9 +20,8 @@ const ROW_INDENT: &str = "  ";
 /// key's names the look too where the picker offers one.
 fn rows(host: &[Shortcut], look_offered: bool) -> Vec<Shortcut> {
     let mut rows = vec![
-        shortcut(keys::QUIT, "quit"),
-        shortcut("Ctrl+C", "quit"),
-        shortcut(keys::PAUSE, "pause / resume"),
+        shortcut(format!("{} Ctrl+C Esc", keys::QUIT), "quit"),
+        shortcut(keys::PAUSE, "pause / play"),
     ];
     #[cfg(feature = "audio")]
     rows.extend([
@@ -42,8 +41,7 @@ fn rows(host: &[Shortcut], look_offered: bool) -> Vec<Shortcut> {
         shortcut(keys::DASHBOARD, "agent dashboard"),
         shortcut(keys::SOURCES, "sources (connect / health)"),
         shortcut(keys::HELP, "toggle this overlay"),
-        shortcut("\u{2191} \u{2193} j k", "switch floor"),
-        shortcut("PgUp / PgDn", "switch floor"),
+        shortcut("\u{2191} \u{2193} j k PgUp/Dn", "switch floor"),
         shortcut("click agent", "focus its terminal"),
         shortcut(
             format!("{} (dashboard)", keys::DASHBOARD_FOCUS),

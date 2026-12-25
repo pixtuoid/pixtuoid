@@ -1498,6 +1498,28 @@ mod apply_key_action_tests {
         assert!(!h.connected.is_connected("codex"));
     }
 
+    /// Enter before the card has shown its rows only shows them, so it never
+    /// connects a CLI the card has not named; the next Enter connects them.
+    #[test]
+    fn enter_shows_the_onboardings_rows_before_it_connects_them() {
+        let mut h = Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["codex"]));
+        h.apply(KeyAction::OnboardingConfirm);
+        assert!(
+            h.ui.running_job.is_none(),
+            "Enter connected a row the card had not shown"
+        );
+        let card = h.frame();
+        assert!(
+            card.contains(name("codex")) && card.contains("enter connect"),
+            "{card}"
+        );
+
+        h.apply(KeyAction::OnboardingConfirm);
+        assert!(h.ui.running_job.is_some(), "the rows it shows connect");
+        h.open_gate(false);
+        h.settle();
+    }
+
     #[test]
     fn confirming_onboarding_connects_the_checked_rows_and_opens_their_gate() {
         // A flag-only row: connecting a target-bearing source would install into the
@@ -1512,6 +1534,7 @@ mod apply_key_action_tests {
             selected: 0,
         });
         h.run_job = crate::panels::run_job;
+        h.ui.show_onboarding_rows();
         h.apply(KeyAction::OnboardingConfirm);
         h.settle();
         assert!(!h.ui.onboarding_open());
@@ -1535,6 +1558,7 @@ mod apply_key_action_tests {
                 let mut h =
                     Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&["dsh"]));
                 h.run_job = crate::panels::run_job;
+                h.ui.show_onboarding_rows();
                 h.apply(KeyAction::OnboardingConfirm);
                 h.settle();
                 assert!(h.connected.is_connected("dsh"));
@@ -1764,6 +1788,7 @@ mod apply_key_action_tests {
         let mut h = Harness::onboarding(crate::panels::welcome::WelcomeUi::from_ids(&[
             "codex", "kimi",
         ]));
+        h.ui.show_onboarding_rows();
         h.apply(KeyAction::OnboardingConfirm);
         assert!(h.ui.onboarding_open() && h.ui.modal().onboarding_busy);
         let frame = h.frame();
@@ -1997,6 +2022,25 @@ mod apply_key_action_tests {
                 assert_eq!(h.frame().contains("Enter to close"), open, "{paused}");
             }
         }
+    }
+
+    /// A paused office stands still as a hung one would, so the footer's pause
+    /// hint says what the key does next.
+    #[test]
+    fn a_paused_offices_footer_no_longer_offers_to_pause() {
+        let mut h = Harness::new();
+        let running = h.footer();
+        assert!(running.contains("[p]ause"), "{running}");
+
+        h.apply(KeyAction::TogglePause);
+        let paused = h.footer();
+        assert!(
+            paused.contains("[p]") && !paused.contains("[p]ause"),
+            "the way back, not a second pause: {paused}"
+        );
+
+        h.apply(KeyAction::TogglePause);
+        assert_eq!(h.footer(), running);
     }
 
     /// `delete -` on either `-1` makes Up behave as Down. The panels are

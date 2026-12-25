@@ -5,7 +5,8 @@
 use std::time::{Duration, SystemTime};
 
 use super::{
-    Overflow, Panel, marquee_or_truncate, marquee_window, source_badge_span, to_color, wrap_options,
+    Overflow, Panel, SOURCE_TAG_W, marquee_or_truncate, marquee_window, source_tag, to_color,
+    wrap_options,
 };
 
 use crate::panels::connection::{
@@ -20,13 +21,16 @@ use ratatui::text::{Line, Span};
 const CONNECTION_POPUP_W: u16 = 66;
 /// The name's cell: as much of the name as [`NAME_FIT`] holds, then its [`GAP`].
 const NAME_W: usize = 13;
-/// What follows the badge and the name, so a cut name still stands apart from
+/// What follows the tag and the name, so a cut name still stands apart from
 /// its state glyph.
 const GAP: &str = " ";
 const NAME_FIT: usize = NAME_W - GAP.len();
-/// The CLI column: the badge, its gap and the name's cell.
-const CLI_W: usize = "[cc]".len() + GAP.len() + NAME_W;
+/// The CLI column: the source's tag, its gap and the name's cell.
+const CLI_W: usize = SOURCE_TAG_W + GAP.len() + NAME_W;
 const CONN_W: usize = 15;
+/// A sign and its gap, before a state's word; the health flag's slot is one
+/// too, blank on a healthy row.
+const SIGN_W: usize = 2;
 /// The left indent of the panel's text rows; the detail's right margin mirrors it.
 const INDENT: &str = "  ";
 
@@ -71,7 +75,7 @@ pub(crate) fn paint_connection_panel(
     let list: Vec<Line<'static>> = rows
         .iter()
         .enumerate()
-        .map(|(i, (row, live))| connection_line(row, live, selected == i, now, theme))
+        .map(|(i, (row, live))| connection_line(row, live, selected == i, now, inner_w, theme))
         .collect();
 
     let title = format!("Sources \u{2014} {}/esc close", keys::SOURCES);
@@ -174,6 +178,7 @@ fn connection_line(
     live: &LiveInfo,
     is_selected: bool,
     now: SystemTime,
+    inner_w: u16,
     theme: &Theme,
 ) -> Line<'static> {
     let prefix = if is_selected { "\u{25b8} " } else { "  " };
@@ -192,8 +197,7 @@ fn connection_line(
         (None, ConnState::Disconnected) => ('\u{25cb}', "disconnected", theme.ui.label_idle),
         (None, ConnState::NoCli { .. }) => ('\u{2014}', "no CLI", theme.ui.label_idle),
     };
-    // glyph + space (2) + text padded to CONN_W - 2.
-    let conn_cell = format!("{c_glyph} {:<width$}", c_text, width = CONN_W - 2);
+    let conn_cell = format!("{c_glyph} {:<width$}", c_text, width = CONN_W - SIGN_W);
 
     let (l_glyph, l_text, l_color) = if live.dead {
         (
@@ -252,6 +256,10 @@ fn connection_line(
         marquee_or_truncate(row.display_name, NAME_FIT, is_selected, now)
     );
 
+    let live_w =
+        usize::from(inner_w).saturating_sub(INDENT.len() + CLI_W + CONN_W + SIGN_W + SIGN_W);
+    let l_text = marquee_or_truncate(&l_text, live_w, is_selected, now);
+
     // A fixed 2-col slot — blank rather than absent, to keep the Live column
     // aligned. SEPARATE from the Connection column on purpose: ConnState is the
     // lifecycle, health is the sub-state it annotates.
@@ -261,9 +269,11 @@ fn connection_line(
         "  "
     };
 
+    let [marker, tag] = source_tag(badge_tag, theme);
     Line::from(vec![
         Span::raw(prefix),
-        source_badge_span(badge_tag, theme),
+        marker,
+        tag,
         Span::raw(GAP),
         Span::styled(name_cell, base.fg(to_color(theme.ui.tooltip_text))),
         Span::styled(conn_cell, base.fg(to_color(c_color))),
@@ -321,13 +331,14 @@ mod tests {
             &LiveInfo::default(),
             true,
             SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
             &NORMAL,
         );
         let badge = &line.spans[1];
         assert_eq!(badge.style.fg, Some(to_color(NORMAL.source.codex)));
         assert!(!badge.style.add_modifier.contains(Modifier::REVERSED));
         assert!(
-            line.spans[3]
+            line.spans[4]
                 .style
                 .add_modifier
                 .contains(Modifier::REVERSED)
@@ -361,6 +372,7 @@ mod tests {
                 &LiveInfo::default(),
                 false,
                 SystemTime::UNIX_EPOCH,
+                CONNECTION_POPUP_W,
                 &NORMAL,
             );
             let n = line.spans.len();
@@ -407,6 +419,7 @@ mod tests {
                 &LiveInfo::default(),
                 selected,
                 SystemTime::UNIX_EPOCH,
+                CONNECTION_POPUP_W,
                 &NORMAL,
             );
             let text: Vec<char> = line.spans.iter().flat_map(|s| s.content.chars()).collect();
@@ -435,6 +448,7 @@ mod tests {
             &LiveInfo::default(),
             false,
             SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
             &NORMAL,
         );
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
@@ -464,9 +478,16 @@ mod tests {
             dead: false,
             in_flight: None,
         };
-        let line = connection_line(&r, &live, false, SystemTime::UNIX_EPOCH, &NORMAL);
+        let line = connection_line(
+            &r,
+            &live,
+            false,
+            SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
+            &NORMAL,
+        );
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-        assert!(text.contains("[cc]"));
+        assert!(text.contains("\u{258c}cc"));
         assert!(text.contains("connected"));
         assert!(text.contains("2 agents"));
         assert!(text.contains("3s ago"));
@@ -481,11 +502,18 @@ mod tests {
                 dead: false,
                 in_flight: None,
             };
-            connection_line(&r, &live, false, SystemTime::UNIX_EPOCH, &NORMAL)
-                .spans
-                .iter()
-                .map(|s| s.content.as_ref())
-                .collect()
+            connection_line(
+                &r,
+                &live,
+                false,
+                SystemTime::UNIX_EPOCH,
+                CONNECTION_POPUP_W,
+                &NORMAL,
+            )
+            .spans
+            .iter()
+            .map(|s| s.content.as_ref())
+            .collect()
         };
 
         let stopped = cell(LiveFacet::Daemon(None));
@@ -538,7 +566,14 @@ mod tests {
             dead: true,
             in_flight: None,
         };
-        let line = connection_line(&r, &live, false, SystemTime::UNIX_EPOCH, &NORMAL);
+        let line = connection_line(
+            &r,
+            &live,
+            false,
+            SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
+            &NORMAL,
+        );
         let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
         assert!(text.contains("transport died"));
     }
@@ -558,6 +593,7 @@ mod tests {
             },
             false,
             SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
             &NORMAL,
         );
         let t1: String = one.spans.iter().map(|s| s.content.as_ref()).collect();
@@ -581,9 +617,10 @@ mod tests {
             &LiveInfo::default(),
             false,
             SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
             &NORMAL,
         );
-        let name_unsel = unsel.spans[3].content.to_string();
+        let name_unsel = unsel.spans[4].content.to_string();
         assert!(
             name_unsel.contains('\u{2026}'),
             "unselected long name must ellipsize: {name_unsel:?}"
@@ -594,12 +631,21 @@ mod tests {
             &LiveInfo::default(),
             true,
             SystemTime::UNIX_EPOCH,
+            CONNECTION_POPUP_W,
             &NORMAL,
         )
-        .spans[3]
+        .spans[4]
             .content
             .to_string();
-        let n1 = connection_line(&r, &LiveInfo::default(), true, t1, &NORMAL).spans[3]
+        let n1 = connection_line(
+            &r,
+            &LiveInfo::default(),
+            true,
+            t1,
+            CONNECTION_POPUP_W,
+            &NORMAL,
+        )
+        .spans[4]
             .content
             .to_string();
         assert!(
@@ -662,7 +708,7 @@ mod tests {
                 "{h} rows paint the footer:\n{}",
                 screen.join("\n")
             );
-            let shown = screen.iter().filter(|l| l.contains("[cx]")).count();
+            let shown = screen.iter().filter(|l| l.contains("\u{258c}cx")).count();
             if shown > 0 {
                 assert!(
                     squash(&screen.concat()).contains(&squash(&result)),
@@ -727,5 +773,40 @@ mod tests {
         let screen = painted(&frame, 100, 30).concat();
         assert!(screen.contains("Codex CLI: connect failed"), "{screen}");
         assert!(!squash(&screen).contains(&squash(&detail)), "{screen}");
+    }
+
+    /// A live word the column can't hold says it was cut, as the CLI's name does.
+    #[test]
+    fn a_cut_live_word_ends_in_an_ellipsis_on_a_narrow_panel() {
+        let live = LiveInfo {
+            facet: daemon_facet(1, DaemonState::Down),
+            dead: false,
+            in_flight: None,
+        };
+        let frame = ConnectionFrame {
+            open: true,
+            // The first row is the selected one, so the gateway's rests.
+            rows: vec![
+                (
+                    row("claude", "cc", ConnState::Connected),
+                    LiveInfo::default(),
+                ),
+                (row("openclaw", "ok", ConnState::Connected), live),
+            ],
+            ..Default::default()
+        };
+        let word = pixtuoid_scene::neon_sign::gateway_label(DaemonState::Down);
+        for cols in [70, 55] {
+            let screen = painted(&frame, cols, 24);
+            let line = screen
+                .iter()
+                .find(|l| l.contains("\u{258c}ok"))
+                .expect("the gateway's row")
+                .trim_end();
+            assert!(
+                line.ends_with(word) || line.ends_with('\u{2026}'),
+                "cut with no mark at {cols} columns: {line:?}"
+            );
+        }
     }
 }

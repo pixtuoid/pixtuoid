@@ -93,7 +93,7 @@ fn cluster_cells(cluster: &str) -> u16 {
 const HALFWIDTH_SOUND_MARKS: [char; 2] = ['\u{ff9e}', '\u{ff9f}'];
 
 /// Each grapheme cluster of `text` that takes a cell, and the cells it takes.
-pub(crate) fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
+pub fn clusters(text: &str) -> impl Iterator<Item = (&str, u16)> {
     text.graphemes(true)
         .map(|cluster| (cluster, cluster_cells(cluster)))
         .filter(|&(_, n)| n > 0)

@@ -10,6 +10,8 @@ use pixtuoid_scene::look::RenderInputs;
 use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::screen::Screen;
 
+use crate::panels::ui_state::RenderFrames;
+
 /// Renders the live office to a reusable `RgbBuffer`. One per window — keeping it
 /// alive across frames is what keeps walks/poses continuous (no walk-flash).
 #[derive(Debug)]
@@ -308,7 +310,7 @@ impl OfficeRenderer {
     }
 
     /// The status-footer model for the current scene, with the office's
-    /// `F{floor}/{floors}`. `budget` is the caller's column budget ([`footer_budget`](super::overlays::footer_budget) at
+    /// `F{floor}/{floors}` and `frames`' warning and keys. `budget` is the caller's column budget ([`footer_budget`](super::overlays::footer_budget) at
     /// the live width).
     pub fn footer(
         &self,
@@ -316,12 +318,12 @@ impl OfficeRenderer {
         budget: u16,
         audio_audible: bool,
         volume_flash: Option<u8>,
-        warning: Option<&str>,
+        frames: &RenderFrames,
     ) -> FooterModel {
         let floor_scene = self.session.footer_scene(scene);
         let inputs = FooterInputs::new(
             &floor_scene,
-            crate::panels::widgets::footer_context(scene, audio_audible, volume_flash, warning),
+            crate::panels::widgets::footer_context(scene, audio_audible, volume_flash, frames),
         );
         build_footer(&inputs, budget)
     }
@@ -1005,11 +1007,11 @@ mod tests {
         assert!(renderer.carrying());
         assert_eq!(renderer.release(away), None, "a drop clicks nothing");
         assert!(!renderer.carrying());
-        let help = crate::panels::ui_state::RenderFrames {
+        let help = RenderFrames {
             help_open: true,
             ..Default::default()
         };
-        let closed = crate::panels::OverlayFrame::closed();
+        let closed = RenderFrames::closed().overlays(0.0, &[]);
         assert!(renderer.tooltip_shows(true, &closed));
         assert!(
             !renderer.tooltip_shows(true, &help.overlays(0.0, &[])),
@@ -1122,7 +1124,7 @@ mod tests {
             },
         );
         let text: String = renderer
-            .footer(&scene, u16::MAX, false, None, None)
+            .footer(&scene, u16::MAX, false, None, RenderFrames::closed())
             .segments
             .iter()
             .map(|s| s.text.as_str())
@@ -1191,12 +1193,13 @@ mod tests {
         let mut scene = SceneState::new([8; pixtuoid_core::state::MAX_FLOORS]);
         let slot = running_on("/p/a.jsonl", 0, 0);
         scene.agents.insert(slot.agent_id, slot);
-        let warning = crate::panels::ui_state::footer_warning(&[], &[], &["cc"]);
+        let drifted = RenderFrames {
+            warning: crate::panels::ui_state::footer_warning(&[], &[], &["cc"]),
+            ..Default::default()
+        };
         let budget = footer_budget(960, glyph_cell(2));
-        let calm = renderer.footer(&scene, budget, true, None, None).text();
-        let warned = renderer
-            .footer(&scene, budget, true, None, warning.as_deref())
-            .text();
+        let line = |frames| renderer.footer(&scene, budget, true, None, frames).text();
+        let (calm, warned) = (line(RenderFrames::closed()), line(&drifted));
         assert!(warned.contains("decode drift: cc·"), "{warned}");
         assert!(!calm.contains("decode drift"), "{calm}");
     }

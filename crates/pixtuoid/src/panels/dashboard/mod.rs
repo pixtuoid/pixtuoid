@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use pixtuoid_core::AgentId;
-use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, SceneState, ScopeTree, ToolUse};
+use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, SceneState, ScopeTree};
+use pixtuoid_scene::footer::RungKind;
 use pixtuoid_scene::nameplate::{FloorNamesakes, Nameplate};
 
 /// Roots with more than this many direct subagents render collapsed by default,
@@ -25,25 +26,19 @@ pub struct DashboardFrame {
     pub scroll: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum RowState {
-    Running(Option<Arc<str>>),
-    RequiresAction(Option<Arc<str>>),
-    Idle,
-}
-
 #[derive(Debug, Clone)]
 pub struct DashboardRow {
     pub agent_id: AgentId,
-    /// Carried so the event loop can collapse a child's parent without re-querying.
-    pub(crate) parent_id: Option<AgentId>,
-    /// 0 = root, 1 = subagent.
+    /// How many leads are over it in the list: 0 for a root, the one row that
+    /// folds.
     pub(crate) depth: u8,
     pub(crate) name: Nameplate,
     pub(crate) source: Arc<str>,
     /// `None` while the agent is unseated.
     pub(crate) floor: Option<usize>,
-    pub(crate) state: RowState,
+    pub(crate) state: RungKind,
+    /// What it is running or waiting on, where its source says.
+    pub(crate) doing: Option<Arc<str>>,
     pub(crate) child_count: usize,
     pub(crate) collapsed: bool,
 }
@@ -94,7 +89,7 @@ pub fn build_dashboard_rows(scene: &SceneState, folds: &DashboardFolds) -> Vec<D
     let namesakes = FloorNamesakes::of(scene);
     let mut rows = Vec::new();
     for root in roots {
-        push_subtree(&tree, folds, &namesakes, root, 0, None, &mut rows);
+        push_subtree(&tree, folds, &namesakes, root, 0, &mut rows);
     }
     rows
 }
@@ -111,67 +106,46 @@ fn push_subtree(
     namesakes: &FloorNamesakes<'_>,
     node: &AgentSlot,
     depth: u8,
-    parent_id: Option<AgentId>,
     rows: &mut Vec<DashboardRow>,
 ) {
     let mut kids = tree.children(node.agent_id).to_vec();
     let child_count = kids.len();
     let collapsed = depth == 0 && folds.is_collapsed(node.agent_id, child_count);
-    rows.push(row_for(
-        node,
-        namesakes,
-        parent_id,
-        depth,
-        child_count,
-        collapsed,
-    ));
+    rows.push(row_for(node, namesakes, depth, child_count, collapsed));
     if collapsed {
         return;
     }
 
     kids.sort_by_key(desk_order);
     for kid in kids {
-        push_subtree(
-            tree,
-            folds,
-            namesakes,
-            kid,
-            depth + 1,
-            Some(node.agent_id),
-            rows,
-        );
+        push_subtree(tree, folds, namesakes, kid, depth + 1, rows);
     }
 }
 
 fn row_for(
     slot: &AgentSlot,
     namesakes: &FloorNamesakes<'_>,
-    parent_id: Option<AgentId>,
     depth: u8,
     child_count: usize,
     collapsed: bool,
 ) -> DashboardRow {
+    let state = RungKind::of(slot);
+    let doing = match (state, &slot.state) {
+        (RungKind::Exiting, _) => None,
+        (_, ActivityState::Running { item }) => item.as_ref().and_then(|tool| tool.detail.clone()),
+        (_, ActivityState::RequiresAction { reason }) => reason.clone(),
+        (_, ActivityState::Idle) => None,
+    };
     DashboardRow {
         agent_id: slot.agent_id,
-        parent_id,
         depth,
         name: namesakes.nameplate(slot),
         source: slot.source.clone(),
         floor: slot.desk.map(|desk| desk.floor),
-        state: row_state(&slot.state),
+        state,
+        doing,
         child_count,
         collapsed,
-    }
-}
-
-fn row_state(state: &ActivityState) -> RowState {
-    match state {
-        ActivityState::Running {
-            item: Some(ToolUse { detail, .. }),
-        } => RowState::Running(detail.clone()),
-        ActivityState::Running { item: None } => RowState::Running(None),
-        ActivityState::RequiresAction { reason } => RowState::RequiresAction(reason.clone()),
-        ActivityState::Idle => RowState::Idle,
     }
 }
 
@@ -192,14 +166,17 @@ pub(crate) fn move_selection(
     Some(rows[new_idx].agent_id)
 }
 
+/// The selection `rows` can show: `current`, else the nearest lead over it that
+/// has a row, whose fold hides it, else the first row.
 pub(crate) fn reanchor_selection(
+    scene: &SceneState,
     rows: &[DashboardRow],
     current: Option<AgentId>,
 ) -> Option<AgentId> {
-    match current {
-        Some(c) if rows.iter().any(|r| r.agent_id == c) => Some(c),
-        _ => rows.first().map(|r| r.agent_id),
-    }
+    // Ends: the reducer links no parent that would close a circle.
+    std::iter::successors(current, |id| scene.agents.get(id)?.parent_id)
+        .find(|id| rows.iter().any(|r| r.agent_id == *id))
+        .or_else(|| rows.first().map(|r| r.agent_id))
 }
 
 pub(crate) fn resolve_floor(rows: &[DashboardRow], selected: AgentId) -> Option<usize> {

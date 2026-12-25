@@ -19,20 +19,25 @@ fn too_small_terminal_returns_no_layout_no_panic() {
 #[test]
 fn a_terminal_under_the_layout_minimum_says_why_it_is_not_drawing() {
     let scene = scene_with(vec![idle("/sm/0.jsonl", 0, t0())], 16);
-    for (cols, rows) in [too_small_terminal(), (15, 8)] {
+    let (need_cols, need_rows) = crate::tui::renderer::min_terminal_size();
+    let needs = format!("{need_cols}x{need_rows}");
+    let small = too_small_terminal();
+    // The wide form names both sizes; a terminal too narrow to hold that
+    // sentence still gets the requirement.
+    for ((cols, rows), says) in [
+        (
+            small,
+            format!("needs {needs}, this is {}x{}", small.0, small.1),
+        ),
+        ((15, 8), format!("min {needs}")),
+    ] {
         let mut r = build(cols, rows, vec![]);
         r.render(&scene, t0()).expect("render");
         assert!(r.cached_layout().is_none(), "{cols}x{rows} must refuse");
         let text = frame_text(r.frame_buffer());
         assert!(
-            text.contains("too small"),
-            "{cols}x{rows}: the refusal must be visible, saw:\n{text}"
-        );
-        // The wide form names both sizes; a terminal too narrow to hold that
-        // sentence still gets the requirement.
-        assert!(
-            text.contains(&format!("this is {cols}x{rows}")) || text.contains("min"),
-            "{cols}x{rows}: and must name what it needs"
+            text.contains(&says),
+            "{cols}x{rows}: the refusal must say {says:?}, saw:\n{text}"
         );
         // Its ink is legible on the theme's plate, not on whatever background
         // the user's terminal has.
@@ -40,7 +45,7 @@ fn a_terminal_under_the_layout_minimum_says_why_it_is_not_drawing() {
         let plate = ratatui::style::Color::Rgb(plate.r, plate.g, plate.b);
         let row = text
             .lines()
-            .position(|l| l.contains("too small"))
+            .position(|l| l.contains(&says))
             .expect("the notice's row") as u16;
         for x in 0..cols {
             let cell = &r.frame_buffer()[(x, row)];
@@ -53,38 +58,51 @@ fn a_terminal_under_the_layout_minimum_says_why_it_is_not_drawing() {
     }
 }
 
-/// A first run on a sub-floor terminal is the exact case the notice exists for, and
-/// first run is also when the onboarding modal opens — over the same centred rows.
+/// The notice and a panel share the footer-only frame, and each reads whole:
+/// a first run opens the onboarding there, and the popup's address is all a
+/// terminal without mouse reporting can copy.
 #[test]
-fn the_too_small_notice_survives_an_open_onboarding_modal() {
+fn the_too_small_notice_covers_no_text_of_an_open_panel() {
+    use crate::panels::ui_state::VersionPopupFrame;
     use crate::panels::welcome::{OnboardingFrame, WelcomeRow};
     let scene = scene_with(vec![idle("/sm/0.jsonl", 0, t0())], 16);
-    let (cols, rows) = too_small_terminal();
-    let mut r = build(cols, rows, vec![]);
-    r.set_frames(
-        RenderFrames {
-            onboarding: OnboardingFrame {
-                open: true,
-                rows: vec![WelcomeRow {
-                    source_id: "claude-code",
-                    label_prefix: "cc",
-                    display_name: "Claude Code".into(),
-                    checked: true,
-                }],
-                selected: 0,
-                elapsed_ms: 60_000,
-                ..Default::default()
-            },
+    let popup = RenderFrames {
+        version_popup: VersionPopupFrame {
+            open: true,
             ..Default::default()
         },
-        t0(),
-    );
-    r.render(&scene, t0()).expect("render");
-    let text = frame_text(r.frame_buffer());
-    assert!(
-        text.contains("too small"),
-        "the modal must not bury the only message that explains the black screen:\n{text}"
-    );
+        ..Default::default()
+    };
+    let welcome = RenderFrames {
+        onboarding: OnboardingFrame {
+            open: true,
+            rows: vec![WelcomeRow {
+                source_id: "claude-code",
+                label_prefix: "cc",
+                display_name: "Claude Code".into(),
+                checked: true,
+            }],
+            selected: 0,
+            elapsed_ms: 60_000,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let release = crate::panels::widgets::release_url(env!("CARGO_PKG_VERSION"));
+    let address = release.strip_prefix("https://").expect("an https release");
+    for (frames, panel_text) in [(popup, address), (welcome, "Claude Code")] {
+        let mut r = build(80, too_small_terminal().1, vec![]);
+        r.set_frames(frames, t0());
+        // Past the popup's 200ms entrance ease, so the panel is at full scale.
+        r.render(&scene, t0() + Duration::from_millis(250))
+            .expect("render");
+        let text = frame_text(r.frame_buffer());
+        assert!(text.contains("too small"), "the notice is gone:\n{text}");
+        assert!(
+            text.contains(panel_text),
+            "the notice covers {panel_text:?}:\n{text}"
+        );
+    }
 }
 
 /// The size the notice NAMES has to be a size that works — a requirement nobody

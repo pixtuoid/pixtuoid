@@ -19,16 +19,18 @@ pub(crate) use help::{Shortcut, paint_help_overlay, shortcut};
 pub(crate) use panel::{Overflow, Panel, PanelGeometry, borderless_panel};
 pub(crate) use tooltip::{TooltipAt, paint_host_text, paint_tooltip, star_area};
 pub(crate) use version_popup::{paint_version_popup, release_url, version_popup_url_rect};
-pub(crate) use welcome::paint_welcome;
+pub(crate) use welcome::{paint_welcome, rows_shown_after};
 
 use std::time::SystemTime;
 
+use pixtuoid_scene::badge::BADGE_MARKER;
 use pixtuoid_scene::sprite::Rgb;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::widgets::{Block, Clear};
 
 use pixtuoid_scene::display::cells::{CARD_SHADOW, CellGrid};
+use pixtuoid_scene::display::text::{cells, clusters};
 use pixtuoid_scene::theme::Theme;
 
 pub(crate) fn to_color(c: Rgb) -> Color {
@@ -77,9 +79,9 @@ pub(crate) fn put_grid(
 
 /// `area`'s cells of `buf` as a [`CellGrid`], `put_grid`'s inverse: what a
 /// painter with no terminal draws the same cells from. A colour the terminal
-/// picks (`Reset`, `Indexed`) reads as the painter's own, and a cell a wide
-/// cluster covers, which ratatui resets, as [`CellGrid::put`] writes it: empty,
-/// in the cluster's colours.
+/// picks (`Reset`, `Indexed`) reads as the painter's own, a reversed cell as its
+/// two colours swapped, and a cell a wide cluster covers, which ratatui resets,
+/// as [`CellGrid::put`] writes it: empty, in the cluster's colours.
 pub fn grid_of(buf: &ratatui::buffer::Buffer, area: Rect) -> CellGrid {
     use pixtuoid_scene::display::cells::GridCell;
     let area = area.intersection(buf.area);
@@ -99,14 +101,20 @@ pub fn grid_of(buf: &ratatui::buffer::Buffer, area: Rect) -> CellGrid {
                     covered
                 }
                 None => {
+                    use ratatui::style::Modifier;
                     let at = &buf[(area.x + x, area.y + y)];
+                    let (fg, bg) = if at.modifier.contains(Modifier::REVERSED) {
+                        (at.bg, at.fg)
+                    } else {
+                        (at.fg, at.bg)
+                    };
                     let read = GridCell {
                         symbol: at.symbol().to_owned(),
-                        fg: rgb_of(at.fg),
-                        bg: rgb_of(at.bg),
-                        bold: at.modifier.contains(ratatui::style::Modifier::BOLD),
+                        fg: rgb_of(fg),
+                        bg: rgb_of(bg),
+                        bold: at.modifier.contains(Modifier::BOLD),
                     };
-                    let extra = pixtuoid_scene::display::text::cells(at.symbol()).saturating_sub(1);
+                    let extra = cells(at.symbol()).saturating_sub(1);
                     if extra > 0 {
                         wide = Some((read.clone(), extra));
                     }
@@ -189,7 +197,7 @@ fn blank_cut_halves(buf: &mut ratatui::buffer::Buffer, area: Rect) {
         // Each character that may cross an edge, with the half outside.
         for (wide, outside) in [(before, before), (after.wrapping_sub(1), after)] {
             let style = match buf.cell((wide, y)) {
-                Some(c) if pixtuoid_scene::display::text::cells(c.symbol()) > 1 => c.style(),
+                Some(c) if cells(c.symbol()) > 1 => c.style(),
                 _ => continue,
             };
             if let Some(half) = buf.cell_mut((outside, y)) {
@@ -235,34 +243,45 @@ fn paint_card_backing(f: &mut ratatui::Frame<'_>, area: Rect, theme: &Theme) {
     );
 }
 
-/// [`Theme::source_hue`] as a cell colour.
-fn badge_color_for(tag: &str, theme: &Theme) -> Color {
-    to_color(theme.source_hue(tag))
+/// The cells of a [`source_tag`]: its marker and its two letters.
+const SOURCE_TAG_W: usize = 1 + "cc".len();
+
+/// A row's source: its two letters after a [`BADGE_MARKER`] in the source's
+/// hue, inked as a desk badge's
+/// ([`BadgeInk`](pixtuoid_scene::badge::BadgeInk)). Never REVERSED on a
+/// selected row, so the marker keeps the card's ground it reads on.
+fn source_tag(tag: &str, theme: &Theme) -> [ratatui::text::Span<'static>; 2] {
+    let ink = |rgb| Style::default().fg(to_color(rgb));
+    [
+        ratatui::text::Span::styled(BADGE_MARKER.to_string(), ink(theme.source_hue(tag))),
+        ratatui::text::Span::styled(format!("{tag:<2}"), ink(theme.ui.tooltip_text)),
+    ]
 }
 
-/// The `[xx]` two-letter source badge span, coloured by the source's theme hue. Never
-/// REVERSED — a low-luminance hue inverted vanishes against a highlight bg, so callers
-/// reverse the OTHER spans (name/state) on selection, never this one.
-pub(crate) fn source_badge_span(tag: &str, theme: &Theme) -> ratatui::text::Span<'static> {
-    ratatui::text::Span::styled(
-        format!("[{tag:<2}]"),
-        Style::default().fg(badge_color_for(tag, theme)),
-    )
+/// As many of `clusters`, from the first on, as `width` cells hold.
+fn fitting<'a>(
+    clusters: impl Iterator<Item = (&'a str, u16)>,
+    width: usize,
+) -> impl Iterator<Item = &'a str> {
+    clusters
+        .scan(0, |used, (cluster, n)| {
+            *used += usize::from(n);
+            Some((cluster, *used))
+        })
+        .take_while(move |&(_, used)| used <= width)
+        .map(|(cluster, _)| cluster)
 }
 
-/// Truncate to `max` characters (char-safe), appending `…` when clipped. The `…` is
-/// INCLUDED in the budget, so the clipped output is EXACTLY `max` chars — unlike
-/// `decoder::ellipsize`, which excludes it (N+1).
+/// `s` in at most `max` cells, its end a `…` where it is cut. The `…` is
+/// INCLUDED in the budget, unlike `decoder::ellipsize`, which excludes it (N+1).
 fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
+    if usize::from(cells(s)) <= max {
         return s.to_string();
     }
     if max == 0 {
         return String::new();
     }
-    let mut out: String = s.chars().take(max - 1).collect();
-    out.push('\u{2026}');
-    out
+    fitting(clusters(s), max - 1).chain(["\u{2026}"]).collect()
 }
 
 /// How a panel word-wraps its prose to `width` columns. Named, not defaulted:
@@ -280,22 +299,20 @@ const MARQUEE_MS_PER_CHAR: u64 = 150;
 /// Time (ms) the marquee holds at each end (head / tail) before reversing.
 const MARQUEE_END_PAUSE_MS: u64 = 1200;
 
-/// Visible char-window of `s` for a ping-pong auto-scrolling field `width` columns wide,
+/// Visible window of `s` for a ping-pong auto-scrolling field `width` columns wide,
 /// at time `now`. If `s` fits, it is returned unchanged. Otherwise it bounces — hold head
 /// → scroll to tail → hold tail → scroll back — purely as a function of `now`, with NO
-/// per-frame state, so two painters can call it freely. Char-windowed like `truncate` (a
-/// wide CJK glyph would misalign by a column mid-scroll); unlike `truncate` it emits NO
+/// per-frame state, so two painters can call it freely. Unlike `truncate` it emits NO
 /// `…` — the motion signals "more".
 fn marquee_window(s: &str, width: usize, now: SystemTime) -> String {
-    let chars: Vec<char> = s.chars().collect();
-    let len = chars.len();
-    if len <= width {
+    if usize::from(cells(s)) <= width {
         return s.to_string();
     }
     if width == 0 {
         return String::new();
     }
-    let max_off = len - width; // >= 1
+    let clusters: Vec<_> = clusters(s).collect();
+    let max_off = clusters.len() - fitting(clusters.iter().rev().copied(), width).count(); // >= 1
     let scroll_ms = max_off as u64 * MARQUEE_MS_PER_CHAR; // >= MARQUEE_MS_PER_CHAR
     let pause = MARQUEE_END_PAUSE_MS;
     let cycle = 2 * pause + 2 * scroll_ms; // > 0
@@ -314,7 +331,7 @@ fn marquee_window(s: &str, width: usize, now: SystemTime) -> String {
         let back = (phase - (2 * pause + scroll_ms)) / MARQUEE_MS_PER_CHAR;
         max_off.saturating_sub(back as usize) // scroll back
     };
-    chars[off..off + width].iter().collect()
+    fitting(clusters[off..].iter().copied(), width).collect()
 }
 
 /// The focused (selected) row auto-scrolls overflowing text via ping-pong; every other

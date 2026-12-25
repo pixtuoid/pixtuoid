@@ -155,7 +155,7 @@ impl Chrome {
             scene,
             self.audio.is_audible(),
             self.volume_flash,
-            self.frames.warning.as_deref(),
+            &self.frames,
         )
     }
 }

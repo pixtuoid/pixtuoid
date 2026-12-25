@@ -85,6 +85,89 @@ fn the_version_popup_renders_whole_on_a_classic_terminal() {
     );
 }
 
+/// With a panel open the footer names no key the panel takes or drops: each
+/// hint it still shows does what it does over the bare office.
+#[test]
+fn the_footer_under_a_panel_names_only_the_keys_that_still_work() {
+    use crate::panels::connection::ConnectionFrame;
+    use crate::panels::dashboard::DashboardFrame;
+    use crate::panels::{FloorNav, ModalState, dispatch_key, keys};
+    use crossterm::event::{KeyCode, KeyModifiers};
+
+    let scene = two_floor_scene();
+    let footer = |frames: RenderFrames| {
+        let mut r = build(140, 44, vec![]);
+        r.set_frames(frames, t0());
+        r.render(&scene, t0()).unwrap();
+        let text = frame_text(r.frame_buffer());
+        text.lines().last().unwrap_or_default().to_owned()
+    };
+    let press = |code: KeyCode, modal: ModalState| {
+        let floor = FloorNav {
+            n_floors: 2,
+            current_floor: 0,
+            in_transition: false,
+        };
+        dispatch_key(code, KeyModifiers::NONE, modal, floor)
+    };
+    let hints = [
+        ("[?]help", keys::HELP),
+        ("[p]ause", keys::PAUSE),
+        ("[t]heme", keys::APPEARANCE),
+        ("[\u{2191}\u{2193}]", KeyCode::Up),
+        ("[q]uit", keys::QUIT),
+    ];
+
+    let bare = footer(RenderFrames::default());
+    for (hint, _) in hints {
+        assert!(bare.contains(hint), "the bare office names {hint}: {bare}");
+    }
+
+    for (panel, modal, frames) in [
+        (
+            "Sources",
+            ModalState {
+                connection_open: true,
+                ..ModalState::closed()
+            },
+            RenderFrames {
+                connection: ConnectionFrame {
+                    open: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        ),
+        (
+            "dashboard",
+            ModalState {
+                dashboard_open: true,
+                ..ModalState::closed()
+            },
+            RenderFrames {
+                dashboard: DashboardFrame {
+                    open: true,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        ),
+    ] {
+        let under = footer(frames);
+        assert!(under.contains("[q]uit"), "{panel}: {under}");
+        let wrong: Vec<_> = hints
+            .iter()
+            .filter(|(hint, _)| under.contains(hint))
+            .map(|&(hint, code)| (hint, press(code, modal), press(code, ModalState::closed())))
+            .filter(|(_, does, says)| does != says)
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "{panel}: (hint, what its key does, what it says) {wrong:?} in {under}"
+        );
+    }
+}
+
 /// The body row is the destination a mouse-less terminal copies, and a
 /// `Paragraph` clips a too-wide line silently — so the tail is what disappears,
 /// on the composed frame no string-equality test can see. Swept from the
@@ -508,15 +591,15 @@ fn pet_tooltip_falls_back_to_default_name_when_not_configured() {
 
 #[test]
 fn hovered_running_agent_tooltip_shows_state_and_detail() {
-    // running() sets last_event_at = started; created >5s ago, past the tooltip's
-    // freshness floor, so the running-% meter shows; running_ms>0 makes it non-zero.
+    // Created >5s ago, past the tooltip's freshness floor, so the running-%
+    // meter shows.
     let mut a = running(
         "/ttA/0.jsonl",
         0,
         "Edit src/lib.rs",
         t0() - Duration::from_secs(600),
     );
-    a.running_ms = 120_000; // 120s running over a 600s session ⇒ 20%
+    a.state_started_at = t0() - Duration::from_secs(120); // of 600s ⇒ 20%
     let id = a.agent_id;
     let scene = scene_with(vec![a], 16);
     let mut r = build(120, 44, vec![]);
@@ -626,7 +709,10 @@ fn hovered_agent_tooltip_shows_source_badge() {
     super::hover_agent(&mut r, id);
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
-    assert!(text.contains("[cc]"), "source badge on the tooltip: {text}");
+    assert!(
+        text.contains("\u{258c}cc"),
+        "source badge on the tooltip: {text}"
+    );
     let tail = pixtuoid_scene::nameplate::Suffix::of(id).tail();
     assert!(text.contains(&tail), "the suffix {tail}: {text}");
 }

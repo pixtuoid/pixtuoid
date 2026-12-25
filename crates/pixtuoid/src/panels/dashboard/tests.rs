@@ -6,6 +6,8 @@ use std::time::SystemTime;
 use pixtuoid_core::AgentId;
 use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, ToolKind, ToolUse};
 
+use crate::panels::ui_state::UiState;
+
 /// Build a slot with the fields the dashboard reads; the rest are inert.
 fn mk_slot(
     id: AgentId,
@@ -74,7 +76,6 @@ fn rows_are_tree_ordered_roots_by_desk_children_following_parent() {
     let depths: Vec<u8> = rows.iter().map(|r| r.depth).collect();
     assert_eq!(depths, [0, 1, 0]);
 
-    assert_eq!(rows[1].parent_id, Some(a));
     assert_eq!(rows[1].floor, Some(1));
     assert_eq!(rows[0].child_count, 1);
     assert_eq!(rows[2].child_count, 0);
@@ -184,10 +185,6 @@ fn orphan_whose_parent_is_absent_is_treated_as_root() {
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].depth, 0);
-    assert_eq!(
-        rows[0].parent_id, None,
-        "an orphan shows as a root, no visible parent"
-    );
     assert_eq!(rows[0].floor, Some(2));
 }
 
@@ -239,6 +236,119 @@ fn fold_all_then_unfold_all_flip_every_root() {
     assert!(!build_dashboard_rows(&scene, &folds)[0].collapsed);
 }
 
+/// `agents`, each under the lead it names, at desks in that order.
+fn seated(agents: &[(AgentId, Option<AgentId>)]) -> SceneState {
+    let mut scene = SceneState::uniform(16);
+    for (desk, &(agent, lead)) in agents.iter().enumerate() {
+        let slot = mk_slot(agent, "cc\u{b7}x", desk, 0, lead, ActivityState::Idle);
+        scene.agents.insert(agent, slot);
+    }
+    scene
+}
+
+/// The dashboard open on `scene`, its last row selected.
+fn open_on_the_last_row(scene: &SceneState) -> UiState {
+    let mut ui = UiState::new(
+        &pixtuoid_scene::theme::NORMAL,
+        crate::panels::welcome::WelcomeUi::from_detected(&[]),
+        std::path::PathBuf::new(),
+        None,
+        crate::doctor::DriftSeen::default(),
+    );
+    ui.toggle_dashboard(scene);
+    for _ in 1..scene.agents.len() {
+        ui.dashboard_move(scene, 1);
+    }
+    ui
+}
+
+/// What the next frame lists: its rows' agents, and the selected one.
+fn listed(ui: &mut UiState, scene: &SceneState) -> (Vec<AgentId>, Option<AgentId>) {
+    let list = ui
+        .build_frames(SystemTime::UNIX_EPOCH, scene, &[])
+        .dashboard;
+    let agents = list.rows.iter().map(|r| r.agent_id).collect();
+    (agents, list.selected)
+}
+
+/// An agent with no subagents has nothing to fold, so one that came in since
+/// the list was folded leaves the next press to unfold it.
+#[test]
+fn one_press_unfolds_the_list_after_a_plain_agent_came_in() {
+    let (mut scene, root, _n) = root_with_children(2);
+    let mut ui = open_on_the_last_row(&scene);
+    ui.dashboard_fold_all(&scene);
+    let plain = id("/p/plain.jsonl");
+    let slot = mk_slot(plain, "cc·plain", 9, 0, None, ActivityState::Idle);
+    scene.agents.insert(plain, slot);
+    assert_eq!(listed(&mut ui, &scene).0, [root, plain], "premise: folded");
+
+    ui.dashboard_fold_all(&scene);
+    assert_eq!(
+        listed(&mut ui, &scene).0.len(),
+        scene.agents.len(),
+        "one press lists every agent"
+    );
+}
+
+/// A subagent the list folds away hands the selection to its root, not to the
+/// first row: under the key that folds every root, under Left on a subagent's
+/// own subagent, since only a root folds, and in a family that folds itself.
+#[test]
+fn a_fold_over_the_selected_subagent_selects_its_root() {
+    let (plain, root) = (id("/p/plain.jsonl"), id("/p/team.jsonl"));
+    let kid = |i: usize| id(&format!("/p/team/subagents/agent-{i}.jsonl"));
+    let team = |n: usize| {
+        let kids = (0..n).map(|i| (kid(i), Some(root)));
+        seated(
+            &[(plain, None), (root, None)]
+                .into_iter()
+                .chain(kids)
+                .collect::<Vec<_>>(),
+        )
+    };
+    let nested = seated(&[
+        (plain, None),
+        (root, None),
+        (kid(0), Some(root)),
+        (kid(1), Some(kid(0))),
+    ]);
+    type Press = fn(&mut UiState, &SceneState);
+    let cases: [(&str, SceneState, Press, Option<SceneState>); 3] = [
+        (
+            "every root",
+            team(1),
+            |ui, s| ui.dashboard_fold_all(s),
+            None,
+        ),
+        ("Left", nested, |ui, s| ui.dashboard_fold_left(s), None),
+        (
+            "past the threshold",
+            team(AUTO_COLLAPSE_THRESHOLD),
+            |_, _| {},
+            Some(team(AUTO_COLLAPSE_THRESHOLD + 1)),
+        ),
+    ];
+    for (fold, before, press, grown) in cases {
+        let mut ui = open_on_the_last_row(&before);
+        let (rows, selected) = listed(&mut ui, &before);
+        assert_eq!(rows.len(), before.agents.len(), "{fold}: premise, unfolded");
+        assert_eq!(
+            selected,
+            rows.last().copied(),
+            "{fold}: premise, a subagent"
+        );
+
+        press(&mut ui, &before);
+        let after = grown.as_ref().unwrap_or(&before);
+        assert_eq!(
+            listed(&mut ui, after),
+            (vec![plain, root], Some(root)),
+            "{fold}"
+        );
+    }
+}
+
 /// `n` flat root agents at desks/floors `0..n` — `floor == desk` here so
 /// `resolve_floor` is checkable, and rows come back in desk order (`rows[i] == i`).
 fn flat_rows(n: usize) -> Vec<DashboardRow> {
@@ -284,21 +394,21 @@ fn move_selection_steps_and_clamps_and_reanchors() {
 
 #[test]
 fn reanchor_keeps_visible_else_first() {
-    let rows = flat_rows(3);
+    let (scene, rows) = (SceneState::uniform(1), flat_rows(3));
     let r = |i: usize| rows[i].agent_id;
     assert_eq!(
-        reanchor_selection(&rows, Some(r(1))),
+        reanchor_selection(&scene, &rows, Some(r(1))),
         Some(r(1)),
         "visible kept"
     );
     let gone = id("/p/gone.jsonl");
     assert_eq!(
-        reanchor_selection(&rows, Some(gone)),
+        reanchor_selection(&scene, &rows, Some(gone)),
         Some(r(0)),
         "vanished -> first"
     );
-    assert_eq!(reanchor_selection(&rows, None), Some(r(0)));
-    assert_eq!(reanchor_selection(&[], Some(r(0))), None);
+    assert_eq!(reanchor_selection(&scene, &rows, None), Some(r(0)));
+    assert_eq!(reanchor_selection(&scene, &[], Some(r(0))), None);
 }
 
 #[test]
@@ -386,11 +496,15 @@ fn build_rows_carries_requires_action_and_running_state() {
         ),
     );
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
+    let read = |row: &DashboardRow| (row.state, row.doing.clone());
     assert_eq!(
-        rows[0].state,
-        RowState::RequiresAction(Some(Arc::from("permission")))
+        read(&rows[0]),
+        (RungKind::RequiresAction, Some(Arc::from("permission")))
     );
-    assert_eq!(rows[1].state, RowState::Running(Some(Arc::from("Edit x"))));
+    assert_eq!(
+        read(&rows[1]),
+        (RungKind::Running, Some(Arc::from("Edit x")))
+    );
 }
 
 /// A row reads its agent's name as that floor's badges do: two namesakes on a
@@ -425,14 +539,4 @@ fn namesake_rows_read_their_floors_nameplates() {
 fn build_dashboard_rows_empty_scene_is_empty() {
     let scene = SceneState::uniform(8);
     assert!(build_dashboard_rows(&scene, &DashboardFolds::default()).is_empty());
-}
-
-/// An open turn between items is a running row with no tool: the row then
-/// reads "running".
-#[test]
-fn an_open_turn_with_no_item_is_a_running_row_with_no_tool() {
-    assert_eq!(
-        row_state(&ActivityState::Running { item: None }),
-        RowState::Running(None)
-    );
 }

@@ -5,8 +5,8 @@
 use crate::sprite::Rgb;
 use pixtuoid_core::AgentSlot;
 use pixtuoid_core::source::registry::descriptor_for;
-use pixtuoid_core::state::ActivityState;
 
+use crate::footer::RungKind;
 use crate::layout::DESK_W;
 use crate::nameplate::Nameplate;
 use crate::theme::Theme;
@@ -89,15 +89,13 @@ pub(crate) fn badge_text(name: &Nameplate) -> String {
     name.fit(name_cells()).into_owned()
 }
 
-/// `agent`'s badge tone: exiting over whatever it last did.
+/// `agent`'s badge tone.
 pub(crate) fn tone_of(agent: &AgentSlot) -> BadgeTone {
-    if agent.exiting_at.is_some() {
-        return BadgeTone::Exiting;
-    }
-    match &agent.state {
-        ActivityState::Running { .. } => BadgeTone::Running,
-        ActivityState::RequiresAction { .. } => BadgeTone::RequiresAction,
-        ActivityState::Idle => BadgeTone::Idle,
+    match RungKind::of(agent) {
+        RungKind::Running => BadgeTone::Running,
+        RungKind::RequiresAction => BadgeTone::RequiresAction,
+        RungKind::Idle => BadgeTone::Idle,
+        RungKind::Exiting => BadgeTone::Exiting,
     }
 }
 

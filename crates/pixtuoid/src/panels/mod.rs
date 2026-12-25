@@ -73,16 +73,6 @@ pub struct OverlayFrame<'a> {
     pub(crate) onboarding: &'a crate::panels::welcome::OnboardingFrame,
 }
 
-impl OverlayFrame<'static> {
-    /// Every panel closed: a still's.
-    pub(crate) fn closed() -> Self {
-        use std::sync::LazyLock;
-        static CLOSED: LazyLock<crate::panels::ui_state::RenderFrames> =
-            LazyLock::new(Default::default);
-        CLOSED.overlays(0.0, &[])
-    }
-}
-
 impl OverlayFrame<'_> {
     /// Whether any panel shows. Destructured whole, so a new panel can't
     /// paint without counting here.
@@ -857,7 +847,7 @@ pub(crate) mod keys {
     pub(crate) const DASHBOARD: KeyCode = KeyCode::Tab;
     /// The dashboard's: focuses the selected agent's terminal.
     pub(crate) const DASHBOARD_FOCUS: KeyCode = KeyCode::Char('f');
-    /// The dashboard's: folds or unfolds every root.
+    /// The dashboard's: folds or unfolds every root that has subagents.
     pub(crate) const DASHBOARD_FOLD_ALL: KeyCode = KeyCode::Char('z');
     pub(crate) const SOURCES: KeyCode = KeyCode::Char('s');
     /// The Sources panel's: connects or disconnects the selected source.
@@ -922,6 +912,8 @@ pub(crate) fn dispatch_key(
             (KeyCode::Up, _) | (KeyCode::Char('k'), _) => KeyAction::OnboardingUp,
             (KeyCode::Down, _) | (KeyCode::Char('j'), _) => KeyAction::OnboardingDown,
             (keys::ONBOARDING_TOGGLE, _) => KeyAction::OnboardingToggle,
+            // The card's sound row names it.
+            (keys::MUTE, _) => KeyAction::ToggleAudioMute,
             (KeyCode::Enter, _) => KeyAction::OnboardingConfirm,
             (KeyCode::Esc, _) => KeyAction::OnboardingSkip,
             _ => KeyAction::None,
@@ -1217,6 +1209,9 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
         KeyAction::OnboardingDown => cx.ui.onboarding_ui.move_down(),
         KeyAction::OnboardingToggle => cx.ui.onboarding_ui.toggle_selected(),
         KeyAction::OnboardingConfirm => {
+            if cx.ui.show_onboarding_rows() {
+                return false;
+            }
             let checked = cx.ui.onboarding_ui.checked();
             if checked.is_empty() {
                 cx.ui.close_onboarding();
@@ -1323,6 +1318,19 @@ mod dispatch_tests {
             current_floor: 1,
             in_transition: false,
         }
+    }
+
+    /// The card says to press the mute key "anytime".
+    #[test]
+    fn the_onboarding_takes_the_mute_key_it_offers() {
+        let open = ModalState {
+            onboarding_open: true,
+            ..modal()
+        };
+        assert_eq!(
+            dispatch_key(super::keys::MUTE, NONE, open, nav()),
+            KeyAction::ToggleAudioMute
+        );
     }
 
     /// A busy onboarding takes only a quit, or Esc, which hides it while its

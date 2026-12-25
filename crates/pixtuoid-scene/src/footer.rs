@@ -12,8 +12,8 @@
 use std::collections::HashMap;
 
 use crate::sprite::Rgb;
-use pixtuoid_core::SceneState;
 use pixtuoid_core::state::{ActivityState, DaemonState, MAX_FLOORS, ToolKind, ToolUse};
+use pixtuoid_core::{AgentSlot, SceneState};
 
 use crate::display::Icon;
 use crate::neon_sign::gateway_label;
@@ -39,6 +39,18 @@ impl RungKind {
         RungKind::Idle,
         RungKind::Exiting,
     ];
+
+    /// The bucket `agent` is in: an exiting one is exiting whatever it last did.
+    pub fn of(agent: &AgentSlot) -> Self {
+        if agent.exiting_at.is_some() {
+            return Self::Exiting;
+        }
+        match agent.state {
+            ActivityState::Running { .. } => Self::Running,
+            ActivityState::RequiresAction { .. } => Self::RequiresAction,
+            ActivityState::Idle => Self::Idle,
+        }
+    }
 
     /// A distinct geometric glyph per state — all East-Asian *ambiguous* width
     /// (1 cell in a non-CJK terminal).
@@ -177,17 +189,18 @@ pub(crate) struct ToolTally {
     pub count: usize,
 }
 
-/// The aggregate tool tally: group Running slots by their raw display token (the
-/// first alphanumeric run of the detail, kept verbatim) but carry the TYPED
-/// [`ToolKind`] for the hue — a Task slot displays "Delegating" yet tints via
-/// `kind = Task`, never the name. Sorted by count desc then name, capped at
-/// [`TOOL_TALLY_CAP`].
+/// The aggregate tool tally: group the slots the `R` rung counts by their raw
+/// display token (the first alphanumeric run of the detail, kept verbatim) but
+/// carry the TYPED [`ToolKind`] for the hue — a Task slot displays
+/// "Delegating" yet tints via `kind = Task`, never the name. Sorted by count
+/// desc then name, capped at [`TOOL_TALLY_CAP`].
 pub(crate) fn footer_tool_tally(scene: &SceneState) -> Vec<ToolTally> {
     let mut tool_counts: HashMap<String, (ToolKind, usize)> = HashMap::new();
     for slot in scene.agents.values() {
-        if let ActivityState::Running {
-            item: Some(ToolUse { detail, kind, .. }),
-        } = &slot.state
+        if RungKind::of(slot) == RungKind::Running
+            && let ActivityState::Running {
+                item: Some(ToolUse { detail, kind, .. }),
+            } = &slot.state
             && let Some(token) = detail
                 .as_deref()
                 .and_then(|d| d.split(|c: char| !c.is_alphanumeric()).next())
@@ -229,6 +242,17 @@ impl<'a> FooterInputs<'a> {
     }
 }
 
+/// The keys a footer names, spelled by its painter, each led by a space.
+#[derive(Debug, Clone, Copy)]
+pub struct KeyHints<'a> {
+    /// The stats-tier right tail.
+    pub stats: &'a str,
+    /// The alert-tier right tail.
+    pub alert: &'a str,
+    /// After `F{floor}/{floors}`; empty while no key changes the floor.
+    pub floors: &'a str,
+}
+
 /// Every footer input the drawn floor's scene can't supply; `per_floor` and
 /// `gateway` are office-wide.
 #[derive(Debug, Clone, Copy)]
@@ -249,10 +273,7 @@ pub struct FooterContext<'a> {
     /// The painter's one-line warning, pre-merged by its priority; `None` while
     /// healthy.
     pub(crate) warning: Option<&'a str>,
-    /// The stats-tier right keybind tail.
-    pub(crate) keys_stats: &'a str,
-    /// The alert-tier right keybind tail.
-    pub(crate) keys_alert: &'a str,
+    pub(crate) keys: KeyHints<'a>,
 }
 
 impl<'a> FooterContext<'a> {
@@ -262,8 +283,7 @@ impl<'a> FooterContext<'a> {
         audio_audible: bool,
         volume_flash: Option<u8>,
         warning: Option<&'a str>,
-        keys_stats: &'a str,
-        keys_alert: &'a str,
+        keys: KeyHints<'a>,
     ) -> Self {
         Self {
             per_floor: crate::tally::per_floor_counts(office),
@@ -273,15 +293,8 @@ impl<'a> FooterContext<'a> {
             audio_audible,
             volume_flash,
             warning,
-            keys_stats,
-            keys_alert,
+            keys,
         }
-    }
-
-    /// This context with `warning` as its painter's one-line warning.
-    #[must_use]
-    pub fn with_warning(self, warning: Option<&'a str>) -> Self {
-        Self { warning, ..self }
     }
 }
 
@@ -335,7 +348,7 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         let w = budget as usize;
         // Clipped, never dropped: a row with no quit hint is a user stuck in the
         // alternate screen.
-        let quit = clip_cols(ctx.keys_alert, w);
+        let quit = clip_cols(ctx.keys.alert, w);
         let avail = w.saturating_sub(cols(&quit));
         let here = match counts.requires_action {
             0 => String::new(),
@@ -382,7 +395,7 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
     };
 
     let floor_suffix = match of_floors {
-        Some((floor, floors)) => format!(" F{floor}/{floors}{cue} [\u{2191}\u{2193}]"),
+        Some((floor, floors)) => format!(" F{floor}/{floors}{cue}{}", ctx.keys.floors),
         None => String::new(),
     };
     let audio_glyph = match (ctx.audio_audible, ctx.volume_flash) {
@@ -391,9 +404,9 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         (false, _) => String::new(),
     };
     let tails = [
-        format!("{audio_glyph}{floor_suffix}{}", ctx.keys_stats),
-        format!("{cue}{}", ctx.keys_alert),
-        ctx.keys_alert.to_string(),
+        format!("{audio_glyph}{floor_suffix}{}", ctx.keys.stats),
+        format!("{cue}{}", ctx.keys.alert),
+        ctx.keys.alert.to_string(),
     ];
 
     // The board owns the friendly "— office empty —"; here it's a bare count.
@@ -533,8 +546,11 @@ mod tests {
     use std::sync::Arc;
     use std::time::SystemTime;
 
-    const KEYS_STATS: &str = " [?]help [p]ause [t]heme [q]uit ";
-    const KEYS_ALERT: &str = " [q]uit ";
+    const KEYS: KeyHints<'static> = KeyHints {
+        stats: " [?]help [p]ause [t]heme [q]uit ",
+        alert: " [q]uit ",
+        floors: " [\u{2191}\u{2193}]",
+    };
 
     /// `cols` counts chars, so every glyph the footer borrows from `Icon` must be
     /// one column, read at the source an icon edit would change.
@@ -613,8 +629,7 @@ mod tests {
                 audio_audible,
                 volume_flash,
                 warning,
-                keys_stats: KEYS_STATS,
-                keys_alert: KEYS_ALERT,
+                keys: KEYS,
             },
         }
     }
@@ -636,6 +651,17 @@ mod tests {
             line.contains("\u{25cf}1 R"),
             "running rung still shows: {line}"
         );
+    }
+
+    /// The tally lists the tools of the agents the `R` rung counts, so a tool
+    /// leaves with its agent.
+    #[test]
+    fn the_tool_tally_leaves_out_an_agent_walking_out() {
+        let mut scene = SceneState::uniform(16);
+        let mut slot = running_slot("/p/out.jsonl", "Bash ls", ToolKind::Bash);
+        slot.exiting_at = Some(SystemTime::UNIX_EPOCH);
+        scene.agents.insert(slot.agent_id, slot);
+        assert!(footer_tool_tally(&scene).is_empty());
     }
 
     #[test]
@@ -747,14 +773,14 @@ mod tests {
         let wide = build_footer(&inputs(&scene, &[], false, None, None), 34).text();
         assert_eq!(cols(&wide), 34, "right-flushed: {wide:?}");
         assert!(
-            wide.ends_with(KEYS_STATS),
+            wide.ends_with(KEYS.stats),
             "keeps the full hint tail: {wide:?}"
         );
         // Below the hint tail's own width the ALERT tail takes over, whole.
         let narrow = build_footer(&inputs(&scene, &[], false, None, None), 20).text();
         assert_eq!(cols(&narrow), 20, "right-flushed: {narrow:?}");
         assert!(
-            narrow.ends_with(KEYS_ALERT),
+            narrow.ends_with(KEYS.alert),
             "quit survives whole: {narrow:?}"
         );
         assert!(
@@ -796,7 +822,7 @@ mod tests {
             }
             let drawn = crate::floor::project_floor_scene(&office, 0);
             for w in widths {
-                let ctx = FooterContext::new(&office, false, None, warning, KEYS_STATS, KEYS_ALERT);
+                let ctx = FooterContext::new(&office, false, None, warning, KEYS);
                 let line = build_footer(&FooterInputs::new(&drawn, ctx), w);
                 let alarmed = (line.segments.iter())
                     .any(|s| s.tone == FooterTone::Rung(RungKind::RequiresAction));
@@ -805,7 +831,7 @@ mod tests {
                     (
                         alarmed,
                         text.contains("\u{25b2}F2"),
-                        text.contains(KEYS_ALERT.trim())
+                        text.contains(KEYS.alert.trim())
                     ),
                     (alarm, cue, true),
                     "{w} cells: {text}"
@@ -827,7 +853,7 @@ mod tests {
         }
         let floor_scene = crate::floor::project_floor_scene(&office, 0);
         let line = |warning| {
-            let ctx = FooterContext::new(&office, false, None, warning, KEYS_STATS, KEYS_ALERT);
+            let ctx = FooterContext::new(&office, false, None, warning, KEYS);
             build_footer(&FooterInputs::new(&floor_scene, ctx), 200).text()
         };
         let warned = line(Some("a source died"));
@@ -846,7 +872,7 @@ mod tests {
         office.agents.insert(unseated.agent_id, unseated);
         let floor_scene = crate::floor::project_floor_scene(&office, 0);
         let line = |warning| {
-            let ctx = FooterContext::new(&office, false, None, warning, KEYS_STATS, KEYS_ALERT);
+            let ctx = FooterContext::new(&office, false, None, warning, KEYS);
             build_footer(&FooterInputs::new(&floor_scene, ctx), 200).text()
         };
         let warned = line(Some("a source died"));
@@ -874,7 +900,7 @@ mod tests {
                 current_pid: None,
             },
         );
-        let ctx = FooterContext::new(&scene, false, None, None, KEYS_STATS, KEYS_ALERT);
+        let ctx = FooterContext::new(&scene, false, None, None, KEYS);
         assert_eq!(
             ctx.per_floor[1].requires_action, 1,
             "the upstairs agent counts"
