@@ -341,9 +341,9 @@ fn a_member_end_while_requires_action_resolves_to_idle() {
 }
 
 /// CC's recorded prompt fires PermissionRequest (naming its tool) and then, if
-/// the prompt sits, the idle Notification (naming nothing): a second raise with
-/// no key keeps the calls the first bound, or the approved tool's PostToolUse
-/// resolves nothing and the slot never leaves RequiresAction.
+/// the prompt sits, a `permission_prompt` Notification (naming no call): a
+/// second raise with no key keeps the calls the first bound, or the approved
+/// tool's PostToolUse resolves nothing and the slot never leaves RequiresAction.
 #[test]
 fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
     let mut scene = SceneState::uniform(4);
@@ -386,7 +386,7 @@ fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
         &mut r,
         &mut scene,
         id,
-        "Claude is waiting for your input",
+        "Claude needs your permission",
         t0 + Duration::from_millis(900),
         Transport::Hook,
     );
@@ -2081,7 +2081,7 @@ fn feed(r: &mut Reducer, scene: &mut SceneState, evs: Vec<AgentEvent>, at: Syste
 
 /// Of CC's `Notification` types
 /// (<https://code.claude.com/docs/en/hooks#notification>), only those somebody
-/// must act on show a wait: `idle_prompt` reaches every finished session.
+/// must act on show a wait: `idle_prompt` follows a finished turn.
 #[test]
 fn a_cc_notification_waits_only_where_somebody_must_act() {
     use serde_json::json;
@@ -2119,6 +2119,25 @@ fn a_cc_idle_prompt_ends_the_wait_its_turn_left() {
         feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
         assert_eq!(requires_action(&scene, id), waits, "{kind}");
     }
+}
+
+/// An idle session's slot is swept, and a text reply's line brings none back.
+#[test]
+fn a_cc_idle_prompt_brings_a_swept_session_back() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut scene = SceneState::uniform(4);
+    let notice = json!({"notification_type": "idle_prompt", "message": "m"});
+    feed(
+        &mut Reducer::new(),
+        &mut scene,
+        cc_hook("Notification", notice),
+        t0,
+    );
+    let slot = scene
+        .agents
+        .get(&AgentId::from_parts("claude-code", "sess-cc"));
+    assert_eq!(slot.map(|s| &s.state), Some(&ActivityState::Idle));
 }
 
 /// CC's prompt names its tool but no call: it holds the call pending under that

@@ -65,7 +65,8 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             exits_can_go_unseen: true,
             // A prompt fires no hook pixtuoid registers (`install::claude::EVENTS`),
             // and its line, like a text reply's, decodes to no life
-            // (`decode_cc_line`): only a tool call's line re-registers a swept slot.
+            // (`decode_cc_line`): a turn without a tool call may re-register no
+            // swept slot.
             re_registers_each_turn: false,
             delegations_are_hook_silent: false,
             // A hook can veto a subagent's stop and keep it working
@@ -166,13 +167,14 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
         None => hook.session()?.to_string(),
     };
     let agent_id = AgentId::from_parts(hook.source, &session_id);
+    let identity = || hook_identity(agent_id, hook.source, &session_id, hook.obj);
     Ok(match kind {
         "permission_prompt"
         | "elicitation_dialog"
         | "elicitation_url_dialog"
         | "agent_needs_input"
         | "quota_auto_resume_stale" => vec![
-            hook_identity(agent_id, hook.source, &session_id, hook.obj),
+            identity(),
             AgentEvent::user_action_request(
                 agent_id,
                 non_empty(hook.obj, "message").map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
@@ -181,7 +183,7 @@ fn notification(hook: &Hook<'_>) -> Result<Vec<AgentEvent>> {
         ],
         // "Claude finished responding about 60 seconds ago and you haven't typed
         // since", and no background agent still runs.
-        "idle_prompt" => vec![AgentEvent::turn_end(agent_id)],
+        "idle_prompt" => vec![identity(), AgentEvent::turn_end(agent_id)],
         "auth_success"
         | "auth_storage_failure"
         | "elicitation_complete"
@@ -831,6 +833,28 @@ mod tests {
             for main_thread in [payload(None), payload(Some(""))] {
                 assert!(main_thread.iter().all(|e| e.agent_id() == root), "{event}");
             }
+        }
+    }
+
+    #[test]
+    fn a_waiting_notification_without_a_message_carries_no_reason() {
+        for message in [json!(null), json!("")] {
+            let evs = crate::source::decoder::decode_hook_payload(json!({
+                "hook_event_name": "Notification", "session_id": "s", "cwd": "/repo",
+                "message": message, "notification_type": "permission_prompt",
+                "_pixtuoid_source": SOURCE_NAME,
+            }))
+            .expect("decodes");
+            assert!(
+                matches!(
+                    &evs[..],
+                    [
+                        AgentEvent::Identity { .. },
+                        AgentEvent::UserActionRequest { reason: None, .. }
+                    ]
+                ),
+                "{evs:?}"
+            );
         }
     }
 
