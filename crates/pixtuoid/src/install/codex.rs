@@ -110,15 +110,19 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     crate::install::hook_cmd::shell_hook_command(p, pixtuoid_core::source::codex::SOURCE_NAME)
 }
 
+/// SECONDS, one value for every event: Codex lowers a `SessionEnd` that asks for more,
+/// and warns
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L1082-L1094>).
+const HOOK_TIMEOUT_SECS: u64 = 3;
+
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
-    // No `matcher`: an omitted matcher means "match all" in Codex. Do NOT write
-    // `"*"` — codex rejects a bare `*` as an invalid regex and silently
-    // drops the ENTIRE group, so SessionStart/PreToolUse never fire.
+    // No `matcher`: without one a group matches every occurrence
+    // (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/common.rs#L179-L184>).
     let group = json!({
         "hooks": [{
             "type": "command",
             "command": hook_cmd,
-            "timeout": 5,
+            "timeout": HOOK_TIMEOUT_SECS,
             "statusMessage": "pixtuoid visualizer",
         }]
     });
@@ -383,6 +387,18 @@ _pixtuoid = true
             v.shim,
             ShimRef::Absolute(PathBuf::from("/opt/bin/pixtuoid-hook"))
         );
+    }
+
+    #[test]
+    fn session_end_asks_for_no_more_time_than_codex_allows() {
+        // <https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/session_end.rs#L23>
+        const SESSION_END_MAX_TIMEOUT_SEC: u64 = 3;
+        let doc: serde_json::Value =
+            serde_json::from_str(&render_hooks("/opt/bin/pixtuoid-hook").unwrap()).unwrap();
+        let timeout = doc["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"]
+            .as_u64()
+            .unwrap();
+        assert!(timeout <= SESSION_END_MAX_TIMEOUT_SEC, "{timeout} s");
     }
 
     #[test]
