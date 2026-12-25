@@ -89,13 +89,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // the lock its model response's direct calls share
             // (`session/turn.rs:2107-2111`) or the one for calls cells make during
             // it (`tools/code_mode/delegate.rs:208-218`), and a call's pre-use hook
-            // fires inside its lock (`tools/registry.rs:950`). The next response
-            // waits for it (`session/turn.rs:4163-4181`,
-            // `tools/code_mode/execute_handler.rs:153`,
-            // `tools/code_mode/wait_handler.rs:212`). Only a cell that yielded
-            // breaks this: it can ask after the model went on, or have a call
-            // on another lock than a question's. The default mode refuses every
-            // question unless a feature is on
+            // fires inside its lock (`tools/registry.rs:950`). A cell holds the
+            // first alone too (`codex-rs/tools/src/tool_executor.rs:135-137`), and
+            // neither its call, a `wait` nor the response ends while a question is
+            // open (`tools/code_mode/execute_handler.rs:153`,
+            // `tools/code_mode/wait_handler.rs:212`, `session/turn.rs:4163-4181`).
+            // Only a cell that yielded breaks this: it can ask after the model
+            // went on, or have a call on another lock than a question's. The
+            // default mode refuses every question unless a feature is on
             // (`codex-rs/tools/src/tool_config.rs:6-15`), and a failed call
             // fires no `PostToolUse` (`tools/registry.rs:1132-1136`); all at
             // rust-v0.180.0.

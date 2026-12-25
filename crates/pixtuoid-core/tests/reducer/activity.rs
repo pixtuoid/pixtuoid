@@ -1289,7 +1289,8 @@ fn question(id: AgentId, call: &str) -> AgentEvent {
     AgentEvent::user_action_request(id, Some("request_user_input".into()), keys)
 }
 
-/// A codex agent in turn `t1`, which its rollout opened, asking `calls` in turn.
+/// A codex agent in turn `t1`, which its rollout opened, asking each of
+/// `calls` one after another.
 fn asking(calls: &[&str], at: SystemTime) -> (Reducer, SceneState, AgentId) {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
     let id = codex(&mut r, &mut scene, at);
@@ -1330,8 +1331,28 @@ fn a_question_codex_refused_ends_at_its_agents_next_call() {
     }
 }
 
+/// A direct call waits for the cell before it (codex's `asking_calls_run_alone`),
+/// so the rollout can name it before that cell asks.
 #[test]
-fn a_question_codex_refused_and_took_again_ends_with_its_answer() {
+fn a_question_codex_refused_ends_at_a_call_the_rollout_named_before_it() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&[], t0);
+    let (c1, tool) = (Some("c1"), Some("Bash"));
+    tool_use_start(&mut r, &mut scene, id, c1, tool, t0, Transport::Jsonl);
+    for ev in [
+        pending(id, "q1", "request_user_input", "t1"),
+        question(id, "q1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "q1 asked");
+    let next = pending(id, "c1", "Bash", "t1");
+    apply(&mut r, &mut scene, next, t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "q1 was refused");
+}
+
+#[test]
+fn a_question_codex_refused_and_asked_again_ends_with_its_answer() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let (mut r, mut scene, id) = asking(&["q1", "q2"], t0);
     tool_use_end(&mut r, &mut scene, id, Some("q2"), t0, Transport::Hook);
@@ -1400,7 +1421,9 @@ fn a_question_whose_refusal_would_report_its_end_waits_through_the_next_call() {
     assert!(requires_action(&scene, id), "q1 still waits");
 }
 
-/// Two commands run side by side, so one's start answers no approval.
+/// Two commands run side by side
+/// (`codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:172-174` at
+/// rust-v0.180.0), so one's start answers no approval.
 #[test]
 fn a_codex_approval_waits_through_its_agents_next_call() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);

@@ -468,7 +468,7 @@ impl Reducer {
                 agent_id,
                 tool_use_id,
                 ..
-            } => self.end_asking_calls_before(scene, agent_id, &tool_use_id, now),
+            } => self.end_other_asking_calls(scene, agent_id, &tool_use_id, now),
             AgentEvent::TurnStart { agent_id, turn } => {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
@@ -799,11 +799,12 @@ impl Reducer {
         today.as_mut()
     }
 
-    /// The pre-use of pending `call` ends each earlier asking call it proves
-    /// over, as its own end would ([`SourceCaps::asking_calls_run_alone`]):
-    /// one from another turn too, since a codex cell can outlive its own
+    /// The pre-use of pending `call` ends each other asking call, which it
+    /// proves over, as its own end would
+    /// ([`SourceCaps::asking_calls_run_alone`]): one from another turn too,
+    /// since a codex cell can outlive its own
     /// (`codex-rs/core/src/tools/code_mode/mod.rs:377` at rust-v0.180.0).
-    fn end_asking_calls_before(
+    fn end_other_asking_calls(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
@@ -817,8 +818,7 @@ impl Reducer {
             return;
         };
         let over: Vec<Arc<str>> = (self.corr.calls.pending(&agent_id))
-            .take_while(|p| **p.call != *call)
-            .filter(|p| p.tool_name.is_some_and(|tool| source.asks(tool)))
+            .filter(|p| **p.call != *call && p.tool_name.is_some_and(|tool| source.asks(tool)))
             .map(|p| Arc::clone(p.call))
             .collect();
         for asked in over {

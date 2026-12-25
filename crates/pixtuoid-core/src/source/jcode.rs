@@ -53,8 +53,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
-        // It registers no tool that asks: `ask_user` is a name its turn loop reserves
-        // (`crates/jcode-app-core/src/agent/tool_handoff.rs:23-26` at v1.11.7).
+        // None of its own tools (`crates/jcode-app-core/src/tool/mod.rs:390-404`, `:451-623`,
+        // `:1373-1416` at v1.11.7) always waits for a person: `applet` does on `wait` alone
+        // (`tool/applet.rs:227`), and `request_permission` only queues
+        // (`crates/jcode-base/src/safety.rs:187-199`).
         asking_tools: &[],
         // A shared server owns many sessions (`crates/jcode-base/src/hooks.rs:214-217`),
         // so its pid names none of them.
