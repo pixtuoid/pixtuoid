@@ -214,7 +214,7 @@ pub fn panel_preview(
     );
     open(&mut ui, scene);
     panels_grid(
-        &ui.build_frames(now, scene, &[]),
+        &ui.build_frames(now, scene, &[], false),
         panel_cells(window, cell),
         now,
         theme,
@@ -555,10 +555,10 @@ mod tests {
         );
         let now = std::time::SystemTime::UNIX_EPOCH;
         let size = (100, 40);
-        let shut = ui.build_frames(now, &scene, &[]);
+        let shut = ui.build_frames(now, &scene, &[], false);
         assert_eq!(panels_grid(&shut, size, now, theme), None);
         ui.toggle_help();
-        let help = ui.build_frames(now, &scene, &[]);
+        let help = ui.build_frames(now, &scene, &[], false);
         let grid = panels_grid(&help, size, now, theme).expect("help is open");
         let text: String = (0..grid.height())
             .flat_map(|y| (0..grid.width()).map(move |x| (x, y)))

@@ -123,9 +123,9 @@ The office starts muted (`muted = true`): a terminal app never speaks
 uninvited.
 
 - **Turning it on.** Press `m` in the TUI or the floating window. The toggle
-  is saved in `[audio]`, so the office starts as you left it, and the sound system
-  only starts on the first unmute, so muted costs nothing. A ♩ in the TUI's
-  footer means you'd hear sound right now.
+  is saved in `[audio]`, so the office starts as you left it, and the sound
+  output is open only while the office can be heard, so muted costs nothing. A ♩
+  in the TUI's footer means you'd hear sound right now.
 - **Volume.** `volume` runs from 0.0 to 1.0, clamped, and defaults to 1.0. It
   scales everything on a perceptual curve, so low percents are really quiet,
   and the whole mix sits under your work audio by design. `+`/`-` nudge it live
@@ -222,6 +222,9 @@ you can't read, `pixtuoid run` refuses to start the office and says why:
 - **`$TERM=dumb`** means the terminal can't show escape sequences or color at
   all: ncurses' `dumb` entry has no such capability
   ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html#tic-dumb)).
+
+It refuses, too, when its output goes to a file or a pipe instead of a terminal,
+as over plain `ssh host pixtuoid`.
 
 Use a graphical terminal, or `pixtuoid run --headless` for a plain-text
 summary, which works without color. `pixtuoid doctor` shows the color status.

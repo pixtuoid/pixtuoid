@@ -166,8 +166,10 @@ pub(crate) fn activate_os(pid: i32) -> bool {
             run_detached("swaymsg", &[criteria.as_str()])
         }
         LinuxFocusChannel::Hyprland => {
-            let target = format!("pid:{pid}");
-            run_detached("hyprctl", &["dispatch", "focuswindow", target.as_str()])
+            // Lua, which `dispatch` evaluates
+            // (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/advanced-configuration/using-hyprctl.md#dispatch>).
+            let focus = format!("hl.dsp.focus({{ window = \"pid:{pid}\" }})");
+            run_detached("hyprctl", &["dispatch", &focus])
         }
         LinuxFocusChannel::Niri => niri_window_id(pid).is_some_and(|id| {
             let id = id.to_string();

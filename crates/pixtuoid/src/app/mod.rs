@@ -54,6 +54,14 @@ pub fn run() -> Result<()> {
                  --headless` for a text summary."
             ),
         }
+        // The office would be drawn into the file or pipe, over a blank terminal.
+        if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+            anyhow::bail!(
+                "stdout is not a terminal, so there is nowhere to draw the office. Run \
+                 pixtuoid in a terminal (over ssh, `ssh -t`), or use `pixtuoid run \
+                 --headless` for a text summary."
+            );
+        }
     }
 
     // Rather than guess truecolor from a $TERM allowlist, ASK the terminal

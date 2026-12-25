@@ -7,12 +7,12 @@ pub(crate) fn install_crash_hook() {
     // plain text.
     let color = crate::term::stderr_color();
     std::panic::set_hook(Box::new(move |info| {
+        // Held, or the painter's next frame, on a thread that has not panicked,
+        // lands on the restored shell.
+        let mut out = std::io::stdout().lock();
         // stdout is the stream `setup_terminal` ENTERED the alt screen on, so the
         // restore must go there — on stderr, `pixtuoid run 2>/dev/null` strands it.
-        let _ = crate::tui::unwind_terminal_modes(
-            &mut std::io::stdout(),
-            crossterm::terminal::disable_raw_mode,
-        );
+        let _ = crate::tui::unwind_terminal_modes(&mut out, crossterm::terminal::disable_raw_mode);
 
         let version = env!("CARGO_PKG_VERSION");
         let crash_path = crate::run_log::crash_log_path();
@@ -83,6 +83,11 @@ pub(crate) fn install_crash_hook() {
         );
         // Not `eprintln!`: a panic inside the hook aborts the process.
         let _ = std::io::Write::write_all(&mut std::io::stderr(), notice.as_bytes());
+        // Released here, the lock lets a waiting frame out before the abort; an
+        // unwinding build goes on, and prints.
+        if cfg!(panic = "abort") {
+            std::mem::forget(out);
+        }
     }));
 }
 
@@ -307,6 +312,50 @@ mod tests {
             stderr.contains("crashed"),
             "the crash report itself still belongs on stderr: {stderr:?}"
         );
+    }
+
+    /// The painter runs on while the hook reports another thread's panic.
+    #[cfg(unix)]
+    #[test]
+    fn no_frame_lands_between_the_restore_and_the_notice() {
+        const CHILD: &str = "PIXTUOID_CRASH_HOOK_PAINTER_CHILD";
+        const FRAME: &[u8] = b"<frame>";
+        if std::env::var_os(CHILD).is_some() {
+            install_crash_hook();
+            let (painting, painted) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                loop {
+                    let _ = std::io::Write::write_all(&mut std::io::stdout(), FRAME);
+                    let _ = painting.send(());
+                }
+            });
+            painted.recv().unwrap();
+            panic!("deliberate panic: the crash-hook painter probe");
+        }
+        let state = tempfile::tempdir().unwrap();
+        // One pipe, so the two streams keep their order.
+        let (mut said, tx) = std::io::pipe().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                &this_test("no_frame_lands_between_the_restore_and_the_notice"),
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("XDG_STATE_HOME", state.path())
+            .stdout(tx.try_clone().unwrap())
+            .stderr(tx);
+        let mut running = child.spawn().unwrap();
+        // It holds this process's ends of the pipe.
+        drop(child);
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut said, &mut out).unwrap();
+        running.wait().unwrap();
+        let out = String::from_utf8_lossy(&out);
+        let (_, after) = out.split_once("\x1b[?1049l").expect("the restore");
+        let (between, _) = after.split_once("crashed").expect("the notice");
+        assert!(!between.contains("<frame>"), "{between:?}");
     }
 
     /// The notice and the issue link point at the crash log only when it was

@@ -483,6 +483,7 @@ impl UiState {
         now: SystemTime,
         scene: &SceneState,
         deaths: &[SourceDeath],
+        no_output: bool,
     ) -> RenderFrames {
         let unsaved: Vec<&str> = self
             .unsaved
@@ -490,7 +491,7 @@ impl UiState {
             .filter(|&(_, &failed)| failed)
             .map(|(setting, _)| setting.name())
             .collect();
-        let warning = footer_warning(deaths, &unsaved, &self.drift.prefixes());
+        let warning = footer_warning(deaths, &unsaved, no_output, &self.drift.prefixes());
 
         // Re-anchor the selection by AgentId — an agent may have exited.
         let dashboard_frame = if self.dashboard.open {
@@ -595,10 +596,12 @@ pub(crate) fn log_text(log: Option<&crate::run_log::LogLocation>) -> String {
 /// The one footer warning every painter shows: a source's death (HIGHEST
 /// priority — the office is partially frozen), else each setting named
 /// `unsaved`, which the user just changed and which reverts at the next launch,
-/// else a passive decode-drift nudge naming each `drifted` source prefix.
+/// else that the sound found no output, else a passive decode-drift nudge naming
+/// each `drifted` source prefix.
 pub fn footer_warning(
     deaths: &[SourceDeath],
     unsaved: &[&str],
+    no_output: bool,
     drifted: &[&str],
 ) -> Option<String> {
     match deaths {
@@ -621,6 +624,9 @@ pub fn footer_warning(
             "{} not saved — reverts at the next launch (see log)",
             unsaved.join(", ")
         ));
+    }
+    if no_output {
+        return Some("no sound output (see log)".into());
     }
     if drifted.is_empty() {
         return None;
@@ -662,31 +668,35 @@ mod tests {
         let died = |s: &str| SourceDeath::new(s, "boom");
         let drifted = ["cc", "cx"];
         assert_eq!(
-            footer_warning(&[died("claude-code")], &[], &drifted).as_deref(),
+            footer_warning(&[died("claude-code")], &[], true, &drifted).as_deref(),
             Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)")
         );
         assert_eq!(
-            footer_warning(&[died("claude-code"), died("codex")], &[], &drifted).as_deref(),
+            footer_warning(&[died("claude-code"), died("codex")], &[], false, &drifted).as_deref(),
             Some("2 sources died — restart pixtuoid (see log)")
         );
         assert_eq!(
-            footer_warning(&[], &["appearance", "volume"], &drifted).as_deref(),
+            footer_warning(&[], &["appearance", "volume"], true, &drifted).as_deref(),
             Some("appearance, volume not saved — reverts at the next launch (see log)")
         );
         assert_eq!(
-            footer_warning(&[died("codex")], &["appearance"], &drifted),
-            footer_warning(&[died("codex")], &[], &[])
+            footer_warning(&[died("codex")], &["appearance"], false, &drifted),
+            footer_warning(&[died("codex")], &[], false, &[])
         );
-        let w = footer_warning(&[], &[], &drifted).unwrap();
+        let w = footer_warning(&[], &[], false, &drifted).unwrap();
         assert!(
             w.contains("cc·") && w.contains("cx·") && w.contains("doctor"),
             "{w}"
         );
         // An embedded glyph double-prints (`⚠ ⚠ …`).
         assert!(!w.contains('⚠'), "drift msg must not embed ⚠: {w}");
-        let dw = footer_warning(&[died("claude-code")], &[], &drifted).unwrap();
+        let dw = footer_warning(&[died("claude-code")], &[], false, &drifted).unwrap();
         assert!(!dw.contains('⚠'), "death msg must not embed ⚠: {dw}");
-        assert_eq!(footer_warning(&[], &[], &[]), None);
+        assert_eq!(
+            footer_warning(&[], &[], true, &drifted).as_deref(),
+            Some("no sound output (see log)")
+        );
+        assert_eq!(footer_warning(&[], &[], false, &[]), None);
     }
     use pixtuoid_scene::theme::ALL_THEMES;
 
@@ -807,7 +817,7 @@ mod tests {
         let (_, from) = ui.onboarding_closing_at.expect("the fade is armed");
         let faded = Duration::from_millis(welcome::DIM_FADE_OUT_MS);
         ui.onboarding_closing_at = Instant::now().checked_sub(faded).map(|at| (at, from));
-        ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[]);
+        ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[], false);
         assert!(!ui.overlay_moves(), "faded back");
         assert!(!self::ui().overlay_moves(), "no onboarding");
     }
@@ -856,7 +866,7 @@ mod tests {
         ui.close_onboarding();
         assert!(!ui.modal().onboarding_open);
         let scene = SceneState::new([4, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        let frames = ui.build_frames(SystemTime::now(), &scene, &[]);
+        let frames = ui.build_frames(SystemTime::now(), &scene, &[], false);
         assert!(!frames.onboarding.open, "the card itself is gone");
         // Closed immediately, so the open ramp had barely dimmed.
         assert!(
@@ -1000,7 +1010,7 @@ mod tests {
             }
             let mut ui = boot_at(&path, welcome, &semver::Version::new(0, 20, 0));
             ui.open_version_popup();
-            let frames = ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[]);
+            let frames = ui.build_frames(SystemTime::now(), &SceneState::new([0; 10]), &[], false);
             frames.version_popup.upgraded
         };
         assert!(upgraded(

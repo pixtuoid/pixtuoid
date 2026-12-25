@@ -457,7 +457,8 @@ impl FloatingApp {
         else {
             return;
         };
-        let volume_flash = self.audio_ctl.tick(Instant::now());
+        let volume_flash = self.audio_ctl.tick(started);
+        let no_output = self.audio_ctl.no_output(started);
         let audio_audible = self.audio_ctl.handle().is_audible();
         let at = super::geometry::window_geometry(size, self.pack.max_density_variant(), self.zoom);
         super::geometry::sync_floor_caps(
@@ -479,7 +480,7 @@ impl FloatingApp {
             .as_ref()
             .map(super::LivePipeline::deaths)
             .unwrap_or_default();
-        let frames = self.ui.build_frames(now, &scene, &deaths);
+        let frames = self.ui.build_frames(now, &scene, &deaths, no_output);
         let live = self.renderer.render_live(
             at,
             WindowFrame {

@@ -371,7 +371,15 @@ pub(crate) fn query_tty(
         return None;
     }
 
-    tty.write_all(query).ok()?;
+    // On the alternate screen, which takes away what a terminal prints of a
+    // question it can't parse, as fish does
+    // (<https://github.com/fish-shell/fish-shell/blob/4.10.0/doc_src/terminal-compatibility.rst#dcs-commands-and-gnu-screen>).
+    // One write: a signal between two would leave the user there.
+    let mut asked = Vec::new();
+    crossterm::queue!(asked, crossterm::terminal::EnterAlternateScreen).ok()?;
+    asked.extend_from_slice(query);
+    crossterm::queue!(asked, crossterm::terminal::LeaveAlternateScreen).ok()?;
+    tty.write_all(&asked).ok()?;
     tty.flush().ok()?;
 
     Some(read_reply(&mut tty, fd, cap, on_reply))

@@ -15,28 +15,12 @@ fn ahead_frames() -> usize {
     (MUSIC_AHEAD.as_secs_f64() * f64::from(SAMPLE_RATE)).ceil() as usize
 }
 
-/// The stream's two ends: the audio thread's [`MusicProducer`] and the
-/// device's [`MusicReader`]. `started` picks the run of songs.
+/// The stream's two ends, for one output.
+#[cfg(test)]
 pub(crate) fn stream(started: SystemTime) -> (MusicProducer, MusicReader) {
-    let (frames, ring) = rtrb::RingBuffer::new(ahead_frames());
-    let gain = Arc::new(AtomicU32::new(0.0f32.to_bits()));
-    let underruns = Arc::new(AtomicU64::new(0));
-    (
-        MusicProducer {
-            started,
-            performance: None,
-            frames,
-            gain: Arc::clone(&gain),
-            underruns: Arc::clone(&underruns),
-            seen_underruns: 0,
-            fed: false,
-        },
-        MusicReader {
-            frames: ring,
-            gain,
-            underruns,
-        },
-    )
+    let mut producer = MusicProducer::new(started);
+    let reader = producer.reader();
+    (producer, reader)
 }
 
 /// The audio thread's end: renders ahead and sets the gain.
@@ -54,6 +38,32 @@ pub(crate) struct MusicProducer {
 }
 
 impl MusicProducer {
+    /// The music with no output to play it yet. `started` picks the run of
+    /// songs.
+    pub(crate) fn new(started: SystemTime) -> Self {
+        Self {
+            started,
+            performance: None,
+            frames: rtrb::RingBuffer::new(0).0,
+            gain: Arc::new(AtomicU32::new(0.0f32.to_bits())),
+            underruns: Arc::default(),
+            seen_underruns: 0,
+            fed: false,
+        }
+    }
+
+    /// The device's end for a newly opened output, over a ring of its own: the
+    /// last output took its ring with it.
+    pub(crate) fn reader(&mut self) -> MusicReader {
+        let (frames, ring) = rtrb::RingBuffer::new(ahead_frames());
+        self.frames = frames;
+        MusicReader {
+            frames: ring,
+            gain: Arc::clone(&self.gain),
+            underruns: Arc::clone(&self.underruns),
+        }
+    }
+
     /// One audio tick on the engine's `music`; returns the frames the device
     /// played as silence since the last tick while the music should have
     /// played. A zero gain renders nothing, so muted costs nothing, and the

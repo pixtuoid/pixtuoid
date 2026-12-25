@@ -623,7 +623,8 @@ mod tests {
             assert!(!k.press(code));
         }
         k.land_saves();
-        let frames = k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[]);
+        let frames =
+            k.ui.build_frames(SystemTime::UNIX_EPOCH, &k.snapshot, &[], false);
         let at = super::super::geometry::window_geometry(
             super::super::fixtures::window_1x(960, 640),
             crate::test_flash::pack_arc().max_density_variant(),

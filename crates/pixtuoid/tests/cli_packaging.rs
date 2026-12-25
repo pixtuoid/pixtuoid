@@ -188,11 +188,13 @@ fn a_file_logging_painters_fatal_error_reaches_its_log() {
 /// refusal is a failure: `pixtuoid && …` must not go on, nor a terminal profile
 /// close as on a clean exit, as if the office had run.
 #[test]
-fn a_color_refusal_exits_1_with_its_reason() {
+fn a_refused_office_exits_1_with_its_reason() {
     let tmp = tempfile::TempDir::new().expect("tempdir");
     for (var, value, reason) in [
         ("NO_COLOR", "1", "$NO_COLOR is set"),
         ("TERM", "dumb", "$TERM=dumb"),
+        // `output` pipes stdout.
+        ("TERM", "xterm-256color", "stdout is not a terminal"),
     ] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_pixtuoid"))
             .arg("run")

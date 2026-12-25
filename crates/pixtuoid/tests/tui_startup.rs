@@ -29,10 +29,15 @@ const DA1: usize = 2;
 const LINK_RTT: Duration = Duration::from_millis(500);
 /// Of one length, so that the reader's `tail` holds any that a read cuts.
 type ModeSequence = [u8; 8];
-/// crossterm's `EnterAlternateScreen`: the startup is past its queries.
+/// crossterm's `EnterAlternateScreen` and `LeaveAlternateScreen`, around each
+/// query and around the office.
 const ALT_SCREEN: &[u8] = b"\x1b[?1049h";
-/// crossterm's `LeaveAlternateScreen`, which only the office's teardown writes.
-const LEFT_ALT_SCREEN: &ModeSequence = b"\x1b[?1049l";
+const LEFT_ALT_SCREEN: &[u8] = b"\x1b[?1049l";
+/// The first of crossterm's `EnableMouseCapture`, which only the office's setup
+/// writes: the startup is past its queries.
+const MOUSE_SET: &[u8] = b"\x1b[?1000h";
+/// The last of its `DisableMouseCapture`, which only the office's teardown writes.
+const MOUSE_RESET: &ModeSequence = b"\x1b[?1000l";
 /// Begin synchronized update, which only a frame writes.
 const FRAME: &ModeSequence = b"\x1b[?2026h";
 // <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>
@@ -121,6 +126,33 @@ fn seed_config(home: &std::path::Path) -> (std::path::PathBuf, String) {
     (config, seeded)
 }
 
+/// `run`, for a pty to start.
+fn on_pty(run: &std::process::Command) -> CommandBuilder {
+    let mut on_pty = CommandBuilder::new(run.get_program());
+    on_pty.args(run.get_args());
+    on_pty.env_clear();
+    for (key, value) in run.get_envs() {
+        if let Some(value) = value {
+            on_pty.env(key, value);
+        }
+    }
+    on_pty
+}
+
+/// What `out` writes to the terminal's normal screen: all but what stands
+/// between [`ALT_SCREEN`] and [`LEFT_ALT_SCREEN`].
+fn on_the_normal_screen(mut out: &[u8]) -> Vec<u8> {
+    let at = |bytes: &[u8], mark: &[u8]| bytes.windows(mark.len()).position(|w| w == mark);
+    let mut normal = Vec::new();
+    while let Some(entered) = at(out, ALT_SCREEN) {
+        normal.extend_from_slice(&out[..entered]);
+        out = &out[entered..];
+        out = at(out, LEFT_ALT_SCREEN).map_or(&[], |left| &out[left + LEFT_ALT_SCREEN.len()..]);
+    }
+    normal.extend_from_slice(out);
+    normal
+}
+
 /// The office running on a pty, this test its terminal.
 struct Office {
     child: Reaped,
@@ -146,16 +178,12 @@ impl Office {
     fn start(mut run: std::process::Command, link_rtt: Duration, answer: Answer) -> Self {
         run.env("TERM", "xterm-256color")
             .env("SSH_CONNECTION", "10.0.0.2 51234 10.0.0.1 22");
-        let mut on_pty = CommandBuilder::new(run.get_program());
-        on_pty.args(run.get_args());
-        on_pty.env_clear();
-        for (key, value) in run.get_envs() {
-            if let Some(value) = value {
-                on_pty.env(key, value);
-            }
-        }
         let pty = NativePtySystem::default().openpty(SIZE).expect("openpty");
-        let child = Reaped(pty.slave.spawn_command(on_pty).expect("spawn pixtuoid run"));
+        let child = Reaped(
+            pty.slave
+                .spawn_command(on_pty(&run))
+                .expect("spawn pixtuoid run"),
+        );
         drop(pty.slave);
 
         let seen = Arc::new(Mutex::new(Seen::default()));
@@ -200,7 +228,7 @@ impl Office {
                     wrote.fetch_add(n, Ordering::Relaxed);
                     tail.extend_from_slice(&chunk[..n]);
                     let last = |seq: &ModeSequence| tail.windows(seq.len()).rposition(|w| w == seq);
-                    if last(LEFT_ALT_SCREEN).is_some() {
+                    if last(MOUSE_RESET).is_some() {
                         left.store(true, Ordering::Relaxed);
                     }
                     let (set, reset) = (last(PASTE_SET), last(PASTE_RESET));
@@ -224,7 +252,7 @@ impl Office {
                         let _ = send.send((Instant::now() + link_rtt, answer(row), true));
                         scanned += end;
                     }
-                    if out.windows(ALT_SCREEN.len()).any(|w| w == ALT_SCREEN) {
+                    if out.windows(MOUSE_SET.len()).any(|w| w == MOUSE_SET) {
                         seen.lock().expect("seen").started = true;
                     }
                 }
@@ -533,4 +561,68 @@ fn a_paste_never_reaches_the_office_as_keys() {
         !seen.lock().expect("seen").bracketed_paste,
         "the office left bracketed paste set"
     );
+}
+
+/// The office reads its keys from its terminal when its stdin is something
+/// else, and when it is the terminal by the name macOS's kqueue can't watch, as
+/// under `xargs -o`.
+#[test]
+fn a_redirected_stdin_leaves_the_office_its_keys() {
+    for stdin in ["/dev/null", "/dev/tty"] {
+        let home = tempfile::tempdir().expect("home");
+        seed_config(home.path());
+        let run = common::isolated(&["run"], home.path());
+        let mut shell = std::process::Command::new("/bin/sh");
+        shell
+            .args(["-c", &format!("exec \"$0\" \"$@\" < {stdin}")])
+            .arg(run.get_program())
+            .args(run.get_args());
+        shell.envs(
+            run.get_envs()
+                .filter_map(|(key, value)| Some((key, value?))),
+        );
+        let mut office = Office::start(shell, Duration::ZERO, reply);
+        let mut status = None;
+        office.type_until(b"q", "the office to quit on q", |office| {
+            status = office.exited();
+            status.is_some()
+        });
+        office.finish();
+        let status = status.expect("the office quit");
+        assert!(status.success(), "stdin from {stdin}: {status:?}");
+    }
+}
+
+/// Apple's Terminal prints the text of a question it doesn't parse
+/// (<https://garrett.damore.org/2025/12/macos-terminal-still-missing-mark-apple.html>).
+/// This terminal answers nothing, so each question runs out its budget.
+#[test]
+fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
+    let home = tempfile::tempdir().expect("home");
+    let mut doctor = common::isolated(&["doctor"], home.path());
+    doctor.env("TERM", "xterm-256color");
+    let pty = NativePtySystem::default().openpty(SIZE).expect("openpty");
+    let mut reader = pty.master.try_clone_reader().expect("pty reader");
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        // A pty whose last writer left may end in an error, `out` kept.
+        let _ = reader.read_to_end(&mut out);
+        let _ = sent.send(out);
+    });
+    let _doctor = Reaped(
+        pty.slave
+            .spawn_command(on_pty(&doctor))
+            .expect("spawn pixtuoid doctor"),
+    );
+    drop(pty.slave);
+
+    let out = received.recv_timeout(BUDGET).expect("doctor's output");
+    let normal = on_the_normal_screen(&out);
+    for question in [ANSWERS[DECRQSS].0, b"\x1b_Gi="] {
+        let asked = question.escape_ascii();
+        let holds = |bytes: &[u8]| bytes.windows(question.len()).any(|w| w == question);
+        assert!(holds(&out), "doctor never asked {asked}");
+        assert!(!holds(&normal), "asked on the user's own screen: {asked}");
+    }
 }
