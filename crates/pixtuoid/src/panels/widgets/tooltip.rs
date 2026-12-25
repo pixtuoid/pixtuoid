@@ -66,9 +66,10 @@ fn set_signs(signs: &[TextRun], map: CellMap) -> Vec<(&TextRun, CellRect)> {
     )
 }
 
-/// Paint `badges` as terminal text on their plates, each a ● in its marker's
-/// ink then its name in the name's, in the cells [`Badge::line_at`] gives
-/// the line on `map`; `hovered`'s reads `▸name` in bold white.
+/// Paint `badges` as terminal text on their plates, each a
+/// [`BADGE_MARKER`](pixtuoid_scene::badge::BADGE_MARKER) in its marker's ink
+/// then its name in the name's, in the cells [`Badge::line_at`] gives the line
+/// on `map`; `hovered`'s reads `▸name` in bold white.
 pub(crate) fn paint_badges(
     f: &mut ratatui::Frame<'_>,
     badges: &[Badge],
@@ -645,14 +646,14 @@ mod tests {
         let left = (0..buf.area.width)
             .find(|&x| buf[(x, row)].symbol() != " ")
             .expect("a painted cell");
-        // The ● marker plus the name.
+        // The marker plus the name.
         let width = 1 + text.chars().count() as u16;
         assert_eq!(left, scene_rect.x + anchor.x - width / 2);
     }
 
     /// The classic badge paints the shared model's ink, which
     /// `every_badge_ink_reads_on_its_plate_in_every_theme` holds at WCAG AA:
-    /// the ● in the source's hue, the name in the tone, in every theme.
+    /// the marker in the source's hue, the name in the tone, in every theme.
     #[test]
     fn a_badge_paints_the_models_ink() {
         use pixtuoid_core::AgentSlot;

@@ -41,8 +41,8 @@ impl BadgeTone {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BadgeInk {
-    /// The source's badge hue, else the tone: the terminal's leading `●`,
-    /// the pixel painters' ring.
+    /// The source's badge hue, else the tone: the terminal's leading
+    /// [`BADGE_MARKER`], the pixel painters' ring.
     pub marker: Rgb,
     /// The label text: the tone.
     pub name: Rgb,
