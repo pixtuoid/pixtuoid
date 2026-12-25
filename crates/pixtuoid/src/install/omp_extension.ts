@@ -6,9 +6,9 @@
 // It NEVER blocks omp: it registers NO gating handlers (omp's `tool_call`
 // gate fails CLOSED on a throw/timeout), and every handler is try/catch'd.
 // The ONE awaited thing is the shim itself — bounded by its own write-timeout
-// watchdog, always exit 0 — because Bun.spawn has no detached mode and
-// `session_shutdown` fires during process exit: an un-awaited child loses the
-// race and the empty-session shutdown never arrives (capture-verified).
+// watchdog, always exit 0 — because `session_shutdown` fires during process
+// exit: an un-awaited child loses the race and the empty-session shutdown never
+// arrives (capture-verified).
 //
 // Privacy allowlist: event type, session file/id (plus the previous session's
 // file on a switch or branch), cwd, and process.pid. Never prompts, messages,
@@ -60,6 +60,7 @@ export default ((pi: ExtensionAPI) => {
         stdin: new TextEncoder().encode(JSON.stringify(payload)),
         stdout: "ignore",
         stderr: "ignore",
+        windowsHide: true,
       })
       await proc.exited
     } catch {

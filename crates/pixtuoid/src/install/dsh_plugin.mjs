@@ -40,6 +40,7 @@ export function apply(ctx) {
             try {
               const proc = spawn(HOOK_PATH, ["--source", "dsh"], {
                 stdio: ["pipe", "ignore", "ignore"],
+                windowsHide: true,
               })
               proc.on("error", () => settled())
               proc.on("close", () => settled())
