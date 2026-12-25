@@ -69,7 +69,8 @@ test(
     ])) {
       writeFileSync(bin, script);
       chmodSync(bin, mode);
-      // An exported `errexit` reaches the launcher's shell too, where that is bash.
+      // An exported `errexit` reaches the launcher's shell too, where that is bash
+      // (SHELLOPTS in https://manpages.ubuntu.com/manpages/resolute/en/man1/bash.1.html).
       const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir, SHELLOPTS: "errexit" });
       assert.equal(r.status, 0, script);
       assert.equal(r.stdout + r.stderr, "", script);

@@ -17,8 +17,10 @@ try {
     process.exit(0);
   }
   const args = process.argv.slice(2);
-  // On Unix this takes fd 2, the lowest one free. A shell can complain before
-  // its first command runs, so the script itself can't silence it.
+  // On Unix this takes fd 2, the lowest one free
+  // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html#tag_16_06).
+  // A shell whose working directory is gone complains before its script runs
+  // (npm/launcher.test.mjs), so the script itself can't silence it.
   fs.closeSync(2);
   fs.openSync(os.devNull, "w");
   // The native shim takes its nearest ancestor that isn't a shell for the agent

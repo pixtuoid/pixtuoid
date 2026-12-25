@@ -2,9 +2,9 @@
 
 // What the two launcher shims share: finding the native binary, and getting out
 // of its way. npm installs exactly the ONE `@pixtuoid/cli-<platform>-<arch>`
-// optionalDependency that matches the host (filtered by each platform package's
-// `os`/`cpu`), and we `require.resolve` the native binary out of it. No
-// postinstall, no download.
+// optionalDependency that matches the host, by each platform package's `os` and
+// `cpu` (https://docs.npmjs.com/cli/v11/configuring-npm/package-json#os), and we
+// `require.resolve` the native binary out of it. No postinstall, no download.
 
 const fs = require("fs");
 const path = require("path");

@@ -57,8 +57,11 @@ jobs:
       - name: Clippy
         if: runner.os != 'Linux'
         run: just clippy
-      # The npm launchers hand over to `/bin/sh`: bash on macOS, the one Unix the
-      # packages ship for, but dash on the Linux runner of ci-lint's node tests.
+      # The exported `errexit` in npm/launcher.test.mjs reaches the hook
+      # launcher's shell only where `/bin/sh` is bash, as on macOS
+      # (https://developer.apple.com/library/archive/documentation/OpenSource/Conceptual/ShellScripting/PortingScriptstoMacOSX/PortingScriptstoMacOSX.html).
+      # On ci-lint's Linux runner it is dash
+      # (https://manpages.ubuntu.com/manpages/resolute/en/man1/dash.1.html).
       - uses: ./.github/actions/setup-npm
         if: runner.os == 'macOS'
         with:
