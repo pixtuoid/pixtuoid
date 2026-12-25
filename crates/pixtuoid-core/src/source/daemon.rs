@@ -56,8 +56,7 @@ pub enum DaemonPresenceUpdate {
         /// Correlates this turn with its later `TurnEnded`/`TurnFailed`.
         turn: TurnKey,
     },
-    /// A turn ended without a backend failure — completed, or cancelled by the
-    /// user.
+    /// A turn ended without a backend failure — completed, or aborted.
     TurnEnded {
         /// The completed turn's correlation key (matches its `TurnStarted`).
         turn: TurnKey,

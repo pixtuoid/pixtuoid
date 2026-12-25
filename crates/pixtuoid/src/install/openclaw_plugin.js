@@ -31,7 +31,9 @@ const HOOK_PATH = "{{HOOK_PATH_JSON}}";
 /** @type {number | undefined} */
 let gatewayPort;
 
-/** @param {{ type: string } & Record<string, unknown>} fields */
+let queue = Promise.resolve();
+
+/** @param {{ type: string, runId?: string, phase?: unknown, aborted?: unknown }} fields */
 function send(fields) {
   // No fallback port: `openclaw agent exec` loads this plugin and runs a turn
   // in a process of its own
@@ -40,18 +42,32 @@ function send(fields) {
   // so a port read from the config or the environment would show that turn on a
   // gateway that never ran it.
   if (gatewayPort === undefined) return;
-  const proc = spawn(HOOK_PATH, ["--source", "openclaw"], {
-    stdio: ["pipe", "ignore", "ignore"],
-    detached: true,
-  });
-  // An `error` event nobody listens for is thrown in the gateway.
-  proc.on("error", () => {});
-  proc.stdin.on("error", () => {});
   // The pid rides EVERY event, not just gateway_start, so a MID-ATTACH or reconnect
   // — where pixtuoid never observed gateway_start — can still adopt the live pid
   // for its abrupt-down watch.
-  proc.stdin.end(JSON.stringify({ ...fields, gatewayPort, _pid: process.pid }) + "\n");
-  proc.unref();
+  const line = JSON.stringify({ ...fields, gatewayPort, _pid: process.pid }) + "\n";
+  // One shim at a time, in emit order: shims spawned together race to the socket,
+  // and an end that lands before its start leaves the turn running.
+  queue = queue
+    .then(
+      () =>
+        new Promise((/** @type {(value?: undefined) => void} */ settled) => {
+          const proc = spawn(HOOK_PATH, ["--source", "openclaw"], {
+            stdio: ["pipe", "ignore", "ignore"],
+            detached: true,
+          });
+          proc.on("error", () => settled());
+          proc.on("close", () => settled());
+          // With no listener, an `error` event is thrown in the gateway
+          // (https://nodejs.org/docs/v26.14.0/api/events.html#error-events).
+          proc.stdin.on("error", () => {});
+          proc.stdin.end(line);
+          proc.unref();
+        }),
+    )
+    // A `spawn` that throws must neither stop the later events nor go unhandled in
+    // the gateway.
+    .catch(() => {});
 }
 
 /** @satisfies {OpenClawPluginDefinition} */

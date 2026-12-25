@@ -5,17 +5,21 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { POSIX, assertRegisters, assertShimContract, recorded, render, row } from "./lib/plugin-harness.mjs";
+import { POSIX, assertRegisters, assertShimContract, lines, recorded, render, row } from "./lib/plugin-harness.mjs";
 
 const SOURCE = "openclaw";
 const { id, name, registers } = row(SOURCE);
 const PORT = 19790;
-// Distinct from `PORT`, so a port read from the config can't pass for the bound one.
-const CONFIG_PORT = 20100;
+// Distinct from `PORT`, so a port from the config, the environment or another hook
+// can't pass for the bound one.
+const OTHER_PORT = 20100;
+process.env.OPENCLAW_GATEWAY_PORT = String(OTHER_PORT);
+// Long enough that two shims spawned together would overlap in the trace.
+const HOLD_MS = 100;
 
 /**
  * @param {import("node:test").TestContext} t
- * @param {{ shim?: "recorder" | "missing" }} [options]
+ * @param {{ shim?: "recorder" | "missing", holdMs?: number }} [options]
  */
 async function renderPlugin(t, options) {
   const rendered = await render(t, SOURCE, options);
@@ -34,7 +38,7 @@ function load(plugin) {
   /** @type {any[]} */
   const subscriptions = [];
   plugin.register({
-    config: { gateway: { port: CONFIG_PORT } },
+    config: { gateway: { port: OTHER_PORT } },
     /** @param {string} hook @param {(ev: any, ctx?: any) => any} handler */
     on(hook, handler) {
       hooks[hook] = handler;
@@ -51,7 +55,7 @@ function load(plugin) {
   return {
     registered: [...Object.keys(hooks), ...subscriptions.flatMap((s) => s.streams)],
     /** @param {string} hook @param {any} [ev] */
-    fire: (hook, ev = {}) => hooks[hook](ev, { port: PORT, sessionId: "s" }),
+    fire: (hook, ev = {}) => hooks[hook]({ port: OTHER_PORT, ...ev }, { port: OTHER_PORT, sessionId: "s" }),
     /** @param {string} runId @param {{ phase: string } & Record<string, unknown>} data */
     lifecycle(runId, data) {
       for (const { streams, phases, handle } of subscriptions) {
@@ -71,14 +75,6 @@ function loadInGateway(plugin) {
   const host = load(plugin);
   host.fire("gateway_start", { port: PORT });
   return host;
-}
-
-/**
- * Every turn event the shim got.
- * @param {string} outFile
- */
-async function turns(outFile) {
-  return (await recorded(outFile)).filter((payload) => payload.type === "lifecycle");
 }
 
 test("registers exactly the contract's events", async (t) => {
@@ -129,12 +125,12 @@ test("a run outside the gateway reports nothing", { skip: !POSIX }, async (t) =>
   host.fire("gateway_start", { port: PORT });
   failedTurn();
   assert.deepEqual(
-    (await recorded(outFile)).map((p) => [p.type, p.gatewayPort]).sort(),
+    (await recorded(outFile)).map((p) => [p.type, p.gatewayPort]),
     [
       ["gateway_start", PORT],
-      ["lifecycle", PORT],
-      ["lifecycle", PORT],
       ["session_start", PORT],
+      ["lifecycle", PORT],
+      ["lifecycle", PORT],
     ],
     "the gateway's own turn is reported, under the port it bound",
   );
@@ -145,7 +141,7 @@ for (const [run, events, sent] of /** @type {[string, ({ phase: string } & Recor
   [
     "a clean run",
     [{ phase: "start" }, { phase: "finishing" }, { phase: "end", aborted: false, executionSettled: true }],
-    ["end", "start"],
+    ["start", "end"],
   ],
   [
     "a run that fails, then answers on a retry",
@@ -156,7 +152,7 @@ for (const [run, events, sent] of /** @type {[string, ({ phase: string } & Recor
       { phase: "finishing" },
       { phase: "end", aborted: false, executionSettled: true },
     ],
-    ["end", "start", "start"],
+    ["start", "start", "end"],
   ],
   [
     "a cancelled run",
@@ -165,18 +161,19 @@ for (const [run, events, sent] of /** @type {[string, ({ phase: string } & Recor
       { phase: "end", status: "cancelled", aborted: true },
       { phase: "error", aborted: true, executionSettled: true },
     ],
-    ["error aborted", "start"],
+    ["start", "error aborted"],
   ],
 ])) {
-  test(`${run} ends once, with its settled outcome`, { skip: !POSIX }, async (t) => {
-    const { outFile, plugin } = await renderPlugin(t);
+  test(`${run} reaches the shim in order and ends once, with its settled outcome`, { skip: !POSIX }, async (t) => {
+    const { outFile, plugin, traceFile } = await renderPlugin(t, { holdMs: HOLD_MS });
     const host = loadInGateway(plugin);
     for (const event of events) host.lifecycle("r", event);
-    // The shims are detached, so their appends race: a set, never an order.
+    const payloads = await recorded(outFile);
     assert.deepEqual(
-      (await turns(outFile)).map((p) => (p.aborted ? `${p.phase} aborted` : p.phase)).sort(),
-      sent,
+      payloads.map((p) => (p.type === "lifecycle" ? (p.aborted ? `${p.phase} aborted` : p.phase) : p.type)),
+      ["gateway_start", ...sent],
     );
+    assert.deepEqual(await lines(traceFile), payloads.flatMap(() => ["begin", "end"]));
   });
 }
 

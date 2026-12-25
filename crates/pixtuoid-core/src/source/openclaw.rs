@@ -1,6 +1,8 @@
 //! OpenClaw — the first DAEMON source (`SourceKind::Daemon`), producing NO agent
 //! activity: each observed gateway earns a presence mascot instead, Running
-//! through its turns.
+//! through a turn whose agent runtime publishes a `lifecycle` `start`, which the
+//! Copilot one does not
+//! (<https://github.com/openclaw/openclaw/blob/v2026.12.20/extensions/copilot/src/event-bridge.ts#L69-L72>).
 //! A managed turn on the `claude-cli` backend is a Claude Code session that
 //! loads no user or project settings and none of Claude's hooks
 //! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/gateway/cli-backends.md?plain=1#L25>,
@@ -115,8 +117,8 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
             let phase =
                 required_or_err(SOURCE_NAME, Some(event), "phase", |k| obj.get(k)?.as_str())?;
             let turn = TurnKey::Id(run.into());
-            // A user's cancel can settle as an `error` too, and Degraded is sticky (no
-            // TTL heals it)
+            // An aborted run (a cancel, a restart) can settle as an `error` too, and
+            // Degraded is sticky (no TTL heals it)
             // (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/agents/run-termination.ts#L253-L281).
             let aborted = obj.get("aborted").and_then(Value::as_bool) == Some(true);
             match phase {
