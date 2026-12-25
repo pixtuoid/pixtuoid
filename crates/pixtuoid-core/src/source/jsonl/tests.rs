@@ -4624,8 +4624,7 @@ mod follow {
     }
 
     /// A walk with the follower follows a first sight it admits, before the
-    /// early return an empty file takes (codex writes its first line after
-    /// `git`).
+    /// early return an empty file takes.
     #[tokio::test]
     async fn an_admitted_first_sight_is_followed_and_a_gated_one_is_not() {
         let follower = follower();
@@ -4701,6 +4700,51 @@ mod follow {
                 .iter()
                 .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
             "the first line was left for a note that never comes"
+        );
+    }
+
+    /// The same race on a head its filter cannot judge yet.
+    #[tokio::test]
+    async fn a_header_that_beats_an_undecided_files_knote_is_read_too() {
+        static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        // The writer's header lands as the walk judges the empty file.
+        fn head(bytes: &[u8]) -> HeadVerdict {
+            if bytes.is_empty() {
+                std::fs::write(PATH.get().unwrap(), b"{}\n").unwrap();
+                HeadVerdict::Undecided
+            } else {
+                HeadVerdict::Admits
+            }
+        }
+        let follower = follower();
+        let dir = tempfile::tempdir().unwrap();
+        let path = PATH.get_or_init(|| dir.path().join("fresh.jsonl"));
+        std::fs::File::create(path).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<(Transport, AgentEvent)>(32);
+        let source: Arc<str> = Arc::from("test");
+        let cursors = Arc::new(Mutex::new(HashMap::new()));
+        let seen = Arc::new(Mutex::new(HashMap::new()));
+        let live = Arc::new(Mutex::new(HashSet::new()));
+        let ctx = WatchCtx {
+            source: &source,
+            cursors: &cursors,
+            seen: &seen,
+            tx: &tx,
+            window: Duration::from_secs(60),
+            live: &live,
+            follower: Some(&follower),
+        };
+        let decoders = SourceDecoders {
+            head_filter: Some(head),
+            ..t_decoders()
+        };
+        walk_jsonl(path, decoders, &ctx, false).await;
+        assert!(follower.follows(path));
+        assert!(
+            drain_events(&mut rx)
+                .iter()
+                .any(|(_, e)| matches!(e, AgentEvent::SessionStart { .. })),
+            "the header was left for a note that never comes"
         );
     }
 

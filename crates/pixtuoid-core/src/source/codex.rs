@@ -15,8 +15,8 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    asked, every_path_a_session, generic_tool_display, hook_identity, hook_tool_id_key,
-    hook_tool_name, make_tool_detail, non_empty, required,
+    HeadVerdict, asked, every_path_a_session, generic_tool_display, hook_identity,
+    hook_tool_id_key, hook_tool_name, make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, FocusChannel, HookDecoding, SourceCaps, SourceDescriptor, SourceKind,
@@ -46,7 +46,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // The rollout filename's trailing UUID (the stem also has a timestamp).
             id_from_path: codex_id_from_path,
             classifier: every_path_a_session,
-            head_filter: None,
+            head_filter: Some(codex_head),
             meta_file: None,
             cwd_extractor: extract_codex_cwd,
             parent_extractor: Some(extract_codex_parent),
@@ -308,6 +308,25 @@ pub(crate) fn extract_codex_parent(v: &Value) -> Option<String> {
         .as_str()
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
+}
+
+/// The name codex saves its own reviewer's sessions under
+/// (`codex-rs/ext/guardian-reviewer/src/session.rs:8`,
+/// `core/src/thread_manager.rs:3381-3391` at rust-v0.180.0).
+const REVIEWER: &str = "guardian";
+
+/// Refuses the rollout of codex's own reviewer, a model that decides approvals:
+/// it names the session it reviews as its parent, which delegated nothing to it.
+fn codex_head(head: &[u8]) -> HeadVerdict {
+    let Some(first) = crate::source::admit::records(head).flatten().next() else {
+        return HeadVerdict::Undecided;
+    };
+    let source = &first["payload"]["source"];
+    if source["subagent"]["other"] == REVIEWER {
+        HeadVerdict::Refuses
+    } else {
+        HeadVerdict::Admits
+    }
 }
 
 pub(crate) const EVENT_MSG: &str = "event_msg";
@@ -1275,6 +1294,33 @@ mod tests {
             ),
             "{logs}"
         );
+    }
+
+    #[test]
+    fn the_rollout_of_codexs_own_reviewer_is_no_transcript() {
+        let filter = DESCRIPTOR.head_filter().expect("codex judges a head");
+        let meta = |source: Value| {
+            let payload = json!({"id": CHILD, "parent_thread_id": ROOT, "source": source});
+            format!("{}\n", json!({"type": "session_meta", "payload": payload}))
+        };
+        let spawned = json!({"thread_spawn": {"parent_thread_id": ROOT, "depth": 1}});
+        for (source, verdict) in [
+            (
+                json!({"subagent": {"other": "guardian"}}),
+                HeadVerdict::Refuses,
+            ),
+            (
+                json!({"subagent": {"other": "another"}}),
+                HeadVerdict::Admits,
+            ),
+            (json!({"subagent": spawned}), HeadVerdict::Admits),
+            (json!({"subagent": "review"}), HeadVerdict::Admits),
+            (json!("cli"), HeadVerdict::Admits),
+        ] {
+            assert_eq!(filter(meta(source.clone()).as_bytes()), verdict, "{source}");
+        }
+        let torn = meta(json!("cli"));
+        assert_eq!(filter(torn.trim_end().as_bytes()), HeadVerdict::Undecided);
     }
 
     #[test]

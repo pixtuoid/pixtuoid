@@ -320,7 +320,15 @@ pub(super) async fn walk_jsonl(
         if !cursors.lock().await.contains_key(path) {
             match judge_head(path, filter).await {
                 HeadVerdict::Admits => {}
-                HeadVerdict::Undecided => return,
+                HeadVerdict::Undecided => {
+                    // Its writer may hold it open, as a first sight's below may:
+                    // codex writes its first line after it runs `git`. Walked
+                    // again once followed, for a write that beat the knote.
+                    if follower.is_some_and(|follower| follower.follow(path)) {
+                        Box::pin(walk_jsonl(path, decoders, ctx, replaying)).await;
+                    }
+                    return;
+                }
                 HeadVerdict::Refuses => {
                     seen.lock().await.insert(path.to_path_buf(), Sight::Refused);
                     return;
@@ -352,9 +360,8 @@ pub(super) async fn walk_jsonl(
         return;
     }
     // A first sight may be a transcript its writer holds open, whose later
-    // writes FSEvents reports only at close: codex's first line among them,
-    // written after it runs `git`. Re-measured once followed, so a write that
-    // landed before the knote is this walk's to read.
+    // writes FSEvents reports only at close. Re-measured once followed, so a
+    // write that landed before the knote is this walk's to read.
     let file_len = match follower {
         Some(follower) if !known && follower.follow(path) => tokio::fs::symlink_metadata(path)
             .await
@@ -723,10 +730,10 @@ async fn read_prefix(path: &Path, cap: usize) -> Option<Vec<u8>> {
 }
 
 /// How much of a new file a head filter reads first: enough for a header, so the
-/// boot scan of every old transcript stays cheap. omp's own header read starts
-/// at the same size (`SESSION_HEADER_FIRST_READ`, `session/session-loader.ts:185`
-/// at v18.20.2).
-pub(super) const HEAD_FIRST_READ: usize = 16 * 1024;
+/// boot scan of every old transcript stays cheap. codex's is the longest: it
+/// holds the model's instructions, some 65 KB of them in its bundled models
+/// (`codex-rs/models-manager/models.json` at rust-v0.180.0).
+pub(super) const HEAD_FIRST_READ: usize = 128 * 1024;
 
 /// `path`'s opening bytes judged by `filter`: the first [`HEAD_FIRST_READ`], then
 /// up to [`HEAD_BYTES`] only when those hold no deciding record. A read that
