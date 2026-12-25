@@ -222,6 +222,24 @@ fn aimless_fallback_scans_the_midline_for_a_walkable_cell() {
 }
 
 #[test]
+fn an_aimless_wander_never_picks_floor_behind_a_wall() {
+    let mut l = layout();
+    let mut mask = crate::walkable::WalkableMaskBuilder::new_open(l.buf_w, l.buf_h);
+    mask.mark_blocked(l.cubicle_band.x, 0, 8, l.buf_h, 0);
+    let mask = mask.freeze();
+    l.reachable = crate::layout::ReachSet::from_mask(&mask, l.door_threshold);
+    l.walkable = mask;
+
+    for seed in (0..64).map(|cycle| aimless_wander_seed(AgentId::from_parts("probe", "a"), cycle)) {
+        let p = pick_aimless_dest(&l, seed, l.home_desks[0]);
+        assert!(
+            l.reachable.reaches(p),
+            "seed {seed}: {p:?} is behind the wall"
+        );
+    }
+}
+
+#[test]
 fn aimless_fallback_on_a_fully_blocked_mask_returns_the_desk_anchor() {
     // Degenerate layout (nothing walkable at all): the desk anchor is a
     // destination every consumer already handles (A* snap / render anchor).

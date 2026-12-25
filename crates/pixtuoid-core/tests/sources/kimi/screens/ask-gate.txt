@@ -1,0 +1,40 @@
+
+ 
+ ╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                    │
+ │  ▐█▛█▛█▌  Welcome to Kimi Code!                                                                                    │
+ │  ▐█████▌  Send /help for help information.                                                                         │
+ │                                                                                                                    │
+ │  Directory: /private/tmp/pixtuoid-run-rAeFEX/pixtuoid-capture/proj                                                 │
+ │  Session:   session_a186414c-320f-465f-9bf3-c41b50c143ab                                                           │
+ │  Model:     kimi-k2                                                                                                │
+ │  Version:   2.10.1                                                                                                 │
+ │                                                                                                                    │
+ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ 
+   No session yet — one will be created on your first message.                                                         
+ 
+ ❯ Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                  
+
+
+
+
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  question
+ 
+   File    Submit 
+ 
+  ? Which file should I read?                                                                                           
+                                                                                                                        
+   → [1] NOTE.txt                                                                                                       
+         The note                                                                                                       
+     [2] README.md                                                                                                      
+         The readme                                                                                                     
+     [3] Other                                                                                                          
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+ 
+   ↑↓ select  1-3 / ↵ choose  ←/→/tab switch  esc cancel
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

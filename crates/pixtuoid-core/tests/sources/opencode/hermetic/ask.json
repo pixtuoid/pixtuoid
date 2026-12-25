@@ -1,0 +1,16 @@
+{
+  "fixtures": [
+    {
+      "match": { "systemMessage": "You name conversations" },
+      "response": { "content": "Hermetic" }
+    },
+    {
+      "match": { "hasToolResult": false, "sequenceIndex": 0 },
+      "response": { "toolCalls": [ { "name": "question", "arguments": { "questions": [ { "question": "Which file should I read?", "header": "File", "options": [ { "label": "NOTE.txt", "description": "The note" }, { "label": "README.md", "description": "The readme" } ] } ] } } ] }
+    },
+    {
+      "match": { "hasToolResult": true },
+      "response": { "content": "pong" }
+    }
+  ]
+}

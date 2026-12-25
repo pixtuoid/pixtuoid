@@ -18,7 +18,9 @@ pixtuoid is **telemetry-free and local by default**:
 - **No outbound connections.** The binary makes none: no analytics, no
   crash-report upload, no update check, no "phone home". A crash writes its
   backtrace to a *local* file and only offers a pre-filled GitHub URL for you to
-  open yourself. The dependencies are audited for advisories daily with
+  open yourself. That URL holds only the version, the system, where in the code
+  it crashed and the names of the functions it was in: no panic message and no
+  path of yours. The dependencies are audited for advisories daily with
   `cargo-deny` (`.github/workflows/audit.yml`).
 - **No listener unless you start one.** Only `pixtuoid serve` listens on a
   network. It announces this machine's name and its key's SPKI hash there

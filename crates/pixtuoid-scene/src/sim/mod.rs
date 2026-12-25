@@ -554,12 +554,12 @@ fn pet_placement(
     let hearts_rise = petted.is_some() && conditions.motion.motions_take_time();
     let Stance { at, walking } = walk.step(Roam::pet(stride), ground, timing)?;
     // a petted pet sits for it, even held mid-leg
-    let (anim_name, frame_idx, flip) = match walking.filter(|_| petted.is_none()) {
+    let (anim_name, frame_idx, drawn_west) = match walking.filter(|_| petted.is_none()) {
         Some(segment) => (
             walk_anim.piece(),
             pose::walk_frame(segment.travelled(), pack.piece(walk_anim.piece()), stride),
-            // its walk faces east
-            segment.to().x < segment.from().x,
+            // its walk is drawn facing east
+            false,
         ),
         None => {
             let all_idle = agents
@@ -575,7 +575,8 @@ fn pet_placement(
             (
                 anim,
                 crate::pack::looping_frame_index(pack.piece(anim), beat),
-                false,
+                // its rests are drawn facing west
+                true,
             )
         }
     };
@@ -585,7 +586,7 @@ fn pet_placement(
         kind,
         pos,
         sort_row: creature_row(pos, size.h, walk.carried()),
-        flip,
+        flip: walk.heads_west() != drawn_west,
         anim_name,
         frame_idx,
         effects: pet_effects(

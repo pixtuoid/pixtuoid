@@ -349,7 +349,7 @@ mod tests {
         const ITERM2: &[u8] =
             b"\x1b_Gi=31;OK\x1b\\\x1b[?64;1;2;4;6;17;18;21;22;52c\x1b[6;17;7t\x1b[0n";
         const GHOSTTY: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c\x1b[6;41;17t\x1b[0n";
-        const GHOSTTY_AT_1X: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c\x1b[6;20;8t\x1b[0n";
+        const GHOSTTY_AT_1X: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c\x1b[6;16;8t\x1b[0n";
         const VSCODE: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;9;22c\x1b[6;18;9t\x1b[0n";
         const FOOT: &[u8] = b"\x1b[?62;4;22;28;52c\x1b[6;41;17t\x1b[0n";
         const RIO: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;6;22;52c\x1b[6;34;17t\x1b[0n";
@@ -458,6 +458,8 @@ mod tests {
                 "foot's font grows a pixel taller and no wider, its window whole cells",
                 env("foot", "foot"),
                 FOOT,
+                // The kernel gets whole cells
+                // (<https://codeberg.org/dnkl/foot/src/tag/1.29.0/render.c#L4366-L4370>).
                 &[
                     (window((100, 30), (1700, 1230)), Some((17, 41))),
                     (window((100, 29), (1700, 1218)), Some((17, 42))),
@@ -467,12 +469,18 @@ mod tests {
                 "rio's new tab beside a split counts 42 px of margin too many",
                 env("xterm-rio", "rio"),
                 RIO,
+                // At 2x: the window is less its margin in logical pixels
+                // (<https://github.com/raphamorim/rio/blob/v0.5.32/frontends/rioterm/src/renderer/utils.rs#L46-L48>),
+                // the rows less it in physical ones
+                // (<https://github.com/raphamorim/rio/blob/v0.5.32/frontends/rioterm/src/layout/mod.rs#L64-L66>).
                 &[(window((100, 36), (1700, 1266)), Some((17, 34)))],
             ),
             (
                 "VS Code rounds a cell of 8.5x17.5 CSS px",
                 vscode(),
                 VSCODE,
+                // The answer is rounded: `GET_CELL_SIZE_PIXELS` in
+                // <https://unpkg.com/@xterm/xterm@6.1.0-beta.337/src/browser/CoreBrowserTerminal.ts>.
                 &[(window((100, 30), (850, 525)), Some((9, 18)))],
             ),
             (
@@ -498,6 +506,8 @@ mod tests {
                 "tmux learns its pixels later, Ghostty's leftover shared out",
                 tmux(),
                 GHOSTTY,
+                // tmux asks its terminal where the kernel has none
+                // (<https://github.com/tmux/tmux/blob/3.8a/tty.c#L146-L153>).
                 &[
                     (window((100, 30), (1600, 960)), Some((17, 41))),
                     (window((100, 29), (1700, 1218)), Some((17, 41))),
@@ -513,10 +523,10 @@ mod tests {
                 ],
             ),
             (
-                "tmux keeps the cell of the 2x screen it left",
+                "tmux never learns its pixels, over a terminal at 1x",
                 tmux(),
                 GHOSTTY_AT_1X,
-                &[(window((100, 30), (1700, 1230)), Some((8, 20)))],
+                &[(window((100, 30), (1600, 960)), Some((8, 16)))],
             ),
             (
                 "tmux's terminal zooms in",

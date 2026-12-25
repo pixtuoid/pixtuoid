@@ -32,6 +32,28 @@ const TUI: tui::Tui = tui::Tui {
     conpty: tui::ConPty::Unverified,
 };
 
+/// Picking an option submits a form of one field
+/// (`packages/tui/src/routes/session/form.tsx:292-295` at v2.6.6).
+const TUI_ASK: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        // The row a `question`'s options end with (`:1021`).
+        shows: "Type your own answer",
+        keys: &[tui::Key::Enter],
+        dwell: std::time::Duration::ZERO,
+    }],
+    ..TUI
+};
+
+/// Esc dismisses a form (`packages/tui/src/routes/session/form.tsx:759-764` at
+/// v2.6.6).
+const TUI_DISMISS: tui::Tui = tui::Tui {
+    gates: &[tui::Gate {
+        keys: &[tui::Key::Esc],
+        ..TUI_ASK.gates[0]
+    }],
+    ..TUI
+};
+
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::opencode::SOURCE_NAME,
     package: Package::Npm("@opencode/cli"),
@@ -157,6 +179,34 @@ pub(crate) const PROFILE: Profile = Profile {
                 "permission.asked",
                 "session.tool.failed",
                 "session.execution.succeeded",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "ask",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_ASK },
+            expects: &[
+                "session.execution.started",
+                "session.tool.input.started",
+                "form.created",
+                "form.replied",
+                "session.tool.success",
+                "session.execution.succeeded",
+            ],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "dismiss",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_DISMISS },
+            expects: &[
+                "session.execution.started",
+                "session.tool.input.started",
+                "form.created",
+                "form.cancelled",
+                "session.tool.failed",
+                "session.execution.interrupted",
             ],
             turn: Turn::PROFILE,
         },

@@ -1,7 +1,7 @@
 //! Runtime wiring: `RunConfig` (the startup inputs), how a command that arms its
 //! quit signals starts and ends its runtime ([`on_runtime`]), the boot-capacity math,
-//! and the headless summary formatter. The untestable async glue (reducer task, source spawn, Ctrl-C
-//! loop) lives in `driver.rs`, which is excluded from coverage.
+//! and the headless summary formatter. The async glue lives in `driver.rs`, over the
+//! tasks `pipeline.rs` spawns.
 
 pub(crate) mod driver;
 pub(crate) mod gate;

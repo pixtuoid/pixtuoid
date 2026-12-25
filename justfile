@@ -436,7 +436,8 @@ pace-check *args:
 
 # Catches code that silently only builds, or is only used, with `native` or
 # `audio` on. `--no-dev-deps` builds no test, so scene's no-default tests
-# lint and run on their own.
+# lint and run on their own. This is also CI's only run of the layout sweeps
+# that coverage skips.
 [doc('Feature-powerset clippy — every feature subset compiles warning-free; scene no-default tests pass')]
 [group('rust')]
 hack:

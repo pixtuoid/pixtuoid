@@ -1,0 +1,14 @@
+{
+  "fixtures": [
+    {
+      "match": {"hasToolResult": false, "sequenceIndex": 0},
+      "response": {"toolCalls": [{"name": "ask_user", "arguments": {"message": "Which file should I read?", "requestedSchema": {"type": "object", "properties": {"file": {"type": "string", "title": "File", "enum": ["NOTE.txt", "README.md"]}}, "required": ["file"]}}}]},
+      "latency": 300
+    },
+    {
+      "match": {"hasToolResult": true},
+      "response": {"content": "pong"},
+      "latency": 300
+    }
+  ]
+}

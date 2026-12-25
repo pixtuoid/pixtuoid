@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::id::normalize_path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 
 /// The JSONL line-decoder fn pointer: `(transcript_path, source, raw_line) ->
 /// events`. Defined HERE, NOT in the `native`-gated `jsonl` module, so the
@@ -760,18 +760,18 @@ pub(crate) fn shared_hook_arms(
                 tool_name: tool_name.clone(),
                 turn: None,
             });
+            let tool = tool_name.as_deref().unwrap_or("?");
+            let keys = RequestKeys::ended_by(tool_use_id.as_deref());
+            let wait = asked(source, agent_id, tool, keys, None);
             let mut evs = vec![hook_identity(agent_id, source, session_id, obj)];
             evs.extend(pending);
             evs.push(AgentEvent::ToolUseStart {
                 agent_id,
                 tool_use_id,
-                detail: Some(make_tool_detail(
-                    source,
-                    tool_name.as_deref().unwrap_or("?"),
-                    obj.get("tool_input"),
-                )),
+                detail: Some(make_tool_detail(source, tool, obj.get("tool_input"))),
                 copy_id: None,
             });
+            evs.extend(wait);
             evs
         }
         // A failed call fires PostToolUseFailure in PostToolUse's place
@@ -913,6 +913,42 @@ pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Val
     } else {
         generic_tool_display(tool_name, describe_tool_target(tool_name, input))
     }
+}
+
+/// The wait a call of `tool` opens, where the source's row lists the tool. The
+/// call's end answers it, so `keys` names the call.
+pub(crate) fn asked(
+    source: &str,
+    agent_id: AgentId,
+    tool: &str,
+    keys: RequestKeys,
+    why: Option<&str>,
+) -> Option<AgentEvent> {
+    crate::source::registry::descriptor_for(source)?
+        .asks(tool)
+        .then(|| {
+            AgentEvent::user_action_request(
+                agent_id,
+                Some(ellipsize(why.unwrap_or(tool), MAX_DECODED_FIELD_CHARS)),
+                keys,
+            )
+        })
+}
+
+/// The resume an approval of `call` brings: none where the source's row lists
+/// `tool`, since that call only now asks, and its wait lasts until its end.
+pub(crate) fn approved(
+    source: &str,
+    agent_id: AgentId,
+    tool: Option<&str>,
+    call: String,
+) -> Option<AgentEvent> {
+    let row = crate::source::registry::descriptor_for(source);
+    let asks = row.zip(tool).is_some_and(|(row, tool)| row.asks(tool));
+    (!asks).then_some(AgentEvent::UserActionResolved {
+        agent_id,
+        by: Resolution::Approved(call),
+    })
 }
 
 /// The format-agnostic Generic-tool fallback display, shared by every source's

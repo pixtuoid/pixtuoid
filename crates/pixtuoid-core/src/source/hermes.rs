@@ -30,8 +30,8 @@ use crate::AgentId;
 use crate::platform::python;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_keyed_detail, non_empty,
-    required, required_or_err,
+    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, asked, ellipsize, generic_keyed_detail,
+    non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -79,7 +79,11 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        // The wait's own event, `on_human_input_request`, names no call and may name no
+        // session (`approval/human_input_hooks.py:38-49`, `:79` at v1.1.1).
+        asking_tools: &["clarify"],
         // The plugin stamps the gateway's pid, which every session shares and no
         // window owns (`install/hermes_plugin.py`).
         focus: FocusChannel::ServerStamp,
@@ -283,11 +287,14 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         ON_SESSION_START => vec![start(None)],
         PRE_TOOL_CALL => {
             let tool = required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or("?");
-            vec![
+            let call = tool_use_id();
+            let keys = RequestKeys::ended_by(call.as_deref());
+            let wait = asked(SOURCE_NAME, agent_id, tool, keys, None);
+            let mut evs = vec![
                 identity(),
                 AgentEvent::ToolUseStart {
                     agent_id,
-                    tool_use_id: tool_use_id(),
+                    tool_use_id: call,
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
@@ -295,7 +302,9 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                     }),
                     copy_id: None,
                 },
-            ]
+            ];
+            evs.extend(wait);
+            evs
         }
         POST_TOOL_CALL => vec![
             identity(),
@@ -315,10 +324,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 AgentEvent::user_action_request(
                     agent_id,
                     Some(reason),
-                    RequestKeys {
-                        tool_use_id: tool_use_id(),
-                        ..RequestKeys::default()
-                    },
+                    RequestKeys::ended_by(tool_use_id().as_deref()),
                 ),
             ]
         }

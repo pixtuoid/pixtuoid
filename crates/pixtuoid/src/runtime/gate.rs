@@ -1,8 +1,7 @@
 //! The connection-gate functional core — the pure heart of `reducer_task`'s
 //! event/presence/sweep loop. `driver.rs::reducer_task` is the thin imperative
 //! shell that wires the tokio channels to these functions; nothing here touches
-//! IO, tokio, or the clock (`now` is a parameter), so the gate decision itself
-//! is measured and mutation-checked rather than living in the excluded shell.
+//! IO, tokio, or the clock (`now` is a parameter), so a test needs no runtime.
 
 use std::collections::HashSet;
 use std::time::SystemTime;
