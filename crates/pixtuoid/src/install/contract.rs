@@ -9,14 +9,12 @@ use serde_json::{Value, json};
 
 use crate::install::target::{DSH, HERMES, OMP, OPENCLAW, OPENCODE, Target};
 
-/// One plugin's row: its template, the host events it registers, and those it
-/// consumes itself and never forwards.
+/// One plugin's row: its template and the host events it registers.
 fn row(target: &Target, file: &str) -> Value {
     json!({
         "source": target.core_source,
         "file": file,
         "registers": (target.registers)(),
-        "consumes": target.consumes,
     })
 }
 
