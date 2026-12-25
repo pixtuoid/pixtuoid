@@ -240,7 +240,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         };
         let (w, h) = crate::tui::renderer::scene_buf_size(size.width, size.height);
         let scene = crate::tui::renderer::scene_rect(Rect::new(0, 0, size.width, size.height));
-        let window = self.window_cell();
+        let window = self.window_size();
         let cutaway = self.cutaway.as_mut().map(|c| c.seat_office(scene, window));
         enum_map::enum_map! {
             LookKind::Classic => Some(Size { w, h }),
@@ -248,19 +248,8 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         }
     }
 
-    /// The window's cell, which the cutaway takes as its baseline whatever
-    /// look draws, so a font zoom before its first frame still reads as one.
-    fn window_cell(&mut self) -> Option<crate::graphics::CellSize> {
-        let window = self
-            .terminal
-            .backend_mut()
-            .window_size()
-            .ok()
-            .and_then(crate::graphics::CellSize::of_window);
-        if let Some(cutaway) = &mut self.cutaway {
-            cutaway.saw_window(window);
-        }
-        window
+    fn window_size(&mut self) -> Option<ratatui::backend::WindowSize> {
+        self.terminal.backend_mut().window_size().ok()
     }
 
     /// Name what draws the half-blocks' frames, for their pacing summaries:
@@ -356,7 +345,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
     /// The cutaway's look and office extent over `scene_area`, as its next
     /// frame fits them; `None` while classic paints.
     fn cutaway_look(&mut self, scene_area: Rect) -> Option<(Look, Size)> {
-        let window = self.window_cell();
+        let window = self.window_size();
         let look = self.look;
         let fitted = self
             .cutaway
@@ -796,7 +785,11 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
 
     /// One frame of `scene`, whichever path draws it: what it was drawn under.
     fn draw_frame(&mut self, scene: &SceneState, now: SystemTime) -> Result<Option<FrameNote>> {
-        let window = self.window_cell();
+        let window = self.window_size();
+        // Whatever this frame draws, or a zoom before the first switch is missed.
+        if let Some(cutaway) = &mut self.cutaway {
+            cutaway.saw_window(window);
+        }
         let term_size = self.terminal.size()?;
         let full_rect = Rect::from((Position::ORIGIN, term_size));
         let look = self.look;

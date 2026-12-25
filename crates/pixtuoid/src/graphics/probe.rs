@@ -4,7 +4,9 @@
 //! the decisions — which protocol, which cell — are pure and tested; the bytes
 //! both ways are [`super::wire`]'s, and only [`probe`] touches the terminal.
 
-use super::wire::{self, Answer, Passthrough, Question, Reader};
+use ratatui::backend::{Backend, CrosstermBackend, WindowSize};
+
+use super::wire::{self, Answer, Passthrough, Question, Reader, ReportedCell};
 use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv, env_set};
 
 /// The capability query's kitty image: kitty's own example's id
@@ -228,15 +230,33 @@ impl EnvHints {
 
 /// What the terminal's answer and the environment together say: the first
 /// protocol the terminal [animates](Terminal::animates) with that its answer
-/// shows; the cell from its answer, else from the kernel's window size.
-fn detected(answer: &Answer, hints: &EnvHints, window_cell: Option<CellSize>) -> Detected {
+/// shows; the cell from its answer, unless that is in points, else from the
+/// kernel's `window` size.
+fn detected(answer: &Answer, hints: &EnvHints, window: Option<WindowSize>) -> Detected {
     let animates = hints.terminal().animates();
     let pick = animates.iter().copied().find(|p| p.shown_by(answer));
+    let tmux = hints.env.tmux();
+    let divided = window.and_then(CellSize::of_window);
+    // iTerm2 3.7.5 to 3.7.10 answers in points, half its pixels on a 2x screen
+    // (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Terminal.m#L3063-L3079>),
+    // and in pixels from 3.7.11beta1
+    // (<https://github.com/gnachman/iTerm2/commit/a064a1ca48>). The window's
+    // cell is then twice the answer.
+    let in_points =
+        |cell: &ReportedCell| divided.is_some_and(|d| d.w / 2 >= cell.w && d.h / 2 >= cell.h);
+    // Inside tmux the window counts tmux's cell, 16x32 until it learns one
+    // (<https://github.com/tmux/tmux/blob/3.8a/window.c#L414-L417>), so it
+    // says nothing about the terminal's answer.
+    let answered = answer
+        .cell
+        .filter(|cell| tmux || !in_points(cell))
+        .map(|ReportedCell { w, h }| CellSize { w, h });
     Detected {
         protocol: pick.map(Pick::protocol),
         named: pick == Some(Pick::Iterm2(Iterm2Sign::Name)),
-        cell: answer.cell.or(window_cell),
-        tmux: hints.env.tmux(),
+        cell: answered.or(divided),
+        window_cell: divided,
+        tmux,
         unanimated: animates.is_empty(),
         shm: false,
     }
@@ -246,8 +266,8 @@ fn detected(answer: &Answer, hints: &EnvHints, window_cell: Option<CellSize>) ->
 /// environment names, as ratatui-image 11.1.0 falls back when its query goes
 /// unanswered (`picker.rs:156-166`); with nothing named, it is
 /// [`Probe::NoAnswer`].
-fn unanswered(hints: &EnvHints, window_cell: Option<CellSize>) -> Probe {
-    let d = detected(&Answer::default(), hints, window_cell);
+fn unanswered(hints: &EnvHints, window: Option<WindowSize>) -> Probe {
+    let d = detected(&Answer::default(), hints, window);
     if d.protocol.is_some() {
         Probe::Answered(d)
     } else {
@@ -281,9 +301,9 @@ pub(crate) fn probe(ask: bool) -> Probe {
         reader.feed(chunk)
     }) {
         None => Probe::NotQueried,
-        Some(false) => unanswered(&hints, window_cell()),
+        Some(false) => unanswered(&hints, window_size()),
         Some(true) => {
-            let mut d = detected(&reader.answer(), &hints, window_cell());
+            let mut d = detected(&reader.answer(), &hints, window_size());
             // Never through tmux: see `resolve`.
             d.shm = super::Route::may_share(d.protocol, d.tmux) && reads_shared_memory();
             Probe::Answered(d)
@@ -332,14 +352,9 @@ fn tmux_passthrough() -> Option<bool> {
     ))
 }
 
-/// A cell's size from the kernel's window size, for a terminal that reports no
-/// cell size of its own.
-fn window_cell() -> Option<CellSize> {
-    let size = crossterm::terminal::window_size().ok()?;
-    CellSize::of_window(ratatui::backend::WindowSize {
-        columns_rows: ratatui::layout::Size::new(size.columns, size.rows),
-        pixels: ratatui::layout::Size::new(size.width, size.height),
-    })
+/// The kernel's window size.
+fn window_size() -> Option<WindowSize> {
+    CrosstermBackend::new(std::io::stdout()).window_size().ok()
 }
 
 #[cfg(test)]
@@ -386,13 +401,243 @@ mod tests {
         cell: None,
     };
 
+    /// A window of `cells` columns and rows, `px` big.
+    fn window(cells: (u16, u16), px: (u16, u16)) -> WindowSize {
+        WindowSize {
+            columns_rows: cells.into(),
+            pixels: px.into(),
+        }
+    }
+
+    /// An 80x24 window of 9x18 px cells.
+    fn window_9x18() -> Option<WindowSize> {
+        Some(window((80, 24), (80 * 9, 24 * 18)))
+    }
+
     #[test]
-    fn kitty_is_taken_over_sixel_with_the_answered_cell() {
-        let cell = Some(CellSize { w: 17, h: 41 });
-        let window = Some(CellSize { w: 9, h: 18 });
-        let d = detected(&Answer { cell, ..BOTH }, &EnvHints::default(), window);
-        assert_eq!(d.protocol, Some(ImageProtocol::Kitty), "kitty over SIXEL");
-        assert_eq!(d.cell, cell);
+    fn an_answer_is_in_points_only_when_both_its_sides_are() {
+        for (w, h) in [(9, 9), (4, 18)] {
+            let a = Answer {
+                cell: Some(ReportedCell { w, h }),
+                ..Answer::default()
+            };
+            assert_eq!(
+                detected(&a, &hints("xterm", ""), window_9x18()).cell,
+                Some(CellSize { w, h })
+            );
+        }
+    }
+
+    #[test]
+    fn kitty_is_taken_over_sixel() {
+        let d = detected(&BOTH, &EnvHints::default(), None);
+        assert_eq!(d.protocol, Some(ImageProtocol::Kitty));
+    }
+
+    /// The cell each terminal's tiles are cut for, from its reply to the probe
+    /// and the windows of a run, the first the probe's.
+    #[test]
+    fn the_cutaway_is_cut_for_the_terminals_cell() {
+        const ITERM2: &[u8] =
+            b"\x1b_Gi=31;OK\x1b\\\x1b[?64;1;2;4;6;17;18;21;22;52c\x1b[6;17;7t\x1b[0n";
+        const GHOSTTY: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c\x1b[6;41;17t\x1b[0n";
+        const GHOSTTY_AT_1X: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c\x1b[6;20;8t\x1b[0n";
+        const VSCODE: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;9;22c\x1b[6;18;9t\x1b[0n";
+        const FOOT: &[u8] = b"\x1b[?62;4;22;28;52c\x1b[6;41;17t\x1b[0n";
+        const RIO: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;6;22;52c\x1b[6;34;17t\x1b[0n";
+        let iterm2 = || hints("xterm-256color", "iTerm.app");
+        let ghostty = || hints("xterm-ghostty", "ghostty");
+        let vscode = || hints("xterm-256color", "vscode");
+        let tmux = || hints("tmux-256color", "tmux");
+        let density = pixtuoid_scene::pack::load_bundled_pack()
+            .expect("the bundled pack loads")
+            .max_density_variant();
+        /// A window, and the cell a frame in it is cut for: `None` where only the
+        /// probe read it.
+        type Seen = (WindowSize, Option<(u16, u16)>);
+        let runs: [(&str, EnvHints, &[u8], &[Seen]); 19] = [
+            (
+                "iTerm2 answers in points, then moves to a 1x screen",
+                iterm2(),
+                ITERM2,
+                &[
+                    (window((120, 36), (1680, 1224)), Some((14, 34))),
+                    (window((120, 36), (840, 612)), Some((7, 17))),
+                ],
+            ),
+            (
+                "iTerm2 moves to a 1x screen before the first frame",
+                iterm2(),
+                ITERM2,
+                &[
+                    (window((120, 36), (1680, 1224)), None),
+                    (window((120, 36), (840, 612)), Some((7, 17))),
+                ],
+            ),
+            (
+                "Ghostty zooms in before the first frame",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), None),
+                    (window((80, 24), (1680, 1200)), Some((21, 50))),
+                ],
+            ),
+            (
+                "Ghostty counts 35 px below its last row",
+                ghostty(),
+                GHOSTTY,
+                &[(window((100, 30), (1709, 1265)), Some((17, 41)))],
+            ),
+            (
+                "Ghostty is resized by less than a row",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 30), (1700, 1265)), Some((17, 41))),
+                    (window((100, 30), (1709, 1260)), Some((17, 41))),
+                ],
+            ),
+            (
+                "Ghostty zooms in and back",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((94, 28), (1700, 1265)), Some((18, 45))),
+                    (window((100, 30), (1700, 1265)), Some((17, 41))),
+                ],
+            ),
+            (
+                "Ghostty's font grows a pixel taller and no wider",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 29), (1700, 1230)), Some((17, 42))),
+                ],
+            ),
+            (
+                "Ghostty's font grows a pixel wider and no taller",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((94, 30), (1700, 1230)), Some((18, 41))),
+                ],
+            ),
+            (
+                "Ghostty's font shrinks a pixel shorter and no narrower",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 29), (1700, 1205)), Some((17, 41))),
+                    (window((100, 30), (1700, 1205)), Some((17, 40))),
+                ],
+            ),
+            (
+                "Ghostty's font shrinks a pixel narrower and no shorter",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((106, 30), (1700, 1230)), Some((16, 41))),
+                ],
+            ),
+            (
+                "foot's font grows a pixel taller and no wider, its window whole cells",
+                hints("foot", "foot"),
+                FOOT,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 29), (1700, 1218)), Some((17, 42))),
+                ],
+            ),
+            (
+                "rio's new tab beside a split counts 42 px of margin too many",
+                hints("xterm-rio", "rio"),
+                RIO,
+                &[(window((100, 36), (1700, 1266)), Some((17, 34)))],
+            ),
+            (
+                "VS Code rounds a cell of 8.5x17.5 CSS px",
+                vscode(),
+                VSCODE,
+                &[(window((100, 30), (850, 525)), Some((9, 18)))],
+            ),
+            (
+                "VS Code sets its window's pixels late, then zooms in",
+                vscode(),
+                VSCODE,
+                &[
+                    (window((100, 30), (0, 0)), Some((9, 18))),
+                    (window((100, 30), (850, 525)), Some((9, 18))),
+                    (window((85, 25), (850, 525)), Some((10, 21))),
+                ],
+            ),
+            (
+                "tmux never learns its pixels",
+                tmux(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1600, 960)), Some((17, 41))),
+                    (window((90, 30), (1440, 960)), Some((17, 41))),
+                ],
+            ),
+            (
+                "tmux learns its pixels later, Ghostty's leftover shared out",
+                tmux(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1600, 960)), Some((17, 41))),
+                    (window((100, 29), (1700, 1218)), Some((17, 41))),
+                ],
+            ),
+            (
+                "tmux's terminal, Ghostty, loses a row to a resize of less than one",
+                tmux(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 29), (1700, 1218)), Some((17, 41))),
+                ],
+            ),
+            (
+                "tmux keeps the cell of the 2x screen it left",
+                tmux(),
+                GHOSTTY_AT_1X,
+                &[(window((100, 30), (1700, 1230)), Some((8, 20)))],
+            ),
+            (
+                "tmux's terminal zooms in",
+                tmux(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((80, 24), (1680, 1200)), Some((21, 50))),
+                ],
+            ),
+        ];
+        for (run, hints, reply, windows) in runs {
+            let mut reader = Reader::new(KITTY_QUERY_ID);
+            assert!(reader.feed(reply), "{run}");
+            let boot = windows.first().map(|(window, _)| *window);
+            let d = detected(&reader.answer(), &hints, boot);
+            let scene = ratatui::layout::Rect::new(0, 0, 80, 24);
+            let kitty = Some(ImageProtocol::Kitty);
+            let plan =
+                crate::graphics::resolve(kitty, Probe::Answered(d), density, scene.as_size());
+            let plan = plan.cutaway().expect("a cutaway");
+            let mut cutaway =
+                crate::tui::cutaway::TileCutaway::new(plan, Box::new(std::io::sink()));
+            for (n, (window, cell)) in windows.iter().enumerate() {
+                let Some((w, h)) = *cell else { continue };
+                let fitted = cutaway.fit_to(scene, Some(*window)).expect("fits");
+                assert_eq!(fitted.cell, CellSize { w, h }, "{run}, window {n}");
+            }
+        }
     }
 
     /// A cell-size reply in any form but xterm's leaves the cell to the
@@ -401,9 +646,9 @@ mod tests {
     fn a_cell_size_reply_led_by_another_number_leaves_the_window_s_cell() {
         let mut reader = Reader::new(KITTY_QUERY_ID);
         assert!(reader.feed(b"\x1b[?62;4c\x1b[4;800;1200t\x1b[0n"));
-        let window = Some(CellSize { w: 9, h: 18 });
-        let d = detected(&reader.answer(), &EnvHints::default(), window);
-        assert_eq!((d.protocol, d.cell), (Some(ImageProtocol::Sixel), window));
+        let d = detected(&reader.answer(), &EnvHints::default(), window_9x18());
+        let cell = Some(CellSize { w: 9, h: 18 });
+        assert_eq!((d.protocol, d.cell), (Some(ImageProtocol::Sixel), cell));
     }
 
     /// Each terminal is asked for what it animates with — kitty's query, the
@@ -435,10 +680,9 @@ mod tests {
 
     #[test]
     fn a_terminal_that_answers_without_a_cell_size_falls_back_to_the_window() {
-        let window = Some(CellSize { w: 9, h: 18 });
-        let d = detected(&SIXEL, &EnvHints::default(), window);
+        let d = detected(&SIXEL, &EnvHints::default(), window_9x18());
         assert_eq!(d.protocol, Some(ImageProtocol::Sixel));
-        assert_eq!(d.cell, window);
+        assert_eq!(d.cell, Some(CellSize { w: 9, h: 18 }));
         assert_eq!(detected(&SIXEL, &EnvHints::default(), None).cell, None);
     }
 
@@ -591,8 +835,8 @@ mod tests {
     #[test]
     fn warp_answers_but_animates_no_protocol() {
         let warp = hints("xterm-256color", "WarpTerminal");
-        let cell = CellSize { w: 8, h: 18 };
-        let d = detected(&KITTY, &warp, Some(cell));
+        let cell = CellSize { w: 9, h: 18 };
+        let d = detected(&KITTY, &warp, window_9x18());
         assert_eq!((d.protocol, d.cell, d.unanimated), (None, Some(cell), true));
         assert_eq!(warp.terminal(), Terminal::Warp);
         assert!(!warp.query().contains("\x1b_G"), "kitty is never asked");
@@ -608,7 +852,7 @@ mod tests {
             ..client(hints("tmux-256color", "tmux"))
         };
         assert_eq!(tmux.terminal(), Terminal::Warp);
-        let d = detected(&KITTY, &tmux, Some(CellSize { w: 8, h: 18 }));
+        let d = detected(&KITTY, &tmux, window_9x18());
         assert_eq!((d.protocol, d.unanimated), (None, true));
         let started_from_warp = EnvHints {
             warp_client: true,
@@ -637,12 +881,12 @@ mod tests {
     /// nothing named, the silence is the answer.
     #[test]
     fn a_silent_terminal_falls_back_to_the_protocol_the_environment_names() {
-        let window = Some(CellSize { w: 9, h: 18 });
         assert_eq!(
-            unanswered(&hints("xterm-256color", "iTerm.app"), window),
+            unanswered(&hints("xterm-256color", "iTerm.app"), window_9x18()),
             Probe::Answered(Detected {
                 protocol: Some(ImageProtocol::Iterm2),
-                cell: window,
+                cell: Some(CellSize { w: 9, h: 18 }),
+                window_cell: Some(CellSize { w: 9, h: 18 }),
                 tmux: false,
                 unanimated: false,
                 named: true,
@@ -650,7 +894,7 @@ mod tests {
             })
         );
         assert_eq!(
-            unanswered(&hints("xterm-ghostty", "ghostty"), window),
+            unanswered(&hints("xterm-ghostty", "ghostty"), window_9x18()),
             Probe::NoAnswer
         );
     }
