@@ -274,7 +274,7 @@ test(
         },
       );
       const which = `${shim} ${execve ? "with" : "without"} execve`;
-      assert.equal(r.status, status, `${which}: ${r.stderr}`);
+      assert.equal(r.status, status, `${which}: signal ${r.signal}, error ${r.error}, stderr ${r.stderr}`);
       assert.equal(r.stderr, "", `${which} writes nothing of its own to stderr`);
       const [pid, name, ...rest] = readFileSync(record, "utf8").split("\n");
       // A shell in the launcher's place has its pid; one it started doesn't.
