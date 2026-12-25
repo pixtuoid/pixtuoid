@@ -1,5 +1,5 @@
-# The VC++ runtime DLL is no part of Windows and nothing we ship installs it. An
-# environment `RUSTFLAGS` silently replaces this list
+# Windows doesn't include the VC++ runtime DLL, and nothing we ship installs it.
+# An environment `RUSTFLAGS` silently replaces this list
 # (https://doc.rust-lang.org/1.100.0/cargo/reference/config.html#buildrustflags).
 [target.'cfg(all(windows, target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]

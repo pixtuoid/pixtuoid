@@ -398,7 +398,7 @@ fn neither_binary_needs_the_vc_runtime_dll() {
         let image = std::fs::read(&exe).expect("read the binary");
         assert!(
             !String::from_utf8_lossy(&image).contains("VCRUNTIME140"),
-            "{} links the C runtime dynamically: `.cargo/config.toml`'s flags did not reach it",
+            "{} links the C runtime dynamically: did `.cargo/config.toml`'s flags reach it?",
             exe.display()
         );
     }
