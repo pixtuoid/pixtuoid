@@ -23,7 +23,7 @@ exclude_globs = [
     "crates/pixtuoid/src/floating/mod.rs",
     "crates/pixtuoid/src/floating/window.rs",
     # tui/mod.rs + runtime/driver.rs are ignored by codecov but MUTATED here: they
-    # carry unit-tested decision layers, so their glue is excluded by fn below.
+    # carry unit-tested decision layers.
     # Timing/FFI probes: a survivor here is a flaked test, not a missing assertion.
     "crates/pixtuoid-core/src/source/exit_watch.rs",
     "crates/pixtuoid-core/src/source/fd_probe.rs",
@@ -38,11 +38,8 @@ exclude_re = [
     # Equivalent mutants — each verified UNOBSERVABLE by hand, not merely untested.
     'compute\.rs.*plant_ground_in_bounds',                      # targeted retain == clear-all in range
     'jsonl/mod\.rs.*replace no_cwd_from_path ->',               # sole caller collapses both spellings
-    # Untestable glue inside otherwise-mutated files: ZERO test call sites, so
-    # nothing exists that could kill them. Delete a name the moment a test reaches it.
-    'tui/mod\.rs.*(run_tui|setup_terminal)',
-    'runtime/driver\.rs.*replace (run|run_async|headless_loop) ->',
-    'runtime/driver\.rs.*replace reducer_task with',
+    # cfg(windows), as hook/windows.rs above.
+    'tui/mod\.rs.*delete ! in setup_terminal',
     # Reached under test, but only on a branch where the mutation is unobservable.
     'unix\.rs.*replace vet_owned_tmp_path ->',   # tests hit only the no-op branch
     'liveness\.rs.*replace ProbeSnapshot::from_open_fds ->',  # proc walk finds nothing under test

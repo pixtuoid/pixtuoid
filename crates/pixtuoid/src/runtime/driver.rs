@@ -3,8 +3,8 @@
 //! headless summary loop until a quit signal ([`super::QuitArms`]) or, headless,
 //! until the summary's reader leaves.
 //!
-//! `run` and `run_async` are structurally unreachable by a headless test (a
-//! real tokio runtime + `block_on` + the quit arms + socket bind), so this file is
+//! Only a test that runs the binary reaches `run` and `run_async` (a real tokio
+//! runtime + `block_on` + the quit arms + socket bind), so this file is
 //! coverage-excluded and stays a shell: a DECISION lives in a covered sibling,
 //! as the connection gate does in [`super::gate`], or behind an injected seam
 //! tested here, as the headless loop's signal and stdout are.
