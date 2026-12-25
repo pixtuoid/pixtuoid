@@ -64,8 +64,7 @@ fails the build:
   change
   ([`content-layer.ts`](https://github.com/withastro/astro/blob/astro@7.5.2/packages/astro/src/content/content-layer.ts#L336-L355)).
 - `config/assert-docs-rendered.mjs` (`check:docs`) gates the empty-render
-  class; its header owns the mechanism, and `pages.yml`'s pins carry their
-  own.
+  class; its header owns the mechanism.
 - The doc routes (`src/docs.json` is the roster) and the blog share the Wing
   shell: they mount the Statusline without its index-only organs (no PR feed
   fetch), and `Wing.astro`'s sidebar reads the one `FLOORS` manifest.

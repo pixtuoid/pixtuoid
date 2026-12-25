@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
 
 # Least-privilege: the build job runs third-party code (npm postinstall
-# scripts, withastro/action) and must not hold a token that can publish the
-# site, so only the deploy job carries the Pages-publish + OIDC scopes.
+# scripts) and must not hold a token that can publish the site, so only the
+# deploy job carries the Pages-publish + OIDC scopes.
 permissions:
   contents: read
 
@@ -31,7 +31,6 @@ jobs:
       - uses: ./.github/actions/setup-npm
         with:
           directory: site
-        id: site-node
       # The one rust-cache for gen-demos and gen-wasm
       # (`site-build-composites-leave-rust-cache-to-the-job`).
       - uses: ./.github/actions/setup-cargo-just
@@ -41,31 +40,19 @@ jobs:
       # Before the build: astro.config.mjs asserts each demo exists.
       - uses: ./.github/actions/gen-demos
       - uses: ./.github/actions/gen-wasm
-      - uses: withastro/action@a8b97df764791eb61fbf3338ef713b0e61ae05c5 # v6.1.4
-        # the ticker's build-time merged-PR fetch: unauthenticated quota on
-        # shared runner IPs is routinely exhausted -> silent canned-reel fallback
+      # check:docs before the upload: a doc's <Content /> can collapse to an empty
+      # <article> without erroring `astro build` (#680).
+      - run: npm run build && npm run check:docs
+        working-directory: site
         env:
+          # The ticker's build-time merged-PR fetch: without a token it shares its
+          # runner IP's quota
+          # (https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#primary-rate-limit-for-unauthenticated-users),
+          # and once that is spent the page silently shows its canned reel.
           GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
-          path: ./site
-          node-version: ${{ steps.site-node.outputs.node-version }}
-          # DON'T re-enable the action's Astro build cache: its bare
-          # `astro-cache-<os>-` restore-key prefix
-          # (https://github.com/withastro/action/blob/v6.1.4/action.yml#L152-L154)
-          # means a deploy that once rendered /architecture EMPTY caches that
-          # empty <Content /> and every later deploy serves it back as a cache
-          # HIT, never re-rendering the ```mermaid block (#682). Cost of `false` is a
-          # cold content-layer rebuild.
-          cache: false
-          # PIN npm: bypass the action's lockfile sniff
-          # (https://github.com/withastro/action/blob/v6.1.4/action.yml#L46-L89).
-          # #680 deployed an EMPTY /architecture when the sniff picked another
-          # manager and installed a tree package-lock.json never pinned.
-          package-manager: npm
-          # Assert every doc page rendered a body IN the action's own context,
-          # before it uploads: a doc's <Content /> can collapse to an empty
-          # <article> WITHOUT erroring `astro build` (#680).
-          build-cmd: npm run build && npm run check:docs
+          path: site/dist
   deploy:
     needs: build
     runs-on: ubuntu-latest

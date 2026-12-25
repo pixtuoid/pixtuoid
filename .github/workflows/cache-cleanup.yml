@@ -56,10 +56,9 @@ jobs:
                   | map(sort_by(.createdAt) | .[:-1][])
                   | .[].id'
           )
-          pruned=0
           for id in $ids; do
-            # LRU can evict between list and delete — a benign race.
-            gh cache delete "$id" || echo "::warning::cache $id already gone"
-            pruned=$((pruned + 1))
+            # Eviction can take one between list and delete
+            # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy),
+            # so one failure isn't the run's.
+            gh cache delete "$id" || echo "::warning::cache $id not deleted"
           done
-          echo "Pruned $pruned stale rust cache generation(s) on refs/heads/main." >> "$GITHUB_STEP_SUMMARY"
