@@ -122,7 +122,7 @@ impl Drop for Reaped {
 /// the ONLY difference between the two arms below, so any behavioural difference
 /// is attributable to them alone — which is why the log level is fixed here rather
 /// than varied per arm.
-fn headless_replay(connect: &[&str], budget: std::time::Duration) -> Replay {
+fn headless_replay(connect: &[&str]) -> Replay {
     use std::io::Write;
 
     // Read the fixture BEFORE spawning, so a read panic stays on the near side
@@ -187,7 +187,7 @@ fn headless_replay(connect: &[&str], budget: std::time::Duration) -> Replay {
     // rather than waiting out a fixed timeout to conclude an absence. `if let
     // Ok` rather than `unwrap_or_default`: a torn read mid-write must not blank
     // an already-good buffer.
-    let deadline = std::time::Instant::now() + budget;
+    let deadline = std::time::Instant::now() + STARTS_WITHIN;
     let (mut seen_out, mut seen_err) = (String::new(), String::new());
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -219,7 +219,7 @@ fn headless_replay(connect: &[&str], budget: std::time::Duration) -> Replay {
 
 #[test]
 fn connected_codex_rollout_becomes_a_sprite() {
-    let r = headless_replay(&["codex"], std::time::Duration::from_secs(20));
+    let r = headless_replay(&["codex"]);
     assert!(
         r.fixture_landed,
         "the fixture must reach the watched sessions root\nstderr:\n{}",
@@ -244,7 +244,7 @@ fn connected_codex_rollout_becomes_a_sprite() {
 /// pins is the gate's own announcement plus the fixture-landed check.
 #[test]
 fn disconnected_codex_rollout_is_dropped_by_the_gate() {
-    let r = headless_replay(&[], std::time::Duration::from_secs(20));
+    let r = headless_replay(&[]);
     assert!(
         r.fixture_landed,
         "the fixture must reach the watched sessions root\nstderr:\n{}",
@@ -400,13 +400,13 @@ fn a_quit_leaves_a_stalled_read_behind_and_still_ends_by_its_signal() {
 
     // Logged past the arming, so the signal is the run's to handle.
     text_once_it_says(err.path(), "headless mode");
+    let deadline = std::time::Instant::now() + STARTS_WITHIN;
     // A nonblocking open for writing fails until a reader waits on the FIFO,
     // and held open, never written, it keeps that read waiting
     // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03,
     // "When opening a FIFO";
     // https://pubs.opengroup.org/onlinepubs/9799919799/functions/read.html#tag_17_476_03,
     // "an empty pipe or FIFO").
-    let deadline = std::time::Instant::now() + STARTS_WITHIN;
     let _held = loop {
         match std::fs::OpenOptions::new()
             .write(true)

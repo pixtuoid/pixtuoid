@@ -282,7 +282,7 @@ fn plugin_entry(doc: &toml::Table) -> Option<&toml::Value> {
 fn read_codex_config() -> Result<toml::Table> {
     let path = config_toml()?;
     let content = io::read_config(&path)?;
-    merge::read_toml(&content).with_context(|| format!("parsing {}", path.display()))
+    merge::parse_toml(&content).with_context(|| format!("parsing {}", path.display()))
 }
 
 #[cfg(test)]

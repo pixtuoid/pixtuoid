@@ -77,12 +77,12 @@ fn toml_place(e: impl std::fmt::Display) -> anyhow::Error {
 }
 
 /// Another CLI's TOML config, an error naming only its [place](toml_place).
-pub(crate) fn read_toml(content: &str) -> anyhow::Result<toml::Table> {
+pub(crate) fn parse_toml(content: &str) -> anyhow::Result<toml::Table> {
     toml::from_str(content).map_err(toml_place)
 }
 
-fn parse_toml(content: &str) -> anyhow::Result<toml::Table> {
-    read_toml(content).with_context(|| refusal("not valid TOML"))
+fn parse_toml_for_merge(content: &str) -> anyhow::Result<toml::Table> {
+    parse_toml(content).with_context(|| refusal("not valid TOML"))
 }
 
 /// The one YAML document `content` holds, `None` when it holds none; `file` names
@@ -176,11 +176,11 @@ pub(crate) fn toml_merge_outcome(
     content: &str,
     mutate: impl FnOnce(&mut toml_edit::DocumentMut) -> anyhow::Result<()>,
 ) -> anyhow::Result<MergeOutcome> {
-    let before = parse_toml(content)?;
+    let before = parse_toml_for_merge(content)?;
     let mut doc: toml_edit::DocumentMut = content.parse().map_err(toml_place)?;
     mutate(&mut doc)?;
     let out = doc.to_string();
-    let changed = parse_toml(&out)? != before;
+    let changed = parse_toml_for_merge(&out)? != before;
     Ok(MergeOutcome {
         content: end_lines_like(content, out),
         changed,
