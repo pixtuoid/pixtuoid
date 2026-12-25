@@ -1,7 +1,8 @@
-//! What the capture rig asks of the host: the sandbox its CLIs run in, a known
-//! folder as the shell resolves it, a directory no other local user can write into, whether this process
-//! owns a path, a lock on a file it owns, a removal that waits out a process
-//! holding the tree, and whether a registry key exists.
+//! What the capture rig asks of the host: the sandbox its CLIs run in, a stdin
+//! that stops a daemon, a known folder as the shell resolves it, a directory no
+//! other local user can write into, whether this process owns a path, a lock on
+//! a file it owns, a removal that waits out a process holding the tree, and
+//! whether a registry key exists.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -399,6 +400,18 @@ pub fn hold_lock(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(lock)
 }
 
+/// A child's stdin and the end that holds it open: the child reads EOF once
+/// that end drops, and nothing before. On Windows `dir`, the run's own, names it.
+///
+/// # Errors
+///
+/// The pipe's own failure.
+#[cfg(feature = "native")]
+pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)> {
+    let _ = dir;
+    std::io::pipe()
+}
+
 /// A pipe that is full and that nobody reads, so the next write to it waits
 /// for good: a stalled reader. The reader is returned for the caller to hold
 /// open. Not the rig's: the binary's two stall tests (a stalled log sink; the
@@ -731,6 +744,31 @@ pub fn registry_key_exists(hive: Hive, sub: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A process inherits the very handle its parent reads, and asks about it
+    /// as it starts.
+    #[cfg(all(windows, feature = "native"))]
+    #[tokio::test]
+    async fn a_lifeline_answers_while_it_is_read() {
+        use std::os::windows::io::{IntoRawHandle, OwnedHandle};
+        use tokio::io::AsyncReadExt;
+        use tokio::net::windows::named_pipe::NamedPipeClient;
+        let d = tempfile::tempdir().expect("tempdir");
+        let (theirs, ours) = lifeline(d.path()).expect("lifeline");
+        let asked = theirs.try_clone().expect("the same handle");
+        let theirs = OwnedHandle::from(theirs).into_raw_handle();
+        // Not std's read, which aborts the process on an overlapped handle once
+        // the question signals it
+        // (https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sys/pal/windows/handle.rs#L241-L283):
+        // this one is pending from here on.
+        // SAFETY: a live pipe handle, which nothing else owns now.
+        let mut read = unsafe { NamedPipeClient::from_raw_handle(theirs) }
+            .expect("the child's end is synchronous: no completion port takes it");
+        let _ = std::fs::File::from(OwnedHandle::from(asked)).metadata();
+        drop(ours);
+        let read = read.read(&mut [0]).await.expect("read");
+        assert_eq!(read, 0, "EOF once the held end dropped");
+    }
 
     /// A file under each home a recording's sandbox sets, read by the identity
     /// scan's own rule: one that reads as a person's home would refuse the
