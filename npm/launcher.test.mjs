@@ -54,16 +54,38 @@ test("pixtuoid-hook exits 0 and prints nothing when no binary resolves", (t) => 
 });
 
 test(
-  "pixtuoid-hook exits 0 and prints nothing when the native shim cannot start",
+  "pixtuoid-hook exits 0 and prints nothing when the native shim cannot start or is killed",
   { skip: process.platform === "win32" && "an exec bit is a unix permission" },
   (t) => {
     const dir = launcher(t);
-    // Found by the override but not executable, so spawning it fails.
-    writeFileSync(join(dir, "pixtuoid-hook"), "#!/bin/sh\n");
-    chmodSync(join(dir, "pixtuoid-hook"), 0o644);
-    const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir });
-    assert.equal(r.status, 0);
-    assert.equal(r.stdout + r.stderr, "");
+    const bin = join(dir, "pixtuoid-hook");
+    for (const [script, mode] of /** @type {const} */ ([
+      // Found by the override but not executable, so starting it fails.
+      ["#!/bin/sh\n", 0o644],
+      // As macOS ends a truncated binary.
+      ["#!/bin/sh\nkill -9 $$\n", 0o755],
+    ])) {
+      writeFileSync(bin, script);
+      chmodSync(bin, mode);
+      const r = run(dir, "pixtuoid-hook", { PIXTUOID_BINARY: dir });
+      assert.equal(r.status, 0, script);
+      assert.equal(r.stdout + r.stderr, "", script);
+    }
+  },
+);
+
+test(
+  "pixtuoid says why its binary cannot start, on a Node that aborts when an execve fails",
+  { skip: process.platform === "win32" && "an exec bit is a unix permission" },
+  (t) => {
+    const dir = launcher(t);
+    writeFileSync(join(dir, "pixtuoid"), "#!/bin/sh\n");
+    chmodSync(join(dir, "pixtuoid"), 0o644);
+    const oldNode = join(dir, "old-node.cjs");
+    writeFileSync(oldNode, "process.execve = () => process.abort();\n");
+    const r = run(dir, "pixtuoid", { PIXTUOID_BINARY: dir, NODE_OPTIONS: `--require ${oldNode}` });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /EACCES/);
   },
 );
 

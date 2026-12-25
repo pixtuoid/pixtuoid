@@ -1,10 +1,10 @@
 "use strict";
 
-// Shared platform → native-binary resolution for the two launcher shims: npm
-// installs exactly the ONE `@pixtuoid/cli-<platform>-<arch>` optionalDependency
-// that matches the host (filtered by each platform package's `os`/`cpu`),
-// and we `require.resolve` the native binary out of it. No postinstall, no
-// download.
+// What the two launcher shims share: finding the native binary, and getting out
+// of its way. npm installs exactly the ONE `@pixtuoid/cli-<platform>-<arch>`
+// optionalDependency that matches the host (filtered by each platform package's
+// `os`/`cpu`), and we `require.resolve` the native binary out of it. No
+// postinstall, no download.
 
 const fs = require("fs");
 const path = require("path");
@@ -74,4 +74,22 @@ function isShipped(platform, arch) {
   return Object.hasOwn(manifest.optionalDependencies ?? {}, packageName(platform, arch));
 }
 
-module.exports = { binaryPath, exeName, isShipped, packageName };
+// Replaces this process with `file`, so no launcher stands between the native
+// binary and whoever started it. Returns where it can't, and the caller spawns:
+// Windows, a Node without `execve`, a `file` the system refuses.
+/**
+ * @param {string} file
+ * @param {string[]} args
+ */
+function become(file, args) {
+  try {
+    // Checked first, since a failed execve aborts Node before 26.1
+    // (https://nodejs.org/docs/v26.14.0/api/process.html#processexecvefile-args-env).
+    fs.accessSync(file, fs.constants.X_OK);
+    process.execve?.(file, [file, ...args]);
+  } catch (_e) {
+    // The caller's spawn reports what is wrong.
+  }
+}
+
+module.exports = { become, binaryPath, exeName, isShipped, packageName };
