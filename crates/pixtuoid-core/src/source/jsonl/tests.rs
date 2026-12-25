@@ -3700,7 +3700,7 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
     let claimed = Sight::Claimed(Registration {
         start: first_sight_start(&path, "test", default_id_from_path, "/repo".into(), None),
-        label: Some("cc·repo".into()),
+        label: None,
         meta_read: false,
     });
     let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), claimed)])));

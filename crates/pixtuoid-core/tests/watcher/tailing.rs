@@ -224,8 +224,9 @@ async fn watcher_rescans_at_once_when_events_may_have_been_lost() {
     handle.abort();
 }
 
-/// The slot follows its session's move, keeps the folder past the next read's
-/// repeated registration, and a restart reads it too.
+/// The slot follows its session's move, which can be all a read holds, keeps the
+/// folder past the next read's repeated registration, and a restart reads it
+/// too.
 #[tokio::test]
 async fn a_moved_copilot_session_goes_by_its_new_folder() {
     let dir = TempDir::new().unwrap();
@@ -263,21 +264,21 @@ async fn a_moved_copilot_session_goes_by_its_new_folder() {
         "type": "session.context_changed",
         "data": { "cwd": "/work/new" }
     });
-    let after = copilot_tool_line("after", "bash");
-    append(&transcript, &format!("{moved}\n{after}\n"));
-    live.until("the move", starts_call("after")).await;
+    append(&transcript, &format!("{moved}\n"));
+    live.until("the move", |ev| matches!(ev, AgentEvent::Moved { .. }))
+        .await;
     assert_eq!(goes_by(&live), new, "the move");
 
     append(
         &transcript,
-        &format!("{}\n", copilot_tool_line("later", "bash")),
+        &format!("{}\n", copilot_tool_line("after", "bash")),
     );
-    live.until("the read after it", starts_call("later")).await;
+    live.until("the read after it", starts_call("after")).await;
     assert_eq!(goes_by(&live), new, "the read after it");
     handle.abort();
 
     let (handle, mut restarted) = watch();
-    restarted.until("a restart", starts_call("later")).await;
+    restarted.until("a restart", starts_call("after")).await;
     assert_eq!(goes_by(&restarted), new, "a restart");
     handle.abort();
 }

@@ -376,15 +376,15 @@ pub(crate) const TARGET_KEYS: [TargetKey; 6] = [
 /// A CLI that renames the tool its `tool-run` scenario runs fails that
 /// scenario's next recording.
 pub(crate) fn tool_kind(tool: &str) -> ToolKind {
-    // What reads, edits or searches a file's content or runs a command or the
-    // model's own code, by the recordings' names and, for the tools no scenario
-    // runs, by each CLI's list of its tools:
+    // The tools that read or edit text files, search files or run a shell
+    // command, by the recordings' names and, for the tools no scenario runs, by
+    // each CLI's list of its tools:
     // <https://code.claude.com/docs/en/tools-reference>,
     // <https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>,
     // <https://antigravity.google/docs/hooks#supported-tools>,
     // <https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/docs/user-guide/10-hooks.md>,
     // <https://github.com/esengine/DeepSeek-Reasonix/tree/v2.61.0/internal/tools/builtin>,
-    // <https://github.com/codewhale-hq/Codewhale/tree/v0.10.5/crates/engine/src/tools>,
+    // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/tools/registry.rs>,
     // <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>,
     // <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>,
     // <https://github.com/openai/codex/tree/rust-v0.179.0/codex-rs/core/src/tools/handlers>,
@@ -398,8 +398,7 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
         "edit" | "write" | "create" | "patch" | "apply_patch" | "edit_file" | "write_file"
         | "multi_edit" | "fim_edit" | "notebook_edit" | "notebookedit" | "search_replace"
         | "str_replace_editor" | "ast_edit" | "delete_range" | "delete_symbol" => ToolKind::Edit,
-        "read" | "read_file" | "view" | "view_image" | "read_image" | "readmediafile"
-        | "read_media" | "read_video" | "video_read" | "image_ocr" => ToolKind::Read,
+        "read" | "read_file" | "view" => ToolKind::Read,
         "bash"
         | "powershell"
         | "pwsh"
@@ -407,15 +406,9 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
         | "terminal"
         | "exec"
         | "exec_command"
-        | "execute_code"
-        | "eval"
-        | "repl"
-        | "codemode"
-        | "run_code"
-        | "run_program"
-        | "run_tests"
-        | "run_verifiers"
         | "monitor"
+        | "run"
+        | "terminal_run"
         | "run_command"
         | "run_terminal_command" => ToolKind::Bash,
         "grep" | "glob" | "rg" | "find" | "ast_grep" | "agentgrep" | "search_files"
@@ -1933,11 +1926,10 @@ mod tests {
             ("search_replace", ToolKind::Edit),
             ("ast_edit", ToolKind::Edit),
             ("delete_range", ToolKind::Edit),
-            ("eval", ToolKind::Bash),
-            ("Monitor", ToolKind::Bash),
-            ("ReadMediaFile", ToolKind::Read),
+            ("Run", ToolKind::Bash),
             ("str_replace_editor", ToolKind::Edit),
             ("find", ToolKind::Search),
+            ("view_image", ToolKind::Other),
             ("write_agent", ToolKind::Other),
             ("read_agent", ToolKind::Other),
             ("web_search", ToolKind::Other),
