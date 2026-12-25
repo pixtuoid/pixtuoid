@@ -180,14 +180,21 @@ fn dim_cell(f: &mut ratatui::Frame<'_>, x: u16, y: u16, bounds: Rect, top_half_o
 }
 
 /// Blank the half that `area` leaves of each wide character its edges cut in
-/// two, before `area` is written: ratatui's diff skips the second cell of a
-/// character the buffer still holds, so what is written there never shows
-/// (<https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/diff.rs#L150-L173>).
+/// two, in the character's own colours, before `area` is written.
 fn blank_cut_halves(buf: &mut ratatui::buffer::Buffer, area: Rect) {
     let (before, after) = (area.x.wrapping_sub(1), area.right());
     for y in area.top()..area.bottom() {
         // Each character that may cross an edge, with the half outside.
-        for (wide, outside) in [(before, before), (after.wrapping_sub(1), after)] {
+        for (wide, outside) in [
+            // Left whole, it would have ratatui's diff skip its second cell,
+            // the first of `area`
+            // (https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/diff.rs#L150-L173).
+            (before, before),
+            // Its second cell, bare once `area` covers the first, holds no
+            // colour: writing the character reset it
+            // (https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/buffer.rs#L363-L367).
+            (after.wrapping_sub(1), after),
+        ] {
             let style = match buf.cell((wide, y)) {
                 Some(c) if pixtuoid_scene::display::text::cells(c.symbol()) > 1 => c.style(),
                 _ => continue,
