@@ -81,6 +81,8 @@ tempfile           = { workspace = true }
 # jiff turns on, the zone the office reads.
 jiff               = { workspace = true }
 open               = "5"
+# The crash link's query. winit brings it already on Linux.
+percent-encoding   = "2"
 semver             = { workspace = true }
 # What `panels::widgets::wrap_options` wraps, by display width. No line-break or
 # optimal-fit tables: first-fit at spaces is all a panel's short prose needs.
