@@ -1,7 +1,6 @@
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
 
 use super::to_color;
 use crate::panels::clip_widget_rect;
@@ -66,9 +65,10 @@ fn set_signs(signs: &[TextRun], map: CellMap) -> Vec<(&TextRun, CellRect)> {
     )
 }
 
-/// Paint `badges` as terminal text on their plates, each a ● in its marker's
-/// ink then its name in the name's, in the cells [`Badge::line_at`] gives
-/// the line on `map`; `hovered`'s reads `▸name` in bold white.
+/// Paint `badges` as terminal text on their plates, each a
+/// [`BADGE_MARKER`](pixtuoid_scene::badge::BADGE_MARKER) in its marker's ink
+/// then its name in the name's, in the cells [`Badge::line_at`] gives the line
+/// on `map`; `hovered`'s reads `▸name` in bold white.
 pub(crate) fn paint_badges(
     f: &mut ratatui::Frame<'_>,
     badges: &[Badge],
@@ -174,7 +174,8 @@ fn put_line(f: &mut ratatui::Frame<'_>, line: Line<'_>, at: CellRect, scene_rect
         },
         scene_rect,
     ) {
-        f.render_widget(Paragraph::new(line), r);
+        super::blank_cut_halves(f.buffer_mut(), r);
+        f.buffer_mut().set_line(r.x, r.y, &line, r.width);
     }
 }
 
@@ -206,6 +207,7 @@ pub(crate) fn paint_tooltip(
         return;
     };
     super::cast_drop_shadow(f, clipped);
+    super::blank_cut_halves(f.buffer_mut(), clipped);
     super::put_grid(f.buffer_mut(), &card, (placed.x, placed.y), clipped);
 }
 
@@ -617,6 +619,126 @@ mod tests {
         }
     }
 
+    /// The cell a wide character covered is written again once the badge steps
+    /// off it: the terminal showed the character there, not the office.
+    #[test]
+    fn a_cell_a_wide_character_leaves_is_written_again() {
+        use pixtuoid_scene::layout::Point;
+        let mut term = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        let agent = idle("cc\u{b7}\u{65e5}");
+        let mut office_with_badge_at = |x: u16| {
+            term.draw(|f| {
+                for cell in &mut f.buffer_mut().content {
+                    cell.set_symbol("\u{2580}");
+                }
+                super::paint_badges(
+                    f,
+                    &[badge(Point { x, y: 8 }, &agent, &theme::NORMAL)],
+                    (f.area(), CellMap::HALF_BLOCK),
+                    None,
+                    Dim::NONE,
+                )
+            })
+            .unwrap()
+            .buffer
+            .clone()
+        };
+        let (before, after) = (office_with_badge_at(20), office_with_badge_at(19));
+        let wide_at = |buf: &ratatui::buffer::Buffer| {
+            buf.area
+                .positions()
+                .find(|&p| buf[p].symbol() == "\u{65e5}")
+                .expect("the badge painted")
+        };
+        let (was, is) = (wide_at(&before), wide_at(&after));
+        assert_eq!((is.x + 1, is.y), (was.x, was.y), "premise: one cell left");
+        let written: Vec<(u16, u16)> = before
+            .diff(&after)
+            .into_iter()
+            .map(|(x, y, _)| (x, y))
+            .collect();
+        assert!(
+            written.contains(&(was.x + 1, was.y)),
+            "the office behind the badge stays blank: {written:?}"
+        );
+    }
+
+    /// A badge over another's wide characters loses none of its own cells, and
+    /// what it leaves of each one it cuts is blank plate.
+    #[test]
+    fn a_badge_cuts_no_wide_character_in_two() {
+        use pixtuoid_scene::badge::BADGE_MARKER;
+        use pixtuoid_scene::layout::Point;
+        let at = Point { x: 20, y: 8 };
+        let under = idle("cc\u{b7}\u{5ba2}\u{6237}\u{7ba1}\u{7406}\u{7cfb}");
+        let badges = [under, idle("api")].map(|agent| badge(at, &agent, &theme::NORMAL));
+        let mut term = Terminal::new(TestBackend::new(40, 10)).unwrap();
+        term.draw(|f| {
+            let office = (f.area(), CellMap::HALF_BLOCK);
+            super::paint_badges(f, &badges, office, None, Dim::NONE)
+        })
+        .unwrap();
+        let row = row_of(&term, "api").expect("the upper badge painted");
+        let buf = term.backend().buffer();
+        let left = (0..40)
+            .find(|&x| buf[(x, row)].symbol() == "a")
+            .expect("its name")
+            - 1;
+        let shown: Vec<&str> = (left - 1..left + 5)
+            .map(|x| buf[(x, row)].symbol())
+            .collect();
+        let marker = BADGE_MARKER.to_string();
+        assert_eq!(shown, [" ", &marker, "a", "p", "i", " "]);
+        let plate = super::to_color(theme::NORMAL.ui.tooltip_bg);
+        assert_eq!(
+            [left - 1, left + 4].map(|x| buf[(x, row)].bg),
+            [plate, plate]
+        );
+    }
+
+    /// The same for a tooltip: all of it shows over wide characters, whichever
+    /// column they start on, and the cell right of its first row, where it casts
+    /// no shadow, keeps their colours.
+    #[test]
+    fn a_tooltip_cuts_no_wide_character_in_two() {
+        let under = super::Color::Rgb(1, 2, 3);
+        let shown = |from: u16| -> (Vec<(u16, u16)>, super::Color) {
+            let mut term = Terminal::new(TestBackend::new(81, 12)).unwrap();
+            term.draw(|f| {
+                let scene_rect = f.area();
+                for y in scene_rect.top()..scene_rect.bottom() {
+                    let row = "\u{5ba2}".repeat(40);
+                    f.buffer_mut()
+                        .set_string(from, y, row, super::Style::default().bg(under));
+                }
+                let at = TooltipAt {
+                    mx: 40,
+                    my: 8,
+                    scene_rect,
+                };
+                paint_coffee_tooltip(f, at, &theme::NORMAL);
+            })
+            .unwrap();
+            let card = super::to_color(theme::NORMAL.ui.tooltip_bg);
+            let buf = term.backend().buffer();
+            let on_card = |&p: &ratatui::layout::Position| buf[p].bg == card;
+            let cells: Vec<(u16, u16)> = (buf.area.positions())
+                .filter(on_card)
+                .map(Into::into)
+                .collect();
+            let top = cells[0].1;
+            let past = cells.iter().filter(|c| c.1 == top).count() as u16 + cells[0].0;
+            (cells, buf[(past, top)].bg)
+        };
+        let (even, odd) = (shown(0), shown(1));
+        assert!(
+            even.0.iter().all(|&(x, _)| x > 0),
+            "premise: it has a left edge"
+        );
+        assert_eq!(even, odd);
+        assert_eq!(even.1, under);
+    }
+
     /// A badge's text centres on its anchor, the sprite's top-centre.
     #[test]
     fn a_badge_centres_its_text_on_the_anchor() {
@@ -645,14 +767,14 @@ mod tests {
         let left = (0..buf.area.width)
             .find(|&x| buf[(x, row)].symbol() != " ")
             .expect("a painted cell");
-        // The ● marker plus the name.
+        // The marker plus the name.
         let width = 1 + text.chars().count() as u16;
         assert_eq!(left, scene_rect.x + anchor.x - width / 2);
     }
 
     /// The classic badge paints the shared model's ink, which
     /// `every_badge_ink_reads_on_its_plate_in_every_theme` holds at WCAG AA:
-    /// the ● in the source's hue, the name in the tone, in every theme.
+    /// the marker in the source's hue, the name in the tone, in every theme.
     #[test]
     fn a_badge_paints_the_models_ink() {
         use pixtuoid_core::AgentSlot;

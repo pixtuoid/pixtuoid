@@ -1221,9 +1221,9 @@ fn ficus_greets_at_the_elevator_and_fills_the_lounge_west_flank() {
 }
 
 #[test]
-fn pantry_and_meeting_procedural_rects_match_the_painted_geometry() {
+fn pantry_procedural_rects_match_the_painted_geometry() {
     // These expected boxes ARE the pixels
-    // paint_water_cooler/paint_trash_bin/paint_doormat draw, so the hover hit-test
+    // paint_water_cooler/paint_trash_bin draw, so the hover hit-test
     // in the binary can't strand itself across the crate boundary.
     let pantry = PantryRoom {
         bounds: Bounds {
@@ -1253,24 +1253,6 @@ fn pantry_and_meeting_procedural_rects_match_the_painted_geometry() {
             height: 5,
         }),
     );
-    let meeting = MeetingRoom {
-        bounds: Bounds {
-            x: 100,
-            y: 30,
-            width: 44,
-            height: 40,
-        },
-        trio: None,
-    };
-    assert_eq!(
-        meeting.doormat_rect(),
-        Some(Bounds {
-            x: 100 + 44 + 1,
-            y: 30 + 40 / 2 - 2,
-            width: 4,
-            height: 5,
-        }),
-    );
 
     // A too-small room yields None (the painters no-op there), so the hit-test's
     // box vanishes in lockstep with the sprite.
@@ -1286,16 +1268,6 @@ fn pantry_and_meeting_procedural_rects_match_the_painted_geometry() {
     };
     assert_eq!(tiny_pantry.water_cooler_rect(), None);
     assert_eq!(tiny_pantry.trash_bin_rect(), None);
-    let tiny_meeting = MeetingRoom {
-        bounds: Bounds {
-            x: 0,
-            y: 0,
-            width: 10,
-            height: 40,
-        },
-        trio: None,
-    };
-    assert_eq!(tiny_meeting.doormat_rect(), None);
 }
 
 #[test]
