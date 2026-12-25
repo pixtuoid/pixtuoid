@@ -2,8 +2,8 @@
 //! `completions` / `man` packaging dispatch (the generation itself is unit-tested
 //! in `cli.rs`) — that the SHELL arg reaches clap_complete and that stdout stays
 //! the clean artifact channel homebrew-core captures — the fatal-error exit, the
-//! clean exit when a printing command's reader leaves, and the two binaries
-//! talking over a real endpoint.
+//! clean exit when a printing command's reader leaves, the VC++ runtime DLL
+//! neither binary may import, and the two binaries talking over a real endpoint.
 
 use clap::ValueEnum;
 use pixtuoid_core::source::hook::{self, HookRouter};
@@ -387,6 +387,21 @@ fn built_shim() -> std::path::PathBuf {
         shim.display()
     );
     shim
+}
+
+/// A CI runner [has the VC++ runtime](https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md#microsoft-visual-c),
+/// so a binary that needs it still starts there and only its import table shows it.
+#[cfg(all(windows, target_env = "msvc"))]
+#[test]
+fn neither_binary_needs_the_vc_runtime_dll() {
+    for exe in [env!("CARGO_BIN_EXE_pixtuoid").into(), built_shim()] {
+        let image = std::fs::read(&exe).expect("read the binary");
+        assert!(
+            !String::from_utf8_lossy(&image).contains("VCRUNTIME140"),
+            "{} links the C runtime dynamically: did `.cargo/config.toml`'s flags reach it?",
+            exe.display()
+        );
+    }
 }
 
 /// `pixtuoid doctor` with `home` as every home the environment can name.
