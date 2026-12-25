@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
-// Launcher shim for `pixtuoid-hook` — the shim CC/Codex/Reasonix invoke on every
+// Launcher shim for `pixtuoid-hook` — the shim an agent CLI invokes on every
 // hook event. INVARIANT #5 is sacred here: NEVER block the agent. So this shim
 // ALWAYS exits 0, NEVER writes to stderr, and NEVER throws — on any failure it
 // exits 0 silently (the visualizer just misses that event; the agent is never
@@ -17,10 +17,10 @@ try {
     process.exit(0);
   }
   const args = process.argv.slice(2);
-  // On Unix this takes fd 2, the lowest one free
+  // Points stderr at the null device before the shell starts: one whose working
+  // directory is gone complains before its script runs (npm/launcher.test.mjs),
+  // so the script can't silence it. On Unix the open takes fd 2, the lowest free
   // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/V2_chap02.html#tag_16_06).
-  // A shell whose working directory is gone complains before its script runs
-  // (npm/launcher.test.mjs), so the script itself can't silence it.
   fs.closeSync(2);
   fs.openSync(os.devNull, "w");
   // The native shim takes its nearest ancestor that isn't a shell for the agent
