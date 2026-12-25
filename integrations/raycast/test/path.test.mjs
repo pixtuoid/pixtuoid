@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import { adoptShellPath, onPath } from "../src/path.ts";
 
-const RAYCASTS = process.env.PATH;
-afterEach(() => (process.env.PATH = RAYCASTS));
+const { PATH: RAYCASTS, HOME } = process.env;
+afterEach(() => Object.assign(process.env, { PATH: RAYCASTS, HOME }));
 
 const scratch = () => mkdtempSync(join(tmpdir(), "path-"));
 
@@ -29,11 +29,15 @@ test("a child finds what only the user's shell has on its PATH", async () => {
   assert.equal(onPath("some-cli"), join(dir, "some-cli"));
 });
 
-// iTerm2's zsh integration leaves one
-// (https://github.com/gnachman/iTerm2-shell-integration/blob/4f464bce7ebcdec8c97a680c24b499c7cc186c6b/shell_integration/zsh#L668).
-test("a line an rc file leaves unfinished doesn't hide the shell's PATH", async () => {
-  const dir = scratch();
-  await adoptShellPath(shellWith(`printf title\nexport PATH='${dir}':"$PATH"`));
+// iTerm2's zsh integration leaves a line unfinished
+// (https://github.com/gnachman/iTerm2-shell-integration/blob/4f464bce7ebcdec8c97a680c24b499c7cc186c6b/shell_integration/zsh#L668),
+// and a trap that sets the terminal's title prints before each command.
+test("nothing an rc file prints hides the shell's PATH", async () => {
+  const [home, dir] = [scratch(), scratch()];
+  const rc = `export PATH='${dir}':"$PATH"\ntrap 'printf "title %s" "$BASH_COMMAND"' DEBUG\nprintf title\n`;
+  writeFileSync(join(home, ".bash_profile"), rc);
+  process.env.HOME = home;
+  await adoptShellPath("/bin/bash");
   assert.ok(process.env.PATH.startsWith(`${dir}:`), process.env.PATH);
 });
 

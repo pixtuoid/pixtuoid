@@ -860,7 +860,7 @@ fn collect(
                 .map(|t| crate::install::has_hooks(t, None))
                 .unwrap_or(false);
             let is_connected = connected.contains(src);
-            let cli_present = crate::sources::cli_present(src, target);
+            let cli_present = crate::sources::cli_present(src);
             let row = DoctorSourceRow {
                 desc,
                 connected: is_connected,

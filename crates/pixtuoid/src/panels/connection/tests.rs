@@ -72,26 +72,31 @@ fn build_rows_from_state_follows_connected_set_with_nocli_override() {
         connected,
         health: None,
     };
-    let no_target = |connected| RowInput {
+    let no_target = |present, connected| RowInput {
         source: registered("copilot"),
         target: None,
-        facts: None,
+        facts: Some(RowFacts {
+            present,
+            config_path: None,
+        }),
         connected,
         health: None,
     };
     let rows = build_rows_from(vec![
-        present(true),    // present + connected → Connected
-        present(false),   // present + unbound → Disconnected
-        absent(true),     // CLI absent → NoCli even if a stale flag says connected
-        no_target(true),  // no-target source binds via flag only → Connected
-        no_target(false), // → Disconnected
+        present(true),          // present + connected → Connected
+        present(false),         // present + unbound → Disconnected
+        absent(true),           // CLI absent → NoCli even if it is still connected
+        no_target(true, true),  // the same for a source with no install target
+        no_target(true, false), // → Disconnected
+        no_target(false, true), // → NoCli
     ]);
     assert_eq!(rows[0].state, ConnState::Connected);
     assert_eq!(rows[1].state, ConnState::Disconnected);
     // Without the carried bit a connected-but-absent NoCli would be
     // indistinguishable from a never-connected one, and un-disconnectable via
-    // the panel — its hooks live in the config, not the missing binary.
+    // the panel.
     assert_eq!(rows[2].state, ConnState::NoCli { connected: true });
+    assert_eq!(rows[5].state, ConnState::NoCli { connected: true });
     assert_eq!(rows[3].state, ConnState::Connected);
     assert_eq!(rows[4].state, ConnState::Disconnected);
     assert_eq!(rows[0].display_name, "Claude Code");

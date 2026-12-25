@@ -634,9 +634,8 @@ pub(crate) enum ToggleIntent {
     Hint,
 }
 
-/// The load-bearing arm is `NoCli { connected: true }` → `Disconnect`: a source whose
-/// CLI vanished is still disconnectable, since its hooks live in the config, not in the
-/// missing binary.
+/// The load-bearing arm is `NoCli { connected: true }` → `Disconnect`, which
+/// [`ConnState::NoCli`] explains.
 pub(crate) fn toggle_intent(state: ConnState) -> ToggleIntent {
     match state {
         ConnState::Connected | ConnState::NoCli { connected: true } => ToggleIntent::Disconnect,
@@ -657,24 +656,11 @@ pub(crate) fn device_change(
     source: &str,
     on: bool,
 ) -> Option<Changed> {
-    device_change_with(cfg, connected, who, source, on, by_source)
-}
-
-/// [`device_change`] with the lookup of the target whose CLI it looks for injected.
-#[cfg(feature = "serve")]
-fn device_change_with(
-    cfg: &Path,
-    connected: &ConnectedSources,
-    who: &str,
-    source: &str,
-    on: bool,
-    target_of: impl Fn(&str) -> Option<&'static Target>,
-) -> Option<Changed> {
     let Ok(sid) = registered_id(source) else {
         tracing::info!(device = ?who, source = ?source, on, outcome = %"unsupported", "a device changed a source");
         return None;
     };
-    let made = change_from(cfg, connected, sid, on, || cli_present(sid, target_of(sid)));
+    let made = change_from(cfg, connected, sid, on, || cli_present(sid));
     let outcome = made.outcome();
     tracing::info!(device = ?who, source = ?source, on, outcome = %outcome, "a device changed a source");
     Some(made.into_changed())
@@ -717,10 +703,10 @@ pub(crate) fn connect_each(cfg: &Path, ids: &[&'static str]) -> Vec<SourceChange
 pub enum ConnState {
     Connected,
     Disconnected,
-    /// A target-bearing CLI that isn't installed on this machine. Carries
-    /// whether its hooks are installed, because a connected-but-absent source is
-    /// still disconnectable — its hooks live in the config, not the missing
-    /// binary — so the toggle needs the bit the `NoCli` display hides.
+    /// A CLI that isn't installed on this machine. Carries whether it is
+    /// connected, because a connected-but-absent source is still disconnectable —
+    /// its hooks or its flag live in a config, not the missing binary — so the
+    /// toggle needs the bit the `NoCli` display hides.
     NoCli {
         connected: bool,
     },
@@ -821,10 +807,10 @@ pub(crate) struct RowInput {
     pub health: Option<Health>,
 }
 
-/// Whether `source`'s CLI is on this machine: its `target`'s probe, or for a source
-/// with none the dir pixtuoid would watch.
-pub(crate) fn cli_present(source: &str, target: Option<&Target>) -> bool {
-    match target {
+/// Whether `source`'s CLI is on this machine: its install target's probe, or for a
+/// source with none the dir pixtuoid would watch.
+pub(crate) fn cli_present(source: &str) -> bool {
+    match by_source(source) {
         Some(t) => (t.presence_probe)(),
         None => pixtuoid_core::source::resolved_source_root(source).is_some_and(|r| r.is_dir()),
     }
@@ -901,7 +887,7 @@ pub(crate) fn build_rows(connected: &HashSet<String>, log: &str) -> Vec<Connecti
             // target is "claude" but its source is "claude-code".
             let target = by_source(d.name);
             let facts = Some(RowFacts {
-                present: cli_present(d.name, target),
+                present: cli_present(d.name),
                 config_path: target.and_then(|t| (t.default_config_path)().ok()),
             });
             let connected = connected.contains(d.name);
@@ -992,7 +978,7 @@ pub(crate) fn status(cfg: &Path, log: &str) -> Vec<SourceStatus> {
 pub(crate) fn detect_sources() -> Vec<&'static registry::SourceDescriptor> {
     registry::REGISTRY
         .iter()
-        .filter(|d| cli_present(d.name, by_source(d.name)))
+        .filter(|d| cli_present(d.name))
         .collect()
 }
 
@@ -1884,7 +1870,7 @@ mod tests {
         let cfg = dir.path().join("config.toml");
         let connected = ConnectedSources::default();
 
-        with_copilot(|| {
+        with_copilot(|_| {
             let on = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
             assert_eq!(on.outcome(), Outcome::Connected);
             assert!(connected.is_connected("copilot"));
@@ -1910,38 +1896,31 @@ mod tests {
     #[cfg(feature = "serve")]
     #[test]
     fn a_device_cant_connect_a_missing_cli_but_can_disconnect_one() {
-        const ABSENT: Target = Target {
-            presence_probe: || false,
-            ..FAIL_TARGET
-        };
-        const PRESENT: Target = Target {
-            presence_probe: || true,
-            ..FAIL_TARGET
-        };
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("config.toml");
         let connected = ConnectedSources::default();
-        // Copilot is flag-only: a fake lends it a probe, never an install.
-        let change = |target: &'static Target, on| {
-            device_change_with(&cfg, &connected, "dev", "copilot", on, |_| Some(target)).unwrap()
-        };
+        let change = |on| device_change(&cfg, &connected, "dev", "copilot", on).unwrap();
+        with_copilot(|watched| {
+            std::fs::remove_dir(watched).unwrap();
+            let refused = change(true);
+            assert_eq!(refused.outcome(), Outcome::NoOp);
+            let line = refused.line("Copilot CLI");
+            assert_eq!(line, "Copilot CLI not detected on this machine");
+            assert!(!cfg.exists(), "nothing was written");
+            assert!(!connected.is_connected("copilot"));
 
-        let refused = change(&ABSENT, true);
-        assert_eq!(refused.outcome(), Outcome::NoOp);
-        let line = refused.line("Copilot CLI");
-        assert_eq!(line, "Copilot CLI not detected on this machine");
-        assert!(!cfg.exists(), "nothing was written");
-        assert!(!connected.is_connected("copilot"));
+            std::fs::create_dir(watched).unwrap();
+            assert_eq!(change(true).outcome(), Outcome::Connected);
+            assert!(is_connected(&cfg, "copilot"));
 
-        assert_eq!(change(&PRESENT, true).outcome(), Outcome::Connected);
-        assert!(is_connected(&cfg, "copilot"));
+            std::fs::remove_dir(watched).unwrap();
+            let refused = change(true);
+            assert_eq!(refused.line("Copilot CLI"), line, "connected, as the panel");
+            assert!(connected.is_connected("copilot"));
 
-        let refused = change(&ABSENT, true);
-        assert_eq!(refused.line("Copilot CLI"), line, "connected, as the panel");
-        assert!(connected.is_connected("copilot"));
-
-        assert_eq!(change(&ABSENT, false).outcome(), Outcome::Disconnected);
-        assert!(!is_connected(&cfg, "copilot"));
+            assert_eq!(change(false).outcome(), Outcome::Disconnected);
+            assert!(!is_connected(&cfg, "copilot"));
+        });
     }
 
     /// A failure's reason stays on this machine ([`Changed`] says why), so the line
@@ -1959,7 +1938,7 @@ mod tests {
         let reason = connect_source(&cfg, &connected, "copilot").unwrap_err();
         assert!(format!("{reason:#}").contains("sentinel"), "{reason:#}");
 
-        with_copilot(|| {
+        with_copilot(|_| {
             let failed = device_change(&cfg, &connected, "dev", "copilot", true).unwrap();
             assert_eq!(failed.outcome(), Outcome::Failed);
             let said = failed.line("Copilot CLI");
@@ -1973,10 +1952,6 @@ mod tests {
     #[cfg(feature = "serve")]
     #[test]
     fn a_devices_change_is_audited_field_by_field() {
-        const ABSENT: Target = Target {
-            presence_probe: || false,
-            ..FAIL_TARGET
-        };
         let dir = tempfile::tempdir().unwrap();
         let cfg = dir.path().join("config.toml");
         // A config that isn't TOML refuses the write.
@@ -1984,21 +1959,22 @@ mod tests {
         std::fs::write(&broken, "not = [valid").unwrap();
         let connected = ConnectedSources::default();
         let asks = [
-            (&cfg, "copilot", true, Some(&ABSENT)),
-            (&cfg, "copilot", true, None),
-            (&cfg, "copilot", true, None),
-            (&cfg, "copilot", false, None),
-            (&broken, "copilot", true, None),
-            (&cfg, "no-such-cli", false, None),
+            (&cfg, "copilot", true, false),
+            (&cfg, "copilot", true, true),
+            (&cfg, "copilot", true, true),
+            (&cfg, "copilot", false, true),
+            (&broken, "copilot", true, true),
+            (&cfg, "no-such-cli", false, true),
         ];
         let mut answers = Vec::new();
         let out = crate::test_capture::capture(|| {
-            with_copilot(|| {
-                for (cfg, source, on, target) in asks {
-                    let target_of = |sid: &str| target.or_else(|| by_source(sid));
-                    let answer =
-                        device_change_with(cfg, &connected, "a1b2c3d4", source, on, target_of);
-                    answers.push(answer);
+            with_copilot(|watched| {
+                std::fs::remove_dir(watched).unwrap();
+                for (cfg, source, on, installed) in asks {
+                    if installed {
+                        std::fs::create_dir_all(watched).unwrap();
+                    }
+                    answers.push(device_change(cfg, &connected, "a1b2c3d4", source, on));
                 }
             });
         });
@@ -2101,20 +2077,23 @@ mod tests {
         }
     }
 
-    /// Run `then` where Copilot, whose dir pixtuoid watches, is installed.
-    fn with_copilot(then: impl FnOnce()) {
+    /// Run `then` where Copilot is installed, on the dir of it that pixtuoid watches.
+    fn with_copilot(then: impl FnOnce(&Path)) {
         let home = tempfile::tempdir().unwrap();
         temp_env::with_var("COPILOT_HOME", Some(home.path()), || {
-            assert!(!detect().contains(&"copilot"));
-            std::fs::create_dir(pixtuoid_core::source::resolved_source_root("copilot").unwrap())
-                .unwrap();
-            then();
+            let watched = pixtuoid_core::source::resolved_source_root("copilot").unwrap();
+            std::fs::create_dir(&watched).unwrap();
+            then(&watched);
         });
     }
 
     #[test]
     fn a_flag_only_cli_is_detected_by_the_dir_pixtuoid_watches() {
-        with_copilot(|| assert!(detect().contains(&"copilot")));
+        with_copilot(|watched| {
+            assert!(detect().contains(&"copilot"));
+            std::fs::remove_dir(watched).unwrap();
+            assert!(!detect().contains(&"copilot"));
+        });
     }
 
     #[test]

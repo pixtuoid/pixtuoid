@@ -15,14 +15,17 @@ const INSTALL_DIRS = [
   join(homedir(), ".local", "bin"),
 ];
 
-/** Tells `PATH`'s line from what the shell's rc files print, which can end inside a line. */
+/** Tells `PATH`'s line from what the shell's rc files print. */
 const MARK = "_PIXTUOID_PATH_";
 
 /** The `PATH` that `shell` gives a terminal. Interactive as well as login, as VS Code asks
  *  (https://github.com/microsoft/vscode/blob/1.151.1/src/vs/platform/shell/node/shellEnv.ts#L150-L156):
  *  a version manager adds its dir in an rc file that no other shell reads. */
 async function shellPath(shell: string, deadlineMs: number): Promise<string | undefined> {
-  const asked = pExecFile(shell, ["-ilc", `echo ${MARK}; /usr/bin/printenv PATH`], {
+  // One command, on a line of its own: an rc file can leave a line unfinished, or print
+  // before every command.
+  const tell = `/bin/sh -c 'printf "\\n${MARK}%s\\n" "$PATH"'`;
+  const asked = pExecFile(shell, ["-ilc", tell], {
     timeout: deadlineMs,
     // An interactive bash ignores SIGTERM (https://www.gnu.org/software/bash/manual/html_node/Signals.html).
     killSignal: "SIGKILL",
@@ -30,7 +33,7 @@ async function shellPath(shell: string, deadlineMs: number): Promise<string | un
   // An rc file that asks a question reads this end instead of waiting.
   asked.child.stdin?.end();
   const { stdout } = await asked;
-  return new RegExp(`${MARK}\n(.+)$`, "m").exec(stdout)?.[1];
+  return new RegExp(`^${MARK}(.+)$`, "m").exec(stdout)?.[1];
 }
 
 /** Give this process, and so each child it starts, the user's own `PATH`: Raycast's has no

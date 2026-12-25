@@ -34,7 +34,7 @@ const IN_BUFFER_SIZE: u32 = 1 << 20;
 /// Never `OW`, the owner:
 /// [an elevated process's is the Administrators group](https://devblogs.microsoft.com/oldnewthing/20150610-00/?p=45411),
 /// which the same user's unelevated CLIs hold
-/// [for deny checks only](https://learn.microsoft.com/en-us/windows/win32/secauthz/sid-attributes-in-an-access-token).
+/// [for deny checks only](https://learn.microsoft.com/en-us/archive/msdn-magazine/2007/january/teach-your-apps-to-work-with-windows-vista-user-account-control).
 pub(crate) fn our_user_only() -> std::io::Result<SecurityDescriptor> {
     // SAFETY: the pseudo-handle needs no close.
     let user = unsafe { token_info(GetCurrentProcess(), TokenUser) }

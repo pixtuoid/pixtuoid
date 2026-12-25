@@ -154,8 +154,9 @@ fn text_lines(rows: &[SourceChange]) -> Vec<String> {
 }
 
 /// A `--json` batch's notes, for stderr: in the envelope `message` means
-/// FAILURE, so a note there would change its meaning. Every published Raycast
-/// extension reads them back by this `<id>: ` prefix (`notesOf`).
+/// FAILURE, so a note there would change its meaning. The Raycast extension reads
+/// them back by this `<id>: ` prefix (`notesOf`), and an installed one can be older
+/// than this binary.
 fn json_notes(rows: &[SourceChange]) -> Vec<String> {
     rows.iter()
         .flat_map(|(id, done)| {
