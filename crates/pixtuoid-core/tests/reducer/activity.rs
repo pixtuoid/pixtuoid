@@ -341,9 +341,9 @@ fn a_member_end_while_requires_action_resolves_to_idle() {
 }
 
 /// CC's recorded prompt fires PermissionRequest (naming its tool) and then, if
-/// the prompt sits, the idle Notification (naming nothing): a second raise with
-/// no key keeps the calls the first bound, or the approved tool's PostToolUse
-/// resolves nothing and the slot never leaves RequiresAction.
+/// the prompt sits, a `permission_prompt` Notification (naming no call): a
+/// second raise with no key keeps the calls the first bound, or the approved
+/// tool's PostToolUse resolves nothing and the slot never leaves RequiresAction.
 #[test]
 fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
     let mut scene = SceneState::uniform(4);
@@ -386,7 +386,7 @@ fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
         &mut r,
         &mut scene,
         id,
-        "Claude is waiting for your input",
+        "Claude needs your permission",
         t0 + Duration::from_millis(900),
         Transport::Hook,
     );
@@ -2079,6 +2079,76 @@ fn feed(r: &mut Reducer, scene: &mut SceneState, evs: Vec<AgentEvent>, at: Syste
     }
 }
 
+#[test]
+fn a_cc_notification_waits_only_where_somebody_must_act() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    for (kind, waits) in [
+        ("permission_prompt", true),
+        ("elicitation_dialog", true),
+        ("elicitation_url_dialog", true),
+        ("agent_needs_input", true),
+        ("quota_auto_resume_stale", true),
+        ("idle_prompt", false),
+    ] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let id = AgentId::from_parts("claude-code", "sess-cc");
+        feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        let notice = json!({"notification_type": kind, "message": "m"});
+        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+    }
+}
+
+#[test]
+fn a_cc_agent_needs_input_registers_no_session() {
+    use serde_json::json;
+    let mut scene = SceneState::uniform(4);
+    let notice = json!({"notification_type": "agent_needs_input", "message": "m"});
+    feed(
+        &mut Reducer::new(),
+        &mut scene,
+        cc_hook("Notification", notice),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
+    );
+    assert!(scene.agents.is_empty(), "{:?}", scene.agents);
+}
+
+#[test]
+fn a_cc_idle_prompt_ends_the_wait_its_turn_left() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+    for (kind, waits) in [("elicitation_dialog", true), ("idle_prompt", false)] {
+        let notice = json!({"notification_type": kind, "message": "m"});
+        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+    }
+}
+
+/// An idle session's slot is swept, and a text reply's line brings none back.
+#[test]
+fn a_cc_idle_prompt_brings_a_swept_session_back() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut scene = SceneState::uniform(4);
+    let notice = json!({"notification_type": "idle_prompt", "message": "m"});
+    feed(
+        &mut Reducer::new(),
+        &mut scene,
+        cc_hook("Notification", notice),
+        t0,
+    );
+    let slot = scene
+        .agents
+        .get(&AgentId::from_parts("claude-code", "sess-cc"));
+    assert_eq!(slot.map(|s| &s.state), Some(&ActivityState::Idle));
+}
+
 /// CC's prompt names its tool but no call: it holds the call pending under that
 /// name, so the approved call's PostToolUse answers it.
 #[test]
@@ -2289,17 +2359,12 @@ fn kimi_hook(event: &str, tool: &str, call: &str) -> Vec<AgentEvent> {
 }
 
 /// kimi's subagent fires its hooks under its parent's key: its pre-use is the
-/// child's, so it must not become a call the parent's prompt binds, whether
-/// the prompt names its tool with no call or names nothing.
+/// child's, so it must not become a call the parent's prompt binds when the
+/// prompt names its tool with no call.
 #[test]
 fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    for (child_call, prompt) in [
-        (true, "PermissionRequest"),
-        (true, "Notification"),
-        (false, "PermissionRequest"),
-        (false, "Notification"),
-    ] {
+    for child_call in [true, false] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "sess-k");
@@ -2326,8 +2391,13 @@ fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
             t0,
         );
         feed(&mut r, &mut scene, kimi_hook("PreToolUse", "Bash", "D"), t0);
-        feed(&mut r, &mut scene, kimi_hook(prompt, "Bash", ""), t0);
-        assert!(requires_action(&scene, id), "{prompt}");
+        feed(
+            &mut r,
+            &mut scene,
+            kimi_hook("PermissionRequest", "Bash", ""),
+            t0,
+        );
+        assert!(requires_action(&scene, id), "child call {child_call}");
         feed(
             &mut r,
             &mut scene,
@@ -2336,7 +2406,7 @@ fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
         );
         assert!(
             !requires_action(&scene, id),
-            "child call {child_call}, {prompt}: the parent's own call ended, got {:?}",
+            "child call {child_call}: the parent's own call ended, got {:?}",
             scene.agents[&id].state
         );
     }

@@ -1,5 +1,5 @@
-//! The TUI's startup on a real pty, with this test playing the terminal: what
-//! only a terminal answering the startup queries shows.
+//! The TUI on a real pty, with this test playing the terminal: it answers the
+//! startup queries, types and pastes.
 #![cfg(unix)]
 
 use std::io::{Read, Write};
@@ -27,10 +27,19 @@ const DA1: usize = 2;
 /// How far the terminal is: each reply lands this long after its query. Slower
 /// than a terrestrial round trip, the slow link the query budget is sized for.
 const LINK_RTT: Duration = Duration::from_millis(500);
+/// Of one length, so that the reader's `tail` holds any that a read cuts.
+type ModeSequence = [u8; 8];
 /// crossterm's `EnterAlternateScreen`: the startup is past its queries.
 const ALT_SCREEN: &[u8] = b"\x1b[?1049h";
 /// crossterm's `LeaveAlternateScreen`, which only the office's teardown writes.
-const LEFT_ALT_SCREEN: &[u8] = b"\x1b[?1049l";
+const LEFT_ALT_SCREEN: &ModeSequence = b"\x1b[?1049l";
+/// Begin synchronized update, which only a frame writes.
+const FRAME: &ModeSequence = b"\x1b[?2026h";
+// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>
+const PASTE_SET: &ModeSequence = b"\x1b[?2004h";
+const PASTE_RESET: &ModeSequence = b"\x1b[?2004l";
+const PASTE_START: &[u8] = b"\x1b[200~";
+const PASTE_END: &[u8] = b"\x1b[201~";
 /// A size the office lays out in.
 const SIZE: PtySize = PtySize {
     rows: 40,
@@ -56,6 +65,8 @@ struct Seen {
     /// Replies not yet sent.
     pending: usize,
     started: bool,
+    painted: bool,
+    bracketed_paste: bool,
 }
 
 /// What a run of the office showed.
@@ -188,14 +199,21 @@ impl Office {
                 while let Ok(n @ 1..) = reader.read(&mut chunk) {
                     wrote.fetch_add(n, Ordering::Relaxed);
                     tail.extend_from_slice(&chunk[..n]);
-                    if tail
-                        .windows(LEFT_ALT_SCREEN.len())
-                        .any(|w| w == LEFT_ALT_SCREEN)
-                    {
+                    let last = |seq: &ModeSequence| tail.windows(seq.len()).rposition(|w| w == seq);
+                    if last(LEFT_ALT_SCREEN).is_some() {
                         left.store(true, Ordering::Relaxed);
                     }
-                    tail.drain(..tail.len().saturating_sub(LEFT_ALT_SCREEN.len()));
-                    if seen.lock().expect("seen").started {
+                    let (set, reset) = (last(PASTE_SET), last(PASTE_RESET));
+                    let started = {
+                        let mut s = seen.lock().expect("seen");
+                        s.painted |= last(FRAME).is_some();
+                        if set != reset {
+                            s.bracketed_paste = set > reset;
+                        }
+                        s.started
+                    };
+                    tail.drain(..tail.len().saturating_sub(size_of::<ModeSequence>()));
+                    if started {
                         continue;
                     }
                     out.extend_from_slice(&chunk[..n]);
@@ -248,6 +266,18 @@ impl Office {
             }
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
         }
+    }
+
+    /// A terminal brackets a paste only while the office asks.
+    fn paste(&self, text: &[u8]) {
+        let bytes = if self.seen.lock().expect("seen").bracketed_paste {
+            [PASTE_START, text, PASTE_END].concat()
+        } else {
+            text.to_vec()
+        };
+        self.send
+            .send((Instant::now(), bytes, false))
+            .expect("paste");
     }
 
     /// How the office ended, once it has.
@@ -468,5 +498,39 @@ fn a_reply_that_outlives_its_probe_is_read_by_the_next_one() {
         run.asked,
         [DECRQSS, DA1, DECRQM, DA1],
         "the sync query, asked after the truecolor one went unanswered"
+    );
+}
+
+#[test]
+fn a_paste_never_reaches_the_office_as_keys() {
+    let home = tempfile::tempdir().expect("home");
+    let (config, seeded) = seed_config(home.path());
+    let run = common::isolated(&["run"], home.path());
+    let mut office = Office::start(run, Duration::ZERO, reply);
+    // Past the discard of what the startup left, so the paste is read.
+    wait_for("a frame", || office.seen.lock().expect("seen").painted);
+
+    office.paste(b"quit\r");
+    // Volume down: a key that unmutes would open the machine's sound device.
+    office
+        .send
+        .send((Instant::now(), b"-".to_vec(), false))
+        .expect("type");
+    wait_for("the volume typed after the paste to be saved", || {
+        assert!(
+            office.exited().is_none(),
+            "a pasted `q` reached the office as a key"
+        );
+        std::fs::read_to_string(&config).expect("config") != seeded
+    });
+
+    office.type_until(b"q", "the office to quit on q", |office| {
+        office.exited().is_some()
+    });
+    let seen = Arc::clone(&office.seen);
+    office.finish();
+    assert!(
+        !seen.lock().expect("seen").bracketed_paste,
+        "the office left bracketed paste set"
     );
 }

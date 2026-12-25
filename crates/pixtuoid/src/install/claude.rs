@@ -494,9 +494,10 @@ mod tests {
                 "session_id": "sess",
                 "transcript_path": "/p/sess.jsonl",
                 "cwd": "/repo",
-                // Required by the SubagentStart arm; every other event then takes
-                // the subagent arm (`decoder::subagent_fired`).
+                // Required by the SubagentStart arm; every other event is then
+                // the subagent's.
                 "agent_id": "a0000000000000001",
+                "notification_type": "permission_prompt",
             });
             assert!(
                 decode_hook_payload(payload).is_ok(),

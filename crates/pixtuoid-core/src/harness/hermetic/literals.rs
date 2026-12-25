@@ -943,6 +943,14 @@ mod tests {
             "a cross-fired payload's key (`claude_code::cross_fired`), whose senders no \
              profile drives",
         ),
+        literal("claude_code.rs", "auth_success", IGNORE_ARM),
+        literal("claude_code.rs", "auth_storage_failure", IGNORE_ARM),
+        literal("claude_code.rs", "elicitation_complete", IGNORE_ARM),
+        literal("claude_code.rs", "elicitation_response", IGNORE_ARM),
+        literal("claude_code.rs", "agent_completed", IGNORE_ARM),
+        literal("claude_code.rs", "quota_auto_resume_fired", IGNORE_ARM),
+        literal("claude_code.rs", "quota_auto_resume_disabled", IGNORE_ARM),
+        literal("claude_code.rs", "plugin_notification", IGNORE_ARM),
         item("codewhale.rs", "KEYS", LABEL_DETAIL),
         item(
             "codewhale.rs",

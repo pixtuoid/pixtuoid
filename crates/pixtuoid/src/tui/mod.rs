@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result};
 use crossterm::cursor::Show;
 use crossterm::event::{
-    DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyCode, KeyEventKind,
-    MouseButton, MouseEventKind,
+    DisableBracketedPaste, DisableMouseCapture, EnableMouseCapture, Event, EventStream, KeyCode,
+    KeyEventKind, MouseButton, MouseEventKind,
 };
 use crossterm::execute;
 use crossterm::terminal::{
@@ -254,7 +254,7 @@ impl std::io::Write for FrameOut {
     }
 }
 
-/// Enters raw mode + the alternate screen ATOMICALLY: a failure after raw mode is on rolls
+/// Enters the terminal modes ATOMICALLY: a failure after raw mode is on rolls
 /// the terminal all the way back, or the error path strands the user's shell echo-less
 /// and/or on the alt screen. `Terminal::new`'s `.size()` query can fail too.
 /// `_armed` proves the quit arms came first, as a signal past this point killing the
@@ -262,7 +262,7 @@ impl std::io::Write for FrameOut {
 ///
 /// # Errors
 ///
-/// If the Windows console lacks VT support, or enabling raw mode, the alternate screen or mouse capture fails, or the terminal size query fails.
+/// If the Windows console lacks VT support, or entering a terminal mode or the terminal size query fails.
 pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     // On the WinAPI fallback (no VT), crossterm maps Color::Rgb to console attribute 0
     // and the office renders black-on-black invisible. Gate, don't degrade.
@@ -277,7 +277,15 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
     let mut out = out;
     // Mouse capture drives the hover tooltip: terminals emit MouseEventKind::Moved on
     // cursor motion only while it is on.
-    if let Err(e) = execute!(out, EnterAlternateScreen, EnableMouseCapture) {
+    let entered = execute!(out, EnterAlternateScreen, EnableMouseCapture);
+    // Bracketed, a paste is one `Event::Paste`, which the event loop ignores; else it is
+    // typed keys, whose `q` quits and leaves the rest to the shell. Unix-only: on Windows
+    // crossterm still reads it as keys (<https://github.com/crossterm-rs/crossterm/issues/737>),
+    // and by default Windows Terminal stops warning before a multi-line one while the mode is on
+    // (<https://github.com/microsoft/terminal/blob/105bb39c99541ebe0e3a52ba4e8815b6d2bac2b9/doc/cascadia/profiles.schema.json#L2523-L2525>).
+    #[cfg(unix)]
+    let entered = entered.and_then(|()| execute!(out, crossterm::event::EnableBracketedPaste));
+    if let Err(e) = entered {
         let _ = unwind_terminal_modes(&mut out, disable_raw_mode);
         return Err(e.into());
     }
@@ -301,7 +309,7 @@ pub(crate) fn setup_terminal(out: FrameOut, _armed: &QuitArms) -> Result<Term> {
 ///
 /// # Errors
 ///
-/// If writing the graphics unwind, the mouse-capture, alternate-screen and cursor escapes, or `disable_raw` fails; every step still runs.
+/// If writing the graphics unwind or the mode and cursor escapes, or `disable_raw`, fails; every step still runs.
 pub(crate) fn unwind_terminal_modes<W: std::io::Write>(
     out: &mut W,
     disable_raw: impl FnOnce() -> std::io::Result<()>,
@@ -323,7 +331,12 @@ fn unwind_after<W: std::io::Write>(
     let images = out
         .write_all(END_SYNC)
         .and_then(|()| out.write_all(prelude));
-    let seq = execute!(out, DisableMouseCapture, LeaveAlternateScreen);
+    let seq = execute!(
+        out,
+        DisableBracketedPaste,
+        DisableMouseCapture,
+        LeaveAlternateScreen
+    );
     // Its own write: `execute!` stops at the first failed command.
     let cursor = execute!(out, Show);
     let raw = disable_raw();
@@ -952,6 +965,8 @@ mod teardown_tests {
     const LEAVE_ALT_SCREEN: &str = "\x1b[?1049l";
     #[cfg(unix)]
     const SHOW_CURSOR: &str = "\x1b[?25h";
+    #[cfg(unix)]
+    const RESET_BRACKETED_PASTE: &str = "\x1b[?2004l";
 
     #[cfg(unix)]
     #[test]
@@ -989,6 +1004,10 @@ mod teardown_tests {
         assert!(
             s.contains(LEAVE_ALT_SCREEN),
             "the unwind must reach the writer handed to it, not a fixed stream: {s:?}"
+        );
+        assert!(
+            s.contains(RESET_BRACKETED_PASTE),
+            "left set, the user's shell gets its pastes bracketed: {s:?}"
         );
         assert!(
             s.contains(SHOW_CURSOR),
