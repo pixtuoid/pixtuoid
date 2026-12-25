@@ -12,17 +12,16 @@ use std::time::SystemTime;
 use pixtuoid_core::AgentId;
 use pixtuoid_core::state::{ActivityState, AgentSlot};
 
-use crate::physics::{WalkIntent, WalkProfile};
+use crate::physics::WalkIntent;
 use crate::walk::{
     LegEnd, LegPlan, Lifted, OneShotLeg, Planner, WalkLeg, WalkState, WanderState, advance_wander,
 };
 
 pub(crate) use pure::Pose;
 #[cfg(test)]
-pub(crate) use pure::WANDER_WALK_EST_MS;
+pub(crate) use pure::{ENTRY_ANIMATION_MS, WANDER_WALK_EST_MS};
 pub(crate) use pure::{
-    ENTRY_ANIMATION_MS, STALE_RESUME_GAP_BASE_MS, WANDER_DWELL_EST_MS, arriving, dwell_ms,
-    stale_resume_gap_ms,
+    STALE_RESUME_GAP_BASE_MS, WANDER_DWELL_EST_MS, arriving, dwell_ms, stale_resume_gap_ms,
 };
 pub use pure::{
     est_wander_cycle_ms, is_aimless_cycle, seated_dwell_ms, takes_trip, waypoint_index_for_cycle,
@@ -134,9 +133,6 @@ const SNAP_BACK_MS: u64 = 900;
 /// Minimum manhattan distance (px) from the current rendered position to the
 /// desk before animating the snap-back; below this the teleport is invisible.
 const SNAP_BACK_MIN_DIST: u16 = 8;
-/// Safety margin (ms) shaved off `EXIT_GRACE_WINDOW` so the time-compressed exit
-/// walk reaches the door before the reducer GCs the slot.
-const EXIT_BUDGET_MARGIN_MS: u64 = 300;
 
 /// The home desk's ARRIVAL target: a reachable cell on an ALLOWED side
 /// (`DESK_APPROACH` = N/E/W, excluding the south front), so an arriving agent
@@ -196,30 +192,11 @@ fn take_cancelled_walkout(walk: &mut WalkState, now: SystemTime) -> Option<ReEnt
     // Its way in now, so neither walk the walkout cut off resumes.
     walk.entry = None;
     walk.snap_back = None;
-    let elapsed = crate::anim::elapsed_ms(now, started_at);
-    Some(if leg.arrived(exit_elapsed_ms(&leg.profile, elapsed)) {
+    Some(if leg.arrived(crate::anim::elapsed_ms(now, started_at)) {
         ReEnter::Door
     } else {
         walk.drawn_at.map_or(ReEnter::Door, ReEnter::Live)
     })
-}
-
-/// Time-compressed elapsed for an EXIT leg, so the walk REACHES the door before
-/// the reducer's `EXIT_GRACE_WINDOW` reaps the slot; without it the slot is GC'd
-/// mid-walk and the sprite vanishes in the corridor. (Entry has no such cap —
-/// nothing GCs an entering agent.)
-///
-/// `floor::recompute_door_anim_max_ms` asks "has the walkout finished?" too and
-/// deliberately stays UNCOMPRESSED: it wants the physics window for a door
-/// cosmetic, not the render's deadline.
-fn exit_elapsed_ms(profile: &WalkProfile, elapsed_ms: u64) -> u64 {
-    let budget = (pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW.as_millis() as u64)
-        .saturating_sub(EXIT_BUDGET_MARGIN_MS);
-    if profile.total_ms() > budget {
-        (elapsed_ms.saturating_mul(profile.duration_ms) / budget.max(1)).max(elapsed_ms)
-    } else {
-        elapsed_ms
-    }
 }
 
 /// State → pose derivation: Walking poses trace an A*-routed polyline over the
@@ -287,8 +264,7 @@ fn routed_pose(
             }
         };
         let OneShotLeg { started_at, leg } = walk.exit.insert(armed);
-        let elapsed_ms = crate::anim::elapsed_ms(now, *started_at);
-        return leg_pose(leg, exit_elapsed_ms(&leg.profile, elapsed_ms));
+        return leg_pose(leg, crate::anim::elapsed_ms(now, *started_at));
     }
 
     let re_enter = take_cancelled_walkout(walk, now);
@@ -381,8 +357,6 @@ fn snap_back_pose(
         }
     }
     let OneShotLeg { started_at, leg } = walk.snap_back.as_ref()?;
-    // PURE physics, no time-compression: `WalkIntent::SnapBack`'s higher
-    // accel keeps the urgent return brisk on its own.
     let drawn = leg_pose(leg, crate::anim::elapsed_ms(now, *started_at));
     if drawn.is_none() {
         walk.snap_back = None;

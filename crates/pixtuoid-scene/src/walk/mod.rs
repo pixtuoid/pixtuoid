@@ -11,6 +11,7 @@ use pixtuoid_core::AgentId;
 use pixtuoid_core::state::AgentSlot;
 
 use crate::anim::Motion;
+use crate::door::DoorWindow;
 use crate::layout::{HomeDesk, Point, SceneLayout, WaypointKind};
 use crate::pathfind::Router;
 use crate::pose::desk_leg_end;
@@ -212,12 +213,21 @@ impl Default for WalkState {
 }
 
 impl WalkState {
-    /// Whether the leg an agent `exiting` or not passes the elevator on took
-    /// its time: one [`WalkProfile::INSTANT`] walked through no door.
-    pub(crate) fn walks_the_door(&self, exiting: bool) -> bool {
-        let leg = if exiting { &self.exit } else { &self.entry };
-        leg.as_ref()
-            .is_none_or(|walk| walk.leg.profile != WalkProfile::INSTANT)
+    /// While the elevator at `door` is open for the agent's walk through it.
+    pub(crate) fn door_window(&self, door: Point) -> Option<DoorWindow> {
+        match (&self.exit, &self.entry) {
+            (Some(exit), _) => {
+                let walk_ms = exit.leg.profile.total_ms();
+                Some(DoorWindow::way_out(exit.started_at, walk_ms))
+            }
+            (None, Some(entry))
+                if self.lifted.is_none() && entry.leg.path.first() == Some(&door) =>
+            {
+                let walk_ms = entry.leg.profile.total_ms();
+                Some(DoorWindow::way_in(entry.started_at, walk_ms))
+            }
+            _ => None,
+        }
     }
 
     /// The agent's wander timeline.

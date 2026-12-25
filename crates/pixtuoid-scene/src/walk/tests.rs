@@ -18,6 +18,41 @@ fn walk_state_default_fields() {
     assert!(walk.walk_path.is_none());
 }
 
+/// A way in that sets off from the floor passes no door, and one a pointer cut
+/// off is no longer walked.
+#[test]
+fn the_elevator_opens_for_each_walk_through_it_and_for_no_other() {
+    let (door, desk) = (Point { x: 10, y: 10 }, Point { x: 90, y: 60 });
+    let profile = WalkProfile {
+        duration_ms: 4_000,
+        ..WalkProfile::INSTANT
+    };
+    let walk = |from, to| {
+        Some(OneShotLeg {
+            started_at: SystemTime::UNIX_EPOCH,
+            leg: WalkLeg {
+                profile,
+                path: [from, to].into(),
+            },
+        })
+    };
+    let entering = |from| WalkState {
+        entry: walk(from, desk),
+        ..WalkState::default()
+    };
+    let leaving = WalkState {
+        exit: walk(desk, door),
+        ..WalkState::default()
+    };
+    let mut lifted = entering(door);
+    lifted.carry(desk);
+
+    let soon = SystemTime::UNIX_EPOCH + Duration::from_secs(2);
+    let frames = [leaving, entering(door), entering(desk), lifted]
+        .map(|walk| crate::door::door_frame(walk.door_window(door), soon));
+    assert_eq!(frames, [2, 2, 0, 0]);
+}
+
 #[test]
 fn path_len_empty_is_zero() {
     assert_eq!(octile_path_len(&[]), 0);

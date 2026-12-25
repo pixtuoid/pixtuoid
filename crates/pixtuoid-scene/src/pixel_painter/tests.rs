@@ -14,8 +14,7 @@ use crate::pack::{Piece, Walk};
 use crate::physics::LegProgress;
 use crate::pose;
 use crate::sim::anchors::{
-    back_couch_top_left, compute_door_frame_idx, seated_top_left, walking_top_left,
-    waypoint_top_left,
+    back_couch_top_left, seated_top_left, walking_top_left, waypoint_top_left,
 };
 use crate::sim::seat::{Seat, settle_seat};
 use crate::sim::{CharacterGlow, CharacterPlacement, SimInputs, SimStores, sim_step};
@@ -586,7 +585,6 @@ fn a_person_from_a_faithful_variant_renders_as_their_upscaled_base() {
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     let anim = frame
@@ -827,7 +825,6 @@ fn a_desk_variant_lands_where_the_base_does_and_draws_its_own_front() {
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
 
@@ -955,7 +952,6 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
                     pack: &bundled,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             )
         })
@@ -978,7 +974,6 @@ fn a_lit_desk_variant_lands_its_screen_where_the_base_does() {
             pack: &bundled,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
 
@@ -2014,103 +2009,6 @@ fn every_pod_occludes_via_overhang() {
     }
 }
 
-fn entry_slot(arrived_ms_ago: u64, now: SystemTime) -> AgentSlot {
-    let id = pixtuoid_core::AgentId::from_transcript_path("/door.jsonl");
-    let mut s = make_slot(id, ActivityState::Idle);
-    s.arrived_at = Some(now - std::time::Duration::from_millis(arrived_ms_ago));
-    s
-}
-
-fn exit_slot(exit_ms_ago: u64, now: SystemTime) -> AgentSlot {
-    let id = pixtuoid_core::AgentId::from_transcript_path("/exit.jsonl");
-    let mut s = make_slot(id, ActivityState::Idle);
-    s.created_at = now - std::time::Duration::from_secs(300);
-    s.arrived_at = Some(s.created_at);
-    s.exiting_at = Some(now - std::time::Duration::from_millis(exit_ms_ago));
-    s
-}
-
-#[test]
-fn door_frame_closed_when_no_agents() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    assert_eq!(compute_door_frame_idx(&[], now, 0), 0);
-}
-
-#[test]
-fn door_frame_just_spawned_is_half_open() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // 50 ms into the `DOOR_TRANSITION_MS` opening ramp — first half = frame 1.
-    let slot = entry_slot(50, now);
-    assert_eq!(compute_door_frame_idx(&[slot], now, 0), 1);
-}
-
-#[test]
-fn door_frame_after_opening_ramp_is_fully_open() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // 150 ms (still inside opening ramp but past midpoint) → frame 2.
-    let s1 = entry_slot(150, now);
-    assert_eq!(compute_door_frame_idx(&[s1], now, 0), 2);
-    // 2 s into the entry window → fully open.
-    let s2 = entry_slot(2_000, now);
-    assert_eq!(compute_door_frame_idx(&[s2], now, 0), 2);
-}
-
-#[test]
-fn door_frame_closing_then_closed_at_end_of_entry() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // 150 ms left in the entry window → closing ramp first half → frame 1.
-    let mid_close = entry_slot(pose::ENTRY_ANIMATION_MS - 150, now);
-    assert_eq!(compute_door_frame_idx(&[mid_close], now, 0), 1);
-    // 50 ms left → closing ramp final half → frame 0 (closed).
-    let near_end = entry_slot(pose::ENTRY_ANIMATION_MS - 50, now);
-    assert_eq!(compute_door_frame_idx(&[near_end], now, 0), 0);
-}
-
-#[test]
-fn door_frame_expired_entry_contributes_nothing() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // Older than the entry window → no contribution.
-    let old = entry_slot(pose::ENTRY_ANIMATION_MS + 1, now);
-    assert_eq!(compute_door_frame_idx(&[old], now, 0), 0);
-}
-
-#[test]
-fn door_frame_is_fully_open_mid_exit() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let exiting = exit_slot(2_000, now);
-    assert_eq!(compute_door_frame_idx(&[exiting], now, 0), 2);
-}
-
-#[test]
-fn door_frame_takes_max_across_agents() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let opening = entry_slot(50, now);
-    let open = entry_slot(2_000, now);
-    assert_eq!(compute_door_frame_idx(&[opening, open], now, 0), 2);
-}
-
-#[test]
-fn door_frame_uses_physics_window_when_nonzero() {
-    let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    // A short physics window replaces ENTRY_ANIMATION_MS as the total.
-    let short_window_ms: u64 = 2_500;
-    // elapsed 3000 > total 2500 → remaining 0 → closed.
-    let slot = entry_slot(3_000, now);
-    let frame = compute_door_frame_idx(&[slot], now, short_window_ms);
-    assert_eq!(
-        frame, 0,
-        "with short physics window elapsed>total should yield closed door, got frame {frame}"
-    );
-
-    // 500 ms into the 2500 ms window → still mid-flight.
-    let slot_mid = entry_slot(500, now);
-    let frame_mid = compute_door_frame_idx(&[slot_mid], now, short_window_ms);
-    assert_eq!(
-        frame_mid, 2,
-        "500ms into 2500ms window should be fully open, got frame {frame_mid}"
-    );
-}
-
 #[test]
 fn degraded_pixel_desaturates_reddens_and_dims() {
     // Expected value hand-traced through the three blend stages: desaturate,
@@ -2598,7 +2496,6 @@ fn sim_step_keeps_the_sign_lit_through_a_gap_in_a_room_that_once_dimmed() {
                         pack: &pack,
                         layout: &layout,
                         coffee: &coffee,
-                        door_anim_max_ms: 0,
                     },
                 )
                 .neon,
@@ -2649,7 +2546,6 @@ fn seat_desk_is_set_exactly_when_the_sim_seats_someone_at_a_desk() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let Some(c) = f.characters.first() else {
@@ -2713,7 +2609,6 @@ fn sim_step_decides_each_desks_props_from_its_occupant() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         )
         .desks
@@ -2772,7 +2667,6 @@ fn sim_step_roams_the_pet_and_holds_a_petted_one_where_it_stands() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         )
         .pet
@@ -2891,7 +2785,6 @@ fn sim_step_walks_a_mascot_in_for_each_gateway_present() {
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     let [mascot] = frame.mascots.as_slice() else {
@@ -2936,7 +2829,6 @@ fn a_mascot_hovers_sized_by_its_frame() {
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let [drawn] = frame.mascots.as_slice() else {
@@ -2991,7 +2883,6 @@ fn sim_step_fits_every_mascot_frame_on_the_canvas() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         for m in &frame.mascots {
@@ -3038,7 +2929,6 @@ fn sim_step_advances_walks_without_painting() {
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     let f2 = sim_step(
@@ -3053,7 +2943,6 @@ fn sim_step_advances_walks_without_painting() {
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
     assert!(
@@ -3111,7 +3000,6 @@ fn a_requires_action_agent_stays_seated_and_gets_its_mark_whichever_way_the_desk
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let p = f
@@ -3180,7 +3068,6 @@ fn the_hover_list_omits_the_undrawn_and_follows_sort_drawables() {
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let hover = paint_drawn(&owned, &scene, &layout, &pack, now, &frame);
@@ -3723,7 +3610,6 @@ fn each_mascot_hovers_as_its_own_instance() {
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let mut painted: Vec<_> = frame.mascots.iter().collect();
@@ -3767,7 +3653,6 @@ fn paint_frame_is_pure_and_byte_identical() {
             pack: &pack,
             layout: &layout,
             coffee: &coffee,
-            door_anim_max_ms: 0,
         },
     );
 
@@ -4403,7 +4288,6 @@ fn sim_reports_occupied_waypoints_and_enqueue_marks_them_busy() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let at_wp: Vec<usize> = f
@@ -4509,7 +4393,6 @@ fn no_two_agents_ever_occupy_the_same_exclusive_waypoint() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let mut occupants: HashMap<usize, usize> = HashMap::new();
@@ -4578,7 +4461,6 @@ fn a_placement_is_seated_exactly_when_its_figure_sits_on_furniture() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         for c in &frame.characters {
@@ -4650,7 +4532,6 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         if let Some(Pose::AtWaypoint { wp, kind, .. }) = frame.poses.get(&id).copied().flatten()
@@ -4692,7 +4573,6 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         frame.poses[&id] == Some(Pose::SeatedTyping)
@@ -4784,7 +4664,6 @@ fn one_meeting_sofa_still_seats_three_agents_at_once() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let n = frame
@@ -4849,7 +4728,6 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             )
         };
@@ -4987,7 +4865,6 @@ fn a_roaming_creature_is_never_sliced_by_the_canvas_edge() {
                     pack: &pack,
                     layout: &layout,
                     coffee: &HashMap::new(),
-                    door_anim_max_ms: 0,
                 },
             );
             walking += frame
@@ -5160,7 +5037,6 @@ fn a_wandering_character_is_never_sliced_by_the_canvas_edge() {
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             );
             if let Some(Some(Pose::AimlessAt { dest })) = f.poses.get(&id)
@@ -5207,7 +5083,6 @@ fn sim_and_paint(
             pack,
             layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let drawn = badged(&paint_drawn(owned, scene, layout, pack, now, &frame));
@@ -5862,7 +5737,6 @@ impl<'a> CoffeeRun<'a> {
                 pack: self.pack,
                 layout: self.layout,
                 coffee: self.coffee.map(),
-                door_anim_max_ms: 0,
             },
         );
         for id in &frame.new_coffee_carriers {
@@ -6017,7 +5891,6 @@ fn two_visitors_meeting_at_the_pantry_never_jump() {
                 pack: &pack,
                 layout: &layout,
                 coffee: &coffee,
-                door_anim_max_ms: 0,
             },
         );
         let mut standing = Vec::new();
@@ -6090,7 +5963,6 @@ fn a_badge_follows_its_sprite_fitted_to_the_canvas_rim() {
                     pack: &pack,
                     layout: &layout,
                     coffee: &coffee,
-                    door_anim_max_ms: 0,
                 },
             );
             let Some(Some(Pose::AimlessAt { dest })) = frame.poses.get(&id) else {
@@ -6504,7 +6376,6 @@ fn the_outside_reaches_only_the_glass() {
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let (w, h) = (layout.buf_w, layout.buf_h);
@@ -6647,7 +6518,6 @@ fn the_neon_halo_lifts_the_window_glass_it_falls_on() {
             pack: &pack,
             layout: &layout,
             coffee: &HashMap::new(),
-            door_anim_max_ms: 0,
         },
     );
     let night = crate::localclock::at_hour(23);

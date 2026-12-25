@@ -2,14 +2,10 @@
 //!
 //! Pure geometry — no `RgbBuffer`, no rendering.
 
-use std::time::{Duration, SystemTime};
-
 use crate::effects::look::REQUIRES_ACTION_MARK_1X;
 use crate::layout::{Bounds, Pivot, SEAT_RENDER_Y_OFF, SceneLayout, Size, WALKING_Y_OFF};
-use pixtuoid_core::AgentSlot;
 
 use crate::layout::Point;
-use crate::pose;
 use crate::sim::seat::Seat;
 
 use crate::layout::CHARACTER_SPRITE_W;
@@ -132,14 +128,14 @@ pub(crate) fn mark_top_left(anchor: Point, layout: &SceneLayout) -> Point {
 /// alone.
 #[cfg(test)]
 pub(crate) fn character_top_left(
-    agent: &AgentSlot,
+    agent: &pixtuoid_core::AgentSlot,
     layout: &crate::layout::SceneLayout,
-    now: SystemTime,
-    rctx: &mut pose::RouteCtx<'_>,
+    now: std::time::SystemTime,
+    rctx: &mut crate::pose::RouteCtx<'_>,
 ) -> Option<Point> {
     let desk = layout.home_desk_of(agent)?;
     use crate::pose::Pose;
-    let pose = pose::derive_with_routing(agent, now, layout, rctx)?;
+    let pose = crate::pose::derive_with_routing(agent, now, layout, rctx)?;
     let w = CHARACTER_SPRITE_W;
     let top_left = match pose {
         Pose::SeatedIdle | Pose::SeatedTyping => {
@@ -160,107 +156,4 @@ pub(crate) fn character_top_left(
             h: crate::layout::CHARACTER_SPRITE_H,
         },
     ))
-}
-
-/// How long the elevator's open/close transition takes, used as both the opening
-/// ramp at the START of an agent's entry/exit window and the closing ramp at the
-/// END. 200 ms feels snappy without being abrupt.
-const DOOR_TRANSITION_MS: u64 = 200;
-
-/// Compute the elevator door frame (0=closed, 1=half, 2=open) from the agents
-/// currently in flight. Stateless: we take the MAX across agents so the door is
-/// at least as open as the most-in-progress one needs.
-///
-/// `door_anim_max_ms` is the per-floor cached maximum entry/exit physics
-/// duration; it falls back to `ENTRY_ANIMATION_MS` when zero (before any entry
-/// walk is in flight).
-pub(crate) fn compute_door_frame_idx<'a>(
-    agents: impl IntoIterator<Item = &'a AgentSlot>,
-    now: SystemTime,
-    door_anim_max_ms: u64,
-) -> usize {
-    door_windows(agents, now, door_anim_max_ms)
-        .map(|window| door_at(window.elapsed_ms, window.total_ms).0)
-        .max()
-        .unwrap_or(0)
-}
-
-/// When the door [`compute_door_frame_idx`] draws next changes frame, its
-/// agents' windows running on: a door still swinging once its walker is gone
-/// steps between beats.
-pub(crate) fn door_changes_at<'a>(
-    agents: impl IntoIterator<Item = &'a AgentSlot>,
-    now: SystemTime,
-    door_anim_max_ms: u64,
-) -> Option<SystemTime> {
-    door_windows(agents, now, door_anim_max_ms)
-        .map(|window| {
-            let (_, next_ms) = door_at(window.elapsed_ms, window.total_ms);
-            window.opened_at + Duration::from_millis(next_ms)
-        })
-        .min()
-}
-
-/// One agent's pass through the elevator: when its door window opened, how far
-/// in it is, and how long it runs.
-struct DoorWindow {
-    opened_at: SystemTime,
-    elapsed_ms: u64,
-    total_ms: u64,
-}
-
-/// Each of `agents`' door windows running at `now`: an arrival's for its entry
-/// walk, a leaver's until the reducer drops its slot.
-fn door_windows<'a>(
-    agents: impl IntoIterator<Item = &'a AgentSlot>,
-    now: SystemTime,
-    door_anim_max_ms: u64,
-) -> impl Iterator<Item = DoorWindow> {
-    let entry_window_ms = if door_anim_max_ms > 0 {
-        door_anim_max_ms
-    } else {
-        pose::ENTRY_ANIMATION_MS
-    };
-    // The same window the reducer uses to GC exiting slots, so the door closes
-    // right as the agent's slot disappears.
-    let exit_window_ms = pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW.as_millis() as u64;
-    agents.into_iter().flat_map(move |a| {
-        let entry = a
-            .arrived_at
-            .filter(|_| a.exiting_at.is_none())
-            .map(|at| (at, entry_window_ms));
-        let exit = a.exiting_at.map(|at| (at, exit_window_ms));
-        [entry, exit]
-            .into_iter()
-            .flatten()
-            .filter_map(move |(opened_at, total_ms)| {
-                let elapsed_ms = now.duration_since(opened_at).ok()?.as_millis() as u64;
-                (elapsed_ms < total_ms).then_some(DoorWindow {
-                    opened_at,
-                    elapsed_ms,
-                    total_ms,
-                })
-            })
-    })
-}
-
-/// The door's frame `elapsed_ms` into a `total_ms` window, and the first
-/// elapsed ms it may show another at.
-fn door_at(elapsed_ms: u64, total_ms: u64) -> (usize, u64) {
-    if elapsed_ms < DOOR_TRANSITION_MS {
-        if elapsed_ms < DOOR_TRANSITION_MS / 2 {
-            (1, DOOR_TRANSITION_MS / 2)
-        } else {
-            (2, DOOR_TRANSITION_MS)
-        }
-    } else if elapsed_ms + DOOR_TRANSITION_MS > total_ms {
-        let remaining = total_ms.saturating_sub(elapsed_ms);
-        if remaining < DOOR_TRANSITION_MS / 2 {
-            (0, total_ms)
-        } else {
-            (1, total_ms - DOOR_TRANSITION_MS / 2 + 1)
-        }
-    } else {
-        (2, total_ms - DOOR_TRANSITION_MS + 1)
-    }
 }

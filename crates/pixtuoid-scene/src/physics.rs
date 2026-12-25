@@ -1,10 +1,10 @@
 //! Pure physics model for character walking.
 //!
-//! Imports only `pixtuoid_core::AgentId` and `layout::Point`. No router, no terminal deps.
-//! All kinematics are f32; screen is ≤ ~4096 px → ≤ ~57k octile, well
-//! within f32's 24-bit mantissa.
+//! No router, no terminal deps. All kinematics are f32; screen is ≤ ~4096 px →
+//! ≤ ~57k octile, well within f32's 24-bit mantissa.
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
 
 /// Why is this walk happening? Determines which cruise speed is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +49,12 @@ pub(crate) const PAUSE_MS_MIN: u64 = 200;
 /// Maximum arrival settle pause (ms).
 pub(crate) const PAUSE_MS_MAX: u64 = 400;
 
+/// What an exit walk has to reach the elevator in: `EXIT_GRACE_WINDOW`, past
+/// which the reducer GCs the slot, less the longest pause there and the door's
+/// swing behind it. (Entry has no such cap: nothing GCs an entering agent.)
+pub(crate) const EXIT_BUDGET_MS: u64 =
+    EXIT_GRACE_WINDOW.as_millis() as u64 - PAUSE_MS_MAX - crate::door::TRANSITION_MS;
+
 /// Frozen kinematic profile for one walk leg, computed once at walk-start.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WalkProfile {
@@ -58,10 +64,10 @@ pub(crate) struct WalkProfile {
     pub pause_ms: u64,
     /// Snapshotted A* path length (octile units).
     pub path_len_octile: u32,
-    /// Effective cruise speed after `speed_mult` applied.
+    /// Cruise speed of this leg (octile/ms).
     pub v_cruise: f32,
-    /// Acceleration constant for this leg's intent; stored so `walk_progress`
-    /// replays the same kinematics.
+    /// Acceleration of this leg (octile/ms²); stored so `walk_progress` replays
+    /// the same kinematics.
     pub accel: f32,
 }
 
@@ -78,6 +84,20 @@ impl WalkProfile {
     /// The walk and its arrival pause.
     pub(crate) fn total_ms(&self) -> u64 {
         self.duration_ms + self.pause_ms
+    }
+
+    /// The same walk, sped up where it has to be to reach its end in `budget_ms`.
+    fn within(self, budget_ms: u64) -> Self {
+        if self.duration_ms <= budget_ms {
+            return self;
+        }
+        let pace = self.duration_ms as f32 / budget_ms as f32;
+        let gait = Gait {
+            cruise: self.v_cruise * pace,
+            accel: self.accel * pace * pace,
+            pause_ms: self.pause_ms,
+        };
+        walk_profile_for(self.path_len_octile, gait)
     }
 }
 
@@ -108,8 +128,8 @@ pub(crate) fn pause_ms_for(agent_id: AgentId) -> u64 {
 }
 
 /// The motion SHAPE of a walk leg: the regime the kinematics resolve to for
-/// `(length, cruise, accel)`, plus its phase boundaries. `walk_profile` sums it
-/// to a duration and `walk_progress` evaluates position against the SAME
+/// `(length, cruise, accel)`, plus its phase boundaries. `walk_profile_for` sums
+/// it to a duration and `walk_progress` evaluates position against the SAME
 /// boundaries, so the two can't disagree — a disagreement renders as a sprite
 /// teleporting mid-leg.
 enum WalkKinematics {
@@ -157,7 +177,7 @@ pub(crate) struct Gait {
 
 /// Freeze a [`WalkProfile`] for one walk leg over `path_len_octile`, with cruise
 /// speed picked by `intent` and per-agent speed/pause personality seeded from
-/// `agent_id`.
+/// `agent_id`, an exit held to [`EXIT_BUDGET_MS`].
 pub(crate) fn walk_profile(
     path_len_octile: u32,
     intent: WalkIntent,
@@ -172,14 +192,18 @@ pub(crate) fn walk_profile(
         WalkIntent::SnapBack => WALK_ACCEL_SNAPBACK,
         _ => WALK_ACCEL,
     };
-    walk_profile_for(
+    let profile = walk_profile_for(
         path_len_octile,
         Gait {
             cruise: v_base * speed_mult(agent_id),
             accel,
             pause_ms: pause_ms_for(agent_id),
         },
-    )
+    );
+    match intent {
+        WalkIntent::Exit => profile.within(EXIT_BUDGET_MS),
+        _ => profile,
+    }
 }
 
 /// Freeze a [`WalkProfile`] for one walk leg over `path_len_octile` at `gait`.
@@ -617,7 +641,7 @@ mod tests {
         assert_eq!(digest, WALK_PROFILE_DIGEST, "{digest:#018x}");
     }
 
-    const WALK_PROFILE_DIGEST: u64 = 0xd201_4d4b_4be1_5652;
+    const WALK_PROFILE_DIGEST: u64 = 0x4534_f1c8_7ae2_7276;
 
     /// The progress each pinned profile reaches across its walk, one sample past
     /// the end included, folded to one digest: a one-step rounding shift in a
@@ -632,7 +656,7 @@ mod tests {
         assert_eq!(digest, WALK_PROGRESS_DIGEST, "{digest:#018x}");
     }
 
-    const WALK_PROGRESS_DIGEST: u64 = 0x3492_d826_2471_18b0;
+    const WALK_PROGRESS_DIGEST: u64 = 0x4c2d_d6f4_707a_d013;
 
     fn id(n: u8) -> AgentId {
         AgentId::from_parts("test", &format!("agent-{n}"))
@@ -911,17 +935,32 @@ mod tests {
         assert!(snap_dur < wander_dur);
     }
 
+    /// An exit with a long way goes faster, through the same course as an entry
+    /// of that length; one with a short way is as an entry is.
     #[test]
-    fn exit_uses_commute_speed() {
-        let l: u32 = 800;
-        let a = id(0);
-        let entry = walk_profile(l, WalkIntent::Entry, a);
-        let exit = walk_profile(l, WalkIntent::Exit, a);
-        assert_eq!(
-            entry.v_cruise.to_bits(),
-            exit.v_cruise.to_bits(),
-            "Exit and Entry must use the same cruise speed (commute)"
+    fn a_long_exit_is_sped_up_to_its_budget() {
+        let agent = id(0);
+        let [entry, exit] =
+            [WalkIntent::Entry, WalkIntent::Exit].map(|intent| walk_profile(20_000, intent, agent));
+        assert!(entry.duration_ms > EXIT_BUDGET_MS, "premise: a long way");
+        assert_eq!(exit.duration_ms, EXIT_BUDGET_MS);
+        let left = std::time::SystemTime::UNIX_EPOCH;
+        let slowest = EXIT_BUDGET_MS + PAUSE_MS_MAX;
+        assert!(
+            crate::door::DoorWindow::way_out(left, slowest).over(left + EXIT_GRACE_WINDOW),
+            "the door has shut behind it before its slot is dropped"
         );
+        for eighth in 0..=8 {
+            let [on_entry, on_exit] =
+                [&entry, &exit].map(|p| walk_progress(p, p.duration_ms * eighth / 8).get());
+            assert!(
+                on_entry.abs_diff(on_exit) <= 1,
+                "{eighth}/8: {on_entry}, {on_exit}"
+            );
+        }
+        let [entry, exit] =
+            [WalkIntent::Entry, WalkIntent::Exit].map(|intent| walk_profile(800, intent, agent));
+        assert_eq!(exit, entry);
     }
 
     #[test]
@@ -1004,7 +1043,7 @@ mod prop {
         ) {
             let intent = ALL_INTENTS[intent_idx];
             let agent = prop_id(seed);
-            // Any length yields the same frozen per-agent v/a pair.
+            // Any length too short to be sped up yields the agent's own v/a pair.
             let probe = walk_profile(1, intent, agent);
             let l_crit = probe.v_cruise * probe.v_cruise / probe.accel;
             let l = (l_crit.round() as i64 + delta).max(0) as u32;

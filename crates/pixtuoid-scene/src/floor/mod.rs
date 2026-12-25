@@ -8,7 +8,6 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::pack::OfficeArt;
-use crate::physics::{WalkProfile, walk_arrived};
 use crate::sprite::Rgb;
 use pixtuoid_core::AgentId;
 use pixtuoid_core::state::{AgentSlot, SceneState};
@@ -152,9 +151,6 @@ pub struct FloorCtx {
     pub(crate) creatures: HashMap<crate::creatures::CreatureKey, crate::creatures::CreatureWalk>,
     /// What a pointer holds on this floor, and set down since its last step.
     pub(crate) grip: crate::interact::Grip,
-    /// Longest in-flight entry- or exit-walk `duration_ms + pause_ms` on this
-    /// floor (ms) — drives the door-open cosmetic without a hardcoded window.
-    pub door_anim_max_ms: u64,
     /// Whether the last stepped frame changes between beats: see
     /// [`OfficeSession::moves_off_beat`].
     off_beat: bool,
@@ -183,7 +179,6 @@ impl FloorCtx {
             walks: HashMap::new(),
             creatures: HashMap::new(),
             grip: crate::interact::Grip::default(),
-            door_anim_max_ms: 0,
             off_beat: false,
             next_change: None,
             layout_memo: None,
@@ -263,33 +258,6 @@ impl FloorCtx {
     pub(crate) fn evict_missing(&mut self, scene: &SceneState) {
         self.walks.retain(|id, _| scene.agents.contains_key(id));
     }
-
-    /// Recompute `door_anim_max_ms`: the max `duration_ms + pause_ms` over the
-    /// **in-flight** entry/exit profiles only. An ARRIVED profile is excluded
-    /// because `WalkState` keeps an agent's `entry` profile after it arrives,
-    /// until the next layout (`relaid`) — without the gate the door would stay
-    /// "open" all that while, not just while they walk through it.
-    pub fn recompute_door_anim_max_ms(&mut self, now: SystemTime) {
-        let in_flight = |started_at: SystemTime, p: &WalkProfile| -> u64 {
-            let elapsed = crate::anim::elapsed_ms(now, started_at);
-            if walk_arrived(p, elapsed) {
-                0
-            } else {
-                p.total_ms()
-            }
-        };
-        self.door_anim_max_ms = self.walks.values().fold(0u64, |acc, walk| {
-            let entry = walk
-                .entry
-                .as_ref()
-                .map_or(0, |l| in_flight(l.started_at, &l.leg.profile));
-            let exit = walk
-                .exit
-                .as_ref()
-                .map_or(0, |l| in_flight(l.started_at, &l.leg.profile));
-            acc.max(entry).max(exit)
-        });
-    }
 }
 
 /// Cross-frame coffee bookkeeping: ONE map — an agent has a coffee, on its desk
@@ -320,20 +288,6 @@ impl CoffeeState {
     pub(crate) fn evict_missing(&mut self, scene: &SceneState) {
         self.0.retain(|id, _| scene.agents.contains_key(id));
     }
-}
-
-/// The per-frame EPILOGUE: stamp this frame's new coffee carriers and refresh
-/// the door-cosmetic clamp.
-fn frame_epilogue(
-    fctx: &mut FloorCtx,
-    coffee: &mut CoffeeState,
-    carriers: impl IntoIterator<Item = pixtuoid_core::AgentId>,
-    now: SystemTime,
-) {
-    for id in carriers {
-        coffee.insert(id, now);
-    }
-    fctx.recompute_door_anim_max_ms(now);
 }
 
 /// A floor's pet and the live interaction with it.
@@ -733,7 +687,6 @@ pub(crate) fn step_floor(
     } = office;
     let PerFloor { ctx: fctx, raster } = floor;
     let layout = fctx.frame_layout(viewport, world.scene.floor_seed(), world.now)?;
-    let door_anim_max_ms = fctx.door_anim_max_ms;
     let frame = sim_step(
         &mut fctx.sim_stores(chitchat, offline_dim),
         SimInputs {
@@ -741,21 +694,19 @@ pub(crate) fn step_floor(
             pack: raster.pack(),
             layout: &layout,
             coffee: coffee.map(),
-            door_anim_max_ms,
         },
     );
-    frame_epilogue(
-        fctx,
-        coffee,
-        frame.new_coffee_carriers.iter().copied(),
-        world.now,
-    );
+    for &id in &frame.new_coffee_carriers {
+        coffee.insert(id, world.now);
+    }
     fctx.off_beat = frame
         .poses
         .values()
         .flatten()
         .any(|pose| matches!(pose, crate::pose::Pose::Walking { .. }))
         || fctx.creatures.values().any(|w| w.walks_at(world.now))
+        // it swings shut behind a walker that is gone
+        || frame.door_frame != 0
         || fctx.neon.fading(world.now)
         || fctx.vacancy_dim.easing()
         || offline_dim.easing()

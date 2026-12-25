@@ -50,9 +50,9 @@ pub(crate) fn walk_frame(travelled: u32, anim: &Sprite, stride: NonZeroU16) -> u
 }
 
 /// The entry window: the *upper bound* on how long after its arrival the
-/// routed walk layer (`pose::derive_with_routing`) will attempt an entry walk
-/// and (via `FloorCtx::door_anim_max_ms`) drive door-open cosmetics. NOT the
-/// walk duration — the walk completes when `physics::walk_arrived` returns true.
+/// routed walk layer (`pose::derive_with_routing`) will attempt an entry walk.
+/// NOT the walk duration — the walk completes when `physics::walk_arrived`
+/// returns true.
 pub(crate) const ENTRY_ANIMATION_MS: u64 = 4000;
 
 /// `slot`'s arrival, while `now` is inside its entry window.

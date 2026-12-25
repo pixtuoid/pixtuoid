@@ -1,7 +1,7 @@
 use super::*;
 use crate::anim::{PAINT_FRAME, frames_in};
 use crate::character::test_support::make_slot;
-use crate::physics::{LegProgress, Segment, octile_path_len, walk_arrived};
+use crate::physics::{LegProgress, Segment, octile_path_len};
 use pixtuoid_core::state::{ActivityState, FloorDesk, ToolKind, ToolUse};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -65,9 +65,9 @@ fn entry_slot(arrived_at: SystemTime) -> AgentSlot {
     s
 }
 
-/// The entry walk runs from a slot's arrival, never its age, in the routed pose
-/// and the door's frames: an old slot that just arrived walks in, and a fresh one
-/// that never arrived sits at its desk.
+/// The entry walk runs from a slot's arrival, never its age: an old slot that
+/// just arrived walks in through the elevator, and a fresh one that never arrived
+/// sits at its desk.
 #[test]
 fn the_entry_walk_keys_on_arrival_not_age() {
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
@@ -96,11 +96,6 @@ fn the_entry_walk_keys_on_arrival_not_age() {
         &l,
         &mut rig.rctx()
     )));
-    let door = |slot: &AgentSlot| {
-        crate::sim::anchors::compute_door_frame_idx(std::slice::from_ref(slot), probe, 0)
-    };
-    assert_ne!(door(&arrived), 0, "the door opens for an arrival");
-    assert_eq!(door(&seated), 0, "and stays shut for one already in");
 }
 
 /// `slot` idle and out on a couch at `now`, drawn there once: its stores, and
@@ -466,7 +461,7 @@ fn snap_back_long_distance_renders_past_window_by_physics() {
     }
     assert!(
         walking_after_window,
-        "far snap-back must keep WALKING past the {SNAP_BACK_MS}ms arm window — not compressed or window-capped"
+        "far snap-back must keep WALKING past the {SNAP_BACK_MS}ms arm window — not cut off by it"
     );
     assert!(
         arrived,
@@ -924,8 +919,7 @@ fn exit_far_completes_before_grace_window_no_vanish() {
         x: desk.at.x + 6,
         y: desk.at.y + 4,
     };
-    // A long synthetic route, so the physics exit duration exceeds the exit
-    // budget and the compression path is the one under test.
+    // A long synthetic route, so that the exit is one sped up to its budget.
     let mid1 = Point {
         x: from.x.saturating_add(80),
         y: from.y,
@@ -966,9 +960,10 @@ fn exit_far_completes_before_grace_window_no_vanish() {
         .leg
         .profile
         .duration_ms;
-    assert!(
-        dur > 4200,
-        "test setup: exit duration {dur}ms should exceed the ~4200ms exit budget"
+    assert_eq!(
+        dur,
+        crate::physics::EXIT_BUDGET_MS,
+        "premise: a way long enough to be sped up"
     );
 }
 
@@ -2472,79 +2467,4 @@ fn full_after_a_stretch_of_still_replays_no_overdue_wander() {
             "{still:?}: {changes} phase changes in the second after"
         );
     }
-}
-
-/// The exit render and the resurrect check must read "has the walkout finished?"
-/// through the SAME time-compressed clock. Every other resurrect test routes
-/// straight-line on the small layout, where the compression branch is dead — so
-/// only this fixture can catch a raw-elapsed read at the resurrect site.
-#[test]
-fn the_resurrect_check_reads_the_same_compressed_clock_as_the_exit_render() {
-    let l = layout();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let mut slot = entry_slot(t0 - Duration::from_secs(3600));
-    slot.exiting_at = Some(t0);
-
-    // A long cornered route: physics duration lands well past the compression
-    // budget, so raw and compressed elapsed genuinely disagree.
-    let far: Vec<Point> = (0..24)
-        .map(|i| Point {
-            x: if i % 2 == 0 { 8 } else { 110 },
-            y: 20 + i * 3,
-        })
-        .collect();
-    let mut rig = RouteRig::new(StubRouter::corners(far));
-
-    derive_with_routing(&slot, t0, &l, &mut rig.rctx());
-    let profile = rig.walks[&slot.agent_id]
-        .exit
-        .as_ref()
-        .expect("exit leg snapshotted")
-        .leg
-        .profile;
-    let budget = (pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW.as_millis() as u64)
-        .saturating_sub(EXIT_BUDGET_MARGIN_MS);
-    assert!(
-        profile.duration_ms + profile.pause_ms > budget,
-        "fixture must exceed the compression budget, else this pins nothing \
-         (duration {} + pause {} vs budget {budget})",
-        profile.duration_ms,
-        profile.pause_ms
-    );
-
-    // The first instant the COMPRESSED clock reports arrival. Compression scales
-    // elapsed by duration/budget, so arrival lands past the budget edge — find it
-    // rather than assume it.
-    let arrived_at = (1..20_000u64)
-        .find(|e| walk_arrived(&profile, exit_elapsed_ms(&profile, *e)))
-        .expect("compressed clock must arrive within the search range");
-    assert!(
-        !walk_arrived(&profile, arrived_at),
-        "raw elapsed must still read in-flight at {arrived_at}ms — otherwise the \
-         two clocks agree and this fixture cannot tell them apart"
-    );
-    let at = t0 + Duration::from_millis(arrived_at);
-
-    assert!(
-        rig.drawn_at(slot.agent_id).is_some(),
-        "setup: the walk holds where the walkout was last drawn, so a raw clock \
-         would re-enter from there instead of the door"
-    );
-    rig.router = StubRouter::straight();
-    slot.exiting_at = None;
-    slot.state_started_at = at;
-    derive_with_routing(&slot, at, &l, &mut rig.rctx());
-    let leg = rig.walks[&slot.agent_id]
-        .entry
-        .as_ref()
-        .expect("a resurrect must re-arm entry");
-    assert_eq!(
-        leg.started_at, at,
-        "the re-armed leg runs on a fresh clock, not the un-restamped birth"
-    );
-    assert_eq!(
-        leg.leg.path[0], l.door_threshold,
-        "past the COMPRESSED arrival the sprite is gone — the door is the only \
-         honest origin, and raw elapsed would re-enter from where the walkout was last drawn"
-    );
 }

@@ -215,11 +215,8 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::floor::Feed
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::floor::Feed
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::floor::Feed
 pub struct pixtuoid_scene::floor::FloorCtx
-pub pixtuoid_scene::floor::FloorCtx::door_anim_max_ms: u64
 pub pixtuoid_scene::floor::FloorCtx::vacancy_dim: pixtuoid_scene::floor::VacancyDim
 pub pixtuoid_scene::floor::FloorCtx::walks: std::collections::hash::map::HashMap<pixtuoid_core::id::AgentId, pixtuoid_scene::walk::WalkState>
-impl pixtuoid_scene::floor::FloorCtx
-pub fn pixtuoid_scene::floor::FloorCtx::recompute_door_anim_max_ms(&mut self, std::time::SystemTime)
 impl core::default::Default for pixtuoid_scene::floor::FloorCtx
 pub fn pixtuoid_scene::floor::FloorCtx::default() -> Self
 impl core::fmt::Debug for pixtuoid_scene::floor::FloorCtx

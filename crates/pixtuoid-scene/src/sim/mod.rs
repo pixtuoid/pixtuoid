@@ -311,8 +311,6 @@ pub(crate) struct SimInputs<'a> {
     pub(crate) layout: &'a SceneLayout,
     /// Owner → fetch time of each coffee, in hand or on a desk.
     pub(crate) coffee: &'a HashMap<AgentId, SystemTime>,
-    /// [`FloorCtx::door_anim_max_ms`](crate::floor::FloorCtx::door_anim_max_ms).
-    pub(crate) door_anim_max_ms: u64,
 }
 
 /// Advance the world one tick WITHOUT painting, into the [`SimFrame`] every
@@ -323,7 +321,6 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         pack,
         layout,
         coffee,
-        door_anim_max_ms,
     } = inputs;
     let FloorInputs {
         scene: floor_scene,
@@ -428,18 +425,14 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         timing,
     );
 
-    let through_door: Vec<&AgentSlot> = agents
-        .iter()
-        .filter(|a| {
-            (stores.walks.get(&a.agent_id)).is_none_or(|w| w.walks_the_door(a.exiting_at.is_some()))
-        })
-        .collect();
-    let door_frame =
-        anchors::compute_door_frame_idx(through_door.iter().copied(), now, door_anim_max_ms);
-    if let Some(at) = anchors::door_changes_at(through_door.iter().copied(), now, door_anim_max_ms)
-    {
-        next_change.at(at);
-    }
+    let agent_windows = agents.iter().filter_map(|a| {
+        stores
+            .walks
+            .get(&a.agent_id)?
+            .door_window(layout.door_threshold)
+    });
+    let creature_windows = (stores.creatures.values()).filter_map(CreatureWalk::door_window);
+    let door_frame = crate::door::door_frame(agent_windows.chain(creature_windows), now);
     SimFrame {
         floor_place: floor_scene.floor_place(),
         agents,
