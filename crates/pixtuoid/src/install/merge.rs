@@ -185,8 +185,8 @@ pub(crate) fn emit_json(content: &str, value: &Value) -> anyhow::Result<String> 
 }
 
 /// `content` with every hook entry whose command runs pixtuoid's shim removed, whatever
-/// shape the release that wrote it used: one with an `args` array, Claude Code's exec
-/// form, by [`is_shim`](crate::install::hook_cmd::is_shim) over its whole `command`, any
+/// shape the release that wrote it used: an [exec-form](crate::install::hook_cmd::is_exec_form)
+/// one by [`is_shim`](crate::install::hook_cmd::is_shim) over its whole `command`, any
 /// other by [`invokes_shim`](crate::install::hook_cmd::invokes_shim). A list item, member
 /// or map the removal empties goes with it, and so does a list item once it empties one
 /// of the item's members, as Claude Code's `{matcher, hooks}` group does when its `hooks`
@@ -234,9 +234,7 @@ fn json_shim_entry(v: &Value) -> bool {
     let Some(command) = v.get("command").and_then(Value::as_str) else {
         return false;
     };
-    // `args` makes it Claude Code's exec form, whose `command` is the program itself,
-    // spawned with no shell (`claude::hook_entry`).
-    if v.get("args").is_some_and(Value::is_array) {
+    if crate::install::hook_cmd::is_exec_form(v) {
         crate::install::hook_cmd::is_shim(command)
     } else {
         crate::install::hook_cmd::invokes_shim(command)

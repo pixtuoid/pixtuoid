@@ -1,94 +1,91 @@
-//! Windows half of the shell-hook-command quoting primitives.
-//!
-//! The cmd-safety decision core is compiled on every OS — with the 8.3 resolver
-//! injected — so every branch unit-tests without the Win32 FFI. Only the FFI
-//! itself and the entry point that wires it in are `#[cfg(windows)]`.
+//! The Windows form of a shell-run hook `command`, compiled on every OS so that it
+//! unit-tests off Windows, and the 8.3 lookup, which can't be.
 
 use anyhow::Result;
 
-/// What cmd.exe's parser reads as other than a literal in the UNQUOTED hook string:
-/// - the token delimiters (space, tab, VT, FF, `;`, `,`, `=`) split it, LF and
-///   Ctrl-Z end the command, and CR is dropped (<https://stackoverflow.com/a/4095133>,
-///   phases 0 and 2, which its command-line parser shares);
-/// - `"` `&` `|` `<` `>` `(` `)` `^` `%` transform the line
-///   (<https://learn.microsoft.com/en-us/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way>);
-/// - `!` expands a variable, an unpaired one dropped, under delayed expansion
-///   (the first source, phase 5). Microsoft documents only `/v:on` turning that on
-///   (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#parameters>),
-///   but the first source has a fresh `cmd /C` start with it "dependent on the
-///   registry setting" (phase 7, `FOR /F`).
-///
-/// No Win32 name holds `"` `<` `>` `|` or a control character
-/// (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
-/// but the string can name a missing file
-/// ([`HOOK_OVERRIDE_ENV`](crate::install::io::HOOK_OVERRIDE_ENV)), which has no 8.3
-/// form, so only this guard keeps those out of a written command.
-///
-/// Left out, though cmd's quoting rule names them
-/// (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#remarks>):
-/// - `~`: every 8.3 alias holds one;
-/// - `+` `[` `]`: they end an internal command's name (the first source above,
-///   phase 7.1), and a drive- or UNC-rooted path never starts with one;
-/// - `'` `{` `}` `` ` ``: no metacharacter to the parser, per the first two sources.
-///
-/// Also left out of the parser model's specials: `@`, special only as a command's
-/// first character, which no hook path starts with; and `<0xFF>`, a byte whose
-/// UTF-16 unit on a `cmd /C` line is unverified, while both candidates (U+00A0,
-/// U+00FF) are legal in a name.
-const CMD_UNSAFE: &[char] = &[
-    ' ', '\t', '\x0B', '\x0C', ';', ',', '=', '\n', '\x1A', '\r', '"', '&', '|', '<', '>', '(',
-    ')', '^', '%', '!',
-];
-
+/// The Windows hook `command`, `<path> --source <name>`. It takes the source as a flag,
+/// since cmd has no `VAR=value cmd` env prefix.
 #[cfg_attr(
     all(not(windows), not(test)),
     expect(dead_code, reason = "only the Windows installer calls it off test")
 )]
-fn first_cmd_unsafe_char(p: &str) -> Option<char> {
-    p.chars().find(|c| CMD_UNSAFE.contains(c))
+pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
+    Ok(format!(
+        "{}{}{source}",
+        windows_word(path)?,
+        super::SOURCE_FLAG
+    ))
 }
 
-/// The BARE Windows hook `command` for a CLI whose hook runner shells via
-/// `cmd.exe /C`. Form: `<path> --source <name>` — the source
-/// rides as a flag because cmd.exe has no `VAR=value cmd` env-prefix. The path is
-/// UNQUOTED because a quoted one can't survive `cmd /C` (the host's argv-quoting
-/// escapes `"`→`\"`, which cmd then mangles), so cmd PARSES the path and any
-/// cmd-special char in it would truncate or inject — hence the 8.3 substitution.
-/// `source` is a registered source name: `every_registered_source_name_is_a_plain_identifier`
-/// pins it shell/cmd-safe, so it splices unquoted.
-#[cfg(windows)]
-pub(super) fn windows_bare_hook_command(resolved_path: &str, source: &str) -> Result<String> {
-    resolve_windows_command(resolved_path, source, short_path_windows)
-}
-
+/// `path` as the program of a Windows hook `command`: bare where it [`reads_literally`],
+/// else `C":\Users\Jane Doe\pixtuoid-hook.exe"`, one spelling because a host's shell may
+/// be cmd or PowerShell (`host_shells` in the tests).
+///
+/// - The quote opens after the first character. A line that starts with one can lose it,
+///   and its last, to `cmd /c`
+///   (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#remarks>),
+///   and is a string to PowerShell, not a command
+///   (<https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_operators#call-operator->).
+/// - Quotes don't stop cmd expanding a `%NAME%` that is set, or taking any `!` as syntax
+///   where the registry turns delayed expansion on
+///   (<https://stackoverflow.com/a/4095133>, phases 1, 5 and 7): the accepted residual.
+/// - A `$` needs nothing: PowerShell expands none in a command's name
+///   (<https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/Parser.cs#L6363>).
+///   A backtick, a curly double quote and an unclosed `$(` or `${` are still syntax to it
+///   (<https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2362-L2541>,
+///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2956-L2960>,
+///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L281>),
+///   and cmd would take any escape of one as part of the path.
 #[cfg_attr(
     all(not(windows), not(test)),
     expect(dead_code, reason = "only the Windows installer calls it off test")
 )]
-fn resolve_windows_command(
-    path: &str,
-    source: &str,
-    short_path: impl FnOnce(&str) -> Option<String>,
-) -> Result<String> {
-    let Some(bad) = first_cmd_unsafe_char(path) else {
-        return Ok(format!("{path}{}{source}", super::SOURCE_FLAG));
-    };
-    // The short form can keep a metacharacter (`windows_short_path`).
-    let short = short_path(path);
-    let kept = match short.as_deref().map(|s| (s, first_cmd_unsafe_char(s))) {
-        Some((s, None)) => return Ok(format!("{s}{}{source}", super::SOURCE_FLAG)),
-        Some((_, Some(c))) => c,
-        None => bad,
-    };
-    let shown = crate::display_path(std::path::Path::new(path));
-    anyhow::bail!(
-        "pixtuoid-hook is at a path containing {bad:?} ({shown}) that the cmd.exe /C hook \
-         runner can't safely invoke, and no DOS 8.3 short form of it is free of {kept:?} \
-         (the volume may keep no 8.3 names, or the component already fits 8.3). \
-         Install pixtuoid to a path of ordinary characters (e.g. %USERPROFILE%\\.cargo\\bin \
-         or the npm global prefix). \
-         (Tracking: #195.)"
-    );
+pub(crate) fn windows_word(path: &str) -> Result<String> {
+    // No file has one
+    // (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
+    // but an override can name a missing file, and one of these would end the quoted
+    // path or the line.
+    if let Some(bad) = path.chars().find(|c| matches!(c, '"' | '\0'..='\x1F')) {
+        anyhow::bail!(
+            "the hook binary path {} contains {bad:?}, which no Windows file name can; \
+             check {}",
+            crate::display_path(std::path::Path::new(path)),
+            crate::install::io::HOOK_OVERRIDE_ENV
+        );
+    }
+    let mut rest = path.chars();
+    Ok(match rest.next() {
+        Some(first) if !path.chars().all(reads_literally) => {
+            format!("{first}\"{}\"", rest.as_str())
+        }
+        _ => path.to_string(),
+    })
+}
+
+/// Whether cmd and PowerShell both take `c` as itself inside an unquoted path. An
+/// allowlist, as `shlex.quote`'s is
+/// (<https://github.com/python/cpython/blob/v3.14.0/Lib/shlex.py#L320-L334>), since the
+/// two shells' special characters differ. It holds what an ordinary install's path is made
+/// of, npm's `@pixtuoid` and an 8.3 name's `~` included: Codex asks its user to trust a
+/// hook again once its command changes
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L1138-L1142>).
+fn reads_literally(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | ':' | '\\' | '~' | '@')
+}
+
+/// The program a Windows `command` names: its first word, which only ASCII whitespace
+/// outside quotes ends, without the quotes. It reads what [`windows_hook_command`] writes
+/// and what releases through v0.24.0 did, always unquoted.
+pub(crate) fn windows_program(command: &str) -> String {
+    let mut quoted = false;
+    command
+        .chars()
+        .take_while(|c| {
+            quoted ^= *c == '"';
+            quoted || !c.is_ascii_whitespace()
+        })
+        .filter(|c| *c != '"')
+        .collect()
 }
 
 #[cfg(windows)]
@@ -120,113 +117,144 @@ pub(super) fn short_path_windows(long: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::install::hook_cmd::{EVENT_FLAG, invokes_shim};
+    use crate::install::verify::{ShimRef, shell_shim_ref};
 
     #[test]
-    fn windows_command_is_bare_for_a_clean_path() {
-        let c = resolve_windows_command(r"C:\tools\pixtuoid-hook.exe", "codex", |_| {
-            panic!("short_path must NOT be called for a clean path")
-        });
-        assert_eq!(c.unwrap(), r"C:\tools\pixtuoid-hook.exe --source codex");
-    }
-
-    #[test]
-    fn a_bare_command_reads_back_as_the_shim_whatever_non_ascii_space_its_path_holds() {
-        use crate::install::verify::{ShimRef, shell_shim_ref};
-        for space in ['\u{3000}', '\u{A0}'] {
-            let path = &format!(r"C:\Users\Jo{space}'JD'\pixtuoid-hook.exe");
-            let c =
-                resolve_windows_command(path, "codex", |_| panic!("{path:?} is cmd-safe")).unwrap();
-            assert!(super::super::invokes_shim(&c), "{c:?}");
-            assert_eq!(shell_shim_ref(&c), ShimRef::Absolute(path.into()), "{c:?}");
-        }
-    }
-
-    #[test]
-    fn windows_command_uses_8dot3_short_form_when_path_has_a_space() {
-        let c =
-            resolve_windows_command(r"C:\Program Files\x\pixtuoid-hook.exe", "reasonix", |_| {
-                Some(r"C:\PROGRA~1\x\PIXTUO~1.EXE".to_string())
-            });
-        let c = c.unwrap();
-        assert_eq!(c, r"C:\PROGRA~1\x\PIXTUO~1.EXE --source reasonix");
-        assert!(super::super::invokes_shim(&c), "{c}");
-    }
-
-    #[test]
-    fn windows_command_rejects_when_8dot3_is_unavailable() {
-        // 8.3 disabled → resolver returns the long (still-unsafe) path → reject.
-        let long = resolve_windows_command(r"C:\Program Files\x\h.exe", "codex", |p| {
-            Some(p.to_string())
-        });
-        assert!(long.is_err());
-        let none = resolve_windows_command(r"C:\a&b\h.exe", "codex", |_| None);
-        let err = none.unwrap_err().to_string();
-        assert!(
-            err.contains("cmd.exe") && err.contains("ordinary characters"),
-            "reject message must stay actionable: {err}"
-        );
-    }
-
-    #[test]
-    fn a_short_form_that_keeps_its_metachar_is_rejected_naming_both_causes() {
-        // `a&b` already fits 8.3, so GetShortPathNameW hands it back unchanged
-        // even where the volume generates 8.3 names.
-        let err = resolve_windows_command(r"C:\a&b\h.exe", "codex", |p| Some(p.to_string()))
-            .unwrap_err()
-            .to_string();
-        assert!(
-            err.contains("keep no 8.3 names") && err.contains("already fits 8.3"),
-            "{err}"
-        );
-    }
-
-    #[test]
-    fn the_refusal_names_the_character_the_short_form_keeps() {
-        let err = resolve_windows_command(r"C:\Users\John Smith\R&D\h.exe", "codex", |_| {
-            Some(r"C:\Users\JOHNSM~1\R&D\h.exe".to_string())
-        })
-        .unwrap_err()
-        .to_string();
-        assert!(err.contains("free of '&'"), "{err}");
-    }
-
-    #[test]
-    fn a_refusal_quotes_the_path_without_terminal_unsafe_chars() {
-        let path = "C:\\tools\\a\nb\x1b[2J\u{202E}\\pixtuoid-hook.exe";
-        let err = resolve_windows_command(path, "codex", |_| None)
-            .unwrap_err()
-            .to_string();
-        assert!(
-            !err.chars()
-                .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
-            "{err:?}"
-        );
-        assert!(err.contains(r"C:\tools\ab[2J\pixtuoid-hook.exe"), "{err:?}");
-    }
-
-    #[test]
-    fn windows_command_substitutes_or_rejects_every_cmd_unsafe_char() {
-        // Spelled out, not read from `CMD_UNSAFE`, so a char dropped there fails
-        // here.
-        for c in [
-            ' ', '\t', '\x0B', '\x0C', ';', ',', '=', '\n', '\x1A', '\r', '"', '&', '|', '<', '>',
-            '(', ')', '^', '%', '!',
+    fn a_path_stays_bare_unless_a_shell_could_read_into_it() {
+        for bare in [
+            r"C:\tools\h.exe",
+            r"C:\npm\node_modules\@pixtuoid\cli-win32-x64\h.exe",
+            r"C:\Users\JANEDO~1\h.exe",
+            r"C:\Users\José王\h.exe",
+            r"\\srv\share\h.exe",
         ] {
-            let path = &format!(r"C:\tools\a{c}b\pixtuoid-hook.exe");
-            let short = resolve_windows_command(path, "codex", |_| {
-                Some(r"C:\TOOLS\SHORT~1\PIXTUO~1.EXE".to_string())
-            });
-            assert_eq!(
-                short.unwrap(),
-                r"C:\TOOLS\SHORT~1\PIXTUO~1.EXE --source codex",
-                "{path:?} must substitute the 8.3 short name"
-            );
-            let rejected = resolve_windows_command(path, "codex", |_| None);
+            assert_eq!(windows_word(bare).unwrap(), bare);
+        }
+        for (path, word) in [
+            (r"C:\Files (x86)\h.exe", r#"C":\Files (x86)\h.exe""#),
+            (r"C:\O'Brien\h.exe", r#"C":\O'Brien\h.exe""#),
+            (r"C:\100%\h.exe", r#"C":\100%\h.exe""#),
+            (r"C:/tools/h.exe", r#"C":/tools/h.exe""#),
+            (r"\\srv\a b\h.exe", r#"\"\srv\a b\h.exe""#),
+        ] {
+            assert_eq!(windows_word(path).unwrap(), word);
+        }
+    }
+
+    #[test]
+    fn a_written_command_gives_back_its_path_and_invokes_the_shim() {
+        for dir in [
+            "tools",
+            "Jane Doe",
+            "Files (x86) & more",
+            "100% %PATH%",
+            "Bob's 'JD' O'Brien",
+            "my --source dir",
+            "Jo\u{3000}\u{A0}Do",
+            "Dev 'new' #2",
+            "Jos\u{C3}\u{81}",
+        ] {
+            let path = format!(r"C:\{dir}\pixtuoid-hook.exe");
+            let command = windows_hook_command(&path, "codewhale").unwrap();
+            for command in [format!("{command}{EVENT_FLAG}session_start"), command] {
+                assert_eq!(
+                    shell_shim_ref(&command),
+                    ShimRef::Absolute(path.clone().into()),
+                    "{command}"
+                );
+                assert!(invokes_shim(&command), "{command}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_path_no_windows_file_can_have_is_refused_without_terminal_unsafe_chars() {
+        for bad in ['"', '\n', '\r', '\x1A', '\x1B'] {
+            let err = windows_hook_command(&format!("C:\\a{bad}\u{202E}b\\h.exe"), "codex")
+                .unwrap_err()
+                .to_string();
             assert!(
-                rejected.is_err(),
-                "{path:?} must reject, never write a silently-truncating bare form"
+                !err.chars()
+                    .any(pixtuoid_core::source::decoder::is_terminal_unsafe),
+                "{err:?}"
             );
         }
+    }
+
+    /// `command` as each host runs it on Windows.
+    #[cfg(windows)]
+    fn host_shells(command: &str) -> Vec<(&'static str, std::process::Command)> {
+        use std::os::windows::process::CommandExt;
+        let cmd = |line: String| {
+            let mut shell = std::process::Command::new("cmd.exe");
+            shell.raw_arg(line);
+            shell
+        };
+        // Codex runs its own PowerShell, or cmd where it has none
+        // (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/command_runner.rs#L459-L522>,
+        // <https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/shell-command/src/shell_detect.rs#L418-L431>);
+        // grok's PowerShell line lacks only the exit-code tail
+        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/shell.rs#L276-L295>).
+        let powershell = |program: &str| {
+            let mut shell = std::process::Command::new(program);
+            shell.args(["-NoProfile", "-Command"]).arg(format!(
+                "{command}\nif ($?) {{ exit 0 }}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\nexit 1"
+            ));
+            shell
+        };
+        vec![
+            // <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_compat.go#L111-L113>,
+            // and Node's for Kimi's `shell: true`
+            // (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.11.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L53-L54>,
+            // <https://github.com/nodejs/node/blob/v24.12.0/lib/child_process.js#L661-L662>).
+            ("Reasonix, Kimi", cmd(format!("/d /s /c \"{command}\""))),
+            // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/hooks/executor.rs#L1650-L1656>;
+            // agy passes the command to cmd "exactly as written"
+            // (<https://github.com/google-antigravity/antigravity-cli/blob/main/CHANGELOG.md>, 1.5.8).
+            ("CodeWhale, agy", cmd(format!("/C {command}"))),
+            ("Codex, cmd", cmd(format!("/c \"{command}\""))),
+            ("Codex, Windows PowerShell", powershell("powershell.exe")),
+            ("Codex, PowerShell", powershell("pwsh.exe")),
+        ]
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn every_host_shell_runs_the_shim_a_command_names_with_its_source() {
+        // This test binary stands in for the shim: libtest doesn't know `--source`, so it
+        // exits with its `ERROR_EXIT_CODE`
+        // (<https://github.com/rust-lang/rust/blob/1.100.1/library/test/src/lib.rs#L89-L107>).
+        const RAN: Option<i32> = Some(101);
+        let exe = std::env::current_exe().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let mut dead = Vec::new();
+        for dir in [
+            "@José王~1",
+            "Jane Doe",
+            "Files (x86) & 100%",
+            "O'Brien $HOME;,=^",
+        ] {
+            let dir = root.path().join(dir);
+            std::fs::create_dir(&dir).unwrap();
+            let shim = dir.join(crate::install::io::hook_sibling_name());
+            std::fs::copy(&exe, &shim).unwrap();
+            let shim = shim.to_str().unwrap();
+            for path in [shim.to_string(), shim.replace('\\', "/")] {
+                let command = windows_hook_command(&path, "codex").unwrap();
+                for (host, mut shell) in host_shells(&command) {
+                    let out = shell.output().unwrap();
+                    if out.status.code() != RAN {
+                        dead.push(format!(
+                            "{host}: {command}\n  {:?} {}",
+                            out.status.code(),
+                            String::from_utf8_lossy(&out.stderr)
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(dead.is_empty(), "{}", dead.join("\n"));
     }
 
     // With 8.3 disabled the API returns the long path — still `Some` — so this can

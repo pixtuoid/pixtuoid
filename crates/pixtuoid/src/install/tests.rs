@@ -1411,7 +1411,7 @@ fn a_torn_owned_primary_reads_installed_until_a_disconnect_replaces_it() {
 /// The fallback's ONE marker-carrier that is not the shim path: kimi ships no
 /// `_pixtuoid` sentinel, so where the embedded path happens not to name us its only
 /// trace is the UPPERCASE `PIXTUOID_SOURCE=kimi` — which is why `config_mentions_us`
-/// folds case. Unix-only by construction: Windows uses the bare exec form, so there
+/// folds case. Unix-only by construction: Windows writes no env prefix, so there
 /// a marker-less path leaves no trace and the probe answers "not ours" (safe — it
 /// under-reports on a CORRUPT config rather than inventing "install broken").
 #[cfg(unix)]
@@ -3350,18 +3350,10 @@ fn every_owned_set_re_renders_byte_identical_from_the_shim_its_first_file_bakes(
             let Some(files) = t.primary.owned_files() else {
                 continue;
             };
-            let mut asserted = 0;
             for shim in &shims {
                 for explicit in [true, false] {
-                    let hook = match (t.hook_command)(shim, explicit) {
-                        Ok(hook) => hook,
-                        // A command cmd.exe runs refuses a spaced path at connect,
-                        // so it is never written.
-                        Err(e) if cfg!(windows) && format!("{e:#}").contains("cmd.exe") => {
-                            continue;
-                        }
-                        Err(e) => panic!("{}: {e:#}", t.name),
-                    };
+                    let hook = (t.hook_command)(shim, explicit)
+                        .unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
                     let rendered = files.render(&primary, &hook).unwrap();
                     let back = files.installed_shim(&rendered[0].1);
                     let rehooked = rehook(t.hook_command, &back)
@@ -3373,10 +3365,8 @@ fn every_owned_set_re_renders_byte_identical_from_the_shim_its_first_file_bakes(
                         "{} ({shim:?}, explicit: {explicit})",
                         t.name
                     );
-                    asserted += 1;
                 }
             }
-            assert!(asserted > 0, "{}: no hook shape round-tripped", t.name);
             covered += 1;
         }
         assert!(

@@ -99,10 +99,10 @@ pub(crate) fn detect_installed() -> bool {
     config_toml().is_ok_and(|p| crate::install::target::config_present(&p))
 }
 
-/// The Codex hook `command`. Codex runs it under a shell (`/bin/sh -lc` on Unix,
-/// `cmd.exe /C` on Windows) and reads the plain `command` field on every OS, so the
-/// OS-correct form is written here rather than a `commandWindows` override. The
-/// forms themselves are [`crate::install::hook_cmd::shell_hook_command`]'s (#195).
+/// The Codex hook `command`, which Codex runs on Windows too unless the entry sets a
+/// `commandWindows`
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739>).
+/// The forms themselves are [`crate::install::hook_cmd::shell_hook_command`]'s.
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Codex always
     // embeds the absolute path, so the flag changes nothing here.
@@ -126,12 +126,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
-    host_plugin::verify_hooks(
-        content,
-        host_plugin::CLAUDE_SHAPE,
-        CODEX_EVENTS,
-        crate::install::verify::shell_shim_ref,
-    )
+    host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, CODEX_EVENTS)
 }
 
 pub(crate) fn installed_shim(content: &str) -> ShimRef {
@@ -454,45 +449,9 @@ command = "/hand/written/pixtuoid-hook"
 
     #[test]
     #[cfg(windows)]
-    fn hook_command_emits_bare_exec_form_with_source_flag_on_windows() {
+    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
         let cmd = hook_command(std::path::Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
         assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codex");
-    }
-
-    // These paths don't exist on the runner, so GetShortPathNameW fails and the
-    // 8.3 substitution falls through to the reject arm (the 8.3-success path is
-    // covered in hook_cmd/windows.rs).
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_rejects_cmd_unsafe_path_on_windows() {
-        assert!(
-            hook_command(
-                std::path::Path::new(r"C:\Program Files\pixtuoid-hook.exe"),
-                false
-            )
-            .is_err()
-        );
-        let err = hook_command(
-            std::path::Path::new(r"C:\Users\a&b\pixtuoid-hook.exe"),
-            false,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(
-            err.contains("cmd.exe") && err.contains("ordinary characters"),
-            "must explain the cmd-unsafe path + workaround: {err}"
-        );
-        for bad in [
-            r"C:\p|x\h.exe",
-            r"C:\p>x\h.exe",
-            r"C:\p(x)\h.exe",
-            r"C:\p%x\h.exe",
-        ] {
-            assert!(
-                hook_command(std::path::Path::new(bad), false).is_err(),
-                "must reject cmd-unsafe path {bad}"
-            );
-        }
     }
 
     #[test]

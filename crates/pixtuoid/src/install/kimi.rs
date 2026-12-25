@@ -15,9 +15,9 @@
 //! - **One command for all events.** Kimi's shim reads the event off stdin, so
 //!   every `[[hooks]]` entry carries the identical command. `matcher` is OMITTED
 //!   (match every tool).
-//! - **Shell execution.** Kimi runs the `command` under a shell (`#L48`), so the OS forms
-//!   mirror Codex/CodeWhale via `hook_cmd::shell_hook_command` (CAPTURE-GATED:
-//!   no live run has shown Kimi argv-execs it WITHOUT a shell).
+//! - **Shell execution.** Kimi runs the `command` under a shell
+//!   (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.11.0/packages/agent-core-v2/src/features/externalHooks/internal/runHook.ts#L53-L54>),
+//!   so the OS forms are `hook_cmd::shell_hook_command`'s.
 
 use std::path::{Path, PathBuf};
 
@@ -128,7 +128,7 @@ fn env_marker() -> String {
     format!("{SOURCE_ENV}={SOURCE_NAME}")
 }
 
-/// [`SOURCE_FLAG`] then [`SOURCE_NAME`] (Windows bare form + any `--source` form).
+/// [`SOURCE_FLAG`] then [`SOURCE_NAME`] (any `--source` form, the Windows one included).
 fn flag_marker() -> String {
     format!("{SOURCE_FLAG}{SOURCE_NAME}")
 }
@@ -456,7 +456,7 @@ command = "terminal-notifier -message done"
 
     #[test]
     #[cfg(windows)]
-    fn hook_command_emits_bare_exec_form_with_source_flag_on_windows() {
+    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
         let cmd = hook_command(Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
         assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source kimi");
         assert!(

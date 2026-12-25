@@ -544,10 +544,10 @@ fn absolute_hook_override(p: PathBuf) -> Result<PathBuf> {
     if !p.is_relative() {
         return Ok(p);
     }
-    // Plain join, not canonicalize — Windows canonicalize yields a \\?\ verbatim
-    // path that the cmd.exe bare form can't take. A failed cwd query must NOT fall
-    // back to embedding the relative path — that re-creates the never-fires bug
-    // absolutization exists to prevent.
+    // Plain join, not canonicalize: on Windows that yields a \\?\ path, which another
+    // program may not take (<https://doc.rust-lang.org/std/fs/fn.canonicalize.html>).
+    // A failed cwd query must NOT fall back to embedding the relative path — that
+    // re-creates the never-fires bug absolutization exists to prevent.
     let cwd = std::env::current_dir().with_context(|| {
         format!(
             "{origin} is relative and the current directory is unreadable; pass an absolute path"

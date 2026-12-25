@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
+use crate::install::hook_cmd::is_exec_form;
 use crate::install::io;
-use crate::install::verify::{SchemaParse, ShimRef, assemble};
+use crate::install::verify::{SchemaParse, ShimRef, assemble, named_shim, shell_shim_ref};
 
 /// The marketplace and the plugin share one name, so the plugin id is
 /// `pixtuoid@pixtuoid`.
@@ -20,11 +21,11 @@ pub(crate) const NAME: &str = "pixtuoid";
 pub(crate) const HOOKS_FILE: &[&str] = &["hooks", "hooks.json"];
 
 /// Where a plugin file keeps its per-event hooks, and where an event's first entry
-/// keeps its command, as JSON pointers.
+/// keeps its hook, as JSON pointers.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HooksAt {
     pub(crate) hooks: &'static str,
-    pub(crate) command: &'static str,
+    pub(crate) hook: &'static str,
 }
 
 /// Claude Code's plugin shape, `{"hooks": {<event>: [{"hooks": [{"command": …}]}]}}`,
@@ -32,7 +33,7 @@ pub(crate) struct HooksAt {
 /// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/hook_config.rs#L12-L19>).
 pub(crate) const CLAUDE_SHAPE: HooksAt = HooksAt {
     hooks: "/hooks",
-    command: "/hooks/0/command",
+    hook: "/hooks/0",
 };
 
 pub(crate) fn plugin_id() -> String {
@@ -131,14 +132,9 @@ pub(crate) fn render_hooks(events: &[&str], group: &Value) -> Result<String> {
     )?)
 }
 
-/// Every event in `events` holds an entry at `at`, and the first one's command gives
-/// the shim back through `shim_of`.
-pub(crate) fn verify_hooks(
-    content: &str,
-    at: HooksAt,
-    events: &[&str],
-    shim_of: fn(command: &str) -> ShimRef,
-) -> SchemaParse {
+/// Every event in `events` holds an entry at `at`, and the first one's hook gives the
+/// shim back.
+pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> SchemaParse {
     let Ok(doc) = serde_json::from_str::<Value>(content) else {
         return SchemaParse::broken("the plugin file no longer parses as JSON");
     };
@@ -157,10 +153,7 @@ pub(crate) fn verify_hooks(
         };
         any = true;
         if shim == ShimRef::Unknown {
-            shim = entry
-                .pointer(at.command)
-                .and_then(Value::as_str)
-                .map_or(ShimRef::Unknown, shim_of);
+            shim = entry.pointer(at.hook).map_or(ShimRef::Unknown, hook_shim);
         }
     }
     // `assemble`'s own wording names a sentinel no plugin file carries.
@@ -168,6 +161,14 @@ pub(crate) fn verify_hooks(
         return SchemaParse::broken("the plugin file holds no pixtuoid hooks (hand-edited)");
     }
     assemble(&missing, any, shim, vec![])
+}
+
+fn hook_shim(hook: &Value) -> ShimRef {
+    match hook["command"].as_str() {
+        Some(program) if is_exec_form(hook) => named_shim(program),
+        Some(command) => shell_shim_ref(command),
+        None => ShimRef::Unknown,
+    }
 }
 
 /// Whether `content` holds any hooks at `at`, which a disconnect then removes.
@@ -240,7 +241,7 @@ mod tests {
             r#"{"hooks":{"Notification":[]}}"#,
             r#"{"hooks":{"Stop":[]}}"#,
         ] {
-            let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"], |_| ShimRef::Unknown);
+            let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"]);
             assert_eq!(
                 v.issues,
                 ["the plugin file holds no pixtuoid hooks (hand-edited)"],
