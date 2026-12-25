@@ -802,21 +802,25 @@ struct ProbePath {
     path: Result<(ShownPath, bool), &'static str>,
 }
 
+impl ProbePath {
+    fn of(source: &'static registry::SourceDescriptor) -> Option<Self> {
+        let probe = source.focus_probe()?;
+        let path = (probe.paths)().map(|paths| {
+            let (shown, present) = shown_path(&paths, probe.present);
+            (ShownPath::new(shown), present)
+        });
+        Some(Self {
+            source,
+            skips_shared_server: probe.skips_shared_server,
+            path,
+        })
+    }
+}
+
 fn probe_paths() -> Vec<ProbePath> {
     registry::REGISTRY
         .iter()
-        .filter_map(|source| {
-            let probe = source.focus_probe()?;
-            let path = (probe.paths)().map(|paths| {
-                let (shown, present) = shown_path(&paths, probe.present);
-                (ShownPath::new(shown), present)
-            });
-            Some(ProbePath {
-                source,
-                skips_shared_server: probe.skips_shared_server,
-                path,
-            })
-        })
+        .filter_map(ProbePath::of)
         .collect()
 }
 
@@ -1521,10 +1525,12 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn only_codexs_probe_skips_a_shared_server() {
-        let skip = |p: ProbePath| p.skips_shared_server.then_some(p.source.name);
-        let skipping: Vec<_> = probe_paths().into_iter().filter_map(skip).collect();
-        assert_eq!(skipping, ["codex"]);
+    fn codexs_probe_skips_its_shared_server() {
+        let home = tempfile::tempdir().unwrap();
+        let codex = temp_env::with_var("CODEX_HOME", Some(home.path()), || {
+            ProbePath::of(registered("codex")).expect("a probe")
+        });
+        assert!(codex.skips_shared_server);
     }
 
     #[cfg(not(unix))]

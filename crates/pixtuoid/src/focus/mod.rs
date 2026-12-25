@@ -323,8 +323,9 @@ mod tests {
         std::fs::create_dir_all(&codex).expect("CODEX_HOME exists");
         let paths = temp_env::with_vars(
             [
-                ("CLAUDE_CONFIG_DIR", Some(&cc)),
-                ("CODEX_HOME", Some(&codex)),
+                ("HOME", Some(home.path())),
+                ("CLAUDE_CONFIG_DIR", Some(cc.as_path())),
+                ("CODEX_HOME", Some(codex.as_path())),
             ],
             FocusPaths::from_env,
         );
