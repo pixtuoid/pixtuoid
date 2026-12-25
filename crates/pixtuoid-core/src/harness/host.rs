@@ -408,8 +408,56 @@ pub fn hold_lock(path: &Path) -> std::io::Result<std::fs::File> {
 /// The pipe's own failure.
 #[cfg(feature = "native")]
 pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::PipeWriter)> {
-    let _ = dir;
-    std::io::pipe()
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_OUTBOUND,
+        };
+        use windows_sys::Win32::System::Pipes::{
+            CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+        };
+
+        let at = Endpoint::in_dir(dir, "lifeline");
+        let name = nul_terminated(at.path().as_os_str());
+        // SAFETY: `name` is NUL-terminated and outlives the call, which only reads it.
+        let ours = unsafe {
+            CreateNamedPipeW(
+                name.as_ptr(),
+                PIPE_ACCESS_OUTBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+                PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS,
+                1,
+                0,
+                0,
+                0,
+                std::ptr::null(),
+            )
+        };
+        if ours == INVALID_HANDLE_VALUE {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: created above, and owned by nothing else.
+        let ours = unsafe { OwnedHandle::from_raw_handle(ours) };
+        let theirs = std::fs::OpenOptions::new()
+            .read(true)
+            // `Stdio::piped` opens this end synchronous
+            // (https://github.com/rust-lang/rust/blob/1.100.0/library/std/src/sys/process/windows/child_pipe.rs#L158-L180),
+            // where even a question about it waits for the read pending on it
+            // (https://devblogs.microsoft.com/oldnewthing/20130822-00/?p=3433):
+            // OpenClaw's gateway reads its stdin, and its spawn broker, which
+            // inherits it, hung as it started
+            // (https://github.com/openclaw/openclaw/blob/v2026.12.20/src/process/spawn-broker/host.ts#L366-L370).
+            .custom_flags(FILE_FLAG_OVERLAPPED)
+            .open(at.path())?;
+        Ok((OwnedHandle::from(theirs).into(), ours.into()))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        std::io::pipe()
+    }
 }
 
 /// A pipe that is full and that nobody reads, so the next write to it waits
