@@ -1231,7 +1231,7 @@ mod apply_key_action_tests {
     use std::time::SystemTime;
 
     /// Stands in for `crate::audio::respawn`, which opens a real output device.
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
 
     struct Harness {
         ui: super::ui_state::UiState,
@@ -1275,7 +1275,7 @@ mod apply_key_action_tests {
                 audio_ctl: crate::audio::AudioController::new_with(
                     crate::config::AudioConfig {
                         muted: false,
-                        volume: 1.0,
+                        volume: 100,
                     },
                     saves.clone(),
                     no_respawn,

@@ -128,14 +128,15 @@ pub(crate) struct AudioConfigRaw {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AudioConfig {
     pub muted: bool,
-    pub volume: f32,
+    /// In percent.
+    pub volume: u8,
 }
 
 pub(crate) fn resolve_audio(config: &AppConfig) -> AudioConfig {
     let raw = config.audio.clone().unwrap_or_default();
     AudioConfig {
         muted: raw.muted.unwrap_or(true),
-        volume: raw.volume.unwrap_or(1.0).clamp(0.0, 1.0),
+        volume: (raw.volume.unwrap_or(1.0).clamp(0.0, 1.0) * 100.0).round() as u8,
     }
 }
 
@@ -193,13 +194,10 @@ pub(crate) fn save_audio_muted(path: &Path, muted: bool) -> Result<()> {
     })
 }
 
-pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
-    // Quantize to the footer's percent vocabulary, and divide only once widened:
-    // an f32 fraction writes float noise (0.949999988079071) into a hand-edited
-    // file.
-    let percent = f64::from((volume * 100.0).round());
+pub(crate) fn save_audio_volume(path: &Path, percent: u8) -> Result<()> {
     update_config(path, |doc| {
-        doc["audio"]["volume"] = toml_edit::value(percent / 100.0);
+        // As an f32 it would be written as 0.6499999761581421.
+        doc["audio"]["volume"] = toml_edit::value(f64::from(percent) / 100.0);
     })
 }
 

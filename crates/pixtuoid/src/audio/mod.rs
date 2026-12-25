@@ -26,8 +26,8 @@ use sink::AudioSink;
 use pixtuoid_scene::audio::bank::Synthesis;
 
 /// The volume keys' increment ([`VOLUME_UP`](crate::panels::keys::VOLUME_UP),
-/// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN)).
-pub(crate) const VOLUME_STEP: f32 = 0.05;
+/// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN)), in percent.
+pub(crate) const VOLUME_STEP: u8 = 5;
 /// How long the transient volume readout stays up after a nudge, and the
 /// warning of a missing output — also the volume-persist debounce window on
 /// both painters.
@@ -45,7 +45,8 @@ pub(crate) enum AudioAction {
 pub(crate) struct AudioUi {
     pub(crate) handle: AudioHandle,
     pub(crate) muted: bool,
-    pub(crate) volume: f32,
+    /// In percent: an f32 fraction would drift as it steps, and end above 0.
+    pub(crate) volume: u8,
 }
 
 /// What the caller persists after [`apply_audio_action`] — the side effects stay
@@ -70,7 +71,7 @@ pub(crate) fn apply_audio_action(
     st: &mut AudioUi,
     action: AudioAction,
     paused: bool,
-    respawn: impl FnOnce(&AudioHandle, f32),
+    respawn: impl FnOnce(&AudioHandle, u8),
 ) -> Persist {
     let mut persist = Persist {
         muted: false,
@@ -82,9 +83,11 @@ pub(crate) fn apply_audio_action(
             persist.muted = true;
         }
         AudioAction::Volume(up) => {
-            let delta = if up { VOLUME_STEP } else { -VOLUME_STEP };
-            // Whole percents: five f32 steps down from 0.25 leave 7e-9, not silence.
-            st.volume = ((st.volume + delta) * 100.0).round().clamp(0.0, 100.0) / 100.0;
+            st.volume = if up {
+                (st.volume + VOLUME_STEP).min(100)
+            } else {
+                st.volume.saturating_sub(VOLUME_STEP)
+            };
             if up && st.muted {
                 st.muted = false;
                 persist.muted = true;
@@ -136,7 +139,7 @@ impl AudioController {
     pub(crate) fn new_with(
         cfg: crate::config::AudioConfig,
         saves: crate::panels::Saves,
-        respawn: impl FnOnce(&AudioHandle, f32),
+        respawn: impl FnOnce(&AudioHandle, u8),
     ) -> Self {
         let crate::config::AudioConfig { muted, volume } = cfg;
         let handle = AudioHandle::disabled();
@@ -163,7 +166,7 @@ impl AudioController {
         action: AudioAction,
         paused: bool,
         now: std::time::Instant,
-        respawn: impl FnOnce(&AudioHandle, f32),
+        respawn: impl FnOnce(&AudioHandle, u8),
     ) {
         let persist = apply_audio_action(&mut self.ui, action, paused, respawn);
         if persist.volume_nudged {
@@ -181,7 +184,7 @@ impl AudioController {
 
     /// The `♩ N%` volume readout, `Some` iff the flash window is still fresh.
     pub(crate) fn volume_flash(&self, now: std::time::Instant) -> Option<u8> {
-        flashing(self.flash_at, now).then(|| (self.ui.volume * 100.0).round() as u8)
+        flashing(self.flash_at, now).then_some(self.ui.volume)
     }
 
     /// Whether to warn that sound was wanted and no output played it.
@@ -266,12 +269,12 @@ mod controller_tests {
     }
 
     impl Ctl {
-        fn new(muted: bool, volume: f32) -> Self {
+        fn new(muted: bool, volume: u8) -> Self {
             Self::with(AudioConfig { muted, volume }, |_, _| {})
         }
 
         /// A controller booted with `respawn`, which must never open a real device.
-        fn with(cfg: AudioConfig, respawn: impl FnOnce(&AudioHandle, f32)) -> Self {
+        fn with(cfg: AudioConfig, respawn: impl FnOnce(&AudioHandle, u8)) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("config.toml");
             std::fs::write(&path, "theme = \"normal\"\n").unwrap();
@@ -309,7 +312,7 @@ mod controller_tests {
         let k = Ctl::with(
             AudioConfig {
                 muted: true,
-                volume: 0.4,
+                volume: 40,
             },
             |_, _| muted_spawned.set(true),
         );
@@ -318,11 +321,11 @@ mod controller_tests {
         drop(k);
 
         let done = std::cell::OnceCell::new();
-        let got_vol = std::cell::Cell::new(0.0f32);
+        let got_vol = std::cell::Cell::new(0);
         let k = Ctl::with(
             AudioConfig {
                 muted: false,
-                volume: 0.6,
+                volume: 60,
             },
             |h, v| {
                 got_vol.set(v);
@@ -331,7 +334,7 @@ mod controller_tests {
         );
         assert_eq!(
             got_vol.get(),
-            0.6,
+            60,
             "an unmuted boot spawns at the kept volume"
         );
         assert!(k.c.handle().is_enabled());
@@ -358,7 +361,7 @@ mod controller_tests {
         } = Ctl::with(
             AudioConfig {
                 muted: false,
-                volume: 0.5,
+                volume: 50,
             },
             |h, _| {
                 let _ = done.set(install_slow_fake_device(h));
@@ -379,7 +382,7 @@ mod controller_tests {
 
     #[test]
     fn mute_saves_immediately_and_does_not_arm_the_volume_flash() {
-        let mut k = Ctl::new(false, 0.4);
+        let mut k = Ctl::new(false, 40);
         let t0 = Instant::now();
         k.c.apply(AudioAction::ToggleMute, false, t0, |_, _| {});
         assert_eq!(k.saved(), [saved_ok(Setting::Mute)]);
@@ -392,7 +395,7 @@ mod controller_tests {
 
     #[test]
     fn volume_flashes_now_and_debounces_the_save_until_the_window_elapses() {
-        let mut k = Ctl::new(false, 0.50);
+        let mut k = Ctl::new(false, 50);
         let t0 = Instant::now();
         k.c.apply(AudioAction::Volume(true), false, t0, |_, _| {});
         assert_eq!(k.c.volume_flash(t0), Some(55), "readout armed immediately");
@@ -417,7 +420,7 @@ mod controller_tests {
 
     #[test]
     fn a_missing_output_is_warned_of_for_as_long_as_the_volume_readout() {
-        let mut k = Ctl::new(false, 0.50);
+        let mut k = Ctl::new(false, 50);
         let t0 = Instant::now();
         k.c.tick(t0);
         assert!(!k.c.no_output(t0));
@@ -432,7 +435,7 @@ mod controller_tests {
     /// A config the save refuses to rewrite fails each save, which says so.
     #[test]
     fn a_refused_save_says_it_was_not_written() {
-        let mut k = Ctl::new(false, 0.50);
+        let mut k = Ctl::new(false, 50);
         std::fs::write(&k.path, "not = [valid").unwrap();
         let failed = |setting| SaveOutcome {
             setting,
@@ -449,7 +452,7 @@ mod controller_tests {
 
     #[test]
     fn flush_on_exit_queues_a_pending_nudge() {
-        let mut k = Ctl::new(false, 0.50);
+        let mut k = Ctl::new(false, 50);
         k.c.apply(AudioAction::Volume(false), false, Instant::now(), |_, _| {});
         k.c.flush_on_exit();
         assert_eq!(k.saved(), [saved_ok(Setting::Volume)]);
@@ -467,7 +470,7 @@ mod controller_tests {
             mut landed,
             path,
             _dir,
-        } = Ctl::new(false, 0.50);
+        } = Ctl::new(false, 50);
         c.apply(AudioAction::Volume(false), false, Instant::now(), |_, _| {});
         assert_eq!(
             crate::panels::noted::saved(&saves, &mut landed),
@@ -490,7 +493,7 @@ mod controller_tests {
             saves,
             mut landed,
             ..
-        } = Ctl::new(false, 0.50);
+        } = Ctl::new(false, 50);
         drop(c);
         assert_eq!(
             crate::panels::noted::saved(&saves, &mut landed),
@@ -507,7 +510,7 @@ mod controller_tests {
     fn the_quit_join_waits_for_the_queued_saves() {
         let Ctl {
             mut c, path, _dir, ..
-        } = Ctl::new(false, 0.50);
+        } = Ctl::new(false, 50);
         let stall = crate::panels::noted::stall(&path);
         c.apply(AudioAction::Volume(false), false, Instant::now(), |_, _| {});
         drop(c);
@@ -562,7 +565,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: AudioHandle::disabled(),
             muted: true,
-            volume: 0.4,
+            volume: 40,
         };
         let mut spawned_at = None;
         let p = apply_audio_action(&mut st, AudioAction::ToggleMute, false, |h, v| {
@@ -572,7 +575,7 @@ mod controls_tests {
         assert!(!st.muted);
         assert_eq!(
             spawned_at,
-            Some(0.4),
+            Some(40),
             "first unmute spawns at the kept volume"
         );
         assert!(st.handle.is_enabled() && !st.handle.is_muted());
@@ -601,7 +604,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: AudioHandle::disabled(),
             muted: true,
-            volume: 0.5,
+            volume: 50,
         };
         let mut spawns = 0;
         let p = apply_audio_action(&mut st, AudioAction::Volume(true), false, |h, _| {
@@ -617,8 +620,8 @@ mod controls_tests {
                 volume_nudged: true
             }
         );
-        assert!((st.volume - (0.5 + VOLUME_STEP)).abs() < 1e-6);
-        assert!((st.handle.volume() - st.volume).abs() < 1e-6);
+        assert_eq!(st.volume, 50 + VOLUME_STEP);
+        assert_eq!(st.handle.volume(), 0.55);
         let p = apply_audio_action(&mut st, AudioAction::Volume(false), false, |_, _| {
             panic!("live system must not respawn")
         });
@@ -629,7 +632,7 @@ mod controls_tests {
                 volume_nudged: true
             }
         );
-        assert!((st.volume - 0.5).abs() < 1e-6);
+        assert_eq!(st.volume, 50);
     }
 
     #[test]
@@ -638,7 +641,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: live,
             muted: false,
-            volume: 1.0,
+            volume: 100,
         };
         apply_audio_action(
             &mut st,
@@ -646,15 +649,14 @@ mod controls_tests {
             false,
             |_, _| unreachable!(),
         );
-        assert_eq!(st.volume, 1.0, "top rail");
+        assert_eq!(st.volume, 100, "top rail");
         let down = |st: &mut AudioUi| {
             apply_audio_action(st, AudioAction::Volume(false), false, |_, _| unreachable!());
         };
-        st.volume = 0.3;
-        (0..6).for_each(|_| down(&mut st));
-        assert_eq!(st.volume, 0.0, "six steps down from 30%");
+        st.volume = 3;
         down(&mut st);
-        assert_eq!(st.volume, 0.0, "bottom rail");
+        assert_eq!(st.volume, 0, "bottom rail");
+        assert!(!st.handle.wants_output(), "0% is silence");
     }
 
     #[test]
@@ -663,7 +665,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: live,
             muted: false,
-            volume: 0.5,
+            volume: 50,
         };
         apply_audio_action(
             &mut st,
@@ -716,8 +718,8 @@ pub(crate) struct AudioHandle {
     /// [`PAUSE`](crate::panels::keys::PAUSE) keypress lands even when a
     /// `try_send` drops.
     muted: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// Master volume (f32 bits) — same state-not-event rationale as `muted`.
-    volume: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// Master volume in percent — same state-not-event rationale as `muted`.
+    volume: std::sync::Arc<std::sync::atomic::AtomicU8>,
     /// Whether the audio thread holds an open output.
     open: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Set when the audio thread ends for want of an output, until
@@ -736,7 +738,7 @@ impl AudioHandle {
         Self {
             tx: std::sync::Arc::new(std::sync::Mutex::new(None)),
             muted: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            volume: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits())),
+            volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
             open: std::sync::Arc::default(),
             no_output: std::sync::Arc::default(),
             join: std::sync::Arc::new(std::sync::Mutex::new(None)),
@@ -762,13 +764,14 @@ impl AudioHandle {
             .store(muted, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(crate) fn set_volume(&self, volume: f32) {
+    pub(crate) fn set_volume(&self, percent: u8) {
         self.volume
-            .store(volume.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            .store(percent, std::sync::atomic::Ordering::Relaxed);
     }
 
+    /// The volume as the mixer takes it, 0..=1.
     pub(crate) fn volume(&self) -> f32 {
-        f32::from_bits(self.volume.load(std::sync::atomic::Ordering::Relaxed))
+        f32::from(self.volume.load(std::sync::atomic::Ordering::Relaxed)) / 100.0
     }
 
     /// The EFFECTIVE silence state — the [`MUTE`](crate::panels::keys::MUTE)
@@ -804,7 +807,7 @@ impl AudioHandle {
     /// (Re)start the audio thread and swap the live sender INTO this handle in
     /// place, so every consumer that cached a clone keeps working. A
     /// feature-off build leaves the handle disabled.
-    pub(crate) fn respawn_in_place(&self, volume: f32) {
+    pub(crate) fn respawn_in_place(&self, volume: u8) {
         self.set_volume(volume);
         #[cfg(feature = "audio")]
         self.spawn(sink::rodio_sink::RodioSink::open);
@@ -924,7 +927,7 @@ const TICK_MS: u64 = 50;
 const SHUTDOWN_JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The production spawn every caller injects — a named fn so they can't drift.
-pub(crate) fn respawn(handle: &AudioHandle, volume: f32) {
+pub(crate) fn respawn(handle: &AudioHandle, volume: u8) {
     handle.respawn_in_place(volume);
 }
 
@@ -1059,9 +1062,11 @@ fn run_loop<S: AudioSink>(
 
         let cmds = engine.tick(dt, frame);
         let Some(sink) = &mut device else { continue };
-        // No other output takes over: it could be the speakers, right after a
-        // headset came off. A Mac moves there by itself, and loses only the last
-        // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/mod.rs#L255-L259>).
+        // Not reopened: another output could be the speakers, right after a
+        // headset came off. A Mac and Windows move there by themselves
+        // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/mod.rs#L255-L259>,
+        // <https://learn.microsoft.com/en-us/windows/win32/coreaudio/automatic-stream-routing>),
+        // so a loss there is of the last one.
         if sink.lost() {
             handle.no_output.store(true, Relaxed);
             break;
@@ -1233,7 +1238,7 @@ mod tests {
 
         handle.set_muted(false);
         outputs.wait(|s| s.sink.loops_started.len() == 2);
-        handle.set_volume(0.0);
+        handle.set_volume(0);
         outputs.wait(|s| s.closed == 2);
         handle.shutdown();
         assert_eq!(outputs.seen.lock().unwrap().opened, 2);

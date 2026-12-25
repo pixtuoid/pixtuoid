@@ -2014,7 +2014,7 @@ fn press(
     path: &Path,
     code: crossterm::event::KeyCode,
 ) {
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
     let action = crate::panels::dispatch_key(
         code,
         crossterm::event::KeyModifiers::NONE,
@@ -2030,7 +2030,7 @@ fn press(
     let mut audio_ctl = crate::audio::AudioController::new_with(
         crate::config::AudioConfig {
             muted: true,
-            volume: 1.0,
+            volume: 100,
         },
         saves.clone(),
         no_respawn,

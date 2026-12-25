@@ -316,7 +316,7 @@ mod tests {
     }
 
     /// Stands in for `crate::audio::respawn`, which opens a real output device.
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
 
     impl Keys {
         fn new() -> Self {
@@ -342,7 +342,7 @@ mod tests {
                 audio_ctl: crate::audio::AudioController::new_with(
                     crate::config::AudioConfig {
                         muted: true,
-                        volume: 1.0,
+                        volume: 100,
                     },
                     saves.clone(),
                     no_respawn,

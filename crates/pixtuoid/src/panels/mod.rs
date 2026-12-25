@@ -1041,7 +1041,7 @@ pub(crate) struct KeyCtx<'a, H: Host> {
     pub(crate) now: SystemTime,
     /// Injected because the real `crate::audio::respawn` opens an output device, so a
     /// test firing an audio arm would grab the machine's sound hardware.
-    pub(crate) respawn: fn(&crate::audio::AudioHandle, f32),
+    pub(crate) respawn: fn(&crate::audio::AudioHandle, u8),
     pub(crate) saves: &'a Saves,
     /// Injected because the real `crate::focus::focus_slot` raises a terminal,
     /// so a test's focus key would drive the developer's desktop.

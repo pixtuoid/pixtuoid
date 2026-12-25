@@ -3,7 +3,7 @@ fn audio_resolve_clamps_and_defaults() {
     let cfg = AppConfig::default();
     let a = resolve_audio(&cfg);
     assert!(a.muted, "audio starts muted (strictly opt-in via m)");
-    assert_eq!(a.volume, 1.0);
+    assert_eq!(a.volume, 100);
 
     let mut cfg = AppConfig {
         audio: Some(AudioConfigRaw {
@@ -14,17 +14,24 @@ fn audio_resolve_clamps_and_defaults() {
     };
     let a = resolve_audio(&cfg);
     assert!(!a.muted);
-    assert_eq!(a.volume, 0.0, "negative volume clamps up");
+    assert_eq!(a.volume, 0, "negative volume clamps up");
     cfg.audio = Some(AudioConfigRaw {
         muted: Some(false),
         volume: Some(1.5),
     });
-    assert_eq!(resolve_audio(&cfg).volume, 1.0, "over-1 clamps down");
+    assert_eq!(resolve_audio(&cfg).volume, 100, "over-1 clamps down");
     cfg.audio = Some(AudioConfigRaw {
         muted: Some(false),
         volume: None,
     });
-    assert_eq!(resolve_audio(&cfg).volume, 1.0);
+    assert_eq!(resolve_audio(&cfg).volume, 100);
+    for percent in 0..=100u8 {
+        cfg.audio = Some(AudioConfigRaw {
+            muted: None,
+            volume: Some(f32::from(percent) / 100.0),
+        });
+        assert_eq!(resolve_audio(&cfg).volume, percent, "as it was saved");
+    }
 }
 
 #[test]
@@ -33,7 +40,7 @@ fn audio_table_round_trips_through_toml() {
     let cfg: AppConfig = toml::from_str(toml).expect("parses");
     let a = resolve_audio(&cfg);
     assert!(!a.muted);
-    assert!((a.volume - 0.4).abs() < 1e-6);
+    assert_eq!(a.volume, 40);
 
     let toml = "[audio]\nenabled = true\n";
     let cfg: AppConfig = toml::from_str(toml).expect("unknown keys tolerated");
@@ -113,12 +120,12 @@ fn save_audio_volume_persists_the_nudged_level() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("config.toml");
     std::fs::write(&path, "[audio]\nmuted = false\n").unwrap();
-    save_audio_volume(&path, 0.65).unwrap();
+    save_audio_volume(&path, 65).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("volume = 0.65\n"), "{text}");
     let cfg: AppConfig = toml::from_str(&text).unwrap();
     let a = resolve_audio(&cfg);
-    assert!((a.volume - 0.65).abs() < 1e-6);
+    assert_eq!(a.volume, 65);
     assert!(!a.muted, "the sibling muted key survives");
 }
 
@@ -709,7 +716,7 @@ fn update_config_keeps_a_crlf_config_crlf() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("config.toml");
     std::fs::write(&p, "# mine\r\ntheme = \"normal\"\r\n").unwrap();
-    save_audio_volume(&p, 0.5).unwrap();
+    save_audio_volume(&p, 50).unwrap();
     let saved = std::fs::read_to_string(&p).unwrap();
     assert!(
         saved.starts_with("# mine\r\ntheme = \"normal\"\r\n")
@@ -1210,15 +1217,15 @@ fn the_docs_state_each_settings_values_and_default() {
     let mut w = Vec::new();
     let name =
         |v: Option<clap::builder::PossibleValue>| v.expect("a named value").get_name().to_owned();
-    let volume = |v: f32| {
-        resolve_audio(&AppConfig {
+    let volume = |v: Option<f32>| {
+        let audio = resolve_audio(&AppConfig {
             audio: Some(AudioConfigRaw {
                 muted: None,
-                volume: Some(v),
+                volume: v,
             }),
             ..Default::default()
-        })
-        .volume
+        });
+        f32::from(audio.volume) / 100.0
     };
     let audio = resolve_audio(&unset);
     let floating = resolve_floating(&unset);
@@ -1244,9 +1251,9 @@ fn the_docs_state_each_settings_values_and_default() {
         format!("(`muted = {}`)", audio.muted),
         format!(
             "`volume` runs from {:.1} to {:.1}, clamped, and defaults to {:.1}",
-            volume(f32::NEG_INFINITY),
-            volume(f32::INFINITY),
-            audio.volume
+            volume(Some(f32::NEG_INFINITY)),
+            volume(Some(f32::INFINITY)),
+            volume(None)
         ),
         format!("{} when left out", pets.join(" or ")),
         format!(

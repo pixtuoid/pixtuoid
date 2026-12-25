@@ -127,10 +127,11 @@ uninvited.
   output is open only while the office can be heard, so muted costs nothing. A ♩
   in the TUI's footer means you'd hear sound right now.
 - **Volume.** `volume` runs from 0.0 to 1.0, clamped, and defaults to 1.0. It
-  scales everything on a perceptual curve, so low percents are really quiet,
-  and the whole mix sits under your work audio by design. `+`/`-` nudge it live
-  and save it; a `♩ N%` readout flashes in the TUI's footer, or in the floating
-  window's bottom-right corner. `+` from muted also unmutes.
+  counts in whole percents, and scales everything on a perceptual curve, so low
+  percents are really quiet, and the whole mix sits under your work audio by
+  design. `+`/`-` nudge it live and save it; a `♩ N%` readout flashes in the
+  TUI's footer, or in the floating window's bottom-right corner. `+` from muted
+  also unmutes.
 - **What plays.** An endless run of lofi songs. Once the office's night is half
   in (it follows the same sundown as the lights), they turn to night songs. Each
   song darkens in rain and plays as busy as **the floor you're viewing**:

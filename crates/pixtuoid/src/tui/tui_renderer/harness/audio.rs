@@ -202,13 +202,13 @@ fn footer_note_glyph_tracks_effective_audibility() {
     );
 
     handle.set_muted(false);
-    handle.set_volume(0.0);
+    handle.set_volume(0);
     r.render(&scene, t0()).expect("render");
     assert!(
         !frame_text(r.frame_buffer()).contains('\u{2669}'),
         "0% volume shows no note glyph"
     );
-    handle.set_volume(0.4);
+    handle.set_volume(40);
     r.render(&scene, t0()).expect("render");
     assert!(
         frame_text(r.frame_buffer()).contains('\u{2669}'),
