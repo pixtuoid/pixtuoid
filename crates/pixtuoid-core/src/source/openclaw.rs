@@ -148,7 +148,7 @@ pub fn decode_openclaw_hook_payload(obj: &HookObject) -> Result<DecodedPresence>
         "gateway_stop" => vec![DaemonPresenceUpdate::GatewayDown],
         "session_start" => vec![DaemonPresenceUpdate::SessionStarted],
         "session_end" => vec![DaemonPresenceUpdate::SessionEnded],
-        // No turn, but as good a sign of a live gateway as any other event.
+        // No turn, but still a sign of life.
         "before_agent_run" if is_hidden_run(obj) => pid
             .map(|pid| DaemonPresenceUpdate::PidSeen { pid })
             .into_iter()

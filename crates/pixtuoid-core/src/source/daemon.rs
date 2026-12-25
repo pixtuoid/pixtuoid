@@ -954,26 +954,34 @@ mod tests {
     }
 
     #[test]
-    fn a_real_event_still_resurrects_a_down_gateway() {
-        // The resurrect that IS wanted: a gateway back from a disconnect, or
-        // restarted with its `gateway_start` lost, says so with a START.
+    fn a_start_resurrects_a_down_gateway() {
+        use DaemonPresenceUpdate::*;
+        let turn = TurnKey::Id("r1".into());
         for src in SOURCES {
-            let mut s = SceneState::default();
-            apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
-            apply(&mut s, src, DaemonPresenceUpdate::SessionStarted, ms(1));
-            assert_eq!(st(&s, src), DaemonState::Idle);
-
-            let mut s = SceneState::default();
-            apply(&mut s, src, DaemonPresenceUpdate::GatewayDown, ms(0));
-            apply(
-                &mut s,
-                src,
-                DaemonPresenceUpdate::TurnStarted {
-                    turn: TurnKey::Id("r1".into()),
-                },
-                ms(1),
-            );
-            assert_eq!(st(&s, src), DaemonState::Running);
+            for down in [GatewayDown, PidExited { pid: 1 }] {
+                for (start, state, pid) in [
+                    (GatewayUp { pid: Some(2) }, DaemonState::Idle, Some(2)),
+                    // A gateway back from a disconnect, or restarted with its
+                    // `gateway_start` lost, says so with one of these.
+                    (SessionStarted, DaemonState::Idle, None),
+                    (
+                        TurnStarted { turn: turn.clone() },
+                        DaemonState::Running,
+                        None,
+                    ),
+                ] {
+                    let mut s = SceneState::default();
+                    up(&mut s, src, 1, 0);
+                    apply(&mut s, src, down.clone(), ms(1));
+                    assert_eq!(st(&s, src), DaemonState::Down);
+                    apply(&mut s, src, start.clone(), ms(2));
+                    assert_eq!(
+                        (st(&s, src), p(&s, src).current_pid, entered_at(&s, src)),
+                        (state, pid, ms(2)),
+                        "{start:?} after {down:?}"
+                    );
+                }
+            }
         }
     }
 
@@ -1175,7 +1183,8 @@ mod tests {
                 DaemonState::Degraded,
                 "Degraded must NOT running-decay to Idle (only Running does)"
             );
-            sweep_presence_ttl(&mut s, src, ttl, ms(ttl.running_decay_ms + 1), GONE);
+            let past_both = ttl.silence_ms.max(ttl.running_decay_ms + 1);
+            sweep_presence_ttl(&mut s, src, ttl, ms(past_both), GONE);
             assert_eq!(
                 st(&s, src),
                 DaemonState::Down,
