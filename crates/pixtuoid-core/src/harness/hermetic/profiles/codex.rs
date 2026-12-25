@@ -80,6 +80,34 @@ const TUI_CODE_MODE_APPROVE: tui::Tui = tui::Tui {
     ..TUI_CODE_MODE
 };
 
+/// [`TUI`] in code mode, where all but one listed model asks
+/// (`codex-rs/models-manager/models.json`). The default mode offers
+/// `request_user_input` only under this feature
+/// (`codex-rs/tools/src/tool_config.rs:6-15`), and Enter submits a lone question
+/// (`codex-rs/tui/src/bottom_pane/request_user_input/mod.rs:625-632`), all at
+/// `rust-v0.179.0`.
+const TUI_ASK: tui::Tui = tui::Tui {
+    args: &{
+        let [bypass, ask, policy] = TUI_ARGS;
+        let [set, code_mode] = CODE_MODE;
+        [
+            bypass,
+            ask,
+            policy,
+            set,
+            code_mode,
+            "-c",
+            "features.default_mode_request_user_input=true",
+        ]
+    },
+    gates: &[tui::Gate {
+        shows: "to submit answer",
+        keys: &[tui::Key::Enter],
+        ..GATE
+    }],
+    ..TUI
+};
+
 pub(crate) const PROFILE: Profile = Profile {
     source: crate::source::codex::SOURCE_NAME,
     package: Package::Npm("@openai/codex"),
@@ -291,6 +319,40 @@ trust_level = "trusted"
             turn: Turn::PROFILE,
         },
         Scenario {
+            name: "ask",
+            shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI_ASK },
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // The default mode refuses the cell's question without asking anybody
+        // (`codex-rs/core/src/tools/handlers/request_user_input.rs:70-72` at
+        // `rust-v0.180.0`), and no hook says so.
+        Scenario {
+            name: "ask-refused",
+            shape: Shape::ToolRun,
+            surface: Surface::Headless,
+            expects: &[
+                "SessionStart",
+                "UserPromptSubmit",
+                "PreToolUse",
+                "PostToolUse",
+                "Stop",
+                "SessionEnd",
+            ],
+            turn: Turn {
+                args: &CODE_MODE,
+                ..Turn::PROFILE
+            },
+        },
+        Scenario {
             name: "code-mode-failure",
             shape: Shape::ToolRun,
             surface: Surface::Headless,
@@ -422,8 +484,8 @@ trust_level = "trusted"
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    // A `write_stdin` approval, which no shape scripts.
-    not_yet_literals: &["approval_id"],
+    // A `write_stdin` approval and a plugin's install, which no shape scripts.
+    not_yet_literals: &["approval_id", "request_plugin_install"],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

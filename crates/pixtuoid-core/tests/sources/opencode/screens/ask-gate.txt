@@ -1,0 +1,39 @@
+ ? Hermetic                      +                                                                                      
+                                                                                                                        
+  ┃                                                                                                                     
+  ┃  Read NOTE.txt, then list this directory, then read NOTE.txt again.                                                 
+  ┃                                                                                                                     
+                                                                                                                        
+     → Asked 1 question                                                                                                 
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+                                                                                                                        
+  ┃                                                                                                                     
+  ┃  Questions                                                                                                          
+  ┃                                                                                                                     
+  ┃  Which file should I read?                                                                                          
+  ┃                                                                                                                     
+  ┃  1. NOTE.txt                                                                                                        
+  ┃     The note                                                                                                        
+  ┃  2. README.md                                                                                                       
+  ┃     The readme                                                                                                      
+  ┃  3. Type your own answer                                                                                            
+  ┃                                                                                                                     
+  ┃  ↑↓ ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀  
+   ■⬝⬝⬝⬝⬝⬝⬝ esc interrupt                                                            shift+tab agents  ctrl+p commands

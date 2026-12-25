@@ -425,6 +425,8 @@ that fails without it.
      a source its tool ids.
    - Truthful capability flags. Lifecycle policy derives from them, so don't
      edit the reducer.
+   - `asking_tools`: each tool that waits on a person, unless the decoder reads
+     an event of that wait's own.
    - `verified_version` and `version_probe`.
 5. **The descriptor's `name` is the roster**: `registered_source_names()`
    projects `REGISTRY`. `just test` then requires:

@@ -24,6 +24,7 @@ const FULL = {
   name: "bash",
   action: "bash",
   source: { id: "s", input: "SECRET_ARGUMENT" },
+  metadata: { kind: "question", name: "SECRET_NAME", tool: { id: "c1", messageID: "SECRET_MESSAGE" } },
   title: "SECRET_TITLE",
   content: "SECRET_OUTPUT",
 };
@@ -79,11 +80,23 @@ function paths(value, prefix = "") {
   );
 }
 
+// A created form carries what the decoder reads of one.
+const fieldsOf = (/** @type {string} */ type) =>
+  dataFields
+    .filter((path) =>
+      type === "form.created" ? /^(id|sessionID|metadata\..*)$/.test(path) : !path.startsWith("metadata."),
+    )
+    .sort();
+
 test("forwards each event of the contract once, copying exactly the decoded fields", { skip: !POSIX }, async (t) => {
   const { argvFile, module, outFile } = await render(t, SOURCE);
   const events = [
     { type: "message.part.updated", data: FULL },
-    ...registers.map((type) => ({ type, location: { directory: "/r", secret: "SECRET_PATH" }, data: FULL })),
+    ...registers.map((type) => ({
+      type,
+      location: { directory: "/r", secret: "SECRET_PATH" },
+      data: type === "form.created" ? { form: FULL } : FULL,
+    })),
   ];
   await run(module, host(events));
   const payloads = await recorded(outFile);
@@ -93,7 +106,7 @@ test("forwards each event of the contract once, copying exactly the decoded fiel
     registers,
   );
   for (const p of payloads) {
-    assert.deepEqual(paths(p.data).sort(), [...dataFields].sort());
+    assert.deepEqual(paths(p.data).sort(), fieldsOf(p.type));
     assert.deepEqual(p.location, { directory: "/r" });
     assert.ok(!JSON.stringify(p).includes("SECRET"), JSON.stringify(p));
   }
@@ -118,10 +131,14 @@ function everyField(prefix = "") {
 
 test("copies the decoded fields and nothing more, whatever an event carries", { skip: !POSIX }, async (t) => {
   const { module, outFile } = await render(t, SOURCE);
-  await run(module, host([{ type: "session.tool.success", data: everyField() }]));
+  const events = [
+    { type: "session.tool.success", data: everyField() },
+    { type: "form.created", data: { form: everyField() } },
+  ];
+  await run(module, host(events));
   assert.deepEqual(
     (await recorded(outFile)).map((p) => paths(p.data).sort()),
-    [[...dataFields].sort()],
+    events.map((e) => fieldsOf(e.type)),
   );
 });
 
@@ -144,7 +161,8 @@ test("cleanup waits for a shim already in flight", { skip: !POSIX }, async (t) =
 
 test("an unspawnable shim or an unreadable session never rejects into opencode", async (t) => {
   const { module } = await render(t, SOURCE, { shim: "missing" });
-  const ctx = host(registers.map((type) => ({ type, data: { sessionID: "ses_1" } })));
+  const data = { sessionID: "ses_1" };
+  const ctx = host(registers.map((type) => ({ type, data: type === "form.created" ? { form: data } : data })));
   ctx.session.get = async () => {
     throw new Error("gone");
   };
