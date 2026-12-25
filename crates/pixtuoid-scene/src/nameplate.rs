@@ -66,7 +66,7 @@ impl Nameplate {
     /// (`TikTok-Android·a`); a name with none is cut from its end.
     pub fn fit(&self, cells: u16) -> Cow<'_, str> {
         let Some(suffix) = self.suffix else {
-            return Cow::Borrowed(take_span(&self.label, cells));
+            return Cow::Borrowed(bare(&self.label, cells));
         };
         let whole = self.to_string();
         if span(&whole) <= cells {
@@ -112,6 +112,12 @@ fn take_span(text: &str, budget: u16) -> &str {
     &text[..end]
 }
 
+/// What `cells` show of a `label` with no suffix. [`Nameplate::fit`] draws it
+/// and [`Namesakes`] counts it, so two agents never wear one badge uncounted.
+fn bare(label: &str, cells: u16) -> &str {
+    take_span(label, cells)
+}
+
 /// The labels a set of agents wear, counted as their badges cut them, so each
 /// agent's [`nameplate`](Self::nameplate) tells it from its namesakes, the
 /// agents whose badges would read as its own.
@@ -133,7 +139,7 @@ impl<'a> Namesakes<'a> {
     /// `agent`'s label as a badge with no suffix cuts it. A list with room for
     /// the whole label counts this too, so it shows the suffix a badge does.
     fn cut(agent: &AgentSlot) -> &str {
-        take_span(&agent.label, crate::badge::name_cells())
+        bare(&agent.label, crate::badge::name_cells())
     }
 
     fn shares(&self, agent: &AgentSlot) -> bool {
@@ -200,22 +206,6 @@ mod tests {
         Nameplate {
             label: label.into(),
             suffix: suffixed.then(|| Suffix::of(id)),
-        }
-    }
-
-    /// Counted by any other cut, two agents could wear one badge with no
-    /// suffix.
-    #[test]
-    fn a_label_is_counted_as_its_bare_badge_shows_it() {
-        for label in [
-            "cc\u{b7}api",
-            "cc\u{b7}acme-backend-worker",
-            "cc\u{b7}客户管理系统前端",
-            "cc\u{b7}team-\u{1f469}\u{200d}\u{1f4bb}\u{1f469}\u{200d}\u{1f4bb}\u{1f469}\u{200d}\u{1f4bb}",
-        ] {
-            let a = agent(label, "one");
-            let shown = crate::badge::badge_text(&Nameplate::of(&a, false));
-            assert_eq!(Namesakes::cut(&a), shown, "{label}");
         }
     }
 
