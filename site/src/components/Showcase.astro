@@ -66,8 +66,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       <p class="eyebrow">{floor.fl} · {floorName(floor)} — watch it work</p>
       <h2 class="statement statement--md">{countWord} demos.<br />One office.</h2>
       <p class="lead">
-        What's playing is live — the same office running in your browser. Every demo on the list is
-        watchable: pick one and the wall plays it. Drag the clock, roll in a storm, switch the vibe.
+        Every demo on the list is watchable: pick one and the wall plays it. Drag the clock, roll in
+        a storm, switch the vibe.
       </p>
     </div>
 
@@ -190,8 +190,9 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         }
         v.removeAttribute('controls');
         if (!st.hidden && inView && !userPaused && !v.dataset.mp4) {
-          const p = v.play();
-          if (p && p.catch) p.catch(function () {});
+          v.play().catch(function (e) {
+            if (e.name === 'NotAllowedError') v.controls = true;
+          });
         } else {
           v.pause();
         }
@@ -224,7 +225,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
 
     // VIBING demo: a live pixtuoid office (wasm) driven by the time slider +
     // weather/theme chips. Its Office is a SEPARATE one from OfficeBackdrop's
-    // page-wide one, on the same office host. `syncCanvas` mirrors syncVideos' gate.
+    // page-wide one, on the same office host. Its loop runs behind syncVideos' gate; with no loop, a
+    // control draws one still.
     const vibingStage = studio.querySelector('[data-stage="vibing"]');
     const vibingCanvas = vibingStage && vibingStage.querySelector('[data-vibing-canvas]');
     const vibingTime = vibingStage && vibingStage.querySelector('[data-vibing-time]');
@@ -234,12 +236,16 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       vibingStage && vibingStage.querySelector('.stage__osd[data-group="weather"]');
     const vibingTheme = vibingStage && vibingStage.querySelector('.stage__osd[data-group="theme"]');
     const VIBING_SEED = 11; // distinct from OfficeBackdrop's page office (seed 0)
+    // How far into its show a still finds a new office, whose first frame is an empty room: the poster's.
+    const STILL_ADVANCE_MS = 100000;
     const vUnits = vibingCanvas
       ? [Number(vibingCanvas.dataset.unitsW), Number(vibingCanvas.dataset.unitsH)]
       : [0, 0];
     let vOffice = null; // its handle on the office host
     let vDriver = null; // office-driver.js
     let vRaf = 0;
+    let vRunning = false; // the loop's gate
+    let vOwed = false; // a control's change that no frame has shown
     let vBooted = false;
     let scrubHour = vibingTime ? parseFloat(vibingTime.value) : 18;
     let vBase = anchorForHour(scrubHour);
@@ -272,24 +278,39 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
       d.setHours(Math.floor(h), Math.round((h % 1) * 60), 0, 0);
       return d.getTime();
     }
+    function drawOffice(now, draw) {
+      return vOffice.frame({
+        now,
+        w: vUnits[0],
+        h: vUnits[1],
+        draw,
+        overlay: false,
+        audio: false,
+      });
+    }
     function vFrame() {
       vRaf = 0;
-      if (!vOffice.busy) {
-        const now = vBase + (Date.now() - vStart);
-        vOffice
-          .frame({ now, w: vUnits[0], h: vUnits[1], draw: 1, overlay: false, audio: false })
-          .catch(function () {
-            /* a host that died leaves the last frame up */
-          });
-      }
+      if (!vRunning && !vOwed) return;
       vRaf = requestAnimationFrame(vFrame);
+      if (vOffice.busy) return;
+      vOwed = false;
+      drawOffice(vBase + (Date.now() - vStart), 1).then(
+        function (r) {
+          // The engine's flash hold kept this frame back, so the change is still to show.
+          if (!r.written) redraw();
+        },
+        function () {
+          /* a host that died leaves the last frame up */
+        }
+      );
     }
-    function startCanvas() {
-      if (!vRaf && vOffice) vRaf = requestAnimationFrame(vFrame);
+    function redraw() {
+      vOwed = true;
+      wake();
     }
-    function stopCanvas() {
-      if (vRaf) cancelAnimationFrame(vRaf);
-      vRaf = 0;
+    function wake() {
+      if (!vOffice) bootCanvas();
+      else if (!vRaf) vRaf = requestAnimationFrame(vFrame);
     }
     function bootCanvas() {
       if (vBooted) return;
@@ -314,7 +335,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           const t0 = vibingStage.querySelector('.osd__chip[data-theme].is-active');
           if (t0) vOffice.call('set_theme', t0.dataset.theme);
           setSliderPhase(scrubHour);
-          syncCanvas(); // gating may have moved on while the boot was in flight
+          if (vOwed) drawOffice(vBase + (Date.now() - vStart) - STILL_ADVANCE_MS, null);
+          wake();
         })
         .catch(function () {
           /* the stage stays blank; officeHost lets a later consumer retry */
@@ -322,13 +344,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     }
     function syncCanvas() {
       if (!vibingStage || !vibingCanvas) return;
-      const run = !vibingStage.hidden && inView && !userPaused && !mq.matches;
-      if (run) {
-        if (!vOffice) bootCanvas();
-        else startCanvas();
-      } else {
-        stopCanvas();
-      }
+      vRunning = !vibingStage.hidden && inView && !userPaused && !mq.matches;
+      if (vRunning) wake();
     }
     if (vibingTime) {
       vibingTime.addEventListener('input', function () {
@@ -340,6 +357,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         const at = anchorForHour(scrubHour);
         vBase = vDriver ? vDriver.quietInstant(at) : at;
         vStart = Date.now();
+        redraw();
       });
     }
     if (vibingWeather) {
@@ -352,6 +370,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
           x.classList.toggle('is-active', on);
           x.setAttribute('aria-pressed', on ? 'true' : 'false');
         });
+        redraw();
       });
     }
     if (vibingTheme) {
@@ -367,19 +386,8 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         if (vibingTheme.dataset.retint && chip.dataset.accent) {
           retintPage(chip.dataset.accent, chip.dataset.accent2);
         }
+        redraw();
       });
-      if (vibingTheme.dataset.retint) {
-        // A real theme change elsewhere clears this preview's pressed state. The
-        // chips never DISPATCH pix:theme themselves: this is a decorative preview,
-        // so dispatching would self-clear the is-active state just set above and
-        // wrongly tell Base.astro's listener a real theme change happened.
-        document.addEventListener('pix:theme', function () {
-          vibingTheme.querySelectorAll('.osd__chip').forEach(function (x) {
-            x.classList.remove('is-active');
-            x.setAttribute('aria-pressed', 'false');
-          });
-        });
-      }
     }
 
     function tune(id, silent) {
@@ -663,14 +671,5 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     /* bare over the office: the tuned ink, not --fg-muted — applied directly here
        because Astro's scoped specificity beats the global rule */
     color: var(--office-ink);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    /* the VIBING controls only make sense with the office running, and
-       reduced-motion never boots it. :global because that markup belongs to
-       ChannelStage, not this component's template. */
-    :global([data-stage='vibing'] .vibing__time),
-    :global([data-stage='vibing'] .stage__osd) {
-      display: none;
-    }
   }
 </style>

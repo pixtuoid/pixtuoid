@@ -69,8 +69,10 @@ deploys.
 - **The building (OPEN FLOOR).** The home page is one continuous camera hold
   on the real office.
   `OfficeBackdrop.astro` runs the `pixtuoid-web` wasm engine on a fixed
-  full-viewport canvas, showing its poster first. Under reduced motion,
-  without script, or if the engine fails, the poster stays.
+  full-viewport canvas, which covers the poster with the page's ground
+  colour until the office's first frame. Under reduced motion, without
+  script, if the engine fails, or while the page is paused before that
+  frame, the poster shows instead.
   - Scrolling is the light switch: the `#dimmer` sheet darkens toward a
     statement and lifts in the office gaps (`.office-gap`).
   - Each section is a floor, from the top floor down to 1F. The fixed chrome

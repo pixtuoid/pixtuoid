@@ -111,8 +111,9 @@ import { asset } from '../consts';
         }
         if (!v.hidden && inView && !userPaused) {
           hydrate(v);
-          const p = v.play();
-          if (p && p.catch) p.catch(function () {});
+          v.play().catch(function (e) {
+            if (e.name === 'NotAllowedError') v.controls = true;
+          });
         } else {
           v.pause();
         }

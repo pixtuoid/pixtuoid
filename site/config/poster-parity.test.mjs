@@ -32,6 +32,9 @@ test('vibing poster job mirrors the live canvas (dims + seed)', () => {
     poster.seed,
     'poster layout seed == the live Office constructor seed'
   );
+  const advanceMatch = astro.match(/const STILL_ADVANCE_MS = (\d+);/);
+  assert.ok(advanceMatch, 'Showcase.astro declares STILL_ADVANCE_MS as a numeric literal');
+  assert.equal(Number(advanceMatch[1]), poster.advance_ms, 'poster show time == a still’s');
   // else the poster→canvas crossfade reframes to a different sky/wetness
   const hourMatch = stage.match(/value="(\d+)"/);
   assert.ok(hourMatch, "ChannelStage.astro declares the time slider's default value");

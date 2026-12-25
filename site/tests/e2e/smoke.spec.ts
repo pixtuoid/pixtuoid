@@ -927,6 +927,30 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   expect(errors()).toEqual([]);
 });
 
+test('a page paused before its office arrives shows the poster, and resuming brings the office in', async ({
+  page,
+}) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.context().route('**/pixtuoid_web_bg.wasm', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const canvas = page.locator('#office-live');
+  await expect(canvas).toHaveCSS('opacity', '1');
+  await page.locator('#office-pause').click();
+  await expect(canvas).toHaveCSS('opacity', '0');
+  release();
+  // The fit is the arriving office's first act.
+  await expect(canvas).toHaveAttribute('data-units', /x/, { timeout: 15_000 });
+  await expect(canvas).toHaveCSS('opacity', '0');
+  await page.locator('#office-pause').click();
+  await expect(page.locator('.backdrop.is-live')).toBeAttached({ timeout: 15_000 });
+  await expect(canvas).toHaveCSS('opacity', '1');
+});
+
 test('the hero ♩ sound toggle: muted by default, gesture-gated, no AudioContext until clicked', async ({
   page,
 }) => {
@@ -2825,6 +2849,51 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   expect(errors()).toEqual([]);
 });
 
+for (const still of ['reduced motion', 'a page paused before the demo boots'] as const) {
+  test(`VIBING on ${still}: each control draws one still of its office`, async ({ page }) => {
+    const errors = watchErrors(page);
+    if (still === 'reduced motion') {
+      await page.emulateMedia(SYNC_MOTION);
+      await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+      await page.goto('./');
+    } else {
+      await gotoLive(page);
+      await page.locator('#office-pause').click();
+    }
+    const stage = page.locator('[data-stage="vibing"]');
+    await stage.scrollIntoViewIfNeeded();
+    const shot = () =>
+      stage.locator('[data-vibing-canvas]').evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+    let last = await shot();
+    const drawsOneStill = async (what: string) => {
+      await expect.poll(shot, { message: what, timeout: 15_000 }).not.toBe(last);
+      last = await settledShot(shot);
+      await page.waitForTimeout(400); // >10 would-be frames at the 33ms cap
+      expect(await shot(), `${what}, once drawn`).toBe(last);
+    };
+    await stage.locator('.osd__chip[data-weather="snow"]').click();
+    await drawsOneStill('a weather chip');
+    expect(await canvasColours(page, '[data-vibing-canvas]')).toBeGreaterThan(0);
+    await stage.locator('.osd__chip[data-theme="cyberpunk"]').click();
+    await drawsOneStill('a theme chip');
+    await stage.locator('[data-vibing-time]').press('End');
+    await drawsOneStill('the clock');
+    expect(errors()).toEqual([]);
+  });
+}
+
+test('VIBING’s pressed theme chip names its office’s theme, whatever the page’s own does', async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const pressed = page.locator('[data-stage="vibing"] .osd__chip[data-theme][aria-pressed="true"]');
+  await page.locator('[data-stage="vibing"] .osd__chip[data-theme="cyberpunk"]').click();
+  await page.locator('#theme-toggle').click();
+  await expect(pressed).toHaveAttribute('data-theme', 'cyberpunk');
+});
+
 for (const theme of VALID_THEMES) {
   test(`every office-theme chip clears WCAG AA at rest and pressed, and retints the page: ${theme}`, async ({
     page,
@@ -4131,6 +4200,21 @@ test('proof split: replay clip plays in view and obeys the page pause', async ({
   expect(errors()).toEqual([]);
 });
 
+test('a clip the browser will not play by itself shows its native controls', async ({ page }) => {
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    HTMLMediaElement.prototype.play = () =>
+      Promise.reject(new DOMException('refused', 'NotAllowedError'));
+  });
+  await page.goto('./#showcase-agents');
+  for (const clip of ['[data-stage="agents"] video', '.proof__video--wide']) {
+    await page
+      .locator(clip)
+      .evaluate((v) => v.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    await expect(page.locator(clip)).toHaveAttribute('controls', '');
+  }
+});
+
 // Pins ProofSplit's deferred-poster markup; the WHY is on the component.
 for (const variant of [
   { name: 'wide', viewport: { width: 1280, height: 800 }, mobile: false },
@@ -4385,6 +4469,45 @@ test('audit C9: pausing the office before the pantry reveals keeps the FAQ visib
   await expect
     .poll(() => bubble.evaluate((e) => parseFloat(getComputedStyle(e).opacity)))
     .toBeGreaterThan(0.5);
+});
+
+test('resuming a paused page leaves the FAQ it has already shown in place', async ({ page }) => {
+  await gotoLive(page);
+  const scene = page.locator('.pantry__scene');
+  const setPaused = (paused: boolean) =>
+    page.evaluate(
+      (p) => document.dispatchEvent(new CustomEvent('pix:paused', { detail: { paused: p } })),
+      paused
+    );
+  await scene.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+  await expect(scene).toHaveClass(/(^| )in( |$)/);
+  await setPaused(true);
+  await setPaused(false);
+  const lines = scene.locator('.pantry__bubble, .pantry__cite');
+  expect(await lines.evaluateAll((els) => els.map((el) => getComputedStyle(el).opacity))).toEqual(
+    Array(await lines.count()).fill('1')
+  );
+});
+
+test('nothing blinks or drifts on without an end: the paused home page, and the 404', async ({
+  page,
+}) => {
+  const endless = () =>
+    page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter(
+          (a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations === Infinity
+        )
+        .map((a) => (a as CSSAnimation).animationName)
+    );
+  await gotoLive(page);
+  await page.locator('#office-pause').click();
+  expect(await endless()).toEqual([]);
+  // The 404 has no pause control.
+  await page.goto('./no-such-page/');
+  await expect(page.locator('.cursor')).toBeVisible();
+  expect(await endless()).toEqual([]);
 });
 
 test('audit C5: ♩ hides and never persists a silent "playing" when the AudioContext constructor throws', async ({

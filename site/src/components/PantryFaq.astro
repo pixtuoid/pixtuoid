@@ -53,7 +53,9 @@ import { REPO_BLOB } from '../../config/github.mjs';
     // its backwards-fill from-keyframe (opacity:0), so pausing before the pantry
     // reveals would blank the whole FAQ.
     document.addEventListener('pix:paused', function (e) {
-      scene.classList.toggle('is-paused', !!(e.detail && e.detail.paused));
+      if (e.detail.paused) scene.classList.add('is-paused');
+      // Lines already on screen keep it, or they would pop in again.
+      else if (!scene.classList.contains('in')) scene.classList.remove('is-paused');
     });
   })();
 </script>

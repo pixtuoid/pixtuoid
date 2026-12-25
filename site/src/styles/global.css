@@ -375,7 +375,9 @@ h3 {
   margin-left: 0.08em;
   transform: translateY(0.08em);
   background: var(--coral);
-  animation: blink 1.05s steps(1) infinite;
+  /* Bounded under the five seconds past which a blink needs a pause control (WCAG 2.2.2,
+     https://www.w3.org/WAI/WCAG22/Understanding/pause-stop-hide.html): the 404 has none. */
+  animation: blink 1.05s steps(1) 4;
 }
 .hero__badge-name > span::after {
   content: '';

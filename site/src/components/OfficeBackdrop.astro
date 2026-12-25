@@ -4,9 +4,9 @@ import { asset, DIM_RESTING } from '../consts';
 const officeDriverUrl = asset('office-driver.js');
 ---
 
-{/* The wasm office renders into #office-live; the poster is the instant
-     FALLBACK layer — reduced-motion / no-JS / no-wasm / fetch-failure all
-     simply stay on it. */}
+{/* The wasm office renders into #office-live; the poster is the FALLBACK
+     layer — reduced-motion / no-JS / no-wasm / fetch-failure / a pause before
+     the first frame all show it. */}
 <div class="backdrop" aria-hidden="true">
   <img
     class="backdrop__poster px"
@@ -564,6 +564,7 @@ const officeDriverUrl = asset('office-driver.js');
             markEngineResolved();
             // The office announces itself live with its first frame on the canvas, unless reduced motion came first.
             if (goesLive && live) {
+              cover();
               wrap.classList.add('is-live');
               document.dispatchEvent(new CustomEvent('pix:onair', { detail: { live: true } }));
               showAudioBtn();
@@ -644,6 +645,7 @@ const officeDriverUrl = asset('office-driver.js');
       if (p) {
         pausedAt = Date.now();
         stop();
+        if (!live) uncover();
       } else {
         pauseOffset += Date.now() - pausedAt;
         start();
