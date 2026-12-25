@@ -10,42 +10,49 @@ import { POSIX, assertRegisters, assertShimContract, recorded, render, row } fro
 const SOURCE = "openclaw";
 const { id, name, registers, consumes } = row(SOURCE);
 const FORWARDED = registers.filter((hook) => !consumes.includes(hook));
-// OpenClaw's own default — the plugin's last-resort fallback.
-const DEFAULT_GATEWAY_PORT = 18789;
+const PORT = 19790;
+// Distinct from `PORT`, so a port read from the config can't pass for the bound one.
+const CONFIG_PORT = 20100;
 
 /**
- * `register` reads `OPENCLAW_GATEWAY_PORT` before the config, so each test owns
- * it: unset unless `envPort` names it, and restored once `t` ends.
  * @param {import("node:test").TestContext} t
- * @param {{ shim?: "recorder" | "missing", envPort?: string }} [options]
+ * @param {{ shim?: "recorder" | "missing" }} [options]
  */
-async function renderPlugin(t, { envPort, ...options } = {}) {
-  const original = process.env.OPENCLAW_GATEWAY_PORT;
-  t.after(() => {
-    if (original === undefined) delete process.env.OPENCLAW_GATEWAY_PORT;
-    else process.env.OPENCLAW_GATEWAY_PORT = original;
-  });
-  if (envPort === undefined) delete process.env.OPENCLAW_GATEWAY_PORT;
-  else process.env.OPENCLAW_GATEWAY_PORT = envPort;
+async function renderPlugin(t, options) {
   const rendered = await render(t, SOURCE, options);
   return { ...rendered, plugin: rendered.module.default };
 }
 
-/**
- * @param {any} plugin
- * @param {{ config?: unknown }} [options]
- */
-function register(plugin, { config = {} } = {}) {
+/** @param {any} plugin */
+function register(plugin) {
   /** @type {Record<string, (ev: any, ctx?: any) => any>} */
   const handlers = {};
   plugin.register({
-    config,
+    config: { gateway: { port: CONFIG_PORT } },
     /** @param {string} name @param {(ev: any, ctx?: any) => any} handler */
     on(name, handler) {
       handlers[name] = handler;
     },
   });
   return handlers;
+}
+
+/**
+ * `register` in a gateway's process, the only one that sends.
+ * @param {any} plugin
+ */
+function registerInGateway(plugin) {
+  const handlers = register(plugin);
+  handlers["gateway_start"]({ port: PORT }, { port: PORT });
+  return handlers;
+}
+
+/**
+ * What the shim got beside `registerInGateway`'s own `gateway_start`.
+ * @param {string} outFile
+ */
+async function recordedSinceStart(outFile) {
+  return (await recorded(outFile)).filter((payload) => payload.type !== "gateway_start");
 }
 
 test("registers exactly the contract's hooks", async (t) => {
@@ -74,7 +81,7 @@ test("the decision hook passes EXPLICITLY and the observers are void", async (t)
 test("an unspawnable shim still passes the gate and never throws", async (t) => {
   // A moved binary dangles the baked shim path; a throw here discards the prompt.
   const { plugin } = await renderPlugin(t, { shim: "missing" });
-  const handlers = register(plugin);
+  const handlers = registerInGateway(plugin);
   assert.deepEqual(handlers["before_agent_run"]({ runId: "r" }, {}), { outcome: "pass" });
   for (const hook of registers) {
     assert.doesNotThrow(() => handlers[hook]({ runId: "r" }, { sessionId: "s" }));
@@ -84,7 +91,7 @@ test("an unspawnable shim still passes the gate and never throws", async (t) => 
 test("forwards ONLY the allowlist plus identity, never content", { skip: !POSIX }, async (t) => {
   const { module, outFile, plugin } = await renderPlugin(t);
   assert.equal(typeof module.default.register, "function", "loader needs a callable register");
-  const handlers = register(plugin, { config: { gateway: { port: 19789 } } });
+  const handlers = registerInGateway(plugin);
 
   handlers["before_agent_run"](
     {
@@ -109,7 +116,7 @@ test("forwards ONLY the allowlist plus identity, never content", { skip: !POSIX 
 
   // BY TYPE: the shims are detached, so their appends race — arrival order is
   // deliberately not part of the contract.
-  const payloads = await recorded(outFile);
+  const payloads = await recordedSinceStart(outFile);
   assert.equal(payloads.length, 2);
   const byType = new Map(payloads.map((l) => [l.type, l]));
   const run = byType.get("before_agent_run");
@@ -119,7 +126,7 @@ test("forwards ONLY the allowlist plus identity, never content", { skip: !POSIX 
     // ctx wins over the event for ids.
     runId: "context-run",
     sessionId: "context-session",
-    gatewayPort: 19789,
+    gatewayPort: PORT,
     _pid: process.pid,
   });
   assert.deepEqual(end, {
@@ -127,62 +134,41 @@ test("forwards ONLY the allowlist plus identity, never content", { skip: !POSIX 
     runId: "event-run",
     sessionId: "event-session",
     errored: true,
-    gatewayPort: 19789,
+    gatewayPort: PORT,
     _pid: process.pid,
   });
   const serialized = JSON.stringify([run, end]);
   assert.ok(!serialized.includes("SECRET"), `no content may leak: ${serialized}`);
 });
 
-test("the port observed on a hook outranks the config fallback", { skip: !POSIX }, async (t) => {
-  // `--port` reaches neither `api.config.gateway.port` nor the environment, so
-  // `gateway_start`'s `event.port` is the ONLY authoritative source.
+// `openclaw agent exec` loads this plugin and runs a turn's hooks in a process that
+// never gets `gateway_start`: the port its config names is a gateway that had no part
+// in the turn.
+test("a run outside the gateway reports nothing", { skip: !POSIX }, async (t) => {
   const { outFile, plugin } = await renderPlugin(t);
-  const handlers = register(plugin, { config: { gateway: { port: 18789 } } });
-  handlers["gateway_start"]({ port: 19790 }, { port: 19790 });
-  handlers["session_start"]({ sessionId: "s1" }, { sessionId: "s1" });
-  const payloads = await recorded(outFile);
-  assert.equal(payloads.length, 2);
-  const byType = new Map(payloads.map((l) => [l.type, l]));
-  assert.equal(byType.get("gateway_start").gatewayPort, 19790, "the bound port wins");
-  assert.equal(
-    byType.get("session_start").gatewayPort,
-    19790,
-    "and is remembered for port-less hooks",
+  const handlers = register(plugin);
+  const failedTurn = () => {
+    const decision = handlers["before_agent_run"]({ runId: "r" }, { sessionId: "s" });
+    handlers["model_call_ended"]({ runId: "r", callId: "c", outcome: "error" }, {});
+    handlers["agent_end"]({ runId: "r", success: true }, { sessionId: "s" });
+    return decision;
+  };
+
+  assert.deepEqual(failedTurn(), { outcome: "pass" }, "the gate still passes the turn");
+  assert.deepEqual(await recorded(outFile), [], "its turn was booked on a gateway");
+
+  handlers["gateway_start"]({ port: PORT }, { port: PORT });
+  failedTurn();
+  assert.deepEqual(
+    (await recorded(outFile)).map((p) => [p.type, p.gatewayPort]).sort(),
+    [
+      ["agent_end", PORT],
+      ["before_agent_run", PORT],
+      ["gateway_start", PORT],
+    ],
+    "the gateway's own turn is reported, under the port it bound",
   );
 });
-
-test("port resolution defaults when neither env nor config names one", { skip: !POSIX }, async (t) => {
-  const { outFile, plugin } = await renderPlugin(t);
-  register(plugin)["session_start"]({ sessionId: "s" }, {});
-  assert.deepEqual((await recorded(outFile)).map((l) => l.gatewayPort), [DEFAULT_GATEWAY_PORT]);
-});
-
-// A bare `Number.parseInt` matches upstream's parser on plain digits and diverges on
-// every other form — it stops at the first non-digit, so `127.0.0.1:18902` became
-// port `127`, keying the mascot to a gateway nobody was running. `CONFIG_PORT` is
-// distinct from every expected value, so a fall-through can't be read as a parse.
-const CONFIG_PORT = 20100;
-for (const [raw, want, why] of /** @type {[string, number, string][]} */ ([
-  ["18902", 18902, "bare digits"],
-  ["  18902  ", 18902, "trimmed"],
-  ["127.0.0.1:18902", 18902, "host:port — the parseInt regression (was 127)"],
-  ["[::1]:18902", 18902, "bracketed IPv6"],
-  ["18902abc", CONFIG_PORT, "trailing garbage is not a port (was 18902)"],
-  ["a:b:18902", CONFIG_PORT, "two colons is not host:port"],
-  ["70000", CONFIG_PORT, "above the TCP max"],
-  ["0", CONFIG_PORT, "not positive"],
-  ["", CONFIG_PORT, "empty"],
-])) {
-  test(`env port form: ${JSON.stringify(raw)} ⇒ ${want} (${why})`, { skip: !POSIX }, async (t) => {
-    const { outFile, plugin } = await renderPlugin(t, { envPort: raw });
-    register(plugin, { config: { gateway: { port: CONFIG_PORT } } })["session_start"](
-      { sessionId: "s" },
-      {},
-    );
-    assert.deepEqual((await recorded(outFile)).map((l) => l.gatewayPort), [want]);
-  });
-}
 
 test("agent_end forwards the errored verdict, never the error string", { skip: !POSIX }, async (t) => {
   // Upstream builds `success` as `!aborted && !promptError`, so success:false alone
@@ -190,14 +176,14 @@ test("agent_end forwards the errored verdict, never the error string", { skip: !
   // carries `error`, so its PRESENCE is the signal; the string can embed prompt
   // content and must never leave the gateway.
   const { outFile, plugin } = await renderPlugin(t);
-  const handlers = register(plugin, { config: { gateway: { port: 18789 } } });
+  const handlers = registerInGateway(plugin);
   handlers["agent_end"](
     { runId: "r1", sessionId: "s1", success: false, error: "context overflow: my secret prompt" },
     {},
   );
   handlers["agent_end"]({ runId: "r2", sessionId: "s1", success: false }, {});
   handlers["agent_end"]({ runId: "r3", sessionId: "s1", success: true }, {});
-  const rows = await recorded(outFile);
+  const rows = await recordedSinceStart(outFile);
   assert.equal(rows.length, 3);
   const byRun = new Map(rows.map((r) => [r.runId, r]));
 
@@ -214,18 +200,12 @@ test("agent_end forwards the errored verdict, never the error string", { skip: !
   }
 });
 
-test("an out-of-range observed port is refused, keeping the resolved one", { skip: !POSIX }, async (t) => {
-  // pixtuoid's decoder REJECTS a payload whose port is unusable, so stamping a
-  // bogus value here would silently drop the mascot.
+test("an out-of-range port names no gateway", { skip: !POSIX }, async (t) => {
+  // pixtuoid's decoder rejects a payload whose port is unusable.
   const { outFile, plugin } = await renderPlugin(t);
-  const handlers = register(plugin, { config: { gateway: { port: 18999 } } });
-  const bogus = [0, -1, 65_536, 1.5, "19001", null];
-  for (const port of bogus) handlers["gateway_start"]({ port }, {});
-  assert.deepEqual(
-    (await recorded(outFile)).map((l) => l.gatewayPort),
-    Array(bogus.length).fill(18999),
-    "a bogus port was adopted",
-  );
+  const handlers = register(plugin);
+  for (const port of [0, -1, 65_536, 1.5, "19001", null]) handlers["gateway_start"]({ port }, {});
+  assert.deepEqual(await recorded(outFile), [], "a bogus port was adopted");
 });
 
 test("every forwarded hook keeps the shim contract", { skip: !POSIX }, async (t) => {
@@ -235,7 +215,7 @@ test("every forwarded hook keeps the shim contract", { skip: !POSIX }, async (t)
   assert.equal(module.default.id, id, "the export id must match the manifest id");
   assert.equal(module.default.name, name, "the export name must match the manifest name");
   const handlers = register(plugin);
-  for (const hook of FORWARDED) handlers[hook]({ reason: "shutdown" }, {});
+  for (const hook of FORWARDED) handlers[hook]({ reason: "shutdown", port: PORT }, {});
   const payloads = await recorded(outFile);
   assert.deepEqual(payloads.map((p) => p.type).sort(), [...FORWARDED].sort());
   await assertShimContract(SOURCE, argvFile, payloads);
@@ -246,7 +226,7 @@ test("every forwarded hook keeps the shim contract", { skip: !POSIX }, async (t)
 // that completes clears it, and the user's own abort is none.
 test("a run's last model call decides errored, and the call itself is never forwarded", { skip: !POSIX }, async (t) => {
   const { outFile, plugin } = await renderPlugin(t);
-  const handlers = register(plugin, { config: { gateway: { port: 18789 } } });
+  const handlers = registerInGateway(plugin);
   /**
    * @param {string} runId
    * @param {string} outcome
@@ -263,7 +243,7 @@ test("a run's last model call decides errored, and the call itself is never forw
   for (const runId of ["down", "retried", "aborted", "clean", "no-calls"]) {
     handlers["agent_end"]({ runId, sessionId: "s", success: true }, {});
   }
-  const rows = await recorded(outFile);
+  const rows = await recordedSinceStart(outFile);
   assert.deepEqual(
     rows.map((r) => r.type),
     Array(5).fill("agent_end"),
@@ -281,13 +261,13 @@ test("a run's last model call decides errored, and the call itself is never forw
 
 test("a run's failure is its own, and agent_end forgets it", { skip: !POSIX }, async (t) => {
   const { outFile, plugin } = await renderPlugin(t);
-  const handlers = register(plugin, { config: { gateway: { port: 18789 } } });
+  const handlers = registerInGateway(plugin);
   handlers["model_call_ended"]({ runId: "a", outcome: "error" }, {});
   // Shims finish in any order, so each end is told apart by its sessionId.
   handlers["agent_end"]({ runId: "b", sessionId: "b", success: true }, {});
   handlers["agent_end"]({ runId: "a", sessionId: "a-first", success: true }, {});
   handlers["agent_end"]({ runId: "a", sessionId: "a-again", success: true }, {});
-  const rows = await recorded(outFile);
+  const rows = await recordedSinceStart(outFile);
   assert.equal(rows.length, 3);
   assert.deepEqual(Object.fromEntries(rows.map((r) => [r.sessionId, r.errored])), {
     b: false,
@@ -299,7 +279,7 @@ test("a run's failure is its own, and agent_end forgets it", { skip: !POSIX }, a
 test("the failed-call ledger is bounded, the least recently called run first", { skip: !POSIX }, async (t) => {
   // A run upstream ends without `agent_end` never clears its entry.
   const { module, outFile, plugin } = await renderPlugin(t);
-  const handlers = register(plugin, { config: { gateway: { port: 18789 } } });
+  const handlers = registerInGateway(plugin);
   const cap = module.MAX_TRACKED_RUNS;
   assert.ok(Number.isInteger(cap) && cap > 0);
   const failed = (/** @type {string} */ runId) => handlers["model_call_ended"]({ runId, outcome: "error" }, {});
@@ -309,7 +289,7 @@ test("the failed-call ledger is bounded, the least recently called run first", {
   for (const runId of ["r0", "r1", "r2"]) {
     handlers["agent_end"]({ runId, success: true }, {});
   }
-  const rows = await recorded(outFile);
+  const rows = await recordedSinceStart(outFile);
   assert.equal(rows.length, 3);
   assert.deepEqual(
     Object.fromEntries(rows.map((r) => [r.runId, r.errored])),

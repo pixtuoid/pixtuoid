@@ -22,10 +22,14 @@
 // per host, each on its own base port, so the port is the runtime identity
 // pixtuoid keys a mascot on. `gateway_start`'s REAL bound port is the only
 // authoritative source — a `--port` override reaches NEITHER
-// `api.config.gateway.port` NOR `OPENCLAW_GATEWAY_PORT` — so it is adopted from
-// any hook that carries one. The registration-time resolution below is only the
-// fallback until then: a reload that first loads or replaces this plugin replays
-// `gateway_start` for it too
+// `api.config.gateway.port` NOR `OPENCLAW_GATEWAY_PORT` — and only a gateway's
+// process gets one. `openclaw agent exec` loads this plugin too, and runs a turn's
+// hooks in a process of its own
+// (https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/agent.md?plain=1#L39,
+// https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/agent.md?plain=1#L63),
+// so a port guessed there books that turn on a gateway that had no part in it.
+// Nothing is sent until a hook carries the port; a reload that first loads or
+// replaces this plugin replays `gateway_start` for it
 // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload.ts#L442,
 // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L210-L219,
 // https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/server-plugin-reload-cleanup.ts#L370-L383).
@@ -52,15 +56,11 @@ const HOOK_PATH = "{{HOOK_PATH_JSON}}";
 // below is the run's outcome, so nothing downstream can read the ambiguous one.
 const ALLOW = /** @type {const} */ (["runId", "sessionId"]);
 
-// OpenClaw's own `DEFAULT_GATEWAY_PORT`
-// (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/paths.ts#L283),
-// un-importable from here (see the module note).
-const DEFAULT_GATEWAY_PORT = 18789;
 const MAX_TCP_PORT = 65535;
 
-// The gateway's resolved port — the mascot's identity. Seeded at registration,
-// then UPGRADED in place the first time a hook hands us the real bound port.
-let gatewayPort = DEFAULT_GATEWAY_PORT;
+// The bound port of the gateway this process is, `null` while no hook has said so.
+/** @type {number | null} */
+let gatewayPort = null;
 
 /**
  * @param {unknown} n
@@ -70,41 +70,6 @@ function validPort(n) {
   return Number.isInteger(n) && /** @type {number} */ (n) > 0 && /** @type {number} */ (n) <= MAX_TCP_PORT;
 }
 
-// Mirrors upstream's `parseGatewayPortEnvValue`
-// (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/paths.ts#L328-L354)
-// form-for-form: bare digits,
-// bracketed IPv6 `[host]:port`, or a single-colon `host:port`. A plain
-// `Number.parseInt` is NOT a valid shortcut — it stops at the first non-digit, so
-// `OPENCLAW_GATEWAY_PORT=127.0.0.1:18902` parsed to `127`, silently keying the
-// mascot to a gateway that does not exist.
-/** @param {string | undefined} raw */
-function portFromEnvValue(raw) {
-  const trimmed = (raw ?? "").trim();
-  if (!trimmed) return null;
-  if (/^\d+$/.test(trimmed)) return validPort(Number(trimmed)) ? Number(trimmed) : null;
-  const bracketedIpv6 = trimmed.match(/^\[[^\]]+\]:(\d+)$/);
-  if (bracketedIpv6) {
-    const n = Number(bracketedIpv6[1]);
-    return validPort(n) ? n : null;
-  }
-  const firstColon = trimmed.indexOf(":");
-  if (firstColon <= 0 || firstColon !== trimmed.lastIndexOf(":")) return null;
-  const suffix = trimmed.slice(firstColon + 1);
-  if (!/^\d+$/.test(suffix)) return null;
-  return validPort(Number(suffix)) ? Number(suffix) : null;
-}
-
-/** @param {OpenClawPluginApi["config"] | undefined} config */
-function resolvePort(config) {
-  const fromEnv = portFromEnvValue(process.env.OPENCLAW_GATEWAY_PORT);
-  if (fromEnv !== null) return fromEnv;
-  const fromConfig = config && config.gateway && config.gateway.port;
-  if (validPort(fromConfig)) return fromConfig;
-  return DEFAULT_GATEWAY_PORT;
-}
-
-// Within one process the bound port never changes, so this only ever corrects
-// the registration-time fallback.
 /**
  * @param {HookEvent | undefined} ev
  * @param {HookContext | undefined} ctx
@@ -153,6 +118,7 @@ function noteModelCall(ev) {
 function forward(type, ev, ctx) {
   try {
     notePort(ev, ctx);
+    if (gatewayPort === null) return;
     /** @type {Record<string, unknown>} */
     const payload = { type };
     for (const k of ALLOW) {
@@ -166,7 +132,7 @@ function forward(type, ev, ctx) {
     payload.gatewayPort = gatewayPort;
     // Stamped on EVERY event, not just gateway_start, so a MID-ATTACH or reconnect
     // — where pixtuoid never observed gateway_start — can still adopt the live pid
-    // for its abrupt-down watch. The plugin runs IN the gateway process.
+    // for its abrupt-down watch.
     payload._pid = process.pid;
     // The run's verdict. `success: false` alone cannot call a gateway degraded:
     // upstream builds it as `!aborted && !promptError`
@@ -224,7 +190,6 @@ export default {
   name: "Pixtuoid",
   /** @param {OpenClawPluginApi} api */
   register(api) {
-    gatewayPort = resolvePort(api && api.config);
     observe(() => api.on("gateway_start", (ev, ctx) => forward("gateway_start", ev, ctx)));
     observe(() => api.on("gateway_stop", (ev, ctx) => forward("gateway_stop", ev, ctx)));
     observe(() => api.on("session_start", (ev, ctx) => forward("session_start", ev, ctx)));
