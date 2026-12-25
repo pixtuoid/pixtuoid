@@ -185,17 +185,6 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .collect()
         })
         .unwrap_or_default();
-    // The shared `assemble` no-managed message names the `_pixtuoid` sentinel
-    // Kimi can't carry, so word this one here.
-    if entries.is_empty() {
-        return SchemaParse::broken(format!(
-            "no managed pixtuoid hook entries in [[hooks]] (none runs the shim with the \
-             source marker `{}` / `{}` — the config was hand-edited or hooks were never \
-             installed)",
-            env_marker(),
-            flag_marker().trim()
-        ));
-    }
     let mut missing = Vec::new();
     let mut shim = ShimRef::Unknown;
     for ev in KIMI_EVENTS {
@@ -415,7 +404,7 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
-    fn verify_schema_passes_full_install_and_flags_missing_and_absent() {
+    fn verify_schema_passes_full_install_and_flags_missing() {
         use crate::install::verify::ShimRef;
         let full = merge_install("", CMD).unwrap().content;
         let sound = verify_schema(&full);
@@ -440,13 +429,6 @@ command = "terminal-notifier -message done"
                  config-schema change, orphaned them)",
                 absent.join(", ")
             )]
-        );
-
-        let none = verify_schema("[[hooks]]\nevent = \"Notification\"\ncommand = \"echo hi\"\n");
-        assert!(
-            none.issues.iter().any(|i| i.contains("--source kimi")),
-            "the no-managed message must name the command marker, not a sentinel, got {:?}",
-            none.issues
         );
     }
 
