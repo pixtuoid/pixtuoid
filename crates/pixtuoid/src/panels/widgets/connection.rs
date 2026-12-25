@@ -103,6 +103,7 @@ pub(crate) fn paint_connection_panel(
     } else if let Some(res) = result {
         // A result is read whole, wrapped, where the shed list leaves it the rows;
         // else it scrolls in one, keeping its head and the hint where one row would.
+        // ratatui drops the line breaks there, so they go first, as spaces.
         let room = Panel::max_inner_height(bounds, CONNECTION_POPUP_W, Some(&title))
             .map_or(0, usize::from)
             .saturating_sub(above.len() + around.len());
@@ -113,7 +114,7 @@ pub(crate) fn paint_connection_panel(
         if wrapped.len() <= room {
             wrapped
         } else {
-            scroll(res)
+            scroll(&crate::strip_control_chars(res))
         }
     } else if let Some((row, live)) = rows.get(selected) {
         scroll(&if let Some(op) = live.in_flight {

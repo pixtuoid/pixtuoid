@@ -291,7 +291,7 @@ pub(crate) fn load(path: &Path, warnings: &mut Vec<String>) -> AppConfig {
             warn_user(
                 warnings,
                 format!(
-                    "malformed config {} — ALL settings reset to defaults ({e})",
+                    "malformed config {} — ALL settings reset to defaults: {e}",
                     path.display()
                 ),
             );
@@ -332,7 +332,7 @@ where
     } else {
         let doc = contents.parse::<toml_edit::DocumentMut>().map_err(|e| {
             anyhow::anyhow!(
-                "refusing to rewrite {}: it exists but is not valid TOML ({e}); fix or delete it",
+                "refusing to rewrite {}: it exists but is not valid TOML; fix or delete it: {e}",
                 real_path.display()
             )
         })?;
@@ -342,7 +342,7 @@ where
         // still pass (forward-compat).
         toml::from_str::<AppConfig>(&contents).map_err(|e| {
             anyhow::anyhow!(
-                "refusing to rewrite {}: it exists but has invalid values ({e}); fix or delete it",
+                "refusing to rewrite {}: it exists but has invalid values; fix or delete it: {e}",
                 real_path.display()
             )
         })?;
