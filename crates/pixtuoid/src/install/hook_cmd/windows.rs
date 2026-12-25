@@ -24,8 +24,9 @@ pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
             || windows_hook_command(&path, source).is_ok_and(|written| command == written))
 }
 
-/// Whether `path` starts at a drive's root or a network share. `Path::is_absolute`
-/// answers for the OS it runs on alone.
+/// Whether `path` starts at a drive's root or a network share. `Path::is_absolute` goes by
+/// the rules of the OS it runs on
+/// (<https://doc.rust-lang.org/1.100.0/std/path/struct.Path.html#method.is_absolute>).
 fn is_absolute(path: &str) -> bool {
     match path.as_bytes() {
         [b'\\' | b'/', b'\\' | b'/', ..] => true,

@@ -165,7 +165,7 @@ fn managed_entry(event: &str, hook_cmd: &str) -> toml_edit::Table {
 }
 
 /// Install-schema verification: every `KIMI_EVENTS` event still has a managed
-/// `[[hooks]]` entry (detected by the command marker, not a sentinel), and the
+/// `[[hooks]]` entry (detected by [`is_managed_command`], not a sentinel), and the
 /// shim path extracted for `install::verify_target` to stat.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
@@ -189,8 +189,8 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     // Kimi can't carry, so word this one here.
     if entries.is_empty() {
         return SchemaParse::broken(format!(
-            "no managed pixtuoid hook entries in [[hooks]] (the pixtuoid source marker \
-             `{}` / `{}` is absent — the config was hand-edited or hooks were never \
+            "no managed pixtuoid hook entries in [[hooks]] (none runs the shim with the \
+             source marker `{}` / `{}` — the config was hand-edited or hooks were never \
              installed)",
             env_marker(),
             flag_marker().trim()
