@@ -10,26 +10,28 @@
 //!   regex, and a malformed one never runs, blocking the gating PreToolUse
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L1076-L1077>,
 //!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/unevaluable.go#L62-L88>).
-//! - `timeout` is in MILLISECONDS, and on the gating PreToolUse a TIMEOUT BLOCKS
-//!   the user's tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L146-L147>, `#L958-L971`).
-//! - EXEC form (`args` present): a command with neither `args` nor `shellCommand`
-//!   that is not an absolute path resolves inside the plugin root
-//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L403-L411>,
-//!   <https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_posix_script.go#L26-L30>),
-//!   so a shell-form `PIXTUOID_SOURCE=reasonix '<shim>'` would never run.
+//! - `timeout` is OMITTED: it is in MILLISECONDS, and running past it BLOCKS the
+//!   user's prompt or tool call (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/hook.go#L146-L147>, `#L967-L970`).
+//! - SHELL form: a hook that can't START blocks them too (`#L962-L965`), so exec
+//!   form would refuse every one once the shim is gone, while a shell exits
+//!   non-zero, which only warns. Without `shell`, a command that is no absolute path
+//!   resolves inside the plugin root
+//!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/internal/ext/hook/windows_posix_script.go#L26-L30>).
 //! - No `_pixtuoid` sentinel: a v2 manifest rejects unknown fields
 //!   (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L446-L447>).
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use pixtuoid_core::source::reasonix::SOURCE_NAME;
 use serde_json::{Value, json};
 
+use crate::install::hook_cmd::{SOURCE_FLAG, shell_hook_command};
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef};
+use crate::install::verify::{SchemaParse, ShimRef, shell_shim_ref};
 
 /// Events we register == events we decode, enforced by
 /// `every_registered_reasonix_event_decodes` below. PostToolUseFailure /
@@ -214,22 +216,22 @@ pub(crate) fn detect_installed() -> bool {
         || pixtuoid_core::platform::go_user_home_dir().is_some_and(|h| h.join(HOME_DIR).exists())
 }
 
-/// The shim's absolute path, exec form; the source rides as `--source` in `args`.
+/// The shell [`shell_hook_command`] writes for: `auto` is `sh` on Unix, but Git Bash
+/// or PowerShell on Windows
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L380-L383>).
+const SHELL: &str = if cfg!(windows) { "cmd" } else { "auto" };
+
 /// Err on non-UTF-8 (prevents the to_string_lossy dead-hook).
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Reasonix always
     // embeds the absolute path, so the flag changes nothing here.
-    merge::hook_path_str(resolved).map(str::to_string)
+    shell_hook_command(merge::hook_path_str(resolved)?, SOURCE_NAME)
 }
 
 pub(crate) fn render_manifest(hook_cmd: &str) -> Result<String> {
     let entry = json!({
         "command": hook_cmd,
-        "args": [
-            crate::install::hook_cmd::SOURCE_FLAG.trim(),
-            pixtuoid_core::source::reasonix::SOURCE_NAME,
-        ],
-        "timeout": 1000,
+        "shell": SHELL,
         "description": "pixtuoid visualizer",
     });
     let mut doc = manifest();
@@ -248,9 +250,18 @@ fn manifest() -> Value {
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
-    host_plugin::verify_hooks(content, HOOKS_AT, REASONIX_EVENTS, |c| {
-        ShimRef::Absolute(PathBuf::from(c))
-    })
+    host_plugin::verify_hooks(content, HOOKS_AT, REASONIX_EVENTS, shim_ref)
+}
+
+/// Exec form, as v0.20.0 to v0.24.0 wrote it, is the bare path, which
+/// [`shell_shim_ref`] would cut at a space before a launch rewrites it.
+fn shim_ref(command: &str) -> ShimRef {
+    let path = Path::new(command);
+    if path.is_absolute() && !command.contains(SOURCE_FLAG) {
+        ShimRef::Absolute(path.to_path_buf())
+    } else {
+        shell_shim_ref(command)
+    }
 }
 
 pub(crate) fn installed_shim(content: &str) -> ShimRef {
@@ -502,14 +513,21 @@ mod tests {
     }
 
     #[test]
-    fn every_event_execs_the_shim_with_its_source_and_reads_it_back() {
-        let shim = if cfg!(windows) {
-            r"C:\Program Files\pixtuoid-hook.exe"
+    fn every_event_runs_the_shim_through_a_shell_and_reads_it_back() {
+        let (shim, command, shell) = if cfg!(windows) {
+            (
+                r"C:\tools\pixtuoid-hook.exe",
+                r"C:\tools\pixtuoid-hook.exe --source reasonix",
+                "cmd",
+            )
         } else {
-            "/Users/Jane Doe/bin/pixtuoid-hook"
+            (
+                "/Users/Jane Doe/bin/pixtuoid-hook",
+                "PIXTUOID_SOURCE=reasonix '/Users/Jane Doe/bin/pixtuoid-hook'",
+                "auto",
+            )
         };
         let cmd = hook_command(Path::new(shim), false).unwrap();
-        assert_eq!(cmd, shim, "exec form: the bare path, spaces and all");
         let rendered = render_manifest(&cmd).unwrap();
         let doc: Value = serde_json::from_str(&rendered).unwrap();
         assert_eq!(doc["apiVersion"], json!("reasonix.io/plugin/v2"));
@@ -526,9 +544,8 @@ mod tests {
             assert_eq!(
                 hooks[*ev],
                 json!([{
-                    "command": shim,
-                    "args": ["--source", "reasonix"],
-                    "timeout": 1000,
+                    "command": command,
+                    "shell": shell,
                     "description": "pixtuoid visualizer",
                 }]),
                 "{ev}"
@@ -537,6 +554,22 @@ mod tests {
         let v = verify_schema(&rendered);
         assert!(v.issues.is_empty(), "{:?}", v.issues);
         assert_eq!(v.shim, ShimRef::Absolute(PathBuf::from(shim)));
+    }
+
+    #[test]
+    fn an_exec_form_manifest_a_release_wrote_gives_back_its_whole_shim_path() {
+        let shim = if cfg!(windows) {
+            r"C:\Users\Jane Doe\bin\pixtuoid-hook.exe"
+        } else {
+            "/Users/Jane Doe/bin/pixtuoid-hook"
+        };
+        let entry = json!({ "command": shim, "args": ["--source", "reasonix"], "timeout": 1000 });
+        let mut doc = manifest();
+        doc["contributes"] = json!({ "hooks": host_plugin::hooks_map(REASONIX_EVENTS, &entry) });
+        assert_eq!(
+            installed_shim(&doc.to_string()),
+            ShimRef::Absolute(PathBuf::from(shim))
+        );
     }
 
     #[test]
