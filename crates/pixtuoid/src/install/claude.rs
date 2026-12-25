@@ -32,6 +32,9 @@ pub(crate) const EVENTS: &[&str] = &[
 
 /// The settings key a user-scope install is recorded under.
 const ENABLED_PLUGINS: &str = "enabledPlugins";
+/// The one `claude plugin marketplace add` declares a local marketplace's dir under
+/// (<https://code.claude.com/docs/en/settings-reference#extraknownmarketplaces>).
+const MARKETPLACES: &str = "extraKnownMarketplaces";
 /// The `claude plugin` subcommand that installs one.
 const INSTALL: &str = "install";
 
@@ -132,7 +135,7 @@ fn register(config: &Path) -> Result<()> {
 fn unregister(config: &Path) -> Result<Unregistered> {
     if CLI.locate().is_none() {
         // Disabled is still installed: its marketplace must outlive it.
-        if plugin_entry()?.is_some() {
+        if plugin_entry(&read_settings(&settings_path()?)?).is_some() {
             tracing::warn!("claude not on PATH; leaving the pixtuoid plugin registered");
             return Ok(Unregistered::Unreachable);
         }
@@ -167,13 +170,21 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 /// Read where Claude Code records a user-scope install as enabled
 /// (<https://code.claude.com/docs/en/plugins/install#choose-an-install-scope>) — the settings
 /// file, not `claude plugin list`, which costs a CLI start per check.
-fn is_registered() -> Result<bool> {
-    Ok(plugin_entry()? == Some(true))
+fn is_registered(config: &Path) -> Result<bool> {
+    let settings = read_settings(&settings_path()?)?;
+    if plugin_entry(&settings) != Some(true) {
+        return Ok(false);
+    }
+    let (_, root) = host_plugin::layout(config, host_plugin::HOOKS_FILE)?;
+    match settings[MARKETPLACES][NAME]["source"]["path"].as_str() {
+        Some(added_from) => Ok(!host_plugin::moved_from(added_from, root)?),
+        None => Ok(true),
+    }
 }
 
 /// The plugin's `enabledPlugins` value: `Some(false)` is installed but disabled.
-fn plugin_entry() -> Result<Option<bool>> {
-    Ok(read_settings(&settings_path()?)?[ENABLED_PLUGINS][host_plugin::plugin_id()].as_bool())
+fn plugin_entry(settings: &Value) -> Option<bool> {
+    settings[ENABLED_PLUGINS][host_plugin::plugin_id()].as_bool()
 }
 
 /// `Null` for a missing or empty file.

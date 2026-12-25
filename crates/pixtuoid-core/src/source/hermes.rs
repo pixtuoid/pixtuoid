@@ -104,12 +104,18 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 /// with `HERMES_DATA_DIR_SUFFIX` appended literally
 /// (`website/docs/reference/environment-variables.md:894`).
 ///
-/// Hermes PROFILES are applied out-of-band and are deliberately not mirrored:
-/// each CLI's resolver is mirrored on its OWN axes, never a generic union.
+/// Then the profile a bare `hermes` command would run in: a connect both writes
+/// files here and runs such commands.
 pub fn hermes_home() -> Option<PathBuf> {
     let raw = crate::platform::path_env_trimmed(HOME_ENV);
     let from_env = raw.is_some();
-    let dir = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
+    let root = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
+    let names_a_profile = from_env && root.parent().is_some_and(|p| p.ends_with(PROFILES_DIR));
+    let dir = if names_a_profile {
+        root
+    } else {
+        active_profile_home(root)
+    };
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
     // from another of `hermes_home_inputs`, and naming an unset var as the cause
     // sends the reader chasing the wrong one (#881 review).
@@ -119,6 +125,23 @@ pub fn hermes_home() -> Option<PathBuf> {
         dir
     })
 }
+
+/// `root`, or the home of the profile `hermes profile use` last chose in it, as
+/// every `hermes` command resolves it
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L380-L400>,
+/// <https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L388-L393>).
+/// A profile that is gone gets no fallback: `hermes` refuses to run there, and says why.
+fn active_profile_home(root: PathBuf) -> PathBuf {
+    let chosen = std::fs::read_to_string(root.join("active_profile")).unwrap_or_default();
+    let name = chosen.strip_prefix('\u{feff}').unwrap_or(&chosen);
+    let name = name.trim().to_lowercase();
+    if name.is_empty() || name == "default" {
+        return root;
+    }
+    root.join(PROFILES_DIR).join(name)
+}
+
+const PROFILES_DIR: &str = "profiles";
 
 /// Pure precedence core, separated so the Windows arm is unit-testable on any
 /// host: `HERMES_HOME` arrives trimmed from the read boundary, and `var` reads
@@ -699,6 +722,28 @@ mod tests {
             windows,
             &crate::platform::python::test_env(pairs),
         )
+    }
+
+    #[test]
+    fn hermes_home_is_the_active_profiles_as_a_hermes_command_resolves_it() {
+        let root = tempfile::tempdir().unwrap();
+        let coder = root.path().join("profiles").join("coder");
+        let at = |home: &std::path::Path| {
+            temp_env::with_var("HERMES_HOME", Some(home), hermes_home).unwrap()
+        };
+        assert_eq!(at(root.path()), root.path(), "no profile was ever chosen");
+        for (active, home) in [
+            ("coder\n", coder.as_path()),
+            ("\u{feff} Coder ", &coder),
+            ("", root.path()),
+            ("Default", root.path()),
+        ] {
+            std::fs::write(root.path().join("active_profile"), active).unwrap();
+            assert_eq!(at(root.path()), home, "{active:?}");
+        }
+        std::fs::write(root.path().join("active_profile"), "coder").unwrap();
+        let work = root.path().join("profiles").join("work");
+        assert_eq!(at(&work), work, "a home that is a profile's stands");
     }
 
     /// hermes's `expanduser(expandvars(raw))`, in either flavour, so a

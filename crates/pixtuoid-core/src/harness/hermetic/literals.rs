@@ -1006,6 +1006,8 @@ mod tests {
         literal("grok.rs", "task_complete", IGNORE_ARM),
         item("hermes.rs", "KEYS", LABEL_DETAIL),
         item("hermes.rs", "resolve_hermes_home", PATH_AXIS),
+        item("hermes.rs", "active_profile_home", PATH_AXIS),
+        item("hermes.rs", "PROFILES_DIR", PATH_AXIS),
         item("hermes.rs", "HOME_ENV", PATH_AXIS),
         item("hermes.rs", "LOCAL_APP_DATA", PATH_AXIS),
         item("omp.rs", "classify_path", PATH_AXIS),

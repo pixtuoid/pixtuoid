@@ -133,7 +133,7 @@ pub(crate) fn verify_target(
     let owned = (t.primary.owned_files())
         .and_then(|files| verify_owned_drift(t, files, path, &mut issues, &mut notes));
     if let Some(host) = t.host() {
-        match (host.is_registered)() {
+        match (host.is_registered)(path) {
             // A launch re-copies nothing from files that give back no shim (`converge`).
             Ok(true) => match (host.copy())
                 .filter(|_| !matches!(owned, Some(OwnedState::Unknown)))
@@ -792,9 +792,6 @@ fn strip_needed(
     uninstall: impl Fn(&str) -> Result<target::MergeOutcome>,
     path: &std::path::Path,
 ) -> Result<bool> {
-    if !target::config_present(path) {
-        return Ok(false);
-    }
     let content = io::read_config(path).map_err(|e| anyhow::anyhow!(unreadable(path, &e)))?;
     Ok(strip_outcome(uninstall, path, &content)?.changed)
 }

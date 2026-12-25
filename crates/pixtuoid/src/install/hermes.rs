@@ -139,7 +139,7 @@ fn register(config: &Path) -> Result<()> {
     let dir = plugin_dir(config)?;
     let manifest_path = dir.join(MANIFEST);
     let fresh = !manifest_path.exists();
-    let reload_due = is_registered()? || reload_pending()?;
+    let reload_due = is_registered(config)? || reload_pending()?;
     io::write_config_atomic(&manifest_path, &manifest())?;
     let registered = if reload_due {
         reload()
@@ -222,7 +222,7 @@ fn is_ours(plugin: &str) -> bool {
 }
 
 /// Read-only, so a status check starts no CLI.
-fn is_registered() -> Result<bool> {
+fn is_registered(_config: &Path) -> Result<bool> {
     let root = parse_root_mapping(&io::read_config(&config_path()?)?)?;
     let listed = root
         .get(&ystr(PLUGINS))
@@ -353,6 +353,7 @@ mod tests {
     fn is_registered_reads_hermes_own_enabled_list() {
         let home = tempfile::TempDir::new().unwrap();
         temp_env::with_var("HERMES_HOME", Some(home.path()), || {
+            let is_registered = || is_registered(&default_config_path().unwrap());
             let config = home.path().join("config.yaml");
             assert!(!is_registered().unwrap(), "no config.yaml");
             for (content, want) in [

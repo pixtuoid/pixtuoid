@@ -171,12 +171,6 @@ pub(crate) fn hook_sibling_name() -> String {
     format!("{HOOK_BIN}{}", std::env::consts::EXE_SUFFIX)
 }
 
-/// APPENDS `.suffix` to the full filename — never `with_extension`, which
-/// truncates at the last dot (corrupting `config.local.toml` into `config.lock`).
-fn sibling(target: &Path, suffix: &str) -> PathBuf {
-    PathBuf::from(format!("{}.{}", target.display(), suffix))
-}
-
 /// Make a rename onto `path` durable: [fsync(2)] on the file "does not
 /// necessarily ensure that the entry in the directory containing the file has
 /// also reached disk", so the parent is synced too. Windows has no directory
@@ -215,10 +209,12 @@ pub(crate) fn read_config(path: &Path) -> Result<String> {
 
 /// `target` must already be symlink-resolved (or be a plain path).
 fn read_resolved(target: &Path) -> Result<String> {
-    if !target.exists() {
-        return Ok(String::new());
-    }
-    std::fs::read_to_string(target).with_context(|| format!("reading {}", target.display()))
+    let text = match std::fs::read_to_string(target) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        read => read.with_context(|| format!("reading {}", target.display()))?,
+    };
+    // An editor's byte order mark, which no parser of these configs takes.
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
 }
 
 /// Rename `from` onto `to`, with a Windows-only bounded retry: `fs::rename` onto
@@ -305,7 +301,7 @@ pub(crate) struct ConfigLock {
 pub(crate) fn lock_config(path: &Path) -> Result<ConfigLock> {
     let target = resolve_symlink(path);
     create_parent(&target)?;
-    let lock_path = sibling(&target, "lock");
+    let lock_path = target.with_added_extension("lock");
     let file = open_lock_sidecar(&lock_path)
         .with_context(|| format!("opening {}", lock_path.display()))?;
     match file.try_lock() {
@@ -394,7 +390,7 @@ impl ConfigLock {
     /// user-tightened settings.json (API keys) is never widened, and a fresh
     /// file defaults tight rather than umask-default.
     pub(crate) fn write_atomic(&self, contents: &str) -> Result<()> {
-        let tmp = sibling(&self.target, "tmp");
+        let tmp = self.target.with_added_extension("tmp");
         let at_tmp = || format!("writing {}", tmp.display());
         {
             let mut f = create_hardened_tmp(&tmp).with_context(at_tmp)?;
@@ -1033,13 +1029,13 @@ mod tests {
         let err = chain(lock_config(&parent.join("c.json")).map(drop));
         names(&err, "creating", &parent);
         let locked = dir.path().join("locked.json");
-        std::fs::create_dir(sibling(&locked, "lock")).unwrap();
+        std::fs::create_dir(locked.with_added_extension("lock")).unwrap();
         let err = chain(lock_config(&locked).map(drop));
-        names(&err, "opening", &sibling(&locked, "lock"));
+        names(&err, "opening", &locked.with_added_extension("lock"));
         let tmp = dir.path().join("tmp.json");
-        std::fs::create_dir(sibling(&tmp, "tmp")).unwrap();
+        std::fs::create_dir(tmp.with_added_extension("tmp")).unwrap();
         let err = chain(lock_config(&tmp).unwrap().write_atomic("{}"));
-        names(&err, "writing", &sibling(&tmp, "tmp"));
+        names(&err, "writing", &tmp.with_added_extension("tmp"));
         let target = dir.path().join("dir.json");
         std::fs::create_dir_all(target.join("kept")).unwrap();
         let guard = lock_config(&target).unwrap();
@@ -1066,7 +1062,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let target = dir.path().join("settings.json");
         std::fs::write(&target, "{}").unwrap();
-        let lock_path = sibling(&target, "lock");
+        let lock_path = target.with_added_extension("lock");
         let decoy = dir.path().join("decoy");
         std::fs::write(&decoy, "x").unwrap();
         std::os::unix::fs::symlink(&decoy, &lock_path).unwrap();
@@ -1162,6 +1158,27 @@ mod tests {
         assert_eq!(read_config(&dir.path().join("nope.json")).unwrap(), "");
     }
 
+    /// Only a missing file is an absent config.
+    #[cfg(unix)]
+    #[test]
+    fn a_config_nobody_can_look_at_is_an_error() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        let p = file.join("config.json");
+        let err = read_config(&p).unwrap_err().to_string();
+        assert_eq!(err, format!("reading {}", p.display()));
+        assert!(crate::install::target::config_present(&p));
+    }
+
+    #[test]
+    fn read_config_drops_a_byte_order_mark() {
+        let dir = TempDir::new().unwrap();
+        let p = dir.path().join("bom.json");
+        std::fs::write(&p, "\u{feff}{}").unwrap();
+        assert_eq!(read_config(&p).unwrap(), "{}");
+    }
+
     #[test]
     fn read_config_empty_file_returns_empty_string() {
         let dir = TempDir::new().unwrap();
@@ -1199,7 +1216,7 @@ mod tests {
         std::fs::write(&target, "{}").unwrap();
         let victim = dir.path().join("victim");
         std::fs::write(&victim, "PRECIOUS").unwrap();
-        std::os::unix::fs::symlink(&victim, sibling(&target, "tmp")).unwrap();
+        std::os::unix::fs::symlink(&victim, target.with_added_extension("tmp")).unwrap();
 
         lock_config(&target)
             .unwrap()
@@ -1226,7 +1243,7 @@ mod tests {
         std::fs::write(&target, "{}").unwrap();
         let victim = dir.path().join("victim");
         std::fs::write(&victim, "PRECIOUS").unwrap();
-        std::fs::hard_link(&victim, sibling(&target, "tmp")).unwrap();
+        std::fs::hard_link(&victim, target.with_added_extension("tmp")).unwrap();
 
         lock_config(&target)
             .unwrap()
@@ -1365,11 +1382,17 @@ mod tests {
         );
     }
 
+    /// Linux's filesystems take such a name, macOS's refuse it.
+    #[cfg(target_os = "linux")]
     #[test]
-    fn lock_and_tmp_names_use_string_append() {
-        let p = Path::new("config.local.toml");
-        assert_eq!(sibling(p, "lock"), Path::new("config.local.toml.lock"));
-        assert_eq!(sibling(p, "tmp"), Path::new("config.local.toml.tmp"));
+    fn a_config_under_a_home_that_is_not_utf8_is_written() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = TempDir::new().unwrap();
+        let home = dir.path().join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
+        std::fs::create_dir(&home).unwrap();
+        let p = home.join("config.local.toml");
+        write_config_atomic(&p, "a = 1").unwrap();
+        assert_eq!(read_config(&p).unwrap(), "a = 1");
     }
 
     #[test]

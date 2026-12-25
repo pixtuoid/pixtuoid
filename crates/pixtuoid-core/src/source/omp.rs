@@ -346,23 +346,18 @@ fn omp_config_root(env: &OmpEnv, profile: Option<&str>) -> Option<PathBuf> {
 fn resolve_omp_agent_dir_parts(env: &OmpEnv) -> Option<(PathBuf, bool, Option<String>)> {
     let profile = resolve_profile(env);
     let default_agent = omp_config_root(env, profile.as_deref())?.join(AGENT_SUBDIR);
-    if profile.is_some() {
-        return Some((default_agent, true, profile));
-    }
     let override_dir = env.agent_dir.clone().filter(|v| {
         let derived = normalize_profile_name(env.pi_profile_live.as_deref())
             .and_then(|p| omp_config_root(env, Some(&p)))
             .map(|r| r.join(AGENT_SUBDIR));
-        derived.is_none_or(|d| *v != d)
+        profile.is_none() && derived.is_none_or(|d| *v != d)
     });
-    match override_dir {
-        Some(v) => Some((
-            crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
-            false,
-            profile,
-        )),
-        None => Some((default_agent, true, profile)),
-    }
+    let agent_dir = override_dir.map_or_else(
+        || default_agent.clone(),
+        |v| crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
+    );
+    let is_default = agent_dir == default_agent;
+    Some((agent_dir, is_default, profile))
 }
 
 fn resolve_omp_agent_dir(env: &OmpEnv) -> Option<PathBuf> {
@@ -2510,6 +2505,15 @@ mod tests {
             ),
             Some(PathBuf::from("/custom/agent/sessions")),
             "an agent-dir override makes isDefault false, which disables XDG"
+        );
+        assert_eq!(
+            resolve_omp_sessions_dir(
+                &env(Some("/xdg"), None, Some("/home/u/.omp/agent")),
+                true,
+                &exists("/xdg/omp")
+            ),
+            Some(PathBuf::from("/xdg/omp/sessions")),
+            "an override that names the default dir is the default"
         );
         assert_eq!(
             resolve_omp_sessions_dir(
