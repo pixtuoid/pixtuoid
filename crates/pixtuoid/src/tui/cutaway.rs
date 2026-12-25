@@ -21,6 +21,7 @@ use pixtuoid_scene::look::Picture;
 use pixtuoid_scene::screen::Admit;
 use pixtuoid_scene::sprite::format::Density;
 use pixtuoid_scene::sprite::{Rgb, RgbBuffer};
+use ratatui::backend::WindowSize;
 use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::layout::{Position, Rect};
 
@@ -174,12 +175,12 @@ impl TileCutaway {
         }
     }
 
-    /// Fit the office over `scene`'s cells under a window whose cell reads
-    /// `window`; `None` while the cell has no [`cutaway_fit`], when classic paints.
+    /// Fit the office over `scene`'s cells in a `window`; `None` while its cell
+    /// has no [`cutaway_fit`], when classic paints.
     /// Every frame fits, a refused one too: any change re-sends every tile,
     /// since a resize clears the screen ratatui redraws, a new cell cuts a new
     /// grid, and classic paints over the image.
-    pub(crate) fn fit_to(&mut self, scene: Rect, window: Option<CellSize>) -> Option<Fitted> {
+    pub(crate) fn fit_to(&mut self, scene: Rect, window: Option<WindowSize>) -> Option<Fitted> {
         let cell = self.cell_under(window);
         let Some(fit) = cutaway_fit(cell, scene.as_size(), self.density) else {
             self.fitted = None;
@@ -198,25 +199,27 @@ impl TileCutaway {
         Some(fitted)
     }
 
-    /// The plan's cell, the terminal's answer where it gave one (as
-    /// [`crate::graphics::probe`] ranks them), until a font zoom moves the
-    /// window's cell from what it read on the first frame.
-    fn cell_under(&mut self, window: Option<CellSize>) -> CellSize {
+    /// The plan's cell, as [`crate::graphics::probe`] reads it, until a font
+    /// zoom moves the window's from what it read on the first frame to one the
+    /// plan's doesn't [explain](CellSize::explains).
+    fn cell_under(&mut self, window: Option<WindowSize>) -> CellSize {
         self.saw_window(window);
         self.cell_at(window)
     }
 
     /// [`Self::cell_under`] once its baseline is read.
-    fn cell_at(&self, window: Option<CellSize>) -> CellSize {
-        match window {
-            Some(cell) if Some(cell) != self.first_window => cell,
+    fn cell_at(&self, window: Option<WindowSize>) -> CellSize {
+        let read = window.and_then(CellSize::of_window);
+        let explained = window.is_some_and(|w| self.planned.explains(w));
+        match read {
+            Some(cell) if read != self.first_window && !explained => cell,
             _ => self.planned,
         }
     }
 
-    /// The office it lays out over `scene` under a window whose cell reads
-    /// `window`, or, where that cell has no fit, the last office it fit.
-    pub(crate) fn seat_office(&mut self, scene: Rect, window: Option<CellSize>) -> Size {
+    /// The office it lays out over `scene` in a `window`, or, where its cell
+    /// has no fit, the last office it fit.
+    pub(crate) fn seat_office(&mut self, scene: Rect, window: Option<WindowSize>) -> Size {
         self.saw_window(window);
         if let Some(fit) = cutaway_fit(self.cell_at(window), scene.as_size(), self.density) {
             self.seats = fit.logical();
@@ -226,9 +229,9 @@ impl TileCutaway {
 
     /// The window's cell this frame: the first one read is the baseline a
     /// font zoom moves from.
-    pub(crate) fn saw_window(&mut self, window: Option<CellSize>) {
+    pub(crate) fn saw_window(&mut self, window: Option<WindowSize>) {
         if self.first_window.is_none() {
-            self.first_window = window;
+            self.first_window = window.and_then(CellSize::of_window);
         }
     }
 

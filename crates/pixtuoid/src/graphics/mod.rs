@@ -17,6 +17,7 @@ use pixtuoid_scene::layout::Size;
 use pixtuoid_scene::look::LookKind;
 use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::sprite::format::Density;
+use ratatui::backend::WindowSize;
 use ratatui::layout::Size as TermSize;
 
 /// String Terminator: ends any APC or DCS a cut-short write left open.
@@ -194,8 +195,11 @@ pub(crate) struct CellSize {
 }
 
 impl CellSize {
-    /// The cell of a `window`, `None` where it reports no pixels.
-    pub(crate) fn of_window(window: ratatui::backend::WindowSize) -> Option<Self> {
+    /// A `window`'s pixels divided among its cells, `None` where it reports
+    /// none: a pixel too tall where a window counts what is left below its last
+    /// row and that is a pixel or more for each, as Ghostty's may
+    /// (<https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/renderer/size.zig#L40-L44>).
+    pub(crate) fn of_window(window: WindowSize) -> Option<Self> {
         let (cells, px) = (window.columns_rows, window.pixels);
         if cells.width == 0 || cells.height == 0 || px.width == 0 || px.height == 0 {
             return None;
@@ -204,6 +208,17 @@ impl CellSize {
             w: px.width / cells.width,
             h: px.height / cells.height,
         })
+    }
+
+    /// Whether a `window` holds its cells at this size and not one more, so
+    /// whatever it counts past its last ones is no part of a cell.
+    pub(crate) fn explains(self, window: WindowSize) -> bool {
+        let (cells, px) = (window.columns_rows, window.pixels);
+        let along = |cell: u16, cells: u16, px: u16| {
+            let [cell, cells, px] = [cell, cells, px].map(u32::from);
+            (cell * cells..cell * (cells + 1)).contains(&px)
+        };
+        along(self.w, cells.width, px.width) && along(self.h, cells.height, px.height)
     }
 }
 
