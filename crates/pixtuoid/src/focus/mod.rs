@@ -324,6 +324,7 @@ mod tests {
         let paths = temp_env::with_vars(
             [
                 ("HOME", Some(home.path())),
+                ("PI_CODING_AGENT_DIR", None),
                 ("CLAUDE_CONFIG_DIR", Some(cc.as_path())),
                 ("CODEX_HOME", Some(codex.as_path())),
             ],
