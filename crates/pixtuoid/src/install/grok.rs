@@ -132,8 +132,11 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
         }
         // No such short form: the spelling PowerShell, grok's default shell, runs
         // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/shell.rs#L66-L87>).
-        // Under `GROK_SHELL=cmd` grok hands cmd the command as one argument, its quotes
-        // escaped, so no quoted path runs there: the accepted residual.
+        // Under `GROK_SHELL=cmd` grok hands cmd the command as one argument
+        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-config/src/shell.rs#L296-L300>),
+        // whose quotes Rust escapes
+        // (<https://doc.rust-lang.org/std/os/windows/process/trait.CommandExt.html#tymethod.raw_arg>),
+        // so no quoted path runs there: the accepted residual.
         crate::install::hook_cmd::windows_word(path)
     }
 }

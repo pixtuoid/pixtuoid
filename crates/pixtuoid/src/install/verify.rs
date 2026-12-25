@@ -189,9 +189,9 @@ pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
     // The Unix form's shim is the shell word its first quote opens, split as
     // `/bin/sh` splits it, so what follows that word is an argument, whatever it
     // spells. An apostrophe in a Windows path opens none: the unquoted form holds no
-    // ASCII whitespace, and in the quoted one the path's closing `"` stays unpaired,
-    // which `split` refuses.
+    // ASCII whitespace, and the quoted one has a `"` before it.
     if let Some(start) = command.find('\'')
+        && !command[..start].contains('"')
         && command[..start]
             .chars()
             .next_back()

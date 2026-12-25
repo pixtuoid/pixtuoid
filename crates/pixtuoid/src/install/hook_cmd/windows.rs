@@ -26,13 +26,15 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 ///   (<https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cmd#remarks>),
 ///   and is a string to PowerShell, not a command
 ///   (<https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_operators#call-operator->).
-/// - Quotes don't stop cmd expanding a `%NAME%` that is set, or, where the registry
-///   turns delayed expansion on, a `!NAME!` (<https://stackoverflow.com/a/4095133>,
-///   phases 1 and 5): the accepted residual, a directory named after a variable.
+/// - Quotes don't stop cmd expanding a `%NAME%` that is set, or taking any `!` as syntax
+///   where the registry turns delayed expansion on
+///   (<https://stackoverflow.com/a/4095133>, phases 1 and 5): the accepted residual.
 /// - A `$` needs nothing: PowerShell expands none in a command's name
 ///   (<https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/Parser.cs#L6363>).
-///   A backtick, a curly double quote and an unclosed `$(` it still reads as syntax, and
-///   cmd would take any escape of one as part of the path.
+///   A backtick, a curly double quote and an unclosed `$(` are still syntax to it
+///   (<https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2449-L2515>,
+///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L281>),
+///   and cmd would take any escape of one as part of the path.
 #[cfg_attr(
     all(not(windows), not(test)),
     expect(dead_code, reason = "only the Windows installer calls it off test")
@@ -42,7 +44,7 @@ pub(crate) fn windows_word(path: &str) -> Result<String> {
     // (<https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file#naming-conventions>),
     // but an override can name a missing file, and one of these would end the quoted
     // path or the line.
-    if let Some(bad) = path.chars().find(|c| *c == '"' || c.is_control()) {
+    if let Some(bad) = path.chars().find(|c| matches!(c, '"' | '\0'..='\x1F')) {
         anyhow::bail!(
             "the hook binary path {} contains {bad:?}, which no Windows file name can; \
              check {}",
@@ -149,6 +151,8 @@ mod tests {
             "Bob's 'JD' O'Brien",
             "my --source dir",
             "Jo\u{3000}\u{A0}Do",
+            "Dev 'new' #2",
+            "Jos\u{C3}\u{81}",
         ] {
             let path = format!(r"C:\{dir}\pixtuoid-hook.exe");
             let command = windows_hook_command(&path, "codewhale").unwrap();

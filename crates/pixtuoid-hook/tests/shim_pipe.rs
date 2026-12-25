@@ -170,10 +170,8 @@ async fn codewhale_event_mode_builds_payload_from_env_and_ignores_stdin() {
 
 #[tokio::test]
 async fn codexs_shells_run_the_installed_command_and_the_shim_stamps_its_source() {
-    // The installer's quoted form (`hook_cmd::windows_word`), which its own tests hold
-    // for every host's shell and awkward paths.
-    let (first, rest) = shim_bin().split_at(1);
-    let command = format!("{first}\"{rest}\" --source codex");
+    // An ordinary path's command. `hook_cmd`'s own tests run the quoted spelling.
+    let command = format!("{} --source codex", shim_bin());
     let powershell = |program: &str| {
         let mut shell = Command::new(program);
         shell.args(["-NoProfile", "-Command", &command]);
