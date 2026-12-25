@@ -30,25 +30,20 @@ const VERTEX_BYTES: u64 = (VERTEX_FLOATS * std::mem::size_of::<f32>()) as u64;
 /// Two triangles a quad.
 const QUAD_VERTICES: u32 = 6;
 
-/// The adapter to draw with: the host's, else its software fallback,
-/// "generally a 'software' implementation"
-/// (<https://docs.rs/wgpu-types/30.0.1/wgpu_types/struct.RequestAdapterOptions.html#structfield.force_fallback_adapter>).
+/// The adapter to draw with: a GPU, else a software one, which wgpu
+/// [sorts last](https://github.com/gfx-rs/wgpu/blob/wgpu-v30.0.1/wgpu-core/src/instance.rs#L586-L603).
 pub(super) fn adapter(
     instance: &wgpu::Instance,
     surface: Option<&wgpu::Surface<'_>>,
 ) -> anyhow::Result<wgpu::Adapter> {
-    let request = |force_fallback_adapter| {
-        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            // An ambient window has no reason to wake a discrete GPU.
-            power_preference: wgpu::PowerPreference::LowPower,
-            force_fallback_adapter,
-            compatible_surface: surface,
-            apply_limit_buckets: false,
-        }))
-    };
-    request(false)
-        .or_else(|_| request(true))
-        .context("no GPU adapter, hardware or software")
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        // An ambient window has no reason to wake a discrete GPU.
+        power_preference: wgpu::PowerPreference::LowPower,
+        force_fallback_adapter: false,
+        compatible_surface: surface,
+        apply_limit_buckets: false,
+    }))
+    .context("no GPU adapter, hardware or software")
 }
 
 /// A device that runs on a GLES3-only adapter, with the adapter's own
