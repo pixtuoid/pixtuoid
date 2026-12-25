@@ -183,8 +183,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     /* In a window shorter than the rail its end would stay under the statusline. */
     max-height: calc(100dvh - var(--rail-top) - var(--statusline-h));
     overflow-y: auto;
-    /* A link's focus ring, its offset included, which the scroller would clip. */
-    padding: 4px;
+    padding: var(--focus-ring-room);
     font-family: var(--font-mono);
     font-size: 0.84rem;
   }

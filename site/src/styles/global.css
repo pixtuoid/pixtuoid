@@ -33,6 +33,9 @@
      retint / theme override can drag the focus affordance below WCAG 1.4.11's
      3:1 on the cream bg (https://www.w3.org/TR/WCAG22/#non-text-contrast). */
   --focus-ring: #a8431f;
+  /* What the ring takes outside its control, offset included. A scroller pads its controls
+     by it, or it would clip the ring. */
+  --focus-ring-room: 4px;
 
   /* Hardware tokens — the office's own screens/LEDs (promoted from the
      .terminal__screen / lift-digit literals; the statusline + every opaque
@@ -285,7 +288,7 @@ a {
    focus affordance. */
 :focus-visible {
   outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: calc(var(--focus-ring-room) - 2px);
   border-radius: 3px;
 }
 
@@ -621,10 +624,9 @@ section {
   [aria-current] {
     outline: 2px solid Highlight;
   }
-  /* Thicker than the picked one's, since focus can land on that one, and no wider in all than
-     the ring a scroller's padding is made for. */
+  /* Thicker than the picked one's, since focus can land on that one. */
   :focus-visible {
-    outline-width: 4px;
+    outline-width: var(--focus-ring-room);
     outline-offset: 0;
   }
 }
