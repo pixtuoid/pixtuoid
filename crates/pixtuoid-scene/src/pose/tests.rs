@@ -1338,11 +1338,15 @@ fn exit_while_wandering_does_not_teleport_to_desk() {
     // never wanders far — and this test needs the agent to genuinely walk out.
     let l =
         SceneLayout::compute(crate::layout::Viewport::full(160, 120), Some(4), 0).expect("fits");
+    let idle_ms = 120_000;
     let trip_id = (0u64..1000)
         .map(|i| AgentId::from_transcript_path(&format!("/exitw/{i}.jsonl")))
-        .find(|id| takes_trip(*id, 0))
+        .find(|&id| {
+            let next = idle_ms / est_wander_cycle_ms(id);
+            takes_trip(id, next) && !is_aimless_cycle(id, next)
+        })
         .expect("find a trip agent");
-    let old = now - Duration::from_secs(120);
+    let old = now - Duration::from_millis(idle_ms);
     let mut idle = entry_slot(old);
     idle.agent_id = trip_id;
     idle.last_event_at = old;

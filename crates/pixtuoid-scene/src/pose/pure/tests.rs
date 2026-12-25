@@ -135,6 +135,28 @@ fn personality_varies_across_agents() {
     }
 }
 
+/// Getting up and going nowhere in particular are separate draws on every
+/// cycle, the first after a person goes idle included.
+#[test]
+fn a_trip_is_aimless_as_often_as_its_takers_prefer() {
+    const TOLERANCE_PCT: f64 = 3.0;
+    for cycle_n in 0..4 {
+        let takers: Vec<AgentId> = (0..10_000)
+            .map(aid)
+            .filter(|id| takes_trip(*id, cycle_n))
+            .collect();
+        let mean_pct = |pct: &dyn Fn(AgentId) -> f64| {
+            takers.iter().map(|id| pct(*id)).sum::<f64>() / takers.len() as f64
+        };
+        let aimless = mean_pct(&|id| f64::from(u8::from(is_aimless_cycle(id, cycle_n))) * 100.0);
+        let preferred = mean_pct(&|id| f64::from(personality_for(id).aimless_pref_pct));
+        assert!(
+            (aimless - preferred).abs() < TOLERANCE_PCT,
+            "cycle {cycle_n}: {aimless:.1}% of trips are aimless, their takers prefer {preferred:.1}%"
+        );
+    }
+}
+
 #[test]
 fn waypoint_index_is_zero_when_no_waypoints() {
     let id = AgentId::from_transcript_path("/p/wp.jsonl");
@@ -218,6 +240,20 @@ fn aimless_fallback_scans_the_midline_for_a_walkable_cell() {
             pick_aimless_dest(&l, seed, desk),
             "must stay deterministic in (layout, seed)"
         );
+    }
+}
+
+#[test]
+fn no_stroll_ends_on_a_seat() {
+    for (w, h) in [(120, 96), (155, 167), (240, 160)] {
+        let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
+        for seed in (0..4_000).map(|i| aimless_wander_seed(aid(i), 0)) {
+            let p = pick_aimless_dest(&l, seed, l.home_desks[0]);
+            assert!(
+                !l.is_on_a_seat(p),
+                "{w}x{h}: seed {seed} ends on one at {p:?}"
+            );
+        }
     }
 }
 

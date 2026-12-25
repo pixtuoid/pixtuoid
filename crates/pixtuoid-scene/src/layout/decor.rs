@@ -163,8 +163,8 @@ pub struct FurnitureDef {
     /// A single-occupancy DESTINATION: at most one agent is assigned here at a
     /// time. SUPERSET of `occupies_pos` — every seat, PLUS the enclosed
     /// stand-beside singles (`PhoneBooth`, `StandingDesk`) that render at a SIDE
-    /// cell yet still hold exactly one person. Queue spots (pantry / vending /
-    /// printer / snack shelf) are NOT exclusive — agents share and step aside.
+    /// cell yet still hold exactly one person. Shared machines (pantry / vending /
+    /// printer / snack shelf) are NOT exclusive — each visitor has a place of its own.
     pub(crate) exclusive: bool,
     /// Per-spot idle dwell window. `range_ms == 0` (the `DECOR` rows) marks a kind
     /// that is NOT a wander destination; `dwell_ms` guards with

@@ -150,10 +150,7 @@ pub(crate) fn desk_approach_cell(desk: HomeDesk, layout: &SceneLayout) -> Option
     // rotated by it, so a back-turned desk is approached from its south front, not walled off there.
     let HomeDesk { at, facing } = desk;
     let chair = desk_walk_anchor_facing(at, facing, layout.inner);
-    let cell = layout.approach_point(Furniture::Desk, chair, chair, facing);
-    // `approach_point` returns the scanned pos (== chair) as its "no approach"
-    // sentinel when no allowed+reachable side exists.
-    (cell != chair).then_some(cell)
+    layout.approach_point(Furniture::Desk, chair, chair, facing)
 }
 
 /// The desk-side endpoint of a desk-bound walk leg, resolved the ONE unified way

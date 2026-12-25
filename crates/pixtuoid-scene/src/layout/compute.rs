@@ -1,5 +1,6 @@
 //! Layout computation helpers for `SceneLayout`.
 
+use super::approach::{Footing, approach_cells};
 use super::decor::{DESK_GROUND_H, DESK_GROUND_W};
 use super::mask;
 use super::*;
@@ -643,6 +644,17 @@ pub(super) fn compute(
     // The door, where agents enter, so always in the main component.
     let conn_seed = door_threshold;
 
+    let can_be_reached = |mask: &WalkableMask, reachable: &ReachSet, chair, facing| {
+        let footing = Footing {
+            mask,
+            reachable,
+            pantry_counter_size: plan.pantry_counter_size,
+        };
+        approach_cells(footing, Furniture::Desk, chair, facing)
+            .next()
+            .is_some()
+    };
+
     // ROUTER granularity, not just the pixel flood's — a ≤3 px channel is
     // pixel-connected and coarse-IMPASSABLE (#566).
     // The router's reach of a connected `mask`; `None` while it is severed.
@@ -655,15 +667,7 @@ pub(super) fn compute(
         // proves no decor arrangement strands a desk.
         let stranded = desk_points.iter().any(|&d| {
             let chair = desk_walk_anchor_facing(d, crate::layout::Facing::South, inner);
-            approach_point(
-                Furniture::Desk,
-                chair,
-                Facing::South,
-                plan.pantry_counter_size,
-                mask,
-                chair,
-                &reach,
-            ) == chair
+            !can_be_reached(mask, &reach, chair, Facing::South)
         });
         (!stranded).then_some(reach)
     };
@@ -701,19 +705,10 @@ pub(super) fn compute(
     let home_desks: Vec<HomeDesk> = pod_desks
         .iter()
         .map(|&HomeDesk { at, facing }| {
-            let facing = if facing == Facing::North && {
-                // `approach_point` returns the probed cell itself as its "no side" sentinel.
-                let chair = desk_walk_anchor_facing(at, facing, inner);
-                approach_point(
-                    Furniture::Desk,
-                    chair,
-                    facing,
-                    plan.pantry_counter_size,
-                    &walkable,
-                    chair,
-                    &reachable,
-                ) == chair
-            } {
+            let chair = desk_walk_anchor_facing(at, facing, inner);
+            let facing = if facing == Facing::North
+                && !can_be_reached(&walkable, &reachable, chair, facing)
+            {
                 Facing::South
             } else {
                 facing

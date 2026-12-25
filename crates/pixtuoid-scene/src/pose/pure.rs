@@ -6,8 +6,8 @@ use std::num::NonZeroU16;
 use std::time::SystemTime;
 
 use crate::layout::{
-    Bounds, DwellWindow, HomeDesk, Point, SceneLayout, WaypointKind, desk_furniture_def,
-    desk_walk_anchor_facing, furniture_def,
+    Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, DwellWindow, HomeDesk, Point, SceneLayout,
+    WaypointKind, desk_furniture_def, desk_walk_anchor_facing, furniture_def,
 };
 use crate::physics::LegProgress;
 use crate::sprite::Sprite;
@@ -119,20 +119,33 @@ pub(crate) fn personality_for(agent_id: AgentId) -> Personality {
     }
 }
 
+/// What an agent decides anew each wander cycle, each by a draw of its own, so
+/// that no decision tells how another went.
+#[derive(Debug, Clone, Copy)]
+enum CycleDraw {
+    Trip = 1,
+    Aimless,
+    Waypoint,
+}
+
+impl CycleDraw {
+    fn of(self, agent_id: AgentId, cycle_n: u64) -> u64 {
+        crate::splitmix_draw(agent_id.raw() ^ cycle_n, self as u64)
+    }
+}
+
 /// Deterministic per-(agent, cycle) decision: does this agent take a wander
 /// trip on this cycle, or stay seated?
 pub fn takes_trip(agent_id: AgentId, cycle_n: u64) -> bool {
     let p = personality_for(agent_id);
-    let mix = agent_id.raw() ^ cycle_n.wrapping_mul(crate::GOLDEN_GAMMA);
-    (mix % 100) < u64::from(p.trip_chance_pct)
+    CycleDraw::Trip.of(agent_id, cycle_n) % 100 < u64::from(p.trip_chance_pct)
 }
 
 /// Per-(agent, cycle) decision: when the agent takes a trip, is it an aimless
 /// wander (random cubicle_aisle point) or a directed visit to a named waypoint?
 pub fn is_aimless_cycle(agent_id: AgentId, cycle_n: u64) -> bool {
     let p = personality_for(agent_id);
-    let type_mix = agent_id.raw() ^ cycle_n.wrapping_mul(pixtuoid_core::id::SPLITMIX64_M1);
-    (type_mix % 100) < u64::from(p.aimless_pref_pct)
+    CycleDraw::Aimless.of(agent_id, cycle_n) % 100 < u64::from(p.aimless_pref_pct)
 }
 
 /// Per-(agent, cycle) waypoint index. Only meaningful when `takes_trip` is
@@ -142,7 +155,7 @@ pub fn is_aimless_cycle(agent_id: AgentId, cycle_n: u64) -> bool {
     reason = "a hash picks through `crate::spread`, alike on every target"
 )]
 pub fn waypoint_index_for_cycle(agent_id: AgentId, cycle_n: u64, num_waypoints: usize) -> usize {
-    crate::spread(agent_id.raw() ^ cycle_n, num_waypoints)
+    crate::spread(CycleDraw::Waypoint.of(agent_id, cycle_n), num_waypoints)
 }
 
 /// The pose an agent renders this frame — the output of pose derivation.
@@ -159,6 +172,8 @@ pub(crate) enum Pose {
         wp: usize,
         /// Kind of the target waypoint (selects the concrete sprite).
         kind: WaypointKind,
+        /// Where its walk there ended ([`WanderTarget::dest`]).
+        dest: Point,
     },
     /// Walking along the current leg, drawn on the segment it is on.
     Walking {
@@ -227,38 +242,33 @@ pub(crate) fn pick_aimless_dest(layout: &SceneLayout, seed: u64, home_desk: Home
             }
         })
         .unwrap_or(&last.0);
-    // ROUTABLE, not merely walkable — the same `reaches` filter every NAMED
-    // destination gets via `approach_point`.
-    let routable =
-        |x: u16, y: u16| layout.is_walkable(x, y) && layout.reachable.reaches(Point { x, y });
     const AIMLESS_SAMPLE_ATTEMPTS: u64 = 32;
     for i in 0..AIMLESS_SAMPLE_ATTEMPTS {
         let h = seed
             .wrapping_add(i.wrapping_mul(crate::GOLDEN_GAMMA))
             .wrapping_mul(crate::MURMUR64A_M);
-        let x = zone.x + (h as u16) % zone.width.max(1);
-        let y = zone.y + ((h >> 16) as u16) % zone.height.max(1);
-        if routable(x, y) {
-            return Point { x, y };
+        let p = Point {
+            x: zone.x + (h as u16) % zone.width.max(1),
+            y: zone.y + ((h >> 16) as u16) % zone.height.max(1),
+        };
+        if layout.may_stop_at(p) {
+            return p;
         }
     }
     // Randomised x so fallback agents spread out instead of clustering. The
     // midline is NOT guaranteed open (the vending / printer footprints sit in
-    // the cubicle_aisle band), so scan outward from it for the nearest walkable
-    // cell — the contract is "returns a walkable pixel".
+    // the cubicle_aisle band), so scan outward from it for the nearest cell that is.
     let c = layout.corridor;
     let x_jitter = (seed as u16) % c.width.max(1);
     let base_x = c.x + x_jitter;
     let mid_y = c.y + c.height / 2;
     let in_band = |x: u16| x >= c.x && x < c.x.saturating_add(c.width);
     for d in 0..c.width {
-        let east = base_x.saturating_add(d);
-        if in_band(east) && routable(east, mid_y) {
-            return Point { x: east, y: mid_y };
-        }
-        let west = base_x.saturating_sub(d);
-        if in_band(west) && routable(west, mid_y) {
-            return Point { x: west, y: mid_y };
+        for x in [base_x.saturating_add(d), base_x.saturating_sub(d)] {
+            let p = Point { x, y: mid_y };
+            if in_band(x) && layout.may_stop_at(p) {
+                return p;
+            }
         }
     }
     // Whole midline blocked (degenerate layout): the agent's own desk anchor is
@@ -267,38 +277,77 @@ pub(crate) fn pick_aimless_dest(layout: &SceneLayout, seed: u64, home_desk: Home
     desk_walk_anchor_facing(home_desk.at, home_desk.facing, layout.inner)
 }
 
-/// The EXCLUSIVE-spot waypoints already spoken for. An exclusive spot holds
-/// exactly one occupant and is its OWN waypoint, so two agents at the same one
-/// has no valid rendering — the painter's de-collision can only slide the second
-/// sideways onto thin air. Claims are therefore resolved where the destination
-/// is CHOSEN, not where it's drawn. Small by construction (at most one entry per
-/// agent out on an exclusive-spot trip), so linear `contains` beats hashing.
+/// The spots and places already spoken for, resolved where a destination is
+/// CHOSEN: once two agents are drawn at one, the only way out is to slide one of
+/// them aside, onto thin air or in a jump. Small by construction (at most one
+/// entry per agent out on a named trip), so a linear scan beats hashing.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct SpotClaims(Vec<usize>);
+pub(crate) struct SpotClaims {
+    /// The EXCLUSIVE waypoints: one holds exactly one occupant and is its OWN
+    /// waypoint, whichever side they come by.
+    spots: Vec<usize>,
+    /// Where each visitor of a shared machine stands.
+    places: Vec<Point>,
+}
 
 impl SpotClaims {
-    /// Claim `wp_idx` for an exclusive-spot trip; idempotent, so an agent
-    /// re-picking its own held spot can't grow the set.
-    pub(crate) fn claim(&mut self, wp_idx: usize) {
-        if !self.holds(wp_idx) {
-            self.0.push(wp_idx);
+    /// Claim what a trip to waypoint `wp_idx`, of `kind`, ending at `dest` takes.
+    pub(crate) fn claim(&mut self, wp_idx: usize, kind: WaypointKind, dest: Point) {
+        if furniture_def(kind.furniture()).exclusive {
+            self.spots.push(wp_idx);
+        } else {
+            self.places.push(dest);
         }
     }
 
-    /// Whether some agent is already headed for (or occupying) this spot —
-    /// always false for a shareable queue spot, which is never claimed.
+    /// Whether some agent is already headed for (or occupying) this exclusive
+    /// spot — always false for a shared machine, whose places are claimed.
     pub(crate) fn holds(&self, wp_idx: usize) -> bool {
-        self.0.contains(&wp_idx)
+        self.spots.contains(&wp_idx)
     }
+
+    /// Whether a figure at `p` stands clear of everyone at a shared machine.
+    fn leaves_room_at(&self, p: Point) -> bool {
+        self.places.iter().all(|taken| {
+            p.x.abs_diff(taken.x) >= CHARACTER_SPRITE_W
+                || p.y.abs_diff(taken.y) >= CHARACTER_SPRITE_H
+        })
+    }
+}
+
+/// How far apart two visitors of a shared machine stand: a sprite's width and a
+/// pixel of daylight.
+const STEP_ASIDE_DX: i16 = CHARACTER_SPRITE_W as i16 + 1;
+
+/// Where a visitor of the shared machine at `machine` stands, `spot` its
+/// approach: there, or a step aside of it, never into the machine. `None` once
+/// each is taken.
+fn place_at_machine(
+    layout: &SceneLayout,
+    machine: Point,
+    spot: Point,
+    claimed: &SpotClaims,
+) -> Option<Point> {
+    let aside = |dx: i16| Point {
+        x: spot.x.saturating_add_signed(dx),
+        y: spot.y,
+    };
+    let beside = [aside(STEP_ASIDE_DX), aside(-STEP_ASIDE_DX)]
+        .into_iter()
+        .filter(|p| {
+            p.x.abs_diff(machine.x) >= spot.x.abs_diff(machine.x) && layout.may_stop_at(*p)
+        });
+    std::iter::once(spot)
+        .chain(beside)
+        .find(|p| claimed.leaves_room_at(*p))
 }
 
 /// Resolve the wander destination for `(agent_id, cycle_n)` on `layout`, with
 /// `origin` (the home desk) as the approach-side tiebreaker.
 ///
 /// A named waypoint whose only reachable side is its excluded backrest (or a
-/// fully-blocked obstacle) yields `approach_point == wp.pos`, the "no valid
-/// approach" sentinel — this ambles aimlessly that cycle instead of routing into
-/// the furniture.
+/// fully-blocked obstacle) has no approach — this ambles aimlessly that cycle
+/// instead of routing into the furniture.
 pub(crate) fn resolve_wander_target(
     id: AgentId,
     cycle_n: u64,
@@ -315,35 +364,40 @@ pub(crate) fn resolve_wander_target(
     }
     let n = layout.waypoints.len();
     let first = waypoint_index_for_cycle(id, cycle_n, n);
-    // A claimed seat isn't a destination: probe forward to the next unclaimed
-    // waypoint. A venue's seats are CONTIGUOUS in `waypoints`, so the probe
-    // lands on a neighbouring seat of the SAME venue first — "that chair's
-    // taken, I'll take the next one" — and only walks off once the venue is
-    // full.
-    let Some(wp_idx) = (0..n)
-        .map(|step| (first + step) % n)
-        .find(|i| !claimed.holds(*i))
-    else {
-        return amble();
-    };
-    let wp = layout.waypoints[wp_idx];
-    // The A*-reachable approach point on an allowed side, NOT the raw blocked
-    // `wp.pos` (which made A* detour and the sprite pop).
-    let dest = layout.approach_point(wp.kind.furniture(), wp.pos, origin.at, wp.facing);
-    if dest == wp.pos {
-        return amble();
+    // A claimed seat isn't a destination, nor a machine with every place taken:
+    // probe forward to the next free waypoint. A venue's seats are CONTIGUOUS in
+    // `waypoints`, so the probe lands on a neighbouring seat of the SAME venue
+    // first — "that chair's taken, I'll take the next one" — and only walks off
+    // once the venue is full.
+    for wp_idx in (0..n).map(|step| (first + step) % n) {
+        if claimed.holds(wp_idx) {
+            continue;
+        }
+        let wp = layout.waypoints[wp_idx];
+        let furniture = wp.kind.furniture();
+        let Some(approach) = layout.approach_point(furniture, wp.pos, origin.at, wp.facing) else {
+            return amble();
+        };
+        let dest = if furniture_def(furniture).exclusive {
+            Some(approach)
+        } else {
+            place_at_machine(layout, wp.pos, approach, claimed)
+        };
+        let Some(dest) = dest else {
+            continue;
+        };
+        return WanderTarget {
+            dest,
+            kind: WanderKind::Named {
+                wp_idx,
+                kind: wp.kind,
+                // The walk SETTLES from `dest` onto it and the sprite renders there.
+                // `None` for obstacles — the agent stands AT `dest`.
+                seat: crate::layout::seated_foot_cell(furniture, wp.pos, layout.inner),
+            },
+        };
     }
-    // Seat foot cell: the walk SETTLES from `dest` onto it and the sprite renders
-    // there. `None` for obstacles — the agent stands AT `dest`.
-    let seat = crate::layout::seated_foot_cell(wp.kind.furniture(), wp.pos, layout.inner);
-    WanderTarget {
-        dest,
-        kind: WanderKind::Named {
-            wp_idx,
-            kind: wp.kind,
-            seat,
-        },
-    }
+    amble()
 }
 
 #[cfg(test)]

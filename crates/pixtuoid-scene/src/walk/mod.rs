@@ -101,9 +101,11 @@ impl WanderKind {
 
     pub(crate) fn at_pose(self, dest: Point) -> crate::pose::Pose {
         match self {
-            WanderKind::Named { wp_idx, kind, .. } => {
-                crate::pose::Pose::AtWaypoint { wp: wp_idx, kind }
-            }
+            WanderKind::Named { wp_idx, kind, .. } => crate::pose::Pose::AtWaypoint {
+                wp: wp_idx,
+                kind,
+                dest,
+            },
             WanderKind::Aimless => crate::pose::Pose::AimlessAt { dest },
         }
     }
@@ -461,27 +463,22 @@ fn sit_down(walk: &mut WalkState, walk_total: u64) {
     advance_phase_clock(walk, walk_total);
 }
 
-/// The exclusive-spot waypoints every OTHER agent on this floor is out on a trip
-/// to — the exclusion set that keeps a single-occupancy spot to one occupant.
-/// Read from the live wander targets, so it must be built BEFORE the caller
-/// takes its own `&mut WalkState`.
+/// What every OTHER agent on this floor out on a named trip holds. Read from the
+/// live wander targets, so it must be built BEFORE the caller takes its own
+/// `&mut WalkState`.
 ///
 /// Gating on **phase ≠ Seated** (not on the kind) is the honest "is this agent
 /// actually out" signal: the bootstrap / stale-resume path re-seats an agent
-/// WITHOUT touching its target. Gating on **`exclusive`** reuses the one
-/// authority for "single-occupancy destination", so a future exclusive kind
-/// inherits it; shareable waypoints are NOT claimed, since the painter's rank
-/// offset is a genuine step-aside queue there.
+/// WITHOUT touching its target.
 fn spot_claims(walks: &HashMap<AgentId, WalkState>, exclude: AgentId) -> SpotClaims {
     let mut claims = SpotClaims::default();
     for (id, walk) in walks {
         if *id == exclude || matches!(walk.wander.phase, WanderPhase::Seated) {
             continue;
         }
-        if let WanderKind::Named { wp_idx, kind, .. } = walk.wander.target.kind
-            && crate::layout::furniture_def(kind.furniture()).exclusive
-        {
-            claims.claim(wp_idx);
+        let WanderTarget { dest, kind } = walk.wander.target;
+        if let WanderKind::Named { wp_idx, kind, .. } = kind {
+            claims.claim(wp_idx, kind, dest);
         }
     }
     claims

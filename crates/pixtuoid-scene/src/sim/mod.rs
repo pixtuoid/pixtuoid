@@ -36,8 +36,7 @@ use crate::walk::WalkState;
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::pack::{desk_art, desk_art_top};
 use anchors::{
-    badge_anchor, inside_insets, mark_top_left, walking_top_left, waypoint_rank_offset_x,
-    waypoint_top_left, with_breath,
+    badge_anchor, inside_insets, mark_top_left, walking_top_left, waypoint_top_left, with_breath,
 };
 use seat::{Seat, settle_seat};
 
@@ -943,7 +942,7 @@ pub(crate) fn resolve_characters(
 ) {
     let mut placements: Vec<(CharacterPlacement, Cues)> = Vec::new();
     let mut new_coffee_carriers: Vec<AgentId> = Vec::new();
-    let mut wp_rank: HashMap<usize, usize> = HashMap::new();
+    let mut occupied_waypoints = std::collections::HashSet::new();
     let mut waypoint_visitors: Vec<chitchat::Visitor> = Vec::new();
     for (agent_idx, agent) in agents.iter().enumerate() {
         let Some(desk) = layout.home_desk_of(agent) else {
@@ -1002,19 +1001,12 @@ pub(crate) fn resolve_characters(
                     pose::typing_frame(agent, beat, pack.piece(placement.anim_name));
                 placements.push((placement, cues));
             }
-            Pose::AtWaypoint { wp, kind } => {
+            Pose::AtWaypoint { wp, kind, dest } => {
                 if let Some(wp_obj) = layout.waypoints.get(wp) {
-                    let rank = *wp_rank.entry(wp).or_insert(0);
-                    wp_rank.insert(wp, rank + 1);
-                    let dx = waypoint_rank_offset_x(kind, rank);
-                    let stand = layout.stand_point(wp_obj.kind, wp_obj.pos, desk.at, wp_obj.facing);
-                    let seat = Seat::at_waypoint(kind, stand, wp_obj.facing);
-                    let upright_top_left = seat.render_top_left(CHARACTER_SPRITE_W);
+                    occupied_waypoints.insert(wp);
+                    let seat = Seat::of_visitor(wp_obj, dest);
+                    let top_left = seat.render_top_left(CHARACTER_SPRITE_W);
                     let (anim_name, flip_x) = seat.sprite_for(SEATED);
-                    let top_left = Point {
-                        x: upright_top_left.x.saturating_add_signed(dx),
-                        y: upright_top_left.y,
-                    };
                     if chitchat::supports_chitchat(kind) {
                         waypoint_visitors.push(chitchat::Visitor {
                             // The couch's seats collapse to ONE venue so it
@@ -1170,13 +1162,11 @@ pub(crate) fn resolve_characters(
         p.effects = character_effects(p.top_left, *cues, (cap, mark), beat);
     }
 
-    // wp_rank's keys ARE this tick's occupied waypoints — every AtWaypoint
-    // occupant registers a rank.
     (
         placements.into_iter().map(|(p, _)| p).collect(),
         waypoint_visitors,
         new_coffee_carriers,
-        wp_rank.into_keys().collect(),
+        occupied_waypoints,
     )
 }
 

@@ -2112,55 +2112,6 @@ fn door_frame_uses_physics_window_when_nonzero() {
 }
 
 #[test]
-fn waypoint_rank_offset_x_decollision_table() {
-    use crate::layout::WaypointKind;
-    use crate::sim::anchors::waypoint_rank_offset_x;
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Couch, 0), 0);
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Pantry, 0), 0);
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Pantry, 1), 9);
-    assert_eq!(waypoint_rank_offset_x(WaypointKind::Pantry, 2), -9);
-    assert_eq!(
-        waypoint_rank_offset_x(WaypointKind::Pantry, 5),
-        0,
-        "rank >2 collapses to 0"
-    );
-}
-
-#[test]
-fn no_exclusive_waypoint_kind_ever_steps_aside() {
-    use crate::layout::{WaypointKind, furniture_def};
-    use crate::sim::anchors::waypoint_rank_offset_x;
-    let mut exclusive = 0;
-    let (mut saw_booth, mut saw_shareable_steps) = (false, false);
-    for &kind in WaypointKind::ALL {
-        if furniture_def(kind.furniture()).exclusive {
-            exclusive += 1;
-            if matches!(kind, WaypointKind::PhoneBooth) {
-                saw_booth = true;
-            }
-            for rank in 0..4 {
-                assert_eq!(
-                    waypoint_rank_offset_x(kind, rank),
-                    0,
-                    "{kind:?} is exclusive — rank {rank} must not slide it off the spot"
-                );
-            }
-        } else if waypoint_rank_offset_x(kind, 1) != 0 {
-            saw_shareable_steps = true;
-        }
-    }
-    assert!(
-        exclusive >= 6,
-        "expected couch/sofa/chair/island + booth + standing desk, got {exclusive}"
-    );
-    assert!(saw_booth, "phone booth must be an exclusive spot");
-    assert!(
-        saw_shareable_steps,
-        "a shareable queue spot (pantry/vending/printer/snack) must still step aside"
-    );
-}
-
-#[test]
 fn degraded_pixel_desaturates_reddens_and_dims() {
     // Expected value hand-traced through the three blend stages: desaturate,
     // red tint, dim.
@@ -3530,7 +3481,8 @@ fn a_bubble_clears_its_speakers_badge_at_every_chitchat_spot() {
             (s.created_at, s.state_started_at, s.last_event_at) = (now, now, now);
             s.arrived_at = Some(now);
             scene.agents.insert(id, s);
-            poses.insert(id, Some(Pose::AtWaypoint { wp, kind }));
+            let dest = layout.waypoints[wp].pos;
+            poses.insert(id, Some(Pose::AtWaypoint { wp, kind, dest }));
         }
         let (mut frame, _) = sim_and_paint(&mut OwnedSimStores::new(), &scene, &layout, &pack, now);
         (frame.characters, ..) = crate::sim::resolve_characters(
@@ -4562,7 +4514,7 @@ fn no_two_agents_ever_occupy_the_same_exclusive_waypoint() {
         );
         let mut occupants: HashMap<usize, usize> = HashMap::new();
         for pose in frame.poses.values().flatten() {
-            let Pose::AtWaypoint { wp, kind } = pose else {
+            let Pose::AtWaypoint { wp, kind, .. } = pose else {
                 continue;
             };
             if !furniture_def(kind.furniture()).exclusive {
@@ -4701,7 +4653,7 @@ fn a_running_agent_releases_the_seat_it_snapped_back_from() {
                 door_anim_max_ms: 0,
             },
         );
-        if let Some(Pose::AtWaypoint { wp, kind }) = frame.poses.get(&id).copied().flatten()
+        if let Some(Pose::AtWaypoint { wp, kind, .. }) = frame.poses.get(&id).copied().flatten()
             && furniture_def(kind.furniture()).occupies_pos
         {
             sat_at = Some(wp);
@@ -4850,7 +4802,7 @@ fn one_meeting_sofa_still_seats_three_agents_at_once() {
 
 #[test]
 fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
-    use crate::layout::{TEST_DEFAULT_DESKS, WaypointKind, stand_point};
+    use crate::layout::{TEST_DEFAULT_DESKS, WaypointKind};
     use crate::pose::Pose;
     use std::time::Duration;
 
@@ -4901,22 +4853,12 @@ fn a_meeting_chair_sitter_is_drawn_on_the_seat_not_5px_high() {
             Some(Pose::AtWaypoint {
                 wp,
                 kind: WaypointKind::MeetingChair,
+                ..
             }) => Some((*id, *wp)),
             _ => None,
         });
         let Some((id, wp)) = mc else { continue };
-        let agent = scene.agents.get(&id).unwrap();
-        let desk = layout.home_desk_of(agent).unwrap();
-        let w = &layout.waypoints[wp];
-        let stand = stand_point(
-            w.kind,
-            w.pos,
-            layout.pantry_counter_size(),
-            &layout.walkable,
-            desk.at,
-            w.facing,
-            &layout.reachable,
-        );
+        let stand = layout.waypoints[wp].pos;
         let drawn = frame
             .characters
             .iter()
@@ -5786,47 +5728,112 @@ fn whoever_waits_carries_the_mark_in_every_pose() {
     }
 }
 
-/// Co-located visitors step aside, and each one's badge goes with them.
+/// Two idle agents meet at the pantry counter, each followed frame by frame
+/// from its desk and home again. A continuity test of one agent can't see what
+/// another's arrival or departure does to where it is drawn.
 #[test]
-fn co_located_visitors_badges_step_aside_with_their_sprites() {
-    use crate::sim::anchors::waypoint_rank_offset_x;
-    let (mut scene, layout, _, now, pack) = sim_rig();
-    scene.agents.clear();
-    let (wp, kind) = layout
-        .waypoints
-        .iter()
-        .enumerate()
-        .find(|(_, w)| waypoint_rank_offset_x(w.kind, 1) != 0)
-        .map(|(i, w)| (i, w.kind))
-        .expect("the layout has a shareable spot");
-    for i in 0..3 {
-        let mut s = make_slot(
-            pixtuoid_core::AgentId::from_transcript_path(&format!("/queue/{i}.jsonl")),
-            ActivityState::Idle,
-        );
-        s.desk = Some(FloorDesk::new(0, i));
-        scene.agents.insert(s.agent_id, s);
-    }
-    let mut owned = OwnedSimStores::new();
-    let (mut frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, now);
-    let poses = scene
-        .agents
-        .keys()
-        .map(|&id| (id, Some(crate::pose::Pose::AtWaypoint { wp, kind })))
+fn two_visitors_meeting_at_the_pantry_never_jump() {
+    use crate::anim::{PAINT_FRAME, frames_in};
+    use crate::layout::WaypointKind;
+    use crate::pose::{
+        Pose, is_aimless_cycle, seated_dwell_ms, takes_trip, waypoint_index_for_cycle,
+    };
+    use pixtuoid_core::AgentId;
+    use std::time::Duration;
+
+    // Well over a stroll's pixel a frame, under a step aside.
+    const MAX_STEP: u16 = CHARACTER_SPRITE_W / 2;
+    let (mut scene, layout, _, now0, pack) = sim_rig();
+    let pantry = (layout.waypoints.iter())
+        .position(|w| w.kind == WaypointKind::Pantry)
+        .expect("the layout has a pantry");
+    let goers: Vec<AgentId> = (0..4_000)
+        .map(|i| AgentId::from_transcript_path(&format!("/p/meet{i}.jsonl")))
+        .filter(|&id| {
+            takes_trip(id, 0)
+                && !is_aimless_cycle(id, 0)
+                && waypoint_index_for_cycle(id, 0, layout.waypoints.len()) == pantry
+        })
         .collect();
-    (frame.characters, ..) = crate::sim::resolve_characters(
-        &frame.agents,
-        &poses,
-        &layout,
-        &pack,
-        &HashMap::new(),
-        Motion::Full.beat(now),
-    );
-    let drawn = badged(&paint_drawn(&owned, &scene, &layout, &pack, now, &frame));
-    assert_eq!(drawn.len(), 3, "premise: all three are drawn");
-    assert_badges_top_their_frames(&frame, &drawn, &pack);
-    let xs: std::collections::BTreeSet<_> = drawn.iter().map(|(f, _)| f.label_anchor.x).collect();
-    assert_eq!(xs.len(), 3, "the badges stacked: {drawn:?}");
+    // The second gets up while the first is there: a stay lasts 10 s or more.
+    let (first, second) = (goers.iter())
+        .find_map(|&a| {
+            let later = |&&b: &&AgentId| {
+                let gap = seated_dwell_ms(b).saturating_sub(seated_dwell_ms(a));
+                (4_000..6_000).contains(&gap)
+            };
+            goers.iter().find(later).map(|&b| (a, b))
+        })
+        .expect("two agents whose visits overlap");
+    let pos = layout.waypoints[pantry].pos;
+    let spots = [0, 1].map(|desk: usize| {
+        let desk = layout.home_desks[desk].at;
+        layout.approach_point(
+            WaypointKind::Pantry.furniture(),
+            pos,
+            desk,
+            layout.waypoints[pantry].facing,
+        )
+    });
+    assert_eq!(spots[0], spots[1], "premise: both desks use one spot");
+    assert!(spots[0].is_some(), "premise: the counter can be reached");
+    scene.agents.clear();
+    for (desk, id) in [first, second].into_iter().enumerate() {
+        let mut slot = make_slot(id, ActivityState::Idle);
+        (slot.state_started_at, slot.arrived_at) = (now0, None);
+        slot.desk = Some(FloorDesk::new(0, desk));
+        scene.agents.insert(id, slot);
+    }
+    let coffee = HashMap::new();
+    let mut owned = OwnedSimStores::new();
+    let mut last: HashMap<AgentId, Point> = HashMap::new();
+    let mut met = 0usize;
+    for i in 0..frames_in(Duration::from_secs(80)) {
+        let now = now0 + PAINT_FRAME * i;
+        let frame = sim_step(
+            &mut owned.stores(),
+            SimInputs {
+                world: FloorInputs {
+                    scene: &crate::floor::project_floor_scene(&scene, 0),
+                    now,
+                    conditions: crate::floor::Conditions::default(),
+                    pets: PetInputs::default(),
+                },
+                pack: &pack,
+                layout: &layout,
+                coffee: &coffee,
+                door_anim_max_ms: 0,
+            },
+        );
+        let mut standing = Vec::new();
+        for c in &frame.characters {
+            let id = frame.agents[c.agent_idx].agent_id;
+            let (at, pose) = (c.top_left, frame.poses[&id]);
+            if let Some(was) = last.insert(id, at) {
+                let step = at.x.abs_diff(was.x).max(at.y.abs_diff(was.y));
+                assert!(
+                    step <= MAX_STEP,
+                    "frame {i}: the {} visitor jumped {step}px, {was:?} to {at:?}, now {pose:?}",
+                    if id == first { "first" } else { "second" },
+                );
+            }
+            if matches!(pose, Some(Pose::AtWaypoint { wp, .. }) if wp == pantry) {
+                standing.push(at);
+            }
+        }
+        if let [a, b] = standing[..] {
+            met += 1;
+            assert!(
+                a.x.abs_diff(b.x) >= CHARACTER_SPRITE_W,
+                "frame {i}: one stands inside the other, {a:?} and {b:?}"
+            );
+        }
+        let home = |p: &Option<Pose>| matches!(p, Some(Pose::SeatedIdle));
+        if met > 0 && frame.poses.values().all(home) {
+            return;
+        }
+    }
+    panic!("they never met and went home, {met} frames together");
 }
 
 /// At the canvas rim the fit moves the sprite, and the badge moves with it.
