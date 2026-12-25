@@ -2669,8 +2669,8 @@ def presents():
     """Wrapped presents where the succulent stood: a red box tied in gold
     under its bow, and a smaller blue one beside it."""
     g = canvas(5 * S, 4 * S)
-    gift(g, 3, 6, 13, 16, RED, DARK_RED, GOLD)
-    gift(g, 13, 10, 19, 16, BLUE, INK, CYAN)
+    gift(g, 3, 6, 13, 15, RED, DARK_RED, GOLD)
+    gift(g, 13, 10, 19, 15, BLUE, INK, CYAN)
     for x0 in (4, 9):
         rect(g, x0, 3, x0 + 3, 6, GOLD)
         put(g, x0 + 1, 4, DARK_RED)
@@ -3010,9 +3010,9 @@ def pantry_small():
 def snack_shelf():
     """A wooden rack of snack packets, three shelves, a drawer below."""
     g = canvas(7 * S, 10 * S)
-    rect(g, 1, 1, 27, 40, WOOD)
+    rect(g, 1, 1, 27, 39, WOOD)
     rect(g, 1, 1, 27, 2, WOOD_LT)
-    rect(g, 24, 2, 27, 40, WOOD_SH)
+    rect(g, 24, 2, 27, 39, WOOD_SH)
     rect(g, 3, 3, 24, 30, WOOD_DK)
     rng = Draws(33)
     for shelf in range(3):
@@ -3040,9 +3040,9 @@ def tv_stand():
     rect(g, 1, 1, 39, 2, SLATE)
     slide(g, 3, 3, 37, 22)
     rect(g, 18, 24, 22, 29, BEZEL)
-    rect(g, 4, 29, 36, 40, WOOD)
+    rect(g, 4, 29, 36, 39, WOOD)
     rect(g, 4, 29, 36, 30, WOOD_LT)
-    rect(g, 4, 38, 36, 40, WOOD_SH)
+    rect(g, 4, 37, 36, 39, WOOD_SH)
     rect(g, 19, 31, 20, 37, WOOD_DK)
     rect(g, 15, 33, 18, 34, STEEL)
     rect(g, 22, 33, 25, 34, STEEL)
