@@ -24,6 +24,8 @@ export const POSIX = process.platform !== "win32";
 // ChildProcess's last event (https://nodejs.org/docs/v26.14.0/api/child_process.html#event-close).
 /** @type {Set<import("node:child_process").ChildProcess>} */
 const open = new Set();
+/** @type {(import("node:child_process").SpawnOptions | undefined)[]} */
+const spawnedWith = [];
 const { spawn } = childProcess;
 childProcess.spawn = /** @type {typeof spawn} */ (
   /** @param {unknown[]} args */
@@ -31,6 +33,7 @@ childProcess.spawn = /** @type {typeof spawn} */ (
     /** @type {import("node:child_process").ChildProcess} */
     const child = Reflect.apply(spawn, childProcess, args);
     open.add(child);
+    spawnedWith.push(/** @type {import("node:child_process").SpawnOptions | undefined} */ (args[2]));
     child.once("close", () => open.delete(child));
     return child;
   }
@@ -131,13 +134,16 @@ export async function recorded(outFile) {
 
 /**
  * The shim contract every plugin keeps: each call says which source it speaks
- * for, and each payload carries its host's pid.
+ * for and opens no console window, and each payload carries its host's pid.
  * @param {string} source
  * @param {string} argvFile
  * @param {Record<string, unknown>[]} payloads
  */
 export async function assertShimContract(source, argvFile, payloads) {
   assert.deepEqual(await lines(argvFile), Array(payloads.length).fill(`${contract.source_flag} ${source}`));
+  // Otherwise each shim opens a console window on Windows when its host has none to inherit
+  // (https://learn.microsoft.com/en-us/windows/console/creation-of-a-console).
+  for (const options of spawnedWith) assert.equal(options?.windowsHide, true, "a shim was spawned without `windowsHide`");
   for (const p of payloads) assert.equal(p[contract.pid_key], process.pid, `${JSON.stringify(p)} lacks the host pid`);
 }
 

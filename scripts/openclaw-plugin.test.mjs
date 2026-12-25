@@ -1,7 +1,6 @@
 // Contract test for `crates/pixtuoid/src/install/openclaw_plugin.js`: drives the
 // rendered module the way OpenClaw's plugin loader does, so the spawn path, the
-// one that must never block the gateway, is exercised, not stubbed. The shim is
-// spawned DETACHED, so delivery is asynchronous by design.
+// one that must never block the gateway, is exercised, not stubbed.
 
 import assert from "node:assert/strict";
 import test from "node:test";
