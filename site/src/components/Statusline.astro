@@ -647,23 +647,20 @@ const FEED_ROTATE_MS = 6000;
     tickClock();
     setInterval(tickClock, 60000);
     if (lights) {
-      const rest = 'lights ' + Math.round((1 - dimResting) * 100) + '%';
-      if (mq.matches) {
-        lights.textContent = rest;
-      } else {
-        // 250ms: fast enough that the readout tracks the dimmer's ease instead
-        // of contradicting a fully-lit gap for a visible beat
-        setInterval(function () {
-          // a mid-session reduce-ON pins the dimmer at the resting level while
-          // __pixLights goes stale — report the pinned value, not the ghost
-          const v = mq.matches
-            ? dimResting
-            : typeof window.__pixLights === 'number'
-              ? window.__pixLights
-              : dimResting;
-          lights.textContent = 'lights ' + Math.round((1 - v) * 100) + '%';
-        }, 250);
+      function tickLights() {
+        // reduced motion pins the dimmer at the resting level while
+        // __pixLights goes stale — report the pinned value, not the ghost
+        const v = mq.matches
+          ? dimResting
+          : typeof window.__pixLights === 'number'
+            ? window.__pixLights
+            : dimResting;
+        lights.textContent = 'lights ' + Math.round((1 - v) * 100) + '%';
       }
+      tickLights();
+      // 250ms: fast enough that the readout tracks the dimmer's ease instead
+      // of contradicting a fully-lit gap for a visible beat
+      setInterval(tickLights, 250);
     }
     let isLive = false;
     function renderAir() {

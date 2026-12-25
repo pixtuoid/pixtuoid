@@ -193,11 +193,14 @@ const officeDriverUrl = asset('office-driver.js');
     opacity: var(--dim-rest);
     pointer-events: none;
   }
-  /* `!important`: the light switch's inline styles stay, and it goes on from them when motion returns. */
+  /* `!important`: the light switch's inline styles stay, and it goes on from them afterwards. */
   @media (prefers-reduced-motion: reduce) {
     #dimmer {
       opacity: var(--dim-rest) !important;
     }
+  }
+  /* On paper nothing scrolls a faded block back in. The dimmer isn't pinned there: beside a section it is darker than at rest. */
+  @media print, (prefers-reduced-motion: reduce) {
     [data-lit='fade'] {
       opacity: 1 !important;
       transform: none !important;

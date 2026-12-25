@@ -874,6 +874,9 @@ test('reduced motion shows the hero copy, and motion brings the lights back', as
   await expect(hero).toHaveCSS('opacity', '0.001');
   const dimmer = page.locator('#dimmer');
   const lit = await dimmer.evaluate((el) => getComputedStyle(el).opacity);
+  await expect(page.locator('[data-sl-lights]')).toHaveText(
+    `lights ${Math.round((1 - Number(lit)) * 100)}%`
+  );
 
   // Reduced while the copy is faded, then motion again at the same scroll position.
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -2854,7 +2857,14 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
 });
 
 test('landing chrome: floating nav, statusline readouts, floor popover', async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    // The lights readout as parsing leaves it, ahead of its interval.
+    document.addEventListener('DOMContentLoaded', () => {
+      const lights = document.querySelector('[data-sl-lights]')!.textContent!;
+      document.documentElement.dataset.firstLights = lights;
+    });
+  });
   await page.goto('./'); // no live-office wait — everything here is wasm-independent
   // The load-bearing half of the floating variant: no live blur filter over a
   // 30fps canvas (the compositor-flicker class).
@@ -2862,7 +2872,7 @@ test('landing chrome: floating nav, statusline readouts, floor popover', async (
   expect(
     await page.evaluate(() => getComputedStyle(document.querySelector('.nav')!).backdropFilter)
   ).toBe('none');
-  await expect(page.locator('[data-sl-lights]')).toHaveText(/lights \d+%/);
+  await expect(page.locator('html')).toHaveAttribute('data-first-lights', /^lights \d+%$/);
   await expect(page.locator('[data-sl-clock]')).toHaveText(/^\d{2}:\d{2} (day|night)$/);
   const toggle = page.locator('[data-floor-toggle]');
   await toggle.click();
@@ -4307,8 +4317,10 @@ test("the home page's title carries Cargo.toml's tagline", async ({ page }) => {
   await expect(page).toHaveTitle(`pixtuoid — ${tagline.replace(/\.$/, '')}`);
 });
 
-// Nothing scrolls a printed page into view, so the reveal observer never fires there.
-test('a printed page shows what waits to be revealed', async ({ page }) => {
+// Nothing scrolls a printed page into view, so neither the reveal observer nor the light switch acts there.
+test('a printed page shows what waits to be revealed, and the hero copy the lights faded', async ({
+  page,
+}) => {
   await page.emulateMedia({ media: 'print' });
   await page.goto('./');
   const hidden = await page
@@ -4316,6 +4328,15 @@ test('a printed page shows what waits to be revealed', async ({ page }) => {
     .evaluateAll((els) => els.filter((el) => getComputedStyle(el).opacity !== '1').length);
   expect(await page.locator('.reveal:not(.in)').count()).toBeGreaterThan(0);
   expect(hidden).toBe(0);
+
+  const hero = page.locator('.hero__copy');
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() =>
+    document.getElementById('install')!.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
+  await expect(hero).toHaveCSS('opacity', '0.001');
+  await page.emulateMedia({ media: 'print' });
+  await expect(hero).toHaveCSS('opacity', '1');
 });
 
 test("at phone width the floating nav's buttons end as far from the right edge as its logo starts from the left, and the footer keeps its own padding", async ({
