@@ -22,6 +22,7 @@ class Pixtuoid < Formula
     system "cargo", "install", *std_cargo_args(path: "crates/pixtuoid-hook")
 
     # The embedded font's license asks to travel with every copy
+    # (crates/pixtuoid-scene/fonts/OFL-Fusion-Pixel.txt:59-61)
     Dir["crates/*/fonts/**/*.txt"].each do |notice|
       (prefix/"licenses"/notice.delete_prefix("crates/")).dirname.install notice
     end

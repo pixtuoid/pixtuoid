@@ -82,8 +82,8 @@ fn build_rows_from_state_follows_connected_set_with_nocli_override() {
     let rows = build_rows_from(vec![
         present(true),    // present + connected → Connected
         present(false),   // present + not connected → Disconnected
-        absent(true),     // CLI absent → NoCli even if a stale flag says connected
-        no_target(true),  // no-target source binds via flag only → Connected
+        absent(true),     // CLI absent, its hooks still installed → NoCli
+        no_target(true),  // no target: its [sources] flag alone → Connected
         no_target(false), // → Disconnected
     ]);
     assert_eq!(rows[0].state, ConnState::Connected);
