@@ -177,21 +177,19 @@ struct IdentityCtx<'a> {
 }
 
 /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
-/// established one. Returns the healed cwd's basename when THIS call healed it;
-/// only the SessionStart arm upgrades a fallback label from it, since
-/// `Identity` carries no label authority.
-fn backfill_cwd<'a>(slot: &mut AgentSlot, cwd: &'a std::path::Path) -> Option<&'a str> {
+/// established one, and name the desk by it while a placeholder does.
+fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
     if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
-        && let Some(base) = cwd
-            .file_name()
-            .and_then(|n| n.to_str())
-            .filter(|s| !s.is_empty())
+        && let Some(named) =
+            crate::source::decoder::cwd_basename_label(label_prefix_for(&slot.source), cwd)
     {
         slot.cwd = Arc::<std::path::Path>::from(cwd);
         slot.unknown_cwd = false;
-        return Some(base);
+        let derived = crate::state::SlotLabel::cwd_derived(named);
+        if slot.label.yields_to(&derived) {
+            slot.label = derived;
+        }
     }
-    None
 }
 
 /// Link an existing `slot` under the `parent` [`Reducer::resolve_parent_link`]
@@ -1115,8 +1113,8 @@ impl Reducer {
 
     /// The `Identity` arm — #221: the identity context a hook decoder attaches
     /// ahead of an event that may be its session's first sight. Register-or-
-    /// back-fill, NOTHING else: no label change, no activity-state change, no
-    /// `last_event_at` refresh. The paired event right behind it carries those.
+    /// back-fill, NOTHING else: no activity-state change, no `last_event_at`
+    /// refresh. The paired event right behind it carries those.
     fn apply_identity(
         &mut self,
         scene: &mut SceneState,
@@ -1385,20 +1383,7 @@ impl Reducer {
         }
         // A slot can exist with a MISSING cwd: an `Identity` may name none, and a
         // Codex revive ghost has an empty one.
-        if let Some(base) = backfill_cwd(slot, ctx.cwd) {
-            // `base` BYPASSES the `cwd_basename_label` chokepoint, so the
-            // same decode-boundary cap is applied here.
-            let derived = crate::state::SlotLabel::cwd_derived(crate::state::SlotLabel::join(
-                label_prefix_for(&slot.source),
-                &crate::source::decoder::ellipsize(
-                    base,
-                    crate::source::decoder::MAX_DECODED_FIELD_CHARS,
-                ),
-            ));
-            if slot.label.yields_to(&derived) {
-                slot.label = derived;
-            }
-        }
+        backfill_cwd(slot, ctx.cwd);
         slot.last_event_at = now;
         if revive {
             self.revive_in_place(scene, agent_id, now);

@@ -1893,37 +1893,45 @@ fn hook_identity_on_existing_unknown_cwd_slot_clears_ghost_reap() {
     );
 }
 
+/// agy's transcript names no folder, so its first sight registers the desk
+/// without one, and a hook that isn't a start brings it.
 #[test]
-fn hook_identity_heals_a_missing_cwd_but_not_the_label() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_parts("reasonix", "/Users/dev/proj");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let identity = |cwd: Option<&str>| AgentEvent::Identity {
-        agent_id: id,
-        source: "reasonix".into(),
-        session_id: "/Users/dev/proj".into(),
-        cwd: cwd.map(PathBuf::from),
-        pid: None,
-    };
+fn a_hook_identity_heals_a_missing_cwd_and_the_name_it_left_open() {
+    for (title, want) in [(None, "ag\u{b7}proj"), (Some("fix login"), "fix login")] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let id = AgentId::from_parts("antigravity", "c1");
+        let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        let first_sight = [
+            AgentEvent::SessionStart {
+                agent_id: id,
+                source: "antigravity".into(),
+                session_id: "c1".into(),
+                cwd: PathBuf::new(),
+                parent_id: None,
+            },
+            AgentEvent::Rename {
+                agent_id: id,
+                label: title.unwrap_or("ag").into(),
+            },
+        ];
+        for event in first_sight {
+            r.apply(&mut scene, event, t0, Transport::Jsonl);
+        }
+        let identity = AgentEvent::Identity {
+            agent_id: id,
+            source: "antigravity".into(),
+            session_id: "c1".into(),
+            cwd: Some(PathBuf::from("/work/proj")),
+            pid: None,
+        };
+        r.apply(&mut scene, identity, t0, Transport::Hook);
 
-    r.apply(&mut scene, identity(None), t0, Transport::Hook);
-    let fallback = scene.agents.get(&id).unwrap().label.text();
-    r.apply(
-        &mut scene,
-        identity(Some("/Users/dev/proj")),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-
-    let slot = scene.agents.get(&id).unwrap();
-    assert_eq!(&*slot.cwd, std::path::Path::new("/Users/dev/proj"));
-    assert!(!slot.unknown_cwd);
-    assert_eq!(
-        slot.label.text(),
-        fallback,
-        "Identity carries no label authority — upgrade stays on SessionStart"
-    );
+        let slot = scene.agents.get(&id).unwrap();
+        assert_eq!(&*slot.cwd, std::path::Path::new("/work/proj"));
+        assert!(!slot.unknown_cwd);
+        assert_eq!(&*slot.label, want);
+    }
 }
 
 #[test]

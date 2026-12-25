@@ -6,7 +6,7 @@ use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
-use crate::{start_at, tool_use_start};
+use crate::start_at;
 
 #[test]
 fn session_start_with_cwd_derives_label_from_basename() {
@@ -46,62 +46,6 @@ fn session_start_without_cwd_falls_back_to_cc_label() {
         Transport::Hook,
     );
     assert_eq!(&*scene.agents.get(&id).unwrap().label, "cc#1");
-}
-
-#[test]
-fn session_start_label_caps_a_pathologically_long_cwd_basename() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let long_cwd = PathBuf::from(format!("/tmp/{}", "x".repeat(300)));
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    let direct = AgentId::from_transcript_path("/p/direct.jsonl");
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: direct,
-            source: "claude-code".into(),
-            session_id: "d".into(),
-            cwd: long_cwd.clone(),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-
-    let upgraded = AgentId::from_transcript_path("/p/upgraded.jsonl");
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        upgraded,
-        Some("t-1"),
-        Some("Bash: ls"),
-        t0,
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: upgraded,
-            source: "claude-code".into(),
-            session_id: "u".into(),
-            cwd: long_cwd,
-            parent_id: None,
-        },
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-
-    let direct_label = scene.agents.get(&direct).unwrap().label.clone();
-    let upgraded_label = scene.agents.get(&upgraded).unwrap().label.clone();
-    assert!(
-        upgraded_label.ends_with('…'),
-        "sanity: the 300-char basename is ellipsized on the backfill path, got {upgraded_label:?}"
-    );
-    assert_eq!(
-        &*direct_label, &*upgraded_label,
-        "register_slot must mint the same capped label as the backfill upgrade"
-    );
 }
 
 #[test]

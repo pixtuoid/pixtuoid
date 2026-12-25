@@ -303,7 +303,7 @@ pub(crate) fn detect_parent_id(path: &Path, source: &str) -> Option<AgentId> {
 /// `"{prefix}·{basename}"` from a working directory, or `None` when `cwd` has no
 /// final component (empty / the filesystem root). The cwd is untrusted
 /// transcript/hook content and a slashless crafted value makes the WHOLE string the
-/// basename, so the cap lands here — one chokepoint for all three derivers.
+/// basename, so the cap lands here, once for every label a cwd names.
 pub(crate) fn cwd_basename_label(prefix: &str, cwd: &Path) -> Option<String> {
     let base = cwd.file_name().and_then(|n| n.to_str())?;
     Some(crate::state::SlotLabel::join(
