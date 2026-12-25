@@ -1,0 +1,82 @@
+name: probe-static-crt
+
+on:
+  push:
+    branches: [claude/windows-static-crt-8932bd]
+
+permissions:
+  contents: read
+
+jobs:
+  release-exes:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pixtuoid/.github/.github/actions/setup-rust@main
+        with:
+          targets: ${{ matrix.target }}
+      - uses: pixtuoid/.github/.github/actions/setup-tools@main
+        with:
+          tools: just
+      - name: Build as release.yml does
+        run: just build-target ${{ matrix.target }}
+      - name: Imports, v0.24.0 against this branch
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          gh release download v0.24.0 -R $env:GITHUB_REPOSITORY -p "pixtuoid-v0.24.0-$env:TARGET.zip" -D dl
+          Expand-Archive "dl/pixtuoid-v0.24.0-$env:TARGET.zip" old
+          New-Item -ItemType Directory new | Out-Null
+          Copy-Item "target/$env:TARGET/release/pixtuoid.exe","target/$env:TARGET/release/pixtuoid-hook.exe" new
+          $dumpbin = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+          foreach ($exe in 'old/pixtuoid.exe','old/pixtuoid-hook.exe','new/pixtuoid.exe','new/pixtuoid-hook.exe') {
+            "=== $exe $((Get-Item $exe).Length) bytes"
+            & $dumpbin /nologo /dependents $exe | Select-String '\.dll' | ForEach-Object { $_.Line.Trim() }
+            "string VCRUNTIME140 in file: $(Select-String -Path $exe -Pattern 'VCRUNTIME140' -SimpleMatch -Quiet)"
+          }
+      - name: Start them where no VC++ runtime is installed
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          $image = 'mcr.microsoft.com/windows/servercore:ltsc2025'
+          docker pull -q $image
+          docker run --rm $image cmd /c "dir /b C:\Windows\System32\vcruntime140*.dll C:\Windows\System32\ucrtbase.dll"
+          foreach ($side in 'old','new') { foreach ($exe in 'pixtuoid.exe --version','pixtuoid-hook.exe') {
+            "=== $side $exe"
+            docker run --rm -v "${PWD}\${side}:C:\d" $image cmd /c "C:\d\$exe"
+            "exit {0} (0x{0:X8})" -f $LASTEXITCODE
+          } }
+          exit 0
+
+  test-teeth:
+    name: test (${{ matrix.case }})
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [coverage, env-rustflags]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-cargo-just
+        with:
+          enable-cache: 'false'
+          components: llvm-tools-preview
+          tools: just aqua:nextest-rs/nextest/cargo-nextest aqua:taiki-e/cargo-llvm-cov
+      - if: matrix.case == 'coverage'
+        run: just coverage neither_binary_needs
+      - if: matrix.case == 'env-rustflags'
+        env:
+          RUSTFLAGS: --cap-lints=warn
+        run: just test -p pixtuoid -p pixtuoid-hook neither_binary_needs
