@@ -420,8 +420,8 @@ pub(crate) fn meeting_scene(
     // Candidate sweep over deterministic synthetic ids: the LOWEST cycle ≥1 whose
     // trip lands on a meeting slot. Cycle 0's 400ms back-date sits inside
     // ENTRY_ANIMATION_MS, where the door entry-walk override would hijack the
-    // staging. Reachability rides approach_point's fallback — a boxed-in
-    // seat degrades to an aimless amble, caught by the visual check at `just gen`.
+    // staging. A boxed-in seat degrades to
+    // an aimless amble (`resolve_wander_target`), caught by the visual check at `just gen`.
     let south_y_of_room = |room: usize| -> Option<u16> {
         l.waypoints
             .iter()

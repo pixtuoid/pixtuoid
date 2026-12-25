@@ -768,56 +768,49 @@ fn back_profile_aims_at_the_jittered_desk_goal_the_render_uses() {
 }
 
 #[test]
-fn wander_dest_for_pantry_is_the_home_desk_stand_point() {
+fn a_lone_visitor_goes_to_the_pantrys_side_nearest_its_desk() {
     let l = layout();
     let pantry_idx = l
         .waypoints
         .iter()
         .position(|w| w.kind == WaypointKind::Pantry)
         .expect("standard floor has a pantry");
-    let (path, _id) = (0u64..8000)
-        .find_map(|i| {
-            let p = format!("/p/mirror_{i}.jsonl");
-            let id = AgentId::from_transcript_path(&p);
-            (takes_trip(id, 0)
+    let id = (0u64..8000)
+        .map(|i| AgentId::from_transcript_path(&format!("/p/mirror_{i}.jsonl")))
+        .find(|&id| {
+            takes_trip(id, 0)
                 && !is_aimless_cycle(id, 0)
-                && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == pantry_idx)
-                .then_some((p, id))
+                && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == pantry_idx
         })
         .expect("an agent lands at the pantry on cycle 0");
 
-    let now = t0();
-    let mut rig = WanderRig {
-        layout: l,
-        ..WanderRig::new(idle_slot(&path, now), Straight) // desk 0
-    };
-    rig.advance(now);
-    rig.advance_until_leaves(now, PhaseKind::Seated, 120_000);
-
-    let l = &rig.layout;
-    let walk = rig.state();
-    assert!(matches!(
-        walk.wander.target.kind,
-        WanderKind::Named {
-            kind: WaypointKind::Pantry,
-            seat: None, // Pantry is an obstacle (stands AT, not sits ON)
-            ..
-        }
-    ));
-    let desk = l.home_desks[0].at;
-    let expected = crate::layout::approach_point(
-        WaypointKind::Pantry.furniture(),
-        l.waypoints[pantry_idx].pos,
-        l.waypoints[pantry_idx].facing,
-        l.pantry_counter_size(),
-        &l.walkable,
-        desk,
-        &l.reachable,
-    );
-    assert_eq!(
-        walk.wander.target.dest, expected,
-        "the wander dest must equal the home-desk approach_point (core↔tui mirror)"
-    );
+    let pantry = l.waypoints[pantry_idx];
+    let sides: Vec<_> = l
+        .approach_cells(pantry.kind.furniture(), pantry.pos, pantry.facing)
+        .filter(|&c| !l.is_on_a_seat(c))
+        .collect();
+    assert!(sides.len() > 1, "premise: a side to choose, of {sides:?}");
+    for at in sides {
+        // A desk on the side itself has none nearer.
+        let desk = HomeDesk {
+            at,
+            ..l.home_desks[0]
+        };
+        let target = resolve_wander_target(id, 0, &l, desk, &SpotClaims::default());
+        assert!(
+            matches!(
+                target.kind,
+                WanderKind::Named {
+                    kind: WaypointKind::Pantry,
+                    seat: None, // Pantry is an obstacle (stands AT, not sits ON)
+                    ..
+                }
+            ),
+            "from {at:?}: {:?}",
+            target.kind
+        );
+        assert_eq!(target.dest, at);
+    }
 }
 
 #[test]
@@ -826,8 +819,7 @@ fn resolve_wander_target_falls_back_to_aimless_when_boxed_in() {
 
     let mut l = layout();
     assert!(!l.waypoints.is_empty(), "layout must have waypoints");
-    // Box EVERY waypoint in, so approach_point finds no allowed+reachable side
-    // and returns its blocked-`pos` sentinel.
+    // Box EVERY waypoint in, so approach_point finds no allowed+reachable side.
     let (w, h) = (l.walkable.width(), l.walkable.height());
     let mut sealed = WalkableMaskBuilder::new(w, h, l.walkable.routed());
     sealed.mark_blocked(0, 0, w, h, 0);
@@ -919,10 +911,7 @@ fn spot_claims_holds_only_exclusive_spots_of_other_agents_out_on_a_trip() {
     let claims = spot_claims(&walks, me);
     assert!(claims.holds(3), "another agent's seat must be claimed");
     assert!(claims.holds(9), "a phone booth is exclusive → claimed");
-    assert!(
-        !claims.holds(7),
-        "a shareable queue obstacle is not claimed"
-    );
+    assert!(!claims.holds(7), "a shared machine is never held whole");
     assert!(
         !claims.holds(5),
         "an agent must not claim a spot against itself"
@@ -945,6 +934,148 @@ fn spot_claims_ignores_a_seated_agents_stale_target() {
         !spot_claims(&walks, me).holds(3),
         "an agent re-seated at its desk must not keep holding a meeting seat"
     );
+}
+
+/// One in a pointer's hand, or set down before a step saw it there, is off its
+/// trip, so whoever wants the seat may take it.
+#[test]
+fn a_lifted_sitter_gives_up_its_seat() {
+    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
+    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
+    for lift in [WalkState::carry, WalkState::set_down] {
+        let mut walks =
+            HashMap::from([(sitter, tripping_at(sitter, 3, WaypointKind::MeetingChair))]);
+        assert!(spot_claims(&walks, me).holds(3), "premise: it sits there");
+        lift(
+            walks.get_mut(&sitter).expect("inserted"),
+            Point { x: 0, y: 0 },
+        );
+        assert!(!spot_claims(&walks, me).holds(3));
+    }
+}
+
+/// One called out of the office is off its trip for good, so whoever wants the
+/// seat may take it.
+#[test]
+fn a_leaver_gives_up_its_seat() {
+    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
+    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
+    let mut walk = tripping_at(sitter, 3, WaypointKind::MeetingChair);
+    let at = walk.wander.target.dest;
+    walk.exit = Some(WalkLeg {
+        started_at: SystemTime::UNIX_EPOCH,
+        profile: crate::physics::walk_profile(100, WalkIntent::Exit, sitter),
+        plan: LegPlan {
+            from: at,
+            to: at,
+            settle: Settle::None,
+            intent: WalkIntent::Exit,
+        },
+    });
+    assert!(!spot_claims(&HashMap::from([(sitter, walk)]), me).holds(3));
+}
+
+/// A new layout leaves one in a pointer's hand, or set down out of it, where it
+/// is, and the coffee in its own hand too: its cup is on its desk only once it
+/// sits there.
+#[test]
+fn a_refit_leaves_a_lifted_agent_its_coffee() {
+    for lift in [WalkState::carry, WalkState::set_down] {
+        let mut walk = WalkState {
+            coffee_in_hand: true,
+            ..WalkState::default()
+        };
+        lift(&mut walk, Point { x: 0, y: 0 });
+        walk.relaid();
+        assert!(walk.lifted.is_some(), "premise: it stays where it was put");
+        assert!(walk.coffee_in_hand);
+    }
+}
+
+/// Everyone drawn to a shared machine gets a place of their own there, each step
+/// aside clear of the machine too, and whoever finds it full goes on to the next
+/// destination: in an open office, and in one whose printer stands at its east
+/// edge.
+#[test]
+fn visitors_fill_a_shared_machine_without_overlapping_then_go_elsewhere() {
+    fill_each_shared_machine(240, 160);
+    fill_each_shared_machine(64, 160);
+}
+
+fn fill_each_shared_machine(w: u16, h: u16) {
+    use crate::layout::{
+        Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, FixtureKind, Pivot, Size, furniture_def,
+    };
+    use crate::sim::{anchors::inside_insets, seat::Seat};
+    let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
+    let size = Size {
+        w: CHARACTER_SPRITE_W,
+        h: CHARACTER_SPRITE_H,
+    };
+    for (machine, wp) in l.waypoints.iter().enumerate() {
+        if furniture_def(wp.kind.furniture()).exclusive {
+            continue;
+        }
+        let drawn = |p| {
+            let stander = Seat::of_visitor(wp, p).render_top_left(size.w);
+            let at = inside_insets(&l, Pivot::TopLeft, stander, size);
+            Bounds {
+                x: at.x,
+                y: at.y,
+                width: size.w,
+                height: size.h,
+            }
+        };
+        let art = l
+            .fixtures()
+            .find(
+                |f| matches!(f.kind, FixtureKind::Station { waypoint, .. } if waypoint == machine),
+            )
+            .expect("a shared machine is a station")
+            .visual;
+        let id = (0u64..5000)
+            .map(|i| AgentId::from_transcript_path(&format!("/p/share_{i}.jsonl")))
+            .find(|&id| {
+                takes_trip(id, 0)
+                    && !is_aimless_cycle(id, 0)
+                    && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == machine
+            })
+            .expect("some agent is drawn to it");
+        // The side it is come to from follows the desk set off from.
+        for &origin in &l.home_desks {
+            let mut claims = SpotClaims::default();
+            let mut places: Vec<Point> = Vec::new();
+            let elsewhere = loop {
+                let target = resolve_wander_target(id, 0, &l, origin, &claims);
+                match target.kind {
+                    WanderKind::Named { wp_idx, kind, .. } if wp_idx == machine => {
+                        assert!(l.may_stop_at(target.dest), "{kind:?}: {:?}", target.dest);
+                        for &p in &places {
+                            assert!(
+                                !drawn(p).overlaps(drawn(target.dest)),
+                                "{w}x{h} {kind:?}: {:?} overlaps {p:?}",
+                                target.dest
+                            );
+                        }
+                        assert!(
+                            places.is_empty() || !drawn(target.dest).overlaps(art),
+                            "{w}x{h} {kind:?}: a step aside to {:?} is on the machine, {art:?}",
+                            target.dest
+                        );
+                        places.push(target.dest);
+                        claims.claim(wp_idx, kind, target.dest);
+                    }
+                    other => break other,
+                }
+            };
+            assert!(!places.is_empty(), "{:?} takes nobody", wp.kind);
+            assert!(
+                matches!(elsewhere, WanderKind::Named { .. }),
+                "{:?}: a full machine must send its visitor on, not strand them",
+                wp.kind
+            );
+        }
+    }
 }
 
 /// The probe works because a venue's seats are CONTIGUOUS in `layout.waypoints`
@@ -981,7 +1112,8 @@ fn a_claimed_seat_sends_the_agent_to_the_next_seat_of_the_same_venue() {
         .expect("some agent must pick a meeting seat on cycle 0");
 
     let mut claims = SpotClaims::default();
-    claims.claim(taken);
+    let seat = l.waypoints[taken];
+    claims.claim(taken, seat.kind, seat.pos);
     let target = resolve_wander_target(id, 0, &l, origin, &claims);
     let WanderKind::Named { wp_idx, kind, .. } = target.kind else {
         panic!("a claimed seat must not strand the agent into an aimless amble");

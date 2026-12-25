@@ -226,7 +226,7 @@ pub(super) fn build_walkable_mask(obs: &MaskObstacles) -> WalkableMask {
         };
         if matches!(wp.kind, WaypointKind::Pantry) {
             // Only the SOUTH base sits on the floor; cabinet tops and backsplash are
-            // overhang (invariant #6). `stand_point` uses the FULL visual instead, so
+            // overhang (invariant #6). `approach_cells` uses the FULL visual instead, so
             // the USER parks clear of the whole counter rather than inside it.
             let (tl, sz) = pantry_ground_rect(wp.pos, Size { w, h });
             mask.mark_blocked(tl.x, tl.y, sz.w, sz.h, furniture_def(Furniture::Pantry).pad);

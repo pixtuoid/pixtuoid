@@ -162,10 +162,8 @@ fn every_wander_waypoint_is_routable_on_the_coarse_grid() {
 fn every_approach_point_is_routable_from_its_home_desk() {
     // Stronger than the test above, which uses the DOOR origin + the blocked
     // furniture CENTER and so can pass while a specific desk's chosen approach
-    // side is unroutable. When NO allowed+reachable side exists `approach_point`
-    // returns the `wp.pos` sentinel, which isn't a destination — excluded below.
+    // side is unroutable.
     use crate::layout::TEST_DEFAULT_DESKS;
-    use crate::layout::approach_point;
     for (w, h) in [
         (96u16, 70u16),
         (128, 80),
@@ -183,18 +181,10 @@ fn every_approach_point_is_routable_from_its_home_desk() {
             };
             for &crate::layout::HomeDesk { at: desk, .. } in &l.home_desks {
                 for wp in &l.waypoints {
-                    let a = approach_point(
-                        wp.kind.furniture(),
-                        wp.pos,
-                        wp.facing,
-                        l.pantry_counter_size(),
-                        &l.walkable,
-                        desk,
-                        &l.reachable,
-                    );
-                    if a == wp.pos {
+                    let Some(a) = l.approach_point(wp.kind.furniture(), wp.pos, desk, wp.facing)
+                    else {
                         continue;
-                    }
+                    };
                     assert!(
                         find_path(&l.walkable, None, desk, a, a).is_some(),
                         "{w}x{h} seed {seed}: {:?} approach_point {a:?} unroutable from \

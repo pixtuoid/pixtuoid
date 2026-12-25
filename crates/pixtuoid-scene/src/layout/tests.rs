@@ -198,19 +198,11 @@ fn island_bartenders_approach_from_behind_never_through_the_front() {
                 .iter()
                 .filter(|w| matches!(w.kind, WaypointKind::Island) && w.facing == Facing::South)
             {
-                let a = approach_point(
-                    wp.kind.furniture(),
-                    wp.pos,
-                    wp.facing,
-                    l.pantry_counter_size(),
-                    &l.walkable,
-                    origin,
-                    &l.reachable,
-                );
-                assert_ne!(
-                    a, wp.pos,
-                    "{bw}x{bh} seed {seed}: bartender slot has no approach"
-                );
+                let a = l
+                    .approach_point(wp.kind.furniture(), wp.pos, origin, wp.facing)
+                    .unwrap_or_else(|| {
+                        panic!("{bw}x{bh} seed {seed}: bartender slot has no approach")
+                    });
                 assert!(
                     a.y <= island.y,
                     "{bw}x{bh} seed {seed}: approach {a:?} is south of the island \
@@ -735,7 +727,7 @@ fn every_home_desk_has_a_reachable_approach_on_its_own_far_side() {
     // A pod's back row faces the front row across the thin INTRA_POD_GAP_Y, whose
     // edge cell sits in a ReachSet-rejected coarse cell straddling the desk — only
     // the deeper reachable-aware scan finds it, and only a far-side probe prefers it.
-    use crate::layout::{Facing, Furniture, approach_point, desk_walk_anchor_facing};
+    use crate::layout::{Facing, Furniture, desk_walk_anchor_facing};
     for (w, h) in [(192u16, 158u16), (160, 120), (240, 160)] {
         let l = SceneLayout::compute(Viewport::full(w, h), Some(64), 0).expect("fits");
         // Without this the loop is vacuous: chair, probe and assertion agree under
@@ -758,19 +750,9 @@ fn every_home_desk_has_a_reachable_approach_on_its_own_far_side() {
                     y: chair.y.saturating_sub(PROBE_DIST),
                 },
             };
-            let a = approach_point(
-                Furniture::Desk,
-                chair,
-                facing,
-                l.pantry_counter_size(),
-                &l.walkable,
-                origin,
-                &l.reachable,
-            );
-            assert_ne!(
-                a, chair,
-                "desk {desk:?} ({facing:?}): no reachable approach"
-            );
+            let a = l
+                .approach_point(Furniture::Desk, chair, origin, facing)
+                .unwrap_or_else(|| panic!("desk {desk:?} ({facing:?}): no reachable approach"));
             // The contract is the ROTATED approach set: an E/W cell at the chair's row is legitimate.
             match facing {
                 Facing::North => assert!(
