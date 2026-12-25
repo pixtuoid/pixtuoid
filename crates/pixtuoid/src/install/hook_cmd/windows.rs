@@ -28,11 +28,12 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 ///   (<https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_operators#call-operator->).
 /// - Quotes don't stop cmd expanding a `%NAME%` that is set, or taking any `!` as syntax
 ///   where the registry turns delayed expansion on
-///   (<https://stackoverflow.com/a/4095133>, phases 1 and 5): the accepted residual.
+///   (<https://stackoverflow.com/a/4095133>, phases 1, 5 and 7): the accepted residual.
 /// - A `$` needs nothing: PowerShell expands none in a command's name
 ///   (<https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/Parser.cs#L6363>).
-///   A backtick, a curly double quote and an unclosed `$(` are still syntax to it
-///   (<https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2449-L2515>,
+///   A backtick, a curly double quote and an unclosed `$(` or `${` are still syntax to it
+///   (<https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2362-L2541>,
+///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/tokenizer.cs#L2956-L2960>,
 ///   <https://github.com/PowerShell/PowerShell/blob/v7.7.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L281>),
 ///   and cmd would take any escape of one as part of the path.
 #[cfg_attr(

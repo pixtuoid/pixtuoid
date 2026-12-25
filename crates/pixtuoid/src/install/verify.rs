@@ -189,9 +189,9 @@ pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
     // The Unix form's shim is the shell word its first quote opens, split as
     // `/bin/sh` splits it, so what follows that word is an argument, whatever it
     // spells. An apostrophe in a Windows path opens none: the unquoted form holds no
-    // ASCII whitespace, and the quoted one has a `"` before it.
+    // ASCII whitespace, and in the quoted one the apostrophe is inside an open `"`.
     if let Some(start) = command.find('\'')
-        && !command[..start].contains('"')
+        && command[..start].matches('"').count().is_multiple_of(2)
         && command[..start]
             .chars()
             .next_back()
@@ -331,6 +331,16 @@ mod tests {
         assert_eq!(
             shell_shim_ref(r#"PIXTUOID_SOURCE=codex '/U/O'\''B/hook'"#),
             ShimRef::Absolute(PathBuf::from("/U/O'B/hook"))
+        );
+    }
+
+    #[test]
+    fn shell_shim_ref_unix_recovers_the_path_behind_a_double_quoted_assignment() {
+        assert_eq!(
+            shell_shim_ref(
+                r#"PIXTUOID_SOCKET="/run/px.sock" PIXTUOID_SOURCE=kimi '/U/Jane Doe/hook'"#
+            ),
+            ShimRef::Absolute(PathBuf::from("/U/Jane Doe/hook"))
         );
     }
 
