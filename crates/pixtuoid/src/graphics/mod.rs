@@ -185,7 +185,7 @@ impl ImageProtocol {
     }
 }
 
-/// A terminal cell's size in real pixels, as the terminal reports it.
+/// A terminal cell's size in real pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CellSize {
     /// Cell width in pixels.
@@ -196,9 +196,9 @@ pub(crate) struct CellSize {
 
 impl CellSize {
     /// A `window`'s pixels divided among its cells, `None` where it reports
-    /// none: a pixel too tall where a window counts what is left below its last
-    /// row and that is a pixel or more for each, as Ghostty's may
-    /// (<https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/renderer/size.zig#L40-L44>).
+    /// none. What a window counts below its last row, as Ghostty's does
+    /// (<https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/renderer/size.zig#L40-L44>),
+    /// is shared out too, so it may be too tall.
     pub(crate) fn of_window(window: WindowSize) -> Option<Self> {
         let (cells, px) = (window.columns_rows, window.pixels);
         if cells.width == 0 || cells.height == 0 || px.width == 0 || px.height == 0 {
@@ -208,17 +208,6 @@ impl CellSize {
             w: px.width / cells.width,
             h: px.height / cells.height,
         })
-    }
-
-    /// Whether a `window` holds its cells at this size and not one more, so
-    /// whatever it counts past its last ones is no part of a cell.
-    pub(crate) fn explains(self, window: WindowSize) -> bool {
-        let (cells, px) = (window.columns_rows, window.pixels);
-        let along = |cell: u16, cells: u16, px: u16| {
-            let [cell, cells, px] = [cell, cells, px].map(u32::from);
-            (cell * cells..cell * (cells + 1)).contains(&px)
-        };
-        along(self.w, cells.width, px.width) && along(self.h, cells.height, px.height)
     }
 }
 
@@ -397,7 +386,7 @@ pub(crate) enum ClassicReason {
     TmuxNeedsKitty(ImageProtocol),
     /// The terminal has a protocol, but its cell has no [`cutaway_fit`].
     CellTooSmall {
-        /// The cell the terminal reported.
+        /// The terminal's cell.
         cell: CellSize,
         /// The pack's [`max_density_variant`](pixtuoid_scene::pack::OfficeArt::max_density_variant).
         max_density: Density,
@@ -572,7 +561,8 @@ pub(crate) struct Detected {
     /// The graphics protocol the terminal speaks, `None` when it has none we
     /// can drive.
     pub(crate) protocol: Option<ImageProtocol>,
-    /// The cell size the terminal reports, `None` when it reports none.
+    /// The terminal's cell, from its answer or its window, `None` when neither
+    /// gives one.
     pub(crate) cell: Option<CellSize>,
     /// Whether this process runs inside tmux — from the environment, not the
     /// terminal's answer.

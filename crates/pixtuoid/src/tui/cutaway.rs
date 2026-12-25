@@ -200,8 +200,7 @@ impl TileCutaway {
     }
 
     /// The plan's cell, as [`crate::graphics::probe`] reads it, until a font
-    /// zoom moves the window's from what it read on the first frame to one the
-    /// plan's doesn't [explain](CellSize::explains).
+    /// zoom moves the window's from what it read on the first frame.
     fn cell_under(&mut self, window: Option<WindowSize>) -> CellSize {
         self.saw_window(window);
         self.cell_at(window)
@@ -210,11 +209,31 @@ impl TileCutaway {
     /// [`Self::cell_under`] once its baseline is read.
     fn cell_at(&self, window: Option<WindowSize>) -> CellSize {
         let read = window.and_then(CellSize::of_window);
-        let explained = window.is_some_and(|w| self.planned.explains(w));
         match read {
-            Some(cell) if read != self.first_window && !explained => cell,
+            Some(cell)
+                if read != self.first_window && !window.is_some_and(|w| self.only_resized(w)) =>
+            {
+                cell
+            }
             _ => self.planned,
         }
+    }
+
+    /// Whether a `window` that divides into another cell still has the plan's,
+    /// as Ghostty's may after a resize that adds no row: it holds its cells at
+    /// that size and not one more. So may one zoomed by a pixel, but where a
+    /// window is whole cells it then divides evenly, so an even one is a zoom.
+    /// tmux's is always even, which says nothing there.
+    fn only_resized(&self, window: WindowSize) -> bool {
+        let (cells, px) = (window.columns_rows, window.pixels);
+        let holds = |cell: u16, cells: u16, px: u16| {
+            let [cell, cells, px] = [cell, cells, px].map(u32::from);
+            (cell * cells..cell * (cells + 1)).contains(&px)
+        };
+        let evenly = px.width.is_multiple_of(cells.width) && px.height.is_multiple_of(cells.height);
+        holds(self.planned.w, cells.width, px.width)
+            && holds(self.planned.h, cells.height, px.height)
+            && (self.route.tmux() || !evenly)
     }
 
     /// The office it lays out over `scene` in a `window`, or, where its cell
@@ -227,7 +246,7 @@ impl TileCutaway {
         self.seats
     }
 
-    /// The window's cell this frame: the first one read is the baseline a
+    /// Keep the cell of the first `window` that reports pixels: the baseline a
     /// font zoom moves from.
     pub(crate) fn saw_window(&mut self, window: Option<WindowSize>) {
         if self.first_window.is_none() {

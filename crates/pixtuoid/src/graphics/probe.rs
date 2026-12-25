@@ -4,7 +4,7 @@
 //! the decisions — which protocol, which cell — are pure and tested; the bytes
 //! both ways are [`super::wire`]'s, and only [`probe`] touches the terminal.
 
-use ratatui::backend::WindowSize;
+use ratatui::backend::{Backend, CrosstermBackend, WindowSize};
 
 use super::wire::{self, Answer, Passthrough, Question, Reader};
 use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv, env_set};
@@ -230,20 +230,24 @@ impl EnvHints {
 
 /// What the terminal's answer and the environment together say: the first
 /// protocol the terminal [animates](Terminal::animates) with that its answer
-/// shows; the cell from its answer, else from the kernel's `window` size.
+/// shows; the cell from its answer, unless that is in points, else from the
+/// kernel's `window` size.
 fn detected(answer: &Answer, hints: &EnvHints, window: Option<WindowSize>) -> Detected {
     let animates = hints.terminal().animates();
     let pick = animates.iter().copied().find(|p| p.shown_by(answer));
     let tmux = hints.env.tmux();
     let divided = window.and_then(CellSize::of_window);
-    // iTerm2 3.7.10 answers in points, half its pixels on a 2x screen
-    // (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Terminal.m#L3063-L3079>).
-    // Inside tmux only the answer is the terminal's: the window counts tmux's
-    // cell, 16x32 until it learns one
-    // (<https://github.com/tmux/tmux/blob/3.8a/window.c#L414-L417>).
-    let answered = answer.cell.filter(|cell| {
-        tmux || divided.is_none() || window.is_some_and(|w| cell.explains(w) || rounds_to(w, *cell))
-    });
+    // iTerm2 3.7.5 to 3.7.10 answers in points, half its pixels on a 2x screen
+    // (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Terminal.m#L3063-L3079>),
+    // and in pixels from 3.7.11beta1
+    // (<https://github.com/gnachman/iTerm2/commit/a064a1ca48>). The window's
+    // cell is then twice the answer.
+    let in_points =
+        |cell: &CellSize| divided.is_some_and(|d| d.w / 2 >= cell.w && d.h / 2 >= cell.h);
+    // Inside tmux the window counts tmux's cell, 16x32 until it learns one
+    // (<https://github.com/tmux/tmux/blob/3.8a/window.c#L414-L417>), so it
+    // says nothing about the terminal's answer.
+    let answered = answer.cell.filter(|cell| tmux || !in_points(cell));
     Detected {
         protocol: pick.map(Pick::protocol),
         named: pick == Some(Pick::Iterm2(Iterm2Sign::Name)),
@@ -252,18 +256,6 @@ fn detected(answer: &Answer, hints: &EnvHints, window: Option<WindowSize>) -> De
         unanimated: animates.is_empty(),
         shm: false,
     }
-}
-
-/// Whether a `window`'s pixels per cell round to `cell`, as VS Code's do: its
-/// cell is a fraction of the CSS pixels it reports in, and its answer that
-/// fraction rounded
-/// (<https://github.com/xtermjs/xterm.js/blob/f70764dd3da05ebda0390605c6f9adbbea3f0e90/src/browser/CoreBrowserTerminal.ts#L1155-L1157>).
-fn rounds_to(window: WindowSize, cell: CellSize) -> bool {
-    let (cells, px) = (window.columns_rows, window.pixels);
-    let along = |cell: u16, cells: u16, px: u16| {
-        (f64::from(px) / f64::from(cells)).round() == f64::from(cell)
-    };
-    along(cell.w, cells.width, px.width) && along(cell.h, cells.height, px.height)
 }
 
 /// A terminal whose reply never completed is still the protocol the
@@ -358,11 +350,7 @@ fn tmux_passthrough() -> Option<bool> {
 
 /// The kernel's window size.
 fn window_size() -> Option<WindowSize> {
-    let size = crossterm::terminal::window_size().ok()?;
-    Some(WindowSize {
-        columns_rows: (size.columns, size.rows).into(),
-        pixels: (size.width, size.height).into(),
-    })
+    CrosstermBackend::new(std::io::stdout()).window_size().ok()
 }
 
 #[cfg(test)]
@@ -423,15 +411,16 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_off_on_one_axis_is_dropped() {
-        for (w, h) in [(9, 36), (18, 18)] {
-            let cell = Some(CellSize { w, h });
-            let d = detected(
-                &Answer { cell, ..BOTH },
-                &EnvHints::default(),
-                window_9x18(),
+    fn an_answer_is_in_points_only_when_both_its_sides_are() {
+        for cell in [CellSize { w: 9, h: 9 }, CellSize { w: 4, h: 18 }] {
+            let a = Answer {
+                cell: Some(cell),
+                ..Answer::default()
+            };
+            assert_eq!(
+                detected(&a, &hints("xterm", ""), window_9x18()).cell,
+                Some(cell)
             );
-            assert_eq!(d.cell, Some(CellSize { w: 9, h: 18 }), "{w}x{h}");
         }
     }
 
@@ -450,6 +439,8 @@ mod tests {
         const GHOSTTY: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c\x1b[6;41;17t\x1b[0n";
         const GHOSTTY_AT_1X: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;22;52c\x1b[6;20;8t\x1b[0n";
         const VSCODE: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;9;22c\x1b[6;18;9t\x1b[0n";
+        const FOOT: &[u8] = b"\x1b[?62;4;22;28;52c\x1b[6;41;17t\x1b[0n";
+        const RIO: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;6;22;52c\x1b[6;34;17t\x1b[0n";
         let iterm2 = || hints("xterm-256color", "iTerm.app");
         let ghostty = || hints("xterm-ghostty", "ghostty");
         let vscode = || hints("xterm-256color", "vscode");
@@ -458,7 +449,7 @@ mod tests {
             .expect("the bundled pack loads")
             .max_density_variant();
         type Frame = (WindowSize, (u16, u16));
-        let runs: [(&str, EnvHints, &[u8], &[Frame]); 11] = [
+        let runs: [(&str, EnvHints, &[u8], &[Frame]); 13] = [
             (
                 "iTerm2 answers in points, then moves to a 1x screen",
                 iterm2(),
@@ -501,6 +492,21 @@ mod tests {
                     (window((100, 30), (1700, 1230)), (17, 41)),
                     (window((100, 29), (1700, 1230)), (17, 42)),
                 ],
+            ),
+            (
+                "foot's font grows a pixel taller and no wider, its window whole cells",
+                hints("foot", "foot"),
+                FOOT,
+                &[
+                    (window((100, 30), (1700, 1230)), (17, 41)),
+                    (window((100, 29), (1700, 1218)), (17, 42)),
+                ],
+            ),
+            (
+                "rio's new tab beside a split counts 42 px of margin too many",
+                hints("xterm-rio", "rio"),
+                RIO,
+                &[(window((100, 36), (1700, 1266)), (17, 34))],
             ),
             (
                 "VS Code rounds a cell of 8.5x17.5 CSS px",
@@ -555,13 +561,14 @@ mod tests {
             let mut reader = Reader::new(KITTY_QUERY_ID);
             assert!(reader.feed(reply), "{run}");
             let boot = frames.first().map(|(window, _)| *window);
-            let cell = (detected(&reader.answer(), &hints, boot).cell).expect("a cell");
+            let d = detected(&reader.answer(), &hints, boot);
+            let cell = d.cell.expect("a cell");
             let scene = ratatui::layout::Rect::new(0, 0, 80, 24);
             let fit = crate::graphics::cutaway_fit(cell, scene.as_size(), density);
             let mut cutaway = crate::tui::cutaway::TileCutaway::new(
                 fit.expect("fits"),
                 cell,
-                crate::graphics::Route::direct(ImageProtocol::Kitty, false),
+                crate::graphics::Route::direct(ImageProtocol::Kitty, d.tmux),
                 Box::new(std::io::sink()),
             );
             for (frame, (window, (w, h))) in frames.iter().enumerate() {

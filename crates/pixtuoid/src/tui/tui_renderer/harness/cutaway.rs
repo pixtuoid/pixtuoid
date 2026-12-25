@@ -566,9 +566,9 @@ fn whole_tile(cell: CellSize) -> String {
     )
 }
 
-/// The plan's cell is the terminal's own answer, which outranks the window's
-/// where they differ, so `doctor`, the boot seed and the painted office all
-/// read it until a font zoom moves the window's cell.
+/// The plan's cell may differ from the window's from the start, as inside tmux:
+/// `doctor`, the boot seed and the painted office all read the plan's until a
+/// font zoom moves the window's.
 #[test]
 fn the_plans_cell_holds_until_the_windows_moves() {
     let (cols, rows) = crate::tui::renderer::min_terminal_size();
