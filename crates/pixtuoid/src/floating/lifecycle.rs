@@ -58,6 +58,28 @@ pub(super) fn tear_down(parts: &mut impl Teardown) {
     parts.flush_saves();
 }
 
+/// Why the window stopped: its first failure. wgpu reports each error as it
+/// happens and `exit` stops the loop only after the event, so a follow-on
+/// error (an invalid command buffer after the encoder error that caused it)
+/// arrives too.
+#[derive(Debug, Default)]
+pub(super) struct Stop(Option<anyhow::Error>);
+
+impl Stop {
+    /// Hold `e` unless a failure is held already; whether it is the first.
+    pub(super) fn fail(&mut self, e: anyhow::Error) -> bool {
+        if self.0.is_some() {
+            return false;
+        }
+        self.0 = Some(e);
+        true
+    }
+
+    pub(super) fn into_inner(self) -> Option<anyhow::Error> {
+        self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,5 +231,20 @@ mod tests {
                 "saves flushed"
             ]
         );
+    }
+
+    /// A follow-on failure, as an invalid command buffer after the encoder
+    /// error that caused it, never replaces the first, and only the first
+    /// stops the window.
+    #[test]
+    fn a_follow_on_failure_keeps_the_first() {
+        let mut stop = Stop::default();
+        assert!(stop.fail(anyhow::anyhow!("root cause")), "the first stops");
+        assert!(
+            !stop.fail(anyhow::anyhow!("follow-on")),
+            "a second does not"
+        );
+        let kept = stop.into_inner().expect("a failure");
+        assert_eq!(kept.to_string(), "root cause");
     }
 }

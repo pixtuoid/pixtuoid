@@ -1,13 +1,13 @@
-//! The async runtime glue: on [`super::on_runtime`]'s runtime, spawns the reducer
-//! task + sources, binds the hook socket, and drives either the TUI or the
-//! headless summary loop until a quit signal ([`super::QuitArms`]) or, headless,
-//! until the summary's reader leaves.
+//! The async runtime glue: on [`super::on_runtime`]'s runtime, boots
+//! [`super::pipeline`] and drives either the TUI or the headless summary loop
+//! until a quit signal ([`super::QuitArms`]) or, headless, until the summary's
+//! reader leaves.
 //!
-//! `run` and `run_async` are structurally unreachable by a headless test (a
-//! real tokio runtime + `block_on` + the quit arms + socket bind), so this file is
-//! coverage-excluded and stays a shell: a DECISION lives in a covered sibling,
-//! as the connection gate does in [`super::gate`], or behind an injected seam
-//! tested here, as the headless loop's signal and stdout are.
+//! Only a test that runs the binary reaches `run` and `run_async` (a real tokio
+//! runtime + `block_on` + the quit arms + socket bind), so they stay a shell: a
+//! DECISION lives in a sibling, as the connection gate does in [`super::gate`],
+//! or behind an injected seam tested here, as the headless loop's signal and
+//! stdout are.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -91,8 +91,7 @@ async fn run_async(cfg: RunConfig, tui: Option<Boot>) -> Result<Option<QuitSigna
     // the device thread and tears it down on Drop at any exit.
     let connected = ConnectedSources::new(connected);
     let socket_path = socket.unwrap_or_else(ClaudeCodeSource::default_socket_path);
-    // The terminal-size query stays here in the shell (the injected `measure`);
-    // the policy is the covered + mutation-tested `resolve_boot_caps`.
+    // The terminal-size query is passed in, so a test needs no terminal.
     let boot_caps = resolve_boot_caps(
         desk_cap,
         tui.as_ref().map(|(_, plan, _)| *plan),
