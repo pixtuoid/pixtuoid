@@ -218,6 +218,11 @@ const tabs = install.map((t) => ({ ...t, commands: splitCmds(t.cmds).commands })
   .install__panel :global(pre code) {
     font-family: var(--font-mono);
   }
+  /* The theme's comment ink, opaque: it draws one at 58%, under WCAG 1.4.3's
+     floor (https://www.w3.org/TR/WCAG22/#contrast-minimum). */
+  .install__panel :global(span[style='color:#8B8B8B94']) {
+    color: #8b8b8b !important;
+  }
   .install__copy {
     position: absolute;
     top: 0.55rem;

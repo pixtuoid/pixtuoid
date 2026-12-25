@@ -24,8 +24,8 @@
     "cmds": [
       "# prebuilt binaries for macOS (.tar.gz) and Windows (.zip):",
       "# https://github.com/pixtuoid/pixtuoid/releases/latest",
-      "# macOS, in a terminal: curl -L <file URL> | tar xz",
-      "# (macOS may block a browser's copy, as it isn't notarized)",
+      "# macOS: curl -L <file URL> | tar xz",
+      "# (macOS may block a browser's copy)",
       "# Linux: use Homebrew or Cargo"
     ],
     "readme": false
