@@ -155,12 +155,20 @@ macro_rules! check {
     }};
 }
 
-/// Every office the sweep reaches holds each invariant checked on it, and the
-/// failure names every one that breaks. Its offices are each [`SWEEP_SIZES`]
-/// size bare at [`SWEEP_SEEDS`] and at the seeds a running app lays out
+/// [`SWEEP_SEEDS`] and the seeds a running app lays out
 /// (`floor::floor_seed(0..MAX_FLOORS)`), which `SWEEP_SEEDS` meets at seed 0
 /// alone, so a check swept on `SWEEP_SEEDS` alone visits only the first floor
-/// a user sees; and each size at `SWEEP_SEEDS` inside each of [`SWEEP_INSETS`].
+/// a user sees.
+fn bare_seeds() -> BTreeSet<u64> {
+    SWEEP_SEEDS
+        .chain((0..crate::floor::MAX_FLOORS).map(crate::floor::floor_seed))
+        .collect()
+}
+
+/// Every office the sweep reaches holds each invariant checked on it, and the
+/// failure names every one that breaks. Its offices are each [`SWEEP_SIZES`]
+/// size bare at [`bare_seeds`], and at `SWEEP_SEEDS` inside each of
+/// [`SWEEP_INSETS`].
 /// One test lays each out once for the checks it runs: nextest runs each test
 /// in its own process (<https://nexte.st/docs/design/why-process-per-test/>),
 /// where a check of its own would lay every office out again. The route checks
@@ -168,9 +176,7 @@ macro_rules! check {
 /// which outlasts its own budget instrumented.
 #[test]
 fn every_swept_office_holds_its_invariants() {
-    let seeds: BTreeSet<u64> = SWEEP_SEEDS
-        .chain((0..crate::floor::MAX_FLOORS).map(crate::floor::floor_seed))
-        .collect();
+    let seeds = bare_seeds();
     let offices: Vec<(u16, u16, u64)> = SWEEP_SIZES
         .iter()
         .flat_map(|&(w, h)| seeds.iter().map(move |&seed| (w, h, seed)))
@@ -261,11 +267,11 @@ fn check_offices_of(w: u16, h: u16, seed: u64) -> Found {
         found,
         every_home_desk_approach_is_routable_from_the_door(w, h, seed, &bare)
     );
+    check!(found, walkable_is_one_connected_region(w, h, seed, &bare));
     if !SWEEP_SEEDS.contains(&seed) {
         return found;
     }
     check_the_swept_seeds(&mut found, w, h, seed, &bare);
-    check!(found, walkable_is_one_connected_region(w, h, seed, &bare));
     check!(
         found,
         every_wander_destination_is_routable_from_its_desk(w, h, seed, &bare)
@@ -1282,7 +1288,7 @@ fn short_band_connectivity_boundary_scan() {
     let mut v = Vec::new();
     for h in super::compute::MIN_LAYOUT_H..60 {
         for &w in &[super::compute::MIN_LAYOUT_W, 80, 120, 200] {
-            for seed in SWEEP_SEEDS {
+            for seed in bare_seeds() {
                 let l = swept_layout(Viewport::full(w, h), seed);
                 v.extend(walkable_is_one_connected_region(w, h, seed, &l));
                 v.extend(every_home_desk_approach_is_routable_from_the_door(
@@ -1304,7 +1310,7 @@ fn narrow_band_connectivity_boundary_scan() {
     for w in NARROW_BAND {
         // 46 reaches the SHORT band, where the appliance aisle sits at its 8px minimum.
         for &h in &[46u16, 80, 100, 120, 148, 160] {
-            for seed in SWEEP_SEEDS {
+            for seed in bare_seeds() {
                 let l = swept_layout(Viewport::full(w, h), seed);
                 v.extend(walkable_is_one_connected_region(w, h, seed, &l));
                 v.extend(every_home_desk_approach_is_routable_from_the_door(
