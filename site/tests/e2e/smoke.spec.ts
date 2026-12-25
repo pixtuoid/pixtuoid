@@ -951,6 +951,37 @@ test('a page paused before its office arrives shows the poster, and resuming bri
   await expect(canvas).toHaveCSS('opacity', '1');
 });
 
+test('each office control draws another shape once pressed, so colour is never its only cue', async ({
+  page,
+}) => {
+  // WCAG 2.2 SC 1.4.1, https://www.w3.org/TR/WCAG22/#use-of-color.
+  await page.goto('./');
+  const controls = await page.locator('.office-ctl').evaluateAll((els) =>
+    els.map((el) => {
+      const control = el as HTMLElement;
+      control.hidden = false;
+      const pixels = (pressed: boolean) => {
+        control.setAttribute('aria-pressed', String(pressed));
+        return [...control.querySelectorAll('rect')]
+          .filter((rect) => rect.checkVisibility())
+          .flatMap((rect) => {
+            const width = rect.width.baseVal.value;
+            return Array.from({ length: width * rect.height.baseVal.value }, (_, i) => {
+              const x = rect.x.baseVal.value + (i % width);
+              return `${x},${rect.y.baseVal.value + Math.floor(i / width)}`;
+            });
+          })
+          .sort();
+      };
+      return { id: control.id, off: pixels(false), on: pixels(true) };
+    })
+  );
+  expect(controls).not.toEqual([]);
+  for (const { id, off, on } of controls) {
+    expect(on, `#${id} draws the same pixels pressed and not pressed`).not.toEqual(off);
+  }
+});
+
 test('the hero ♩ sound toggle: muted by default, gesture-gated, no AudioContext until clicked', async ({
   page,
 }) => {
@@ -2777,6 +2808,22 @@ test('showcase studio: the hero’s demo link shows the demo’s title bar, thou
   expect((await page.locator('[data-stage="vibing"]').boundingBox())!.y).toBeGreaterThanOrEqual(0);
 });
 
+test('showcase studio: on a phone the demo picked below the wall comes into view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const pick = page.locator('button.mon[data-ch="agents"]');
+  await pick.evaluate((b) => b.scrollIntoView({ block: 'start', behavior: 'instant' }));
+  // Its reveal, long over for a reader who scrolled here, moves the demo.
+  await expect(page.locator('#studio')).toHaveCSS('transform', 'none');
+  await pick.click();
+  await expect(page.locator('[data-stage="agents"] .terminal__screen')).toBeInViewport({
+    ratio: 0.99,
+  });
+});
+
 test('VIBING channel: live office paints, is pause-gated, chips drive it', async ({ page }) => {
   const errors = watchErrors(page);
   await gotoLive(page);
@@ -2950,26 +2997,24 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
     'aria-current',
     'location'
   );
-  // The click returns before its smooth anchor scroll moves; until it lands, Themes can still
-  // sit in the reading band, and parking it there crosses no observer threshold.
+  // Until the click's smooth anchor scroll lands, it moves the page on past where the next step parks it.
   const anchored = page.locator('#logging--troubleshooting');
   await expect
     .poll(() =>
       anchored.evaluate((h) =>
-        Math.abs(h.getBoundingClientRect().top - parseFloat(getComputedStyle(h).scrollMarginTop))
+        Math.abs(
+          h.getBoundingClientRect().top -
+            parseFloat(getComputedStyle(h).scrollMarginTop) -
+            parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop)
+        )
       )
     )
     .toBeLessThan(1);
   const nav = (await page.locator('.nav').boundingBox())!;
   expect((await anchored.boundingBox())!.y).toBeGreaterThan(nav.y + nav.height);
-  // Park a heading at 20% viewport, inside the scrollspy's reading band (Wing.astro's rootMargin).
-  await page.evaluate(() => {
-    const h = document.getElementById('themes')!;
-    window.scrollTo({
-      top: h.getBoundingClientRect().top + window.scrollY - window.innerHeight * 0.2,
-      behavior: 'instant',
-    });
-  });
+  await page.evaluate(() =>
+    document.getElementById('themes')!.scrollIntoView({ behavior: 'instant' })
+  );
   await expect(page.locator('[data-toc-link="themes"]')).toHaveAttribute(
     'aria-current',
     'location'
@@ -3016,12 +3061,7 @@ test('landing chrome: floating nav, statusline readouts, floor popover', async (
     });
   });
   await page.goto('./'); // no live-office wait — everything here is wasm-independent
-  // The load-bearing half of the floating variant: no live blur filter over a
-  // 30fps canvas (the compositor-flicker class).
   await expect(page.locator('.nav')).toHaveClass(/nav--floating/);
-  expect(
-    await page.evaluate(() => getComputedStyle(document.querySelector('.nav')!).backdropFilter)
-  ).toBe('none');
   await expect(page.locator('html')).toHaveAttribute('data-first-lights', /^lights \d+%$/);
   await expect(page.locator('[data-sl-clock]')).toHaveText(/^\d{2}:\d{2} (day|night)$/);
   const toggle = page.locator('[data-floor-toggle]');
@@ -3029,6 +3069,9 @@ test('landing chrome: floating nav, statusline readouts, floor popover', async (
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#sl-floors')).toBeVisible();
   await page.keyboard.press('Escape');
+  await expect(page.locator('#sl-floors')).toBeHidden();
+  await toggle.click();
+  await page.locator('#docs-btn').click();
   await expect(page.locator('#sl-floors')).toBeHidden();
   await toggle.click();
   await page.locator('[data-floor-btn="1F"]').click();
@@ -3063,6 +3106,69 @@ test('on a short landscape phone every row of the floor popover can be reached',
     expect(box.y + box.height, `${fl} runs under the statusline`).toBeLessThanOrEqual(bar.y);
   }
   await context.close();
+});
+
+test('in a short window every link of the burger panel can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 360 });
+  await page.goto('./config/');
+  await page.locator('#nav-burger').click();
+  const last = page.locator('#nav-links a').last();
+  await last.focus();
+  const [box, bar] = [await last.boundingBox(), await page.locator('#statusline').boundingBox()];
+  expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y);
+});
+
+test('a focused link is never wholly under the nav bar or the statusline', async ({ page }) => {
+  // WCAG 2.2 SC 2.4.11, https://www.w3.org/WAI/WCAG22/Techniques/css/C43.
+  await page.emulateMedia(SYNC_MOTION);
+  await page.goto('./contributing/');
+  const under = await page.evaluate(() => {
+    const top = document.querySelector('.nav')!.getBoundingClientRect().bottom;
+    const bottom = document.getElementById('statusline')!.getBoundingClientRect().top;
+    const links = [...document.querySelectorAll<HTMLElement>('.prose a')];
+    return [...links, ...links.toReversed()].flatMap((a) => {
+      a.focus();
+      const r = a.getBoundingClientRect();
+      return r.bottom <= top || r.top >= bottom ? [a.textContent] : [];
+    });
+  });
+  expect(under).toEqual([]);
+});
+
+test('at 400% zoom on a laptop every reveal still shows, and both office controls stay on screen', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 180 });
+  await gotoLive(page);
+  for (const id of ['office-pause', 'office-audio']) {
+    await expect
+      .poll(async () => (await page.locator(`#${id}`).boundingBox())!.y, id)
+      .toBeGreaterThanOrEqual(0);
+  }
+  await page.evaluate(async () => {
+    for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight / 2) {
+      window.scrollTo({ top: y, behavior: 'instant' });
+      await new Promise((r) => requestAnimationFrame(r));
+    }
+  });
+  await expect(page.locator('.reveal:not(.in)')).toHaveCount(0);
+});
+
+test('forced colours keep what is on or picked apart from what is not', async ({ page }) => {
+  await page.emulateMedia({ ...SYNC_MOTION, forcedColors: 'active' });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const lit = await page
+    .locator('.tools__led--on')
+    .first()
+    .evaluate((el) => [
+      getComputedStyle(el).backgroundColor,
+      getComputedStyle(document.body).backgroundColor,
+    ]);
+  expect(lit[0]).not.toBe(lit[1]);
+  for (const picked of ['#dial-vibing', '.install__tab.is-active', '.osd__chip.is-active']) {
+    await expect(page.locator(picked).first()).toHaveCSS('outline-style', 'solid');
+  }
 });
 
 test('no horizontal overflow at phone widths (mobile pan guard)', async ({ browser }) => {
@@ -4562,6 +4668,31 @@ test('a printed page shows what waits to be revealed, and the hero copy the ligh
   await expect(hero).toHaveCSS('opacity', '0.001');
   await page.emulateMedia({ media: 'print' });
   await expect(hero).toHaveCSS('opacity', '1');
+});
+
+test('paper takes the day colours, no fixed bar, and every line of code whole', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.emulateMedia({ media: 'print' });
+  const inks = () =>
+    page.evaluate(() =>
+      ['.prose h1', '.prose p', '.prose a', '.prose code'].map(
+        (sel) => getComputedStyle(document.querySelector(sel)!).color
+      )
+    );
+  await page.goto('./contributing/?theme=day');
+  const day = await inks();
+  for (const theme of VALID_THEMES) {
+    await page.goto(`./contributing/?theme=${theme}`);
+    expect(await inks(), theme).toEqual(day);
+  }
+  await expect(page.locator('.statusline')).toBeHidden();
+  await expect(page.locator('.skip-link')).toBeHidden();
+  const cut = await page
+    .locator('.prose pre')
+    .evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).length);
+  expect(cut).toBe(0);
 });
 
 test("at phone width the floating nav's buttons end as far from the right edge as its logo starts from the left, and the footer keeps its own padding", async ({

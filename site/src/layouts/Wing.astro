@@ -38,7 +38,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
 
 <Base title={pageTitle(title)} description={description}>
   <Nav />
-  <main id="main" tabindex="-1" class="wing">
+  <div class="wing">
     <nav class="wing__rail wing__sidebar hw-panel" aria-label={wing.name}>
       <p class="wing__bank">elevator — {wing.bank}</p>
       <ul class="wing__list">
@@ -65,7 +65,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
       </ul>
     </nav>
 
-    <div class="wing__body">
+    <main id="main" tabindex="-1" class="wing__body">
       <Body class="prose">
         <slot />
       </Body>
@@ -96,7 +96,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
         </a>
         — this page renders it verbatim{source.note && ` (${source.note})`}.
       </p>}
-    </div>
+    </main>
 
     {toc.length > 0 && <nav class="wing__rail wing__toc" aria-label="On this page">
       <p class="wing__toc-label">on this page</p>
@@ -108,7 +108,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
         </li>)}
       </ul>
     </nav>}
-  </main>
+  </div>
   <Footer />
   <Statusline wingPath={wing.path} pageSlug={page && pageName(page).split('/').pop()} />
 </Base>
@@ -137,41 +137,26 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
 </script>
 
 <script is:inline>
-  // Scrollspy: light the TOC entry whose heading crosses the upper reading band.
   (function () {
-    const links = document.querySelectorAll('[data-toc-link]');
-    if (!links.length || !('IntersectionObserver' in window)) return;
-    const bySlug = {};
-    links.forEach(function (a) {
-      bySlug[a.dataset.tocLink] = a;
-    });
-    function setActive(slug) {
-      links.forEach(function (a) {
-        if (a.dataset.tocLink === slug) a.setAttribute('aria-current', 'location');
-        else a.removeAttribute('aria-current');
-      });
-    }
-    const io = new IntersectionObserver(
-      function (entries) {
-        entries.forEach(function (e) {
-          if (e.isIntersecting && bySlug[e.target.id]) setActive(e.target.id);
-        });
+    const links = Array.from(document.querySelectorAll('[data-toc-link]'));
+    window.__pixSpy(
+      links.map(function (a) {
+        return document.getElementById(a.dataset.tocLink);
+      }),
+      // Where a jump to the heading lands it, give or take a subpixel.
+      function (heading) {
+        const page = getComputedStyle(document.documentElement);
+        const margin = getComputedStyle(heading).scrollMarginTop;
+        return parseFloat(page.scrollPaddingTop) + parseFloat(margin) + 1;
       },
-      { rootMargin: '-15% 0px -75% 0px', threshold: 0 }
+      function (heading) {
+        links.forEach(function (a) {
+          if (heading && a.dataset.tocLink === heading.id)
+            a.setAttribute('aria-current', 'location');
+          else a.removeAttribute('aria-current');
+        });
+      }
     );
-    Object.keys(bySlug).forEach(function (slug) {
-      const h = document.getElementById(slug);
-      if (h) io.observe(h);
-    });
-    // An INSTANT jump (reduced-motion click, deep-linked #anchor load) can park
-    // the heading outside the band, where no entry fires — sync explicitly instead.
-    links.forEach(function (a) {
-      a.addEventListener('click', function () {
-        setActive(a.dataset.tocLink);
-      });
-    });
-    const fromHash = location.hash.slice(1);
-    if (fromHash && bySlug[fromHash]) setActive(fromHash);
   })();
 </script>
 
@@ -187,14 +172,19 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     justify-content: center;
     align-items: start;
   }
-  /* anchored headings clear the sticky nav, and park nearer the scrollspy band */
   .wing :global(.prose h2),
   .wing :global(.prose h3) {
-    scroll-margin-top: calc(var(--nav-h) + 1.5rem);
+    scroll-margin-top: 1.5rem;
   }
   .wing__rail {
+    --rail-top: calc(var(--nav-h) + 1.5rem);
     position: sticky;
-    top: calc(var(--nav-h) + 1.5rem);
+    top: var(--rail-top);
+    /* In a window shorter than the rail its end would stay under the statusline. */
+    max-height: calc(100dvh - var(--rail-top) - var(--statusline-h));
+    overflow-y: auto;
+    /* A link's focus ring, its offset included, which the scroller would clip. */
+    padding: 4px;
     font-family: var(--font-mono);
     font-size: 0.84rem;
   }
@@ -240,7 +230,7 @@ const toc = raw.map((h) => ({ ...h, text: h.text.replace(/\s*\([^)]*\)\s*$/, '')
     color: var(--chip-dim);
     margin: 0 0 0.5rem 0.6rem;
   }
-  .wing__list--building {
+  .wing__list + .wing__bank {
     margin-top: 1.3rem;
   }
   .wing__sidebar a {

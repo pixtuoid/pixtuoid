@@ -89,6 +89,12 @@ test('the docs sidebar is an elevator panel: current-doc LED + a building bank f
   await expect(panel.locator('a[aria-current="page"] .led-dot')).toHaveClass(/led-selected/);
   expect(await panel.locator('.led-dot.led-selected').count()).toBe(1);
   // the building bank lists every floor the landing page stamps from FLOORS
+  // A bank's label sits nearer the list it names than the one above it.
+  const [above, label, list] = await panel
+    .locator('.wing__list, .wing__bank')
+    .evaluateAll((els) => els.slice(1).map((el) => el.getBoundingClientRect()))
+    .then((r) => r.map(({ y, height }) => ({ y, end: y + height })));
+  expect(label.y - above.end).toBeGreaterThan(list.y - label.end);
   const building = panel.locator('.wing__list--building a');
   await expect(building.first()).toHaveAttribute('href', /^\/#/);
   const listed = await building.count();
@@ -155,6 +161,67 @@ test('the star plaque hangs beside the tenant board when wide and under it on a 
     } else {
       expect(p.y, `${width}px: under the board`).toBeGreaterThanOrEqual(b.y + b.height);
     }
+  }
+});
+
+// The board scrolls sideways when its table is wider than it, and nothing on screen says so.
+test('the tenant board shows its Windows column at phone widths', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  const board = page.locator('#tools .tools__board');
+  const windows = board.getByRole('columnheader', { name: 'Windows' });
+  await page.goto('./');
+  for (const width of [360, 390, 430, 500]) {
+    await page.setViewportSize({ width, height: 844 });
+    const b = (await board.boundingBox())!;
+    const col = (await windows.boundingBox())!;
+    expect(col.x + col.width, `${width}px: past the board's right edge`).toBeLessThanOrEqual(
+      b.x + b.width
+    );
+  }
+});
+
+test('the skip link passes the rail: Tab goes on into the text', async ({ page }) => {
+  await page.goto('./config/');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.skip-link')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.prose :focus')).toBeVisible();
+});
+
+test('in a short window every link of the rails can be reached', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 320 });
+  await page.goto('./contributing/');
+  const bar = (await page.locator('#statusline').boundingBox())!;
+  for (const rail of ['.wing__sidebar', '.wing__toc']) {
+    expect(
+      await page.locator(rail).evaluate((el) => el.scrollHeight > el.clientHeight),
+      `${rail} must overflow at this height for the test to bite`
+    ).toBe(true);
+    const last = page.locator(`${rail} a`).last();
+    await last.scrollIntoViewIfNeeded();
+    const box = (await last.boundingBox())!;
+    expect(box.y + box.height, `${rail}: its last link runs under the bar`).toBeLessThan(bar.y + 1);
+  }
+});
+
+test('the rail marks the section being read, wherever the scroll came from', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const mark = page.locator('[data-toc-link][aria-current]');
+  for (const height of [800, 1300]) {
+    await page.setViewportSize({ width: 1440, height });
+    await page.goto('./config/');
+    await page.locator('[data-toc-link="themes"]').click();
+    await expect(mark, `${height}px: clicked`).toHaveAttribute('data-toc-link', 'themes');
+    // Down past the next heading, then back up into the section.
+    await page.locator('#logging--troubleshooting').evaluate((h) => h.scrollIntoView());
+    await expect(mark).toHaveAttribute('data-toc-link', 'logging--troubleshooting');
+    await page.evaluate(() => window.scrollBy(0, -100));
+    await expect(mark, `${height}px: scrolled back up`).not.toHaveAttribute(
+      'data-toc-link',
+      'logging--troubleshooting'
+    );
   }
 });
 

@@ -95,9 +95,10 @@ deploys.
     listens to `pix:paused`, so one control governs the page's motion.
   - `Install.astro` fires `pix:install-copy`; the backdrop walks a coworker
     in (capped), then `pix:hired` flashes the statusline's receipt.
-  - `Base.astro`'s head defines `window.__pixNight()`, `__pixTheme` and
-    `__pixKeys`. Never derive the night window, the theme's background map
-    or a key shortcut's guard again inline.
+  - `Base.astro`'s head defines `window.__pixNight()`, `__pixTheme`,
+    `__pixKeys` and `__pixSpy()`. Never derive the night window, the theme's
+    background map, a key shortcut's guard or the section being read again
+    inline.
   - At boot, `pix:revealed` (the splash lifting) releases the office's floor
     roll, and `__pixEngineReady` lets the splash lift straight into it.
 - **Effects.** The CRT power-on, the hero's pixel dust and the dimmer, all

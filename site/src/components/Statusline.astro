@@ -88,10 +88,6 @@ const badgeColor = (who: string): string | undefined => {
   return hit && 'badge_color' in hit ? (hit.badge_color as string) : undefined;
 };
 
-// The band of the viewport a floor must cross to be the one the readout names.
-const FLOOR_SPY_ROOT_MARGIN = '-45% 0px -45% 0px';
-// Rounding slack at true scroll max: scrollY + innerHeight and scrollHeight can differ by a subpixel.
-const BOTTOM_CLAMP_EPSILON_PX = 2;
 // The CSS fade (`--feed-fade`) and the JS out→in gap derive from ONE value: a
 // fade longer than the gap would re-expose two lines mid-swap (ghosting).
 const FEED_FADE_MS = 300;
@@ -199,6 +195,9 @@ const FEED_ROTATE_MS = 6000;
   /* Reserve room for the fixed bar (the footer must never hide under it). */
   body {
     padding-bottom: var(--statusline-h);
+  }
+  html {
+    scroll-padding-bottom: var(--statusline-h);
   }
 </style>
 
@@ -476,14 +475,17 @@ const FEED_ROTATE_MS = 6000;
       padding: 0.6rem 0.5rem;
     }
   }
+  @media print {
+    .statusline {
+      display: none;
+    }
+  }
 </style>
 
 <script
   is:inline
   define:vars={{
     dimResting: DIM_RESTING,
-    floorSpyRootMargin: FLOOR_SPY_ROOT_MARGIN,
-    bottomClampEpsilonPx: BOTTOM_CLAMP_EPSILON_PX,
     feedFadeMs: FEED_FADE_MS,
     feedSwapGapMs: FEED_SWAP_GAP_MS,
     feedRotateMs: FEED_ROTATE_MS,
@@ -564,34 +566,15 @@ const FEED_ROTATE_MS = 6000;
       // Another tab's toggle (https://developer.mozilla.org/en-US/docs/Web/API/Window/storage_event).
       window.addEventListener('storage', renderKeys);
     }
-    if ('IntersectionObserver' in window) {
-      const io = new IntersectionObserver(
-        function (entries) {
-          entries.forEach(function (e) {
-            if (e.isIntersecting) setActive(e.target.dataset.floor);
-          });
-        },
-        { rootMargin: floorSpyRootMargin, threshold: 0 }
-      );
-      document.querySelectorAll('[data-floor]').forEach(function (s) {
-        io.observe(s);
-      });
-    }
-
-    // 1F + the footer rarely fill the center band the observer keys off, so
-    // without this the readout freezes on the SECOND-to-last floor while the
-    // visitor reads the very end of the page.
-    function clampToLastFloorAtBottom() {
-      if (!btns.length) return;
-      const atBottom =
-        window.scrollY + window.innerHeight >=
-        document.documentElement.scrollHeight - bottomClampEpsilonPx;
-      if (atBottom) setActive(btns[btns.length - 1].dataset.floorBtn);
-    }
-    // straight from the scroll event: it already fires at the frame rate
-    // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
-    window.addEventListener('scroll', clampToLastFloorAtBottom, { passive: true });
-    clampToLastFloorAtBottom(); // a hash-anchored load can already start at the bottom
+    window.__pixSpy(
+      document.querySelectorAll('[data-floor]'),
+      function () {
+        return window.innerHeight / 2;
+      },
+      function (floor) {
+        setActive(floor.dataset.floor);
+      }
+    );
 
     // The office pause switch (WCAG 2.2.2, https://www.w3.org/TR/WCAG22/#pause-stop-hide)
     // governs every >5s auto-motion, so it holds the feed ticker too; reduced motion

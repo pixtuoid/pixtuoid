@@ -77,10 +77,11 @@ const officeDriverUrl = asset('office-driver.js');
     <rect x="1" y="3" width="1" height="2"></rect>
     <rect x="2" y="2" width="1" height="4"></rect>
     <rect x="3" y="1" width="1" height="6"></rect>
-    <rect x="5" y="2" width="1" height="1"></rect>
-    <rect x="6" y="3" width="1" height="1"></rect>
-    <rect x="5" y="5" width="1" height="1"></rect>
+    <rect x="5" y="3" width="1" height="1"></rect>
+    <rect x="7" y="3" width="1" height="1"></rect>
     <rect x="6" y="4" width="1" height="1"></rect>
+    <rect x="5" y="5" width="1" height="1"></rect>
+    <rect x="7" y="5" width="1" height="1"></rect>
   </svg>
 </button>
 
@@ -250,9 +251,13 @@ const officeDriverUrl = asset('office-driver.js');
     max-width: calc(100% - var(--gap-caption-inset) - var(--office-ctl-gutter));
   }
   @media (max-width: 960px) {
-    /* Footer.astro's row wraps non-monotonically with viewport width, so no flat offset clears it — --footer-h tracks its REAL height, the fallback shows pre-JS only. */
+    /* Footer.astro's row wraps non-monotonically with viewport width, so no flat offset clears it — --footer-h tracks its REAL height, the fallback shows pre-JS only.
+       At high zoom that lift outgrows the window, so it stops where both controls still fit. */
     .office-ctl {
-      --ctl-bottom: calc(var(--statusline-h) + var(--footer-h, 74px) + var(--office-ctl-edge));
+      --ctl-bottom: min(
+        var(--statusline-h) + var(--footer-h, 74px) + var(--office-ctl-edge),
+        100% - 2 * var(--office-ctl-w) - var(--office-ctl-gap) - var(--office-ctl-edge)
+      );
     }
     /* In a viewport this short the lifted controls reach up to the nav bar's row at the page's
        top, so the row takes the gutter too. */

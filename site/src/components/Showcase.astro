@@ -409,6 +409,12 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
         dialDesc.classList.add('dial__desc--pulse');
         syncVideos();
         syncCanvas();
+        // On a phone the wall and the demo don't fit one screen. A demo picked by arrow key
+        // stays put: scrolling to it would take the focused tab out of view.
+        if (!silent && !studio.querySelector('[role="tab"]:focus-visible'))
+          next
+            .querySelector('.terminal__screen')
+            .scrollIntoView({ block: 'nearest', behavior: mq.matches ? 'auto' : 'smooth' });
       }
       if (!mq.matches && document.startViewTransition) document.startViewTransition(swap);
       else swap();
@@ -648,6 +654,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
     grid-template-areas: 'icon name' 'icon body';
     column-gap: 0.7rem;
     align-items: start;
+    align-content: start;
     text-align: left;
     /* BARE over the dimmed office — no plate: the section's dim backing IS the
        background (same rule as the hero + tools table) */

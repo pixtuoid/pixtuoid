@@ -111,8 +111,7 @@ const { floating = false } = Astro.props;
           if (first) first.focus();
         }
       };
-      trigger.addEventListener('click', function (e) {
-        e.stopPropagation();
+      trigger.addEventListener('click', function () {
         set(!isOpen());
       });
       panel.querySelectorAll('a').forEach(function (a) {
@@ -149,26 +148,28 @@ const { floating = false } = Astro.props;
   })();
 </script>
 
+<style is:global>
+  /* What the sticky bar covers, the browser counts as out of view: a link focused under it
+     scrolls clear (https://www.w3.org/WAI/WCAG22/Techniques/css/C43). */
+  html:has(.nav:not(.nav--floating)) {
+    scroll-padding-top: var(--nav-h);
+  }
+</style>
+
 <style>
-  /* Default: the sticky bar (the wings + 404). The blur is safe here — these pages
-     have no 30fps canvas underneath. */
+  /* Default: the sticky bar (the wings + 404). */
   .nav {
     position: sticky;
     top: 0;
     z-index: 50;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
   }
-  /* Corner chrome (index). Critically NO backdrop-filter: a live blur over the
-     30fps canvas is the documented compositor-flicker class. */
+  /* Corner chrome (index). */
   .nav--floating {
     position: absolute;
     left: 0;
     right: 0;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
     background: none;
     border-bottom: 0;
   }
@@ -229,6 +230,9 @@ const { floating = false } = Astro.props;
     box-shadow: var(--shadow);
     font-family: var(--font-mono);
     font-size: 0.95rem;
+    /* The panel hangs from a sticky bar, so the page's own scroll never brings up its end. */
+    max-height: calc(100dvh - var(--nav-h) - var(--statusline-h));
+    overflow-y: auto;
   }
   .nav__links.is-open {
     display: flex;
@@ -292,6 +296,8 @@ const { floating = false } = Astro.props;
       border: 0;
       box-shadow: none;
       font-size: 0.88rem;
+      max-height: none;
+      overflow: visible;
     }
     .nav__links a {
       padding: 0;
@@ -424,6 +430,8 @@ const { floating = false } = Astro.props;
       flex-flow: row wrap;
       gap: 0 1.2rem;
       margin: 0;
+      max-height: none;
+      overflow: visible;
     }
     .nav__docs,
     .nav__menu {

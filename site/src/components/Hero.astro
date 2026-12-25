@@ -226,24 +226,26 @@ const nameRules = badges
   }
   /* No per-component reduced-motion arm for the name reveal: global.css's universal
      RM clamp already zeroes it, so a local `transition: none` is dead code. */
-  :root[data-theme='night'] .hero__badge,
-  :root[data-theme='dracula'] .hero__badge {
-    /* dracula's --bg is dark too, so it piggybacks on night's measured formula. */
-    background: color-mix(in srgb, var(--badge) 34%, var(--screen));
-    border-color: color-mix(in srgb, var(--badge) 60%, var(--chip-line));
-    color: var(--chip-ink);
-  }
-  :root[data-theme='night'] .hero__badge:hover,
-  :root[data-theme='dracula'] .hero__badge:hover {
-    /* the pressed-key deepen, night flavor — without it the higher-specificity
-       night base above pins hover at the resting tint */
-    background: color-mix(in srgb, var(--badge) 42%, var(--screen));
-    border-color: color-mix(in srgb, var(--badge) 74%, var(--chip-line));
-  }
-  :root[data-theme='night'] .hero__badge-code,
-  :root[data-theme='dracula'] .hero__badge-code {
-    /* lightened toward white to clear 4.5:1 against the TINTED night cell. */
-    color: color-mix(in srgb, var(--badge) 55%, white);
+  @media screen {
+    :root[data-theme='night'] .hero__badge,
+    :root[data-theme='dracula'] .hero__badge {
+      /* dracula's --bg is dark too, so it piggybacks on night's measured formula. */
+      background: color-mix(in srgb, var(--badge) 34%, var(--screen));
+      border-color: color-mix(in srgb, var(--badge) 60%, var(--chip-line));
+      color: var(--chip-ink);
+    }
+    :root[data-theme='night'] .hero__badge:hover,
+    :root[data-theme='dracula'] .hero__badge:hover {
+      /* the pressed-key deepen, night flavor — without it the higher-specificity
+         night base above pins hover at the resting tint */
+      background: color-mix(in srgb, var(--badge) 42%, var(--screen));
+      border-color: color-mix(in srgb, var(--badge) 74%, var(--chip-line));
+    }
+    :root[data-theme='night'] .hero__badge-code,
+    :root[data-theme='dracula'] .hero__badge-code {
+      /* lightened toward white to clear 4.5:1 against the TINTED night cell. */
+      color: color-mix(in srgb, var(--badge) 55%, white);
+    }
   }
   .hero__avail {
     margin-top: 1.1rem;

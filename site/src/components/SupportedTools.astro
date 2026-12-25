@@ -325,9 +325,13 @@ const legendStates = (['yes', 'experimental', 'planned', 'no'] as OsState[]).fil
     .tools__how {
       display: none;
     }
+    /* The names give way, or the longest pushes the Windows column off the board. */
+    .tools tbody th[scope='row'] {
+      white-space: normal;
+    }
   }
-  /* 390px: Tool + 3 OS columns must fit without clipping the Windows column */
   @media (max-width: 480px) {
+    .tools thead th,
     .tools th,
     .tools td {
       padding: 0.5rem 0.35rem;

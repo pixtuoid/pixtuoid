@@ -103,6 +103,26 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
         return h >= 19 || h < 7;
       };
       window.__pixTheme = { KEY: themeKey, BG: themeBG };
+      // Marks the section being read: the last whose top is at or above its line, and at the
+      // page's end the last of all, which can be too short to get there.
+      window.__pixSpy = function (sections, lineOf, mark) {
+        // scrollY + innerHeight can fall a subpixel short of scrollHeight.
+        const END_SLACK_PX = 2;
+        let marked;
+        function spy() {
+          const end = document.documentElement.scrollHeight - END_SLACK_PX;
+          const atEnd = window.scrollY + window.innerHeight >= end;
+          let reading;
+          sections.forEach(function (s) {
+            if (atEnd || s.getBoundingClientRect().top <= lineOf(s)) reading = s;
+          });
+          if (reading !== marked) mark((marked = reading));
+        }
+        // straight from the scroll event: it already fires at the frame rate
+        // (https://developer.mozilla.org/en-US/docs/Web/API/Document/scroll_event#scroll_event_throttling)
+        window.addEventListener('scroll', spy, { passive: true });
+        spy();
+      };
       // What the switch holds when storage throws, as it does when the visitor blocks site
       // data (https://developer.mozilla.org/en-US/docs/Web/API/Window/localStorage#exceptions).
       let keysOn = true;
@@ -242,7 +262,9 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
                 }
               });
             },
-            { threshold: 0.12 }
+            // An inset of the window, not a share of the element: one many windows tall never
+            // has that share in view.
+            { rootMargin: '0px 0px -12% 0px' }
           );
           els.forEach(function (el) {
             io.observe(el);

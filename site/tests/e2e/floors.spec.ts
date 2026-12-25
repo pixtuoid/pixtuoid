@@ -53,6 +53,18 @@ test('the below-stage roster is exactly the features WITHOUT a channel', async (
   expect(renderedNames).toEqual(expectedNames);
 });
 
+test('every roster row sets its text right under its name', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.goto('./');
+  const gaps = await page.locator('.roster__row').evaluateAll((rows) =>
+    rows.map((row) => {
+      const name = row.querySelector('.roster__name')!.getBoundingClientRect();
+      return row.querySelector('.roster__body')!.getBoundingClientRect().top - name.bottom;
+    })
+  );
+  expect(Math.max(...gaps)).toBeLessThan(1);
+});
+
 test('the feature roster stays a quiet, non-interactive grid — the dial is the switcher', async ({
   page,
 }) => {
@@ -149,6 +161,31 @@ test('every floor is reachable from the floor popover, and the statusline digit 
       'location'
     );
   }
+});
+
+test('the statusline names the floor over the middle of the window, scrolled down or back up', async ({
+  page,
+}) => {
+  await page.emulateMedia(SYNC_MOTION);
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.goto('./');
+  const digit = page.locator('[data-lift-digit]');
+  // Two floors that touch: the lower one's top edge just past the middle, then just short of it.
+  const [upper, lower] = [
+    FLOORS.find((f) => f.id === 'how')!,
+    FLOORS.find((f) => f.id === 'tools')!,
+  ];
+  const park = (offset: number) =>
+    page
+      .locator(`#${lower.id}`)
+      .evaluate(
+        (el, px) => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight / 2 + px),
+        offset
+      );
+  await park(20);
+  await expect(digit).toHaveText(lower.fl);
+  await park(-20);
+  await expect(digit).toHaveText(upper.fl);
 });
 
 test("WCAG 2.5.3: the floor button's name is the floor it shows, then its action", async ({

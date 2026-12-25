@@ -8,24 +8,19 @@ import { asset } from '../consts';
 import { REPO_BLOB } from '../../config/github.mjs';
 ---
 
-<div
-  class="pantry"
-  id="pantry"
-  role="region"
-  aria-label="pantry FAQ: two coworkers answer common questions"
->
+<div class="pantry" id="pantry" role="region" aria-label="pantry FAQ">
   <div class="pantry__scene reveal">
-    <figure class="pantry__still">
+    <div class="pantry__still">
       <img
         class="px"
         src={asset('demos/space_pantry.png')}
         width="800"
         height="620"
-        alt="the office pantry: pixel-art coworkers by the coffee machine"
+        alt=""
         loading="lazy"
         decoding="async"
       />
-    </figure>
+    </div>
     <ol class="pantry__chat" data-pantry-chat>
       {faq.map((f, i) => <li class="pantry__turn">
         <p class="pantry__bubble pantry__bubble--q" style={`--turn:${i * 2}`}>
