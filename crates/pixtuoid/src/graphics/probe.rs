@@ -455,7 +455,7 @@ mod tests {
         /// A window, and the cell a frame in it is cut for: `None` where only the
         /// probe read it.
         type Seen = (WindowSize, Option<(u16, u16)>);
-        let runs: [(&str, EnvHints, &[u8], &[Seen]); 17] = [
+        let runs: [(&str, EnvHints, &[u8], &[Seen]); 19] = [
             (
                 "iTerm2 answers in points, then moves to a 1x screen",
                 iterm2(),
@@ -525,6 +525,25 @@ mod tests {
                 &[
                     (window((100, 30), (1700, 1230)), Some((17, 41))),
                     (window((94, 30), (1700, 1230)), Some((18, 41))),
+                ],
+            ),
+            (
+                "Ghostty's font shrinks a pixel shorter and no narrower",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((100, 29), (1700, 1205)), Some((17, 41))),
+                    (window((100, 30), (1700, 1205)), Some((17, 40))),
+                ],
+            ),
+            (
+                "Ghostty's font shrinks a pixel narrower and no shorter",
+                ghostty(),
+                GHOSTTY,
+                &[
+                    (window((100, 30), (1700, 1230)), Some((17, 41))),
+                    (window((106, 30), (1700, 1230)), Some((16, 41))),
                 ],
             ),
             (
