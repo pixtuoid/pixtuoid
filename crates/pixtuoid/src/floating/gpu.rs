@@ -6,10 +6,7 @@ use pixtuoid_scene::sprite::RgbBuffer;
 
 use super::compose::{Change, Composition, LayerId, LayerPixels};
 
-/// The window's one pipeline: a textured quad per layer. `min` repeats a layer's
-/// edge texels past its texture, as the CPU compositor does, since a load there
-/// may give zeros (<https://www.w3.org/TR/WGSL/#textureload>). It is a load
-/// because sampling costs WARP, Windows' software adapter, several times the CPU.
+/// The window's one pipeline: a textured quad per layer.
 const SHADER: &str = r"
 struct VOut { @builtin(position) pos: vec4f, @location(0) texel: vec2f }
 @vertex fn vs(@location(0) pos: vec2f, @location(1) texel: vec2f) -> VOut {
@@ -17,6 +14,11 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) texel: vec2f }
 }
 @group(0) @binding(0) var t: texture_2d<f32>;
 @fragment fn fs(i: VOut) -> @location(0) vec4f {
+    // Loaded, not sampled: wgpu's Direct3D 12 backend looks a sampler up in a
+    // heap, which costs WARP, Windows' software adapter, several times the CPU
+    // (https://github.com/blas1n/BSEngine/pull/2015). `min` repeats the edge
+    // texel, as the CPU compositor does, since a load past the texture may give
+    // zeros (https://www.w3.org/TR/WGSL/#textureload).
     return textureLoad(t, min(vec2u(i.texel), textureDimensions(t) - 1u), 0);
 }
 ";
