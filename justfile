@@ -340,8 +340,8 @@ deny:
     cargo deny check bans licenses sources
 
 # Advisories judge the whole graph, so they run where their policy changes
-# (ci-lint's deny job) and on audit.yml's schedule; a PR's new crates are
-# ci-lint's dependency-review job's.
+# (in ci-lint) and on audit.yml's schedule; a PR's new crates are ci-lint's
+# dependency review's.
 [doc('RustSec advisory gate over the whole dependency graph')]
 [group('rust')]
 deny-advisories:
@@ -368,7 +368,7 @@ arch:
     fi
     echo "arch: pixtuoid-core + pixtuoid-scene depend only on deny-arch.toml's crates"
 
-# Fast, independent lint checks in parallel.
+# Fast, independent checks in parallel, for the pre-push hook and for ci-lint.
 [group('rust')]
 lint: (_npm ".")
     #!/usr/bin/env bash
