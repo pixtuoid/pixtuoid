@@ -85,6 +85,21 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::OwnTurnEnd,
             child_hooks_unnamed: false,
             brackets_turns: true,
+            // An asking call holds alone (`codex-rs/core/src/tools/parallel.rs:347-358`)
+            // the lock its model response's direct calls share
+            // (`session/turn.rs:2107-2111`) or the one for calls cells make during
+            // it (`tools/code_mode/delegate.rs:208-218`), and a call's pre-use hook
+            // fires inside its lock (`tools/registry.rs:950`). The next response
+            // waits for it (`session/turn.rs:4163-4181`,
+            // `tools/code_mode/execute_handler.rs:153`,
+            // `tools/code_mode/wait_handler.rs:212`). Only a cell that yielded
+            // breaks this: it can ask after the model went on, or have a call
+            // on another lock than a question's. The default mode refuses every
+            // question unless a feature is on
+            // (`codex-rs/tools/src/tool_config.rs:6-15`), and a failed call
+            // fires no `PostToolUse` (`tools/registry.rs:1132-1136`); all at
+            // rust-v0.180.0.
+            asking_calls_run_alone: true,
         },
         // Each awaits its answer (`codex-rs/core/src/tools/handlers/request_plugin_install.rs:256-263`,
         // `request_user_input.rs:80-86`), and the rollout leaves out the event that says so

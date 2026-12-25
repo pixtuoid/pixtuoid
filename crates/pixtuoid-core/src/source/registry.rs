@@ -155,6 +155,9 @@ pub(crate) struct SourceCaps {
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.
     pub(crate) brackets_turns: bool,
+    /// Does no other call start while a call of its `asking_tools` is open,
+    /// and can that call end unreported? Then its agent's next pre-use ends it.
+    pub(crate) asking_calls_run_alone: bool,
 }
 
 /// What a subagent dispatch's end says about its child; where it says the
@@ -208,6 +211,7 @@ impl SourceCaps {
         child_end_inference: ChildEndInference::None,
         child_hooks_unnamed: false,
         brackets_turns: false,
+        asking_calls_run_alone: false,
     };
 
     /// The short-idle-reaper policy, derived: it pays off only where the sweep

@@ -27,14 +27,14 @@ use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, asked, ellipsize, extract_top_level_cwd,
-    first_non_blank_str, generic_tool_display, non_empty, required,
+    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, approved, asked, ellipsize,
+    extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind, Transcript,
 };
-use crate::source::{AgentEvent, CopyId, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, CopyId, RequestKeys, ToolDetail};
 
 #[cfg(feature = "native")]
 mod native;
@@ -96,6 +96,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
         // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
         asking_tools: &["ask"],
@@ -1017,18 +1018,9 @@ fn omp_approval(
         match required(source, record, "approved", |k| data.get(k)?.as_bool()) {
             // The resume. copilot's approve-emits-nothing shape doesn't fit omp:
             // the call's block precedes the request, so only this can lift the
-            // wait.
-            Some(true) => {
-                // An ask's form opens only once approved, so the wait its block
-                // raised lasts until its toolResult; this resume would lift it.
-                if DESCRIPTOR.asks(tool()) {
-                    return None;
-                }
-                AgentEvent::UserActionResolved {
-                    agent_id: acting,
-                    by: Resolution::Approved(call.to_owned()),
-                }
-            }
+            // wait. The gate comes before the tool runs
+            // (`extensibility/extensions/wrapper.ts:442`, `:686` at v19.8.6).
+            Some(true) => return approved(source, acting, Some(tool()), call.to_owned()),
             // A denial lifts the wait now; the isError toolResult that follows
             // ends nothing more.
             Some(false) => end(),
@@ -1187,6 +1179,7 @@ fn omp_hook_session_key(hook: &Hook<'_>) -> Result<(String, Option<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Resolution;
 
     /// A fork copies each entry whole, and an 8-hex entry id is unique only in
     /// its own session (`docs/session-operations-export-share-fork-resume.md:396`,

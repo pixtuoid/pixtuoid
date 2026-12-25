@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::id::normalize_path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 
 /// The JSONL line-decoder fn pointer: `(transcript_path, source, raw_line) ->
 /// events`. Defined HERE, NOT in the `native`-gated `jsonl` module, so the
@@ -933,6 +933,22 @@ pub(crate) fn asked(
                 keys,
             )
         })
+}
+
+/// The resume an approval of `call` brings: none where the source's row lists
+/// `tool`, since that call only now asks, and its wait lasts until its end.
+pub(crate) fn approved(
+    source: &str,
+    agent_id: AgentId,
+    tool: Option<&str>,
+    call: String,
+) -> Option<AgentEvent> {
+    let row = crate::source::registry::descriptor_for(source);
+    let asks = row.zip(tool).is_some_and(|(row, tool)| row.asks(tool));
+    (!asks).then_some(AgentEvent::UserActionResolved {
+        agent_id,
+        by: Resolution::Approved(call),
+    })
 }
 
 /// The format-agnostic Generic-tool fallback display, shared by every source's

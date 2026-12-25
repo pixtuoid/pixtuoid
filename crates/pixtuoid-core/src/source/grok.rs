@@ -89,6 +89,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`hook/unix.rs`'s accept loop), and a cancelled turn's report can
             // arrive after the next turn's start (`10-hooks.md:684`).
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
         // A question fires `elicitation_dialog`, and a plan's review
         // `permission_prompt`

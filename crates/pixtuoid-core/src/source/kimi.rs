@@ -80,6 +80,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (kimi-code@2.2.0 `agentExternalHooksService.ts:301-313`).
             child_hooks_unnamed: true,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
         // The call awaits its answer, and no approval precedes it
         // (`packages/agent-core-v2/src/features/interaction/tools/ask-user-question/askUserQuestionTool.ts:167`,
