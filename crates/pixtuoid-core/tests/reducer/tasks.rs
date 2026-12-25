@@ -1351,8 +1351,11 @@ fn own_parallel_tool_end_mid_delegation_returns_parent_to_delegating() {
     );
 }
 
+/// The call that dispatched a subagent is over with its turn, as any other call
+/// is: returned, or cancelled with no end of its own. The subagent goes by its
+/// own events.
 #[test]
-fn a_turn_end_mid_delegation_returns_the_parent_to_delegating() {
+fn a_turn_end_ends_its_task_call_and_leaves_the_child() {
     let mut scene = SceneState::uniform(8);
     let mut r = Reducer::new();
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -1379,86 +1382,63 @@ fn a_turn_end_mid_delegation_returns_the_parent_to_delegating() {
     );
     let end = t1 + Duration::from_millis(500);
     turn_end(&mut r, &mut scene, parent, end, Transport::Hook);
-    assert_delegating(&scene, parent, "a Task still in flight outlives the turn");
+    assert_eq!(scene.agents[&parent].state, ActivityState::Idle);
     assert!(scene.agents[&child].exiting_at.is_none());
-}
-
-/// A settle that lands on Delegating while the slot already delegates is no
-/// new state, so its clock runs on.
-#[test]
-fn a_turn_end_while_delegating_keeps_the_delegating_clock() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-clock", t0);
-    let dispatched = t0 + Duration::from_secs(1);
+    let next = end + Duration::from_secs(1);
     tool_use_start(
         &mut r,
         &mut scene,
         parent,
-        Some("task-T"),
-        Some("Agent"),
-        dispatched,
-        Transport::Hook,
-    );
-    turn_end(
-        &mut r,
-        &mut scene,
-        parent,
-        dispatched + Duration::from_secs(5),
-        Transport::Hook,
-    );
-    assert_delegating(&scene, parent, "the Task is still in flight");
-    assert_eq!(scene.agents[&parent].state_started_at, dispatched);
-}
-
-/// A Task its turn's end left running delegates on outside the later turns'
-/// requests, so a keyless prompt still binds the one call of its own turn,
-/// whose end answers it.
-#[test]
-fn a_task_that_outlived_its_turn_binds_no_later_request() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_transcript_path("/p/outlived.jsonl");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    start_at(&mut r, &mut scene, parent, t0);
-    let at = |s| t0 + Duration::from_secs(s);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        at(1),
-        Transport::Hook,
-    );
-    turn_end(&mut r, &mut scene, parent, at(2), Transport::Hook);
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("c"),
+        Some("bash-2"),
         Some("Bash: ls"),
-        at(3),
-        Transport::Hook,
-    );
-    user_action_request(
-        &mut r,
-        &mut scene,
-        parent,
-        "permission",
-        at(4),
+        next,
         Transport::Hook,
     );
     tool_use_end(
         &mut r,
         &mut scene,
         parent,
-        Some("c"),
-        at(5),
+        Some("bash-2"),
+        next + Duration::from_secs(1),
         Transport::Hook,
     );
-    assert_delegating(&scene, parent, "c's end answered the prompt");
+    assert_eq!(
+        scene.agents[&parent].state,
+        ActivityState::Idle,
+        "a later call settles on no Task of a turn already over"
+    );
+}
+
+/// A settle that lands on Delegating while the slot already delegates is no
+/// new state, so its clock runs on.
+#[test]
+fn another_calls_end_while_delegating_keeps_the_delegating_clock() {
+    let mut scene = SceneState::uniform(8);
+    let mut r = Reducer::new();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-clock", t0);
+    let dispatched = t0 + Duration::from_secs(1);
+    for (call, detail, at) in [("bash-1", "Bash: ls", t0), ("task-T", "Agent", dispatched)] {
+        tool_use_start(
+            &mut r,
+            &mut scene,
+            parent,
+            Some(call),
+            Some(detail),
+            at,
+            Transport::Hook,
+        );
+    }
+    tool_use_end(
+        &mut r,
+        &mut scene,
+        parent,
+        Some("bash-1"),
+        dispatched + Duration::from_secs(5),
+        Transport::Hook,
+    );
+    assert_delegating(&scene, parent, "the Task is still in flight");
+    assert_eq!(scene.agents[&parent].state_started_at, dispatched);
 }
 
 /// The drain settles only a slot showing a Task: a parent showing its own call,

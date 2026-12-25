@@ -397,6 +397,7 @@ pub const OUTSIDE_CONFORMANCE: &[(&str, &str)] = &[
     ("claude-code", "subagent-stop-hook-fg-hermetic"),
     ("claude-code", "subagent-stop-hook-hermetic"),
     ("claude-code", "workflow-hermetic"),
+    ("codewhale", "child-cancel-hermetic"),
     ("codewhale", "child-error-hermetic"),
     ("codex", "subagent-hermetic"),
     ("codex", "subagent-stop-hook-hermetic"),

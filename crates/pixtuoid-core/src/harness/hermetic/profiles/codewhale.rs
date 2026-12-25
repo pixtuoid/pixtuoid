@@ -24,7 +24,8 @@ const TUI: tui::Tui = tui::Tui {
         keys: &[tui::Key::Text("n")],
         dwell: std::time::Duration::ZERO,
     }],
-    cancel: &[],
+    // `crates/tui/src/tui/composer_ui.rs:18-44`.
+    cancel: &[tui::Key::Esc],
     // A graceful shutdown, which fires `session_end` (`docs/HOOKS.md:244`,
     // `crates/tui/src/commands/groups/core/exit.rs:7-12`).
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
@@ -128,6 +129,24 @@ trust_level = "trusted"
         Scenario {
             name: "child-error",
             shape: Shape::ChildError,
+            surface: Surface::Tui { row: &TUI },
+            expects: &[
+                "session_start",
+                "message_submit",
+                "tool_call_before",
+                "tool_call_after",
+                "subagent_spawn",
+                "subagent_complete",
+                "session_idle",
+                "session_end",
+            ],
+            turn: Turn::PROFILE,
+        },
+        // Esc while the parent waits on its child: no `tool_call_after` ends
+        // that wait (`crates/tui/src/tui/ui.rs:1249-1264`).
+        Scenario {
+            name: "child-cancel",
+            shape: Shape::ChildCancel,
             surface: Surface::Tui { row: &TUI },
             expects: &[
                 "session_start",

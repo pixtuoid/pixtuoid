@@ -246,9 +246,6 @@ struct Registration {
     seen_on: Vec<Transport>,
     /// The transports its starts came on.
     started_on: Vec<Transport>,
-    /// A Task whose turn ended: its subagent runs on, past every turn's
-    /// requests.
-    outlived_turn: bool,
 }
 
 /// One agent's calls.
@@ -462,8 +459,7 @@ impl CallLedger {
     }
 
     /// The turns of `agent`'s that `closes` names ended, and their pending
-    /// calls with them, but a Task, whose subagent runs on past its turn: it
-    /// leaves the turn's requests and stays in flight until its own end.
+    /// calls with them, a Task's too: its subagent goes by its own events.
     pub(crate) fn end_turn(
         &mut self,
         agent: &AgentId,
@@ -479,12 +475,7 @@ impl CallLedger {
             .cloned()
             .collect();
         for call in closed {
-            match calls.by_id.get_mut(&call) {
-                Some(record) if record.is_task_in_flight() => {
-                    record.registration.outlived_turn = true
-                }
-                _ => calls.end(&call),
-            }
+            calls.end(&call);
         }
     }
 
@@ -502,7 +493,7 @@ impl CallLedger {
         self.calls.remove(agent);
     }
 
-    /// `agent`'s pending calls, oldest first, but a Task that outlived its turn.
+    /// `agent`'s pending calls, oldest first.
     pub(crate) fn pending<'a>(
         &'a self,
         agent: &AgentId,
@@ -511,7 +502,7 @@ impl CallLedger {
         calls.into_iter().flat_map(|calls| {
             calls.pending.iter().filter_map(|call| {
                 let p = &calls.by_id.get(call)?.registration;
-                (!p.outlived_turn).then_some(PendingCall {
+                Some(PendingCall {
                     call,
                     tool_name: p.tool_name.as_deref(),
                     own: p.turns.as_ref().map(|t| &t.own),
@@ -872,40 +863,39 @@ mod tests {
         assert!(a.seen_on(HOOK) && a.seen_on(JSONL));
     }
 
-    /// A turn's end ends its calls and those no turn scoped when it says so,
-    /// but a Task, which delegates on outside any turn's requests.
+    /// A turn's end ends its calls, a Task among them, and those no turn scoped
+    /// when it says so.
     #[test]
-    fn a_turn_end_ends_its_turns_calls_but_a_task() {
+    fn a_turn_end_ends_its_turns_calls() {
         let (t1, t2) = (turn("t1"), turn("t2"));
-        let task = ToolDetail::Task;
         let mut ledger = CallLedger::default();
-        for (call, open) in [("a", Some(&t1)), ("b", Some(&t2)), ("c", None)] {
-            ledger.observe(agent(), call, start(None), HOOK, open.map(CallTurns::of));
-        }
         let dispatch = Fact::Start {
             copy: None,
-            detail: Some(&task),
+            detail: Some(&ToolDetail::Task),
         };
-        ledger.observe(agent(), "task", dispatch, HOOK, Some(CallTurns::of(&t1)));
-        let pending = |ledger: &CallLedger, turn| -> Vec<String> {
-            let mut calls: Vec<String> = (ledger.pending_in(&agent(), turn))
+        for (call, fact, open) in [
+            ("a", start(None), Some(&t1)),
+            ("task", dispatch, Some(&t1)),
+            ("b", start(None), Some(&t2)),
+            ("c", start(None), None),
+        ] {
+            ledger.observe(agent(), call, fact, HOOK, open.map(CallTurns::of));
+        }
+        let pending = |ledger: &CallLedger| -> Vec<String> {
+            let mut calls: Vec<String> = ledger
+                .pending(&agent())
                 .map(|p| p.call.to_string())
                 .collect();
             calls.sort();
             calls
         };
         ledger.end_turn(&agent(), |t| t == Some(&CallTurns::of(&t1)));
-        assert_eq!(pending(&ledger, Some(&t1)), Vec::<String>::new());
-        assert!(
-            !observe(&mut ledger, "a", Fact::End).rose,
-            "a ended with t1"
-        );
-        assert!(ledger.is_task_in_flight(&agent(), "task"));
-        assert_eq!(pending(&ledger, Some(&t2)), ["b"]);
-        ledger.end_turn(&agent(), |t| t.is_none());
-        assert_eq!(pending(&ledger, None), Vec::<String>::new());
-        assert_eq!(newest(&ledger).as_deref(), Some("task"));
-        assert!(observe(&mut ledger, "task", Fact::End).drained);
+        assert_eq!(pending(&ledger), ["b", "c"]);
+        for call in ["a", "task"] {
+            assert!(!observe(&mut ledger, call, Fact::End).rose, "{call} ended");
+        }
         assert!(!ledger.any_task_in_flight(&agent()));
+        ledger.end_turn(&agent(), |t| t.is_none());
+        assert_eq!(pending(&ledger), ["b"]);
     }
 }

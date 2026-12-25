@@ -22,7 +22,9 @@ const TUI: tui::Tui = tui::Tui {
         keys: &[tui::Key::Esc],
         dwell: std::time::Duration::ZERO,
     }],
-    cancel: &[],
+    // Esc: "Press twice to interrupt the running turn"
+    // (https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference#global-shortcuts-in-the-interactive-interface).
+    cancel: &[tui::Key::Esc, tui::Key::Esc],
     quit: &[tui::Key::Text("/exit"), tui::Key::Enter],
     conpty: tui::ConPty::Unverified,
 };
@@ -159,6 +161,13 @@ pub(crate) const PROFILE: Profile = Profile {
         Scenario {
             name: "esc-refusal",
             shape: Shape::Permission,
+            surface: Surface::Tui { row: &TUI },
+            expects: &[],
+            turn: Turn::PROFILE,
+        },
+        Scenario {
+            name: "cancel",
+            shape: Shape::Cancel,
             surface: Surface::Tui { row: &TUI },
             expects: &[],
             turn: Turn::PROFILE,

@@ -192,6 +192,7 @@ const SUBAGENT_STARTED: &str = "subagent.started";
 const SUBAGENT_COMPLETED: &str = "subagent.completed";
 const SUBAGENT_FAILED: &str = "subagent.failed";
 const SESSION_TASK_COMPLETE: &str = "session.task_complete";
+const ABORT: &str = "abort";
 const SESSION_USAGE_RECORD: &str = "session.usage_record";
 const SESSION_SHUTDOWN: &str = "session.shutdown";
 const DATA: &str = "data";
@@ -342,6 +343,8 @@ pub(crate) fn decode_copilot_line(
             }
             evs
         }
+        // One an abort tears down reports `completed` too
+        // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L10778-L10781>).
         SUBAGENT_COMPLETED | SUBAGENT_FAILED => {
             let Some(child_key) = copilot_child_key(obj, data) else {
                 return vec![];
@@ -354,7 +357,9 @@ pub(crate) fn decode_copilot_line(
         // Only the root's ends its turn: neither listener of it in 1.0.98's
         // bundled `cli-main.js` (:2122, :3100) passes `includeSubAgents`, without
         // which `SessionClient._dispatchEvent` (:1536) skips one with an `agentId`.
-        SESSION_TASK_COMPLETE if acting == root => vec![AgentEvent::turn_end(root)],
+        // An abort reports the turn over whoever stopped it
+        // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L9450-L9464>).
+        SESSION_TASK_COMPLETE | ABORT if acting == root => vec![AgentEvent::turn_end(root)],
         // Each call's own usage record (`UsageAccountingRecordData`, 1.0.117's
         // `schemas/session-events.schema.json:30518-30536`), since a shutdown's
         // `modelMetrics` totals every lifetime of a resumed session. Its required
@@ -450,6 +455,7 @@ mod tests {
             SUBAGENT_COMPLETED,
             SUBAGENT_FAILED,
             SESSION_TASK_COMPLETE,
+            ABORT,
             SESSION_USAGE_RECORD,
             SESSION_SHUTDOWN,
         ] {
@@ -903,6 +909,19 @@ mod tests {
         assert!(decode_copilot_line(PATH, SOURCE_NAME, json!(["array"])).is_empty());
     }
 
+    /// Its running call gets no end of its own
+    /// (`copilot/fixtures/esc-refusal-hermetic`).
+    #[test]
+    fn an_abort_ends_the_roots_turn_and_a_subagents_none() {
+        let abort = json!({"type": "abort", "data": {"reason": "user_initiated"}, "id": "i",
+            "timestamp": "t", "parentId": null});
+        let decoded = |line| decode_copilot_line(PATH, SOURCE_NAME, line);
+        assert_eq!(decoded(abort.clone()), [AgentEvent::turn_end(root())]);
+        let mut childs = abort;
+        childs["agentId"] = json!("call_1");
+        assert_eq!(decoded(childs), []);
+    }
+
     #[test]
     fn no_event_namespace_breadcrumbs_however_new() {
         for kind in [
@@ -912,7 +931,6 @@ mod tests {
             "hook.progress",
             "session.idle",
             "user.message",
-            "abort",
             "factory.run_updated",
         ] {
             let line = format!(

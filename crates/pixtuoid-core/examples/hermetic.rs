@@ -2675,6 +2675,7 @@ mod run {
                      grok/permission (its TUI paints nothing under ConPTY) \
                      grok/two-turn (its TUI paints nothing under ConPTY) \
                      copilot/esc-refusal (its TUI was never run under ConPTY) \
+                     copilot/cancel (its TUI was never run under ConPTY) \
                      copilot/ask (its TUI was never run under ConPTY) \
                      openclaw/live (its tier waits on a Unix socket)\n"
                 ),

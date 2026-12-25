@@ -289,7 +289,12 @@ impl Shape {
             Self::Permission => tui::Answer::Gate {
                 shown: self.shown(),
             },
-            Self::Cancel | Self::ChildCancel => tui::Answer::Cancel,
+            Self::Cancel => tui::Answer::Cancel { shown: None },
+            // Its child streams from its start, which can come before the call
+            // the parent waits on it in (`codewhale/fixtures/child-cancel-hermetic`).
+            Self::ChildCancel => tui::Answer::Cancel {
+                shown: Some("running(Delegating)"),
+            },
             Self::ToolRun
             | Self::Subagent
             | Self::Fleet
@@ -1054,11 +1059,15 @@ mod tests {
         assert_eq!(picked(&scenarios[4..], true), Some("headless"));
     }
 
+    fn cancels(s: &Scenario) -> bool {
+        matches!(s.shape.answer(), tui::Answer::Cancel { .. })
+    }
+
     #[test]
     fn a_cancel_runs_on_a_tui_whose_row_names_its_cancel_keys() {
         // A headless run has no way to cancel its turn.
         for p in PROFILES {
-            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| cancels(s)) {
                 let Surface::Tui { row } = s.surface else {
                     panic!("{}/{} runs headless", p.source, s.name);
                 };
@@ -1078,7 +1087,7 @@ mod tests {
         let reply = stream_reply();
         assert!(reply.starts_with(&format!("{STREAM_CUE}\n")));
         for p in PROFILES {
-            for s in (p.scenarios.iter()).filter(|s| s.shape.answer() == tui::Answer::Cancel) {
+            for s in (p.scenarios.iter()).filter(|s| cancels(s)) {
                 let script: serde_json::Value = serde_json::from_str(
                     &std::fs::read_to_string(s.script(p.source)).expect("the script"),
                 )
