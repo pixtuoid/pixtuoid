@@ -26,6 +26,8 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (96, 52),
     (120, 46),
     (160, 50),
+    // The shortest office with a second pod row, cut to one desk row.
+    (160, 88),
     (200, 46),
     (128, 56),
     (super::compute::MIN_LAYOUT_W + 1, 120),
@@ -37,8 +39,8 @@ const SWEEP_SIZES: &[(u16, u16)] = &[
     (96, 70),
     (96, 100),
     (96, 115),
-    // The only size here with a partial BOTTOM row and a partial COLUMN beside it — a
-    // `compute_pod_desks` branch no other size reaches.
+    // The only size here whose last pod row is cut to one desk row beside a partial
+    // COLUMN.
     (117, 146),
     (120, 96),
     (128, 80),
@@ -2224,7 +2226,15 @@ fn seen_from(l: &SceneLayout, west: u16, from: u16, hung: Hung) -> [(&'static st
     let fixtures: Vec<_> = l
         .fixtures()
         .filter(|f| hung == Hung::Kept || !hangs_from_the_inset(f.kind))
-        .map(|f| (f.kind, b(f.visual), f.depth))
+        .map(|f| {
+            let kind = match f.kind {
+                // An exit sign no room is left for takes its number from the
+                // pieces after it.
+                FixtureKind::Wall { kind, .. } => FixtureKind::Wall { item: 0, kind },
+                kind => kind,
+            };
+            (kind, b(f.visual), f.depth)
+        })
         .collect();
     let waypoints: Vec<_> = l
         .waypoints

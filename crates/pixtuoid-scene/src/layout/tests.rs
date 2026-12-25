@@ -435,11 +435,9 @@ fn desk_is_walk_behind_the_monitor() {
 }
 
 #[test]
-fn partial_bottom_row_caps_mid_fill_when_agents_run_out() {
-    // Sizes chosen empirically: each has a 2-desk partial bottom row whose first
-    // desk appears at num_agents = cap-1 and second at cap, so cap-1 breaks the
-    // `'partial_y` loop MID-ROW. A smaller num_agents caps in the earlier full-pod
-    // phase instead and never reaches it.
+fn a_last_pod_row_cut_short_caps_mid_fill_when_agents_run_out() {
+    // Sizes chosen empirically: each has one pod to a row, its last cut to a desk
+    // row of two, so cap-1 ends the fill between them.
     for (w, h, cap) in [(88u16, 100u16, 6usize), (88, 125, 8), (88, 160, 10)] {
         let full =
             SceneLayout::compute(Viewport::full(w, h), Some(TEST_DEFAULT_DESKS), 0).expect("fits");
@@ -467,15 +465,11 @@ fn partial_bottom_row_caps_mid_fill_when_agents_run_out() {
                 "{w}x{h}: num_agents {n} must truncate to exactly {n} desks"
             );
         }
-        assert_eq!(
-            band_at(cap),
-            2,
-            "{w}x{h}: partial bottom row seats 2 at cap"
-        );
+        assert_eq!(band_at(cap), 2, "{w}x{h}: the bottom row seats 2 at cap");
         assert_eq!(
             band_at(cap - 1),
             1,
-            "{w}x{h}: cap-1 leaves the partial row half-filled (break mid-row)"
+            "{w}x{h}: cap-1 leaves the bottom row half filled"
         );
     }
 }

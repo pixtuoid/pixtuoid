@@ -340,9 +340,10 @@ impl FloorPlan {
         let pod_stride_y = pod_h + INTER_POD_AISLE_Y;
         let couch_to_desk_extra = couch_to_desk_extra(inner.bottom());
         let pod_cols = ((right_w.saturating_sub(INTER_POD_AISLE_X / 2)) / pod_stride_x).max(1);
-        let pod_rows = ((cubicle_h.saturating_sub(couch_to_desk_extra) + INTER_POD_AISLE_Y)
-            / pod_stride_y)
-            .max(1);
+        // Every pod row whose first desk row fits, `seats_a_desk` vouching for one.
+        let pod_rows = cubicle_h
+            .checked_sub(couch_to_desk_extra + DESK_BAND_MIN_H)
+            .map_or(0, |below_the_first| below_the_first / pod_stride_y + 1);
         let pod_grid = PodGrid {
             band: cubicle_band,
             cols: pod_cols,
@@ -1294,13 +1295,13 @@ impl FloorGeometry {
 }
 
 /// Which way a desk on pod row `r` seats its occupant — a pod's two rows face EACH
-/// OTHER across the inner gap. A partial bottom row is the next pod's row 0.
+/// OTHER across the inner gap.
 fn pod_row_facing(r: u16) -> Facing {
     if r == 0 { Facing::South } else { Facing::North }
 }
 
-/// Pod-grid desk placement: full pods, partial columns at right edge,
-/// partial row at bottom edge.
+/// Pod-grid desk placement: pods, the last row's cut to its first desk row where
+/// the band ends, then partial columns at the right edge.
 pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<HomeDesk> {
     let cubicle_band = &grid.band;
     let PodGrid {
@@ -1360,8 +1361,7 @@ pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<
     let partial_col_count = (0..POD_SIDE)
         .take_while(|&i| partial_col_x(i) <= desk_x_max)
         .count() as u16;
-    let partial_col_at_right = partial_col_count > 0;
-    if partial_col_at_right {
+    if partial_col_count > 0 {
         'partial_x: for pod_r in 0..pod_rows {
             let (_, pod_origin_y) = grid.pod_origin(0, pod_r);
             for r in 0..POD_SIDE {
@@ -1376,37 +1376,6 @@ pub(super) fn compute_pod_desks(max_desks: Option<usize>, grid: PodGrid) -> Vec<
                         break 'partial_x;
                     }
                 }
-            }
-        }
-    }
-
-    // The Y twin: the row IS the first row of the (pod_rows)-th pod, so the rhythm holds.
-    let (_, partial_y) = grid.pod_origin(0, pod_rows);
-    let partial_row_at_bottom = partial_y <= desk_y_max;
-    if partial_row_at_bottom {
-        'partial_y: for pod_c in 0..pod_cols {
-            let (pod_origin_x, _) = grid.pod_origin(pod_c, 0);
-            for c in 0..POD_SIDE {
-                let full = push_desk(
-                    &mut home_desks,
-                    pod_origin_x + c * (DESK_W + INTRA_POD_GAP_X),
-                    partial_y,
-                    pod_row_facing(0),
-                );
-                if full {
-                    break 'partial_y;
-                }
-            }
-        }
-        for i in 0..partial_col_count {
-            let full = push_desk(
-                &mut home_desks,
-                partial_col_x(i),
-                partial_y,
-                pod_row_facing(0),
-            );
-            if full {
-                break;
             }
         }
     }
@@ -2224,6 +2193,24 @@ mod tests {
                     "band {start}..{end} overlaps desk {d:?}'s ground rows {g0}..{g1}"
                 );
             }
+        }
+    }
+
+    /// A row of desks past the grid's last pod row would have a bare aisle above it:
+    /// what stands between pods is placed off [`super::PodGrid::rows`].
+    #[test]
+    fn the_pod_grid_ends_at_its_last_row_of_desks() {
+        for h in super::MIN_LAYOUT_H..=300 {
+            let inner = super::office_area(super::Viewport::full(160, h)).expect("lays out");
+            let grid = super::FloorPlan::new(inner, h, 0).pod_grid;
+            let desks = super::compute_pod_desks(None, grid);
+            let last_desk = desks.iter().map(|d| d.at.y).max().expect("seats a desk");
+            let (_, last_pod) = grid.pod_origin(0, grid.rows - 1);
+            let its_rows = [last_pod, last_pod + super::DESK_H + super::INTRA_POD_GAP_Y];
+            assert!(
+                its_rows.contains(&last_desk),
+                "160x{h}: desks at row {last_desk}, the last pod's at {its_rows:?}"
+            );
         }
     }
 
