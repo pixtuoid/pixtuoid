@@ -797,6 +797,8 @@ fn collect_roots() -> Vec<RootStatus> {
 /// would not.
 struct ProbePath {
     source: &'static registry::SourceDescriptor,
+    /// [`registry::FocusProbe::skips_shared_server`].
+    skips_shared_server: bool,
     path: Result<(ShownPath, bool), &'static str>,
 }
 
@@ -809,7 +811,11 @@ fn probe_paths() -> Vec<ProbePath> {
                 let (shown, present) = shown_path(&paths, probe.present);
                 (ShownPath::new(shown), present)
             });
-            Some(ProbePath { source, path })
+            Some(ProbePath {
+                source,
+                skips_shared_server: probe.skips_shared_server,
+                path,
+            })
         })
         .collect()
 }
@@ -1223,11 +1229,8 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         let aside = if fallback {
             Some("stamp-less fallback")
         } else {
-            let skips = p
-                .source
-                .focus_probe()
-                .is_some_and(|f| f.skips_shared_server);
-            skips.then_some("none for a session in its shared app-server")
+            p.skips_shared_server
+                .then_some("none for a session in its shared app-server")
         };
         let row = format!(
             "{DETAIL_INDENT}{}\u{b7}{} — pid probe{}",
@@ -1516,6 +1519,14 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn only_codexs_probe_skips_a_shared_server() {
+        let skip = |p: ProbePath| p.skips_shared_server.then_some(p.source.name);
+        let skipping: Vec<_> = probe_paths().into_iter().filter_map(skip).collect();
+        assert_eq!(skipping, ["codex"]);
+    }
+
     #[cfg(not(unix))]
     #[test]
     fn a_non_unix_build_reports_no_probe() {
@@ -1700,6 +1711,7 @@ mod tests {
             probes: ["claude-code", "codex", "omp", "grok"]
                 .map(|source| ProbePath {
                     source: registered(source),
+                    skips_shared_server: source == "codex",
                     path: Ok((ShownPath::new(format!("/tmp/{source}")), true)),
                 })
                 .into(),
