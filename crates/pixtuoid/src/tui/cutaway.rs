@@ -43,6 +43,15 @@ static SENTINEL: Cell = {
     cell
 };
 
+/// The SIXEL and iTerm2 pictures sent before every tile is owed again. iTerm2
+/// numbers each picture from one counter of its app's
+/// (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/ScreenChar/ScreenChar.m#L190>),
+/// which starts over at 0xf000
+/// (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/ExternalSessionState/ComplexCharRegistry.swift#L242-L258>)
+/// and gives out the number of a tile still on screen, which then shows the
+/// newer picture. Half a round leaves the rest to what else counts on it.
+pub(crate) const PICTURES_BEFORE_WHOLE: usize = 0xf000 / 2;
+
 /// What a frame's tiles are cut for: the scene's cells, each `cell` big, and
 /// the office fitted over them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +117,8 @@ pub(crate) struct TileCutaway {
     /// Set once SIXEL or iTerm2 pixels are written, for the unwind
     /// ([`crate::graphics::grid_unwind`]).
     in_grid: &'static AtomicBool,
+    /// The SIXEL and iTerm2 pictures sent toward [`PICTURES_BEFORE_WHOLE`].
+    pictures: usize,
     /// The [`Pending::at`] of the last transmits written, for the protocol's
     /// cadence.
     sent_at: Option<Duration>,
@@ -172,6 +183,7 @@ impl TileCutaway {
             out,
             pending: None,
             in_grid: &crate::graphics::IN_GRID,
+            pictures: 0,
             sent_at: None,
             last: FrameSend::default(),
             cores: pixtuoid_scene::par::cores(),
@@ -415,7 +427,10 @@ impl TileCutaway {
                 }
             }
             ImageProtocol::Sixel | ImageProtocol::Iterm2 => {
-                self.in_grid.store(true, Ordering::Relaxed)
+                self.in_grid.store(true, Ordering::Relaxed);
+                self.pictures += (send.iter())
+                    .map(|c| c.tile.pieces(c.carve).len())
+                    .sum::<usize>();
             }
         }
         let begun = Instant::now();
@@ -434,6 +449,10 @@ impl TileCutaway {
         self.last.sent = sent.len();
         self.sent_at = Some(at);
         self.tiles.sent(&sent);
+        if self.pictures >= PICTURES_BEFORE_WHOLE {
+            self.pictures = 0;
+            self.forget();
+        }
         Ok(())
     }
 
@@ -459,6 +478,12 @@ impl TileCutaway {
     pub(crate) fn arming(mut self, in_grid: &'static AtomicBool) -> Self {
         self.in_grid = in_grid;
         self
+    }
+
+    /// Count `pictures` as sent.
+    #[cfg(test)]
+    pub(crate) fn having_sent(&mut self, pictures: usize) {
+        self.pictures = pictures;
     }
 
     /// Split a frame's encode across `cores` whatever the machine has.
