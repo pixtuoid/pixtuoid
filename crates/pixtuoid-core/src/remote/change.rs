@@ -13,7 +13,8 @@ fn display_safe_some<'de, D: Deserializer<'de>>(text: D) -> Result<Option<String
 
 /// What a connect or disconnect of a source did, a device's
 /// [`Ask::Change`](super::Ask::Change) included. A failure's reason stays with
-/// the machine that made the change: it can quote a path or a host CLI's output.
+/// the machine that made the change: it can quote a path, a line of pixtuoid's own
+/// config or a host CLI's output.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 pub struct Changed {

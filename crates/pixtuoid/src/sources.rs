@@ -96,9 +96,9 @@ impl OutcomeRow {
             Ok(made) => (made.outcome(), None),
             Err(e) => (
                 WireOutcome::Failed,
-                // Where the untrusted value enters the row: it can quote a path, a
-                // line of pixtuoid's own config or a host CLI's output, and
-                // `sources_cli::text_lines` prints it to a real terminal (R0615-06).
+                // Where the untrusted value enters the row: it can quote what
+                // `Changed`'s doc names, and `sources_cli::text_lines` prints it to a
+                // real terminal (R0615-06).
                 Some(crate::strip_control_chars(
                     &crate::install::io::failure_reason(e),
                 )),
@@ -1949,8 +1949,8 @@ mod tests {
         assert!(!is_connected(&cfg, "copilot"));
     }
 
-    /// A failure's reason can quote a path, a line of pixtuoid's own config or a
-    /// host CLI's output, so the line names the command that reproduces it instead.
+    /// A failure's reason stays on this machine ([`Changed`] says why), so the line
+    /// names the command that reproduces it instead.
     #[cfg(feature = "serve")]
     #[test]
     fn a_failed_changes_reason_never_reaches_the_wire() {
