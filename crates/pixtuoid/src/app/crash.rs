@@ -317,13 +317,13 @@ mod tests {
     #[test]
     fn no_frame_lands_between_the_restore_and_the_notice() {
         const CHILD: &str = "PIXTUOID_CRASH_HOOK_PAINTER_CHILD";
-        const FRAME: &[u8] = b"<frame>";
+        const FRAME: &str = "<frame>";
         if std::env::var_os(CHILD).is_some() {
             install_crash_hook();
             let (painting, painted) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 loop {
-                    let _ = std::io::Write::write_all(&mut std::io::stdout(), FRAME);
+                    let _ = std::io::Write::write_all(&mut std::io::stdout(), FRAME.as_bytes());
                     let _ = painting.send(());
                 }
             });
@@ -351,9 +351,9 @@ mod tests {
         std::io::Read::read_to_end(&mut said, &mut out).unwrap();
         running.wait().unwrap();
         let out = String::from_utf8_lossy(&out);
-        let (_, after) = out.split_once("\x1b[?1049l").expect("the restore");
+        let (_, after) = out.split_once(LEAVE_ALT_SCREEN).expect("the restore");
         let (between, _) = after.split_once("crashed").expect("the notice");
-        assert!(!between.contains("<frame>"), "{between:?}");
+        assert!(!between.contains(FRAME), "{between:?}");
     }
 
     /// The notice points at the crash log only when it was written; one that
