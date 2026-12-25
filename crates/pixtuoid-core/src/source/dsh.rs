@@ -162,7 +162,7 @@ const ENVELOPE: Envelope = Envelope {
 /// `session_start` trails (the focus-pid carrier, armed from birth);
 /// `session_end` emits none — never re-register a closing session. The
 /// approval pair maps onto the reducer's gated-wait mechanics keyed by
-/// `callId`: `asked` opens the wait naming the call it gates,
+/// `callId`: `approval_asked` opens the wait naming the call it gates,
 /// `allowed-once` resumes it as [`approved`] says, anything else ends it.
 ///
 /// # Errors
