@@ -302,10 +302,13 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
     // before any drawable exists, so nothing painted carries a time-of-day term.
     wash_since(ctx.buf, &pre_foreground, look.object_wash);
 
-    // LATE, so the light lands ON the shelf and the clock instead of hiding
-    // behind them; after the wash, since the sign is an emitter and its light
-    // isn't dimmed with the room it falls on.
+    // LATE, so the light lands ON the shelf, the clock and the desks instead of
+    // hiding behind them; after the wash, since the sign and the desk lamps are
+    // emitters, whose light isn't dimmed with the room it falls on.
     paint_light(ctx.buf, &lights.neon, neon.halo);
+    for desk in &lights.desks {
+        paint_light(ctx.buf, &desk.lamp, ctx.theme.lighting.desk_lamp);
+    }
 
     // LAST, so a Storm strike briefly flares the whole interior (floor, walls,
     // furniture, characters), not just the window strip.
@@ -478,7 +481,7 @@ fn queue_fixtures<'a>(
                         frame.seated_agents.get(&i).copied().unwrap_or(false),
                         ctx.theme,
                     ),
-                    lights: desk_lights[i.0],
+                    screen_idle: desk_lights[i.0].screen_idle,
                     props: frame.desk(i),
                 }
             }

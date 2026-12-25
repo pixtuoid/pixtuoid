@@ -6675,3 +6675,74 @@ fn light_and_shadows_fall_on_the_rugs() {
     assert!(missing.is_empty(), "stopped at a rug's edge: {missing:?}");
 }
 
+/// A desk lamp never darkens the floor its pool falls on: at night, on a
+/// vacant floor's dimmed lights and on a working floor's full ones, bare floor
+/// in its reach is at least as light as with the room's lights off.
+#[test]
+fn a_desk_lamp_only_brightens_the_floor_it_falls_on() {
+    let pack = crate::pack::test_office();
+    let theme = crate::theme::theme_by_name("normal").expect("normal theme");
+    let layout = SceneLayout::compute(crate::layout::Viewport::full(192, 160), None, 0)
+        .expect("192x160 fits");
+    let night = crate::localclock::at_hour(23);
+    let sky = crate::sky::Sky::at_with(night, crate::sky::Weather::Clear);
+    let timing = Motion::Full.timing(night);
+    let frame = empty_frame(&layout);
+    let moment = Moment::resolve(sky, theme, frame.floor_place.altitude(), timing);
+
+    let mut ground = RgbBuffer::filled(layout.buf_w, layout.buf_h, Rgb { r: 0, g: 0, b: 0 });
+    paint_ground_and_walls(
+        &mut BaseFillCache::new(),
+        &mut ground,
+        &crate::outside::Wall::of(&layout),
+        &moment,
+        theme,
+    );
+    let band_h = layout.wall_band_h();
+    paint_ground_wash(&mut ground, band_h, layout.buf_h, moment.look.ground_wash);
+
+    let paint = |indoor_scale| {
+        let frame = SimFrame {
+            indoor_scale,
+            ..frame.clone()
+        };
+        paint_empty_office(&layout, &pack, theme, night, &frame)
+    };
+    let unlit = paint(0.0);
+    for indoor_scale in [crate::floor::VacancyDim::MIN_LEVEL, 1.0] {
+        let lamps = Lights::of(
+            &layout,
+            &moment.look,
+            &LightInputs {
+                indoor_scale,
+                neon: frame.neon,
+                beat: timing.beat,
+                bulbs: crate::lighting::DeskBulbs::of(&pack),
+                text: crate::look::WorldText::Baked,
+            },
+        )
+        .desks;
+        let lit = paint(indoor_scale);
+        let mut pooled = 0;
+        for y in band_h..layout.buf_h {
+            for x in 0..layout.buf_w {
+                let floor = ground.get(x, y);
+                let bare = unlit.get(x, y) == floor;
+                if !bare || lamps.iter().all(|d| d.lamp.level_at(x, y).is_none()) {
+                    continue;
+                }
+                let under_lamp = lit.get(x, y);
+                assert!(
+                    under_lamp.lightness() >= floor.lightness(),
+                    "lights at {indoor_scale}: the lamp turns the floor at ({x}, {y}) \
+                     from {floor:?} to {under_lamp:?}"
+                );
+                pooled += usize::from(under_lamp != floor);
+            }
+        }
+        assert!(
+            pooled > 0,
+            "lights at {indoor_scale}: no pool reaches the floor"
+        );
+    }
+}
