@@ -1,5 +1,5 @@
-//! The TUI on a real pty, with this test playing the terminal: what only one
-//! that answers the startup queries, or pastes, shows.
+//! The TUI on a real pty, with this test playing the terminal: it answers the
+//! startup queries, types and pastes.
 #![cfg(unix)]
 
 use std::io::{Read, Write};
@@ -514,11 +514,12 @@ fn a_paste_never_reaches_the_office_as_keys() {
     wait_for("a frame", || office.seen.lock().expect("seen").painted);
 
     office.paste(b"quit\r");
+    // Volume down: a key that unmutes would open the machine's sound device.
     office
         .send
-        .send((Instant::now(), b"m".to_vec(), false))
+        .send((Instant::now(), b"-".to_vec(), false))
         .expect("type");
-    wait_for("the mute typed after the paste to be saved", || {
+    wait_for("the volume typed after the paste to be saved", || {
         assert!(
             office.exited().is_none(),
             "a pasted `q` reached the office as a key"
