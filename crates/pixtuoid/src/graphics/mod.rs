@@ -855,8 +855,8 @@ impl Plan {
                 fit,
                 route,
                 cell,
+                window_cell: _,
                 chosen,
-                ..
             }) => {
                 let (protocol, tmux, medium) = (route.protocol(), route.tmux(), route.medium());
                 let shape = protocol.tile();

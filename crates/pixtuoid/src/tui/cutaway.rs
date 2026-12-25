@@ -76,7 +76,8 @@ impl Fitted {
 pub(crate) struct TileCutaway {
     /// The plan's cell.
     planned: CellSize,
-    /// The window's cell as the probe read it, else as the first frame did.
+    /// The window's cell as the probe read it, else as the first window that
+    /// reports pixels gives it.
     first_window_cell: Option<CellSize>,
     density: Density,
     route: crate::graphics::Route,
@@ -146,14 +147,15 @@ enum Shown {
 }
 
 impl TileCutaway {
-    /// [`crate::graphics::Plan::Cutaway`]'s parts, transmitting into `out`.
-    pub(crate) fn new(
-        fit: PixelFit,
-        cell: CellSize,
-        window_cell: Option<CellSize>,
-        route: crate::graphics::Route,
-        out: Sink,
-    ) -> Self {
+    /// `plan`'s tiles, transmitting into `out`.
+    pub(crate) fn new(plan: crate::graphics::CutawayPlan, out: Sink) -> Self {
+        let crate::graphics::CutawayPlan {
+            fit,
+            route,
+            cell,
+            window_cell,
+            chosen: _,
+        } = plan;
         Self {
             planned: cell,
             first_window_cell: window_cell,
@@ -177,8 +179,8 @@ impl TileCutaway {
     }
 
     /// Fit the office over `scene`'s cells in a `window`; `None` while its cell
-    /// has no [`cutaway_fit`], when classic paints.
-    /// Every frame fits, a refused one too.
+    /// has no [`cutaway_fit`], when classic paints. Called on every frame, one
+    /// refused as too small included, so a resize there and back re-sends.
     pub(crate) fn fit_to(&mut self, scene: Rect, window: Option<WindowSize>) -> Option<Fitted> {
         let cell = self.cell_under(window);
         let Some(fit) = cutaway_fit(cell, scene.as_size(), self.density) else {

@@ -449,9 +449,10 @@ mod tests {
         let density = pixtuoid_scene::pack::load_bundled_pack()
             .expect("the bundled pack loads")
             .max_density_variant();
-        /// `None` where the probe read the window and no frame did.
-        type Frame = (WindowSize, Option<(u16, u16)>);
-        let runs: [(&str, EnvHints, &[u8], &[Frame]); 17] = [
+        /// A window, and the cell a frame in it is cut for: `None` where only the
+        /// probe read it.
+        type Seen = (WindowSize, Option<(u16, u16)>);
+        let runs: [(&str, EnvHints, &[u8], &[Seen]); 17] = [
             (
                 "iTerm2 answers in points, then moves to a 1x screen",
                 iterm2(),
@@ -569,16 +570,16 @@ mod tests {
                 GHOSTTY,
                 &[
                     (window((100, 30), (1600, 960)), Some((17, 41))),
-                    (window((100, 30), (1700, 1260)), Some((17, 41))),
+                    (window((100, 29), (1700, 1218)), Some((17, 41))),
                 ],
             ),
             (
-                "tmux's terminal, Ghostty, is resized by less than a row",
+                "tmux's terminal, Ghostty, loses a row to a resize of less than one",
                 tmux(),
                 GHOSTTY,
                 &[
                     (window((100, 30), (1700, 1230)), Some((17, 41))),
-                    (window((100, 30), (1700, 1260)), Some((17, 41))),
+                    (window((100, 29), (1700, 1218)), Some((17, 41))),
                 ],
             ),
             (
@@ -597,27 +598,22 @@ mod tests {
                 ],
             ),
         ];
-        for (run, hints, reply, frames) in runs {
+        for (run, hints, reply, windows) in runs {
             let mut reader = Reader::new(KITTY_QUERY_ID);
             assert!(reader.feed(reply), "{run}");
-            let boot = frames.first().map(|(window, _)| *window);
+            let boot = windows.first().map(|(window, _)| *window);
             let d = detected(&reader.answer(), &hints, boot);
             let scene = ratatui::layout::Rect::new(0, 0, 80, 24);
             let kitty = Some(ImageProtocol::Kitty);
             let plan =
                 crate::graphics::resolve(kitty, Probe::Answered(d), density, scene.as_size());
             let plan = plan.cutaway().expect("a cutaway");
-            let mut cutaway = crate::tui::cutaway::TileCutaway::new(
-                plan.fit,
-                plan.cell,
-                plan.window_cell,
-                plan.route,
-                Box::new(std::io::sink()),
-            );
-            for (frame, (window, cell)) in frames.iter().enumerate() {
+            let mut cutaway =
+                crate::tui::cutaway::TileCutaway::new(plan, Box::new(std::io::sink()));
+            for (n, (window, cell)) in windows.iter().enumerate() {
                 let Some((w, h)) = *cell else { continue };
                 let fitted = cutaway.fit_to(scene, Some(*window)).expect("fits");
-                assert_eq!(fitted.cell, CellSize { w, h }, "{run}, frame {frame}");
+                assert_eq!(fitted.cell, CellSize { w, h }, "{run}, window {n}");
             }
         }
     }
