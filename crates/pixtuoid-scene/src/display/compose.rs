@@ -13,6 +13,7 @@ use super::{
 use crate::atmosphere::Moment;
 use crate::display::pen::{ArtPx, ArtRect, Pen};
 use crate::display::text::{Align, LABEL_GAP, LINE_H, TextRun, advance, width};
+use crate::effects::EffectKind;
 use crate::glass_weather::GlassWeather;
 use crate::layout::{
     Bounds, DESK_H, Depth, Fixture, FixtureKind, Point, SceneLayout, StationArt, Tie,
@@ -1327,13 +1328,24 @@ fn push_characters(
             c.sort_row,
             chair.map(|(span, _)| span),
         );
-        let riders = riders(
+        let anchor = crate::sim::anchors::badge_anchor(
+            top,
+            crate::layout::Size { w, h: h + hair },
+            badge_ceiling,
+        );
+        let mut riders = riders(
             c,
             &key,
             crate::display::effects::Head::of(&key, &base, at),
             scale,
             crate::effects::look::Inks::of(theme),
         );
+        // The sim hung it from the classic's badge; hair and breath move this one.
+        for r in &mut riders {
+            if matches!(r.effect.kind, EffectKind::RequiresActionMark { .. }) {
+                r.effect.at = crate::sim::anchors::mark_top_left(anchor, layout);
+            }
+        }
         // Dust lies on the ground under its walker; the rest ride over them.
         let ride = |order: &mut Vec<(Span, PieceKind)>, beneath: bool| {
             for r in riders.iter().filter(|r| r.effect.kind.beneath() == beneath) {
@@ -1352,11 +1364,6 @@ fn push_characters(
             },
         ));
         ride(order, false);
-        let anchor = crate::sim::anchors::badge_anchor(
-            top,
-            crate::layout::Size { w, h: h + hair },
-            badge_ceiling,
-        );
         let badge =
             crate::display::Badge::new((anchor, layout.text_area()), agent, &namesakes, theme);
         let run = badge.run();

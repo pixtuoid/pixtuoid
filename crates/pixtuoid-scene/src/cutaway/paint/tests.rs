@@ -866,7 +866,7 @@ fn the_dense_looks_keep_their_places() {
 }
 
 /// [`the_dense_looks_keep_their_places`] on the base art, which draws its own
-/// z and mark beside the head.
+/// z beside the head.
 #[test]
 fn the_base_looks_keep_their_places() {
     looks_keep_their_places(1);
@@ -910,7 +910,7 @@ fn looks_keep_their_places(s: u16) {
             .expect("the rider")
     };
     let clear = |s: Span| s.x1 < badge.x0 || badge.x1 < s.x0 || s.y1 < badge.y0 || badge.y1 < s.y0;
-    for (what, kind) in [("mark", K::RequiresActionMark), ("cap", cap.kind)] {
+    for (what, kind) in [("mark", EVERY_MARK), ("cap", cap.kind)] {
         let (_, span) = rider(kind);
         assert!(
             clear(span),
@@ -1095,10 +1095,10 @@ fn a_strike_lifts_the_room_and_its_glass_most() {
     }
 }
 
-/// A rider's head, which the z and the requires-action mark float beside, is
-/// its figure's top painted row over its head mark's column, turned with the
-/// figure, at the density the art is drawn at and at the base art's, for a
-/// sitter whose hair rises off their frame's top.
+/// A rider's head, which the z floats beside, is its figure's top painted row
+/// over its head mark's column, turned with the figure, at the density the art
+/// is drawn at and at the base art's, for a sitter whose hair rises off their
+/// frame's top.
 #[test]
 fn a_riders_head_is_its_figures_top_row() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
@@ -1125,7 +1125,7 @@ fn a_riders_head_is_its_figures_top_row() {
         .flat_map(|s| [(s, false), (s, true)])
     {
         for c in &mut frame.characters {
-            c.effects = vec![crate::effects::requires_action_mark(c.top_left)];
+            c.effects = vec![crate::effects::subagent_cap(c.top_left, EVERY_CAP)];
             c.flip_x = flip;
         }
         let office = Office {
@@ -1329,6 +1329,59 @@ fn a_base_caps_top_row_is_its_ring() {
         assert!(
             top_row.is_subset(&ring),
             "{piece:?}: the top row is not all ring"
+        );
+    }
+}
+
+/// At the art's density the requires-action mark is ringed in the pack's
+/// `[characters] outline`, as a cap is, and its ink holds the non-text bar
+/// against that ring in every theme, so it reads whatever stands behind it.
+#[test]
+fn a_dense_mark_reads_against_its_ring_in_every_theme() {
+    use crate::effects::EffectKind as K;
+    use palette::color_difference::Wcag21RelativeContrast as _;
+    let (layout, pack, frames, _) = sit_down(crate::layout::Facing::South, 2);
+    let line = pack.inner().character_outline();
+    let mut frame = frames.last().expect("a seated frame").clone();
+    let c = &mut frame.characters[0];
+    c.effects = vec![crate::effects::requires_action_mark(c.top_left, line)];
+    for theme in crate::theme::ALL_THEMES {
+        let office = Office {
+            layout: &layout,
+            pack: &pack,
+            theme,
+            scale: RenderScale::from(pack.max_density_variant()),
+        };
+        let list = list_at(&frame, office, 12);
+        let mark = list
+            .pieces()
+            .iter()
+            .find_map(|p| match p.kind {
+                PieceKind::Effect(r) if matches!(r.effect.kind, K::RequiresActionMark { .. }) => {
+                    Some(r)
+                }
+                _ => None,
+            })
+            .expect("the mark");
+        let ink = theme.effects.requires_action_mark;
+        let glyph = painted_by(&mark, |c| c == ink);
+        let beside = glyph
+            .iter()
+            .flat_map(|&(x, y)| [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        let edge: std::collections::BTreeSet<_> =
+            crate::character::outline(beside, |x, y| glyph.contains(&(x, y))).collect();
+        assert_eq!(
+            painted_by(&mark, |c| c == line),
+            edge,
+            "{}: the mark is not the theme's ink in its ring",
+            theme.name
+        );
+        let (ink, ring) = (ink.srgb(), line.srgb());
+        assert!(
+            ink.has_min_contrast_graphics(ring),
+            "{}: {:.2}:1",
+            theme.name,
+            ink.relative_contrast(ring)
         );
     }
 }
@@ -3783,7 +3836,7 @@ fn riders_paint_beside_their_figure() {
                 None,
                 Some(K::SubagentCap(EVERY_CAP)),
                 Some(K::SleepZ),
-                Some(K::RequiresActionMark)
+                Some(EVERY_MARK)
             ]
         );
     }
@@ -4544,6 +4597,11 @@ const EVERY_CAP: crate::effects::Cap = crate::effects::Cap {
     flip: false,
 };
 
+/// [`every_effect`]'s mark.
+const EVERY_MARK: crate::effects::EffectKind = crate::effects::EffectKind::RequiresActionMark {
+    line: EVERY_CAP.line,
+};
+
 /// One of each effect a figure carries, riding on its `top_left`, each at a
 /// step it shows at, in the order the sim puts them on.
 fn every_effect(top_left: crate::layout::Point) -> Vec<crate::effects::Effect> {
@@ -4553,7 +4611,7 @@ fn every_effect(top_left: crate::layout::Point) -> Vec<crate::effects::Effect> {
         crate::effects::subagent_cap(top_left, EVERY_CAP),
         crate::effects::sleep_z(top_left, 0, Motion::Full.beat(at(500)))
             .expect("a z rising at 500 ms"),
-        crate::effects::requires_action_mark(top_left),
+        crate::effects::requires_action_mark(top_left, EVERY_CAP.line),
     ]
 }
 
