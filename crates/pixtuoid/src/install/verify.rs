@@ -211,7 +211,7 @@ pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
 
 /// `shim` as a command names it: the installer writes the bare name where PATH is
 /// to resolve it, which no stat of a path can check.
-fn named_shim(shim: &str) -> ShimRef {
+pub(crate) fn named_shim(shim: &str) -> ShimRef {
     match shim {
         "" => ShimRef::Unknown,
         crate::install::io::HOOK_BIN => ShimRef::BareName,
@@ -276,11 +276,13 @@ mod tests {
     }
 
     #[test]
-    fn shell_shim_ref_lone_trailing_quote_is_not_a_quoted_span() {
-        assert_eq!(
-            shell_shim_ref("/opt/hook'"),
-            ShimRef::Absolute(PathBuf::from("/opt/hook'"))
-        );
+    fn shell_shim_ref_lone_quote_is_not_a_quoted_span() {
+        for command in ["/opt/hook'", "'/opt/hook"] {
+            assert_eq!(
+                shell_shim_ref(command),
+                ShimRef::Absolute(PathBuf::from(command))
+            );
+        }
     }
 
     #[test]

@@ -26,12 +26,12 @@ use anyhow::{Context, Result};
 use pixtuoid_core::source::reasonix::SOURCE_NAME;
 use serde_json::{Value, json};
 
-use crate::install::hook_cmd::{SOURCE_FLAG, shell_hook_command};
+use crate::install::hook_cmd::shell_hook_command;
 use crate::install::host_plugin::{self, NAME};
 use crate::install::io;
 use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
-use crate::install::verify::{SchemaParse, ShimRef, shell_shim_ref};
+use crate::install::verify::{SchemaParse, ShimRef};
 
 /// Events we register == events we decode, enforced by
 /// `every_registered_reasonix_event_decodes` below. PostToolUseFailure /
@@ -92,7 +92,7 @@ const CONFIG_SUBDIR: &str = "reasonix";
 
 const HOOKS_AT: host_plugin::HooksAt = host_plugin::HooksAt {
     hooks: "/contributes/hooks",
-    command: "/command",
+    hook: "",
 };
 
 pub(crate) fn default_config_path() -> Result<PathBuf> {
@@ -250,18 +250,7 @@ fn manifest() -> Value {
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
-    host_plugin::verify_hooks(content, HOOKS_AT, REASONIX_EVENTS, shim_ref)
-}
-
-/// Exec form, as v0.20.0 to v0.24.0 wrote it, is the bare path, which
-/// [`shell_shim_ref`] would cut at a space before a launch rewrites it.
-fn shim_ref(command: &str) -> ShimRef {
-    let path = Path::new(command);
-    if path.is_absolute() && !command.contains(SOURCE_FLAG) {
-        ShimRef::Absolute(path.to_path_buf())
-    } else {
-        shell_shim_ref(command)
-    }
+    host_plugin::verify_hooks(content, HOOKS_AT, REASONIX_EVENTS)
 }
 
 pub(crate) fn installed_shim(content: &str) -> ShimRef {

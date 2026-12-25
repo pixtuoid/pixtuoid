@@ -2,6 +2,7 @@
 //! the POSIX splitting Jcode's runner does on both.
 
 use anyhow::Result;
+use serde_json::Value;
 
 // Compiled on all platforms so the cmd-safety decision core (with the 8.3
 // resolver injected) unit-tests on macOS; only the Win32 FFI is `#[cfg(windows)]`.
@@ -131,6 +132,14 @@ pub(crate) fn is_shim(path: &str) -> bool {
         .get(..bin.len())
         .is_some_and(|stem| stem.eq_ignore_ascii_case(bin))
         && matches!(&program[bin.len()..], ext if ext.is_empty() || ext.eq_ignore_ascii_case(".exe"))
+}
+
+/// Whether `hook` is exec form: `args` makes its `command` the program itself, spawned
+/// with no shell, to Claude Code
+/// (<https://code.claude.com/docs/en/hooks#exec-form-and-shell-form>) and to Reasonix
+/// (<https://github.com/esengine/DeepSeek-Reasonix/blob/v2.61.0/docs/PLUGIN_PACKAGES.md?plain=1#L377-L379>).
+pub(crate) fn is_exec_form(hook: &Value) -> bool {
+    hook.get("args").is_some_and(Value::is_array)
 }
 
 fn last_segment(path: &str) -> &str {

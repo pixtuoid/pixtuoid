@@ -234,9 +234,7 @@ fn json_shim_entry(v: &Value) -> bool {
     let Some(command) = v.get("command").and_then(Value::as_str) else {
         return false;
     };
-    // `args` makes it Claude Code's exec form, whose `command` is the program itself,
-    // spawned with no shell (`claude::hook_entry`).
-    if v.get("args").is_some_and(Value::is_array) {
+    if crate::install::hook_cmd::is_exec_form(v) {
         crate::install::hook_cmd::is_shim(command)
     } else {
         crate::install::hook_cmd::invokes_shim(command)

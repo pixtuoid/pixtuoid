@@ -247,24 +247,7 @@ pub(crate) fn hook_entry(cmd: &str, exec_form: bool) -> Value {
 }
 
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
-    host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, EVENTS, claude_shim_ref)
-}
-
-fn claude_shim_ref(command: &str) -> ShimRef {
-    // The SHELL form is `shell_shim_ref`'s own wire format, so it parses it —
-    // including any future ` --event` suffix, which a private copy here would
-    // bake into the path.
-    #[cfg(not(windows))]
-    {
-        crate::install::verify::shell_shim_ref(command.trim())
-    }
-    // NOT that parser: CC's Windows entry is exec form, its `command` a bare
-    // absolute path with no quoting and its `--source` in `args`, so it would fall
-    // to that parser's last-whitespace-token arm and truncate `C:\Program Files\…`.
-    #[cfg(windows)]
-    {
-        ShimRef::Absolute(PathBuf::from(command.trim()))
-    }
+    host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, EVENTS)
 }
 
 pub(crate) fn installed_shim(content: &str) -> ShimRef {
@@ -409,46 +392,6 @@ mod tests {
         assert_eq!(cmd, "PIXTUOID_SOURCE=claude-code 'pixtuoid-hook'");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn claude_shim_ref_reads_the_auto_resolved_command_back_as_a_bare_name() {
-        let cmd = hook_command(Path::new("/usr/local/bin/pixtuoid-hook"), false).unwrap();
-        assert_eq!(claude_shim_ref(&cmd), ShimRef::BareName);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn claude_shim_ref_survives_an_event_suffix_it_does_not_write_today() {
-        assert_eq!(
-            claude_shim_ref("PIXTUOID_SOURCE=claude-code '/opt/pixtuoid-hook' --event PreToolUse"),
-            ShimRef::Absolute(std::path::PathBuf::from("/opt/pixtuoid-hook"))
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn claude_shim_ref_recovers_a_single_quoted_path_with_an_apostrophe() {
-        use crate::install::hook_cmd::shell_single_quote;
-        let path = "/U/O'B/pixtuoid-hook";
-        let cmd = shell_single_quote(path);
-        assert!(
-            cmd.contains("'\\''"),
-            "expected an escaped apostrophe in {cmd:?}"
-        );
-        assert_eq!(
-            claude_shim_ref(&cmd),
-            ShimRef::Absolute(std::path::PathBuf::from(path))
-        );
-    }
-
-    #[test]
-    fn claude_shim_ref_half_quoted_command_is_literal_not_unquoted() {
-        assert_eq!(
-            claude_shim_ref("'/opt/pixtuoid-hook"),
-            ShimRef::Absolute(std::path::PathBuf::from("'/opt/pixtuoid-hook"))
-        );
-    }
-
     #[cfg(windows)]
     #[test]
     fn hook_command_embeds_absolute_path_on_windows_either_way() {
@@ -459,17 +402,20 @@ mod tests {
     }
 
     #[test]
-    fn windows_entry_is_exec_form_with_absolute_path() {
-        let entry = hook_entry(r"C:\Users\user\.cargo\bin\pixtuoid-hook.exe", true);
+    fn windows_entry_is_exec_form_and_gives_back_its_whole_path() {
+        let shim = r"C:\Program Files\pixtuoid\pixtuoid-hook.exe";
+        let entry = hook_entry(shim, true);
         assert_eq!(entry["type"], json!("command"));
-        assert_eq!(
-            entry["command"],
-            json!(r"C:\Users\user\.cargo\bin\pixtuoid-hook.exe")
-        );
+        assert_eq!(entry["command"], json!(shim));
         assert_eq!(
             entry["args"],
             json!(["--source", "claude-code"]),
             "exec form spawns shell-free, so the source rides args"
+        );
+        let hooks = host_plugin::render_hooks(EVENTS, &json!({ "hooks": [entry] })).unwrap();
+        assert_eq!(
+            installed_shim(&hooks),
+            ShimRef::Absolute(PathBuf::from(shim))
         );
     }
 

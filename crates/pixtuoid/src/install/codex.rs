@@ -126,12 +126,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
-    host_plugin::verify_hooks(
-        content,
-        host_plugin::CLAUDE_SHAPE,
-        CODEX_EVENTS,
-        crate::install::verify::shell_shim_ref,
-    )
+    host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, CODEX_EVENTS)
 }
 
 pub(crate) fn installed_shim(content: &str) -> ShimRef {
