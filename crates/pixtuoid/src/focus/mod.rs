@@ -14,8 +14,10 @@
 //! screen's is the child of the `screen` that started it, until that one ends
 //! (<https://sources.debian.org/src/screen/5.0.2-1/screen.c/#L978>). iTerm2's own is iTerm2's child
 //! (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
-//! until an update or a crash ends the iTerm2 that started it. Codex's shared
-//! app-server is one too, so its source names no pid for a session in it.
+//! until an update or a crash ends the iTerm2 that started it. Codex's shared app-server
+//! belongs to the `codex` that started it
+//! (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-daemon/src/backend/pid_start.rs#L185-L194>),
+//! whichever terminal shows the session, so its source names no pid for a session in it.
 //!
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.

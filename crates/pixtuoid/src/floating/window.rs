@@ -819,9 +819,8 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         }
     }
 
-    /// The loop is ending, by a quit or by AppKit's terminate, as a logout
-    /// sends, which exits the process once this returns (winit-0.30.13
-    /// `macos/app_state.rs:166-171`).
+    /// The loop is ending, by a quit or by AppKit's terminate, which exits the
+    /// process once this returns (winit-0.30.13 `macos/app_state.rs:166-171`).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         super::lifecycle::tear_down(self);
     }

@@ -225,7 +225,8 @@ you can't read, `pixtuoid run` refuses to start the office and says why:
   ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html#tic-dumb)).
 
 It refuses, too, when its output goes to a file or a pipe instead of a terminal,
-as over plain `ssh host pixtuoid`.
+as over plain `ssh host pixtuoid`, which gets no terminal without
+[`-t`](https://man.openbsd.org/ssh.1#t).
 
 Use a graphical terminal, or `pixtuoid run --headless` for a plain-text
 summary, which works without color. `pixtuoid doctor` shows the color status.

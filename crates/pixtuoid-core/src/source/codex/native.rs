@@ -110,9 +110,10 @@ fn pid_in(live: &ProbeSnapshot, sessions_root: &Path, uuid: &str) -> Option<i32>
 /// Bounds Codex's pid record, a few short fields.
 const MAX_PID_RECORD_BYTES: u64 = 64 * 1024;
 
-/// The app-server a `CODEX_HOME`'s TUIs share by default, which holds their
-/// rollouts open and which no terminal owns. How Codex was installed picks its
-/// record's name
+/// The app-server a `CODEX_HOME`'s TUIs share by default
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-daemon/README.md?plain=1#L22-L28>),
+/// which holds their rollouts open whichever terminal shows them. How Codex was
+/// installed picks its record's name
 /// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-daemon/src/lib.rs#L379-L385>).
 fn shared_app_servers(codex_home: &Path) -> Vec<i32> {
     ["daemon.pid", "app-server.pid"]

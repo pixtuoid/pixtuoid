@@ -527,8 +527,9 @@ fn probe_version(
         return InstalledVersion::Unknown("no home folder to run it in".into());
     };
     let mut command = std::process::Command::new(cmd);
-    // Never the folder doctor is typed in: Bun, which runs an npm-installed omp, runs
-    // the `preload` of a `bunfig.toml` there first
+    // Never the folder doctor is typed in: Bun, which runs an npm-installed omp
+    // (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
+    // runs the `preload` of a `bunfig.toml` there first
     // (<https://bun.com/docs/runtime/bunfig#preload>).
     command.args(args).current_dir(home);
     let out = match crate::install::io::output_within(command, deadline) {

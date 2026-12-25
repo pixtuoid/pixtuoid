@@ -1228,8 +1228,14 @@ mod tests {
     #[test]
     fn the_output_is_open_only_while_the_office_can_be_heard() {
         let outputs = Arc::new(Outputs::default());
+        let mut open = outputs.opener();
         let handle = AudioHandle::disabled();
-        handle.spawn(outputs.opener());
+        let (tell, audible_at_open) = mpsc::channel();
+        let asked = handle.clone();
+        handle.spawn(move || {
+            tell.send(asked.is_audible()).unwrap();
+            open()
+        });
         outputs.wait(|s| s.sink.music.is_some());
         handle.frame(AudioFrame::default());
         handle.set_muted(true);
@@ -1242,6 +1248,7 @@ mod tests {
         outputs.wait(|s| s.closed == 2);
         handle.shutdown();
         assert_eq!(outputs.seen.lock().unwrap().opened, 2);
+        assert_eq!(audible_at_open.iter().collect::<Vec<_>>(), [false, false]);
     }
 
     #[test]
@@ -1264,6 +1271,7 @@ mod tests {
         answer.send(()).unwrap();
         outputs.wait(|s| s.sink.music.is_some());
         chime();
+        outputs.wait(|s| s.sink.one_shots >= 1);
         handle.shutdown();
         assert_eq!(outputs.seen.lock().unwrap().sink.one_shots, 1);
     }

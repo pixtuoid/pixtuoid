@@ -180,10 +180,6 @@ pub(crate) mod rodio_sink {
                     tell.store(true, Relaxed);
                 }
             };
-            // The device's own rate stays, though our sounds are `SAMPLE_RATE`: on
-            // macOS, opening at another rate reclocks the shared hardware for every
-            // app on it
-            // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/device.rs#L837-L849>).
             match with_stderr_silenced(|| open_default(on_error)) {
                 Ok(mut stream) => {
                     stream.log_on_drop(false);
@@ -230,6 +226,9 @@ pub(crate) mod rodio_sink {
         let output = rodio::cpal::default_host()
             .default_output_device()
             .ok_or(rodio::DeviceSinkError::NoDevice)?;
+        // The device's own rate stays, though our sounds are `SAMPLE_RATE`:
+        // opening at another rate reclocks the shared hardware for every app on it
+        // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/device.rs#L837-L849>).
         let config = output
             .default_output_config()
             .map_err(rodio::DeviceSinkError::DefaultSinkConfigError)?;
