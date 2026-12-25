@@ -267,6 +267,77 @@ fn disconnected_codex_rollout_is_dropped_by_the_gate() {
     );
 }
 
+/// Room for a headless run to start on a loaded machine.
+const STARTS_WITHIN: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The text a headless run writes to `at`, once it holds `needle`.
+fn text_once_it_says(at: &std::path::Path, needle: &str) -> String {
+    let deadline = std::time::Instant::now() + STARTS_WITHIN;
+    loop {
+        let text = std::fs::read_to_string(at).unwrap_or_default();
+        if text.contains(needle) {
+            return text;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "never said {needle:?}:\n{text}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// The faulty line of another CLI's config can hold an API key, so whatever
+/// pixtuoid prints or logs about it says where it is, never what it holds.
+#[test]
+fn a_broken_codex_config_is_reported_without_its_faulty_line() {
+    const KEY: &str = "made-up-key";
+    let home = tempfile::tempdir().expect("home");
+    let pixtuoid = |args: &[&str]| {
+        let mut cmd = common::isolated(args, home.path());
+        cmd.env("PIXTUOID_HOOK", "/usr/bin/true");
+        cmd
+    };
+    let connected = pixtuoid(&["connect", "codex"]).output().expect("connect");
+    assert!(connected.status.success(), "{connected:?}");
+    let codex = home.path().join(".codex");
+    std::fs::create_dir_all(&codex).expect("codex home");
+    std::fs::write(
+        codex.join("config.toml"),
+        format!("[mcp_servers.tracker.env]\nTOKEN = \"old\"\nTOKEN = \"{KEY}\"\n"),
+    )
+    .expect("a broken config");
+
+    let err = tempfile::NamedTempFile::new().expect("stderr file");
+    let run = pixtuoid(&["run", "--headless"])
+        .stdout(std::process::Stdio::null())
+        .stderr(err.reopen().expect("stderr handle"))
+        .spawn()
+        .expect("spawn pixtuoid run --headless");
+    let run = Reaped(run);
+    let log = text_once_it_says(err.path(), "could not re-copy the plugin to this build");
+    drop(run);
+
+    let mut reports = vec![("the log".to_owned(), log)];
+    for args in [
+        &["doctor"][..],
+        &["connect", "codex"],
+        &["connect", "codex", "--json"],
+        &["disconnect", "codex"],
+        &["disconnect", "codex", "--json"],
+    ] {
+        let out = pixtuoid(args).output().expect("run pixtuoid");
+        let said = [out.stdout, out.stderr].concat();
+        reports.push((args.join(" "), String::from_utf8_lossy(&said).into_owned()));
+    }
+    for (what, said) in reports {
+        assert!(
+            said.contains("line 3, column 1"),
+            "{what} says where:\n{said}"
+        );
+        assert!(!said.contains(KEY), "{what} quotes the line:\n{said}");
+    }
+}
+
 /// A quit signal ends a headless run through its unwind (the loop logs its
 /// shutdown) and then the kernel's own verdict: the process dies BY the signal,
 /// so a parent shell reads an interrupt rather than a clean exit.
@@ -287,14 +358,7 @@ fn a_quit_signal_unwinds_a_headless_run_then_ends_it_by_that_signal() {
     let mut child = Reaped(child);
 
     // The first summary line prints from inside the loop, past the arming.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !std::fs::read_to_string(out.path()).is_ok_and(|s| s.contains("agents=[")) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the loop never started"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    text_once_it_says(out.path(), "agents=[");
 
     // SAFETY: signalling a child this test spawned and still owns.
     unsafe {
@@ -335,20 +399,14 @@ fn a_quit_leaves_a_stalled_read_behind_and_still_ends_by_its_signal() {
     let mut child = Reaped(child);
 
     // Logged past the arming, so the signal is the run's to handle.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while !std::fs::read_to_string(err.path()).is_ok_and(|s| s.contains("headless mode")) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the loop never started"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    text_once_it_says(err.path(), "headless mode");
     // A nonblocking open for writing fails until a reader waits on the FIFO,
     // and held open, never written, it keeps that read waiting
     // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/open.html#tag_17_372_03,
     // "When opening a FIFO";
     // https://pubs.opengroup.org/onlinepubs/9799919799/functions/read.html#tag_17_476_03,
     // "an empty pipe or FIFO").
+    let deadline = std::time::Instant::now() + STARTS_WITHIN;
     let _held = loop {
         match std::fs::OpenOptions::new()
             .write(true)

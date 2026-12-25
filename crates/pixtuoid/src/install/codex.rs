@@ -274,15 +274,15 @@ fn is_registered() -> Result<bool> {
 
 /// Where `codex plugin add` records the plugin and whether it is enabled
 /// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/plugin_edit.rs#L90-L103>).
-fn plugin_entry(doc: &toml::Value) -> Option<&toml::Value> {
+fn plugin_entry(doc: &toml::Table) -> Option<&toml::Value> {
     doc.get(PLUGINS)?.get(host_plugin::plugin_id().as_str())
 }
 
 /// An empty table for a missing or empty file.
-fn read_codex_config() -> Result<toml::Value> {
+fn read_codex_config() -> Result<toml::Table> {
     let path = config_toml()?;
     let content = io::read_config(&path)?;
-    toml::from_str(&content).with_context(|| format!("parsing {}", path.display()))
+    merge::read_toml(&content).with_context(|| format!("parsing {}", path.display()))
 }
 
 #[cfg(test)]

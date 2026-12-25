@@ -1565,22 +1565,11 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
                     "{}: {line}",
                     t.name
                 );
-                // Against the refusal's own chain, so a cut dropped at the call
-                // site reds here; on the toml rows that chain runs past its
-                // first line, which leaves the pin a cut to catch.
                 let Primary::Config { merge_install, .. } = t.primary else {
                     panic!("{}: a config primary", t.name)
                 };
-                let uncut = format!("{:#}", merge_install(content, "/unused").unwrap_err());
-                if refusal == by_toml {
-                    assert!(uncut.lines().count() > 1, "{}: {uncut}", t.name);
-                }
-                assert_eq!(
-                    *line,
-                    format!("a connect fails: {}", crate::strip_first_line(&uncut)),
-                    "{}",
-                    t.name
-                );
+                let refused = merge_install(content, "/unused").unwrap_err();
+                assert_eq!(*line, format!("a connect fails: {refused:#}"), "{}", t.name);
                 assert_eq!(v.repair(), verify::Repair::ByHand, "{}", t.name);
             }
             // The refusal replaces the defects the content showed, which are its
@@ -1598,6 +1587,49 @@ fn a_config_its_merge_refuses_is_repaired_by_hand() {
             );
         })
     });
+}
+
+/// No edit of another CLI's config quotes what it can't parse: the faulty line can
+/// hold an API key, and a connect or disconnect prints the error.
+#[test]
+fn a_config_no_edit_can_parse_is_never_quoted() {
+    const KEYS: [&str; 2] = ["made-up-key", "99999999999999999999"];
+    let broken = [
+        "[a]\nkey = \"old\"\nkey = \"made-up-key\"\n",
+        "key = made-up-key\n",
+        "key = \"made-up-key\n",
+        // Past `i64`, where the reason `toml` gives quotes the value.
+        "key = 99999999999999999999\n",
+        "{\"key\": \"made-up-key\" \"b\": 1}",
+        "{\"key\": made-up-key}",
+        "{\"key\": \"made-up-key",
+        "key: \"made-up-key\n",
+        "key: 'made-up-key' b\n",
+        "key: @made-up-key\n",
+    ];
+    let quotes = |text: &str| KEYS.iter().any(|key| text.contains(key));
+    assert!(broken.iter().all(|doc| quotes(doc)));
+    for t in crate::install::TARGETS {
+        let mut edits: Vec<Box<dyn Fn(&str) -> anyhow::Result<MergeOutcome>>> = Vec::new();
+        if let Primary::Config { merge_install, .. } = t.primary {
+            edits.push(Box::new(move |doc| merge_install(doc, "/unused")));
+            edits.push(Box::new(|doc| t.primary.uninstall(doc)));
+        }
+        if let Some(config) = t.host().and_then(|host| host.shim_hooks.as_ref()) {
+            edits.push(Box::new(|doc| (config.strip)(doc)));
+        }
+        for edit in edits {
+            let refusals: Vec<String> = broken
+                .iter()
+                .filter_map(|doc| edit(doc).err())
+                .map(|e| format!("{e:?}"))
+                .collect();
+            assert!(!refusals.is_empty(), "{}: every document parsed", t.name);
+            for said in refusals {
+                assert!(!quotes(&said), "{}: {said}", t.name);
+            }
+        }
+    }
 }
 
 /// [`verify_installed`] over `content` written to a fresh config.

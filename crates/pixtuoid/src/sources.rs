@@ -91,9 +91,8 @@ pub(crate) struct OutcomeRow {
 
 impl OutcomeRow {
     /// `done`'s row. A failure's reason is control-char-stripped HERE, where the
-    /// untrusted value enters the row: it folds another CLI's config content
-    /// verbatim (a failed `connect codewhale` embeds the RAW offending source
-    /// line) and `sources_cli::text_lines` prints it to a real terminal (R0615-06).
+    /// untrusted value enters the row: it relays a host CLI's own output, and
+    /// `sources_cli::text_lines` prints it to a real terminal (R0615-06).
     pub(crate) fn new(id: &str, done: &Result<Made>) -> Self {
         let (outcome, message) = match done {
             Ok(made) => (made.outcome(), None),
