@@ -1383,7 +1383,7 @@ mod tests {
     }
 
     /// A question asks the user whoever decides its turn's approvals, one that
-    /// shares its wait with an approval included, and its answer leaves none.
+    /// stands beside an approval included, and its answer leaves none.
     #[test]
     fn codexs_own_reviewer_answers_no_question() {
         let line: fn(&mut Office) =

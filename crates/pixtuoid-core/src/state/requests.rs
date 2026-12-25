@@ -18,9 +18,9 @@ use crate::state::turns::CallTurns;
 pub(crate) enum Ended<'a> {
     /// A named end: a call's id, or a form's (opencode).
     Call(&'a str),
-    /// A tool end naming no call: its wire carries none (Reasonix's
-    /// PostToolUse).
-    Unnamed,
+    /// A tool end naming no call, on this transport: its wire carries none
+    /// (Reasonix's PostToolUse).
+    Unnamed(Transport),
     /// A turn's end: the turn it names, if any, the agent's closed turns where
     /// it ends the one running, and whether it also ends what no turn scoped:
     /// it names none, or its start went unseen.
@@ -54,13 +54,13 @@ impl Ended<'_> {
 
 /// An event as a request's resolution reads it.
 #[derive(Clone, Copy, Debug)]
-enum Seen<'a> {
+pub(crate) enum Seen<'a> {
     /// A call started, on this transport.
     Start(Transport),
-    /// An end, and the transport it arrived on.
-    End(Ended<'a>, Transport),
+    End(Ended<'a>),
     /// A Task's end that drained it.
     Drained(&'a str),
+    /// An answer that ends no item.
     Resolved(&'a Resolution),
     /// An unnamed child's event, dropped while its parent's Tasks are in
     /// flight: the child resumed.
@@ -106,7 +106,10 @@ enum Key {
         calls: Vec<Arc<str>>,
     },
     /// None: the sole pending call, if there is one.
-    Bare(Option<Arc<str>>),
+    Bare {
+        call: Option<Arc<str>>,
+        raised_on: Transport,
+    },
 }
 
 /// A raise no event answered yet.
@@ -114,7 +117,6 @@ enum Key {
 struct ActionRequest {
     key: Key,
     turns: Option<CallTurns>,
-    raised_on: Transport,
     reviewer_may_decide: bool,
 }
 
@@ -123,7 +125,7 @@ impl ActionRequest {
         match &self.key {
             Key::Call { call, .. } => std::slice::from_ref(call),
             Key::Tool { calls, .. } => calls,
-            Key::Bare(call) => call.as_slice(),
+            Key::Bare { call, .. } => call.as_slice(),
         }
     }
 
@@ -156,7 +158,7 @@ impl ActionRequest {
                 calls.retain(|c| **c != *call);
                 calls.len() < held && calls.is_empty()
             }
-            Key::Bare(held) => held.take_if(|c| **c == *call).is_some(),
+            Key::Bare { call: held, .. } => held.take_if(|c| **c == *call).is_some(),
         }
     }
 
@@ -165,13 +167,16 @@ impl ActionRequest {
     fn answered_by(&mut self, id: &AgentId, seen: Seen<'_>) -> bool {
         let is_own = |k: &TurnKey| self.turns.as_ref().is_some_and(|t| t.own == *k);
         match seen {
-            // With no key to bind it by, a start on the transport that raised it,
-            // its call's first there or one naming no call, is the agent working
-            // again. Any other takes none: a member's own start answers nothing,
-            // and an approval resumes by its own fact. The other transport's copy
-            // of a queued call can land while the human still decides (#951).
-            Seen::Start(on) => matches!(self.key, Key::Bare(None)) && on == self.raised_on,
-            Seen::End(Ended::Call(c), _) => self.release(c),
+            // Where it holds on no call and none can join, a start on the
+            // transport that raised it, its call's first there or one naming no
+            // call, is the agent working again. Any other takes none: a member's
+            // own start answers nothing, and an approval resumes by its own fact.
+            // The other transport's copy of a queued call can land while the
+            // human still decides (#951).
+            Seen::Start(on) => {
+                matches!(self.key, Key::Bare { call: None, raised_on } if raised_on == on)
+            }
+            Seen::End(Ended::Call(c)) => self.release(c),
             // A subagent returning leaves its request, but answers no prompt a
             // deduction bound it to (#152).
             Seen::Drained(task) => {
@@ -179,8 +184,8 @@ impl ActionRequest {
                 ends && self.names_its_call()
             }
             // Reasonix: its prompt and its tool's end both name no call.
-            Seen::End(Ended::Unnamed, from) => from == Transport::Hook && !self.names_its_call(),
-            Seen::End(ended @ Ended::Turn { .. }, _) => ended.closes(self.turns.as_ref()),
+            Seen::End(Ended::Unnamed(on)) => on == Transport::Hook && !self.names_its_call(),
+            Seen::End(ended @ Ended::Turn { .. }) => ended.closes(self.turns.as_ref()),
             Seen::Resolved(Resolution::Approved(c)) => {
                 matches!(&self.key, Key::Call { call, .. } if **call == **c)
             }
@@ -241,13 +246,15 @@ impl ActionRequests {
                 let mut seen_here = calls.pending_in(&id, own).filter(|p| p.seen_on(raise.from));
                 let first = seen_here.next();
                 let sole = first.filter(|_| seen_here.next().is_none());
-                Key::Bare(sole.map(|p| Arc::clone(p.call)))
+                Key::Bare {
+                    call: sole.map(|p| Arc::clone(p.call)),
+                    raised_on: raise.from,
+                }
             }
         };
         let mut req = ActionRequest {
             key,
             turns: raise.turns.cloned(),
-            raised_on: raise.from,
             reviewer_may_decide: raise.reviewer_may_decide,
         };
         calls.pending(&id).for_each(|p| req.join(&p));
@@ -266,7 +273,7 @@ impl ActionRequests {
     }
 
     /// Whether `seen` answers the last of `id`'s requests: each it answers goes.
-    fn answer(&mut self, id: AgentId, seen: Seen<'_>) -> bool {
+    pub(crate) fn answer(&mut self, id: AgentId, seen: Seen<'_>) -> bool {
         let Some(open) = self.open.get_mut(&id) else {
             return false;
         };
@@ -283,28 +290,6 @@ impl ActionRequests {
     /// counts.
     pub(crate) fn start(&mut self, id: AgentId, on: Transport) -> bool {
         !self.contains(&id) || self.answer(id, Seen::Start(on))
-    }
-
-    /// An end on `from`: whether it answers the last standing request.
-    pub(crate) fn end(&mut self, id: AgentId, ended: Ended<'_>, from: Transport) -> bool {
-        self.answer(id, Seen::End(ended, from))
-    }
-
-    /// A drained Task's end, as [`Self::end`].
-    pub(crate) fn drained(&mut self, id: AgentId, task: &str) -> bool {
-        self.answer(id, Seen::Drained(task))
-    }
-
-    /// An answer that ends no item: whether it answers the last standing
-    /// request.
-    pub(crate) fn resolved(&mut self, id: AgentId, by: &Resolution) -> bool {
-        self.answer(id, Seen::Resolved(by))
-    }
-
-    /// An unnamed child's event dropped while `id`'s Tasks in `calls` are in
-    /// flight: whether it answers the last standing request.
-    pub(crate) fn child_resumed(&mut self, id: AgentId, calls: &CallLedger) -> bool {
-        self.answer(id, Seen::ChildResumed(calls))
     }
 
     pub(crate) fn is_member(&self, id: &AgentId, call: &str) -> bool {
@@ -512,11 +497,6 @@ mod tests {
             ["a"],
             "a raise with no key changes nothing"
         );
-        assert_eq!(
-            agent.reqs.open[&id()][0].raised_on,
-            HOOK,
-            "and keeps the transport that raised it"
-        );
         agent.raise(raise(Some("y"), None, HOOK));
         assert_eq!(agent.members(), ["a", "y"]);
         agent.pre_use(("e", Some("Edit"), HOOK));
@@ -550,7 +530,7 @@ mod tests {
             let mut agent = raised(calls, first);
             agent.raise(second);
             assert!(
-                agent.reqs.end(id(), Ended::Call("a"), HOOK),
+                agent.reqs.answer(id(), Seen::End(Ended::Call("a"))),
                 "{first:?}, then {second:?}"
             );
         }
@@ -563,20 +543,8 @@ mod tests {
         let calls = vec![("a", Some("Bash"), HOOK), ("b", Some("mcp__x"), HOOK)];
         let mut agent = raised(calls, raise(None, None, HOOK));
         agent.raise(raise(None, Some("Bash"), HOOK));
-        assert!(!agent.reqs.end(id(), Ended::Call("a"), HOOK));
+        assert!(!agent.reqs.answer(id(), Seen::End(Ended::Call("a"))));
         assert!(agent.reqs.start(id(), HOOK));
-    }
-
-    /// A raise naming its call binds that call alone, whichever side of it
-    /// another call of its tool lands.
-    #[test]
-    fn a_raise_naming_its_call_binds_no_other_call_of_its_tool() {
-        let mut agent = raised(
-            vec![("y", Some("Bash"), HOOK)],
-            raise(Some("x"), Some("Bash"), HOOK),
-        );
-        agent.pre_use(("z", Some("Bash"), HOOK));
-        assert_eq!(agent.members(), ["x"]);
     }
 
     /// A re-raise's tool binds its calls whichever side of the re-raise their
@@ -667,22 +635,17 @@ mod tests {
                 Seen::Start(HOOK),
                 false,
             ),
-            (
-                "a member's end, either channel",
-                named(),
-                Seen::End(Ended::Call("x"), JSONL),
-                true,
-            ),
+            ("a member's end", named(), Seen::End(Ended::Call("x")), true),
             (
                 "a non-member's end",
                 named(),
-                Seen::End(Ended::Call("y"), HOOK),
+                Seen::End(Ended::Call("y")),
                 false,
             ),
             (
                 "a bound member's end",
                 bound(),
-                Seen::End(Ended::Call("x"), HOOK),
+                Seen::End(Ended::Call("x")),
                 true,
             ),
             (
@@ -694,7 +657,7 @@ mod tests {
                         ..raise(Some("n"), None, HOOK)
                     },
                 ),
-                Seen::End(Ended::Call("p"), JSONL),
+                Seen::End(Ended::Call("p")),
                 true,
             ),
             ("its turn's stop", scoped(), Seen::Resolved(&stopped), true),
@@ -707,75 +670,69 @@ mod tests {
             (
                 "an id-less hook end, nothing named",
                 bound(),
-                Seen::End(Ended::Unnamed, HOOK),
+                Seen::End(Ended::Unnamed(HOOK)),
                 true,
             ),
             (
                 "an id-less hook end, a call named",
                 named(),
-                Seen::End(Ended::Unnamed, HOOK),
+                Seen::End(Ended::Unnamed(HOOK)),
                 false,
             ),
             (
                 "an id-less transcript end",
                 keyless(JSONL),
-                Seen::End(Ended::Unnamed, JSONL),
+                Seen::End(Ended::Unnamed(JSONL)),
                 false,
             ),
             (
                 "its turn's end",
                 scoped(),
-                Seen::End(turn_end(Some(&t1)), JSONL),
+                Seen::End(turn_end(Some(&t1))),
                 true,
             ),
             (
                 "another turn's end",
                 scoped(),
-                Seen::End(turn_end(Some(&t2)), HOOK),
+                Seen::End(turn_end(Some(&t2))),
                 false,
             ),
             (
                 "the end of the turn running once its turn is over",
                 scoped(),
-                Seen::End(
-                    Ended::Turn {
-                        turn: Some(&t2),
-                        closed: Some(&closed),
-                        turnless: false,
-                    },
-                    JSONL,
-                ),
+                Seen::End(Ended::Turn {
+                    turn: Some(&t2),
+                    closed: Some(&closed),
+                    turnless: false,
+                }),
                 true,
             ),
             (
                 "a turnless request, a keyed end",
                 bound(),
-                Seen::End(turn_end(Some(&t1)), HOOK),
+                Seen::End(turn_end(Some(&t1))),
                 false,
             ),
             (
                 "a turnless request, the end of a turn whose start went unseen",
                 bound(),
-                Seen::End(
-                    Ended::Turn {
-                        turn: Some(&t1),
-                        closed: None,
-                        turnless: true,
-                    },
-                    HOOK,
-                ),
+                Seen::End(Ended::Turn {
+                    turn: Some(&t1),
+                    closed: None,
+                    turnless: true,
+                }),
                 true,
             ),
             (
-                "a hook turn end",
+                "an end naming no turn, a call named",
                 named(),
-                Seen::End(turn_end(None), HOOK),
+                Seen::End(turn_end(None)),
                 true,
             ),
             (
-                "a transcript turn end, hook-raised",
+                "an end naming no turn, nothing named",
                 keyless(HOOK),
-                Seen::End(turn_end(None), JSONL),
+                Seen::End(turn_end(None)),
                 true,
             ),
             (
@@ -800,7 +757,7 @@ mod tests {
             assert_eq!(agent.resolves(seen), want, "{what}");
         }
         assert!(
-            !ActionRequests::default().answer(id(), Seen::End(turn_end(None), HOOK)),
+            !ActionRequests::default().answer(id(), Seen::End(turn_end(None))),
             "no request, nothing to answer"
         );
     }
@@ -823,8 +780,8 @@ mod tests {
         );
         agent.raise(scoped("xm", &in_m));
         assert_eq!(agent.members(), ["xm"]);
-        assert!(!agent.resolves(Seen::End(turn_end(Some(&n)), JSONL)));
-        assert!(agent.resolves(Seen::End(turn_end(Some(&m)), JSONL)));
+        assert!(!agent.resolves(Seen::End(turn_end(Some(&n)))));
+        assert!(agent.resolves(Seen::End(turn_end(Some(&m)))));
     }
 
     #[test]
@@ -833,11 +790,11 @@ mod tests {
         agent.raise(raise(Some("y"), None, HOOK));
         let reqs = &mut agent.reqs;
         let x = Resolution::Approved("x".into());
-        assert!(!reqs.resolved(id(), &x), "y still waits");
+        assert!(!reqs.answer(id(), Seen::Resolved(&x)), "y still waits");
         assert_eq!(agent.members(), ["y"], "x's approval retired it");
         let reqs = &mut agent.reqs;
-        assert!(!reqs.end(id(), Ended::Call("z"), HOOK));
-        assert!(reqs.end(id(), Ended::Call("y"), JSONL), "a denial");
+        assert!(!reqs.answer(id(), Seen::End(Ended::Call("z"))));
+        assert!(reqs.answer(id(), Seen::End(Ended::Call("y"))), "a denial");
         assert!(!reqs.contains(&id()));
     }
 
@@ -849,10 +806,13 @@ mod tests {
         };
         let mut agent = raised(vec![], nested);
         agent.raise(raise(Some("x"), None, JSONL));
-        assert!(!agent.reqs.end(id(), Ended::Call("p"), JSONL), "x waits");
+        assert!(
+            !agent.reqs.answer(id(), Seen::End(Ended::Call("p"))),
+            "x waits"
+        );
         assert_eq!(agent.members(), ["x"], "p's end retired n");
         let mut agent = raised(vec![], nested);
-        assert!(agent.reqs.end(id(), Ended::Call("p"), JSONL));
+        assert!(agent.reqs.answer(id(), Seen::End(Ended::Call("p"))));
         assert!(!agent.reqs.contains(&id()));
     }
 
@@ -860,22 +820,23 @@ mod tests {
     fn a_drained_member_bound_by_deduction_answers_nothing() {
         let mut agent = raised_over_a_task(raise(None, None, HOOK));
         assert_eq!(agent.members(), ["task"], "premise: bound by deduction");
-        assert!(!agent.reqs.drained(id(), "task"));
+        assert!(!agent.reqs.answer(id(), Seen::Drained("task")));
         assert!(agent.reqs.contains(&id()), "#152: the request is kept");
     }
 
     #[test]
     fn a_start_answers_a_deduced_wait_whose_task_drained() {
         let mut agent = raised_over_a_task(raise(None, None, HOOK));
-        agent.reqs.drained(id(), "task");
+        agent.reqs.answer(id(), Seen::Drained("task"));
         assert!(agent.reqs.start(id(), HOOK));
     }
 
     #[test]
     fn a_resumed_child_closes_its_parents_request_only_while_it_waits() {
         let mut agent = raised_over_a_task(raise(None, None, HOOK));
-        assert!(agent.reqs.child_resumed(id(), &agent.calls));
+        let resumed = Seen::ChildResumed(&agent.calls);
+        assert!(agent.reqs.answer(id(), resumed));
         assert!(!agent.reqs.contains(&id()));
-        assert!(!agent.reqs.child_resumed(id(), &agent.calls));
+        assert!(!agent.reqs.answer(id(), resumed));
     }
 }

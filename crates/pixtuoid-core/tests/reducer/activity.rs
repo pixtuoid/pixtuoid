@@ -2336,6 +2336,38 @@ fn a_cc_prompt_holds_its_tools_pending_call() {
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
 }
 
+/// An MCP server's form names no call, so another call's prompt and end leave
+/// its wait, until the agent works again.
+#[test]
+fn a_cc_form_outlasts_another_calls_prompt() {
+    use serde_json::json;
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
+    let bash = json!({"tool_use_id": "t1"});
+    for (event, extra) in [
+        ("PreToolUse", bash.clone()),
+        (
+            "PreToolUse",
+            json!({"tool_name": "mcp__forms__ask", "tool_use_id": "m1"}),
+        ),
+        (
+            "Notification",
+            json!({"notification_type": "elicitation_dialog"}),
+        ),
+        ("PermissionRequest", json!({})),
+        ("PostToolUse", bash),
+    ] {
+        feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+    }
+    assert!(requires_action(&scene, id), "the form still waits");
+    let next = json!({"tool_use_id": "t2"});
+    feed(&mut r, &mut scene, cc_hook("PreToolUse", next), t0);
+    assert!(!requires_action(&scene, id));
+}
+
 /// #242: hook deliveries ride per-connection tasks, so CC's PermissionRequest
 /// can land before its call's PreToolUse. The pre-use joins the request, and its
 /// start is no answer.
