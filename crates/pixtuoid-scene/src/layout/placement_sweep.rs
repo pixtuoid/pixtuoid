@@ -711,6 +711,18 @@ fn assert_no_violations(what: &str, violations: Vec<String>) {
     assert!(violations.is_empty(), "{}", report(what, &violations));
 }
 
+/// [`assert_no_violations`] of what `check` finds on each of `floors`, split
+/// across the cores that nextest reserves for each sweep calling this
+/// (`threads-required` in .config/nextest.toml).
+fn assert_no_violations_across_cores<T: Sync>(
+    what: &str,
+    floors: &[T],
+    check: impl Fn(&T) -> Vec<String> + Sync,
+) {
+    let found = crate::par::map(floors, crate::par::cores(), check);
+    assert_no_violations(what, found.into_iter().flatten().collect());
+}
+
 fn every_piece_stays_inside_the_buffer(
     w: u16,
     h: u16,
@@ -998,13 +1010,7 @@ fn no_route_on_a_short_floor_passes_through_a_wall() {
         }));
         v
     };
-    // the floors are independent: across the cores nextest reserves for it
-    // (`threads-required` in .config/nextest.toml)
-    let v: Vec<String> = crate::par::map(&floors, crate::par::cores(), check)
-        .into_iter()
-        .flatten()
-        .collect();
-    assert_no_violations("short-floor-route-through-wall", v);
+    assert_no_violations_across_cores("short-floor-route-through-wall", &floors, check);
 }
 
 /// The tallest floor [`no_route_on_a_short_floor_passes_through_a_wall`]
@@ -1280,14 +1286,17 @@ fn no_walkable_hole_where_a_vertical_wall_meets_a_horizontal_one(
 /// and the discrete grid's nearest points either side are 64 and 80.
 pub(super) const NARROW_BAND: std::ops::RangeInclusive<u16> = super::compute::MIN_LAYOUT_W..=76;
 
-/// The Y twin of the width scan below: the derived height floor opened 45..59, where
+/// The heights the narrow scan walks, up to about a 120-row terminal's.
+const NARROW_BAND_H: std::ops::RangeInclusive<u16> = super::compute::MIN_LAYOUT_H..=240;
+
+/// The narrow scan's twin at wider floors: the derived height floor opened 45..59, where
 /// `pod_rows` collapses to 1 and the appliance aisle sits at its 8px minimum. The
 /// discrete grid gives that band 6 points; this walks it at step 1.
 #[test]
 fn short_band_connectivity_boundary_scan() {
     let mut v = Vec::new();
     for h in super::compute::MIN_LAYOUT_H..60 {
-        for &w in &[super::compute::MIN_LAYOUT_W, 80, 120, 200] {
+        for &w in &[80, 120, 200] {
             for seed in bare_seeds() {
                 let l = swept_layout(Viewport::full(w, h), seed);
                 v.extend(walkable_is_one_connected_region(w, h, seed, &l));
@@ -1300,26 +1309,30 @@ fn short_band_connectivity_boundary_scan() {
     assert_no_violations("short-band-connectivity", v);
 }
 
-/// Step-1 width sweep across the degradation band, running BOTH connectivity
-/// predicates at that resolution — the discrete `SWEEP_SIZES` grid can't cover
-/// every width, and a sealed pocket at a width it skips ships silently. Heights
-/// span the tall floors where the aisle-seal manifested.
+/// Step-1 sweep across the degradation band, running BOTH connectivity
+/// predicates at that resolution: the discrete `SWEEP_SIZES` grid can't cover
+/// every size, and a sealed pocket at a size it skips ships silently. Both axes
+/// step by 1, because an aisle can seal at one height and open at the next.
 #[test]
+#[cfg_attr(
+    coverage,
+    ignore = "an exhaustive sweep outlasts its budget instrumented; the plain suite asserts it on every PR"
+)]
 fn narrow_band_connectivity_boundary_scan() {
-    let mut v = Vec::new();
-    for w in NARROW_BAND {
-        // 46 reaches the SHORT band, where the appliance aisle sits at its 8px minimum.
-        for &h in &[46u16, 80, 100, 120, 148, 160] {
-            for seed in bare_seeds() {
-                let l = swept_layout(Viewport::full(w, h), seed);
-                v.extend(walkable_is_one_connected_region(w, h, seed, &l));
-                v.extend(every_home_desk_approach_is_routable_from_the_door(
-                    w, h, seed, &l,
-                ));
-            }
-        }
-    }
-    assert_no_violations("narrow-band-connectivity", v);
+    let seeds = bare_seeds();
+    let offices: Vec<(u16, u16, u64)> = NARROW_BAND
+        .flat_map(|w| NARROW_BAND_H.map(move |h| (w, h)))
+        .flat_map(|(w, h)| seeds.iter().map(move |&seed| (w, h, seed)))
+        .collect();
+    let check = |&(w, h, seed): &(u16, u16, u64)| {
+        let l = swept_layout(Viewport::full(w, h), seed);
+        let mut v = walkable_is_one_connected_region(w, h, seed, &l);
+        v.extend(every_home_desk_approach_is_routable_from_the_door(
+            w, h, seed, &l,
+        ));
+        v
+    };
+    assert_no_violations_across_cores("narrow-band-connectivity", &offices, check);
 }
 
 /// Each pod's vertical extent from the desks ALONE, so the guards below test the
@@ -2302,13 +2315,7 @@ fn the_route_sweeps_hold_inside_insets() {
         ));
         v
     };
-    // the offices are independent: across the cores nextest reserves for it
-    // (`threads-required` in .config/nextest.toml)
-    let v: Vec<String> = crate::par::map(&offices, crate::par::cores(), check)
-        .into_iter()
-        .flatten()
-        .collect();
-    assert_no_violations("inset-route", v);
+    assert_no_violations_across_cores("inset-route", &offices, check);
 }
 
 /// A walk leg aims at its agent's [`crate::pose::jitter_aim`], which can stand
@@ -2363,11 +2370,5 @@ fn no_jittered_leg_crosses_blocked_floor() {
         }
         v
     };
-    // the offices are independent: across the cores nextest reserves for it
-    // (`threads-required` in .config/nextest.toml)
-    let v: Vec<String> = crate::par::map(&offices, crate::par::cores(), check)
-        .into_iter()
-        .flatten()
-        .collect();
-    assert_no_violations("jittered-leg-crosses-blocked-floor", v);
+    assert_no_violations_across_cores("jittered-leg-crosses-blocked-floor", &offices, check);
 }
