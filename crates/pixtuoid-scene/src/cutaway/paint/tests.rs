@@ -857,10 +857,9 @@ fn the_wall_between_two_windows_is_one_frame_post() {
     assert!(posts > 0, "this wall has posts");
 }
 
-/// At the art's density the requires-action mark hangs from the anchor its
-/// figure's badge does, a cap and a z float clear of that badge however far the
-/// z has risen, the z only climbs and drifts away, and the dust lies along the
-/// stepping foot's row.
+/// At the art's density the requires-action mark and a z float clear of their
+/// figure's badge however far the z has risen, the z only climbs and drifts
+/// away, and the dust lies along the stepping foot's row.
 #[test]
 fn the_dense_looks_keep_their_places() {
     looks_keep_their_places(test_office().max_density_variant().get());
@@ -895,14 +894,12 @@ fn looks_keep_their_places(s: u16) {
         }
     }
     let list = list_at(&frame, office, 12);
-    let (badge, hangs) = list
+    let badge = list
         .pieces()
         .iter()
-        .find_map(|p| match &p.kind {
-            PieceKind::Text { run } => Some((p.span, run.at)),
-            _ => None,
-        })
-        .expect("the badge");
+        .find(|p| matches!(p.kind, PieceKind::Text { .. }))
+        .expect("the badge")
+        .span;
     let rider = |kind| {
         list.pieces()
             .iter()
@@ -913,16 +910,13 @@ fn looks_keep_their_places(s: u16) {
             .expect("the rider")
     };
     let clear = |s: Span| s.x1 < badge.x0 || badge.x1 < s.x0 || s.y1 < badge.y0 || badge.y1 < s.y0;
-    let (_, span) = rider(cap.kind);
-    assert!(
-        clear(span),
-        "at scale {s} the cap {span:?} lands on the badge {badge:?}"
-    );
-    assert_eq!(
-        rider(EVERY_MARK).0.effect.at,
-        crate::sim::anchors::mark_top_left(hangs, &layout),
-        "at scale {s} the mark hangs off another anchor than the badge"
-    );
+    for (what, kind) in [("mark", EVERY_MARK), ("cap", cap.kind)] {
+        let (_, span) = rider(kind);
+        assert!(
+            clear(span),
+            "at scale {s} the {what} {span:?} lands on the badge {badge:?}"
+        );
+    }
     let (z, _) = rider(K::SleepZ);
     let mut last: Option<Span> = None;
     for phase in (0..crate::effects::SLEEP_Z_RISE_MS).step_by(100) {

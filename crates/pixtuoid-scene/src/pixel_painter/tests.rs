@@ -5537,9 +5537,10 @@ fn a_waiting_agent_s_mark_shows_whole_at_every_desk() {
     );
 }
 
-/// In the cutaway a terminal sets the badges over the image in its own cells,
-/// so the ringed mark lies clear of those too, wherever a cell's edge falls
-/// between layout rows.
+/// In the cutaway each mark hangs from its own badge's anchor, which hair and
+/// breath move. A terminal sets the badges over the image in its own cells, so
+/// the ringed mark lies clear of those too, wherever a cell's edge falls between
+/// layout rows.
 #[test]
 fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
     use crate::display::cells::{CellMap, CellPx};
@@ -5573,7 +5574,7 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
                     scale,
                 };
                 let list = crate::display::compose::tests::list_at(&frame, office, 12);
-                let (mut marks, mut badges) = (Vec::new(), Vec::new());
+                let (mut marks, mut badges, mut hung) = (Vec::new(), Vec::new(), Vec::new());
                 for piece in list.pieces() {
                     match &piece.kind {
                         crate::display::PieceKind::Effect(r)
@@ -5584,6 +5585,7 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
                         crate::display::PieceKind::Text { run }
                             if matches!(run.role, TextRole::Badge(_)) =>
                         {
+                            hung.push(crate::sim::anchors::mark_top_left(run.at, &layout));
                             badges.push(run.line_at(crate::badge::BADGE_CELLS, map));
                         }
                         _ => {}
@@ -5591,6 +5593,12 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
                 }
                 assert_eq!(marks.len(), layout.home_desks.len());
                 assert_eq!(badges.len(), layout.home_desks.len());
+                for at in hung {
+                    assert!(
+                        marks.iter().any(|m| m.effect.at == at),
+                        "{terminal:?}, third {third}: no mark hangs at {at:?}"
+                    );
+                }
                 let art = i32::from(scale.get() / density.get());
                 for mark in marks {
                     mark.look(&mut |p, size, _, _| {
