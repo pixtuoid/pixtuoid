@@ -853,6 +853,12 @@ test('reduced motion shows the hero copy, and motion brings the lights back', as
       document.getElementById('install')!.scrollIntoView({ block: 'center', behavior: 'instant' })
     );
   const bodyHeight = () => page.evaluate(() => document.body.offsetHeight);
+  const dimmer = page.locator('#dimmer');
+  const dimmerLevel = () => dimmer.evaluate((el) => getComputedStyle(el).opacity);
+  const expectReadout = async (level: string) =>
+    expect(page.locator('[data-sl-lights]')).toHaveText(
+      `lights ${Math.round((1 - Number(level)) * 100)}%`
+    );
 
   // Loaded reduced, a body resize down the page.
   await toInstall();
@@ -872,17 +878,15 @@ test('reduced motion shows the hero copy, and motion brings the lights back', as
   await expect(hero).toHaveCSS('opacity', '1');
   await toInstall();
   await expect(hero).toHaveCSS('opacity', '0.001');
-  const dimmer = page.locator('#dimmer');
-  const lit = await dimmer.evaluate((el) => getComputedStyle(el).opacity);
-  await expect(page.locator('[data-sl-lights]')).toHaveText(
-    `lights ${Math.round((1 - Number(lit)) * 100)}%`
-  );
+  const lit = await dimmerLevel();
+  await expectReadout(lit);
 
   // Reduced while the copy is faded, then motion again at the same scroll position.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(hero).toHaveCSS('opacity', '1');
   await expect(hero).toHaveCSS('transform', 'none');
   await expect(dimmer).not.toHaveCSS('opacity', lit);
+  await expectReadout(await dimmerLevel());
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await expect(dimmer).toHaveCSS('opacity', lit);
 });
