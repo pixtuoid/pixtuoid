@@ -21,18 +21,18 @@ package via `require.resolve` and exec the native binary:
 - **`bin/pixtuoid.js`** — the TUI launcher. May print an error + exit non-zero if no
   prebuilt binary matches the host.
 - **`bin/pixtuoid-hook.js`** — the hook shim. **ALWAYS exits 0, never writes stderr,
-  never throws** (invariant #5: never block the agent). A Node hop adds ~tens of
-  ms; the zero-hop optimization (the Sources panel targeting the sibling
-  native binary directly) is a tracked follow-up.
+  never throws** (invariant #5: never block the agent). On macOS a Node hop adds
+  ~tens of ms; on Windows `pixtuoid connect` writes the native exe's path into the
+  hook, so no Node runs.
 - **`bin/resolve.js`** — the platform→package naming generate.mjs also uses + the `PIXTUOID_BINARY`
-  dev/CI override.
+  dev/CI override + `become`, which takes the launcher out from in front of the binary.
 
 ## Files (committed)
 
 | File | Role |
 |---|---|
-| `pixtuoid/package.json` | launcher manifest (`0.0.0` version placeholder; the version, the description and the platform deps are stamped at publish) |
-| `pixtuoid/bin/{pixtuoid.js,pixtuoid-hook.js,resolve.js}` | the two shims + shared resolver |
+| `pixtuoid/package.json` | launcher manifest (`0.0.0` version placeholder; the version, the description, the homepage and the platform deps are stamped at publish) |
+| `pixtuoid/bin/{pixtuoid.js,pixtuoid-hook.js,resolve.js}` | the two shims + what they share |
 | `generate.mjs` | emits a `@pixtuoid/cli-*` package per TARGETS entry from prebuilt binaries + stamps the launcher |
 
 The per-platform packages are **generated, not committed** (see `.gitignore`).

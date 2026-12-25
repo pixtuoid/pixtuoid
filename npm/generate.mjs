@@ -77,6 +77,12 @@ launcher.optionalDependencies = {};
 // so a host no target ships keeps its working install.
 launcher.os = [...new Set(TARGETS.map((t) => t.os))];
 launcher.cpu = [...new Set(TARGETS.map((t) => t.cpu))];
+const cargoToml = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "..", "Cargo.toml"),
+  "utf8",
+);
+launcher.description = workspacePackageField(cargoToml, "description");
+launcher.homepage = workspacePackageField(cargoToml, "homepage");
 
 for (const t of TARGETS) {
   const pkgName = packageName(t.os, t.cpu);
@@ -119,9 +125,5 @@ for (const t of TARGETS) {
 // The launcher ships no binary, but its license field names the fonts too.
 copyNotices(join(artifacts, TARGETS[0].rust), dirname(launcherPath));
 launcher.version = version;
-launcher.description = workspacePackageField(
-  readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "Cargo.toml"), "utf8"),
-  "description",
-);
 writeFileSync(launcherPath, JSON.stringify(launcher, null, 2) + "\n");
 console.log(`stamped launcher pixtuoid@${version} (${TARGETS.length} optionalDependencies)`);
