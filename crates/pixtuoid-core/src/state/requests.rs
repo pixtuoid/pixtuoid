@@ -3,7 +3,7 @@
 //! calls a request holds (the call its raise names, the sole one by deduction,
 //! its tools' by `by_name`), and `resolves`, which event answers it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::AgentId;
@@ -19,12 +19,17 @@ pub(crate) enum Ended<'a> {
     /// A tool end naming no call: its wire carries none (Reasonix's
     /// PostToolUse).
     Unnamed,
-    /// A turn's end: the turn it names, if any, the open turn it proved
-    /// ended, if that is another, and whether it also ends what no turn
-    /// scoped: it names none, or its start went unseen.
+    /// A turn's end: the turn it names, if any, the agent's turns that are
+    /// over where it ends the one running, and whether it also ends what no
+    /// turn scoped: it names none, or its start went unseen.
     Turn {
         turn: Option<&'a TurnKey>,
-        implied: Option<&'a TurnKey>,
+        /// What names a turn already over ran in the one ending now: a codex
+        /// cell's call names the turn that started the cell, but its approval
+        /// is held by the turn running then, which drops it at its end
+        /// (`codex-rs/core/src/session/mod.rs:3827-3854`,
+        /// `core/src/session/input_queue.rs:475-481` at rust-v0.179.0).
+        over: Option<&'a HashSet<TurnKey>>,
         turnless: bool,
     },
 }
@@ -33,7 +38,9 @@ impl Ended<'_> {
     /// Whether it ends what `scope` scopes: that turn, or what no turn scoped.
     pub(crate) fn closes(&self, scope: Option<&TurnKey>) -> bool {
         match (self, scope) {
-            (Ended::Turn { turn, implied, .. }, Some(t)) => Some(t) == *turn || Some(t) == *implied,
+            (Ended::Turn { turn, over, .. }, Some(t)) => {
+                Some(t) == *turn || over.is_some_and(|over| over.contains(t))
+            }
             (Ended::Turn { turnless, .. }, None) => *turnless,
             (Ended::Call(_) | Ended::Unnamed, _) => false,
         }
@@ -629,7 +636,7 @@ mod tests {
     fn turn_end(k: Option<&TurnKey>) -> Ended<'_> {
         Ended::Turn {
             turn: k,
-            implied: None,
+            over: None,
             turnless: k.is_none(),
         }
     }
@@ -655,6 +662,7 @@ mod tests {
         };
         let approved = Resolution::Approved("x".into());
         let stopped = Resolution::Turn(t1.clone());
+        let over = HashSet::from([t1.clone(), t2.clone()]);
         for (what, agent, seen, want) in [
             (
                 "a named member's approval",
@@ -766,12 +774,12 @@ mod tests {
                 false,
             ),
             (
-                "an end proving its turn ended",
+                "the end of the turn running once its turn is over",
                 scoped(),
                 Seen::End(
                     Ended::Turn {
                         turn: Some(&t2),
-                        implied: Some(&t1),
+                        over: Some(&over),
                         turnless: false,
                     },
                     JSONL,
@@ -790,7 +798,7 @@ mod tests {
                 Seen::End(
                     Ended::Turn {
                         turn: Some(&t1),
-                        implied: None,
+                        over: None,
                         turnless: true,
                     },
                     HOOK,

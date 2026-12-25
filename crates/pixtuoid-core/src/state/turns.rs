@@ -34,11 +34,11 @@ pub(crate) enum Start {
 }
 
 /// What a [`TurnLedger::end`] did.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum End {
-    /// The agent's work ends; `implied` is the open turn this end proves
-    /// ended, when it is not the turn named.
-    Applied { implied: Option<TurnKey> },
+    /// The agent's work ends, and the turn it had open is over, whichever
+    /// turn the end names.
+    Applied,
     /// The agent's work ends, and the turn's start went unseen (an oversized
     /// skip, a late attach) while no turn of its slot was open, so it was the
     /// current turn and what no turn scoped was its.
@@ -112,11 +112,10 @@ impl TurnLedger {
     /// an end naming no turn, which ends whatever is open.
     pub(crate) fn end(&mut self, id: AgentId, key: Option<&TurnKey>, brackets: Brackets) -> End {
         let Some(key) = key else {
-            let implied = self.open.remove(&id);
-            if let Some(open) = &implied {
-                self.close(id, open.clone());
+            if let Some(open) = self.open.remove(&id) {
+                self.close(id, open);
             }
-            return End::Applied { implied };
+            return End::Applied;
         };
         if self.is_closed(id, key) {
             return End::Stale;
@@ -125,7 +124,7 @@ impl TurnLedger {
         let older = self.is_older_than_newest(id, key);
         self.note_newest(id, key);
         match self.open.remove(&id) {
-            Some(open) if open == *key => End::Applied { implied: None },
+            Some(open) if open == *key => End::Applied,
             // A position before the open turn's is a turn already over.
             Some(open) if key.newer_than(&open) == Some(false) => {
                 self.open.insert(id, open);
@@ -134,10 +133,8 @@ impl TurnLedger {
             // The stream is in order, so another turn's end proves the open
             // one ended.
             Some(open) if brackets == Brackets::OneStream => {
-                self.close(id, open.clone());
-                End::Applied {
-                    implied: Some(open),
-                }
+                self.close(id, open);
+                End::Applied
             }
             // This end may lag the open turn's start, which rode the other
             // transport.
@@ -153,6 +150,11 @@ impl TurnLedger {
     /// `id`'s open turn.
     pub(crate) fn open(&self, id: &AgentId) -> Option<&TurnKey> {
         self.open.get(id)
+    }
+
+    /// `id`'s turns that are over.
+    pub(crate) fn closed(&self, id: &AgentId) -> Option<&HashSet<TurnKey>> {
+        self.closed.get(id)
     }
 
     /// `id`'s hooks named its turn `key`, kept only if a start of it
@@ -205,7 +207,7 @@ impl TurnLedger {
     }
 
     fn is_closed(&self, id: AgentId, key: &TurnKey) -> bool {
-        self.closed.get(&id).is_some_and(|keys| keys.contains(key))
+        self.closed(&id).is_some_and(|keys| keys.contains(key))
     }
 
     fn is_older_than_newest(&self, id: AgentId, key: &TurnKey) -> bool {
@@ -286,7 +288,7 @@ mod tests {
         assert_eq!(turns.open(&id()), Some(&key("a")));
         assert_eq!(
             turns.end(id(), Some(&key("a")), Brackets::OneStream),
-            End::Applied { implied: None }
+            End::Applied
         );
         assert_eq!(turns.open(&id()), None);
     }
@@ -319,9 +321,7 @@ mod tests {
         turns.start(id(), key("a"));
         assert_eq!(
             turns.end(id(), Some(&key("b")), Brackets::OneStream),
-            End::Applied {
-                implied: Some(key("a"))
-            }
+            End::Applied
         );
         assert_eq!(turns.open(&id()), None);
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
@@ -374,17 +374,9 @@ mod tests {
     #[test]
     fn an_end_naming_no_turn_ends_the_open_one() {
         let mut turns = TurnLedger::default();
-        assert_eq!(
-            turns.end(id(), None, Brackets::OneStream),
-            End::Applied { implied: None }
-        );
+        assert_eq!(turns.end(id(), None, Brackets::OneStream), End::Applied);
         turns.start(id(), key("a"));
-        assert_eq!(
-            turns.end(id(), None, Brackets::OneStream),
-            End::Applied {
-                implied: Some(key("a"))
-            }
-        );
+        assert_eq!(turns.end(id(), None, Brackets::OneStream), End::Applied);
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
     }
 
@@ -456,9 +448,7 @@ mod tests {
         turns.start(id(), TurnKey::Seq(5));
         assert_eq!(
             turns.end(id(), Some(&TurnKey::Seq(7)), Brackets::OneStream),
-            End::Applied {
-                implied: Some(TurnKey::Seq(5))
-            }
+            End::Applied
         );
         assert_eq!(turns.start(id(), TurnKey::Seq(6)), Start::Stale);
         assert_eq!(turns.open(&id()), None);
@@ -506,7 +496,7 @@ mod tests {
         assert_eq!(turns.open(&id()), Some(&key("a")), "the open turn closed");
         assert_eq!(
             turns.end(id(), Some(&key("a")), Brackets::OneStream),
-            End::Applied { implied: None },
+            End::Applied,
             "the open turn's own end no longer applies"
         );
         turns.name(id(), key("a"));

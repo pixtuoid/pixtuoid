@@ -915,12 +915,7 @@ impl Reducer {
             return;
         };
         if let Some(open) = superseded {
-            let ended = Ended::Turn {
-                turn: Some(&open),
-                implied: None,
-                turnless: false,
-            };
-            let resolved = self.close_turn(scene, agent_id, ended, from);
+            let resolved = self.close_turn(scene, agent_id, Some(&open), End::Applied, from);
             self.end_item(scene, agent_id, resolved, true, now);
         }
         if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
@@ -948,18 +943,9 @@ impl Reducer {
         }) else {
             return;
         };
-        let (applies, implied, turnless) =
-            match self.corr.turns.end(agent_id, turn.as_ref(), brackets) {
-                End::Applied { implied } => (true, implied, turn.is_none()),
-                End::StartUnseen => (true, None, true),
-                End::Stale => (false, None, false),
-            };
-        let ended = Ended::Turn {
-            turn: turn.as_ref(),
-            implied: implied.as_ref(),
-            turnless,
-        };
-        let resolved = self.close_turn(scene, agent_id, ended, from);
+        let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
+        let resolved = self.close_turn(scene, agent_id, turn.as_ref(), end, from);
+        let applies = end != End::Stale;
         self.end_item(scene, agent_id, resolved, applies, now);
         let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
         if no_turn_named_ahead
@@ -972,15 +958,28 @@ impl Reducer {
         }
     }
 
-    /// A turn's `ended`, on `from`: it ends the calls of the turns it closes,
-    /// and returns whether it answers the standing request.
+    /// The `end` of `turn`, on `from`: it ends the calls of the turns it
+    /// closes, and returns whether it answers the standing request.
     fn close_turn(
         &mut self,
         scene: &SceneState,
         agent_id: AgentId,
-        ended: Ended<'_>,
+        turn: Option<&TurnKey>,
+        end: End,
         from: Transport,
     ) -> bool {
+        let ended = Ended::Turn {
+            turn,
+            over: match end {
+                End::Applied | End::StartUnseen => self.corr.turns.closed(&agent_id),
+                End::Stale => None,
+            },
+            turnless: match end {
+                End::Applied => turn.is_none(),
+                End::StartUnseen => true,
+                End::Stale => false,
+            },
+        };
         self.corr
             .calls
             .end_turn(&agent_id, |turn| ended.closes(turn));

@@ -1083,6 +1083,11 @@ mod tests {
             self.line(thread, TURN_CONTEXT, payload);
         }
 
+        fn ends_turn(&mut self, thread: &str, turn: &str) {
+            let payload = json!({"type": "turn_aborted", TURN_ID: turn});
+            self.line(thread, EVENT_MSG, payload);
+        }
+
         fn requests_approval(&mut self, child: bool, turn: &str) {
             let gated = json!({TURN_ID: turn, "tool_name": "Bash",
                                "tool_input": {"command": "git push"}});
@@ -1166,6 +1171,42 @@ mod tests {
         }
         office.requests_approval(false, "t1");
         assert!(!office.asks(ROOT));
+    }
+
+    /// A cell yielded by `t1` calls a command during `t2`, whose own rollout
+    /// lines land around the hooks: `t2` ends the wait and the call, and says
+    /// nothing of who decides it.
+    #[test]
+    fn a_wait_past_its_turn_goes_with_the_turn_it_runs_in() {
+        let on_request = json!("on-request");
+        for hooks_ahead in [false, true] {
+            let mut office = Office::new();
+            office.starts_turn(ROOT, "t1");
+            office.turn_context(ROOT, "t1", &on_request, "user");
+            office.ends_turn(ROOT, "t1");
+            let prompt = json!({TURN_ID: "t2", "prompt": "Second turn"});
+            office.hook("UserPromptSubmit", false, prompt);
+            if !hooks_ahead {
+                office.starts_turn(ROOT, "t2");
+            }
+            let call = json!({TURN_ID: "t1", "tool_use_id": "exec-1",
+                              "tool_name": "Bash", "tool_input": {"command": "git push"}});
+            office.hook("PreToolUse", false, call);
+            office.requests_approval(false, "t1");
+            if hooks_ahead {
+                office.starts_turn(ROOT, "t2");
+            }
+            office.turn_context(ROOT, "t2", &on_request, "auto_review");
+            assert!(office.asks(ROOT), "t2 still runs: {hooks_ahead}");
+            office.ends_turn(ROOT, "t2");
+            assert!(!office.asks(ROOT), "t2 is over: {hooks_ahead}");
+            let root = AgentId::from_parts(SOURCE_NAME, ROOT);
+            for turn in ["t1", "t2"] {
+                let key = crate::state::TurnKey::Id(turn.into());
+                let left = office.reducer.pending_in(&root, Some(&key));
+                assert_eq!(left, [""; 0], "{turn}'s calls: {hooks_ahead}");
+            }
+        }
     }
 
     /// A question asks the user whoever decides its turn's approvals, one that
