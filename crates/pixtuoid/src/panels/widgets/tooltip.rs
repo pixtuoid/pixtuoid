@@ -697,8 +697,8 @@ mod tests {
     }
 
     /// The same for a tooltip: all of it shows over wide characters, whichever
-    /// column they start on, and the cell past its first row keeps their
-    /// colours.
+    /// column they start on, and the cell right of its first row, where it casts
+    /// no shadow, keeps their colours.
     #[test]
     fn a_tooltip_cuts_no_wide_character_in_two() {
         let under = super::Color::Rgb(1, 2, 3);
