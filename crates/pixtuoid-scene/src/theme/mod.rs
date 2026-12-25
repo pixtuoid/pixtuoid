@@ -31,7 +31,7 @@ pub struct Theme {
     pub lighting: LightingColors,
     /// Furniture colors (desks, rugs, aquarium, token-meter paper).
     pub(crate) furniture: FurnitureColors,
-    /// Transient-effect cue colors (glow, sleep z, steam, dust, requires-action mark).
+    /// Transient-effect cue colors (glow, sleep z, steam, dust, bubble).
     pub(crate) effects: EffectColors,
     /// Name-badge, tooltip, and neon-brand UI colors.
     pub ui: UiColors,
@@ -177,7 +177,7 @@ pub(crate) struct FurnitureColors {
     pub(crate) paper_shade: Rgb,
 }
 
-/// Transient effect cues (glow, sleep z, steam, dust, requires-action mark).
+/// Transient effect cues (glow, sleep z, steam, dust, bubble).
 #[derive(Debug, Clone)]
 pub(crate) struct EffectColors {
     /// Lit monitor bezel on a running agent's screen.
@@ -190,8 +190,8 @@ pub(crate) struct EffectColors {
     pub(crate) coffee_steam: Rgb,
     /// Dust puff kicked up while walking.
     pub(crate) walking_dust: Rgb,
-    /// The requires-action mark beside an agent's head.
-    pub(crate) requires_action_mark: Rgb,
+    /// The mark beside a requires-action agent's head.
+    pub(crate) requires_action_bubble: Rgb,
 }
 
 /// Per-tool monitor-glow hues (the screen glow while a tool runs).

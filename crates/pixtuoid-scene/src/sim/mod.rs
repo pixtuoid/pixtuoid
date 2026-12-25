@@ -1360,8 +1360,8 @@ mod tests {
         }
     }
 
-    /// A cap rides under a sleeper's z and a waiter's mark, which it would hide
-    /// where they meet over a wide head.
+    /// A cap rides under a sleeper's z, which it would hide over a wide head, and
+    /// a waiter's mark, which the office's east rim pushes back onto the head.
     #[test]
     fn a_cap_rides_under_the_z_and_the_mark() {
         use crate::effects::EffectKind as K;

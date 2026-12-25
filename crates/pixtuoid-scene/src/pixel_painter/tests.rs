@@ -5538,8 +5538,8 @@ fn a_waiting_agent_s_mark_shows_whole_at_every_desk() {
 }
 
 /// In the cutaway a terminal sets the badges over the image in its own cells,
-/// so the ringed mark lies clear of those too, by however much a cell's row is
-/// off a layout row.
+/// so the ringed mark lies clear of those too, wherever a cell's edge falls
+/// between layout rows.
 #[test]
 fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
     use crate::display::cells::{CellMap, CellPx};
@@ -5556,7 +5556,7 @@ fn a_terminal_s_cells_leave_the_cutaway_s_mark_whole() {
         for third in 0..3u64 {
             let at = now + std::time::Duration::from_millis(1_500 * third);
             let (frame, _) = sim_and_paint(&mut owned, &scene, &layout, &pack, at);
-            // A cell a layout unit wide and a cell row tall sets the natural scale.
+            // A 1:2 cell, whose width is then the natural scale.
             for natural in 8..=20 {
                 let scale = RenderScale::fit(natural, density).expect("the cell takes the art");
                 let map = CellMap {
