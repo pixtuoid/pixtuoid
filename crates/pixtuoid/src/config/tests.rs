@@ -238,16 +238,20 @@ fn config_warnings_are_control_char_stripped_on_both_sinks() {
 fn a_parse_error_reads_as_one_line_ending_in_its_reason() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("config.toml");
-    std::fs::write(&p, "max-desks = = 3\n").unwrap();
+    let malformed = "max-desks = = 3\n";
+    std::fs::write(&p, malformed).unwrap();
+    let error = toml::from_str::<AppConfig>(malformed)
+        .unwrap_err()
+        .to_string();
+    assert!(error.trim_end().contains('\n'), "{error:?}");
     let mut w = Vec::new();
     load(&p, &mut w);
     assert_eq!(
         w,
         [format!(
-            "malformed config {} \u{2014} ALL settings reset to defaults: TOML parse error at \
-             line 1, column 13   | 1 | max-desks = = 3   |             ^ extra `=`, expected \
-             nothing",
-            p.display()
+            "malformed config {} \u{2014} ALL settings reset to defaults: {}",
+            p.display(),
+            error.trim_end().replace('\n', " ")
         )]
     );
 }

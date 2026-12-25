@@ -523,9 +523,7 @@ pub(crate) fn resolve_max_desks(config: &AppConfig, warnings: &mut Vec<String>) 
 /// Resolve CLI + config into the desk cap the runtime uses (CLI > config).
 ///
 /// The config lookup is EAGER — `.or`, never `.or_else` — so the
-/// `max-desks = 0` warning still fires when the CLI flag wins (#836). Don't
-/// inline this back into `build_run_config`: that call site reads the real
-/// `config_path()`, so nothing there can assert the warning.
+/// `max-desks = 0` warning still fires when the CLI flag wins (#836).
 pub(crate) fn resolve_desk_cap(
     config: &AppConfig,
     cli_max_desks: Option<usize>,

@@ -253,7 +253,6 @@ pub(crate) const NATIVE: Native = Native {
         paths: probe_paths,
         present: Path::is_dir,
         pid_for_session,
-        skips_shared_server: false,
     }),
 };
 

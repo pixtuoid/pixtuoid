@@ -797,30 +797,20 @@ fn collect_roots() -> Vec<RootStatus> {
 /// would not.
 struct ProbePath {
     source: &'static registry::SourceDescriptor,
-    /// [`registry::FocusProbe::skips_shared_server`].
-    skips_shared_server: bool,
     path: Result<(ShownPath, bool), &'static str>,
-}
-
-impl ProbePath {
-    fn of(source: &'static registry::SourceDescriptor) -> Option<Self> {
-        let probe = source.focus_probe()?;
-        let path = (probe.paths)().map(|paths| {
-            let (shown, present) = shown_path(&paths, probe.present);
-            (ShownPath::new(shown), present)
-        });
-        Some(Self {
-            source,
-            skips_shared_server: probe.skips_shared_server,
-            path,
-        })
-    }
 }
 
 fn probe_paths() -> Vec<ProbePath> {
     registry::REGISTRY
         .iter()
-        .filter_map(ProbePath::of)
+        .filter_map(|source| {
+            let probe = source.focus_probe()?;
+            let path = (probe.paths)().map(|paths| {
+                let (shown, present) = shown_path(&paths, probe.present);
+                (ShownPath::new(shown), present)
+            });
+            Some(ProbePath { source, path })
+        })
         .collect()
 }
 
@@ -1230,17 +1220,15 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
         let clickable = r.rows.iter().any(|row| {
             row.desc.name == p.source.name && row.state() == crate::sources::ConnState::Connected
         });
-        let aside = if fallback {
-            Some("stamp-less fallback")
-        } else {
-            p.skips_shared_server
-                .then_some("none for a session in its shared app-server")
-        };
         let row = format!(
             "{DETAIL_INDENT}{}\u{b7}{} — pid probe{}",
             p.source.label_prefix,
             p.source.name,
-            aside.map_or(String::new(), |aside| format!(" ({aside})")),
+            if fallback {
+                " (stamp-less fallback)"
+            } else {
+                ""
+            }
         );
         match &p.path {
             Ok((path, true)) => details.push(format!("{row} {} {path}", ink.ok("\u{2713}"))),
@@ -1303,8 +1291,8 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
     }
     // `focus`'s known misses, which nothing here can tell from a working click.
     details.push(format!(
-        "{DETAIL_INDENT}click no-ops for any agent inside tmux, screen or Zellij, or in an \
-         iTerm2 tab kept across an iTerm2 update"
+        "{DETAIL_INDENT}click can no-op for an agent inside tmux, screen or Zellij, for a Codex \
+         session in its shared app-server, or in an iTerm2 tab kept across an iTerm2 update"
     ));
     Category {
         status: if problem {
@@ -1480,10 +1468,6 @@ mod tests {
         let s = c.details.join("\n");
         assert!(s.contains("claude-code — pid probe ✓"), "{s}");
         assert!(
-            s.contains("codex — pid probe (none for a session in its shared app-server) ✓"),
-            "{s}"
-        );
-        assert!(
             s.contains("om\u{b7}omp — pid probe (stamp-less fallback)"),
             "omp keeps its fallback-probe row beside the stamp census: {s}"
         );
@@ -1504,8 +1488,8 @@ mod tests {
             assert_eq!(s.matches(theirs).count(), 1, "and nothing else: {s}");
         }
         assert!(!s.contains("openclaw"), "daemons are excluded: {s}");
-        for host in ["tmux", "iTerm2"] {
-            assert!(bucket("click no-ops for any agent").contains(host), "{s}");
+        for host in ["tmux", "Codex", "iTerm2"] {
+            assert!(bucket("click can no-op").contains(host), "{s}");
         }
     }
 
@@ -1521,16 +1505,6 @@ mod tests {
             "{:?}",
             c.details
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn codexs_probe_skips_its_shared_server() {
-        let home = tempfile::tempdir().unwrap();
-        let codex = temp_env::with_var("CODEX_HOME", Some(home.path()), || {
-            ProbePath::of(registered("codex")).expect("a probe")
-        });
-        assert!(codex.skips_shared_server);
     }
 
     #[cfg(not(unix))]
@@ -1717,7 +1691,6 @@ mod tests {
             probes: ["claude-code", "codex", "omp", "grok"]
                 .map(|source| ProbePath {
                     source: registered(source),
-                    skips_shared_server: source == "codex",
                     path: Ok((ShownPath::new(format!("/tmp/{source}")), true)),
                 })
                 .into(),

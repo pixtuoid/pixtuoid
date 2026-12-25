@@ -1202,6 +1202,7 @@ mod tests {
         ring(vec![OneShot::DoorChime, OneShot::PrinterWhir]);
         // The mute lands BETWEEN the frames.
         outputs.wait(|s| s.sink.one_shots == 2);
+        assert!(handle.is_audible());
         handle.set_muted(true);
         ring(vec![OneShot::DoorChime, OneShot::VendingDrop]);
         handle.shutdown();
@@ -1241,6 +1242,30 @@ mod tests {
         outputs.wait(|s| s.closed == 2);
         handle.shutdown();
         assert_eq!(outputs.seen.lock().unwrap().opened, 2);
+    }
+
+    #[test]
+    fn a_chime_sent_while_the_output_opens_never_rings() {
+        let outputs = Arc::new(Outputs::default());
+        let mut open = outputs.opener();
+        let (answer, answered) = mpsc::channel::<()>();
+        let handle = AudioHandle::disabled();
+        handle.spawn(move || {
+            answered.recv().expect("the output's answer");
+            open()
+        });
+        let chime = || {
+            handle.frame(AudioFrame {
+                events: vec![OneShot::DoorChime],
+                ..Default::default()
+            });
+        };
+        chime();
+        answer.send(()).unwrap();
+        outputs.wait(|s| s.sink.music.is_some());
+        chime();
+        handle.shutdown();
+        assert_eq!(outputs.seen.lock().unwrap().sink.one_shots, 1);
     }
 
     /// The caller draws the office and reads the keys, and an output can take

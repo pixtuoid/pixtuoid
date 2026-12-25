@@ -407,9 +407,6 @@ pub struct FocusProbe {
     pub present: fn(&std::path::Path) -> bool,
     /// The live session's pid, as `path` names it.
     pub pid_for_session: fn(path: &std::path::Path, session_id: &str) -> Option<i32>,
-    /// Whether the CLI can run sessions in one server, which no terminal owns
-    /// and the lookup never names.
-    pub skips_shared_server: bool,
 }
 
 /// The two source classes, type-isolated: the registry-driven demux and the

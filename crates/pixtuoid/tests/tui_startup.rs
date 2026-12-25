@@ -561,8 +561,7 @@ fn a_paste_never_reaches_the_office_as_keys() {
 }
 
 /// The office reads its keys from its terminal when its stdin is something
-/// else, and when it is the terminal by the name macOS's kqueue can't watch, as
-/// under `xargs -o`.
+/// else, and when it is the terminal by the name macOS's kqueue can't watch.
 #[test]
 fn a_redirected_stdin_leaves_the_office_its_keys() {
     for stdin in ["/dev/null", "/dev/tty"] {

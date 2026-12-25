@@ -8,8 +8,11 @@
 //! SILENT no-op with a `tracing::debug!` breadcrumb.
 //!
 //! KNOWN common miss (#538): an agent under a session SERVER that is no child of
-//! the app showing it, so the walk dead-ends at pid 1. A terminal MULTIPLEXER's is
-//! daemonized. iTerm2's own is iTerm2's child
+//! the app showing it, so the walk dead-ends at pid 1. tmux's is daemonized
+//! (<https://github.com/tmux/tmux/blob/3.8a/proc.c#L374-L396>), and so is Zellij's on Unix
+//! (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/lib.rs#L3429-L3440>).
+//! screen's is the child of the `screen` that started it, until that one ends
+//! (<https://sources.debian.org/src/screen/5.0.2-1/screen.c/#L978>). iTerm2's own is iTerm2's child
 //! (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
 //! until an update or a crash ends the iTerm2 that started it. Codex's shared
 //! app-server is one too, so its source names no pid for a session in it.
