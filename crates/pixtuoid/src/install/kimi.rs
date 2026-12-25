@@ -133,7 +133,7 @@ fn flag_marker() -> String {
     format!("{SOURCE_FLAG}{SOURCE_NAME}")
 }
 
-/// A `[[hooks]]` entry is OURS iff its `command` runs the shim and carries the kimi
+/// A `[[hooks]]` entry is OURS when its `command` runs the shim and carries the kimi
 /// source marker, in place of the `_pixtuoid` sentinel Kimi's config forbids (module
 /// doc). The marker alone is not ours: CodeIsland's bridge takes the same flag
 /// (<https://github.com/wxtsky/CodeIsland/blob/cf5b429ca715d9240ca5fea9839d375c991733fb/Sources/CodeIsland/ConfigInstaller.swift#L3245-L3248>).
@@ -142,7 +142,8 @@ fn flag_marker() -> String {
 fn is_managed_command(command: &str) -> bool {
     use crate::install::hook_cmd::{invokes_shim, is_windows_hook_command};
     // Nothing else knows a shim `PIXTUOID_HOOK` renames in the Windows form, which has
-    // no stamp only the shim reads.
+    // no stamp only the shim reads. Another program's `<path> --source kimi` matches it
+    // too: the accepted residual.
     is_windows_hook_command(command, SOURCE_NAME)
         || (invokes_shim(command)
             && (command.contains(&env_marker()) || command.contains(&flag_marker())))
@@ -382,7 +383,7 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
-    fn another_programs_kimi_hook_is_never_ours() {
+    fn codeislands_kimi_hook_is_never_ours() {
         let user = "[[hooks]]\nevent = \"Stop\"\ncommand = \"/Users/jane/.codeisland/codeisland-bridge --source kimi\"\n";
         assert!(!merge_uninstall(user).unwrap().changed);
         let installed = merge_install(user, CMD).unwrap();

@@ -9,7 +9,7 @@
       "type": "string"
     },
     "outcome": {
-      "description": "The bare machine token; human text rides in `message`.",
+      "description": "The bare machine token; human text rides in `message` and `notes`.",
       "$ref": "#/$defs/WireOutcome"
     },
     "message": {

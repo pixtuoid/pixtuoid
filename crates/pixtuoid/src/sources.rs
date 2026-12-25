@@ -82,7 +82,7 @@ impl std::fmt::Display for WireOutcome {
 pub(crate) struct OutcomeRow {
     /// The registry source id the outcome applies to (e.g. `codex`).
     pub id: String,
-    /// The bare machine token; human text rides in `message`.
+    /// The bare machine token; human text rides in `message` and `notes`.
     pub outcome: WireOutcome,
     /// Human-readable detail, present exactly when the outcome carries any
     /// (`failed`) and OMITTED rather than `null` otherwise.
@@ -705,7 +705,7 @@ pub enum ConnState {
 }
 
 impl ConnState {
-    /// The word every terminal surface shows it by.
+    /// The word each of pixtuoid's own surfaces shows it by.
     pub(crate) fn word(self) -> &'static str {
         match self {
             Self::Connected => "connected",
@@ -2227,7 +2227,7 @@ mod tests {
         }
     }
 
-    /// A step never rides the envelope, whose `message` means failure.
+    /// A step rides in `notes`, since `message` means failure.
     #[test]
     fn outcome_row_json_shape_is_the_raycast_contract() {
         let made = Made::new(

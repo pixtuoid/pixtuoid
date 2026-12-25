@@ -22,11 +22,10 @@ pub(crate) fn windows_short_path(long: &str) -> Option<String> {
 }
 
 /// The shim's source/event flag tokens — the ONE spelling shared by the WRITERS
-/// and, for `--source`, the READERS (`verify::shell_shim_ref`, Jcode's
-/// `managed_path`). Both surrounding spaces are part of the token, so every site
-/// splices/splits on the exact same bytes and a rename can't produce a
-/// compiler-invisible write↔read desync (a path with the un-stripped tail baked
-/// in reads as "shim missing").
+/// and, for `--source`, the READERS. Both surrounding spaces are part of the token,
+/// so every site splices/splits on the exact same bytes and a rename can't produce a
+/// compiler-invisible write↔read desync (a path with the un-stripped tail baked in
+/// reads as "shim missing").
 /// The pixtuoid-hook crate parses the BARE argv tokens, a copy
 /// `the_shim_reads_every_token_its_writers_spell` pins.
 pub(crate) const SOURCE_FLAG: &str = " --source ";

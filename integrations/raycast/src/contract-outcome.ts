@@ -21,7 +21,7 @@ export interface OutcomeRow {
    */
   id: string;
   /**
-   * The bare machine token; human text rides in `message`.
+   * The bare machine token; human text rides in `message` and `notes`.
    */
   outcome: "connected" | "disconnected" | "no_op" | "failed";
   /**

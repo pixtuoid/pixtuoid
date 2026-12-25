@@ -1,5 +1,5 @@
-//! The Windows form of a shell-run hook `command`, compiled on every OS so that it
-//! unit-tests off Windows, and the 8.3 lookup, which can't be.
+//! The Windows form of a shell-run hook `command`, compiled on every OS since a config
+//! synced from Windows is read there too, and the 8.3 lookup, which can't be.
 
 use anyhow::Result;
 

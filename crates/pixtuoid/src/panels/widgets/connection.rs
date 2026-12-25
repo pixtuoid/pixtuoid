@@ -128,11 +128,12 @@ pub(crate) fn paint_connection_panel(
             match row.state {
                 ConnState::Connected => match &row.config_path {
                     Some(p) => format!("installed at: {}", p.display()),
-                    None => "connected".to_string(),
+                    None => row.state.word().to_owned(),
                 },
                 ConnState::Disconnected => {
                     format!(
-                        "disconnected \u{2014} press {} to connect",
+                        "{} \u{2014} press {} to connect",
+                        row.state.word(),
                         keys::SOURCE_TOGGLE
                     )
                 }

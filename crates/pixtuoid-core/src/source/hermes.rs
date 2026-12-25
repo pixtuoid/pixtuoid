@@ -745,7 +745,9 @@ mod tests {
         std::fs::write(root.path().join("active_profile"), "coder").unwrap();
         let work = root.path().join("profiles").join("work");
         std::fs::create_dir_all(&work).unwrap();
-        // `hermes profile create --clone-all` copies the default profile's.
+        // `hermes profile create --clone-all --clone-from default` copies the default's:
+        // none of its exclude lists names the file
+        // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L56-L103).
         std::fs::write(work.join("active_profile"), "coder").unwrap();
         assert_eq!(at(&work), work, "a home that is a profile's stands");
     }
