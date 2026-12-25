@@ -3,35 +3,35 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - SessionStart:
-    agent_id: 11132208106400123059
+    agent_id: 16049385609316231162
     source: kimi
-    session_id: session_fcf2d565-c3b2-45b6-823b-bcf9af368cdf
+    session_id: session_0f22d1c6-927b-4e3c-903f-3d83ba7bf55f
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelInfo:
-    agent_id: 11132208106400123059
+    agent_id: 16049385609316231162
     model: __kimi_env_model__
     effort: ~
 - Identity:
-    agent_id: 11132208106400123059
+    agent_id: 16049385609316231162
     source: kimi
-    session_id: session_fcf2d565-c3b2-45b6-823b-bcf9af368cdf
+    session_id: session_0f22d1c6-927b-4e3c-903f-3d83ba7bf55f
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 11132208106400123059
-    tool_use_id: call_AoNApnWpdwN4fwJV
+    agent_id: 16049385609316231162
+    tool_use_id: call_lnI3Zmu-VHs8MLwX
     tool_name: Read
 - ToolUseStart:
-    agent_id: 11132208106400123059
-    tool_use_id: call_AoNApnWpdwN4fwJV
+    agent_id: 16049385609316231162
+    tool_use_id: call_lnI3Zmu-VHs8MLwX
     detail:
       Generic:
-        display: Read
+        display: "Read: NOTE.txt"
 - Identity:
-    agent_id: 11132208106400123059
+    agent_id: 16049385609316231162
     source: kimi
-    session_id: session_fcf2d565-c3b2-45b6-823b-bcf9af368cdf
+    session_id: session_0f22d1c6-927b-4e3c-903f-3d83ba7bf55f
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseEnd:
-    agent_id: 11132208106400123059
-    tool_use_id: call_AoNApnWpdwN4fwJV
+    agent_id: 16049385609316231162
+    tool_use_id: call_lnI3Zmu-VHs8MLwX
