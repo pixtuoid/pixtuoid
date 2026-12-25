@@ -71,9 +71,7 @@ impl RenderScale {
     }
 
     /// The multiple of `density` nearest `natural` by ratio, the density
-    /// itself at the least: `below` is 0 only for a `natural` under the
-    /// density, where the multiple above, the density, is the nearer, so `k`
-    /// is never 0 and the last line is `k` as a `NonZeroU16`.
+    /// itself at the least.
     ///
     /// `natural` comes unrounded: at a density of 4, 5.6 is nearest 4, and its
     /// rounding, 6, is nearest 8.
@@ -93,6 +91,8 @@ impl RenderScale {
             Some(a) if natural * natural >= f64::from(below) * step * f64::from(a) * step => a,
             _ => below,
         };
+        // `below` is 0 only for a `natural` under the density, where the guard
+        // always takes `above`, so `k` is never 0 and this is `k·d`.
         d.saturating_mul(NonZeroU16::MIN.saturating_add(k.saturating_sub(1)))
     }
 
