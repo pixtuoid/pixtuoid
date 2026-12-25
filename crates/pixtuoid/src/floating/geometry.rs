@@ -553,9 +553,10 @@ mod tests {
         assert!(caps.iter().all(|&c| c > 0), "{caps:?}");
     }
 
-    /// Whole factors, and fractional ones the default window snaps down at
-    /// (1.25, 1.4) and up at (1.5, 1.75). 1.4 is just under the turn, √2.
-    const FACTORS: [f64; 7] = [1.0, 1.25, 1.4, 1.5, 1.75, 2.0, 3.0];
+    /// Every whole percent from 1x to 5x, as a scale factor.
+    fn scale_factors() -> impl Iterator<Item = f64> {
+        (100..=500).map(|percent| f64::from(percent) / 100.0)
+    }
 
     const DEFAULT_SIZE: LogicalSize<u32> = LogicalSize::new(
         crate::config::FLOATING_DEFAULT_W,
@@ -570,7 +571,7 @@ mod tests {
     #[test]
     fn the_smallest_window_seats_every_floor_at_any_scale_factor() {
         let min = min_window(density());
-        for factor in FACTORS {
+        for factor in scale_factors() {
             let window = ScaledWindow::on_screen(min, factor);
             let caps = boot_capacities_for_window(window, density(), Zoom::default());
             assert!(caps.iter().all(|&c| c > 0), "{factor}x: {caps:?}");
@@ -640,15 +641,17 @@ mod tests {
     /// within √2 of it, and at a whole factor never under the density.
     #[test]
     fn a_unit_is_as_large_on_every_screen_but_for_the_snap() {
-        let d = f64::from(density().get());
-        for (logical, asked) in [
-            (DEFAULT_SIZE, d),
-            (LogicalSize::new(1440, 900), 5.0),
-            (LogicalSize::new(2560, 1440), 8.0),
+        let coarser = Density::new(2).expect("2 is a density");
+        for (density, logical, asked) in [
+            (density(), DEFAULT_SIZE, 4.0),
+            (density(), LogicalSize::new(1440, 900), 5.0),
+            (density(), LogicalSize::new(2560, 1440), 8.0),
+            (coarser, LogicalSize::new(480, 320), 2.0),
         ] {
-            for factor in FACTORS {
+            let d = f64::from(density.get());
+            for factor in scale_factors() {
                 let window = ScaledWindow::on_screen(logical, factor);
-                let at = window_geometry(window, density(), Zoom::default());
+                let at = window_geometry(window, density, Zoom::default());
                 let unit = f64::from(at.scale().get()) / factor;
                 let off = (unit / asked).max(asked / unit);
                 assert!(
