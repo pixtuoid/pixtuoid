@@ -22,7 +22,8 @@ expression: events
     tool_use_id: call_OWpojL9gEOd-YxT7
     detail:
       Generic:
-        display: clarify
+        tool: clarify
+        target: ~
 - UserActionRequest:
     agent_id: 2900359208925116436
     reason: clarify

@@ -21,7 +21,8 @@ expression: events
     tool_use_id: call_C4uE-dv0SAQ2aG7V
     detail:
       Generic:
-        display: "bash: rm NOTE.txt"
+        tool: bash
+        target: rm NOTE.txt
 - UserActionRequest:
     agent_id: 9920647666143219308
     reason: "permission: shell"

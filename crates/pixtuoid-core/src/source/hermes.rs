@@ -30,8 +30,8 @@ use crate::AgentId;
 use crate::platform::python;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, asked, ellipsize, generic_keyed_detail,
-    non_empty, required, required_or_err,
+    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, TARGET_KEYS, asked, ellipsize,
+    generic_keyed_detail, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -229,13 +229,18 @@ pub const DECODED_FIELDS: &[&str] = &[
     CHILD_SESSION_ID,
 ];
 
-/// The `args` keys a tool's detail is read from.
-const KEYS: &[&str] = &["command", "file_path", "path", "pattern", "url"];
-
-/// [`KEYS`], for the plugin's pin.
+/// The `args` keys a tool's detail is read from, for the plugin's pin.
 #[cfg(any(test, feature = "harness"))]
 #[doc(hidden)]
-pub const DETAIL_KEYS: &[&str] = KEYS;
+pub const DETAIL_KEYS: [&str; TARGET_KEYS.len()] = {
+    let mut names = [""; TARGET_KEYS.len()];
+    let mut i = 0;
+    while i < names.len() {
+        names[i] = TARGET_KEYS[i].name();
+        i += 1;
+    }
+    names
+};
 
 /// Where the plugin's payload names its event and session.
 const ENVELOPE: Envelope = Envelope {
@@ -298,7 +303,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
-                        generic_keyed_detail(tool, obj.get("args"), KEYS)
+                        generic_keyed_detail(tool, obj.get("args"), TARGET_KEYS)
                     }),
                     copy_id: None,
                 },

@@ -66,8 +66,8 @@ pub const BADGE_CELLS: u16 = DESK_W + BADGE_OVERHANG;
 const BADGE_OVERHANG: u16 = 4;
 
 /// `agent`'s [`BadgeInk`]. Its marker reads the agent's source, never its
-/// label, which a cwd-less agent wears as a bare prefix and a rename as its
-/// own name.
+/// label, which a cwd-less agent wears as a placeholder or a bare prefix and a
+/// rename as its own name.
 pub fn badge_ink(agent: &AgentSlot, theme: &Theme) -> BadgeInk {
     let name = tone_of(agent).rgb(theme);
     let hue = descriptor_for(&agent.source).and_then(|d| theme.source.by_prefix(d.label_prefix));
@@ -163,7 +163,7 @@ mod tests {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from("Edit")),
+                detail: Some("Edit".into()),
                 kind: ToolKind::Edit,
             }),
         }
@@ -207,7 +207,7 @@ mod tests {
         assert_eq!(tone_of(&a), BadgeTone::Running);
     }
 
-    /// Core labels a codex agent with no cwd by its bare prefix.
+    /// Core labels a remote codex agent with no cwd by its bare prefix.
     #[test]
     fn a_cwd_less_agents_marker_takes_its_sources_hue() {
         let theme = &crate::theme::NORMAL;
@@ -287,10 +287,10 @@ mod tests {
     /// The snapshot casts share each team's label, so every team badge is suffixed.
     #[test]
     fn every_demo_teams_suffixed_badge_fits() {
-        use pixtuoid_core::source::claude_code::{SOURCE_NAME, cc_derive_label};
+        use pixtuoid_core::{source::claude_code::SOURCE_NAME, state::SlotLabel};
         for repo in &crate::DEMO_REPOS[..crate::DEMO_TEAMS] {
             let cwd = PathBuf::from("/demo").join(repo);
-            let label = cc_derive_label(std::path::Path::new(""), SOURCE_NAME, &cwd);
+            let label = SlotLabel::from_folder_or_prefix(SOURCE_NAME, &cwd);
             let a = slot(&label, "session-aaaa", 0, running());
             let b = slot(&label, "session-bbbb", 1, running());
             let want = format!("{label}{}", Suffix::of(a.agent_id).tail());

@@ -13,6 +13,7 @@ use std::collections::HashMap;
 
 use crate::sprite::Rgb;
 use pixtuoid_core::SceneState;
+use pixtuoid_core::ToolDetail;
 use pixtuoid_core::state::{ActivityState, DaemonState, MAX_FLOORS, ToolKind, ToolUse};
 
 use crate::display::Icon;
@@ -168,39 +169,36 @@ impl FooterModel {
 
 const TOOL_TALLY_CAP: usize = 4;
 
-/// One aggregate tool-tally entry: the raw display `token` (kept verbatim), the
-/// TYPED [`ToolKind`] for the hue, and how many Running slots show it.
+/// One aggregate tool-tally entry: the tool's name, its [`ToolKind`] for the
+/// hue, and how many Running slots show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ToolTally {
-    pub token: String,
+    pub tool: String,
     pub kind: ToolKind,
     pub count: usize,
 }
 
-/// The aggregate tool tally: group Running slots by their raw display token (the
-/// first alphanumeric run of the detail, kept verbatim) but carry the TYPED
-/// [`ToolKind`] for the hue — a Task slot displays "Delegating" yet tints via
-/// `kind = Task`, never the name. Sorted by count desc then name, capped at
-/// [`TOOL_TALLY_CAP`].
+/// The aggregate tool tally: Running slots grouped by their tool's name, sorted
+/// by count desc then name, capped at [`TOOL_TALLY_CAP`].
 pub(crate) fn footer_tool_tally(scene: &SceneState) -> Vec<ToolTally> {
     let mut tool_counts: HashMap<String, (ToolKind, usize)> = HashMap::new();
     for slot in scene.agents.values() {
         if let ActivityState::Running {
             item: Some(ToolUse { detail, kind, .. }),
         } = &slot.state
-            && let Some(token) = detail
-                .as_deref()
-                .and_then(|d| d.split(|c: char| !c.is_alphanumeric()).next())
+            && let Some(tool) = detail
+                .as_ref()
+                .map(ToolDetail::tool)
                 .filter(|t| !t.is_empty())
         {
-            tool_counts.entry(token.to_string()).or_insert((*kind, 0)).1 += 1;
+            tool_counts.entry(tool.to_string()).or_insert((*kind, 0)).1 += 1;
         }
     }
     let mut tools: Vec<ToolTally> = tool_counts
         .into_iter()
-        .map(|(token, (kind, count))| ToolTally { token, kind, count })
+        .map(|(tool, (kind, count))| ToolTally { tool, kind, count })
         .collect();
-    tools.sort_by(|a, b| b.count.cmp(&a.count).then(a.token.cmp(&b.token)));
+    tools.sort_by(|a, b| b.count.cmp(&a.count).then(a.tool.cmp(&b.tool)));
     tools.truncate(TOOL_TALLY_CAP);
     tools
 }
@@ -288,11 +286,16 @@ impl<'a> FooterContext<'a> {
 /// Column width of a footer string. The footer's own glyph vocabulary is ALL
 /// single-column (ambiguous EAW = 1 in a non-CJK terminal), so
 /// [`cells`](crate::display::text::cells) equals `chars().count()` here. **Accepted
-/// residual**: the ONE variable-content field is the tool-tally TOKEN, and a
-/// hypothetical wide-CJK token would count short of its display width and nudge
+/// residual**: the ONE variable-content field is the tallied tool's name, and a
+/// hypothetical wide-CJK name would count short of its display width and nudge
 /// the right-flush by the excess.
 fn cols(s: &str) -> usize {
     s.chars().count()
+}
+
+/// [`cols`] of a run of segments.
+fn segs_cols(segs: &[FooterSegment]) -> usize {
+    segs.iter().map(|s| cols(&s.text)).sum()
 }
 
 /// Clip `s` to at most `budget` columns — no ellipsis, which would read as
@@ -307,8 +310,8 @@ fn clip_cols(s: &str, budget: usize) -> String {
 /// with zero policy.
 ///
 /// Tiers: **warning** (preempts all; the `▲N need you` alarm stays PINNED through
-/// body truncation) → **full** → **medium** → **minimal** → **fallback** (only
-/// the keybind tail).
+/// body truncation) → **full**, with the tools it has room for → **medium** →
+/// **minimal** → **fallback** (only the keybind tail).
 pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
     let ctx = &inputs.context;
     let mut counts = inputs.counts;
@@ -420,26 +423,30 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
                 FooterTone::Rung(kind),
             ));
         }
-        if !inputs.tools.is_empty() {
-            segs.push(FooterSegment::new(" · ".to_string(), FooterTone::Neutral));
-            for (i, t) in inputs.tools.iter().enumerate() {
-                if i > 0 {
-                    segs.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
-                }
-                segs.push(FooterSegment::new(
-                    format!("{}\u{d7}{}", t.token, t.count),
-                    FooterTone::Tool(t.kind),
-                ));
-            }
-        }
+        let mut tail = Vec::new();
         if let Some(g) = ctx.gateway {
-            segs.push(FooterSegment::new(" · ".to_string(), FooterTone::Neutral));
-            segs.push(FooterSegment::new(
+            tail.push(FooterSegment::new(" · ".to_string(), FooterTone::Neutral));
+            tail.push(FooterSegment::new(
                 format!("{}gw {}", Icon::Gateway.terminal(), gateway_label(g)),
                 FooterTone::Gateway(g),
             ));
         }
-        segs.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
+        tail.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
+        // A tool no room is left for gives way alone: an MCP tool's name can
+        // be wider than all the rest.
+        let mut room =
+            usize::from(budget).saturating_sub(segs_cols(&segs) + segs_cols(&tail) + cols(&quit));
+        let mut lead = " · ";
+        for t in &inputs.tools {
+            let tally = format!("{}\u{d7}{}", t.tool, t.count);
+            if let Some(left) = room.checked_sub(cols(lead) + cols(&tally)) {
+                room = left;
+                segs.push(FooterSegment::new(lead.to_string(), FooterTone::Neutral));
+                segs.push(FooterSegment::new(tally, FooterTone::Tool(t.kind)));
+                lead = " ";
+            }
+        }
+        segs.extend(tail);
         segs
     };
 
@@ -502,8 +509,7 @@ fn fit_tiers(
     budget: u16,
 ) -> FooterModel {
     for tier in tiers {
-        let stats_len: usize = tier.iter().map(|s| cols(&s.text)).sum();
-        if stats_len + cols(quit) <= budget as usize {
+        if segs_cols(&tier) + cols(quit) <= budget as usize {
             return finish_tier(tier, quit, budget);
         }
     }
@@ -517,8 +523,7 @@ fn fit_tiers(
 /// Right-flush a chosen tier: pad the gap so the keybind suffix sits at the exact
 /// `budget` edge.
 fn finish_tier(mut tier: Vec<FooterSegment>, quit: &str, budget: u16) -> FooterModel {
-    let stats_len: usize = tier.iter().map(|s| cols(&s.text)).sum();
-    let pad = (budget as usize).saturating_sub(stats_len + cols(quit));
+    let pad = (budget as usize).saturating_sub(segs_cols(&tier) + cols(quit));
     if pad > 0 {
         tier.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
     }
@@ -565,7 +570,7 @@ mod tests {
             state: ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some(Arc::from(detail)),
+                    detail: Some(detail.into()),
                     kind,
                 }),
             },
@@ -622,22 +627,46 @@ mod tests {
     }
 
     #[test]
-    fn tool_tally_skips_empty_leading_token() {
+    fn tool_tally_skips_a_tool_with_no_name() {
         let mut scene = SceneState::uniform(16);
-        // Leading '/' ⇒ first token after split-on-non-alphanumeric is "".
-        let slot = running_slot("/p/lead.jsonl", "/usr/bin/thing", ToolKind::Other);
+        let slot = running_slot("/p/lead.jsonl", "", ToolKind::Other);
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
-        assert!(
-            tools.is_empty(),
-            "empty leading token yields no tool: {tools:?}"
-        );
+        assert!(tools.is_empty(), "an empty name yields no tool: {tools:?}");
         let line = build_footer(&inputs(&scene, &tools, false, None, None), 200).text();
         assert!(!line.contains('\u{00d7}'), "no × tool count: {line}");
         assert!(
             line.contains("\u{25cf}1 R"),
             "running rung still shows: {line}"
         );
+    }
+
+    #[test]
+    fn a_tool_is_tallied_by_its_whole_name() {
+        let mut scene = SceneState::uniform(16);
+        let slot = running_slot("/p/run.jsonl", "run_command: ls", ToolKind::Bash);
+        scene.agents.insert(slot.agent_id, slot);
+        let tools = footer_tool_tally(&scene);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].tool, "run_command");
+    }
+
+    #[test]
+    fn a_tool_s_name_too_long_for_the_row_gives_way_alone() {
+        let mut scene = SceneState::uniform(16);
+        for (id, tool) in [
+            ("/p/mcp.jsonl", "mcp__github__create_pull_request"),
+            ("/p/run.jsonl", "run_command"),
+        ] {
+            let slot = running_slot(id, tool, ToolKind::Other);
+            scene.agents.insert(slot.agent_id, slot);
+        }
+        let mut inputs = inputs(&scene, &footer_tool_tally(&scene), false, None, None);
+        inputs.context.gateway = Some(DaemonState::Idle);
+        let line = build_footer(&inputs, 80).text();
+        assert!(!line.contains("mcp__"), "{line}");
+        assert!(line.contains("run_command\u{d7}1"), "{line}");
+        assert!(line.contains("gw "), "{line}");
     }
 
     #[test]
@@ -662,7 +691,7 @@ mod tests {
     #[test]
     fn full_tier_fills_the_width_in_columns_with_multibyte_glyphs() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/mb.jsonl", "Bash ls", ToolKind::Bash);
+        let slot = running_slot("/p/mb.jsonl", "Bash: ls", ToolKind::Bash);
         scene.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&scene);
         let width: u16 = 200;
@@ -742,7 +771,7 @@ mod tests {
     #[test]
     fn the_keys_only_rung_degrades_by_tail_not_by_clipping() {
         let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/a.jsonl", "Edit x", ToolKind::Edit);
+        let slot = running_slot("/p/a.jsonl", "Edit: x", ToolKind::Edit);
         scene.agents.insert(slot.agent_id, slot);
         // Wide enough for the full hint tail, one column too narrow for the
         // minimal stats tier — so the fallback rung is what renders.

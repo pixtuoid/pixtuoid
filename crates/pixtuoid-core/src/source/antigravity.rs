@@ -5,8 +5,8 @@ use std::path::Path;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    PathKind, asked, extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty,
-    required,
+    PathKind, TargetKey, asked, extract_top_level_cwd, first_target, generic_tool_detail,
+    non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject,
@@ -194,7 +194,7 @@ fn decode_ag_tool_call(
     let mut evs = vec![AgentEvent::ToolUseStart {
         agent_id,
         tool_use_id,
-        detail: Some(generic_tool_display(name, target.as_deref())),
+        detail: Some(generic_tool_detail(name, target)),
         copy_id: None,
     }];
     evs.extend(wait);
@@ -235,9 +235,13 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
     let (obj, event) = (hook.obj, hook.event);
     let key = hook.session()?;
     let agent_id = AgentId::from_parts(SOURCE_NAME, key);
+    // That a conversation with no workspace lists none is inferred from the
+    // payload's own `cwd`, which is empty then
+    // (<https://antigravity.google/docs/hooks#common-input-fields>).
     let cwd = required(SOURCE_NAME, event, "workspacePaths", |k| {
-        obj.get(k)?.as_array()?.first()?.as_str()
+        obj.get(k)?.as_array()
     })
+    .and_then(|paths| paths.first()?.as_str())
     .unwrap_or("");
     let identity = || {
         AgentEvent::identity(
@@ -289,22 +293,19 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
 
 /// The first present path/command field of an Antigravity tool call's `args`,
 /// quote-stripped — the `: target` half of the Generic display.
-fn ag_tool_target(args: Option<&Value>) -> Option<String> {
-    // Priority order. `Path` is `read_file`'s, `write_file`'s and `edit_file`'s
-    // (https://antigravity.google/docs/hooks#file-and-directory-operations).
-    const KEYS: &[&str] = &[
-        "DirectoryPath",
-        "Path",
-        "CommandLine",
-        "SearchPath",
-        "query",
+fn ag_tool_target(args: Option<&Value>) -> Option<&str> {
+    // <https://antigravity.google/docs/hooks#supported-tools>
+    const KEYS: [TargetKey; 3] = [
+        TargetKey::Path("Path"),
+        TargetKey::Text("CommandLine"),
+        TargetKey::Text("query"),
     ];
-    let raw = first_non_blank_str(args?, KEYS)?;
+    let (key, raw) = first_target(args?, KEYS)?;
     let clean = raw
         .strip_prefix('"')
         .and_then(|s| s.strip_suffix('"'))
         .unwrap_or(raw);
-    Some(clean.to_string())
+    Some(key.shown(clean))
 }
 
 #[cfg(test)]
@@ -460,37 +461,35 @@ mod tests {
 
     #[test]
     fn tool_call_display_carries_the_quote_stripped_target() {
-        use crate::source::ToolDetail;
         let v = serde_json::json!({
             "type": "PLANNER_RESPONSE",
             "step_index": 1,
             "tool_calls": [
                 { "name": "run_command", "args": { "CommandLine": "\"git status\"" } },
-                { "name": "grep_search", "args": { "SearchPath": "/repo", "query": "TODO" } },
+                { "name": "search_web", "args": { "query": "TODO" } },
                 { "name": "read_file", "args": {} },
             ],
         });
         let out = decode_ag_line("/x/t.jsonl", SOURCE_NAME, v);
-        let displays: Vec<&str> = out
+        let displays: Vec<_> = out
             .iter()
             .map(|e| match e {
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
-                } => display.as_str(),
+                    detail: Some(d), ..
+                } => d.display(),
                 other => panic!("expected Generic ToolUseStart, got {other:?}"),
             })
             .collect();
         assert_eq!(
             displays,
-            ["run_command: git status", "grep_search: /repo", "read_file",]
+            ["run_command: git status", "search_web: TODO", "read_file",]
         );
     }
 
     #[test]
     fn ag_tool_target_falls_through_a_present_non_string_key() {
-        let args = serde_json::json!({ "DirectoryPath": 42, "Path": "/repo/x" });
-        assert_eq!(ag_tool_target(Some(&args)).as_deref(), Some("/repo/x"));
+        let args = serde_json::json!({ "Path": 42, "CommandLine": "ls" });
+        assert_eq!(ag_tool_target(Some(&args)), Some("ls"));
     }
 
     const LOGS: &str = "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs";
@@ -531,6 +530,30 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_workspace_list_names_no_folder_and_is_no_drift() {
+        for (paths, drifts) in [
+            (serde_json::json!([]), false),
+            (serde_json::json!("/repo"), true),
+        ] {
+            let extra = serde_json::json!({ "workspacePaths": paths });
+            let mut out = Vec::new();
+            let logs = crate::test_capture::capture_logs(|| {
+                out = test_decode(SOURCE_NAME, &hook("SessionStart", extra)).unwrap();
+            });
+            assert!(
+                matches!(&out[..], [AgentEvent::SessionStart { cwd, .. }, AgentEvent::Identity { cwd: None, .. }]
+                    if cwd.as_os_str().is_empty()),
+                "{out:?}"
+            );
+            assert_eq!(
+                logs.contains(crate::source::drift::TARGET),
+                drifts,
+                "{logs}"
+            );
+        }
+    }
+
+    #[test]
     fn a_hook_tool_call_pairs_on_its_step() {
         let call = serde_json::json!({
             "stepIdx": 2,
@@ -540,7 +563,7 @@ mod tests {
         assert!(
             start.iter().any(|e| matches!(e,
                 AgentEvent::ToolUseStart { tool_use_id: Some(t), detail: Some(d), .. }
-                    if t == "ag-2" && d.display() == "read_file: /repo/NOTE.txt")),
+                    if t == "ag-2" && d.display() == "read_file: NOTE.txt")),
             "{start:?}"
         );
         let end = test_decode(SOURCE_NAME, &hook("PostToolUse", call)).unwrap();

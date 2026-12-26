@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::decoder::decode_hook_payload;
-use pixtuoid_core::source::{AgentEvent, Resolution, Transport};
+use pixtuoid_core::source::{AgentEvent, Resolution, ToolDetail, Transport};
 use pixtuoid_core::state::reducer::{B1_CASCADE_GRACE, Reducer};
 use pixtuoid_core::state::{ActivityState, SceneState, ToolUse};
 use serde_json::json;
@@ -20,7 +20,7 @@ fn assert_delegating(scene: &SceneState, id: AgentId, msg: &str) {
         ActivityState::Running {
             item: Some(ToolUse { detail, .. }),
         } => {
-            assert_eq!(detail.as_deref(), Some("Delegating"), "{msg}");
+            assert_eq!(*detail, Some(ToolDetail::Task), "{msg}");
         }
         other => panic!("expected Running(Delegating), got {other:?} — {msg}"),
     }
@@ -59,7 +59,7 @@ fn hook_activity_during_a_task_in_flight_is_suppressed() {
         ActivityState::Running {
             item: Some(ToolUse { detail, .. }),
         } => {
-            assert_eq!(detail.as_deref(), Some("Delegating"));
+            assert_eq!(*detail, Some(ToolDetail::Task));
         }
         other => panic!("expected Running(Delegating), got {other:?}"),
     }
@@ -645,7 +645,7 @@ fn a_task_end_decoded_before_its_start_does_not_reopen_the_call() {
         let shown = match &scene.agents[&id].state {
             ActivityState::Running {
                 item: Some(ToolUse { detail, .. }),
-            } => detail.as_deref(),
+            } => detail.as_ref(),
             ActivityState::Idle => None,
             other => panic!("expected Running or Idle, got {other:?}"),
         };
@@ -1152,7 +1152,7 @@ fn a_drained_tasks_replayed_end_leaves_the_parents_own_call_shown() {
     match &scene.agents[&parent].state {
         ActivityState::Running {
             item: Some(ToolUse { detail, .. }),
-        } => assert_eq!(detail.as_deref(), Some("Bash: ls")),
+        } => assert_eq!(*detail, Some("Bash: ls".into())),
         other => panic!("expected the parent's own call, got {other:?}"),
     }
 }
@@ -1502,7 +1502,7 @@ fn a_task_drain_leaves_the_parents_own_call_shown() {
         match &scene.agents[&parent].state {
             ActivityState::Running {
                 item: Some(ToolUse { detail, .. }),
-            } => assert_eq!(detail.as_deref(), Some("Bash: ls"), "{own:?}"),
+            } => assert_eq!(*detail, Some("Bash: ls".into()), "{own:?}"),
             other => panic!("expected the parent's own call {own:?}, got {other:?}"),
         }
         tool_use_end(
@@ -1898,8 +1898,8 @@ fn jsonl_task_self_end_drains_when_hook_end_drops() {
             item: Some(ToolUse { detail, .. }),
         } => {
             assert_eq!(
-                detail.as_deref(),
-                Some("Bash: ls"),
+                *detail,
+                Some("Bash: ls".into()),
                 "suppression must release once the Task drained via JSONL"
             );
         }
@@ -2284,7 +2284,7 @@ fn a_named_childs_parent_shows_its_own_tool_during_a_task() {
     match &scene.agents[&parent].state {
         ActivityState::Running {
             item: Some(ToolUse { detail, .. }),
-        } => assert_eq!(detail.as_deref(), Some("Bash: ls")),
+        } => assert_eq!(*detail, Some("Bash: ls".into())),
         other => panic!("expected the parent's own tool, got {other:?}"),
     }
 }
@@ -2458,7 +2458,7 @@ fn a_gated_dispatch_decoded_before_its_start_ends_as_in_order() {
             ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some("T".into()),
-                    detail: Some("Delegating".into()),
+                    detail: Some(ToolDetail::Task),
                     kind: pixtuoid_core::state::ToolKind::Task,
                 }),
             },

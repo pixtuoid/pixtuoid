@@ -33,7 +33,7 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_display, required,
+    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_detail, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -307,7 +307,7 @@ fn tool_started(
             detail: Some(if name == DISPATCH_TOOL {
                 ToolDetail::Task
             } else {
-                generic_tool_display(name, None)
+                generic_tool_detail(name, None)
             }),
             copy_id: None,
         },
@@ -469,7 +469,7 @@ mod tests {
             } => {
                 assert_eq!(*agent_id, AgentId::from_parts(SOURCE_NAME, "ses_x"));
                 assert_eq!(tool_use_id.as_deref(), Some("call_abc"));
-                assert_eq!(detail.as_ref().map(ToolDetail::display), Some("bash"));
+                assert_eq!(*detail, Some("bash".into()));
             }
             other => panic!("expected ToolUseStart, got {other:?}"),
         }

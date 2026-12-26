@@ -7,7 +7,7 @@ use crate::sources::Health;
 #[test]
 fn dashboard_popup_renders_labels_states_and_live_tool() {
     let mut r = build(120, 44, vec![]);
-    let mut a = running("/h/alpha.jsonl", 0, "Edit reducer.rs", t0());
+    let mut a = running("/h/alpha.jsonl", 0, "Edit: reducer.rs", t0());
     a.label = "cc\u{b7}alpha".into();
     let mut b = idle("/h/beta.jsonl", 1, t0());
     b.label = "cc\u{b7}beta".into();
@@ -34,7 +34,7 @@ fn dashboard_popup_renders_labels_states_and_live_tool() {
     assert!(text.contains("cc\u{b7}alpha"), "alpha row missing:\n{text}");
     assert!(text.contains("cc\u{b7}beta"), "beta row missing:\n{text}");
     assert!(
-        text.contains("Edit reducer.rs"),
+        text.contains("Edit: reducer.rs"),
         "live tool detail missing:\n{text}"
     );
     assert!(text.contains("idle"), "idle state missing:\n{text}");
@@ -697,7 +697,7 @@ fn dashboard_renders_a_reasonless_requires_action_as_the_bare_state_words() {
 #[test]
 fn dashboard_shows_a_long_requires_action_reason_whole_on_an_unselected_row() {
     let mut r = build(120, 44, vec![]);
-    let mut a = running("/h/a.jsonl", 0, "Edit x", t0());
+    let mut a = running("/h/a.jsonl", 0, "Edit: x", t0());
     a.label = "cc\u{b7}act".into();
     let mut w = idle("/h/w.jsonl", 1, t0());
     w.label = "cc\u{b7}wait".into();

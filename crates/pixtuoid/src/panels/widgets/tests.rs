@@ -376,8 +376,8 @@ fn running_with(detail: &str, label: &str) -> AgentSlot {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from(detail)),
-                kind: pixtuoid_core::state::ToolKind::from_display(detail),
+                detail: Some(detail.into()),
+                kind: pixtuoid_core::ToolDetail::from(detail).kind(),
             }),
         },
         label,
@@ -393,18 +393,6 @@ fn requires_action(label: &str) -> AgentSlot {
 }
 pub(super) fn idle(label: &str) -> AgentSlot {
     slot_with(ActivityState::Idle, label)
-}
-fn running_kind(detail: &str, kind: pixtuoid_core::state::ToolKind, label: &str) -> AgentSlot {
-    slot_with(
-        ActivityState::Running {
-            item: Some(ToolUse {
-                tool_use_id: Some(Arc::from("t")),
-                detail: Some(Arc::from(detail)),
-                kind,
-            }),
-        },
-        label,
-    )
 }
 fn scene_of(slots: Vec<AgentSlot>) -> SceneState {
     let mut s = SceneState::uniform(16);
@@ -506,8 +494,8 @@ fn footer_single_idle_agent() {
 #[test]
 fn footer_full_width_mixed_states() {
     let s = scene_of(vec![
-        running_with("Edit src/a.rs", "a"),
-        running_with("Edit src/b.rs", "b"),
+        running_with("Edit: src/a.rs", "a"),
+        running_with("Edit: src/b.rs", "b"),
         running_with("Bash: ls", "c"),
         requires_action("d"),
         requires_action("e"),
@@ -531,11 +519,11 @@ fn footer_full_width_mixed_states() {
 #[test]
 fn footer_medium_width_compact() {
     let s = scene_of(vec![
-        running_with("Edit src/a.rs", "a"),
+        running_with("Edit: src/a.rs", "a"),
         requires_action("b"),
         idle("c"),
     ]);
-    let line = footer_line(&s, 60, 0, None);
+    let line = footer_line(&s, 54, 0, None);
     assert!(!line.contains("Edit"), "medium drops tools: {line}");
     assert!(line.contains("\u{25cf}1R"), "compact running rung: {line}");
     insta::assert_snapshot!(line);
@@ -561,12 +549,12 @@ fn footer_quit_only_below_threshold() {
 #[test]
 fn footer_caps_tools_at_four() {
     let s = scene_of(vec![
-        running_with("Edit x", "a"),
-        running_with("Bash x", "b"),
-        running_with("Read x", "c"),
-        running_with("Write x", "d"),
-        running_with("Grep x", "e"),
-        running_with("Glob x", "f"),
+        running_with("Edit: x", "a"),
+        running_with("Bash: x", "b"),
+        running_with("Read: x", "c"),
+        running_with("Write: x", "d"),
+        running_with("Grep: x", "e"),
+        running_with("Glob: x", "f"),
     ]);
     let line = footer_line(&s, 200, 0, None);
     let crosses = line.matches('\u{00d7}').count();
@@ -668,7 +656,7 @@ fn status_spans_text_matches_summary_across_tiers() {
     let theme = &pixtuoid_scene::theme::NORMAL;
     let slots = || {
         vec![
-            running_with("Edit src/a.rs", "a"),
+            running_with("Edit: src/a.rs", "a"),
             requires_action("b"),
             idle("c"),
             idle("d"),
@@ -677,7 +665,7 @@ fn status_spans_text_matches_summary_across_tiers() {
     let (ground, upstairs) = (scene_of(slots()), office_of(slots(), 1, 3, 9));
     for (s, w, fl) in [
         (&ground, 120u16, 0),
-        (&ground, 60, 0),
+        (&ground, 54, 0),
         (&ground, 28, 0),
         (&ground, 10, 0),
         (&upstairs, 120, 1),
@@ -692,7 +680,7 @@ fn status_spans_text_matches_summary_across_tiers() {
 fn status_spans_color_code_state_segments() {
     let theme = &pixtuoid_scene::theme::NORMAL;
     let s = scene_of(vec![
-        running_with("Edit src/a.rs", "a"),
+        running_with("Edit: src/a.rs", "a"),
         requires_action("b"),
         idle("c"),
     ]);
@@ -714,11 +702,11 @@ fn status_spans_color_code_state_segments() {
 
 #[test]
 fn footer_counts_agree_with_board_on_walkout() {
-    let mut gone = running_with("Edit x", "gone");
+    let mut gone = running_with("Edit: x", "gone");
     gone.exiting_at = Some(SystemTime::UNIX_EPOCH);
     let s = scene_of(vec![
-        running_with("Edit a", "a"),
-        running_with("Bash b", "b"),
+        running_with("Edit: a", "a"),
+        running_with("Bash: b", "b"),
         gone,
     ]);
     let c = scene_stats(&s);
@@ -736,14 +724,8 @@ fn footer_counts_agree_with_board_on_walkout() {
 
 #[test]
 fn footer_tool_hue_reads_kind_field() {
-    // A Task dispatch DISPLAYS "Delegating" but its typed kind is Task, so the hue
-    // must never come from a re-parse of the displayed string.
     let theme = &pixtuoid_scene::theme::NORMAL;
-    let s = scene_of(vec![running_kind(
-        "Delegating",
-        pixtuoid_core::state::ToolKind::Task,
-        "lead",
-    )]);
+    let s = scene_of(vec![running_with("Agent", "lead")]);
     let spans = build_status_spans(&inputs(&s, 0, None), 160, theme);
     let tool = spans
         .iter()

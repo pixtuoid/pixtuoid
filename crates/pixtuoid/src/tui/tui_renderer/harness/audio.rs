@@ -9,8 +9,8 @@ fn running_on(path: &str, floor: usize, desk: usize) -> AgentSlot {
     s.state = ActivityState::Running {
         item: Some(ToolUse {
             tool_use_id: Some(Arc::from("t")),
-            detail: Some(Arc::from("Edit")),
-            kind: ToolKind::from_display("Edit"),
+            detail: Some("Edit".into()),
+            kind: ToolKind::Edit,
         }),
     };
     s

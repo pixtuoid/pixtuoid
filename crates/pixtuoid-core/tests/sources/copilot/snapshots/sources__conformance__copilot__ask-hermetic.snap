@@ -21,7 +21,8 @@ expression: events
     tool_use_id: call_o82fw3kXuJHTnupi
     detail:
       Generic:
-        display: ask_user
+        tool: ask_user
+        target: ~
 - UserActionRequest:
     agent_id: 3374942572006981247
     reason: ask_user

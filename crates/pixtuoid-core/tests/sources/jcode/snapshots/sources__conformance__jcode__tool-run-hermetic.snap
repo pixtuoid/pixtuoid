@@ -28,7 +28,8 @@ expression: events
     tool_use_id: ~
     detail:
       Generic:
-        display: read
+        tool: read
+        target: ~
 - Identity:
     agent_id: 9091620287348218431
     source: jcode

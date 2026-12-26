@@ -26,7 +26,8 @@ expression: events
     tool_use_id: call_rPIdk5gShR-hj2lL
     detail:
       Generic:
-        display: question
+        tool: question
+        target: ~
 - Identity:
     agent_id: 3189588901692209700
     source: opencode

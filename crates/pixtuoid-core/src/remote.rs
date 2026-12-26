@@ -20,7 +20,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 use crate::AgentId;
-use crate::source::decoder::{cwd_basename_label, display_safe, label_prefix_for};
+use crate::source::decoder::display_safe;
 use crate::state::{
     ActivityState, AgentSlot, DaemonInstanceId, DaemonLiveness, DaemonPresence, DaemonRoster,
     DaemonState, EffortObservation, FloorDesk, MAX_FLOORS, SceneState, SlotLabel, Today, ToolKind,
@@ -1005,16 +1005,12 @@ fn inflate_agent(
     local: &impl Fn(u64) -> SystemTime,
 ) -> AgentSlot {
     let source = display_safe(&agent.source);
-    let prefix = label_prefix_for(&source);
     let cwd = (agent.cwd_basename.as_deref())
         .and_then(|name| cwd_basename(Path::new(name)))
         .map(PathBuf::from);
     let unknown_cwd = cwd.is_none();
     let cwd = cwd.unwrap_or_default();
-    let label = cwd_basename_label(prefix, &cwd).map_or_else(
-        || SlotLabel::prefix_fallback(prefix),
-        SlotLabel::cwd_derived,
-    );
+    let label = SlotLabel::from_folder_or_prefix(&source, &cwd);
     let state_started_at = local(agent.state_since_ms);
     AgentSlot {
         agent_id: agent.id,
@@ -1122,7 +1118,7 @@ mod tests {
             source: Arc::from("claude-code"),
             session_id: Arc::from(format!("session-of-{name}")),
             cwd: Arc::from(Path::new(&format!("/Users/someone/work/{name}"))),
-            label: SlotLabel::cwd_derived(format!("cc·{name}")),
+            label: SlotLabel::derived(format!("cc·{name}")),
             state,
             state_started_at: at(AT - 2_000),
             last_event_at: at(AT - 1_000),
@@ -1149,7 +1145,7 @@ mod tests {
         let running = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("toolu_1")),
-                detail: Some(Arc::from("Edit /Users/someone/work/secret.rs")),
+                detail: Some("Edit: /Users/someone/work/secret.rs".into()),
                 kind: ToolKind::Edit,
             }),
         };

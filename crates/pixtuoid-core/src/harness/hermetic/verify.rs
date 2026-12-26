@@ -27,7 +27,9 @@ use crate::harness::{
     CaptureRecord, Drive, Driven, FileKind, HOOK_PAYLOADS, ProcessExit, Reach, WireBody, WireLine,
     captures, read_json,
 };
+use crate::source::ToolDetail;
 use crate::source::registry::ChildEndInference;
+use crate::state::ToolKind;
 use crate::{AgentEvent, AgentId};
 
 /// The tracing target every drift breadcrumb rides (`source::drift::TARGET`).
@@ -812,7 +814,7 @@ fn judge(
     );
     let reached: Vec<Reach> = reaches.iter().map(|&(_, class)| class).collect();
     match scenario.shape {
-        Shape::ToolRun => tool_run(&events, &reached, findings),
+        Shape::ToolRun => tool_run(scenario.name, &events, &reached, findings),
         Shape::Permission => permission(
             &events,
             waits,
@@ -965,15 +967,22 @@ fn started_in(
     }
 }
 
-fn tool_run(events: &[AgentEvent], reached: &[Reach], findings: &mut Vec<(Label, String)>) {
-    let named = events.iter().any(|e| {
-        matches!(e, AgentEvent::ToolUseStart { detail: Some(d), .. }
-            if !d.display().trim().is_empty() && d.display() != "?")
+fn tool_run(
+    scenario: &str,
+    events: &[AgentEvent],
+    reached: &[Reach],
+    findings: &mut Vec<(Label, String)>,
+) {
+    let mut kinds = events.iter().filter_map(|e| match e {
+        AgentEvent::ToolUseStart { detail, .. } => detail.as_ref().map(ToolDetail::kind),
+        _ => None,
     });
-    if !named {
+    // Only `tool-run` is sure to run a tool of the CLI's own: grok's
+    // `tool-error` calls one no server has.
+    if scenario == "tool-run" && kinds.all(|kind| kind == ToolKind::Other) {
         findings.push((
             Label::Fail,
-            "no tool start decoded with a detail naming the tool".into(),
+            "no tool start decoded of a kind the desk shows (`decoder::tool_kind`)".into(),
         ));
     }
     if !reached.contains(&Reach::Running) {
@@ -1821,6 +1830,8 @@ mod tests {
     const CP_CHILD_ERROR_SCENE: &str = "agents=[cp\u{b7}proj@0:running(Delegating), \
                                         reader@1:idle]\nagents=[] daemons=[]\n";
     const GK_SCENE: &str = "agents=[gk\u{b7}proj@0:running(read_file)]\nagents=[] daemons=[]\n";
+    const GK_ERROR_SCENE: &str =
+        "agents=[gk\u{b7}proj@0:running(hermetic__probe)]\nagents=[] daemons=[]\n";
     const AG_SCENE: &str =
         "agents=[ag\u{b7}proj@0:running(view_file: NOTE.txt)]\nagents=[] daemons=[]\n";
     const GK_DELEGATE_SCENE: &str = "agents=[gk\u{b7}proj@0:running(Delegating), \
@@ -2420,9 +2431,7 @@ mod tests {
             agent_id,
             tool_use_id: None,
         };
-        let read = || ToolDetail::Generic {
-            display: "read_file".into(),
-        };
+        let read = || ToolDetail::from("read_file");
         // As a reasonix dispatch decodes: no call id, and its return re-states
         // the Task its end closes.
         let run = vec![
@@ -2480,13 +2489,7 @@ mod tests {
             session(parent, "root", None),
             started(parent, "call_1", ToolDetail::Task),
             session(child, "call_1", Some(parent)),
-            started(
-                child,
-                "view_1",
-                ToolDetail::Generic {
-                    display: "view".into(),
-                },
-            ),
+            started(child, "view_1", "view".into()),
             AgentEvent::ToolUseEnd {
                 agent_id: parent,
                 tool_use_id: Some("call_1".into()),
@@ -2654,13 +2657,7 @@ mod tests {
             session(parent, "ses_parent", None),
             started(parent, "dispatch", ToolDetail::Task),
             session(child, "ses_child", Some(parent)),
-            started(
-                child,
-                "read",
-                ToolDetail::Generic {
-                    display: "read".into(),
-                },
-            ),
+            started(child, "read", "read".into()),
             turn_end(child),
         ];
         for inference in [ChildEndInference::Durable, ChildEndInference::OwnTurnEnd] {
@@ -2821,6 +2818,7 @@ mod tests {
     fn a_recorded_grok_run_passes_each_scenario() {
         for (name, scene) in [
             ("tool-run", GK_SCENE),
+            ("tool-error", GK_ERROR_SCENE),
             ("subagent", GK_DELEGATE_SCENE),
             ("background-subagent", GK_DELEGATE_SCENE),
         ] {
@@ -3184,7 +3182,7 @@ mod tests {
         };
         let judged = |events: &[AgentEvent]| {
             let mut findings = Vec::new();
-            tool_run(events, &[Reach::Running], &mut findings);
+            tool_run("tool-run", events, &[Reach::Running], &mut findings);
             findings.into_iter().map(|f| f.1).collect::<Vec<_>>()
         };
         assert_eq!(
@@ -3195,22 +3193,24 @@ mod tests {
     }
 
     #[test]
-    fn a_tool_start_with_no_name_fails_and_a_slot_with_no_tool_never_goes_running() {
+    fn a_tool_of_no_known_kind_fails_and_a_slot_with_no_tool_never_goes_running() {
         let d = recorded("claude-code", "tool-run", CC_SCENE);
         // Both transports name the tool, so both lose it.
-        edit_hooks(d.path(), |mut v| {
-            if v.get("tool_name").is_some() {
-                v["tool_name"] = "".into();
-            }
-            Some(v)
-        });
         blank_transcripts(d.path());
-        let v = verify(d.path()).expect("verify");
-        assert!(
-            has(&v, Label::Fail, "detail naming the tool"),
-            "{:?}",
-            v.findings()
-        );
+        for name in ["", "OpenNote"] {
+            edit_hooks(d.path(), |mut v| {
+                if v.get("tool_name").is_some() {
+                    v["tool_name"] = name.into();
+                }
+                Some(v)
+            });
+            let v = verify(d.path()).expect("verify");
+            assert!(
+                has(&v, Label::Fail, "a kind the desk shows"),
+                "{name:?}: {:?}",
+                v.findings()
+            );
+        }
 
         edit_hooks(d.path(), |v| {
             (v["hook_event_name"] != "PreToolUse").then_some(v)

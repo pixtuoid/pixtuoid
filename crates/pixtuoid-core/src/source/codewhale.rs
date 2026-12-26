@@ -34,7 +34,9 @@
 //!   runs in the `codewhale app-server` (`docs/RUNTIME_API.md:5-9`), which
 //!   outlives it.
 
-use crate::source::decoder::{DecodeResult as Result, non_empty, required, required_or_err};
+use crate::source::decoder::{
+    DecodeResult as Result, TARGET_KEYS, generic_keyed_detail, non_empty, required, required_or_err,
+};
 use serde_json::Value;
 
 use crate::AgentId;
@@ -253,8 +255,7 @@ fn cw_tool_detail(tool: &str, raw_args: Option<&Value>) -> ToolDetail {
     if tool == SUBAGENT_TOOL && agent_call_delegates(parsed.as_ref()) {
         return ToolDetail::Task;
     }
-    const KEYS: &[&str] = &["command", "file_path", "path", "pattern", "url"];
-    crate::source::decoder::generic_keyed_detail(tool, parsed.as_ref(), KEYS)
+    generic_keyed_detail(tool, parsed.as_ref(), TARGET_KEYS)
 }
 
 #[cfg(test)]

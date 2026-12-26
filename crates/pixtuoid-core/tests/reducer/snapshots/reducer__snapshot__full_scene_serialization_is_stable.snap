@@ -10,12 +10,12 @@ agents:
     cwd: /proj
     label:
       text: cc·proj
-      provenance: CwdDerived
+      provenance: Derived
     state:
       Running:
         item:
           tool_use_id: task-1
-          detail: Delegating
+          detail: Task
           kind: Task
     state_started_at:
       secs_since_epoch: 1
@@ -44,7 +44,7 @@ agents:
     cwd: /wind
     label:
       text: cc·wind
-      provenance: CwdDerived
+      provenance: Derived
     state: Idle
     state_started_at:
       secs_since_epoch: 7
@@ -75,7 +75,7 @@ agents:
     cwd: /other
     label:
       text: cx·other
-      provenance: CwdDerived
+      provenance: Derived
     state:
       RequiresAction:
         reason: "permission: Bash"
@@ -106,7 +106,7 @@ agents:
     cwd: /idle
     label:
       text: cc·idle
-      provenance: CwdDerived
+      provenance: Derived
     state: Idle
     state_started_at:
       secs_since_epoch: 5
@@ -135,12 +135,15 @@ agents:
     cwd: /proj
     label:
       text: cc·proj
-      provenance: CwdDerived
+      provenance: Derived
     state:
       Running:
         item:
           tool_use_id: tool-9
-          detail: Read · src/main.rs
+          detail:
+            Generic:
+              tool: Read
+              target: src/main.rs
           kind: Read
     state_started_at:
       secs_since_epoch: 2

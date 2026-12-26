@@ -179,11 +179,16 @@ pub(crate) fn extract_copilot_cwd(v: &Value) -> Option<PathBuf> {
         .get("context")?
         .get("cwd")?
         .as_str()
+        .filter(|cwd| !cwd.is_empty())
         .map(PathBuf::from)
 }
 
 const SESSION_START: &str = "session.start";
 const SESSION_RESUME: &str = "session.resume";
+/// Its `data` is the `context` a start and a resume carry
+/// (<https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L5994-L6033>,
+/// <https://github.com/github/copilot-sdk/blob/v2.0.16/nodejs/src/generated/session-events.ts#L2880>).
+const SESSION_CONTEXT_CHANGED: &str = "session.context_changed";
 const TOOL_EXECUTION_START: &str = "tool.execution_start";
 const TOOL_EXECUTION_COMPLETE: &str = "tool.execution_complete";
 const PERMISSION_REQUESTED: &str = "permission.requested";
@@ -238,12 +243,29 @@ pub(crate) fn decode_copilot_line(
         }
         // The id rides the path: a resume keeps the sessionId, and its
         // `ResumeData` carries none.
-        SESSION_RESUME => vec![root_start(
-            root,
-            source,
-            &copilot_id_from_path(Path::new(transcript_path)),
-            data,
-        )],
+        SESSION_RESUME => {
+            let id = copilot_id_from_path(Path::new(transcript_path));
+            let start = root_start(root, source, &id, data);
+            // A session moved before it was resumed: its file opens on the old folder.
+            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Folder {
+                agent_id: root,
+                cwd,
+            });
+            std::iter::once(start).chain(moved).collect()
+        }
+        // `/cd`, `/worktree` and `/move`
+        // (<https://github.com/github/docs/blob/main/content/copilot/reference/copilot-cli-reference/cli-command-reference.md>);
+        // also written, with the folder as it was, when only the branch changes
+        // (`ContextChangedEvent`, 1.0.129's `schemas/session-events.schema.json:7707`).
+        SESSION_CONTEXT_CHANGED => required(source, SESSION_CONTEXT_CHANGED, "cwd", |k| {
+            non_empty(data?.as_object()?, k)
+        })
+        .map(|cwd| AgentEvent::Folder {
+            agent_id: root,
+            cwd: cwd.into(),
+        })
+        .into_iter()
+        .collect(),
         TOOL_EXECUTION_START => {
             let Some(d) = required(source, TOOL_EXECUTION_START, DATA, |k| obj.get(k)) else {
                 return vec![];
@@ -411,10 +433,7 @@ fn copilot_tool_detail(tool: &str, args: Option<&Value>) -> ToolDetail {
     if tool == "task" {
         return ToolDetail::Task;
     }
-    // Copilot's own arg vocabulary (bash→command, view/read/write→path,
-    // grep→pattern) — `describe_tool_target` knows only CC's keys.
-    const KEYS: &[&str] = &["command", "path", "filePath", "pattern", "query"];
-    crate::source::decoder::generic_keyed_detail(tool, args, KEYS)
+    crate::source::decoder::generic_keyed_detail(tool, args, crate::source::decoder::TARGET_KEYS)
 }
 
 #[cfg(test)]
@@ -442,6 +461,7 @@ mod tests {
         for kind in [
             SESSION_START,
             SESSION_RESUME,
+            SESSION_CONTEXT_CHANGED,
             TOOL_EXECUTION_START,
             TOOL_EXECUTION_COMPLETE,
             PERMISSION_REQUESTED,
@@ -564,13 +584,27 @@ mod tests {
                     parent_id,
                     ..
                 },
+                AgentEvent::Folder { cwd: moved, .. },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(session_id, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
                 assert_eq!(cwd, Path::new(r"d:\contentforge-fullstack (1)"));
                 assert_eq!(*parent_id, None);
+                assert_eq!(moved, cwd, "the file opens on the folder it was moved from");
             }
-            other => panic!("expected one SessionStart, got {other:?}"),
+            other => panic!("expected a SessionStart and its move, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_folder_moves_no_session() {
+        for line in [
+            r#"{"type":"session.context_changed","data":{"cwd":""}}"#,
+            r#"{"type":"session.resume","data":{"context":{"cwd":""}}}"#,
+        ] {
+            let moves = |ev: &AgentEvent| matches!(ev, AgentEvent::Folder { .. });
+            let events = decode(line);
+            assert!(!events.iter().any(moves), "{line}: {events:?}");
         }
     }
 
@@ -609,13 +643,9 @@ mod tests {
         match &decode(line)[..] {
             [
                 AgentEvent::ToolUseStart {
-                    detail: Some(ToolDetail::Generic { display }),
-                    ..
+                    detail: Some(d), ..
                 },
-            ] => assert!(
-                display.contains("cargo test"),
-                "bash tool should show its command target, got {display:?}"
-            ),
+            ] => assert_eq!(d.display(), "bash: cargo test"),
             other => panic!("expected Generic ToolUseStart with target, got {other:?}"),
         }
     }

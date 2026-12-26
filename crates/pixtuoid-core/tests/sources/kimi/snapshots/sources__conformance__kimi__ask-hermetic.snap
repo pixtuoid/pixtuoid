@@ -26,7 +26,8 @@ expression: events
     tool_use_id: call_M2cdsEsVu7H3w2h9
     detail:
       Generic:
-        display: AskUserQuestion
+        tool: AskUserQuestion
+        target: ~
 - UserActionRequest:
     agent_id: 8615055070575203075
     reason: AskUserQuestion

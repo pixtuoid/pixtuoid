@@ -93,9 +93,8 @@ fn native_reads(row: &Transcript, source: &str, path: &Path, body: &[u8], parsed
     let _ = native.activity_recency.map(|recency| recency(body));
     let head_cwd = parsed.iter().find_map(row.cwd_extractor);
     let cwd = head_cwd.or_else(|| native.cwd_derive.and_then(|derive| derive(path)));
-    let _ = native.derive_label.map(|label| {
-        label(path, source, cwd.as_deref().unwrap_or(Path::new("")));
-    });
+    let _ = crate::state::SlotLabel::from_folder_or_prefix(source, &cwd.unwrap_or_default());
+    let _ = native.path_label.map(|label| label(path));
     if let Some(label) = native.head_label {
         parsed.iter().for_each(|line| drop(label(line)));
     }

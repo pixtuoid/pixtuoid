@@ -108,8 +108,8 @@ fn work_glow_tint_differs_by_tool() {
         let desk = r.cached_layout().expect("layout").home_desks[0].at;
         (r.buf().expect("a frame").clone(), desk)
     };
-    let (edit, desk) = render_tool("Edit src/main.rs");
-    let (bash, _) = render_tool("Bash npm test");
+    let (edit, desk) = render_tool("Edit: src/main.rs");
+    let (bash, _) = render_tool("Bash: npm test");
     // Tool tint colours the monitor glow AND the seated worker's skin, both
     // within the cubicle box around the desk.
     let d = region_diff(

@@ -254,14 +254,9 @@ async fn decodes_under_one_cursor(root: &std::path::Path, dir: &std::path::Path)
     // A second cursor's replay would land beside the activity.
     events.extend(collect_for(&mut rx, TRAIL, "past the activity").await);
     let events: Vec<AgentEvent> = events.into_iter().map(|(_, e)| e).collect();
-    // A first sight, unlike a re-registration, names its session.
-    let first_sights = (events.iter())
-        .filter(|e| matches!(e, AgentEvent::Rename { agent_id, .. } if *agent_id == id))
-        .count();
     let activities = events.iter().filter(|e| is_activity(e)).count();
     assert_eq!(
-        (first_sights, activities),
-        (1, 1),
+        activities, 1,
         "one transcript must decode under one cursor: {events:?}"
     );
     handle.abort();

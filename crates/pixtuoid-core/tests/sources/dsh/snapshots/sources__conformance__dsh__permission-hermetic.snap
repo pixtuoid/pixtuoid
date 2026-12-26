@@ -40,7 +40,8 @@ expression: events
     tool_use_id: toolu_fznPeo8rg2PBZdm-
     detail:
       Generic:
-        display: bash
+        tool: bash
+        target: ~
 - Identity:
     agent_id: 613861715849026661
     source: dsh

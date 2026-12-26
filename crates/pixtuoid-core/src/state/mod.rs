@@ -26,7 +26,7 @@ pub const MAX_FLOORS: usize = 10;
 // serde has no blanket `Arc<T>` impl, and its opt-in `rc` feature wouldn't
 // cover `Arc<Path>` anyway (no `Box<Path>: Deserialize`), so the snapshot
 // crosses through an owned `String` / `PathBuf`.
-mod arc_str_serde {
+pub(crate) mod arc_str_serde {
     use std::sync::Arc;
 
     use serde::{Deserialize, Deserializer, Serializer};
@@ -40,7 +40,7 @@ mod arc_str_serde {
     }
 }
 
-mod opt_arc_str_serde {
+pub(crate) mod opt_arc_str_serde {
     use std::sync::Arc;
 
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -98,10 +98,9 @@ impl FloorDesk {
     }
 }
 
-/// Semantic category of the tool a `Running` slot is running, derived ONCE at
-/// slot entry ([`ToolKind::from_detail`]) so downstream deciders — the
-/// reducer's stale-window policy and the painter's monitor-glow tint — match on
-/// a typed kind instead of re-parsing the human-facing `detail` string.
+/// Semantic category of the tool a `Running` slot is running
+/// ([`ToolDetail::kind`](crate::source::ToolDetail::kind)), for the reducer's
+/// stale-window policy and the painter's monitor-glow tint.
 ///
 /// Deliberately NOT `#[non_exhaustive]`: the painter's glow map matches every
 /// variant, so adding a kind is a compile error there rather than a silent
@@ -110,43 +109,16 @@ impl FloorDesk {
 pub enum ToolKind {
     /// Subagent dispatch (the typed `ToolDetail::Task`, displayed "Delegating").
     Task,
-    /// Edit / Write / MultiEdit.
+    /// Writes a file.
     Edit,
-    /// Read.
+    /// Reads one.
     Read,
-    /// Bash.
+    /// Runs a command.
     Bash,
-    /// Grep / Glob.
+    /// Searches files.
     Search,
     /// Anything else, including a detail-less Running.
     Other,
-}
-
-impl ToolKind {
-    /// The one production derivation, run by the reducer at slot entry.
-    pub fn from_detail(detail: &crate::source::ToolDetail) -> Self {
-        match detail {
-            crate::source::ToolDetail::Task => ToolKind::Task,
-            crate::source::ToolDetail::Generic { display } => Self::from_display(display),
-        }
-    }
-
-    /// The Generic-display half: first alphanumeric token → kind. Deliberately
-    /// has NO `"Agent" | "Task" | "Delegating"` arm — delegation is carried by
-    /// the typed `ToolDetail::Task`, and a Generic tool merely spelling those
-    /// words must not inherit delegation policy (the stale-window carve-out).
-    pub fn from_display(display: &str) -> Self {
-        match display
-            .split_once(|c: char| !c.is_alphanumeric())
-            .map_or(display, |(head, _)| head)
-        {
-            "Edit" | "Write" | "MultiEdit" => ToolKind::Edit,
-            "Read" => ToolKind::Read,
-            "Bash" => ToolKind::Bash,
-            "Grep" | "Glob" => ToolKind::Search,
-            _ => ToolKind::Other,
-        }
-    }
 }
 
 /// What an agent slot is doing right now.
@@ -173,40 +145,35 @@ pub struct ToolUse {
     /// The call's id (pairs Start↔End).
     #[serde(with = "opt_arc_str_serde")]
     pub tool_use_id: Option<Arc<str>>,
-    /// The tool's display detail, when known.
-    #[serde(with = "opt_arc_str_serde")]
-    pub detail: Option<Arc<str>>,
-    /// The bucketed tool kind (drives the per-tool glow/tally).
+    /// The tool and its target, when known.
+    pub detail: Option<crate::source::ToolDetail>,
+    /// The bucketed tool kind (drives the per-tool glow/tally), which a
+    /// [`crate::remote`] line carries without the `detail`.
     pub kind: ToolKind,
 }
 
 impl ToolUse {
-    /// What a start of `call` shows. Its kind is read off the typed `detail`
-    /// before that is erased to the HUD display string.
+    /// What a start of `call` shows.
     pub(crate) fn started(
         call: Option<Arc<str>>,
         detail: Option<&crate::source::ToolDetail>,
     ) -> Self {
         Self {
             tool_use_id: call,
-            detail: detail.map(|d| Arc::<str>::from(d.display())),
-            kind: detail.map_or(ToolKind::Other, ToolKind::from_detail),
+            detail: detail.cloned(),
+            kind: detail.map_or(ToolKind::Other, crate::source::ToolDetail::kind),
         }
     }
 }
 
-/// How an [`AgentSlot`]'s display label came to be — recorded at mint time so
-/// whether a later label replaces it ([`SlotLabel::yields_to`])
-/// doesn't rest on string-shape sniffing. One variant per REAL mint site.
+/// How an [`AgentSlot`]'s display label came to be, recorded at mint time so
+/// whether a later label replaces it doesn't rest on string-shape sniffing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum LabelProvenance {
-    /// Monotonic `{prefix}#N` ordinal minted with no cwd — no information, upgradable.
-    OrdinalGhost,
-    /// Bare registry prefix from an empty-cwd deriver fallback — upgradable.
-    PrefixFallback,
-    /// Derived from the cwd basename (`cc·repo`-style) — real information.
-    CwdDerived,
-    /// Externally supplied display name (subagent name, a rename) — real information.
+    /// Its folder's name, or a placeholder where that names nothing: it follows
+    /// the session to another folder, and any rename replaces it.
+    Derived,
+    /// Externally supplied display name (subagent name, a rename).
     Renamed,
 }
 
@@ -236,16 +203,22 @@ impl SlotLabel {
         }
     }
 
-    pub(crate) fn ordinal_ghost(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::OrdinalGhost)
+    pub(crate) fn derived(text: impl Into<Arc<str>>) -> Self {
+        Self::new(text, LabelProvenance::Derived)
     }
 
-    pub(crate) fn prefix_fallback(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::PrefixFallback)
+    /// The name the folder `cwd` gives `source`'s agent, or `None` when `cwd` has
+    /// no last part.
+    pub(crate) fn from_folder(source: &str, cwd: &Path) -> Option<Self> {
+        let prefix = crate::source::decoder::label_prefix_for(source);
+        crate::source::decoder::cwd_basename_label(prefix, cwd).map(Self::derived)
     }
 
-    pub(crate) fn cwd_derived(text: impl Into<Arc<str>>) -> Self {
-        Self::new(text, LabelProvenance::CwdDerived)
+    /// The name the folder `cwd` gives `source`'s agent, or the bare prefix when
+    /// `cwd` has no last part.
+    pub fn from_folder_or_prefix(source: &str, cwd: &Path) -> Self {
+        Self::from_folder(source, cwd)
+            .unwrap_or_else(|| Self::derived(crate::source::decoder::label_prefix_for(source)))
     }
 
     pub(crate) fn renamed(text: impl Into<Arc<str>>) -> Self {
@@ -257,29 +230,9 @@ impl SlotLabel {
         Arc::clone(&self.text)
     }
 
-    #[cfg(test)]
-    pub(crate) fn provenance(&self) -> LabelProvenance {
-        self.provenance
-    }
-
-    /// Whether this label is a placeholder, which any later label replaces.
-    pub(crate) fn is_upgradable(&self) -> bool {
-        matches!(
-            self.provenance,
-            LabelProvenance::OrdinalGhost | LabelProvenance::PrefixFallback
-        )
-    }
-
-    /// Whether `incoming` replaces this label: a rename's own name replaces
-    /// any, and anything else only a placeholder.
-    pub(crate) fn yields_to(&self, incoming: &Self) -> bool {
-        incoming.provenance == LabelProvenance::Renamed || self.is_upgradable()
-    }
-
-    /// Whether a [`LabelHint`](crate::AgentEvent::LabelHint)'s `hint` replaces
-    /// this label: as [`yields_to`](Self::yields_to), unless a rename named it.
-    pub(crate) fn yields_to_hint(&self, hint: &Self) -> bool {
-        self.provenance != LabelProvenance::Renamed && self.yields_to(hint)
+    /// Whether a rename gave this label, which only another replaces.
+    pub(crate) fn is_renamed(&self) -> bool {
+        self.provenance == LabelProvenance::Renamed
     }
 }
 
@@ -303,7 +256,7 @@ impl std::fmt::Display for SlotLabel {
     }
 }
 
-/// Test-fixture convenience: a plain string reads as a non-upgradable `Renamed`
+/// Test-fixture convenience: a plain string reads as a `Renamed`
 /// label. Production mint sites use the explicit constructors.
 impl From<&str> for SlotLabel {
     fn from(text: &str) -> Self {
@@ -922,7 +875,7 @@ mod tests {
         slot_a.state = ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: Some(Arc::from("tuid-1")),
-                detail: Some(Arc::from("Read · src/main.rs")),
+                detail: Some("Read: main.rs".into()),
                 kind: ToolKind::Read,
             }),
         };

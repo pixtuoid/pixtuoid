@@ -34,7 +34,8 @@ expression: events
     tool_use_id: call_D2fmeaeA9V77Xhhf
     detail:
       Generic:
-        display: hermetic__probe
+        tool: hermetic__probe
+        target: ~
 - Identity:
     agent_id: 3908210441552853806
     source: grok

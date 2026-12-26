@@ -109,7 +109,7 @@ mod tests {
             state: ActivityState::Running {
                 item: Some(ToolUse {
                     tool_use_id: Some(Arc::from("t")),
-                    detail: Some(Arc::from("Bash ls")),
+                    detail: Some("Bash: ls".into()),
                     kind: pixtuoid_core::state::ToolKind::Bash,
                 }),
             },

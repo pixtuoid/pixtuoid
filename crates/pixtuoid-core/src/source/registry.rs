@@ -10,7 +10,7 @@ use crate::source::decoder::TailActivity;
 #[cfg(feature = "native")]
 use crate::source::first_sight::HeadLabel;
 #[cfg(feature = "native")]
-use crate::source::jsonl::{ActivityRecency, CwdDeriver, LabelDeriver};
+use crate::source::jsonl::{ActivityRecency, CwdDeriver, PathLabel};
 use serde_json::{Map, Value};
 
 use crate::source::decoder::{
@@ -233,8 +233,7 @@ pub struct SourceDescriptor {
     /// Its name on Sources and onboarding rows, notices, install remedies, mascot card, site and a
     /// device; doctor names a CLI by [`Self::name`].
     pub display_name: &'static str,
-    /// Exactly 2 chars; applied at `SessionStart` and reinforced idempotently by
-    /// the JSONL label derivers.
+    /// Exactly 2 chars; opens the name a slot registers under.
     pub label_prefix: &'static str,
     /// The CLI version this build's decoder + fixtures were last verified
     /// against: the release, prerelease included (`0.2.0-rc.2`), never a
@@ -389,7 +388,7 @@ impl Native {
 pub(crate) struct NativeTranscript {
     pub(crate) activity_recency: Option<ActivityRecency>,
     pub(crate) head_label: Option<HeadLabel>,
-    pub(crate) derive_label: Option<LabelDeriver>,
+    pub(crate) path_label: Option<PathLabel>,
     pub(crate) cwd_derive: Option<CwdDeriver>,
 }
 

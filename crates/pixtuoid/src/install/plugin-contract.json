@@ -44,9 +44,10 @@
       "detail_keys": [
         "command",
         "file_path",
-        "path",
         "pattern",
-        "url"
+        "path",
+        "url",
+        "query"
       ],
       "outside_a_turn": [
         "on_session_finalize",

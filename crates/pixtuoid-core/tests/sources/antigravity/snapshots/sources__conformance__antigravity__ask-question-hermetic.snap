@@ -7,7 +7,8 @@ expression: events
     tool_use_id: ag-2
     detail:
       Generic:
-        display: ask_question
+        tool: ask_question
+        target: ~
 - UserActionRequest:
     agent_id: 1391326449640429644
     reason: ask_question
@@ -36,7 +37,8 @@ expression: events
     tool_use_id: ag-2
     detail:
       Generic:
-        display: ask_question
+        tool: ask_question
+        target: ~
 - UserActionRequest:
     agent_id: 1391326449640429644
     reason: ask_question

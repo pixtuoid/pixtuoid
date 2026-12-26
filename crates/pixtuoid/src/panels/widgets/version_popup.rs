@@ -3,8 +3,9 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
-use super::{PanelGeometry, borderless_panel, to_color, truncate};
+use super::{PanelGeometry, borderless_panel, to_color};
 
+use pixtuoid_scene::display::text::truncate;
 use pixtuoid_scene::hit::REPO_URL;
 
 /// The scheme this popup's body row drops. A terminal that cannot click still

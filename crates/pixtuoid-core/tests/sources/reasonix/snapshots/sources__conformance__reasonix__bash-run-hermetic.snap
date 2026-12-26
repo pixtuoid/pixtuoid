@@ -24,7 +24,8 @@ expression: events
     tool_use_id: ~
     detail:
       Generic:
-        display: "bash: cat NOTE.txt"
+        tool: bash
+        target: cat NOTE.txt
 - Identity:
     agent_id: 16714584773488238213
     source: reasonix

@@ -26,7 +26,8 @@ expression: events
     tool_use_id: call_PeOFVOKXXTJVaokR
     detail:
       Generic:
-        display: "Bash: rm NOTE.txt"
+        tool: Bash
+        target: rm NOTE.txt
 - Identity:
     agent_id: 776691987758447646
     source: kimi

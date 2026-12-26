@@ -1,9 +1,11 @@
+use std::borrow::Cow;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
 use crate::id::AgentId;
-use crate::state::TurnKey;
+use crate::state::{ToolKind, TurnKey};
 
 /// The transcript watcher's poll backstop — also the cadence profile rescans
 /// ride, so "how often we look at the filesystem" has one authority. Ungated,
@@ -38,8 +40,8 @@ pub enum Transport {
     Jsonl,
 }
 
-/// Structured tool detail, so the reducer can pattern-match (instead of
-/// string-scanning) on semantic categories like Task-delegation.
+/// What a tool call runs, each part its own field, so a reader takes the tool,
+/// the target or the kind and never scans the text a row shows.
 ///
 /// `#[non_exhaustive]`: keeps adding a tool category non-breaking.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,17 +52,43 @@ pub enum ToolDetail {
     Task,
     /// Any other tool.
     Generic {
-        /// The user-facing tool label (e.g. `"Bash: ls"`).
-        display: String,
+        /// The tool's name, as its CLI spells it.
+        #[serde(with = "crate::state::arc_str_serde")]
+        tool: Arc<str>,
+        /// What this call is on: a command, a file's name, a pattern.
+        #[serde(with = "crate::state::opt_arc_str_serde")]
+        target: Option<Arc<str>>,
     },
 }
 
 impl ToolDetail {
-    /// The user-facing label for this tool detail.
-    pub fn display(&self) -> &str {
+    /// The tool's name; a delegation's reads `Delegating`.
+    pub fn tool(&self) -> &str {
         match self {
             ToolDetail::Task => "Delegating",
-            ToolDetail::Generic { display } => display,
+            ToolDetail::Generic { tool, .. } => tool,
+        }
+    }
+    /// What the call is on, when its CLI says.
+    pub fn target(&self) -> Option<&str> {
+        match self {
+            ToolDetail::Task => None,
+            ToolDetail::Generic { target, .. } => target.as_deref(),
+        }
+    }
+    /// The kind of work the desk shows. A tool that merely spells `Delegating`
+    /// is no [`ToolKind::Task`], whose stale window only a dispatch gets.
+    pub fn kind(&self) -> ToolKind {
+        match self {
+            ToolDetail::Task => ToolKind::Task,
+            ToolDetail::Generic { tool, .. } => decoder::tool_kind(tool),
+        }
+    }
+    /// One row's text: the tool, and `: target` after it.
+    pub fn display(&self) -> Cow<'_, str> {
+        match self.target() {
+            Some(target) => format!("{}: {target}", self.tool()).into(),
+            None => self.tool().into(),
         }
     }
     /// Whether this is the `Task` delegation category.
@@ -69,19 +97,20 @@ impl ToolDetail {
     }
 }
 
-/// Test-ergonomic conversion by tool NAME: `"Agent"` (CC's dispatch tool) maps
-/// to `Task`, so a test written as `Some("Agent".into())` exercises the real
-/// `is_task()` path instead of silently falling to `Generic`. Kept in lockstep
-/// with `decoder::make_tool_detail`'s known-name set — a test-only alias for a
-/// name production no longer recognizes would give false confidence.
+/// From a row's text, [`ToolDetail::display`]'s, for a scripted scene and a
+/// test: `"Agent"` (CC's dispatch tool) maps to `Task`, as
+/// `decoder::make_tool_detail` maps it.
 impl From<&str> for ToolDetail {
     fn from(s: &str) -> Self {
         if s == "Agent" {
-            ToolDetail::Task
-        } else {
-            ToolDetail::Generic {
-                display: s.to_string(),
-            }
+            return ToolDetail::Task;
+        }
+        let (tool, target) = s
+            .split_once(": ")
+            .map_or((s, None), |(t, on)| (t, Some(on)));
+        ToolDetail::Generic {
+            tool: tool.into(),
+            target: target.map(Into::into),
         }
     }
 }
@@ -216,14 +245,24 @@ pub enum AgentEvent {
         /// The new display label.
         label: String,
     },
-    /// The label a transcript last gave its session, for a slot nothing has
+    /// The name a transcript last gave its session, for a slot nothing has
     /// named since: a rename's name is never replaced, and an absent slot
     /// stays absent.
     LabelHint {
         /// The agent the label names.
         agent_id: AgentId,
-        /// The label, minted as a [`Rename`](Self::Rename)'s is.
+        /// The name.
         label: String,
+    },
+    /// The folder a session's transcript says it works in: its head's, or the one
+    /// it named since (a `/cd`, a resume elsewhere). A start that repeats never
+    /// replaces a slot's folder; this does, and the name the old folder gave it.
+    /// An absent slot stays absent.
+    Folder {
+        /// The session's agent.
+        agent_id: AgentId,
+        /// The folder, which can be the one it was in.
+        cwd: PathBuf,
     },
     /// A parent's word that `agent_id` is its child and runs on past the
     /// dispatch that names it: that call's end is not its end, and a slot it
@@ -611,6 +650,7 @@ impl AgentEvent {
             AgentEvent::ModelInfo { agent_id, .. } => *agent_id,
             AgentEvent::ModelHint { agent_id, .. } => *agent_id,
             AgentEvent::Ultracode { agent_id, .. } => *agent_id,
+            AgentEvent::Folder { agent_id, .. } => *agent_id,
             AgentEvent::Usage { agent_id, .. } => *agent_id,
             AgentEvent::Backlog { agent_id, .. } => *agent_id,
         }
@@ -641,6 +681,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
+            | AgentEvent::Folder { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::Backlog { .. } => false,
         }
@@ -710,6 +751,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
+            | AgentEvent::Folder { .. }
             | AgentEvent::Backlog { .. } => (None, None),
         };
         MergeKeysMut { id, turn, parent }

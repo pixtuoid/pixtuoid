@@ -303,8 +303,8 @@ fn t_decode_lifecycle(t: &str, s: &str, v: serde_json::Value) -> Vec<AgentEvent>
         _ => vec![],
     }
 }
-fn t_label(_p: &Path, _s: &str, _c: &Path) -> String {
-    "t".to_string()
+fn t_label(_p: &Path) -> Option<String> {
+    Some("t".to_string())
 }
 
 async fn walk_once_with(
@@ -1123,14 +1123,14 @@ async fn oversized_first_sight_names_the_slot_from_the_head_label() {
     assert_eq!(
         first_rename(&events),
         Some("t·Ship the parser"),
-        "the head label must win over the cwd deriver, got {events:?}"
+        "the head label must win over the path's, got {events:?}"
     );
 }
 
 /// The head label is an OVERRIDE, not a requirement: a head with none leaves
-/// the cwd-basename deriver in charge.
+/// the path's name.
 #[tokio::test]
-async fn oversized_first_sight_falls_back_to_the_deriver_without_a_head_label() {
+async fn oversized_first_sight_falls_back_to_the_paths_name_without_a_head_label() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("big-untitled.jsonl");
     let mut full = String::from("{\"type\":\"title\",\"title\":\"\"}\n");
@@ -1143,8 +1143,8 @@ async fn oversized_first_sight_falls_back_to_the_deriver_without_a_head_label() 
     let events = walk_once_with_head_label(&path, &cursors, &seen).await;
     assert_eq!(
         first_rename(&events),
-        Some(t_label(&path, "test", Path::new("/repo/head")).as_str()),
-        "an empty title must leave the deriver's label, got {events:?}"
+        t_label(&path).as_deref(),
+        "an empty title must leave the path's name, got {events:?}"
     );
 }
 
@@ -1621,7 +1621,7 @@ fn failure_latch_fires_once_per_state_change() {
 fn t_decoders() -> SourceDecoders {
     SourceDecoders {
         decode_line: t_decode,
-        derive_label: t_label,
+        path_label: Some(t_label),
         activity_recency: super::no_activity_recency,
         id_derive: super::folded::FoldedDeriver::new(default_id_from_path),
         classifier: every_path_a_session,
@@ -2542,6 +2542,48 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
         })
         .collect();
     assert_eq!(settings, [false], "{events:?}");
+}
+
+/// A move buried in a skip is re-emitted, and the path's every registration
+/// sends the new folder: a desk the idle sweep removed comes back
+/// from it.
+#[tokio::test]
+async fn an_oversized_backlog_keeps_its_last_move() {
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc-big.jsonl");
+    let mut body = oversized_body(&[moved("/work/b"), moved("/work/new")]);
+    tokio::fs::write(&path, &body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let decoders = SourceDecoders {
+        decode_line: crate::source::claude_code::decode_cc_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
+        path_label: None,
+        ..t_decoders()
+    };
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    let folders = |events: &[(Transport, AgentEvent)]| -> Vec<PathBuf> {
+        (events.iter())
+            .filter_map(|(_, e)| match e {
+                AgentEvent::SessionStart { cwd, .. } | AgentEvent::Folder { cwd, .. } => {
+                    Some(cwd.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let events = walk().await;
+    // The registration's two, and the move's own.
+    let new = Path::new("/work/new");
+    assert_eq!(folders(&events), [new; 3], "{events:?}");
+
+    let call = serde_json::json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "later", "name": "Bash", "input": {}}]}});
+    body.push_str(&format!("{call}\n"));
+    tokio::fs::write(&path, &body).await.unwrap();
+    let again = walk().await;
+    assert_eq!(folders(&again), [new; 2], "{again:?}");
 }
 
 /// A child's end its CLI recorded in its parent's transcript, a delivered
@@ -3652,7 +3694,7 @@ async fn walk_jsonl_rereads_from_zero_when_known_file_truncated_below_cursor() {
     let cursors = Arc::new(Mutex::new(HashMap::from([(path.clone(), 999u64)])));
     let claimed = Sight::Claimed(Registration {
         start: first_sight_start(&path, "test", default_id_from_path, "/repo".into(), None),
-        label: Some("cc·repo".into()),
+        label: None,
         meta_read: false,
     });
     let seen = Arc::new(Mutex::new(HashMap::from([(path.clone(), claimed)])));
@@ -4792,6 +4834,7 @@ mod backlog {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Sent {
         Start,
+        Folder,
         Rename,
         Hint,
         Usage,
@@ -4800,11 +4843,12 @@ mod backlog {
         Opens,
         Closes,
     }
-    use Sent::{Closes, End, Hint, Opens, Rename, Start, Tool, Usage};
+    use Sent::{Closes, End, Folder, Hint, Opens, Rename, Start, Tool, Usage};
 
     fn sent(event: &AgentEvent) -> Sent {
         match event {
             AgentEvent::SessionStart { .. } => Start,
+            AgentEvent::Folder { .. } => Folder,
             AgentEvent::Rename { .. } => Rename,
             AgentEvent::LabelHint { .. } => Hint,
             AgentEvent::Usage { .. } => Usage,
@@ -5028,8 +5072,8 @@ mod backlog {
     /// A scan replays any directory but `RootRead::last`.
     #[tokio::test]
     async fn a_scan_replays_a_root_the_last_scan_did_not_list() {
-        const REPLAYED: &[Sent] = &[Start, Rename, Closes, Usage, Tool, Opens];
-        const LIVE: &[Sent] = &[Start, Rename, Opens, Usage, Tool];
+        const REPLAYED: &[Sent] = &[Start, Folder, Rename, Closes, Usage, Tool, Opens];
+        const LIVE: &[Sent] = &[Start, Folder, Rename, Opens, Usage, Tool];
         let mut root = Root::absent();
         assert_eq!(root.scan().await, [], "absent");
         root.replaced_by("a.jsonl");
@@ -5087,7 +5131,11 @@ mod backlog {
             (
                 "a replay that works and ends registers nothing",
                 &[
-                    (Append(WORK), Walk, &[Start, Rename, Opens, Usage, Tool]),
+                    (
+                        Append(WORK),
+                        Walk,
+                        &[Start, Folder, Rename, Opens, Usage, Tool],
+                    ),
                     (Append(USAGE), Walk, &[Opens, Usage]),
                     (Rewrite(TOOL_THEN_END), Walk, &[Closes, Tool, End, Opens]),
                 ],
@@ -5098,35 +5146,47 @@ mod backlog {
                     (
                         Append(WORK),
                         Boot,
-                        &[Start, Rename, Closes, Usage, Tool, Opens],
+                        &[Start, Folder, Rename, Closes, Usage, Tool, Opens],
                     ),
-                    (Append(TOOL), Walk, &[Start, Hint, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Folder, Hint, Opens, Tool]),
                 ],
             ),
             (
                 "a session first seen later opens before its events",
-                &[(Append(WORK), Walk, &[Start, Rename, Opens, Usage, Tool])],
+                &[(
+                    Append(WORK),
+                    Walk,
+                    &[Start, Folder, Rename, Opens, Usage, Tool],
+                )],
             ),
             (
                 "a file gated as history declares nothing at its seed, which would fill the \
                  set with every transcript on disk, and opens at its first later read",
                 &[
                     (History, Boot, &[]),
-                    (Append(TOOL), Walk, &[Start, Rename, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Folder, Rename, Opens, Tool]),
                 ],
             ),
             (
                 "a truncation replays between a close and an open",
                 &[
-                    (Append(WORK), Walk, &[Start, Rename, Opens, Usage, Tool]),
-                    (Rewrite(TOOL), Walk, &[Start, Hint, Closes, Tool, Opens]),
-                    (Append(TOOL), Walk, &[Start, Hint, Opens, Tool]),
+                    (
+                        Append(WORK),
+                        Walk,
+                        &[Start, Folder, Rename, Opens, Usage, Tool],
+                    ),
+                    (
+                        Rewrite(TOOL),
+                        Walk,
+                        &[Start, Folder, Hint, Closes, Tool, Opens],
+                    ),
+                    (Append(TOOL), Walk, &[Start, Folder, Hint, Opens, Tool]),
                 ],
             ),
             (
                 "a rewrite read after its truncation still replays",
                 &[
-                    (Append(USAGE), Walk, &[Start, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Folder, Rename, Opens, Usage]),
                     (Rewrite(""), Walk, &[]),
                     (Rewrite(USAGE), Walk, &[Closes, Usage, Opens]),
                 ],
@@ -5135,25 +5195,25 @@ mod backlog {
                 "a revouch replays between a close and an open",
                 &[
                     (History, Scan, &[]),
-                    (Vouch, Scan, &[Start, Rename, Closes, Usage, Opens]),
+                    (Vouch, Scan, &[Start, Folder, Rename, Closes, Usage, Opens]),
                 ],
             ),
             (
                 "an ended session opens again on the append that revives it",
                 &[
-                    (Append(USAGE), Walk, &[Start, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Folder, Rename, Opens, Usage]),
                     (Append(END), Walk, &[Opens, End]),
-                    (Append(TOOL), Walk, &[Start, Rename, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Folder, Rename, Opens, Tool]),
                 ],
             ),
             (
                 "a life after its own end in one read opens again after it registers again",
                 &[
-                    (Append(USAGE), Walk, &[Start, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Folder, Rename, Opens, Usage]),
                     (
                         Append(END_THEN_TOOL),
                         Walk,
-                        &[Opens, End, Start, Rename, Opens, Tool],
+                        &[Opens, End, Start, Folder, Rename, Opens, Tool],
                     ),
                 ],
             ),
@@ -5346,6 +5406,11 @@ async fn a_claimed_paths_hint_carries_its_own_last_rename() {
     }
     assert_eq!(
         hints,
-        [vec![], vec!["t"], vec!["Fix login"], vec!["Fix login"]]
+        [
+            vec![],
+            vec!["Fix login"],
+            vec!["Fix login"],
+            vec!["Fix login"]
+        ]
     );
 }

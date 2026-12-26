@@ -11,7 +11,7 @@ use pixtuoid_core::{AgentId, SceneState};
 
 use crate::display::GatewayCard;
 use crate::display::cells::{CellGrid, CellRect};
-use crate::display::text::{cells, one_line};
+use crate::display::text::{cells, one_line, truncate};
 use crate::floor::PetInputs;
 use crate::footer::{FooterTone, RungKind};
 use crate::hit::SceneHit;
@@ -279,20 +279,12 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
                     ..
                 }),
         } = &agent.state
-            && !d.is_empty()
         {
-            let (tool, rest) = d
-                .split_once(char::is_whitespace)
-                .map(|(t, r)| (t.trim_end_matches(':'), r.trim()))
-                .unwrap_or((d.trim_end_matches(':'), ""));
-            if !tool.is_empty() {
+            if !d.tool().is_empty() {
                 state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-                // The hue comes from the TYPED kind, never a re-parse of the name.
-                state.push(TipSpan::new(tool, TipTone::Tool(*tool_kind)));
+                state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
             }
-            if !rest.is_empty() {
-                detail = Some(detail_line(rest));
-            }
+            detail = d.target().map(detail_line);
         } else if let ActivityState::RequiresAction {
             reason: Some(reason),
         } = &agent.state
@@ -387,9 +379,9 @@ fn shown_effort(slot: &pixtuoid_core::AgentSlot, now: SystemTime) -> Option<&str
     })
 }
 
-/// The first [`DETAIL_CHARS`] of `text` on one card row ([`one_line`]).
+/// `text` on one card row ([`one_line`]), cut to [`DETAIL_CHARS`].
 fn detail_line(text: &str) -> String {
-    one_line(text).chars().take(DETAIL_CHARS).collect()
+    truncate(&one_line(text), DETAIL_CHARS)
 }
 
 /// A short form of a cwd path: the TAIL (most informative — project dir) with a

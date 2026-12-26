@@ -22,7 +22,8 @@ expression: events
     tool_use_id: call_IchNA3TQXMUUUjD4
     detail:
       Generic:
-        display: "read_file: NOTE.txt"
+        tool: read_file
+        target: NOTE.txt
 - Identity:
     agent_id: 14133225729252596839
     source: hermes

@@ -33,7 +33,7 @@
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, approved, asked, ellipsize, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, approved, asked, ellipsize, generic_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -184,18 +184,12 @@ pub(crate) fn decode_dsh_payload(
     };
     let identity = || AgentEvent::identity(agent_id, SOURCE_NAME, session_id.to_string(), cwd());
     let call_id = || non_empty(obj, CALL_ID).map(str::to_string);
-    let tool_display = || {
-        non_empty(obj, TOOL_NAME)
-            .map(|t| ellipsize(t, MAX_DECODED_FIELD_CHARS))
-            .unwrap_or_default()
-    };
+    let generic = || generic_tool_detail(non_empty(obj, TOOL_NAME).unwrap_or_default(), None);
     let tool_detail = || {
         if non_empty(obj, TOOL_NAME).is_some_and(|t| SUBAGENT_TOOLS.contains(&t)) {
             ToolDetail::Task
         } else {
-            ToolDetail::Generic {
-                display: tool_display(),
-            }
+            generic()
         }
     };
 
@@ -278,9 +272,7 @@ pub(crate) fn decode_dsh_payload(
                 (true, None) => Some(AgentEvent::ToolUseStart {
                     agent_id,
                     tool_use_id: None,
-                    detail: Some(ToolDetail::Generic {
-                        display: tool_display(),
-                    }),
+                    detail: Some(generic()),
                     copy_id: None,
                 }),
                 // rejected | cancelled | unavailable
@@ -409,12 +401,12 @@ mod tests {
                 AgentEvent::Identity { .. },
                 AgentEvent::ToolUseStart {
                     tool_use_id: Some(t),
-                    detail: Some(ToolDetail::Generic { display }),
+                    detail: Some(d),
                     ..
                 },
             ] => {
                 assert_eq!(t, "call_1");
-                assert_eq!(display, "bash");
+                assert_eq!(d.display(), "bash");
             }
             other => panic!("unexpected: {other:?}"),
         }

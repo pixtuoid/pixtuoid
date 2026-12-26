@@ -180,6 +180,18 @@ pub(crate) const PROFILE: Profile = Profile {
                 ..Turn::PROFILE
             },
         },
+        // Its seed is the folder the session moves to, a trusted one's child.
+        Scenario {
+            name: "move",
+            shape: Shape::ToolRun,
+            surface: Surface::Tui { row: &TUI },
+            expects: &["SessionStart", "PreToolUse", "PostToolUse", "SessionEnd"],
+            turn: Turn {
+                second: Some(Second::Prompt("/cd moved")),
+                seed: Some("move"),
+                ..Turn::PROFILE
+            },
+        },
         Scenario {
             name: "subagent",
             shape: Shape::Subagent,

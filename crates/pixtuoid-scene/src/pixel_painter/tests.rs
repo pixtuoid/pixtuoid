@@ -19,7 +19,6 @@ use crate::sim::{CharacterGlow, CharacterPlacement, SimInputs, SimStores, sim_st
 use crate::sprite::Frame;
 use pixtuoid_core::AgentSlot;
 use pixtuoid_core::state::{ActivityState, FloorDesk, FloorLocalDeskIndex, ToolKind, ToolUse};
-use std::sync::Arc;
 use std::time::SystemTime;
 use strum::VariantArray as _;
 
@@ -6219,7 +6218,7 @@ fn a_pose_is_its_placements_frame_facing_and_glow() {
         ActivityState::Running {
             item: Some(ToolUse {
                 tool_use_id: None,
-                detail: Some(Arc::from("Edit src/main.rs")),
+                detail: Some("Edit: main.rs".into()),
                 kind: ToolKind::Edit,
             }),
         },

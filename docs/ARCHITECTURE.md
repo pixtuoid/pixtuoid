@@ -121,9 +121,11 @@ transcript and no desk, shown as one wandering mascot per running instance.
 Load-bearing — see `AGENTS.md` and the nested guides before changing:
 
 - The **`Source` trait** is the only seam for a transcript-bearing agent CLI;
-  per-source format knowledge lives in that source's own decoders. Hook-only
-  CLIs are the documented exception: registry rows with `transcript: None`, a
-  custom hook decoder, and an install target.
+  per-source format knowledge lives in that source's own decoders, but for its
+  tools' kinds (`decoder::tool_kind`) and the argument names CLIs share
+  (`decoder::TARGET_KEYS`). Hook-only CLIs are the documented exception:
+  registry rows with `transcript: None`, a custom hook decoder, and an install
+  target.
 - **Cross-source facts live in ONE registry row** (its module's `DESCRIPTOR`):
   prefix, decoders, hook decoding, capability flags. The reducer derives
   lifecycle policy from the flags — it never matches CLI names.

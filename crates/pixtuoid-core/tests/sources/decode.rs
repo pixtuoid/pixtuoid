@@ -650,26 +650,6 @@ fn ag_planner_response_without_tool_calls_emits_nothing() {
 }
 
 #[test]
-fn ag_grep_search_decodes_to_tool_use_start() {
-    let transcript = "/Users/me/.gemini/antigravity-cli/brain/sess/transcript.jsonl";
-    let v = json!({
-        "step_index": 4,
-        "type": "PLANNER_RESPONSE",
-        "tool_calls": [
-            { "name": "grep_search", "args": { "SearchPath": "/repo", "query": "TODO" } }
-        ]
-    });
-    let events = antigravity::decode_ag_line(transcript, "antigravity", v);
-    assert_eq!(events.len(), 1);
-    match &events[0] {
-        AgentEvent::ToolUseStart { tool_use_id, .. } => {
-            assert_eq!(tool_use_id.as_deref(), Some("ag-5"));
-        }
-        other => panic!("expected ToolUseStart, got {other:?}"),
-    }
-}
-
-#[test]
 fn decode_hook_payload_missing_tool_name_still_succeeds() {
     let payload = serde_json::json!({
         "_pixtuoid_source": "claude-code",

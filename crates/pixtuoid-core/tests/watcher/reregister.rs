@@ -219,7 +219,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
                     _ => None,
                 })
             };
-            let label = named(&first_sight).expect("first sight names it");
+            let label = fold.scene.agents[&id].label.text();
             forgotten(&mut fold);
             assert!(fold.scene.agents.is_empty(), "{case}: not forgotten");
 
@@ -229,7 +229,7 @@ async fn a_claim_the_reducer_forgot_registers_again_on_its_next_live_read() {
             let slot = fold.scene.agents.get(&id);
             assert_eq!(
                 slot.map(|s| (s.tool_call_count as usize, s.label.text())),
-                Some((calls, label.as_str().into())),
+                Some((calls, label)),
                 "{case}: {again:?}"
             );
             assert_eq!(named(&again), None, "{case}: a re-registration renames");

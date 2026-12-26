@@ -268,6 +268,11 @@ fn resolve_claude_config_dir(
 const ASSISTANT: &str = "assistant";
 const USER: &str = "user";
 const ATTACHMENT: &str = "attachment";
+/// The folder `/cd` or an entered worktree took the session to
+/// (<https://code.claude.com/docs/en/worktrees#transcript-location>). A line's
+/// own `cwd` also follows a Bash `cd`, as a hook's does
+/// (<https://code.claude.com/docs/en/hooks>, "`cwd` follows Claude").
+const RELOCATED: &str = "relocated";
 const MESSAGE: &str = "message";
 
 /// The CC transcript types whose `message` payload this module decodes. CC's
@@ -382,6 +387,15 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
 
     if let Some(label) = attribution_label(obj) {
         out.push(AgentEvent::Rename { agent_id, label });
+    }
+
+    if ty == RELOCATED
+        && let Some(cwd) = required(source, RELOCATED, "relocatedCwd", |k| non_empty(obj, k))
+    {
+        out.push(AgentEvent::Folder {
+            agent_id,
+            cwd: cwd.into(),
+        });
     }
 
     if ty == ATTACHMENT
@@ -716,18 +730,12 @@ pub(crate) fn cc_activity_recency(tail: &[u8]) -> TailActivity {
     }
 }
 
-/// CC label: subagent paths → "subagent", else "cc·" + cwd basename. With `cwd`
-/// unknown, the bare prefix, which never replaces a label a hook gave: the
-/// project dir writes the cwd's '/', '.' and '_' alike as '-' (observed;
-/// <https://github.com/anthropics/claude-code/issues/19972>), so no basename reads
-/// back from it.
-pub fn cc_derive_label(path: &Path, source: &str, cwd: &Path) -> String {
+/// A subagent's name until its transcript gives a better one.
+#[cfg(any(feature = "native", test))]
+pub(crate) fn cc_path_label(path: &Path) -> Option<String> {
     // Slash-bounded, and shared with `detect_parent_id`: a loose `"subagents"`
     // substring mislabels a `subagents-paper` repo's parent transcript.
-    if crate::source::decoder::is_subagent_path(path) {
-        return "subagent".to_string();
-    }
-    crate::source::decoder::derive_prefixed_label(source, cwd)
+    crate::source::decoder::is_subagent_path(path).then(|| "subagent".to_string())
 }
 
 #[cfg(test)]
@@ -1700,57 +1708,11 @@ mod tests {
     }
 
     #[test]
-    fn label_prefers_cwd_basename_when_present() {
-        let path = Path::new("/x/.claude/projects/-Users-me-repo/abc.jsonl");
-        assert_eq!(
-            cc_derive_label(path, "claude-code", Path::new("/Users/me/work/myrepo")),
-            "cc·myrepo"
-        );
-    }
-
-    #[test]
-    fn label_marks_subagent_paths() {
-        let path = Path::new("/x/projects/proj/subagents/agent-1.jsonl");
-        assert_eq!(
-            cc_derive_label(path, "claude-code", Path::new("/repo")),
-            "subagent"
-        );
-    }
-
-    #[test]
-    fn label_does_not_false_positive_on_subagents_in_project_name() {
-        let path = Path::new("/Users/me/.claude/projects/-Users-me-subagents-paper/abc.jsonl");
-        assert_eq!(
-            cc_derive_label(path, "claude-code", Path::new("/Users/me/subagents-paper")),
-            "cc·subagents-paper"
-        );
-    }
-
-    /// A first read that names no cwd keeps the label a hook gave its session.
-    #[test]
-    fn an_unknown_cwd_never_relabels_a_hook_labelled_session() {
-        let path = Path::new("/Users/me/.claude/projects/-x-my-repo/sid.jsonl");
-        let agent_id = crate::AgentId::from_parts(SOURCE_NAME, "sid");
-        let (mut reducer, mut scene) = (crate::Reducer::new(), crate::SceneState::uniform(1));
-        let at = std::time::SystemTime::now();
-        let start = AgentEvent::SessionStart {
-            agent_id,
-            source: SOURCE_NAME.into(),
-            session_id: "sid".into(),
-            cwd: PathBuf::from("/x/my-repo"),
-            parent_id: None,
-        };
-        reducer.apply(&mut scene, start, at, crate::Transport::Hook);
-        let label = cc_derive_label(path, SOURCE_NAME, Path::new(""));
-        let rename = AgentEvent::Rename { agent_id, label };
-        reducer.apply(&mut scene, rename, at, crate::Transport::Jsonl);
-        assert_eq!(&*scene.agents[&agent_id].label, "cc·my-repo");
-    }
-
-    #[test]
-    fn an_unknown_cwd_labels_the_bare_prefix() {
-        let path = Path::new("/Users/me/.claude/projects/-Users-me-dotfiles/abc.jsonl");
-        assert_eq!(cc_derive_label(path, "claude-code", Path::new("")), "cc");
+    fn a_path_names_only_a_subagent() {
+        let child = Path::new("/x/projects/proj/subagents/agent-1.jsonl");
+        assert_eq!(cc_path_label(child).as_deref(), Some("subagent"));
+        let root = "/Users/me/.claude/projects/-Users-me-subagents-paper/abc.jsonl";
+        assert_eq!(cc_path_label(Path::new(root)), None);
     }
 
     // If the per-line decode ever keys differently from the registry row's

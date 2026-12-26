@@ -1162,7 +1162,7 @@ fn an_approval_resume_shows_its_calls_own_start() {
         ActivityState::Running {
             item: Some(ToolUse { detail, .. }),
         } => {
-            assert_eq!(detail.as_deref(), Some("bash: rm -rf /tmp/x"));
+            assert_eq!(*detail, Some("bash: rm -rf /tmp/x".into()));
         }
         other => panic!("expected Running after the resume, got {other:?}"),
     }

@@ -54,16 +54,50 @@ impl Sight {
 /// reads no head.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Registration {
-    /// The [`first_sight_start`] its first sight built.
+    /// The [`first_sight_start`] its first sight built, in the folder a read
+    /// last named.
     pub(crate) start: AgentEvent,
-    /// The label its reads last gave the session: first sight's, then any
-    /// `Rename` a read decoded for it since. `None` in the harness, which builds
-    /// no `NativeTranscript` label deriver.
+    /// The session's own name: its head's title, then the last `Rename` a read
+    /// decoded for it. `None` while its path or its folder names it.
     pub(crate) label: Option<String>,
     /// Whether its source's [`MetaFile`](crate::source::decoder::MetaFile) was
     /// read for it, which happens once: a re-registration resends no word of
     /// a life it may have outlived.
     pub(crate) meta_read: bool,
+}
+
+impl Registration {
+    /// Take what a read `said` of its session since: a rename or a folder.
+    pub(crate) fn follow(&mut self, said: &[AgentEvent]) {
+        let own = self.start.agent_id();
+        let AgentEvent::SessionStart { cwd, .. } = &mut self.start else {
+            return;
+        };
+        for ev in said.iter().filter(|ev| ev.agent_id() == own) {
+            match ev {
+                AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
+                AgentEvent::Folder { cwd: to, .. } => cwd.clone_from(to),
+                _ => {}
+            }
+        }
+    }
+
+    /// Its start, then that start's folder again, when known: a hook can have made
+    /// the slot first, in the folder a `cd` took Claude Code to
+    /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
+    /// a start never replaces.
+    pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
+        let folder = match &self.start {
+            AgentEvent::SessionStart { agent_id, cwd, .. } if !cwd.as_os_str().is_empty() => {
+                Some(AgentEvent::Folder {
+                    agent_id: *agent_id,
+                    cwd: cwd.clone(),
+                })
+            }
+            _ => None,
+        };
+        std::iter::once(self.start).chain(folder)
+    }
 }
 
 /// What a decoded event says of its transcript's session.
@@ -401,7 +435,7 @@ mod tests {
         assert_eq!(head.label.as_deref(), Some("t·Ship it"));
 
         // The title slot exists but is EMPTY (omp's subagents, forever): the head
-        // read must fall through to the cwd-basename deriver, not name it "".
+        // read must leave the name to the path or the folder, not name it "".
         let empty =
             "{\"type\":\"title\",\"title\":\"\"}\n{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
         let head = extract_head_fields(

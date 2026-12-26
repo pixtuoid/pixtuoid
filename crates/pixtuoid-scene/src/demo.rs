@@ -197,14 +197,14 @@ impl Actor {
     pub fn spell(&self, at: Duration, calls: u32, tools: &[&str]) -> Vec<Cue> {
         (0..calls)
             .zip(tools.iter().cycle())
-            .flat_map(|(k, tool)| self.call(at + CALL * k, CALL, Self::generic(tool)))
+            .flat_map(|(k, tool)| self.call(at + CALL * k, CALL, (*tool).into()))
             .collect()
     }
 
     /// A `tool` call parked on a permission prompt from `at` until it ends
     /// `held` later.
     pub fn wait(&self, at: Duration, held: Duration, tool: &str) -> [Cue; 3] {
-        let [start, end] = self.call(at, held, Self::generic(tool));
+        let [start, end] = self.call(at, held, tool.into());
         let ask = self.cue(
             at,
             self.lifecycle,
@@ -217,8 +217,7 @@ impl Actor {
         [start, ask, end]
     }
 
-    /// A subagent dispatch running from `at` for `held`: the typed Task no
-    /// tool display can spell.
+    /// A subagent dispatch running from `at` for `held`.
     pub fn delegate(&self, at: Duration, held: Duration) -> [Cue; 2] {
         self.call(at, held, ToolDetail::Task)
     }
@@ -262,12 +261,6 @@ impl Actor {
             at,
             transport,
             event,
-        }
-    }
-
-    fn generic(tool: &str) -> ToolDetail {
-        ToolDetail::Generic {
-            display: tool.to_owned(),
         }
     }
 

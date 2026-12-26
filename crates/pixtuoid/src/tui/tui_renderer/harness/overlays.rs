@@ -513,7 +513,7 @@ fn hovered_running_agent_tooltip_shows_state_and_detail() {
     let mut a = running(
         "/ttA/0.jsonl",
         0,
-        "Edit src/lib.rs",
+        "Edit: src/lib.rs",
         t0() - Duration::from_secs(600),
     );
     a.running_ms = 120_000; // 120s running over a 600s session ⇒ 20%
@@ -540,7 +540,7 @@ fn a_hovered_agents_tooltip_shows_model_and_fresh_effort() {
     let mut a = running(
         "/effort/0.jsonl",
         0,
-        "Read src/main.rs",
+        "Read: src/main.rs",
         t0() - Duration::from_secs(30),
     );
     a.source = std::sync::Arc::from("claude-code");
@@ -550,7 +550,7 @@ fn a_hovered_agents_tooltip_shows_model_and_fresh_effort() {
     let plain = running(
         "/effort/1.jsonl",
         1,
-        "Read src/lib.rs",
+        "Read: src/lib.rs",
         t0() - Duration::from_secs(30),
     );
     let plain_id = plain.agent_id;
@@ -582,7 +582,7 @@ fn stale_effort_drops_off_the_dossier() {
     let mut a = running(
         "/effort/2.jsonl",
         0,
-        "Read src/main.rs",
+        "Read: src/main.rs",
         t0() - Duration::from_secs(30),
     );
     a.source = std::sync::Arc::from("claude-code");
@@ -613,7 +613,7 @@ fn hovered_agent_tooltip_shows_source_badge() {
     let mut a = running(
         "/badge/0.jsonl",
         0,
-        "Read src/main.rs",
+        "Read: src/main.rs",
         t0() - Duration::from_secs(30),
     );
     // The badge resolves the source id → `label_prefix` via the registry; use the
@@ -735,7 +735,7 @@ fn hovered_exiting_agent_tooltip_suppresses_meter() {
     let mut a = running(
         "/exM/0.jsonl",
         0,
-        "Edit src/lib.rs",
+        "Edit: src/lib.rs",
         t0() - Duration::from_secs(600),
     );
     a.running_ms = 120_000; // a 20% meter if it were NOT exiting
@@ -809,7 +809,7 @@ fn hovered_then_removed_agent_is_a_safe_noop() {
 #[test]
 fn a_still_floor_holds_its_wall_board_flap() {
     use pixtuoid_scene::anim::{FULL_TICK_MS, Motion};
-    let scene = scene_with(vec![running("/t/0.jsonl", 0, "Edit a.rs", t0())], 16);
+    let scene = scene_with(vec![running("/t/0.jsonl", 0, "Edit: a.rs", t0())], 16);
     let board_at = |motion, at| {
         let mut r = build(120, 40, vec![]);
         r.set_motion(motion);
