@@ -427,10 +427,11 @@ mod controller_tests {
         assert!(!k.c.no_output(t0));
         k.c.handle().no_output.store(true, Ordering::Relaxed);
         k.c.tick(t0);
-        let faded = Duration::from_millis(FLASH_MS as u64 + 50);
-        let shown = t0 + faded;
+        let flash = Duration::from_millis(FLASH_MS as u64);
+        let shown = t0 + flash;
         assert!(k.c.no_output(shown), "a hidden window's tick keeps it");
-        assert!(!k.c.no_output(shown + faded));
+        assert!(k.c.no_output(shown + flash - Duration::from_millis(1)));
+        assert!(!k.c.no_output(shown + flash));
     }
 
     /// A config the save refuses to rewrite fails each save, which says so.
