@@ -529,7 +529,8 @@ fn low_moon(day: u32, buf_w: u16, top_wall_h: u16) -> Option<(u32, crate::celest
         if !low || sky.nightfall() < 1.0 {
             return None;
         }
-        crate::celestial::Disc::of(&sky, window_run(0..buf_w), top_wall_h).map(|d| (h, d))
+        crate::celestial::Disc::of(&sky, bare_wall(buf_w, top_wall_h).bays_span(), top_wall_h)
+            .map(|d| (h, d))
     })
 }
 

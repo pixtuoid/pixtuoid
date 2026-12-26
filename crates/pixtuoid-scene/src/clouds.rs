@@ -775,7 +775,7 @@ impl MassRaster {
 /// Every input it reads is here, quantized, so a cached raster is the one an
 /// uncached frame would draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct RasterKey {
+pub(crate) struct RasterKey {
     weather: Weather,
     id: usize,
     span: u16,
@@ -784,6 +784,15 @@ struct RasterKey {
     share: u8,
     lit_from: u8,
     light: LightKey,
+}
+
+#[cfg(test)]
+impl RasterKey {
+    /// Whether its mass is one of `before`'s, with only where it is lit from moved.
+    pub(crate) fn relit_from(self, before: &[Self]) -> bool {
+        let lit_from = self.lit_from;
+        (before.iter()).any(|&b| b.lit_from != lit_from && Self { lit_from, ..b } == self)
+    }
 }
 
 /// The light a mass's bands are cut under, in [`LIGHT_STEPS`].
@@ -856,8 +865,8 @@ impl CloudCache {
     }
 
     #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.entries.len()
+    pub(crate) fn keys(&self) -> Vec<RasterKey> {
+        self.entries.iter().map(|(&key, _)| key).collect()
     }
 
     fn get_or_draw(
@@ -876,18 +885,18 @@ impl CloudCache {
 #[derive(Debug)]
 pub(crate) struct WindowRun {
     pub(crate) span: u16,
-    pub(crate) h: u16,
+    pub(crate) glass_h: u16,
     /// The columns of it the windows' bays span, which the sky's bodies cross.
     pub(crate) bays: Range<u16>,
 }
 
 impl WindowRun {
     pub(crate) fn of(wall: &crate::outside::Wall) -> Self {
-        let (run, h) = wall.glass();
+        let (run, glass_h) = wall.glass();
         let bays = wall.bays_span();
         Self {
             span: run.end - run.start,
-            h,
+            glass_h,
             bays: bays.start.saturating_sub(run.start)..bays.end.saturating_sub(run.start),
         }
     }
@@ -944,8 +953,12 @@ impl Clouds {
 
     /// The clouds of `sky`, `secs` into their drift, their masses not yet
     /// drawn, and each mass with the key its bands are drawn under.
-    fn plan(sky: &Sky, secs: f64, glass: &WindowRun, d: Density) -> (Self, Vec<(Mass, RasterKey)>) {
-        let (span, glass_h) = (glass.span, glass.h);
+    fn plan(sky: &Sky, secs: f64, run: &WindowRun, d: Density) -> (Self, Vec<(Mass, RasterKey)>) {
+        let &WindowRun {
+            span,
+            glass_h,
+            ref bays,
+        } = run;
         let (span_f, glass_h_f) = (f32::from(span), f32::from(glass_h));
         let weather = sky.weather();
         let (light, shares) = Self::keyed(sky);
@@ -953,7 +966,7 @@ impl Clouds {
         let sunset = dequantize(light.sunset, LIGHT_STEPS);
         let day = (1.0 - night - sunset).max(0.0);
         let lighting = Lighting::mixed(day, sunset, night);
-        let light_x = crate::celestial::across(&glass.bays, sky.body().light_from);
+        let light_x = crate::celestial::across(bays, sky.body().light_from);
         let heavy = dequantize(light.heaviness, LIGHT_STEPS);
         let tones = weather
             .parts(Element::Cloud)
@@ -1017,18 +1030,18 @@ impl Clouds {
         (clouds, planned)
     }
 
-    /// The clouds of `outlook` over `glass`, drawn on a grid `d` to the unit;
+    /// The clouds of `outlook` over `run`, drawn on a grid `d` to the unit;
     /// `cache` keeps the masses' bands across frames, and an empty one draws them
     /// afresh.
     pub(crate) fn of(
         outlook: &crate::atmosphere::Outlook,
-        glass: &WindowRun,
+        run: &WindowRun,
         d: Density,
         panes: &[Range<u16>],
         cache: &mut CloudCache,
     ) -> Self {
-        let (span_f, glass_h_f) = (f32::from(glass.span), f32::from(glass.h));
-        let (mut clouds, planned) = Self::plan(outlook.sky(), secs(outlook.beat()), glass, d);
+        let (span_f, glass_h_f) = (f32::from(run.span), f32::from(run.glass_h));
+        let (mut clouds, planned) = Self::plan(outlook.sky(), secs(outlook.beat()), run, d);
         let mut drawn: Vec<_> = planned
             .into_iter()
             .map(|(mass, key)| {
@@ -1058,12 +1071,7 @@ impl Clouds {
     /// it does. Its budget is a frame's, so every painted frame calls it.
     /// A mass's `lit_from` steps on its own as it passes the sun or moon, so the
     /// frame that step lands in draws it.
-    pub(crate) fn draw_ahead(
-        moment: &Moment,
-        glass: &WindowRun,
-        d: Density,
-        cache: &mut CloudCache,
-    ) {
+    pub(crate) fn draw_ahead(moment: &Moment, run: &WindowRun, d: Density, cache: &mut CloudCache) {
         let _ahead = tracing::trace_span!("clouds.ahead").entered();
         let mut budget = if std::mem::take(&mut cache.warming) {
             usize::MAX
@@ -1079,13 +1087,13 @@ impl Clouds {
                 continue;
             }
             was = keyed;
-            let (next, planned) = Self::plan(&sky, secs(timing.beat), glass, d);
+            let (next, planned) = Self::plan(&sky, secs(timing.beat), run, d);
             for (mass, key) in planned {
                 if budget == 0 {
                     return;
                 }
                 if !cache.holds(key) {
-                    cache.get_or_draw(key, || next.draw(&mass, f32::from(glass.h)));
+                    cache.get_or_draw(key, || next.draw(&mass, f32::from(run.glass_h)));
                     budget -= 1;
                 }
             }
@@ -1774,7 +1782,7 @@ mod tests {
     const RUN: &[Range<u16>] = std::slice::from_ref(&WHOLE_RUN);
     const GLASS: WindowRun = WindowRun {
         span: SPAN,
-        h: GLASS_H,
+        glass_h: GLASS_H,
         // The door's slot, east of the last window, is run without a bay.
         bays: 0..SPAN - crate::layout::WINDOW_W,
     };
@@ -1824,7 +1832,8 @@ mod tests {
     }
 
     /// A cache warmed before the first frame draws all of that frame's
-    /// `AHEAD`, so a transition's step landing within it draws nothing on demand.
+    /// `AHEAD`, so a transition's step landing within it draws nothing on demand
+    /// but a mass whose `lit_from` has just stepped.
     #[test]
     fn a_warmed_cache_draws_the_first_second_ahead() {
         use crate::sky::WeatherPolicy;
@@ -1851,16 +1860,17 @@ mod tests {
             &mut cache,
         );
         Clouds::draw_ahead(&moment_at(0), &GLASS, test_density(4), &mut cache);
+        let planned = |moment: &Moment| -> Vec<RasterKey> {
+            let secs = secs(moment.timing.beat);
+            let (_, planned) = Clouds::plan(&moment.sky, secs, &GLASS, test_density(4));
+            planned.into_iter().map(|(_, key)| key).collect()
+        };
         for n in 1..AHEAD_FRAMES {
             let moment = moment_at(n);
-            let (_, planned) = Clouds::plan(
-                &moment.sky,
-                secs(moment.timing.beat),
-                &GLASS,
-                test_density(4),
-            );
+            let before = planned(&moment_at(n - 1));
             assert!(
-                planned.iter().all(|&(_, key)| cache.holds(key)),
+                (planned(&moment).into_iter())
+                    .all(|key| cache.holds(key) || key.relit_from(&before)),
                 "frame {n} drew on demand"
             );
             Clouds::of(
@@ -1949,14 +1959,14 @@ mod tests {
                 .take(1)
                 .collect(),
         };
-        let glass = WindowRun::of(&wall());
+        let run = WindowRun::of(&wall());
         for motion in [Motion::Full, Motion::Calm] {
             for (start, policy, length) in windows {
                 let timing = |n: u32| motion.timing(start - AHEAD + PAINT_FRAME * n);
                 let planned = |n: u32| -> Vec<RasterKey> {
                     let timing = timing(n);
                     let sky = Sky::at(timing, policy);
-                    let (_, planned) = Clouds::plan(&sky, secs(timing.beat), &glass, d);
+                    let (_, planned) = Clouds::plan(&sky, secs(timing.beat), &run, d);
                     planned.into_iter().map(|(_, key)| key).collect()
                 };
                 // Only a frame within `AHEAD` of a step, where the plan
@@ -1986,12 +1996,7 @@ mod tests {
                     let (stepped, missing): (Vec<_>, Vec<_>) = planned(n)
                         .into_iter()
                         .filter(|&key| !cache.clouds.holds(key))
-                        .partition(|&key| {
-                            (before.iter()).any(|&b| {
-                                let lit_from = key.lit_from;
-                                b.lit_from != lit_from && RasterKey { lit_from, ..b } == key
-                            })
-                        });
+                        .partition(|&key| key.relit_from(&before));
                     let drawn = draws(|| {
                         cache.views(
                             &moment,

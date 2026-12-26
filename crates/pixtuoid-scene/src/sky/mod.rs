@@ -888,8 +888,8 @@ impl Sky {
 
     /// How much of dawn's or dusk's colour the sky holds, 0..=1, as far as the
     /// weather lets the disc through: all of it with the sun on the horizon, fading
-    /// by noon on one side and through [`nightfall`] on the other. Never off the
-    /// moon, which is as warm when it is down.
+    /// by noon on one side and through [`nightfall`] on the other. Never the
+    /// moon's own warmth, which is full whenever the moon is down.
     pub(crate) fn twilight(&self) -> f32 {
         let afterglow = match self.body.kind {
             BodyKind::Sun => self.body.warmth,
