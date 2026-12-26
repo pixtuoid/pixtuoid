@@ -159,7 +159,7 @@ pub struct Driven {
     /// into `scene` on their own channel, never through the reducer.
     pub presence: Vec<PresenceMsg>,
     /// The index in `events` of each event of a SEED, a start and the folder
-    /// its head names: it stands in for the watcher's registration, not the
+    /// a read last named: it stands in for the watcher's registration, not the
     /// wire's own output. A census reports [`Self::wire_events`]: the start
     /// registers a slot unconditionally, so counting it scores garbage 1/1.
     pub(crate) seeds: Vec<usize>,

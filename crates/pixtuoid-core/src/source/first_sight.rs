@@ -82,7 +82,7 @@ impl Registration {
         }
     }
 
-    /// Its start, then the folder it starts in, when known: a hook can have made
+    /// Its start, then that start's folder again, when known: a hook can have made
     /// the slot first, in the folder a `cd` took Claude Code to
     /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
     /// a start never replaces.

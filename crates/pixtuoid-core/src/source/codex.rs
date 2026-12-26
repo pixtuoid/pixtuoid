@@ -429,9 +429,11 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
             }
         }
         // Where Codex itself takes a thread's folder from
-        // (https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/state/src/extract.rs#L175-L184):
-        // a resume elsewhere writes one and no second `session_meta`, and a
-        // fork's own follows the lines it copied from its parent.
+        // (https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/state/src/extract.rs#L175-L184),
+        // the last one: a resume elsewhere writes one and no second
+        // `session_meta` (`core/src/session/mod.rs:2065-2083` and
+        // `rollout/src/recorder.rs:1001-1015` there), and a fork's own follows
+        // the lines it copied from its parent (`core/src/session/mod.rs:2130-2139`).
         (EVENT_MSG, i) if EM_SETTINGS.contains(&i) => {
             required(SOURCE_NAME, i, "thread_settings", |k| {
                 payload?.get(k)?.as_object()

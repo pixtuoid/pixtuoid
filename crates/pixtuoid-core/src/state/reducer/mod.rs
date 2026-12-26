@@ -172,10 +172,10 @@ fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
     }
 }
 
-/// Take `slot` to `cwd`, and its name too unless a rename gave it. One already
-/// there keeps what it registered with, a folder without a last part's number
-/// included.
+/// Take `slot` to `cwd`, and its name too unless a rename gave it.
 fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
+    // `/` has no last part to name a desk by, so taking it again would cost the
+    // desk the number and the early sweep it registered with.
     if *slot.cwd == *cwd {
         return;
     }

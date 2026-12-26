@@ -283,11 +283,11 @@ async fn a_moved_copilot_session_goes_by_its_new_folder() {
     handle.abort();
 }
 
-/// `id`'s desk alone in the office, as a hook run in `cwd` seats it.
-fn seat_by_hook(fold: &mut Watched, id: AgentId, source: &str, cwd: &str) {
+/// `id`'s desk alone in the office, as a Claude Code hook run in `cwd` seats it.
+fn seat_by_hook(fold: &mut Watched, id: AgentId, cwd: &str) {
     let hook = AgentEvent::Identity {
         agent_id: id,
-        source: source.into(),
+        source: "claude-code".into(),
         session_id: "ses".into(),
         cwd: Some(cwd.into()),
         pid: None,
@@ -305,8 +305,10 @@ fn codex_settings_line(thread: &str, cwd: &str) -> serde_json::Value {
         "thread_settings": {"cwd": cwd}}})
 }
 
-/// A resume saves the settings it runs on before any prompt, and no second head
-/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/mod.rs#L2065-L2083>).
+/// A resume elsewhere saves its changed settings before any prompt
+/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/mod.rs#L2065-L2083>)
+/// and writes no second head
+/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/recorder.rs#L1001-L1015>).
 #[tokio::test]
 async fn a_codex_session_resumed_elsewhere_goes_by_the_folder_it_runs_in() {
     use crate::{codex_meta_line, codex_watcher, codex_work_line};
@@ -386,7 +388,7 @@ async fn a_desk_a_hook_put_in_another_folder_goes_by_its_transcripts() {
     let handle = tokio::spawn(async move { watcher.run(tx).await });
     let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
     for (case, line) in [("a first sight", "one"), ("a swept desk", "two")] {
-        seat_by_hook(&mut fold, id, "claude-code", "/work/repo/sub");
+        seat_by_hook(&mut fold, id, "/work/repo/sub");
         append(&path, &format!("{}\n", call(line)));
         fold.until(case, starts_call(line)).await;
         let slot = &fold.scene.agents[&id];
