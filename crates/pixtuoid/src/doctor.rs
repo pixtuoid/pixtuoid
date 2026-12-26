@@ -381,13 +381,6 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
     } else {
         ink.dim(&conn)
     };
-    let state = if !row.has_target {
-        "transcript-only"
-    } else if !row.cli_present {
-        "not installed"
-    } else {
-        "installed"
-    };
     // The RAW probe string, not a lossy reformat (hermes's `Hermes Agent v0.22.2
     // (2026.9.24) · …` isn't semver); skew against the verified anchor is the
     // `versions` category's job.
@@ -397,14 +390,16 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
         InstalledVersion::Unknown(why) => ink.dim(&format!("unknown ({why})")),
     };
     let mut out = format!(
-        "{DETAIL_INDENT}{} {}\u{b7}{:<SOURCE_W$} {} {:<15} {}",
+        "{DETAIL_INDENT}{} {}\u{b7}{:<SOURCE_W$} {} {}",
         verdict_glyph(row, ink),
         row.desc.label_prefix,
         row.desc.name,
         conn,
-        state,
         version
     );
+    if !row.has_target {
+        out.push_str(" \u{b7} transcript-only");
+    }
     // Each HARD issue, `issues` and `by_hand`, is stripped where it is minted (a
     // target's `verify_schema`, or `install::verify_target`), so it prints as is;
     // `notes` carry error chains that relay a host CLI's own output, so they are
@@ -1897,7 +1892,7 @@ mod tests {
         ]));
         assert!(
             out.contains(&format!(
-                "\n      ✓ cc\u{b7}claude-code   connected    installed       {}\n",
+                "\n      ✓ cc\u{b7}claude-code   connected    {}\n",
                 registered("claude-code").verified_version
             )),
             "every source keeps its row, healthy or not: {out}"
@@ -2547,17 +2542,7 @@ mod tests {
         };
         let ink = Ink { on: false };
         let c = format_doctor_row(&clean, &ink);
-        assert!(c.contains("codex") && c.contains("connected") && c.contains("installed"));
-        assert!(c.contains("2.0.0"));
-        assert!(
-            c.starts_with("      \u{2713}"),
-            "sound row leads with ✓: {c}"
-        );
-        assert!(!c.contains('\n'), "a healthy row has no reason line: {c}");
-        assert!(
-            !c.to_lowercase().contains("broken"),
-            "a sound install must not say broken: {c}"
-        );
+        assert_eq!(c, "      \u{2713} cx\u{b7}codex         connected    2.0.0");
 
         let drifted = DoctorSourceRow {
             desc: registered("copilot"),
@@ -2576,7 +2561,7 @@ mod tests {
         };
         let d = format_doctor_row(&drifted, &ink);
         assert!(d.starts_with("      !"), "a drifting row leads with !: {d}");
-        assert!(d.contains("transcript-only"), "{d}");
+        assert!(d.contains("1.1.0 \u{b7} transcript-only\n"), "{d}");
         assert!(
             !d.contains("verified"),
             "skew prose left the row for the versions category: {d}"
@@ -2834,16 +2819,10 @@ mod tests {
                 drift: LogScanResult::default(),
             },
         };
-        let s = format_doctor_row(&row, &Ink { on: false });
-        assert!(
-            s.starts_with("      \u{25cb}"),
-            "installable-not-connected leads with ○: {s}"
+        assert_eq!(
+            format_doctor_row(&row, &Ink { on: false }),
+            "      \u{25cb} cc\u{b7}claude-code   disconnected unknown"
         );
-        assert!(
-            s.contains("disconnected"),
-            "connected:false → disconnected: {s}"
-        );
-        assert!(!s.contains('\n'), "no problem → single line: {s}");
     }
 
     /// Copilot CLI's flag outlives its folder.
@@ -2854,19 +2833,6 @@ mod tests {
         let s = format_doctor_row(&row, &Ink { on: false });
         assert!(s.contains(" no CLI "), "{s}");
         assert!(!s.contains("connected"), "{s}");
-    }
-
-    #[test]
-    fn a_row_says_not_installed_only_of_a_cli_this_machine_lacks() {
-        for cli_present in [true, false] {
-            let mut row = summary_row("claude-code");
-            row.connected = false;
-            row.hooks_installed = false;
-            row.cli_present = cli_present;
-            row.diag.install = None;
-            let s = format_doctor_row(&row, &Ink { on: false });
-            assert_eq!(s.contains("not installed"), !cli_present, "{s}");
-        }
     }
 
     #[test]
