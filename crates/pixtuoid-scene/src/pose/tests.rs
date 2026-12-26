@@ -1616,11 +1616,7 @@ impl Hand {
 
     /// Lifted by its feet, as drawn.
     fn lift(&mut self) {
-        let tl = self.drawn.expect("drawn to be lifted");
-        let at = Point {
-            x: tl.x + crate::layout::CHARACTER_SPRITE_W / 2,
-            y: tl.y + crate::layout::UPRIGHT_Y_OFF,
-        };
+        let at = self.feet();
         self.grip(crate::interact::Gesture::Lift {
             figure: crate::interact::Figure::Agent(self.id),
             at,
