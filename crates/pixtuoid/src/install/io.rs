@@ -331,14 +331,15 @@ impl std::error::Error for ConfigBusy {}
 
 /// `e`'s chain as the user who asked for the change reads it: after a
 /// [`ConfigBusy`], that asking again works once the other pixtuoid finishes,
-/// which a caller that retries on its own must not say.
+/// which a caller that retries on its own must not say. TOML's error text ends in
+/// a line break, dropped here, as the Sources panel would paint it as a row.
 pub(crate) fn failure_reason(e: &anyhow::Error) -> String {
     let retry = if e.downcast_ref::<ConfigBusy>().is_some() {
         "; try again once it finishes"
     } else {
         ""
     };
-    format!("{e:#}{retry}")
+    format!("{}{retry}", format!("{e:#}").trim_end())
 }
 
 fn create_parent(target: &Path) -> Result<()> {
@@ -477,7 +478,7 @@ impl HostCli {
     }
 
     /// [`Self::run`] under `limit`.
-    fn run_within(self, args: &[&std::ffi::OsStr], limit: Duration) -> Result<String> {
+    pub(crate) fn run_within(self, args: &[&std::ffi::OsStr], limit: Duration) -> Result<String> {
         let Self { command, .. } = self;
         let cli = self.require()?;
         // The real CLI would register and remove plugins in the developer's own
@@ -513,9 +514,14 @@ impl HostCli {
     }
 }
 
-/// How long a host CLI may run before it is killed: two of Claude Code's own
-/// marketplace git timeouts, a refresh and the re-clone that follows its
-/// failure (`CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS`,
+/// How long a check's run may take, a shim's, a CLI's `--version` or its plugin
+/// list: far past the shim's own send bound, whose clock starts only once it runs,
+/// since a first launch can stall in the OS before that.
+pub(crate) const CHECK_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long each run of a host CLI may take in a change to its plugins: two of
+/// Claude Code's own marketplace git timeouts, a refresh and the re-clone that
+/// follows its failure (`CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS`,
 /// `CLAUDE_CODE_PLUGIN_KEEP_MARKETPLACE_ON_FAILURE`:
 /// <https://code.claude.com/docs/en/env-vars>), so a slow network fails in its
 /// own words first.

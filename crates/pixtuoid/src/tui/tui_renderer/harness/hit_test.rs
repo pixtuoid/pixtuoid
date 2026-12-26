@@ -397,13 +397,13 @@ where
     let click = |r: &mut TuiRenderer<B>,
                  ui: &mut crate::panels::ui_state::UiState,
                  at,
-                 focus: fn(&AgentSlot),
+                 focus: fn(&SceneState, &AgentSlot),
                  now| {
         crate::tui::handle_mouse_event(
             event(MouseEventKind::Down(MouseButton::Left), at),
             ui,
             r,
-            click_cx(&scene, |_| panic!("a press acts on nothing")),
+            click_cx(&scene, |_, _| panic!("a press acts on nothing")),
             now,
         );
         crate::tui::handle_mouse_event(
@@ -433,7 +433,7 @@ where
     assert_eq!(names(r), pets, "premise: a click there pets the cat");
     assert_eq!(names(r), pets, "premise: and naming it records nothing");
     let mut pet = |r: &mut TuiRenderer<B>, at| {
-        click(r, &mut ui, on_pet, |_| panic!("the pet is no agent"), at);
+        click(r, &mut ui, on_pet, |_, _| panic!("the pet is no agent"), at);
         names(r)
     };
     assert_eq!(pet(r, now), None, "the click pets the cat: it purrs");
@@ -450,7 +450,7 @@ where
             event(kind, at),
             ui,
             r,
-            click_cx(&scene, |_| panic!("a drag focuses nothing")),
+            click_cx(&scene, |_, _| panic!("a drag focuses nothing")),
             now,
         );
     };
@@ -547,7 +547,7 @@ fn a_petting_upstairs_leaves_the_pet_downstairs_to_pet() {
             },
             &mut ui,
             &mut r,
-            click_cx(&scene, |_| panic!("the cat is no agent")),
+            click_cx(&scene, |_, _| panic!("the cat is no agent")),
             now,
         );
     }
@@ -590,7 +590,7 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
     let frame = |r: &mut TuiRenderer<TestBackend>,
                  ui: &mut crate::panels::ui_state::UiState,
                  at: SystemTime| {
-        r.set_frames(ui.build_frames(at, &scene, &[]), at);
+        r.set_frames(ui.build_frames(at, &scene, &[], false), at);
         r.render(&scene, at).unwrap();
     };
     let send = |r: &mut TuiRenderer<TestBackend>,
@@ -606,7 +606,7 @@ fn a_panel_opened_mid_carry_still_sets_the_figure_down() {
             },
             ui,
             r,
-            click_cx(&scene, |_| panic!("nothing under a panel focuses")),
+            click_cx(&scene, |_, _| panic!("nothing under a panel focuses")),
             now,
         );
     };

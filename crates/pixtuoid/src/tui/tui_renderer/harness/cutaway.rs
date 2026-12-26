@@ -2008,7 +2008,7 @@ fn press(
     path: &Path,
     code: crossterm::event::KeyCode,
 ) {
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
     let action = crate::panels::dispatch_key(
         code,
         crossterm::event::KeyModifiers::NONE,
@@ -2024,7 +2024,7 @@ fn press(
     let mut audio_ctl = crate::audio::AudioController::new_with(
         crate::config::AudioConfig {
             muted: true,
-            volume: 1.0,
+            volume: 100,
         },
         saves.clone(),
         no_respawn,
@@ -2041,7 +2041,7 @@ fn press(
             now: t0(),
             respawn: no_respawn,
             saves: &saves,
-            focus: |_| panic!("a look key focuses nothing"),
+            focus: |_, _| panic!("a look key focuses nothing"),
             job_tx: &tokio::sync::mpsc::unbounded_channel().0,
             run_job: |_| panic!("a look key changes no source"),
         },

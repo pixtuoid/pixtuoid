@@ -1544,8 +1544,8 @@ mod tests {
         let step = |id| by_source(id).and_then(Target::step);
         let dsh = step("dsh").expect("dsh needs a restart step");
         assert!(
-            dsh.contains("restart") && dsh.contains("web"),
-            "non-web profiles compose patches once at boot; web hot-reloads — got {dsh:?}"
+            dsh.contains("restart") && dsh.contains("web") && dsh.contains("first connect"),
+            "web hot-reloads the patch a first connect writes, never the plugin file — got {dsh:?}"
         );
 
         let codex = step("codex").expect("codex needs a trust step");
@@ -1580,6 +1580,41 @@ mod tests {
             );
         }
         assert!(step("not-a-source").is_none());
+    }
+
+    /// A device cuts the text it reads, so a step longer than that cap loses its
+    /// end there.
+    #[cfg(feature = "serve")]
+    #[test]
+    fn every_targets_step_reaches_a_device_whole() {
+        use pixtuoid_core::remote::Answer;
+        let replaced = PluginWrite {
+            written: true,
+            replaced: true,
+        };
+        let mut cut = Vec::new();
+        for t in install::TARGETS {
+            // OpenClaw words one step per config, the others one for any.
+            for primary in ["{}", RELOAD_OFF] {
+                let Some(step) = t.step_after(primary, false, replaced) else {
+                    continue;
+                };
+                let report = InstallReport {
+                    outcome: InstallOutcome::Installed,
+                    path_warning: false,
+                    step: Some(step),
+                };
+                let made = connected_change(t.core_source, ConnectOutcome::Installed(report));
+                let line = serde_json::to_string(&Answer::Changed(made.into_changed())).unwrap();
+                let Some(Answer::Changed(read)) = Answer::from_line(line.as_bytes()) else {
+                    panic!("a change's answer: {line}");
+                };
+                if read.notes() != [step] {
+                    cut.push((t.name, read.notes()));
+                }
+            }
+        }
+        assert!(cut.is_empty(), "{cut:#?}");
     }
 
     #[test]

@@ -54,19 +54,27 @@ pub fn run() -> Result<()> {
                  --headless` for a text summary."
             ),
         }
+        // The office would be drawn into the file or pipe, over a blank terminal.
+        if !std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+            anyhow::bail!(
+                "stdout is not a terminal, so there is nowhere to draw the office. Run \
+                 pixtuoid in a terminal (over ssh, `ssh -t`), or use `pixtuoid run \
+                 --headless` for a text summary."
+            );
+        }
     }
 
     // Rather than guess truecolor from a $TERM allowlist, ASK the terminal
     // (DECRQSS) when $COLORTERM hasn't declared it, and only WARN — never gate on
     // Unix (Windows hard-gates VT separately in `tui::mod`).
-    // $PIXTUOID_NO_TRUECOLOR_WARN is the escape hatch for a terminal we can't
+    // `NO_WARN_ENV` is the escape hatch for a terminal we can't
     // auto-detect. The query runs only inside `warn_zone`, so a healthy truecolor
     // session pays nothing.
     if crate::term::warn_zone(
         is_run_tui,
         std::io::IsTerminal::is_terminal(&std::io::stderr()),
         pixtuoid_core::platform::text_env("COLORTERM").as_deref(),
-        pixtuoid_core::platform::text_env("PIXTUOID_NO_TRUECOLOR_WARN").as_deref(),
+        pixtuoid_core::platform::text_env(crate::term::NO_WARN_ENV).as_deref(),
     ) && crate::term::query_truecolor().warrants_warning()
     {
         let _ = writeln!(
@@ -74,8 +82,8 @@ pub fn run() -> Result<()> {
             "⚠ pixtuoid: your terminal didn't confirm truecolor support — the \
              pixel-art office renders in 24-bit color and may look wrong. Use a \
              truecolor terminal (Windows Terminal, iTerm2, Ghostty, Alacritty, kitty, \
-             WezTerm), run `pixtuoid doctor` to check, or set \
-             PIXTUOID_NO_TRUECOLOR_WARN=1 to silence."
+             WezTerm), run `pixtuoid doctor` to check, or set {}=1 to silence.",
+            crate::term::NO_WARN_ENV
         );
     }
     let file_log = is_run_tui || matches!(&cmd, Cmd::Floating { .. });
@@ -245,14 +253,13 @@ fn build_run_config(
     let cfg_path = config::config_path();
     let mut cfg_warnings = Vec::new();
     let (cfg, load_degraded) = config::load_with_status(&cfg_path, &mut cfg_warnings);
-    let theme = config::resolve_theme(&cfg, cli_paint.theme.as_deref(), &mut cfg_warnings)?;
-    let desk_cap = config::resolve_desk_cap(&cfg, cli_max_desks, &mut cfg_warnings);
-    let pets = config::resolve_pets(&cfg, &mut cfg_warnings);
-    let look = crate::graphics::LookChoice::new(
-        config::resolve_look(&cfg, cli_look.look, &mut cfg_warnings),
-        cli_look.protocol,
-    );
-    let motion = config::resolve_motion(&cfg, &mut cfg_warnings);
+    let settings = config::resolve(
+        &cfg,
+        cli_paint.theme.as_deref(),
+        cli_max_desks,
+        cli_look.look,
+        &mut cfg_warnings,
+    )?;
     let connected = sources::connected(&cfg);
     let first_run = sources::is_first_run(&connected, load_degraded);
     converge_and_report(
@@ -268,19 +275,19 @@ fn build_run_config(
     );
     Ok(runtime::RunConfig {
         socket,
-        desk_cap,
+        desk_cap: settings.desk_cap,
         headless,
         config_path: cfg_path,
-        theme,
-        pets,
+        theme: settings.theme,
+        pets: settings.pets,
         connected,
         log: crate::run_log::LogLocation::from_env(),
         drift,
         first_run,
-        audio: config::resolve_audio(&cfg),
-        look,
-        motion,
-        floating: config::resolve_floating(&cfg),
+        audio: settings.audio,
+        look: crate::graphics::LookChoice::new(settings.look, cli_look.protocol),
+        motion: settings.motion,
+        floating: settings.floating,
     })
 }
 

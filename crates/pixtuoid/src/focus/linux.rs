@@ -9,9 +9,6 @@
 //! its terminal emulator does. GNOME Wayland forbids focus-steal by design —
 //! every channel simply fails there → the caller's silent no-op, per the ONE
 //! failure rule.
-//!
-//! The walk logic is tested in `focus::tests`, the channel choice and niri's
-//! window lookup here.
 
 use super::ProcessTable;
 
@@ -165,16 +162,23 @@ pub(crate) fn activate_os(pid: i32) -> bool {
             let criteria = format!("[pid={pid}] focus");
             run_detached("swaymsg", &[criteria.as_str()])
         }
-        LinuxFocusChannel::Hyprland => {
-            let target = format!("pid:{pid}");
-            run_detached("hyprctl", &["dispatch", "focuswindow", target.as_str()])
-        }
+        LinuxFocusChannel::Hyprland => run_detached("hyprctl", &["dispatch", &hyprland_focus(pid)]),
         LinuxFocusChannel::Niri => niri_window_id(pid).is_some_and(|id| {
             let id = id.to_string();
             run_detached("niri", &["msg", "action", "focus-window", "--id", &id])
         }),
         LinuxFocusChannel::X11 => x11_activate(pid).unwrap_or(false),
     }
+}
+
+/// The Lua `hyprctl dispatch` evaluates
+/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/advanced-configuration/using-hyprctl.md#dispatch>)
+/// to focus `pid`'s window: the `focus({ window })` dispatcher
+/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/core/dispatchers.md?plain=1#L66>)
+/// with a `pid:` selector
+/// (<https://github.com/hyprwm/hyprland-wiki/blob/b557374bff4633fb168f961483529440020d1de3/content/configuring/selectors.md#window-selector>).
+fn hyprland_focus(pid: i32) -> String {
+    format!("hl.dsp.focus({{ window = \"pid:{pid}\" }})")
 }
 
 /// Run a compositor IPC command with EVERY stdio stream nulled, and report
@@ -246,6 +250,14 @@ mod tests {
         let windows: serde_json::Value = serde_json::from_str(NIRI_WINDOWS).unwrap();
         assert_eq!(niri_window_of(&windows, 4242), None);
         assert_eq!(niri_window_of(&serde_json::json!({"Err": "x"}), 4242), None);
+    }
+
+    #[test]
+    fn hyprland_is_asked_in_lua_for_the_pids_window() {
+        assert_eq!(
+            hyprland_focus(4242),
+            r#"hl.dsp.focus({ window = "pid:4242" })"#
+        );
     }
 
     #[test]

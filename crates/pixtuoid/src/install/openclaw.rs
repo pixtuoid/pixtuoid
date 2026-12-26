@@ -481,10 +481,8 @@ fn restart_step(root: &Value) -> Option<&'static str> {
     // and reads every `gateway.reload.mode` but `off` as `hybrid`
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-settings.ts#L8),
     // so only `off` leaves a RUNNING gateway without pixtuoid's config changes.
-    (root["gateway"]["reload"]["mode"] == "off").then_some(
-        "openclaw.json `gateway.reload.mode = \"off\"`: a RUNNING gateway applies pixtuoid's \
-         changes only when restarted (`openclaw gateway restart`)",
-    )
+    (root["gateway"]["reload"]["mode"] == "off")
+        .then_some("`gateway.reload.mode = \"off\"`: changes wait for `openclaw gateway restart`")
 }
 
 /// Install-schema check — the "silent-dead source" detector. The shim path lives

@@ -10,7 +10,7 @@ use rodio::source::{LimitSettings, Source};
 
 use super::music::{self, MusicReader};
 
-pub(crate) trait AudioSink: Send {
+pub(crate) trait AudioSink {
     /// Start `stem` looping `samples` (mono f32 at [`pixtuoid_scene::audio::SAMPLE_RATE`]) at gain 0.
     fn start_loop(&mut self, stem: LoopStem, samples: Arc<Vec<f32>>);
     /// Play the music `reader` hands out, for the sink's whole life.
@@ -19,6 +19,10 @@ pub(crate) trait AudioSink: Send {
     fn set_loop_gain(&mut self, stem: LoopStem, gain: f32);
     /// Fire-and-forget: the one-shot is detached, never tracked.
     fn play_once(&mut self, samples: Arc<Vec<f32>>, gain: f32);
+    /// Whether the device went away, so nothing plays any more.
+    fn lost(&self) -> bool {
+        false
+    }
 }
 
 /// Records calls instead of making sound — the CI/test double.
@@ -139,37 +143,44 @@ fn bus(
     (mixer, limited(out))
 }
 
-/// The real device sink — rodio/cpal construction glue. Needs real audio hardware,
-/// so it has no unit tests.
+/// The real device sink — rodio/cpal construction glue. Opening one needs real
+/// audio hardware, so no unit test does.
 #[cfg(feature = "audio")]
 pub(crate) mod rodio_sink {
     use super::*;
+    #[cfg(target_os = "macos")]
+    use rodio::cpal::{
+        BufferSize, SupportedBufferSize,
+        traits::{DeviceTrait as _, HostTrait as _},
+    };
     use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
     pub(crate) struct RodioSink {
         // field order = drop order: players release before the device sink
         loops: HashMap<LoopStem, rodio::Player>,
         bus: rodio::mixer::Mixer,
         channels: rodio::ChannelCount,
+        lost: Arc<AtomicBool>,
         _stream: rodio::MixerDeviceSink,
     }
 
     impl RodioSink {
-        /// `None` when no output device is available (headless boxes) —
+        /// `None` when no output device opens (headless boxes) —
         /// callers degrade to silence, never error the office.
         pub(crate) fn open() -> Option<Self> {
-            // `open_default_sink` keeps rodio's full open FALLBACK (every other
-            // non-"null" output device, each retried across its configs); a
-            // hand-rolled `from_default_device().open_stream()` would silently drop
-            // that `.or_else` and go silent on hardware the fallback recovers.
-            // rodio's `tracing` feature routes a MID-SESSION stream error to
-            // `tracing::error!` instead of an `eprintln!` that would corrupt the TUI
-            // mid-altscreen. The device's own rate stays, though our sounds are
-            // `SAMPLE_RATE`: on macOS, opening at another rate reclocks the shared
-            // hardware for every app on it
-            // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/device.rs#L837-L849>).
-            let opened = with_stderr_silenced(rodio::DeviceSinkBuilder::open_default_sink);
-            match opened {
+            let lost = Arc::new(AtomicBool::new(false));
+            let tell = Arc::clone(&lost);
+            let on_error = move |e: rodio::cpal::Error| {
+                tracing::error!(error = %e, "audio: stream error");
+                // Not `StreamInvalidated`, which cpal sends on Windows whenever
+                // the default output changes, and plays on
+                // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/wasapi/stream.rs#L772-L778>).
+                if e.kind() == rodio::cpal::ErrorKind::DeviceNotAvailable {
+                    tell.store(true, Relaxed);
+                }
+            };
+            match with_stderr_silenced(|| open_default(on_error)) {
                 Ok(mut stream) => {
                     stream.log_on_drop(false);
                     let config = stream.config();
@@ -179,20 +190,78 @@ pub(crate) mod rodio_sink {
                         loops: HashMap::new(),
                         bus,
                         channels: config.channel_count(),
+                        lost,
                         _stream: stream,
                     })
                 }
                 Err(e) => {
-                    tracing::warn!(error = %e, "audio: no output device, running silent");
+                    // `?`: rodio's `Display` leaves out what the device refused
+                    // (rodio-0.23.0 `stream.rs:463-465`).
+                    tracing::warn!(error = ?e, "audio: no output opened, running silent");
                     None
                 }
             }
         }
     }
 
+    /// The default output, else the first other one that opens: rodio's
+    /// fallback, whose stream keeps rodio's own error callback, so its loss goes
+    /// unnoticed (rodio-0.23.0 `stream.rs:233-260`).
+    #[cfg(not(target_os = "macos"))]
+    fn open_default(
+        on_error: impl FnMut(rodio::cpal::Error) + Send + 'static,
+    ) -> Result<rodio::MixerDeviceSink, rodio::DeviceSinkError> {
+        rodio::DeviceSinkBuilder::from_default_device()
+            .and_then(|output| output.with_error_callback(on_error).open_stream())
+            .or_else(|_| rodio::DeviceSinkBuilder::open_default_sink())
+    }
+
+    /// The default output. rodio's fallback has no other to try here: it asks
+    /// each for a driver's name, which cpal gives none of on a Mac
+    /// (<https://github.com/RustAudio/rodio/issues/949>).
+    #[cfg(target_os = "macos")]
+    fn open_default(
+        on_error: impl FnMut(rodio::cpal::Error) + Send + 'static,
+    ) -> Result<rodio::MixerDeviceSink, rodio::DeviceSinkError> {
+        let output = rodio::cpal::default_host()
+            .default_output_device()
+            .ok_or(rodio::DeviceSinkError::NoDevice)?;
+        // The device's own rate stays, though our sounds are `SAMPLE_RATE`:
+        // opening at another rate reclocks the shared hardware for every app on it
+        // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/device.rs#L837-L849>).
+        let config = output
+            .default_output_config()
+            .map_err(rodio::DeviceSinkError::DefaultSinkConfigError)?;
+        rodio::DeviceSinkBuilder::default()
+            .with_device(output)
+            .with_supported_config(&config)
+            .with_buffer_size(buffer(&config))
+            .with_error_callback(on_error)
+            .open_stream()
+    }
+
+    /// How many of the device's buffers make a second: rodio's own aim
+    /// (rodio-0.23.0 `stream.rs:207-209`).
+    #[cfg(target_os = "macos")]
+    const BUFFERS_PER_SECOND: u32 = 20;
+
+    /// The buffer to ask an output of `config` for, never more than it takes:
+    /// rodio doesn't look, and AirPods refuse what it asks. This arm goes once
+    /// rodio ships <https://github.com/RustAudio/rodio/pull/914>.
+    #[cfg(target_os = "macos")]
+    pub(super) fn buffer(config: &rodio::SupportedStreamConfig) -> BufferSize {
+        match *config.buffer_size() {
+            SupportedBufferSize::Range { max, .. } if max > 0 => {
+                BufferSize::Fixed(max.min(config.sample_rate() / BUFFERS_PER_SECOND))
+            }
+            _ => BufferSize::Default,
+        }
+    }
+
     /// Run `f` with fd 2 pointed at /dev/null (Unix): ALSA and friends print raw
-    /// diagnostics to stderr during device open, and the lazy spawn happens
-    /// MID-ALTSCREEN — one stray line corrupts the TUI.
+    /// diagnostics to stderr during device open, while the office is on screen,
+    /// and one stray line corrupts it. What any other thread prints meanwhile is
+    /// lost too.
     #[cfg(unix)]
     fn with_stderr_silenced<T>(f: impl FnOnce() -> T) -> T {
         // SAFETY: plain dup/dup2 fd shuffling; restored before returning.
@@ -249,6 +318,10 @@ pub(crate) mod rodio_sink {
             player.set_volume(gain);
             player.append(mono(&samples));
             player.detach();
+        }
+
+        fn lost(&self) -> bool {
+            self.lost.load(Relaxed)
         }
     }
 }
@@ -354,5 +427,20 @@ mod tests {
             peak(&mixed) > ceiling_amplitude() / 2.0,
             "the summed sources never reached the output"
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_output_is_asked_for_no_more_than_it_takes() {
+        use rodio::cpal::{BufferSize, SampleFormat, SupportedBufferSize};
+        let asked = |max| {
+            let takes = SupportedBufferSize::Range { min: 15, max };
+            let config = rodio::SupportedStreamConfig::new(2, 48_000, takes, SampleFormat::F32);
+            rodio_sink::buffer(&config)
+        };
+        // AirPods Pro 3 (<https://github.com/RustAudio/rodio/issues/949>).
+        assert_eq!(asked(960), BufferSize::Fixed(960));
+        // The same Mac's speakers.
+        assert_eq!(asked(4096), BufferSize::Fixed(2400));
     }
 }

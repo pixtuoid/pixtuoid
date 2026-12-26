@@ -128,14 +128,15 @@ pub(crate) struct AudioConfigRaw {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AudioConfig {
     pub muted: bool,
-    pub volume: f32,
+    /// In percent.
+    pub volume: u8,
 }
 
 pub(crate) fn resolve_audio(config: &AppConfig) -> AudioConfig {
     let raw = config.audio.clone().unwrap_or_default();
     AudioConfig {
         muted: raw.muted.unwrap_or(true),
-        volume: raw.volume.unwrap_or(1.0).clamp(0.0, 1.0),
+        volume: (raw.volume.unwrap_or(1.0).clamp(0.0, 1.0) * 100.0).round() as u8,
     }
 }
 
@@ -193,12 +194,10 @@ pub(crate) fn save_audio_muted(path: &Path, muted: bool) -> Result<()> {
     })
 }
 
-pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
-    // Quantize to the footer's percent vocabulary before widening — a raw
-    // f32→f64 writes float noise (0.949999988079071) into a hand-edited file.
-    let percent = (volume * 100.0).round() / 100.0;
+pub(crate) fn save_audio_volume(path: &Path, percent: u8) -> Result<()> {
     update_config(path, |doc| {
-        doc["audio"]["volume"] = toml_edit::value(f64::from(percent));
+        // As an f32 it would be written as 0.6499999761581421.
+        doc["audio"]["volume"] = toml_edit::value(f64::from(percent) / 100.0);
     })
 }
 
@@ -291,13 +290,48 @@ pub(crate) fn load(path: &Path, warnings: &mut Vec<String>) -> AppConfig {
             warn_user(
                 warnings,
                 format!(
-                    "malformed config {} — ALL settings reset to defaults ({e})",
+                    "malformed config {} — ALL settings reset to defaults: {e}",
                     path.display()
                 ),
             );
             AppConfig::default()
         }
     }
+}
+
+/// What a launch reads from config.toml and its flags.
+pub(crate) struct Resolved {
+    pub(crate) theme: &'static pixtuoid_scene::theme::Theme,
+    pub(crate) desk_cap: Option<usize>,
+    pub(crate) pets: Vec<pixtuoid_scene::pet::Pet>,
+    pub(crate) look: crate::graphics::LookMode,
+    pub(crate) motion: MotionMode,
+    pub(crate) audio: AudioConfig,
+    pub(crate) floating: FloatingConfig,
+}
+
+/// Every setting resolved, so `doctor`, which passes no flags, lists each warning a
+/// launch prints.
+///
+/// # Errors
+///
+/// [`resolve_theme`]'s.
+pub(crate) fn resolve(
+    config: &AppConfig,
+    cli_theme: Option<&str>,
+    cli_max_desks: Option<usize>,
+    cli_look: Option<crate::graphics::LookMode>,
+    warnings: &mut Vec<String>,
+) -> Result<Resolved> {
+    Ok(Resolved {
+        theme: resolve_theme(config, cli_theme, warnings)?,
+        desk_cap: resolve_desk_cap(config, cli_max_desks, warnings),
+        pets: resolve_pets(config, warnings),
+        look: resolve_look(config, cli_look, warnings),
+        motion: resolve_motion(config, warnings),
+        audio: resolve_audio(config),
+        floating: resolve_floating(config),
+    })
 }
 
 /// Load-modify-write under ONE advisory lock held across the whole
@@ -332,7 +366,7 @@ where
     } else {
         let doc = contents.parse::<toml_edit::DocumentMut>().map_err(|e| {
             anyhow::anyhow!(
-                "refusing to rewrite {}: it exists but is not valid TOML ({e}); fix or delete it",
+                "refusing to rewrite {}: it exists but is not valid TOML; fix or delete it: {e}",
                 real_path.display()
             )
         })?;
@@ -342,7 +376,7 @@ where
         // still pass (forward-compat).
         toml::from_str::<AppConfig>(&contents).map_err(|e| {
             anyhow::anyhow!(
-                "refusing to rewrite {}: it exists but has invalid values ({e}); fix or delete it",
+                "refusing to rewrite {}: it exists but has invalid values; fix or delete it: {e}",
                 real_path.display()
             )
         })?;
@@ -489,9 +523,7 @@ pub(crate) fn resolve_max_desks(config: &AppConfig, warnings: &mut Vec<String>) 
 /// Resolve CLI + config into the desk cap the runtime uses (CLI > config).
 ///
 /// The config lookup is EAGER — `.or`, never `.or_else` — so the
-/// `max-desks = 0` warning still fires when the CLI flag wins (#836). Don't
-/// inline this back into `build_run_config`: that call site reads the real
-/// `config_path()`, so nothing there can assert the warning.
+/// `max-desks = 0` warning still fires when the CLI flag wins (#836).
 pub(crate) fn resolve_desk_cap(
     config: &AppConfig,
     cli_max_desks: Option<usize>,
