@@ -605,7 +605,7 @@ pub(crate) enum MotionMode {
     Full,
     /// Every ambient loop, at a quarter of the pace.
     Calm,
-    /// No ambient loop, no flash, no walk and no elevator opening.
+    /// No ambient loop, no flash, no walk, no floor slide and no elevator opening.
     Still,
 }
 

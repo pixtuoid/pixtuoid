@@ -498,6 +498,122 @@ fn the_star_is_clickable_in_both_looks() {
     );
 }
 
+/// World text brings its own fill: no image lies under it, so a cell left on
+/// the terminal's own background is a hole in the office. The board's is the
+/// sign's, as the half-blocks beside its lines show it.
+#[test]
+fn no_world_text_sits_on_the_terminals_own_background() {
+    use ratatui::style::Color;
+    for protocol in [
+        ImageProtocol::Kitty,
+        ImageProtocol::Sixel,
+        ImageProtocol::Iterm2,
+    ] {
+        let (mut r, _wire) = painter(120, 40, protocol);
+        r.render(&office(), t0()).expect("render");
+        let text = text_cells(&world_text(&r));
+        assert!(
+            !text.is_empty(),
+            "premise: the office has a board and a badge"
+        );
+        let buf = r.frame_buffer();
+        let bare: Vec<_> = (text.into_iter())
+            .filter(|&at| buf[at].bg == Color::Reset)
+            .collect();
+        assert!(bare.is_empty(), "{protocol:?}: {bare:?}");
+    }
+    let mut r = build(120, 40, vec![]);
+    r.render(&office(), t0()).expect("render");
+    let board = r.session.picture().and_then(|picture| match picture {
+        pixtuoid_scene::look::Picture::Floor(floor) => Some(floor.hits.layout().board()),
+        _ => None,
+    });
+    let board = board.expect("a floor is drawn");
+    let buf = r.frame_buffer();
+    let bottom = board.y + board.height;
+    for row in board.y / 2..bottom / 2 {
+        let fills: std::collections::HashSet<_> = (board.x..board.x + board.width)
+            .map(|x| buf[(x, row)].bg)
+            .collect();
+        assert_eq!(fills.len(), 1, "row {row} of the sign: {fills:?}");
+    }
+}
+
+/// On every cell the sign's text keeps between the sides of its frame, where
+/// each cell of text is a hole in the image, fills the rows from its first
+/// one on, and says who needs you.
+#[test]
+fn the_signs_text_keeps_inside_its_frame_on_every_cell() {
+    const UP: Duration = Duration::from_secs(83 * 60);
+    let mut asking = idle("/k/0.jsonl", 0, t0() - UP);
+    asking.state = ActivityState::RequiresAction { reason: None };
+    let upstairs = slot(AgentId::from_transcript_path("/k/1.jsonl"), 1, 0, t0());
+    let mut scene = scene_with(vec![asking, upstairs], 16);
+    scene.today = Some(pixtuoid_core::state::Today::new(
+        jiff::civil::date(2027, 1, 15),
+        1_200_000,
+        38,
+    ));
+    for (w, h, lines) in [
+        // Narrower than a unit, so a line's first cell can start on the frame.
+        (14, 34, 3),
+        (15, 32, 3),
+        // And short, so three places a row apart in the office skip a row here.
+        (7, 14, 3),
+        (10, 20, 3),
+        (14, 28, 3),
+        // Wider than a unit, so the sign holds fewer cells than it is units
+        // wide.
+        (14, 25, 3),
+        (9, 18, 3),
+        (17, 37, 3),
+        // Tall enough that two of the three places share a row.
+        (17, 40, 2),
+        (17, 41, 2),
+        (9, 20, 2),
+        (9, 23, 2),
+    ] {
+        let (mut r, _wire) = kitty(130, 44);
+        r.render(&scene, t0()).expect("render");
+        r.terminal.backend_mut().zoom(CellSize { w, h });
+        r.render(&scene, t0()).expect("render");
+        let map = r.screen.shown().expect("a frame drawn").geometry().map();
+        assert_eq!((map.cell.w, map.cell.h), (w, h), "premise: refit");
+        let Some(pixtuoid_scene::look::Picture::Floor(floor)) = r.session.picture() else {
+            panic!("premise: a floor is drawn");
+        };
+        let board = floor.hits.layout().board();
+        let (west, east) = (board.x * map.scale, (board.x + board.width) * map.scale);
+        let south = (board.y + board.height + 1) * map.scale;
+        // The sign's cells and as much of the wall again, for a line that
+        // runs on past the frame.
+        let buf = world_text(&r);
+        let sign: Vec<(u16, u16)> = (text_cells(&buf).into_iter())
+            .filter(|&(x, y)| x * w < 2 * east && y * h < south)
+            .collect();
+        let over: Vec<_> = (sign.iter())
+            .filter(|&&(x, _)| x * w < west || (x + 1) * w > east)
+            .collect();
+        assert!(over.is_empty(), "{w}x{h}: text on the frame at {over:?}");
+        let written: Vec<(u16, String)> = (0..south.div_ceil(h))
+            .map(|y| (0..east / w).map(|x| buf[(x, y)].symbol()).collect())
+            .enumerate()
+            .filter(|(_, line): &(usize, String)| !line.trim().is_empty())
+            .map(|(y, line)| (y as u16, line.trim().to_owned()))
+            .collect();
+        let first = written.first().expect("premise: a sign").0;
+        let rows: Vec<u16> = written.iter().map(|&(y, _)| y).collect();
+        assert_eq!(rows, (first..first + lines).collect::<Vec<_>>(), "{w}x{h}");
+        for ((_, line), words) in
+            written
+                .iter()
+                .zip(["pixtuoid", "\u{25b2}1 req", "up 1h23m  F1/2"])
+        {
+            assert!(line.starts_with(words), "{w}x{h}: {line:?}");
+        }
+    }
+}
+
 /// A refused frame sends no tiles and leaves no hit targets behind.
 #[test]
 fn shrinking_under_the_minimum_refuses_the_cutaway_frame() {
@@ -902,6 +1018,37 @@ fn the_protocols_cadence_gates_its_transmits() {
     assert_eq!(wire.take(), "", "inside the cadence, the tiles stay owed");
     render_at(&mut r, &screen, &scene, t0() + cadence);
     assert!(wire.take().contains(SIXEL));
+}
+
+/// A tile iTerm2 has held for a round of its picture numbers would show
+/// another's, so before one is over every tile is sent again, changed or not,
+/// once; kitty's images keep the ids we give them.
+#[test]
+fn every_tile_is_sent_again_before_iterm2s_picture_numbers_come_round() {
+    for (protocol, intro, again) in [
+        (ImageProtocol::Sixel, SIXEL, true),
+        (ImageProtocol::Iterm2, ITERM2, true),
+        (ImageProtocol::Kitty, TRANSMIT, false),
+    ] {
+        let (cols, rows) = crate::tui::renderer::min_terminal_size();
+        let (mut r, wire, screen) = on_screen(cols, rows, protocol);
+        let scene = office();
+        let sent = |r: &mut TuiRenderer<Window>| {
+            screen.advance(protocol.cadence());
+            r.render(&scene, t0()).expect("render");
+            wire.take().matches(intro).count()
+        };
+        let every = sent(&mut r);
+        assert!(every > 1, "{protocol:?}");
+        r.cutaway
+            .as_mut()
+            .expect("a cutaway")
+            .having_sent(crate::tui::cutaway::PICTURES_BEFORE_WHOLE - 1);
+        r.forget_frame();
+        let sends = [sent(&mut r), sent(&mut r), sent(&mut r)];
+        let owed = if again { every } else { 0 };
+        assert_eq!(sends, [every, owed, 0], "{protocol:?}");
+    }
 }
 
 /// The scene's cells last written with text the world does not set there now,

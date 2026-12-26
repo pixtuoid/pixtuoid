@@ -310,13 +310,13 @@ pub(crate) fn mouse_ladder(
 
 /// The modal half of the mouse ladder, in order: the onboarding swallows
 /// everything, a left press closes the help (tested before the popup so it
-/// wins mid popup-dismiss), the version popup takes only its URL, and the
-/// picker, dashboard and Sources panel are inert BY DESIGN, closing only by
-/// key ([`dispatch_key`]). A click never leaks to the office behind a panel,
-/// where a coffee-machine or branding hit launches a browser. `left_down` is
-/// the cell a left press landed on; `popup_scale` the popup's painted scale;
-/// `screen` the surface's size in cells, read only for a press on the popup;
-/// `open` what launches the popup's URL.
+/// wins mid popup-dismiss), the version popup takes only its URL, and every
+/// other panel is inert BY DESIGN, closing only by key ([`dispatch_key`]). A
+/// click never leaks to the office behind a panel, where a coffee-machine or
+/// branding hit launches a browser. `left_down` is the cell a left press
+/// landed on; `popup_scale` the popup's painted scale; `screen` the surface's
+/// size in cells, read only for a press on the popup; `open` what launches the
+/// popup's URL.
 fn modal_mouse(
     ui: &mut ui_state::UiState,
     popup_scale: f32,
@@ -344,7 +344,7 @@ fn modal_mouse(
         open(&widgets::release_url(env!("CARGO_PKG_VERSION")));
         return ModalMouse::Took;
     }
-    if ui.appearance.is_some() || ui.dashboard.open || ui.connection.open {
+    if ui.modal().any_open() {
         return ModalMouse::Inert;
     }
     ModalMouse::Office
@@ -2613,9 +2613,14 @@ mod mouse_tests {
     use pixtuoid_scene::pet::PetKind;
 
     fn ui() -> UiState {
+        ui_with(WelcomeUi::from_detected(&[]))
+    }
+
+    /// A run whose onboarding offers `roster`; an empty one opens none.
+    fn ui_with(roster: WelcomeUi) -> UiState {
         UiState::new(
             &pixtuoid_scene::theme::NORMAL,
-            WelcomeUi::from_detected(&[]),
+            roster,
             std::path::PathBuf::new(),
             None,
             crate::doctor::DriftSeen::default(),
@@ -2703,17 +2708,30 @@ mod mouse_tests {
     /// swallows it whole.
     #[test]
     fn only_a_closed_ladder_reaches_the_office() {
-        let mut ui = ui();
-        assert_eq!(
-            modal_mouse(&mut ui, 0.0, Some((0, 0)), no_screen, no_open),
-            ModalMouse::Office
-        );
-        ui.open_appearance();
-        assert_eq!(
-            modal_mouse(&mut ui, 0.0, Some((0, 0)), no_screen, no_open),
-            ModalMouse::Inert
-        );
-        assert!(ui.appearance.is_some(), "a click never closes the picker");
+        let press = |ui: &mut UiState| modal_mouse(ui, 0.0, Some((0, 0)), no_screen, no_open);
+        assert_eq!(press(&mut ui()), ModalMouse::Office);
+        let after = |open: fn(&mut UiState)| {
+            let mut ui = ui();
+            open(&mut ui);
+            ui
+        };
+        for (panel, mut ui) in [
+            ("onboarding", ui_with(WelcomeUi::from_ids(&["codex"]))),
+            ("version popup", after(UiState::open_version_popup)),
+            ("picker", after(UiState::open_appearance)),
+            (
+                "dashboard",
+                after(|ui| ui.toggle_dashboard(&SceneState::uniform(1))),
+            ),
+            (
+                "Sources panel",
+                after(|ui| ui.open_connection(noted::rows(|_| false))),
+            ),
+        ] {
+            assert!(ui.modal().any_open(), "premise: the {panel} is open");
+            assert_eq!(press(&mut ui), ModalMouse::Inert, "the {panel}");
+            assert!(ui.modal().any_open(), "a click never closes the {panel}");
+        }
     }
 
     /// A panel opened mid-gesture withholds a press and a click from the

@@ -159,7 +159,7 @@ fn a_frame_hiding_its_text_throws_no_board_light() {
     use crate::look::WorldText;
     let strength = |text| lights_at(192, 80, 0, text).1.neon.strength;
     assert_eq!(strength(WorldText::Hidden), 0.0);
-    for text in [WorldText::Baked, WorldText::Host] {
+    for text in [WorldText::Baked, WorldText::HALF_BLOCKS] {
         assert!(strength(text) > 0.0, "{text:?}");
     }
 }

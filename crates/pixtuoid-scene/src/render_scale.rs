@@ -276,10 +276,10 @@ mod tests {
             }
         );
         assert_eq!(
-            fit.look(LookKind::Cutaway, WorldText::Host),
+            fit.look(LookKind::Cutaway, WorldText::HALF_BLOCKS),
             Look::Cutaway {
                 scale,
-                text: WorldText::Host
+                text: WorldText::HALF_BLOCKS
             }
         );
     }

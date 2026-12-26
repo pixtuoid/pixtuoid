@@ -13,7 +13,7 @@ use crate::cutaway::canvas::{CanvasFrame, CutawayCanvas};
 use crate::display::Hovers;
 use crate::floor::{FloorInputs, OfficeStores, PerFloor, step_floor};
 use crate::layout::{Bounds, SceneLayout, Viewport};
-use crate::pixel_painter::{ClassicCaches, Drawn, PaintCtx, paint_frame};
+use crate::pixel_painter::{ClassicCaches, Drawn, PaintCtx, paint_frame, strike_lit};
 use crate::render_scale::RenderScale;
 use crate::theme::Theme;
 
@@ -78,7 +78,7 @@ impl Look {
     #[doc(hidden)]
     pub const HALF_BLOCKS: Self = Self::Classic {
         scale: RenderScale::ONE,
-        text: WorldText::Host,
+        text: WorldText::HALF_BLOCKS,
     };
 
     /// It as a slide draws it, which no host sets text on: the text its host
@@ -150,9 +150,10 @@ impl LookKind {
 pub enum WorldText {
     /// The image, in the scene's pixel font.
     Baked,
-    /// The host, in its own font over the image (`FloorPicture::text`).
+    /// The host, in its own font over the image (`FloorPicture::text`), on
+    /// this grid.
     #[doc(hidden)]
-    Host,
+    Host(crate::display::cells::CellMap),
     /// No one: the frame shows none, a slide's included, nor what exists only
     /// to carry it, so the wall board's place shows the room behind it.
     Hidden,
@@ -164,15 +165,23 @@ impl WorldText {
     pub(crate) const fn in_image(self) -> bool {
         match self {
             Self::Baked => true,
-            Self::Host | Self::Hidden => false,
+            Self::Host(_) | Self::Hidden => false,
         }
     }
 
     /// Whether its host sets it, from `FloorPicture::text`.
     pub(crate) const fn left_to_host(self) -> bool {
         match self {
-            Self::Host => true,
+            Self::Host(_) => true,
             Self::Baked | Self::Hidden => false,
+        }
+    }
+
+    /// The grid it is written on: the pixel font is cut to the half-block's.
+    pub(crate) const fn grid(self) -> crate::display::cells::CellMap {
+        match self {
+            Self::Host(map) => map,
+            Self::Baked | Self::Hidden => crate::display::cells::CellMap::HALF_BLOCK,
         }
     }
 
@@ -181,10 +190,14 @@ impl WorldText {
     /// host, so a frame with none shows the room as if it never hung there.
     pub(crate) const fn hangs(self, kind: crate::layout::FixtureKind) -> bool {
         match self {
-            Self::Baked | Self::Host => true,
+            Self::Baked | Self::Host(_) => true,
             Self::Hidden => !kind.carries_only_world_text(),
         }
     }
+
+    /// The host's, on the half-block's grid.
+    #[doc(hidden)]
+    pub const HALF_BLOCKS: Self = Self::Host(crate::display::cells::CellMap::HALF_BLOCK);
 }
 
 /// One floor's frame, beyond its stores. `S` is its world's scene, as
@@ -670,7 +683,7 @@ impl Raster {
         }
     }
 
-    /// Paint the next cutaway frame whole: the frame-pacing bench's worst case.
+    /// Paint the next cutaway frame whole.
     #[doc(hidden)]
     pub fn forget_shown(&mut self) {
         if let Some(cutaway) = &mut self.cutaway {
@@ -763,8 +776,15 @@ pub fn render(
     let switched =
         was.is_none_or(|was| std::mem::discriminant(&was) != std::mem::discriminant(&look));
     let _rasterize = tracing::trace_span!(spans::RASTERIZE).entered();
-    let board =
-        crate::neon_sign::wall_board(world.scene, gateway, world.conditions.motion, world.now);
+    let (Look::Classic { text, .. } | Look::Cutaway { text, .. }) = look;
+    let [columns, _] = text.grid().cells_inside(stepped.layout.board());
+    let board = crate::neon_sign::wall_board(
+        world.scene,
+        gateway,
+        columns.len(),
+        world.conditions.setting_off(),
+        world.now,
+    );
     let sky = crate::sky::Sky::at(
         world.conditions.motion.timing(world.now),
         world.conditions.weather,
@@ -797,10 +817,11 @@ pub fn render(
             let drawn = paint_frame(&mut paint, &stepped.frame);
             classic.drew(drawn);
             classic.dim = dim;
+            let sign = crate::floor::neon_look(stepped.frame.neon, theme).interior;
             classic.signs = crate::display::TextRun::signs(
                 &board,
-                &stepped.layout,
-                stepped.frame.floor_place,
+                (&stepped.layout, text.grid()),
+                (stepped.frame.floor_place, strike_lit(sign, &sky)),
                 theme,
             );
             if look == Look::HALF_BLOCKS {

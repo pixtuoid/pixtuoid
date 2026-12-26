@@ -1,26 +1,32 @@
 //! Asking the terminal what it can draw: the IO half of [`super`].
 //!
-//! The environment's hints and the choice of what to ask are separate here so
-//! the decisions — which protocol, which cell — are pure and tested; the bytes
+//! The decisions — which protocol, which cell — are pure and tested; the bytes
 //! both ways are [`super::wire`]'s, and only [`probe`] touches the terminal.
 
 use ratatui::backend::{Backend, CrosstermBackend, WindowSize};
 
 use super::wire::{self, Answer, Passthrough, Question, Reader, ReportedCell};
-use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv, env_set};
+use super::{CellSize, Detected, ImageProtocol, Probe, TermEnv};
 
 /// The capability query's kitty image: kitty's own example's id
 /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
 const KITTY_QUERY_ID: u32 = 31;
-const KITTY_QUERY: Question<'static> = Question::Kitty {
-    id: KITTY_QUERY_ID,
-    shm: None,
-};
+/// What every terminal is asked, whichever it is: only its answer names it.
+const QUESTIONS: [Question<'static>; 4] = [
+    Question::Name,
+    Question::Kitty {
+        id: KITTY_QUERY_ID,
+        shm: None,
+    },
+    Question::Attributes,
+    Question::CellSize,
+];
 
-/// The terminal the environment names, as far as the cutaway's protocols go.
+/// The terminal, as far as the cutaway's protocols go.
 ///
 /// Its rows mirror ratatui-image 11.1.0's picker, cited per row, except
-/// where iTerm2 is told apart from what merely speaks its images, and Warp.
+/// where iTerm2 is told apart from what merely speaks its images, Warp and
+/// xterm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Terminal {
     Iterm2,
@@ -41,6 +47,7 @@ enum Terminal {
     /// Another terminal that speaks iTerm2's images and isn't iTerm2
     /// (<https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L372-L390>).
     SpeaksIterm2,
+    Xterm,
     /// Any other, kitty, Ghostty and Alacritty among them.
     Other,
 }
@@ -77,15 +84,6 @@ impl Pick {
         }
     }
 
-    /// The question whose answer shows it, if any.
-    fn asks(self) -> Option<Question<'static>> {
-        match self {
-            Self::Kitty => Some(KITTY_QUERY),
-            Self::Sixel | Self::Iterm2(Iterm2Sign::Sixel) => Some(Question::Attributes),
-            Self::Iterm2(Iterm2Sign::Name) => None,
-        }
-    }
-
     fn shown_by(self, answer: &Answer) -> bool {
         match self {
             Self::Kitty => answer.kitty,
@@ -96,6 +94,42 @@ impl Pick {
 }
 
 impl Terminal {
+    /// The terminal its own `name` gives. Where it gave none, `env` is trusted
+    /// only to name Tabby or Hyper: any other terminal can have inherited the
+    /// environment of the shell it was started from.
+    fn of(name: Option<&str>, env: &TermEnv) -> Self {
+        let Some(name) = name else {
+            return match env.term_program.as_deref() {
+                // Their xterm.js, 5, gives no name, which it learnt in
+                // https://github.com/xtermjs/xterm.js/pull/5502
+                // (https://github.com/Eugeny/tabby/blob/v1.0.238/tabby-local/src/session.ts#L77,
+                // https://github.com/vercel/hyper/blob/v4.0.0-canary.5/app/session.ts#L125).
+                Some("Tabby" | "Hyper") => Self::XtermJs,
+                _ => Self::Other,
+            };
+        };
+        // Its version follows, after a space or in brackets.
+        match name.split([' ', '(']).next().unwrap_or_default() {
+            // https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Output.m#L1195-L1199
+            "iTerm2" => Self::Iterm2,
+            // https://github.com/warpdotdev/warp/blob/dff4ea8e19162c5d5cbe8cadefa9ff623582d67f/crates/warp_terminal/src/model/grid/ansi_handler.rs#L432-L436
+            "Warp" => Self::Warp,
+            // https://github.com/wezterm/wezterm/blob/5bd1a6af071cb65279e1bd0bd2aa2b455adb0050/term/src/terminalstate/mod.rs#L1444-L1452
+            "WezTerm" => Self::WezTerm,
+            // https://github.com/KDE/konsole/blob/v26.12.0/src/Vt102Emulation.cpp#L2733-L2736
+            "Konsole" => Self::Konsole,
+            // https://github.com/xtermjs/xterm.js/blob/f70764dd3da05ebda0390605c6f9adbbea3f0e90/src/common/InputHandler.ts#L1776
+            "xterm.js" => Self::XtermJs,
+            // https://github.com/mintty/mintty/blob/3.8.4/src/termout.c#L3291-L3293,
+            // https://github.com/raphamorim/rio/blob/v0.5.32/rio-vt/src/crosswords/mod.rs#L4121-L4127,
+            // https://github.com/ismail-yilmaz/Bobcat/blob/0.9.9/Bobcat/Terminal.cpp#L40
+            "mintty" | "Rio" | "Bobcat" => Self::SpeaksIterm2,
+            // https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/charproc.c#L5515-L5526
+            "XTerm" => Self::Xterm,
+            _ => Self::Other,
+        }
+    }
+
     /// What the cutaway animates with in it, best first.
     fn animates(self) -> &'static [Pick] {
         use Pick::{Iterm2, Kitty, Sixel};
@@ -118,124 +152,28 @@ impl Terminal {
             // then the iTerm2 guess
             // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L136-L140).
             Self::SpeaksIterm2 => &[Kitty, Sixel, Iterm2(Iterm2Sign::Name)],
+            // It repaints its window from the last 16 pictures, fewer than a
+            // frame's tiles
+            // (`MAX_GRAPHICS`, https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/graphics.h#L53).
+            Self::Xterm => &[],
             Self::Other => &[Kitty, Sixel],
         }
     }
 }
 
-/// What the environment says about the terminal beyond [`TermEnv`], read once
-/// per probe.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct EnvHints {
-    env: TermEnv,
-    lc_terminal: Option<String>,
-    wezterm: bool,
-    konsole: bool,
-    iterm_session: bool,
-    /// `WARP_CLIENT_VERSION`, which Warp sets in every shell it starts
-    /// (<https://github.com/warpdotdev/warp/blob/6d29ad600b9255e41f6de380cb6f3bd82cc778c6/crates/warp_terminal/src/local_tty/unix.rs#L334-L347>).
-    warp_client: bool,
-}
-
-impl EnvHints {
-    fn read() -> Self {
-        Self {
-            env: TermEnv::read(),
-            lc_terminal: pixtuoid_core::platform::text_env("LC_TERMINAL"),
-            wezterm: env_set("WEZTERM_EXECUTABLE"),
-            konsole: env_set("KONSOLE_VERSION"),
-            iterm_session: env_set("ITERM_SESSION_ID"),
-            warp_client: env_set("WARP_CLIENT_VERSION"),
-        }
-    }
-
-    /// A tmux client (`$TMUX`): only then does a bare `tmux` answer for the
-    /// pane this process runs in. Without `$TMUX` — a tmux `TERM` carried over
-    /// ssh — it answers for whatever server this host runs.
-    fn our_tmux_pane(&self) -> bool {
-        self.env.tmux_client
-    }
-
-    /// The capability query, wrapped for tmux whenever this process is inside
-    /// it, asking only for what the terminal animates.
-    fn query(&self) -> String {
-        let animates = self.terminal().animates();
-        let questions: Vec<_> = [KITTY_QUERY, Question::Attributes]
-            .into_iter()
-            .filter(|q| animates.iter().any(|p| p.asks() == Some(*q)))
-            .chain([Question::CellSize])
-            .collect();
-        wire::ask(&questions, Passthrough::new(self.env.tmux()))
-    }
-
-    /// The terminal its own `TERM` names, else its `TERM_PROGRAM`, else,
-    /// where that is absent (ssh) or tmux's own, its markers. A terminal
-    /// started from another's shell inherits the rest, and those that set
-    /// no `TERM_PROGRAM` inherit that too.
-    fn terminal(&self) -> Terminal {
-        // Their defaults:
-        // https://github.com/kovidgoyal/kitty/blob/v0.51.1/kitty/options/definition.py#L3424-L3426,
-        // https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/config/Config.zig#L3935,
-        // https://github.com/alacritty/alacritty/blob/v0.17.0/alacritty_terminal/src/tty/mod.rs#L104.
-        const OWN_TERMS: [&str; 3] = ["xterm-kitty", "xterm-ghostty", "alacritty"];
-        const XTERM_JS: [&str; 3] = ["vscode", "Tabby", "Hyper"];
-        const SPEAKS_ITERM2: [&str; 3] = ["mintty", "rio", "Bobcat"];
-        if self
-            .env
-            .term
-            .as_deref()
-            .is_some_and(|t| OWN_TERMS.contains(&t))
-        {
-            return Terminal::Other;
-        }
-        let program = self.env.term_program.as_deref().unwrap_or_default();
-        let named = |names: &[&str]| names.iter().any(|n| program.contains(n));
-        if named(&["iTerm"]) {
-            return Terminal::Iterm2;
-        }
-        if named(&["WarpTerminal"]) {
-            return Terminal::Warp;
-        }
-        if named(&["WezTerm"]) {
-            return Terminal::WezTerm;
-        }
-        if named(&XTERM_JS) {
-            return Terminal::XtermJs;
-        }
-        if named(&SPEAKS_ITERM2) {
-            return Terminal::SpeaksIterm2;
-        }
-        if !(self.env.term_program.is_none() || self.env.tmux()) {
-            return Terminal::Other;
-        }
-        let tmux = self.env.tmux();
-        if tmux && self.warp_client {
-            Terminal::Warp
-        } else if self
-            .lc_terminal
-            .as_deref()
-            .is_some_and(|v| v.contains("iTerm"))
-            || (tmux && self.iterm_session)
-        {
-            Terminal::Iterm2
-        } else if self.wezterm {
-            Terminal::WezTerm
-        } else if self.konsole {
-            Terminal::Konsole
-        } else {
-            Terminal::Other
-        }
-    }
+/// The capability query in `env`, wrapped for tmux inside it.
+fn query(env: &TermEnv) -> String {
+    wire::ask(&QUESTIONS, Passthrough::new(env.tmux()))
 }
 
 /// What the terminal's answer and the environment together say: the first
 /// protocol the terminal [animates](Terminal::animates) with that its answer
 /// shows; the cell from its answer, unless that is in points, else from the
 /// kernel's `window` size.
-fn detected(answer: &Answer, hints: &EnvHints, window: Option<WindowSize>) -> Detected {
-    let animates = hints.terminal().animates();
+fn detected(answer: &Answer, env: &TermEnv, window: Option<WindowSize>) -> Detected {
+    let animates = Terminal::of(answer.name.as_deref(), env).animates();
     let pick = animates.iter().copied().find(|p| p.shown_by(answer));
-    let tmux = hints.env.tmux();
+    let tmux = env.tmux();
     let divided = window.and_then(CellSize::of_window);
     // iTerm2 3.7.5 to 3.7.10 answers in points, half its pixels on a 2x screen
     // (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Terminal.m#L3063-L3079>),
@@ -262,19 +200,6 @@ fn detected(answer: &Answer, hints: &EnvHints, window: Option<WindowSize>) -> De
     }
 }
 
-/// A terminal whose reply never completed is still the protocol the
-/// environment names, as ratatui-image 11.1.0 falls back when its query goes
-/// unanswered (`picker.rs:156-166`); with nothing named, it is
-/// [`Probe::NoAnswer`].
-fn unanswered(hints: &EnvHints, window: Option<WindowSize>) -> Probe {
-    let d = detected(&Answer::default(), hints, window);
-    if d.protocol.is_some() {
-        Probe::Answered(d)
-    } else {
-        Probe::NoAnswer
-    }
-}
-
 /// The most reply bytes read before a terminal that never sends the status
 /// reply is given up on.
 const MAX_REPLY_BYTES: usize = 4096;
@@ -291,19 +216,19 @@ pub(crate) fn probe(ask: bool) -> Probe {
     if !ask {
         return Probe::NotQueried;
     }
-    let hints = EnvHints::read();
-    if hints.our_tmux_pane() && tmux_passthrough() == Some(false) {
+    let env = TermEnv::read();
+    if passthrough_off(&env, tmux_passthrough) {
         return Probe::TmuxPassthroughOff;
     }
-    let query = hints.query();
+    let query = query(&env);
     let mut reader = Reader::new(KITTY_QUERY_ID);
     match crate::term::query_tty(query.as_bytes(), MAX_REPLY_BYTES, |chunk| {
         reader.feed(chunk)
     }) {
         None => Probe::NotQueried,
-        Some(false) => unanswered(&hints, window_size()),
+        Some(false) => Probe::NoAnswer,
         Some(true) => {
-            let mut d = detected(&reader.answer(), &hints, window_size());
+            let mut d = detected(reader.answer(), &env, window_size());
             // Never through tmux: see `resolve`.
             d.shm = super::Route::may_share(d.protocol, d.tmux) && reads_shared_memory();
             Probe::Answered(d)
@@ -334,10 +259,16 @@ fn reads_shared_memory() -> bool {
     answered == Some(true) && reader.answer().kitty
 }
 
+/// Whether tmux says that our pane passes no picture on, as `read` finds it.
+/// Asked only of a tmux client (`$TMUX`): without it — a tmux `TERM` carried
+/// over ssh — a bare `tmux` answers for whatever server this host runs.
+fn passthrough_off(env: &TermEnv, read: impl FnOnce() -> Option<bool>) -> bool {
+    env.tmux_client && read() == Some(false)
+}
+
 /// Our pane's `allow-passthrough`, inherited value included
 /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#show-options>, `-A`); `None` when tmux cannot
-/// say. Asked only where
-/// [`EnvHints::our_tmux_pane`] holds.
+/// say.
 fn tmux_passthrough() -> Option<bool> {
     let out = std::process::Command::new("tmux")
         .args(["show-options", "-Apv", "allow-passthrough"])
@@ -361,45 +292,28 @@ fn window_size() -> Option<WindowSize> {
 mod tests {
     use super::*;
 
-    fn hints(term: &str, term_program: &str) -> EnvHints {
-        EnvHints {
-            env: TermEnv {
-                term: Some(term.to_string()).filter(|s| !s.is_empty()),
-                term_program: Some(term_program.to_string()).filter(|s| !s.is_empty()),
-                ..TermEnv::default()
-            },
-            ..EnvHints::default()
+    fn env(term: &str, term_program: &str) -> TermEnv {
+        TermEnv {
+            term: Some(term.to_string()).filter(|s| !s.is_empty()),
+            term_program: Some(term_program.to_string()).filter(|s| !s.is_empty()),
+            ..TermEnv::default()
         }
     }
 
-    fn client(of: EnvHints) -> EnvHints {
-        EnvHints {
-            env: TermEnv {
-                tmux_client: true,
-                ..of.env
-            },
-            ..of
+    /// The answer of a terminal that gives `name`, if any, and speaks what its
+    /// kitty and SIXEL answers say.
+    fn answer(name: &str, (kitty, sixel): (bool, bool)) -> Answer {
+        Answer {
+            name: Some(name.to_string()).filter(|s| !s.is_empty()),
+            kitty,
+            sixel,
+            cell: None,
         }
     }
-
-    const NOTHING: Answer = Answer {
-        kitty: false,
-        sixel: false,
-        cell: None,
-    };
-    const KITTY: Answer = Answer {
-        kitty: true,
-        ..NOTHING
-    };
-    const SIXEL: Answer = Answer {
-        sixel: true,
-        ..NOTHING
-    };
-    const BOTH: Answer = Answer {
-        kitty: true,
-        sixel: true,
-        cell: None,
-    };
+    const NOTHING: (bool, bool) = (false, false);
+    const KITTY: (bool, bool) = (true, false);
+    const SIXEL: (bool, bool) = (false, true);
+    const BOTH: (bool, bool) = (true, true);
 
     /// A window of `cells` columns and rows, `px` big.
     fn window(cells: (u16, u16), px: (u16, u16)) -> WindowSize {
@@ -422,16 +336,10 @@ mod tests {
                 ..Answer::default()
             };
             assert_eq!(
-                detected(&a, &hints("xterm", ""), window_9x18()).cell,
+                detected(&a, &TermEnv::default(), window_9x18()).cell,
                 Some(CellSize { w, h })
             );
         }
-    }
-
-    #[test]
-    fn kitty_is_taken_over_sixel() {
-        let d = detected(&BOTH, &EnvHints::default(), None);
-        assert_eq!(d.protocol, Some(ImageProtocol::Kitty));
     }
 
     /// The cell each terminal's tiles are cut for, from its reply to the probe
@@ -445,17 +353,17 @@ mod tests {
         const VSCODE: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;9;22c\x1b[6;18;9t\x1b[0n";
         const FOOT: &[u8] = b"\x1b[?62;4;22;28;52c\x1b[6;41;17t\x1b[0n";
         const RIO: &[u8] = b"\x1b_Gi=31;OK\x1b\\\x1b[?62;4;6;22;52c\x1b[6;34;17t\x1b[0n";
-        let iterm2 = || hints("xterm-256color", "iTerm.app");
-        let ghostty = || hints("xterm-ghostty", "ghostty");
-        let vscode = || hints("xterm-256color", "vscode");
-        let tmux = || hints("tmux-256color", "tmux");
+        let iterm2 = || env("xterm-256color", "iTerm.app");
+        let ghostty = || env("xterm-ghostty", "ghostty");
+        let vscode = || env("xterm-256color", "vscode");
+        let tmux = || env("tmux-256color", "tmux");
         let density = pixtuoid_scene::pack::load_bundled_pack()
             .expect("the bundled pack loads")
             .max_density_variant();
         /// A window, and the cell a frame in it is cut for: `None` where only the
         /// probe read it.
         type Seen = (WindowSize, Option<(u16, u16)>);
-        let runs: [(&str, EnvHints, &[u8], &[Seen]); 19] = [
+        let runs: [(&str, TermEnv, &[u8], &[Seen]); 19] = [
             (
                 "iTerm2 answers in points, then moves to a 1x screen",
                 iterm2(),
@@ -548,7 +456,7 @@ mod tests {
             ),
             (
                 "foot's font grows a pixel taller and no wider, its window whole cells",
-                hints("foot", "foot"),
+                env("foot", "foot"),
                 FOOT,
                 // The kernel gets whole cells
                 // (<https://codeberg.org/dnkl/foot/src/tag/1.29.0/render.c#L4366-L4370>).
@@ -559,7 +467,7 @@ mod tests {
             ),
             (
                 "rio's new tab beside a split counts 42 px of margin too many",
-                hints("xterm-rio", "rio"),
+                env("xterm-rio", "rio"),
                 RIO,
                 // At 2x: the window is less its margin in logical pixels
                 // (<https://github.com/raphamorim/rio/blob/v0.5.32/frontends/rioterm/src/renderer/utils.rs#L46-L48>),
@@ -630,11 +538,11 @@ mod tests {
                 ],
             ),
         ];
-        for (run, hints, reply, windows) in runs {
+        for (run, env, reply, windows) in runs {
             let mut reader = Reader::new(KITTY_QUERY_ID);
             assert!(reader.feed(reply), "{run}");
             let boot = windows.first().map(|(window, _)| *window);
-            let d = detected(&reader.answer(), &hints, boot);
+            let d = detected(reader.answer(), &env, boot);
             let scene = ratatui::layout::Rect::new(0, 0, 80, 24);
             let kitty = Some(ImageProtocol::Kitty);
             let plan =
@@ -656,350 +564,139 @@ mod tests {
     fn a_cell_size_reply_led_by_another_number_leaves_the_window_s_cell() {
         let mut reader = Reader::new(KITTY_QUERY_ID);
         assert!(reader.feed(b"\x1b[?62;4c\x1b[4;800;1200t\x1b[0n"));
-        let d = detected(&reader.answer(), &EnvHints::default(), window_9x18());
+        let d = detected(reader.answer(), &TermEnv::default(), window_9x18());
         let cell = Some(CellSize { w: 9, h: 18 });
         assert_eq!((d.protocol, d.cell), (Some(ImageProtocol::Sixel), cell));
     }
 
-    /// Each terminal is asked for what it animates with — kitty's query, the
-    /// attributes that list SIXEL, both, or neither — and always for its cell.
-    #[test]
-    fn each_terminal_is_asked_for_what_it_animates_with() {
-        let asks = |h: &EnvHints| {
-            let query = h.query();
-            assert!(query.contains("[16t"), "{query:?}");
-            (query.contains("_Gi="), query.contains("[c"))
-        };
-        let konsole = EnvHints {
-            konsole: true,
-            ..hints("xterm-256color", "")
-        };
-        for (row, want) in [
-            (hints("xterm-kitty", ""), (true, true)),
-            (hints("xterm-256color", "iTerm.app"), (true, true)),
-            (hints("xterm-256color", "mintty"), (true, true)),
-            (hints("xterm-256color", "vscode"), (false, true)),
-            (hints("xterm-256color", "WarpTerminal"), (false, false)),
-            (hints("xterm-256color", "WezTerm"), (false, false)),
-            (konsole, (false, false)),
-        ] {
-            assert_eq!(asks(&row), want, "{row:?}");
-            assert_eq!(asks(&client(row.clone())), want, "{row:?} in tmux");
-        }
-    }
-
     #[test]
     fn a_terminal_that_answers_without_a_cell_size_falls_back_to_the_window() {
-        let d = detected(&SIXEL, &EnvHints::default(), window_9x18());
+        let (sixel, env) = (answer("", SIXEL), TermEnv::default());
+        let d = detected(&sixel, &env, window_9x18());
         assert_eq!(d.protocol, Some(ImageProtocol::Sixel));
         assert_eq!(d.cell, Some(CellSize { w: 9, h: 18 }));
-        assert_eq!(detected(&SIXEL, &EnvHints::default(), None).cell, None);
+        assert_eq!(detected(&sixel, &env, None).cell, None);
     }
 
-    /// iTerm2's images are guessed from the environment, never over an
-    /// answered protocol.
+    /// An answer nobody asked for never comes, and reads as a "no".
     #[test]
-    fn iterm2_is_guessed_from_the_terminal_the_environment_names() {
-        assert_eq!(
-            detected(&NOTHING, &hints("xterm-256color", "iTerm.app"), None).protocol,
-            Some(ImageProtocol::Iterm2)
-        );
-        assert_eq!(
-            detected(&KITTY, &hints("xterm-256color", "mintty"), None).protocol,
-            Some(ImageProtocol::Kitty)
-        );
-        assert_eq!(
-            detected(&NOTHING, &hints("xterm-256color", "mintty"), None).protocol,
-            Some(ImageProtocol::Iterm2)
-        );
-        let lc = EnvHints {
-            lc_terminal: Some("iTerm2".into()),
-            ..EnvHints::default()
-        };
-        assert_eq!(lc.terminal(), Terminal::Iterm2);
-        assert_eq!(
-            hints("xterm-ghostty", "ghostty").terminal(),
-            Terminal::Other
-        );
-        let leaked = EnvHints {
-            lc_terminal: Some("iTerm2".into()),
-            ..hints("xterm-256color", "Apple_Terminal")
-        };
-        assert_eq!(
-            leaked.terminal(),
-            Terminal::Other,
-            "started from iTerm2's shell"
-        );
-    }
-
-    /// An xterm.js terminal draws images only with its image addon loaded,
-    /// which its user turns on, and the addon's DA1 then lists SIXEL: its name
-    /// alone picks nothing, and its kitty, without Unicode placeholders, never.
-    #[test]
-    fn an_xterm_js_terminal_draws_iterm2_only_with_its_image_addon_loaded() {
-        for program in ["vscode", "Tabby", "Hyper"] {
-            let hints = hints("xterm-256color", program);
-            assert_eq!(detected(&NOTHING, &hints, None).protocol, None, "{program}");
-            assert_eq!(unanswered(&hints, None), Probe::NoAnswer, "{program}");
-            let kitty_only = detected(&KITTY, &hints, None).protocol;
-            assert_eq!(kitty_only, None, "{program}: no placeholders");
-            let sixel_only = detected(&SIXEL, &hints, None).protocol;
-            assert_eq!(sixel_only, Some(ImageProtocol::Iterm2), "{program}");
-            let loaded = detected(&BOTH, &hints, None);
-            assert_eq!(loaded.protocol, Some(ImageProtocol::Iterm2), "{program}");
-            assert!(!loaded.named, "{program}: answered");
+    fn every_terminal_is_asked_for_its_name_its_protocols_and_its_cell() {
+        let query = query(&TermEnv::default());
+        for question in ["\x1b[>q", "\x1b_Ga=q,", "\x1b[c", "\x1b[16t"] {
+            assert!(query.contains(question), "{question:?} in {query:?}");
         }
     }
 
-    /// A protocol picked on the terminal's name alone says so, for the
-    /// doctor; one it answered does not.
+    /// What each terminal draws through by its own name and answers, and
+    /// whether the name alone says so; the same wherever it runs, since what
+    /// the environment names may be another: the terminal whose shell started
+    /// this one, tmux itself, or none over ssh and in Docker.
     #[test]
-    fn a_protocol_the_name_alone_picks_is_marked_named() {
-        let iterm2 = hints("xterm-256color", "iTerm.app");
-        assert!(detected(&NOTHING, &iterm2, None).named);
-        assert!(!detected(&SIXEL, &iterm2, None).named);
-        assert!(!detected(&KITTY, &EnvHints::default(), None).named);
+    fn each_terminal_draws_through_what_its_own_name_says() {
+        use ImageProtocol::{Iterm2, Kitty, Sixel};
+        let rows = [
+            // Its SIXEL alone keeps up with a 16x frame.
+            ("iTerm2 3.7.10", BOTH, Some(Sixel), false),
+            ("iTerm2 3.7.10", KITTY, Some(Kitty), false),
+            ("iTerm2 3.7.10", NOTHING, Some(Iterm2), true),
+            // These answer kitty's query and have no placeholders.
+            ("Warp(v0.2026.09.30)", KITTY, None, false),
+            ("WezTerm 20240203-110809-5046fc22", BOTH, Some(Iterm2), true),
+            ("Konsole 26.12.0", BOTH, None, false),
+            ("xterm.js(6.1.0-beta.337)", BOTH, Some(Iterm2), false),
+            // Its image addon isn't loaded, or is, but lists no SIXEL.
+            ("xterm.js(6.1.0-beta.337)", NOTHING, None, false),
+            ("xterm.js(6.1.0-beta.337)", KITTY, None, false),
+            ("mintty 3.8.4", NOTHING, Some(Iterm2), true),
+            ("Rio 0.5.32", BOTH, Some(Kitty), false),
+            ("Bobcat 0.9.9", SIXEL, Some(Sixel), false),
+            ("XTerm(415)", SIXEL, None, false),
+            ("ghostty 1.4.0", KITTY, Some(Kitty), false),
+            ("contour 0.8.0.9335", SIXEL, Some(Sixel), false),
+            ("Zellij(4602)", NOTHING, None, false),
+        ];
+        let tmux_client = TermEnv {
+            tmux_client: true,
+            ..env("tmux-256color", "tmux")
+        };
+        for (name, answers, protocol, named) in rows {
+            for env in [
+                TermEnv::default(),
+                env("xterm-256color", "Tabby"),
+                tmux_client.clone(),
+            ] {
+                let d = detected(&answer(name, answers), &env, None);
+                assert_eq!(
+                    (d.protocol, d.named),
+                    (protocol, named),
+                    "{name} in {env:?}"
+                );
+            }
+        }
     }
 
-    /// iTerm2 answers kitty's query and lists SIXEL in its DA1 (3.7.3, live:
-    /// `ESC [ ? 64;1;2;4;6;17;18;21;22;52 c` and `ESC _ G i=31;OK`), and only
-    /// its SIXEL keeps up with a 16x frame: it takes SIXEL. A terminal that
-    /// lists no SIXEL keeps its kitty, whatever the environment names.
+    /// Tabby and Hyper give no name, so the environment does: they draw
+    /// iTerm2's images, once their image addon lists SIXEL. Any other terminal
+    /// that gives none draws what it answers, kitty's before SIXEL.
     #[test]
-    fn iterm2_takes_its_sixel_over_its_kitty() {
-        let iterm2 = hints("xterm-256color", "iTerm.app");
-        assert_eq!(
-            detected(&BOTH, &iterm2, None).protocol,
-            Some(ImageProtocol::Sixel)
-        );
-        let in_tmux = client(EnvHints {
-            iterm_session: true,
-            ..hints("tmux-256color", "tmux")
-        });
-        assert_eq!(
-            detected(&BOTH, &in_tmux, None).protocol,
-            Some(ImageProtocol::Sixel)
-        );
-        assert_eq!(
-            detected(&KITTY, &iterm2, None).protocol,
-            Some(ImageProtocol::Kitty),
-            "no SIXEL listed"
-        );
-        let leaked = EnvHints {
-            lc_terminal: Some("iTerm2".into()),
-            ..hints("xterm-ghostty", "ghostty")
-        };
-        assert_eq!(
-            detected(&KITTY, &leaked, None).protocol,
-            Some(ImageProtocol::Kitty),
-            "a terminal started from iTerm2's shell"
-        );
-        let leaked_both = EnvHints {
-            lc_terminal: Some("iTerm2".into()),
-            ..hints("xterm-ghostty", "ghostty")
-        };
-        assert_eq!(
-            detected(&BOTH, &leaked_both, None).protocol,
-            Some(ImageProtocol::Kitty),
-            "a terminal started from iTerm2's shell that lists SIXEL too"
-        );
-        let over_ssh = EnvHints {
-            lc_terminal: Some("iTerm2".into()),
-            ..hints("xterm-256color", "")
-        };
-        assert_eq!(
-            detected(&BOTH, &over_ssh, None).protocol,
-            Some(ImageProtocol::Sixel),
-            "over ssh only LC_TERMINAL arrives"
-        );
-        let tmux_over_ssh = EnvHints {
-            lc_terminal: Some("iTerm2".into()),
-            ..client(hints("tmux-256color", "tmux"))
-        };
-        assert_eq!(
-            detected(&BOTH, &tmux_over_ssh, None).protocol,
-            Some(ImageProtocol::Sixel),
-            "tmux names itself, not the terminal"
-        );
-        // A pane's environment is the tmux server's: a server iTerm2 started
-        // still reads as iTerm2 when another terminal attaches, which then
-        // paints SIXEL if it lists it. Slower there, never frozen.
-        let started_in_iterm2 = EnvHints {
-            iterm_session: true,
-            ..tmux_over_ssh.clone()
-        };
-        assert_eq!(
-            detected(&BOTH, &started_in_iterm2, None).protocol,
-            Some(ImageProtocol::Sixel),
-            "attached from another terminal: the server's iTerm2 environment"
-        );
-        assert_eq!(
-            detected(&BOTH, &hints("xterm-kitty", "kitty"), None).protocol,
-            Some(ImageProtocol::Kitty)
-        );
+    fn a_terminal_that_gives_no_name_is_told_by_the_environment() {
+        use ImageProtocol::{Iterm2, Kitty, Sixel};
+        for (program, answers, want) in [
+            ("Tabby", SIXEL, Some(Iterm2)),
+            ("Hyper", SIXEL, Some(Iterm2)),
+            ("Tabby", NOTHING, None),
+            ("foot", SIXEL, Some(Sixel)),
+            ("", BOTH, Some(Kitty)),
+        ] {
+            let d = detected(&answer("", answers), &env("xterm-256color", program), None);
+            assert_eq!(d.protocol, want, "{program}");
+        }
     }
 
-    /// Warp's kitty answer is taken as no protocol the cutaway animates with,
-    /// its cell kept for a `--protocol` that forces one; it is never guessed
-    /// iTerm2.
+    /// A terminal the cutaway can't animate in is told from one without a
+    /// protocol, its cell kept for a `--protocol` that forces one.
     #[test]
-    fn warp_answers_but_animates_no_protocol() {
-        let warp = hints("xterm-256color", "WarpTerminal");
-        let cell = CellSize { w: 9, h: 18 };
-        let d = detected(&KITTY, &warp, window_9x18());
-        assert_eq!((d.protocol, d.cell, d.unanimated), (None, Some(cell), true));
-        assert_eq!(warp.terminal(), Terminal::Warp);
-        assert!(!warp.query().contains("\x1b_G"), "kitty is never asked");
-    }
-
-    /// Inside tmux Warp is named by its client marker, since tmux's own
-    /// `TERM_PROGRAM` hides Warp's; outside tmux the marker alone names
-    /// nothing: a terminal started from a Warp shell names itself.
-    #[test]
-    fn warp_inside_tmux_is_named_by_its_client_marker() {
-        let tmux = EnvHints {
-            warp_client: true,
-            ..client(hints("tmux-256color", "tmux"))
-        };
-        assert_eq!(tmux.terminal(), Terminal::Warp);
-        let d = detected(&KITTY, &tmux, window_9x18());
-        assert_eq!((d.protocol, d.unanimated), (None, true));
-        let started_from_warp = EnvHints {
-            warp_client: true,
-            ..hints("xterm-ghostty", "ghostty")
-        };
-        assert_eq!(started_from_warp.terminal(), Terminal::Other);
-    }
-
-    /// Inside tmux the outer terminal's markers name iTerm2; outside they do
-    /// not count.
-    #[test]
-    fn inside_tmux_the_outer_terminals_markers_name_iterm2() {
-        let outer = EnvHints {
-            iterm_session: true,
-            ..hints("tmux-256color", "tmux")
-        };
-        assert_eq!(outer.terminal(), Terminal::Iterm2);
-        let not_tmux = EnvHints {
-            iterm_session: true,
-            ..hints("xterm-ghostty", "ghostty")
-        };
-        assert_eq!(not_tmux.terminal(), Terminal::Other);
-    }
-
-    /// A silent terminal is still the protocol the environment names; with
-    /// nothing named, the silence is the answer.
-    #[test]
-    fn a_silent_terminal_falls_back_to_the_protocol_the_environment_names() {
-        assert_eq!(
-            unanswered(&hints("xterm-256color", "iTerm.app"), window_9x18()),
-            Probe::Answered(Detected {
-                protocol: Some(ImageProtocol::Iterm2),
-                cell: Some(CellSize { w: 9, h: 18 }),
-                window_cell: Some(CellSize { w: 9, h: 18 }),
-                tmux: false,
-                unanimated: false,
-                named: true,
-                shm: false,
-            })
-        );
-        assert_eq!(
-            unanswered(&hints("xterm-ghostty", "ghostty"), window_9x18()),
-            Probe::NoAnswer
-        );
-    }
-
-    /// Only a tmux client's own pane is asked about: a tmux `TERM` without
-    /// `$TMUX` (carried over ssh) names no server this process runs in.
-    #[test]
-    fn passthrough_is_read_only_for_a_tmux_clients_own_pane() {
-        let carried = hints("tmux-256color", "");
-        assert!(carried.env.tmux() && !carried.our_tmux_pane());
-        assert!(client(carried).our_tmux_pane());
+    fn a_terminal_without_a_protocol_that_animates_says_so_and_keeps_its_cell() {
+        let cell = Some(CellSize { w: 9, h: 18 });
+        for (name, unanimated) in [("Warp(v0.2026.09.30)", true), ("Zellij(4602)", false)] {
+            let d = detected(&answer(name, NOTHING), &TermEnv::default(), window_9x18());
+            assert_eq!((d.protocol, d.cell, d.unanimated), (None, cell, unanimated));
+        }
     }
 
     /// Under a tmux whose `default-terminal` is not tmux's own, `$TMUX` alone
-    /// puts this process inside tmux: the image is wrapped, the link is
-    /// tmux's, our pane is asked about passthrough, and the outer terminal's
-    /// markers count.
+    /// puts this process inside tmux: the image is wrapped, and the link is
+    /// tmux's.
     #[test]
     fn a_tmux_client_is_inside_tmux_whatever_its_term() {
-        let pane = client(hints("xterm-256color", ""));
-        assert!(detected(&KITTY, &pane, None).tmux);
-        assert!(pane.env.link().tmux);
-        assert!(pane.our_tmux_pane());
-        assert!(pane.query().starts_with("\x1bPtmux;"), "{:?}", pane.query());
-        let outer = EnvHints {
-            iterm_session: true,
-            ..pane
+        let pane = TermEnv {
+            tmux_client: true,
+            ..env("xterm-256color", "")
         };
-        assert_eq!(outer.terminal(), Terminal::Iterm2);
+        assert!(detected(&answer("", KITTY), &pane, None).tmux);
+        assert!(pane.link().tmux);
+        assert!(query(&pane).starts_with("\x1bPtmux;"), "{:?}", query(&pane));
+    }
+
+    /// A tmux `TERM` without `$TMUX`, as carried over ssh, names no server this
+    /// process runs in.
+    #[test]
+    fn passthrough_is_read_only_for_a_tmux_clients_own_pane() {
+        let carried = env("tmux-256color", "");
+        assert!(!passthrough_off(&carried, || Some(false)));
+        let own = TermEnv {
+            tmux_client: true,
+            ..carried
+        };
+        assert!(passthrough_off(&own, || Some(false)));
     }
 
     /// The same `TERM`/`TERM_PROGRAM` test ratatui-image applies.
     #[test]
     fn tmux_is_named_by_term_or_term_program() {
-        assert!(hints("tmux-256color", "").env.tmux());
-        assert!(hints("xterm-ghostty", "tmux").env.tmux());
-        assert!(!hints("screen-256color", "ghostty").env.tmux());
-        assert!(!EnvHints::default().env.tmux());
-    }
-
-    /// WezTerm and Konsole are never asked for kitty or SIXEL: WezTerm draws
-    /// through iTerm2's images, Konsole with none. Their markers name them
-    /// only where `TERM_PROGRAM` doesn't name another terminal.
-    #[test]
-    fn wezterm_and_konsole_are_never_asked_for_kitty_or_sixel() {
-        let wezterm = EnvHints {
-            wezterm: true,
-            ..hints("xterm-256color", "WezTerm")
-        };
-        let konsole = EnvHints {
-            konsole: true,
-            ..hints("xterm-256color", "")
-        };
-        for (hints, want) in [(&wezterm, Some(ImageProtocol::Iterm2)), (&konsole, None)] {
-            let query = hints.query();
-            assert!(
-                !query.contains("\x1b_G") && !query.contains("\x1b[c"),
-                "{query:?}"
-            );
-            let d = detected(&BOTH, hints, None);
-            assert_eq!(d.protocol, want);
-        }
-        assert!(EnvHints::default().query().contains("\x1b_G"));
-        let started_from_wezterm = EnvHints {
-            wezterm: true,
-            ..hints("xterm-ghostty", "ghostty")
-        };
-        assert_eq!(started_from_wezterm.terminal(), Terminal::Other);
-    }
-
-    /// kitty and Alacritty set `TERM` but no `TERM_PROGRAM`: started from
-    /// another terminal's shell, their own `TERM` names them over what they
-    /// inherited.
-    #[test]
-    fn a_terminals_own_term_names_it_over_what_it_inherited() {
-        let kitty_from_wezterm = EnvHints {
-            wezterm: true,
-            ..hints("xterm-kitty", "WezTerm")
-        };
-        assert_eq!(
-            detected(&KITTY, &kitty_from_wezterm, None).protocol,
-            Some(ImageProtocol::Kitty)
-        );
-        let kitty_from_konsole = EnvHints {
-            konsole: true,
-            ..hints("xterm-kitty", "")
-        };
-        assert_eq!(
-            detected(&KITTY, &kitty_from_konsole, None).protocol,
-            Some(ImageProtocol::Kitty)
-        );
-        let alacritty_from_vscode = hints("alacritty", "vscode");
-        assert_eq!(
-            detected(&NOTHING, &alacritty_from_vscode, None).protocol,
-            None
-        );
+        assert!(env("tmux-256color", "").tmux());
+        assert!(env("xterm-ghostty", "tmux").tmux());
+        assert!(!env("screen-256color", "ghostty").tmux());
+        assert!(!TermEnv::default().tmux());
     }
 }

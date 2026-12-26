@@ -3225,9 +3225,8 @@ fn a_pixel_badge_rings_its_plate_and_writes_no_marker() {
                 run.spans.iter().all(|s| !s.text().contains(marker)),
                 "{run:?}"
             );
-            let (Some(plate), Some(ring)) = (run.plate, run.ring) else {
-                panic!("a ringed plate: {run:?}");
-            };
+            let plate = run.plate;
+            let ring = run.ring.expect("a badge has one");
             assert_ne!(plate, ring, "premise: the ring shows on its plate");
             let mut buf = RgbBuffer::filled(size(layout.buf_w), size(layout.buf_h), room);
             crate::cutaway::paint::paint_run(run, (&pack, pen), &mut buf);

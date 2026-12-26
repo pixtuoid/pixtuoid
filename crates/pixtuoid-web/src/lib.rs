@@ -199,7 +199,7 @@ impl Show {
     /// ([`Office::overlay_json`]), and the journey's frame carries its own.
     const fn world_text(&self) -> WorldText {
         match self {
-            Show::Hero(_) => WorldText::Host,
+            Show::Hero(_) => WorldText::HALF_BLOCKS,
             Show::Journey => WorldText::Baked,
         }
     }

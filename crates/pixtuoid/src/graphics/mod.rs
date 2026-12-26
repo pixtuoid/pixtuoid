@@ -382,7 +382,8 @@ pub(crate) enum ClassicReason {
     /// A SIXEL or iTerm2 image sent through tmux's passthrough bypasses tmux
     /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>): tmux never holds it, so a pane or window
     /// switch redraws the pane without it. kitty's Unicode placeholders are ordinary cells tmux stores
-    /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>).
+    /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>), and the
+    /// event loop sends their images again once the pane has the focus.
     TmuxNeedsKitty(ImageProtocol),
     /// The terminal has a protocol, but its cell has no [`cutaway_fit`].
     CellTooSmall {
@@ -434,9 +435,9 @@ pub(crate) struct CutawayPlan {
 pub(crate) enum Chosen {
     /// `--protocol`, over the terminal.
     Forced,
-    /// The terminal's answer to the query.
+    /// A capability reply: kitty's `OK`, or SIXEL in the device attributes.
     Answer,
-    /// The terminal's name alone ([`Detected::named`]).
+    /// The terminal's name, with no capability reply ([`Detected::named`]).
     Name,
 }
 
@@ -445,8 +446,8 @@ fn env_set(name: &str) -> bool {
     pixtuoid_core::platform::path_env(name).is_some()
 }
 
-/// The terminal's own name and whether this runs inside tmux, read as the
-/// probe reads them: what a run's frame pacing is reported under.
+/// `$TERM_PROGRAM` and whether this runs inside tmux: what a run's frame
+/// pacing is reported under.
 pub(crate) fn terminal_and_tmux() -> (Option<String>, bool) {
     let env = TermEnv::read();
     let tmux = env.tmux();
@@ -574,7 +575,8 @@ pub(crate) struct Detected {
     /// The terminal has no image protocol the cutaway animates with, so
     /// `protocol` is `None`.
     pub(crate) unanimated: bool,
-    /// `protocol` rests on the terminal's name alone, not its answer.
+    /// `protocol` is iTerm2's images, picked by the terminal's name: no
+    /// capability reply shows them.
     pub(crate) named: bool,
     /// Whether the terminal answered that it reads kitty images from this
     /// host's shared memory.
@@ -584,9 +586,7 @@ pub(crate) struct Detected {
 /// The outcome of asking the terminal — [`resolve`]'s input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Probe {
-    /// What the terminal's reply and the environment established — the
-    /// environment alone where the reply never completed but the environment
-    /// names a protocol (see [`probe()`]).
+    /// What the terminal's reply and the environment established.
     #[cfg_attr(
         all(not(unix), not(test)),
         expect(dead_code, reason = "only the Unix graphics probe returns it")
@@ -599,8 +599,7 @@ pub(crate) enum Probe {
         expect(dead_code, reason = "only the Unix graphics probe returns it")
     )]
     NotQueried,
-    /// The terminal was asked, its reply never completed, and the environment
-    /// names no protocol to fall back on.
+    /// The terminal was asked and its reply never completed.
     #[cfg_attr(
         all(not(unix), not(test)),
         expect(dead_code, reason = "only the Unix graphics probe returns it")
@@ -745,8 +744,14 @@ impl ClassicReason {
                     names.join("/")
                 )
             }
+            // `all`, since `on` drops what a hidden pane sends, and `-p`, this
+            // pane alone (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
+            // `all` came with 3.4 (https://github.com/tmux/tmux/blob/3.4/CHANGES#L94);
+            // before it the option is a flag
+            // (https://github.com/tmux/tmux/blob/3.3a/options-table.c#L804-L807).
             Self::TmuxPassthroughOff => "inside tmux with allow-passthrough off — \
-                 `set -g allow-passthrough on` lets kitty graphics through"
+                 `tmux set -p allow-passthrough all` (`on` before tmux 3.4) lets this \
+                 pane's kitty graphics through"
                 .to_string(),
             Self::NoCutawayProtocol => {
                 let names: Vec<&str> = <ImageProtocol as clap::ValueEnum>::value_variants()
@@ -1909,8 +1914,8 @@ mod tests {
                 look(LookMode::Auto),
                 Probe::TmuxPassthroughOff,
                 BUNDLED,
-                "inside tmux with allow-passthrough off — `set -g allow-passthrough on` lets \
-                 kitty graphics through",
+                "inside tmux with allow-passthrough off — `tmux set -p allow-passthrough all` \
+                 (`on` before tmux 3.4) lets this pane's kitty graphics through",
             ),
             (
                 LOCAL,

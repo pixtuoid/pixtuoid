@@ -97,7 +97,7 @@ fn wash_object(painted: Rgb, wash: [(Rgb, f32); 2]) -> Rgb {
     })
 }
 use crate::sim::{SimFrame, desk_occupant};
-pub(crate) use background::BaseFillCache;
+pub(crate) use background::{BaseFillCache, strike_lit};
 #[cfg(test)]
 pub(crate) use furniture::paint_area_rug;
 

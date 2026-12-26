@@ -635,11 +635,16 @@ fn an_offline_office_slides_to_another_floor_dimmed() {
             let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
             let conditions = Conditions {
                 offline,
+                // Still never slides.
+                motion: Motion::Full,
                 ..still_clear()
             };
             let draw = |office: &mut OfficeSession, now| {
                 render_office_with(office, look, &scene, conditions, now, &[]);
-                office.picture().expect("lays out").pixels().clone()
+                let picture = office.picture().expect("lays out");
+                let slides = matches!(picture, crate::look::Picture::Slide(_));
+                assert_eq!(slides, now == sliding, "premise: only {sliding:?} slides");
+                picture.pixels().clone()
             };
             draw(&mut office, t0);
             draw(&mut office, settled);
@@ -2739,15 +2744,125 @@ fn an_office_mid_slide_paints_every_frame() {
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + 3_600);
     let look = crate::look::Look::HALF_BLOCKS;
-    let mut office = office_drawn_at(look, &scene, Motion::Still, t0);
+    let mut office = office_drawn_at(look, &scene, Motion::Full, t0);
     assert!(office.navigate(1, t0), "a second floor to slide to");
     let mid = t0 + Duration::from_millis(TRANSITION_DURATION_MS / 2);
-    render_office(&mut office, look, &scene, Motion::Still, mid);
+    render_office(&mut office, look, &scene, Motion::Full, mid);
     assert!(
         !office.moves_off_beat(),
         "nothing moves on the floor it leaves"
     );
     assert_eq!(office.until_next_paint(mid), None);
+}
+
+/// Where no motion takes time, under Still or on a held clock, the frame after
+/// a floor key shows the floor it asked for, and one a slide was under way to
+/// lands there.
+#[test]
+fn a_floor_change_lands_at_once_where_no_motion_takes_time() {
+    let scene = make_scene(3, 2);
+    let t0 = crate::localclock::at_hour(12);
+    let mid = t0 + Duration::from_millis(TRANSITION_DURATION_MS / 2);
+    let look = crate::look::Look::HALF_BLOCKS;
+    let still = Conditions::default().with_motion(Motion::Still);
+    let paused = Conditions {
+        paused: true,
+        ..Conditions::default()
+    };
+    // Whether the frame at `now` still slides, and the floor it shows.
+    let after = |first: Conditions, then: Conditions, now| {
+        let mut office = office_drawn_at(look, &scene, Motion::Full, t0);
+        assert!(office.navigate(1, t0), "a second floor to slide to");
+        render_office_with(&mut office, look, &scene, first, t0, &[]);
+        render_office_with(&mut office, look, &scene, then, now, &[]);
+        let slides = matches!(office.picture(), Some(crate::look::Picture::Slide(_)));
+        (slides, office.nav().current())
+    };
+    let full = Conditions::default();
+    assert_eq!(after(full, full, mid), (true, 0), "premise: Full slides");
+    for (what, rests) in [("Still", still), ("a pause", paused)] {
+        assert_eq!(after(rests, rests, t0), (false, 1), "under {what}");
+        assert_eq!(after(full, rests, mid), (false, 1), "{what} mid-slide");
+    }
+}
+
+/// On a held clock nothing moves between beats, so a walk, a token sheet or a
+/// petting under way as the pause falls holds its frame until the next beat.
+#[test]
+fn a_held_clock_paints_per_beat_whatever_was_under_way() {
+    let t0 = crate::localclock::at_hour(12) + Duration::from_millis(37);
+    let settled = settled_typists(t0);
+    let mut walking = settled.clone();
+    if let Some(slot) = walking.agents.values_mut().next() {
+        (slot.created_at, slot.state_started_at, slot.arrived_at) = (t0, t0, Some(t0));
+    }
+    let mut reading = settled.clone();
+    if let Some(slot) = reading.agents.values_mut().next() {
+        // a tower for the sheet to fall onto
+        slot.tokens_used = 1_000_000;
+        slot.last_usage = Some(pixtuoid_core::state::UsageObservation::new(
+            crate::token_meter::SHEET_MIN_DELTA_TOKENS,
+            t0,
+        ));
+    }
+    let cat = Pet {
+        kind: crate::pet::PetKind::Cat,
+        name: "cat".into(),
+    };
+    let now = t0 + FRAME;
+    for (what, scene, petted) in [
+        ("a walk", &walking, false),
+        ("a token sheet", &reading, false),
+        ("a petting", &settled, true),
+    ] {
+        let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
+        if petted {
+            assert!(office.pet(cat.kind, t0));
+        }
+        let mut wait = |paused| {
+            let conditions = Conditions {
+                paused,
+                ..Conditions::default()
+            };
+            let pets: &[Pet] = if petted {
+                std::slice::from_ref(&cat)
+            } else {
+                &[]
+            };
+            let look = crate::look::Look::HALF_BLOCKS;
+            render_office_with(&mut office, look, scene, conditions, now, pets);
+            office.until_next_paint(now)
+        };
+        assert_eq!(wait(false), None, "premise: {what} moves off the beat");
+        assert!(wait(true).is_some(), "{what}");
+    }
+}
+
+/// On a held clock the wall sign reads its counts, as under Still, not the roll
+/// the pause fell on: letters half turned, for as long as it lasts.
+#[test]
+fn a_held_clock_leaves_the_wall_sign_no_half_turned_roll() {
+    let t0 = crate::localclock::at_hour(12);
+    let scene = settled_typists(t0);
+    let mid_roll = t0 + Duration::from_millis(3_900);
+    let sign = |conditions| {
+        let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
+        let look = crate::look::Look::HALF_BLOCKS;
+        render_office_with(&mut office, look, &scene, conditions, mid_roll, &[]);
+        let Some(crate::look::Picture::Floor(floor)) = office.picture() else {
+            panic!("premise: a floor is drawn");
+        };
+        let signs = floor.text.expect("the host's text").signs;
+        let line = (signs.iter()).find(|run| run.role == crate::display::TextRole::Board);
+        line.expect("the sign hangs").spans.clone()
+    };
+    let paused = Conditions {
+        paused: true,
+        ..Conditions::default()
+    };
+    let rest = sign(Conditions::default().with_motion(Motion::Still));
+    assert_ne!(sign(Conditions::default()), rest, "premise: mid-roll");
+    assert_eq!(sign(paused), rest);
 }
 
 /// A room nothing moves in between beats paints just past the next turn of
@@ -2803,8 +2918,9 @@ fn the_wait_follows_the_last_renders_tier_though_its_picture_held() {
     );
 }
 
-/// A slide never begins during one; it lands on its destination when it
-/// finishes, is dropped when its floor goes, and a cancel lands it at once.
+/// A slide never begins during one; it lands when it finishes or a floor of it
+/// goes, on its destination where that still stands, else on the last floor
+/// left, and a cancel lands it at once.
 #[test]
 fn floor_nav_slides_lands_and_clamps() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -2821,13 +2937,19 @@ fn floor_nav_slides_lands_and_clamps() {
     );
     nav.settle(3, done);
     assert_eq!((nav.current(), nav.transition().is_none()), (1, true));
-    assert!(nav.navigate(2, done));
-    nav.settle(2, done);
-    assert_eq!(
-        (nav.current(), nav.transition().is_none()),
-        (1, true),
-        "a slide to a floor gone is dropped"
-    );
+    // The top floor goes mid-slide.
+    for (from, to, lands) in [(2, 0, 0), (0, 2, 1)] {
+        let mut nav = FloorNav::default();
+        nav.navigate(from, t0);
+        nav.cancel(3);
+        assert!(nav.navigate(to, t0));
+        nav.settle(2, t0);
+        assert_eq!(
+            (nav.current(), nav.transition().is_none()),
+            (lands, true),
+            "{from} to {to}"
+        );
+    }
     assert!(nav.navigate(0, done));
     nav.cancel(3);
     assert_eq!((nav.current(), nav.transition().is_none()), (0, true));
@@ -3240,17 +3362,17 @@ fn a_cutaway_slide_bakes_its_floors_text() {
     };
     let baked = frame(WorldText::Baked, None);
     assert_ne!(
-        frame(WorldText::Host, None),
+        frame(WorldText::HALF_BLOCKS, None),
         baked,
         "a floor showing leaves its text to the host"
     );
     assert_eq!(
-        frame(WorldText::Host, Some(0)),
+        frame(WorldText::HALF_BLOCKS, Some(0)),
         baked,
         "a slide starts on it"
     );
     assert_eq!(
-        frame(WorldText::Host, Some(TRANSITION_DURATION_MS / 2)),
+        frame(WorldText::HALF_BLOCKS, Some(TRANSITION_DURATION_MS / 2)),
         frame(WorldText::Baked, Some(TRANSITION_DURATION_MS / 2)),
         "a slide bakes it"
     );
@@ -3974,23 +4096,23 @@ mod figure_box {
         holds_its_outfit_every_frame_in_half_blocks: |_| Look::HALF_BLOCKS,
         holds_its_outfit_every_frame_in_the_classic_at_its_densest_art: |densest| Look::Classic {
             scale: densest,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_classic_past_its_densest_art: |densest| Look::Classic {
             scale: past(densest),
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_at_one: |_| Look::Cutaway {
             scale: RenderScale::ONE,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_at_its_densest_art: |densest| Look::Cutaway {
             scale: densest,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_past_its_densest_art: |densest| Look::Cutaway {
             scale: past(densest),
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
     }
 
@@ -4737,11 +4859,11 @@ fn a_frame_hiding_its_text_shows_the_room_with_no_board() {
                 "{:?}: the board hangs: {same:?}",
                 look(scale, WorldText::Hidden)
             );
-            let host = office_frames(&scene, look(scale, WorldText::Host), false);
+            let host = office_frames(&scene, look(scale, WorldText::HALF_BLOCKS), false);
             for (at, same) in pairs(&hidden, &host) {
                 assert!(same || at == "slide", "{at}: text drawn");
             }
-            for text in [WorldText::Baked, WorldText::Host] {
+            for text in [WorldText::Baked, WorldText::HALF_BLOCKS] {
                 let hung = office_frames(&scene, look(scale, text), true);
                 let bare = office_frames(&scene, look(scale, text), false);
                 for (at, same) in pairs(&hung, &bare) {
@@ -4767,8 +4889,8 @@ fn who_sets_the_world_text_moves_nothing() {
         |scale, text| Look::Cutaway { scale, text },
     ];
     for look in looks {
-        let [baked, host, hidden] =
-            [WorldText::Baked, WorldText::Host, WorldText::Hidden].map(|text| {
+        let [baked, host, hidden] = [WorldText::Baked, WorldText::HALF_BLOCKS, WorldText::Hidden]
+            .map(|text| {
                 let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
                 (0..40u64)
                     .map(|step| {
@@ -4801,7 +4923,7 @@ fn who_sets_the_world_text_moves_nothing() {
                     .collect::<Vec<_>>()
             });
         assert!(!baked[0].2.is_empty(), "premise: figures stand");
-        assert!(host == baked, "{:?}", look(scale, WorldText::Host));
+        assert!(host == baked, "{:?}", look(scale, WorldText::HALF_BLOCKS));
         assert!(hidden == baked, "{:?}", look(scale, WorldText::Hidden));
     }
 }

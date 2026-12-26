@@ -136,20 +136,26 @@ pub(crate) fn kept(start: u16, len: u16, area: std::ops::Range<u16>) -> std::ops
     start..start.saturating_add(len).min(area.end).max(start)
 }
 
-/// One line of text a frame shows: its spans laid end to end, on `plate` if it
-/// has one. Its inks are resolved, so a painter reads no theme for it.
+/// One line of text a frame shows: its spans laid end to end. Its inks are
+/// resolved, so a painter reads no theme for it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TextRun {
     /// The logical point it is placed by, as `align` says.
     pub at: Point,
+    /// How many rows under `at`'s it lies, on the grid it is written on: with a
+    /// point each, the wall board's lines would round to that grid one by one,
+    /// and land on one row or skip one.
+    pub below: u16,
     /// Where `at` lies on its line.
     pub align: Align,
     /// The area it keeps to: inside the insets, open past a side none covers.
     pub within: Bounds,
     /// Its spans, in reading order.
     pub spans: Vec<TextSpan>,
-    /// The fill behind it, if any.
-    pub plate: Option<Rgb>,
+    /// The fill behind it. A wall board's line has the sign's color as the
+    /// frame draws it, for a terminal, which shows none of the image in a cell
+    /// of text.
+    pub plate: Rgb,
     /// A ring round a badge's text, inside its plate, in this ink.
     pub ring: Option<Rgb>,
     /// What it labels.
@@ -244,10 +250,11 @@ impl Badge {
     pub(crate) fn run(&self) -> TextRun {
         TextRun {
             at: self.at,
+            below: 0,
             align: Align::Over,
             within: self.within,
             spans: vec![self.name.clone()],
-            plate: Some(self.plate),
+            plate: self.plate,
             ring: Some(self.marker),
             role: TextRole::Badge(self.agent),
         }
@@ -255,7 +262,7 @@ impl Badge {
 
     /// The cells of `map` a line `w` cells wide takes over its anchor.
     pub fn line_at(&self, w: u16, map: CellMap) -> CellRect {
-        line_at((self.at, Align::Over), w, map, self.within)
+        line_at((self.at, 0, Align::Over), w, map, self.within)
     }
 }
 
@@ -299,9 +306,9 @@ impl HostRuns {
 pub enum Align {
     /// Centred over it, `LABEL_GAP` rows above: a badge over a head.
     Over,
-    /// At its top-left.
+    /// At its top-left, no cell of it starting before.
     Left,
-    /// At its top-right.
+    /// At its top-right, no cell of it ending past.
     Right,
     /// At its top-centre.
     Centre,
@@ -326,8 +333,8 @@ pub enum TextRole {
 
 impl TextRun {
     /// Each of `runs` that is set, with where `place` sets it: a run yields
-    /// to one before it that it `meets` there, since on a grid wider than the
-    /// one the runs were laid out on the star would write over the brand
+    /// to one before it that it `meets` there, since where the sign holds few
+    /// cells the star would write over the brand
     /// (`no_run_overprints_another_on_its_line`). Each painter's grid brings
     /// its own `place` and `meets`.
     pub fn set_first<P>(
@@ -362,6 +369,7 @@ impl TextRun {
                 x: door.x + crate::layout::ELEVATOR_W / 2,
                 y: crate::layout::floor_indicator_rows(door.y, layout.inner.y).start,
             },
+            below: 0,
             align: Align::Centre,
             within: layout.text_area(),
             spans: crate::layout::floor_indicator(floor)
@@ -374,21 +382,21 @@ impl TextRun {
                     content,
                 })
                 .collect(),
-            plate: Some(plate),
+            plate,
             ring: None,
             role: TextRole::Indicator,
         }
     }
 
-    /// The room's signs: `board`'s lines on `layout`'s, then the floor
-    /// indicator naming `floor` over its elevator.
+    /// The room's signs, written on `map`: `board`'s lines on `layout`'s, on
+    /// `fill`, then the floor indicator naming `floor` over its elevator.
     pub(crate) fn signs(
         board: &crate::neon_sign::BoardModel,
-        layout: &crate::layout::SceneLayout,
-        floor: crate::floor::FloorPlace,
+        (layout, map): (&crate::layout::SceneLayout, CellMap),
+        (floor, fill): (crate::floor::FloorPlace, Rgb),
         theme: &Theme,
     ) -> Vec<Self> {
-        let mut runs = board.runs(theme, layout.board(), layout.text_area());
+        let mut runs = board.runs(theme, (layout.board(), fill), (layout.text_area(), map));
         runs.push(Self::indicator(layout, floor, theme));
         runs
     }
@@ -405,10 +413,11 @@ impl TextRun {
                 x: at.x,
                 y: at.y.saturating_sub(BUBBLE_LIFT),
             },
+            below: 0,
             align: Align::Over,
             within,
             spans: vec![TextSpan::new(bubble.text, theme.ui.tooltip_text)],
-            plate: Some(theme.ui.tooltip_bg),
+            plate: theme.ui.tooltip_bg,
             ring: None,
             role: TextRole::Bubble(bubble.speaker),
         }
@@ -423,14 +432,27 @@ impl TextRun {
     /// it: the one placement every terminal painter and the star's hit test
     /// read.
     pub fn line_at(&self, w: u16, map: CellMap) -> CellRect {
-        line_at((self.at, self.align), w, map, self.within)
+        line_at((self.at, self.below, self.align), w, map, self.within)
+    }
+
+    /// The point the pixel font sets it at: `at`, on the row it lies `below`.
+    pub(crate) fn point(&self) -> Point {
+        Point {
+            y: self.at.y + self.below * crate::layout::CELL_ROWS,
+            ..self.at
+        }
     }
 }
 
 /// The cells of `map` a line `w` cells wide takes, placed by `at` as `align`
-/// says, and [`kept`] to the cells wholly inside `within`: the row `at`'s cell
-/// lies in, `LABEL_GAP` rows up for [`Align::Over`].
-fn line_at((at, align): (Point, Align), w: u16, map: CellMap, within: Bounds) -> CellRect {
+/// says, and [`kept`] to the cells wholly inside `within`: `below` rows under
+/// the one `at`'s cell lies in, `LABEL_GAP` rows up for [`Align::Over`].
+fn line_at(
+    (at, below, align): (Point, u16, Align),
+    w: u16,
+    map: CellMap,
+    within: Bounds,
+) -> CellRect {
     let anchor = match align {
         Align::Over => Point {
             y: at.y.saturating_sub(LABEL_GAP),
@@ -439,13 +461,19 @@ fn line_at((at, align): (Point, Align), w: u16, map: CellMap, within: Bounds) ->
         Align::Left | Align::Right | Align::Centre => at,
     };
     let (col, row) = map.cell_of(anchor);
+    let [edge, _] = map.cells_inside(Bounds {
+        x: at.x,
+        y: at.y,
+        width: 0,
+        height: 0,
+    });
     let x = match align {
-        Align::Left => col,
-        Align::Right => col.saturating_sub(w),
+        Align::Left => edge.start,
+        Align::Right => edge.end.saturating_sub(w),
         Align::Over | Align::Centre => col.saturating_sub(w / 2),
     };
     let [cols, rows] = map.cells_inside(within);
-    let (cols, rows) = (kept(x, w, cols), kept(row, 1, rows));
+    let (cols, rows) = (kept(x, w, cols), kept(row + below, 1, rows));
     CellRect {
         x: cols.start,
         y: rows.start,

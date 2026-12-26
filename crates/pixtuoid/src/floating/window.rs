@@ -405,9 +405,13 @@ impl FloatingApp {
         )
     }
 
-    /// The office's weather and motion, which every floor shares.
+    /// The office's weather, motion and pause, which every floor shares.
     fn conditions(&self) -> Conditions {
-        Conditions::default().with_motion(self.motion)
+        Conditions {
+            motion: self.motion,
+            paused: self.ui.paused(),
+            ..Conditions::default()
+        }
     }
 
     fn paint(&mut self) {

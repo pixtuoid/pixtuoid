@@ -118,43 +118,28 @@ pub(crate) fn paint_text_runs(
     }
 }
 
-/// The line a terminal writes `run` as. The board's brand and star and the
-/// floor indicator are bold, the indicator and a chitchat bubble padded a
-/// cell each side on their plates.
+/// The line a terminal writes `run` as, on its plate. The board's brand and
+/// star and the floor indicator are bold, the indicator and a chitchat bubble
+/// padded a cell each side.
 fn run_line(run: &TextRun) -> Line<'_> {
     use ratatui::style::Modifier;
     let bold = matches!(
         run.role,
         TextRole::Brand | TextRole::Star | TextRole::Indicator
     );
+    let plate = Style::default().bg(to_color(run.plate));
     let style = |ink| {
-        let style = Style::default().fg(to_color(ink));
+        let style = plate.fg(to_color(ink));
         if bold {
             style.add_modifier(Modifier::BOLD)
         } else {
             style
         }
     };
-    let spans: Vec<Span<'_>> = match (run.role, run.plate) {
-        (TextRole::Indicator | TextRole::Bubble(_), Some(plate)) => {
-            let on_plate = |s: Style| s.bg(to_color(plate));
-            let pad = || Span::styled(" ", on_plate(Style::default()));
-            std::iter::once(pad())
-                .chain(
-                    run.spans
-                        .iter()
-                        .map(|s| Span::styled(s.text(), on_plate(style(s.ink)))),
-                )
-                .chain(std::iter::once(pad()))
-                .collect()
-        }
-        _ => run
-            .spans
-            .iter()
-            .map(|s| Span::styled(s.text(), style(s.ink)))
-            .collect(),
-    };
-    Line::from(spans)
+    let pad = matches!(run.role, TextRole::Indicator | TextRole::Bubble(_))
+        .then(|| Span::styled(" ", plate));
+    let text = (run.spans.iter()).map(|s| Span::styled(s.text(), style(s.ink)));
+    pad.iter().cloned().chain(text).chain(pad.clone()).collect()
 }
 
 /// The cells `line` takes.
@@ -370,10 +355,11 @@ mod tests {
         };
         let model = pixtuoid_scene::neon_sign::build_board(
             counts,
-            0,
-            None,
-            None,
-            Some(DaemonState::Idle),
+            pixtuoid_scene::neon_sign::BoardContext {
+                gateway: Some(DaemonState::Idle),
+                ..Default::default()
+            },
+            pixtuoid_scene::layout::NEON_PANEL_INNER_W.into(),
             pixtuoid_scene::anim::Motion::Full,
             std::time::SystemTime::UNIX_EPOCH,
         );
@@ -382,7 +368,11 @@ mod tests {
         term.draw(|f| {
             super::paint_text_runs(
                 f,
-                &model.runs(&theme::NORMAL, board, BARE_OFFICE),
+                &model.runs(
+                    &theme::NORMAL,
+                    (board, theme::NORMAL.office.neon_panel_bg),
+                    (BARE_OFFICE, CellMap::HALF_BLOCK),
+                ),
                 (scene_rect, CellMap::HALF_BLOCK),
                 Dim::NONE,
             );
@@ -425,10 +415,11 @@ mod tests {
                 exiting: 0,
                 total: 4,
             },
-            0,
-            None,
-            None,
-            Some(DaemonState::Idle),
+            pixtuoid_scene::neon_sign::BoardContext {
+                gateway: Some(DaemonState::Idle),
+                ..Default::default()
+            },
+            pixtuoid_scene::layout::NEON_PANEL_INNER_W.into(),
             pixtuoid_scene::anim::Motion::Full,
             std::time::SystemTime::UNIX_EPOCH,
         );
@@ -461,9 +452,6 @@ mod tests {
                 badge.at
             );
         }
-        let runs = model.runs(&theme::NORMAL, office_board(), BARE_OFFICE);
-        let stars = runs.iter().filter(|r| r.role == super::TextRole::Star);
-        assert_eq!(stars.count(), 1, "the board has its star");
         let grid = |w, h, scale| CellMap {
             scale,
             cell: pixtuoid_scene::display::cells::CellPx { w, h },
@@ -474,6 +462,13 @@ mod tests {
             grid(8, 16, 4),
             grid(10, 20, 4),
         ] {
+            let runs = model.runs(
+                &theme::NORMAL,
+                (office_board(), theme::NORMAL.office.neon_panel_bg),
+                (BARE_OFFICE, map),
+            );
+            let stars = runs.iter().filter(|r| r.role == super::TextRole::Star);
+            assert_eq!(stars.count(), 1, "the board has its star");
             for run in &runs {
                 let at = run.line_at(super::line_width(&super::run_line(run)), map);
                 let cells: Vec<(u16, u16)> = (at.x..at.x + at.w).map(|x| (x, at.y)).collect();
@@ -535,6 +530,7 @@ mod tests {
         let at = Point { x: 28, y: 8 };
         let run = super::TextRun {
             at,
+            below: 0,
             align: pixtuoid_scene::display::Align::Centre,
             within: BARE_OFFICE,
             spans: pixtuoid_scene::layout::floor_indicator(
@@ -550,7 +546,7 @@ mod tests {
                 ink: theme.ui.neon_brand,
             })
             .collect(),
-            plate: Some(theme.ui.tooltip_bg),
+            plate: theme.ui.tooltip_bg,
             ring: None,
             role: super::TextRole::Indicator,
         };
@@ -839,13 +835,14 @@ mod tests {
                 y: speaker.at.y - 2 * pixtuoid_scene::layout::CELL_ROWS,
                 ..speaker.at
             },
+            below: 0,
             align: pixtuoid_scene::display::Align::Over,
             within: BARE_OFFICE,
             spans: vec![pixtuoid_scene::display::TextSpan::new(
                 quip,
                 theme::NORMAL.ui.tooltip_text,
             )],
-            plate: Some(theme::NORMAL.ui.tooltip_bg),
+            plate: theme::NORMAL.ui.tooltip_bg,
             ring: None,
             role: super::TextRole::Bubble(id),
         };

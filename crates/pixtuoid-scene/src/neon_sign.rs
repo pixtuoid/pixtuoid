@@ -230,8 +230,13 @@ impl OfficeMood {
 /// design: a walkout isn't the mood.
 ///
 /// Its text is ASCII and each lamp one cell, so a roll keeps every column in
-/// place (pinned by `every_l2_face_is_one_cell_per_char`).
-pub(crate) fn board_mood_segments(counts: StateCounts, lit: bool) -> Vec<BoardSegment> {
+/// place (pinned by `every_l2_face_is_one_cell_per_char`). It abbreviates its
+/// words in a row of `room` cells they don't fit.
+pub(crate) fn board_mood_segments(
+    counts: StateCounts,
+    lit: bool,
+    room: usize,
+) -> Vec<BoardSegment> {
     if OfficeMood::of(counts) == OfficeMood::Empty {
         return vec![BoardSegment::new(
             "\u{2014} office empty \u{2014}",
@@ -258,7 +263,7 @@ pub(crate) fn board_mood_segments(counts: StateCounts, lit: bool) -> Vec<BoardSe
         segs
     };
     let full = build(["req", "run", "idle"]);
-    if segs_cells(&full) <= crate::layout::NEON_PANEL_INNER_W as usize {
+    if segs_cells(&full) <= room {
         full
     } else {
         build(["rq", "rn", "id"])
@@ -306,9 +311,14 @@ const _: () = assert!(
 /// L2's plain-English face for `mood`, after its lamp; `pick` rotates the
 /// pool. Same 1-col vocabulary as the tally (see [`board_mood_segments`]).
 /// `None` = L2 stays on the
-/// tally: a line too wide for the panel (the tally abbreviates, this can't), and
+/// tally: a line wider than `room` cells (the tally abbreviates, this can't), and
 /// an EMPTY office — its tally already reads in plain English.
-fn board_persona_segments(mood: OfficeMood, pick: u64, lit: bool) -> Option<Vec<BoardSegment>> {
+fn board_persona_segments(
+    mood: OfficeMood,
+    pick: u64,
+    lit: bool,
+    room: usize,
+) -> Option<Vec<BoardSegment>> {
     let (pool, n, tone) = match mood {
         OfficeMood::Alert { requires_action: 1 } => {
             (PERSONA_ALERT_ONE, 1, BoardTone::RequiresAction)
@@ -328,7 +338,7 @@ fn board_persona_segments(mood: OfficeMood, pick: u64, lit: bool) -> Option<Vec<
         Persona::Counts(rest) => format!(" {n} {rest}"),
     };
     let segs = vec![lamp(tone, lit), BoardSegment::new(text, tone)];
-    (segs_cells(&segs) <= crate::layout::NEON_PANEL_INNER_W as usize).then_some(segs)
+    (segs_cells(&segs) <= room).then_some(segs)
 }
 
 /// L2 alternates in equal halves — tally, persona, tally, … — each HOLDING and
@@ -435,12 +445,12 @@ fn flap_roll(
     segs
 }
 
-/// L2 at `now_ms` — see [`FLAP_HALF_MS`] for the timeline.
-fn board_mood_at(counts: StateCounts, now_ms: u64) -> Vec<BoardSegment> {
+/// L2 at `now_ms` in `room` cells — see [`FLAP_HALF_MS`] for the timeline.
+fn board_mood_at(counts: StateCounts, now_ms: u64, room: usize) -> Vec<BoardSegment> {
     let lit = lamp_lit(now_ms);
-    let tally = board_mood_segments(counts, lit);
+    let tally = board_mood_segments(counts, lit, room);
     let half = now_ms / FLAP_HALF_MS;
-    let Some(persona) = board_persona_segments(OfficeMood::of(counts), half / 2, lit) else {
+    let Some(persona) = board_persona_segments(OfficeMood::of(counts), half / 2, lit, room) else {
         return tally;
     };
     let (showing, next) = if half.is_multiple_of(2) {
@@ -455,31 +465,42 @@ fn board_mood_at(counts: StateCounts, now_ms: u64) -> Vec<BoardSegment> {
     }
 }
 
-/// Assemble the whole board model. `of_floors` is the drawn floor's `FloorPlace::of_floors`,
-/// `(floor, floors)` counted from 1, `None` drawing none; `headline` is the day's count in
-/// words, which yields first when the row can't hold it; `gateway` is the
-/// [`gateway_rollup`](crate::tally::gateway_rollup), where `None` suppresses the
-/// chip; `now` on `motion`'s beat drives L2's flap. The context separators (`"  "`)
+/// What the board's L3 says.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BoardContext<'a> {
+    /// How long the office has been up.
+    pub uptime_secs: u64,
+    /// The drawn floor's `FloorPlace::of_floors`, `(floor, floors)` counted
+    /// from 1; `None` draws none. Yields second: the floor indicator over the
+    /// elevator names it too.
+    pub of_floors: Option<(usize, usize)>,
+    /// The day's count in words, which yields first when the row can't hold it.
+    pub headline: Option<&'a str>,
+    /// The [`gateway_rollup`](crate::tally::gateway_rollup); `None` suppresses
+    /// the chip.
+    pub gateway: Option<DaemonState>,
+}
+
+/// Assemble the whole board model, its rows `room` cells wide. `now` on
+/// `motion`'s beat drives L2's flap. The context separators (`"  "`)
 /// are baked into each following segment so painters just concatenate.
 pub fn build_board(
     counts: StateCounts,
-    uptime_secs: u64,
-    of_floors: Option<(usize, usize)>,
-    headline: Option<&str>,
-    gateway: Option<DaemonState>,
+    context: BoardContext<'_>,
+    room: usize,
     motion: crate::anim::Motion,
     now: SystemTime,
 ) -> BoardModel {
-    let mut context = vec![BoardSegment::new(
-        format!("up {}", compact_hms(uptime_secs)),
-        BoardTone::Dim,
-    )];
-    if let Some((floor, floors)) = of_floors {
-        context.push(BoardSegment::new(
-            format!("  F{floor}/{floors}"),
-            BoardTone::Dim,
-        ));
-    }
+    let BoardContext {
+        uptime_secs,
+        of_floors,
+        headline,
+        gateway,
+    } = context;
+    let dim = |text| BoardSegment::new(text, BoardTone::Dim);
+    let uptime = dim(format!("up {}", compact_hms(uptime_secs)));
+    let place = of_floors.map(|(floor, floors)| dim(format!("  F{floor}/{floors}")));
+    let headline = headline.map(|headline| dim(format!("  {headline}")));
     let chip = gateway.map_or_else(Vec::new, |state| {
         let tone = gateway_tone(state);
         vec![
@@ -488,29 +509,25 @@ pub fn build_board(
             BoardSegment::new(format!("gw {}", gateway_label(state)), tone),
         ]
     });
-    let headline = headline
-        .map(|headline| BoardSegment::new(format!("  {headline}"), BoardTone::Dim))
-        .filter(|headline| {
-            let row = [&context[..], std::slice::from_ref(headline), &chip[..]].concat();
-            segs_cells(&row) <= crate::layout::NEON_PANEL_INNER_W as usize
-        });
-    context.extend(headline);
-    context.extend(chip);
+    let row = |yielding: &[BoardSegment]| [std::slice::from_ref(&uptime), yielding, &chip].concat();
+    let mut yielding: Vec<BoardSegment> = place.into_iter().chain(headline).collect();
+    while segs_cells(&row(&yielding)) > room && yielding.pop().is_some() {}
     BoardModel {
         brand: BoardSegment::new(BOARD_BRAND, BoardTone::Brand),
         star: board_star(),
-        mood: board_mood_at(counts, motion.beat(now).ms()),
-        context,
+        mood: board_mood_at(counts, motion.beat(now).ms(), room),
+        context: row(&yielding),
     }
 }
 
 /// The wall board every painter shows over `drawn`, the floor it draws: that
 /// floor's tally, uptime and place among the building's floors (none in a
 /// one-floor office), and the office's `gateway`
-/// ([`office_gateway`](crate::tally::office_gateway)).
+/// ([`office_gateway`](crate::tally::office_gateway)), its rows `room` cells wide.
 pub(crate) fn wall_board(
     drawn: &crate::floor::FloorScene,
     gateway: Option<DaemonState>,
+    room: usize,
     motion: crate::anim::Motion,
     now: SystemTime,
 ) -> BoardModel {
@@ -519,10 +536,13 @@ pub(crate) fn wall_board(
     let headline = drawn.today.and_then(today_headline);
     build_board(
         scene_stats(drawn),
-        scene_uptime_secs(drawn, now),
-        place.of_floors(),
-        headline.as_deref(),
-        gateway,
+        BoardContext {
+            uptime_secs: scene_uptime_secs(drawn, now),
+            of_floors: place.of_floors(),
+            headline: headline.as_deref(),
+            gateway,
+        },
+        room,
         motion,
         now,
     )
@@ -530,63 +550,63 @@ pub(crate) fn wall_board(
 
 impl BoardModel {
     /// Its lines as the frame shows them on `board`, the neon sign's dark
-    /// interior ([`SceneLayout::board`](crate::layout::SceneLayout::board)),
-    /// each kept to `within`: the brand at its top-left, the star flush to
-    /// its right, then the mood and the context a cell row each.
+    /// interior ([`SceneLayout::board`](crate::layout::SceneLayout::board)) in
+    /// its `fill`, each kept to `within`: the brand at its top-left, the star
+    /// flush to its right, then the mood and the context, on `map`'s rows one
+    /// after another. Where the interior spans two of those, the context yields.
     pub fn runs(
         &self,
         theme: &Theme,
-        board: crate::layout::Bounds,
-        within: crate::layout::Bounds,
+        (board, fill): (crate::layout::Bounds, Rgb),
+        (within, map): (crate::layout::Bounds, crate::display::cells::CellMap),
     ) -> Vec<crate::display::TextRun> {
         use crate::display::{Align, TextRole, TextRun, TextSpan};
-        use crate::layout::CELL_ROWS;
+        use crate::layout::{CELL_ROWS, Point};
         let span = |s: &BoardSegment| TextSpan {
             content: s.content.clone(),
             ink: s.tone.rgb(theme),
         };
-        let line = |n: u16| crate::layout::Point {
-            x: board.x,
-            y: board.y + n * CELL_ROWS,
-        };
-        let run = |at, align, spans, role| TextRun {
-            at,
+        let run = |below, align, spans, role| TextRun {
+            at: Point {
+                x: match align {
+                    Align::Right => board.x + board.width,
+                    _ => board.x,
+                },
+                y: board.y,
+            },
+            below,
             align,
             within,
             spans,
-            plate: None,
+            plate: fill,
             ring: None,
             role,
         };
-        vec![
+        let mut runs = vec![
+            run(0, Align::Left, vec![span(&self.brand)], TextRole::Brand),
             run(
-                line(0),
-                Align::Left,
-                vec![span(&self.brand)],
-                TextRole::Brand,
-            ),
-            run(
-                crate::layout::Point {
-                    x: board.x + board.width,
-                    ..line(0)
-                },
+                0,
                 Align::Right,
                 self.star.iter().map(span).collect(),
                 TextRole::Star,
             ),
             run(
-                line(1),
+                1,
                 Align::Left,
                 self.mood.iter().map(span).collect(),
                 TextRole::Board,
             ),
             run(
-                line(2),
+                2,
                 Align::Left,
                 self.context.iter().map(span).collect(),
                 TextRole::Board,
             ),
-        ]
+        ];
+        let row = |y| map.cell_of(Point { x: board.x, y }).1;
+        let last = row(board.y + board.height - CELL_ROWS) - row(board.y);
+        runs.retain(|run| run.below <= last);
+        runs
     }
 }
 
@@ -595,6 +615,9 @@ mod tests {
     use super::*;
     use crate::anim::Motion;
     use pixtuoid_core::state::Today;
+
+    /// The cells a half-block or the pixel font writes across the sign.
+    const ROOM: usize = crate::layout::NEON_PANEL_INNER_W as usize;
 
     /// Every face L2 can show — tally, persona, each drum glyph mid-roll — is
     /// one cell per char inside the sign's interior, or a roll shoves the row
@@ -615,20 +638,17 @@ mod tests {
             };
             for ms in (0..A_MINUTE_MS).step_by(FRAME_MS) {
                 let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms);
-                let model = build_board(counts, 0, None, None, None, Motion::Full, now);
+                let model = build_board(counts, BoardContext::default(), ROOM, Motion::Full, now);
                 let l2: String = model.mood.iter().map(|s| s.text()).collect();
                 let n = usize::from(cells(&l2));
                 assert_eq!(n, l2.chars().count(), "{l2:?} at {ms}ms");
-                assert!(
-                    n <= usize::from(crate::layout::NEON_PANEL_INNER_W),
-                    "{l2:?} at {ms}ms"
-                );
+                assert!(n <= ROOM, "{l2:?} at {ms}ms");
             }
         }
     }
 
     fn mood_text(counts: StateCounts) -> String {
-        board_mood_segments(counts, true)
+        board_mood_segments(counts, true, ROOM)
             .into_iter()
             .map(|s| s.text().to_owned())
             .collect()
@@ -649,12 +669,13 @@ mod tests {
     }
 
     fn persona_of(c: StateCounts) -> Vec<BoardSegment> {
-        board_persona_segments(OfficeMood::of(c), 0, true).expect("this office has a persona line")
+        board_persona_segments(OfficeMood::of(c), 0, true, ROOM)
+            .expect("this office has a persona line")
     }
 
     /// How long the roll between `c`'s tally and its first persona line takes.
     fn roll_ms(c: StateCounts) -> u64 {
-        let tally = text_of(&board_mood_segments(c, true)).chars().count();
+        let tally = text_of(&board_mood_segments(c, true, ROOM)).chars().count();
         let persona = text_of(&persona_of(c)).chars().count();
         flap_roll_ms(tally.max(persona))
     }
@@ -691,10 +712,8 @@ mod tests {
         assert!(!BOARD_BRAND.contains(env!("CARGO_PKG_VERSION")));
         let b = build_board(
             counts(1, 0, 0),
-            0,
-            None,
-            None,
-            None,
+            BoardContext::default(),
+            ROOM,
             Motion::Full,
             SystemTime::UNIX_EPOCH,
         );
@@ -730,10 +749,10 @@ mod tests {
         let c = counts(4, 2, 6);
         let mood = OfficeMood::of(c);
         // Each face as `ms` shows its requires-action lamp, which blinks underneath.
-        let tally = |ms| board_mood_segments(c, lamp_lit(ms));
-        let persona = |ms| board_persona_segments(mood, 0, lamp_lit(ms)).expect("fits");
+        let tally = |ms| board_mood_segments(c, lamp_lit(ms), ROOM);
+        let persona = |ms| board_persona_segments(mood, 0, lamp_lit(ms), ROOM).expect("fits");
         assert_ne!(tally(0), persona(0));
-        let at = |ms| board_mood_at(c, ms);
+        let at = |ms| board_mood_at(c, ms, ROOM);
         let roll_starts = FLAP_HALF_MS - roll_ms(c);
         assert_eq!(at(0), tally(0), "an even half OPENS on the settled tally");
         let held = roll_starts - 1;
@@ -761,14 +780,14 @@ mod tests {
     #[test]
     fn the_persona_pool_rotates_once_per_pair_of_halves() {
         let c = counts(4, 0, 6);
-        let shown = |pair: u64| board_mood_at(c, (2 * pair + 1) * FLAP_HALF_MS);
+        let shown = |pair: u64| board_mood_at(c, (2 * pair + 1) * FLAP_HALF_MS, ROOM);
         assert_eq!(
             shown(0),
-            board_persona_segments(OfficeMood::of(c), 0, true).unwrap()
+            board_persona_segments(OfficeMood::of(c), 0, true, ROOM).unwrap()
         );
         assert_eq!(
             shown(1),
-            board_persona_segments(OfficeMood::of(c), 1, true).unwrap()
+            board_persona_segments(OfficeMood::of(c), 1, true, ROOM).unwrap()
         );
         assert_ne!(shown(0), shown(1));
     }
@@ -778,7 +797,7 @@ mod tests {
         let c = counts(4, 2, 6);
         let persona = text_of(&persona_of(c));
         let mid = FLAP_HALF_MS - roll_ms(c) / 2;
-        let cells: Vec<(char, BoardTone)> = board_mood_at(c, mid)
+        let cells: Vec<(char, BoardTone)> = board_mood_at(c, mid, ROOM)
             .iter()
             .flat_map(|s| s.text().chars().map(move |ch| (ch, s.tone)))
             .collect();
@@ -798,11 +817,8 @@ mod tests {
             "a rolling flap shows a drum glyph: {first_rolling:?}"
         );
         for ms in (0..2 * FLAP_HALF_MS).step_by(FLAP_TICK_MS as usize / 2) {
-            let w = text_of(&board_mood_at(c, ms)).chars().count();
-            assert!(
-                w <= crate::layout::NEON_PANEL_INNER_W as usize,
-                "{w} cols at {ms}ms"
-            );
+            let w = text_of(&board_mood_at(c, ms, ROOM)).chars().count();
+            assert!(w <= ROOM, "{w} cols at {ms}ms");
         }
     }
 
@@ -816,7 +832,7 @@ mod tests {
             .find(|(_, ch)| ch.is_ascii_alphabetic())
             .expect("a persona line has a letter");
         let just_before = FLAP_HALF_MS - roll_ms(c) + flap_settle_ms(col) - 1;
-        let shown = text_of(&board_mood_at(c, just_before))
+        let shown = text_of(&board_mood_at(c, just_before, ROOM))
             .chars()
             .nth(col)
             .expect("the column exists mid-roll");
@@ -831,7 +847,7 @@ mod tests {
     #[test]
     fn a_column_blank_on_both_sides_stays_blank_through_the_roll() {
         let c = counts(4, 2, 6);
-        let tally = text_of(&board_mood_segments(c, true));
+        let tally = text_of(&board_mood_segments(c, true, ROOM));
         let persona = text_of(&persona_of(c));
         let cell = |text: &str, col: usize| text.chars().nth(col).unwrap_or(' ');
         let cols = tally.chars().count().max(persona.chars().count());
@@ -841,7 +857,7 @@ mod tests {
             .find(|&col| cell(&tally, col) == ' ' && cell(&persona, col) == ' ')
             .expect("the fixture pair shares an interior blank column");
         let while_it_would_roll = FLAP_HALF_MS - roll_ms(c) + flap_settle_ms(col) / 2;
-        let rolling = text_of(&board_mood_at(c, while_it_would_roll));
+        let rolling = text_of(&board_mood_at(c, while_it_would_roll, ROOM));
         assert_eq!(rolling.chars().nth(col), Some(' '));
     }
 
@@ -854,23 +870,22 @@ mod tests {
                 OfficeMood::Calm,
             ] {
                 for pick in 0..8 {
-                    let Some(line) = board_persona_segments(mood, pick, true) else {
+                    let Some(line) = board_persona_segments(mood, pick, true, ROOM) else {
                         continue;
                     };
                     let line = text_of(&line);
-                    assert!(
-                        line.chars().count() <= crate::layout::NEON_PANEL_INNER_W as usize,
-                        "{mood:?}/{pick}: {line:?}"
-                    );
+                    assert!(line.chars().count() <= ROOM, "{mood:?}/{pick}: {line:?}");
                 }
             }
         }
-        assert!(board_persona_segments(OfficeMood::Running { running: 999 }, 1, true).is_some());
+        assert!(
+            board_persona_segments(OfficeMood::Running { running: 999 }, 1, true, ROOM).is_some()
+        );
         let absurd = OfficeMood::Alert {
             requires_action: usize::MAX,
         };
         assert_eq!(
-            board_persona_segments(absurd, 0, true),
+            board_persona_segments(absurd, 0, true, ROOM),
             None,
             "withheld, not clipped"
         );
@@ -885,19 +900,19 @@ mod tests {
         };
         for c in [StateCounts::default(), absurd] {
             for ms in (0..2 * FLAP_HALF_MS).step_by(FLAP_TICK_MS as usize) {
-                let tally = board_mood_segments(c, lamp_lit(ms));
-                assert_eq!(board_mood_at(c, ms), tally, "{ms}ms");
+                let tally = board_mood_segments(c, lamp_lit(ms), ROOM);
+                assert_eq!(board_mood_at(c, ms, ROOM), tally, "{ms}ms");
             }
         }
     }
 
     #[test]
     fn a_counted_persona_line_reads_glyph_count_text() {
-        let line = board_persona_segments(OfficeMood::Alert { requires_action: 3 }, 0, true)
+        let line = board_persona_segments(OfficeMood::Alert { requires_action: 3 }, 0, true, ROOM)
             .expect("fits");
         assert_eq!(text_of(&line), "\u{25b2} 3 agents need you!");
-        let line =
-            board_persona_segments(OfficeMood::Running { running: 12 }, 1, true).expect("fits");
+        let line = board_persona_segments(OfficeMood::Running { running: 12 }, 1, true, ROOM)
+            .expect("fits");
         assert_eq!(text_of(&line), "\u{25cf} 12 brains running");
     }
 
@@ -908,7 +923,7 @@ mod tests {
                 OfficeMood::Alert { requires_action: 1 },
                 OfficeMood::Running { running: 1 },
             ] {
-                let line = text_of(&board_persona_segments(mood, pick, true).expect("fits"));
+                let line = text_of(&board_persona_segments(mood, pick, true, ROOM).expect("fits"));
                 assert!(!line.contains("1 "), "{mood:?}/{pick}: {line:?}");
             }
         }
@@ -920,7 +935,7 @@ mod tests {
             eprintln!("skipping: scripts/media.json not present (packaged build)");
             return;
         };
-        let widest_roll = flap_roll_ms(crate::layout::NEON_PANEL_INNER_W as usize);
+        let widest_roll = flap_roll_ms(ROOM);
         for offset in offsets {
             let into_half = offset % FLAP_HALF_MS;
             assert!(
@@ -929,8 +944,8 @@ mod tests {
             );
         }
         assert_eq!(
-            board_mood_at(counts(4, 2, 6), 0),
-            board_mood_segments(counts(4, 2, 6), true),
+            board_mood_at(counts(4, 2, 6), 0, ROOM),
+            board_mood_segments(counts(4, 2, 6), true, ROOM),
             "and a frame ON the hour grid shows the tally"
         );
     }
@@ -986,7 +1001,7 @@ mod tests {
             exiting: 1,
             total: 11,
         };
-        let segs = board_mood_segments(c, true);
+        let segs = board_mood_segments(c, true, ROOM);
         let text = mood_text(c);
         assert!(
             text.contains("\u{25b2}2 req"),
@@ -1025,7 +1040,7 @@ mod tests {
     fn the_requires_action_lamp_blinks() {
         let c = counts(1, 1, 1);
         let lamps = |ms| -> Vec<BoardTone> {
-            board_mood_at(c, ms)
+            board_mood_at(c, ms, ROOM)
                 .into_iter()
                 .filter(|s| matches!(s.content, Content::Icon(_)))
                 .map(|s| s.tone)
@@ -1056,7 +1071,7 @@ mod tests {
 
     #[test]
     fn mood_empty_office_reads_plainly_and_is_dim() {
-        let segs = board_mood_segments(StateCounts::default(), true);
+        let segs = board_mood_segments(StateCounts::default(), true, ROOM);
         assert_eq!(segs.len(), 1);
         assert_eq!(segs[0].text(), "\u{2014} office empty \u{2014}");
         assert_eq!(segs[0].tone, BoardTone::Dim);
@@ -1073,10 +1088,7 @@ mod tests {
         };
         let text = mood_text(c);
         let width = text.chars().count();
-        assert!(
-            width <= crate::layout::NEON_PANEL_INNER_W as usize,
-            "fits the panel interior: {text} = {width}"
-        );
+        assert!(width <= ROOM, "fits the panel interior: {text} = {width}");
         assert!(text.contains("\u{25b2}150 rq"), "abbreviated big-N: {text}");
     }
 
@@ -1114,17 +1126,18 @@ mod tests {
         };
         let b = build_board(
             c,
-            3661,
-            None,
-            None,
-            None,
+            BoardContext {
+                uptime_secs: 3661,
+                ..BoardContext::default()
+            },
+            ROOM,
             Motion::Full,
             SystemTime::UNIX_EPOCH,
         );
         assert_eq!(b.brand.tone, BoardTone::Brand);
         assert_eq!(
             b.mood,
-            board_mood_segments(c, true),
+            board_mood_segments(c, true, ROOM),
             "the epoch is a whole hour"
         );
         assert_eq!(text_of(&b.star), "\u{2605} Star");
@@ -1135,10 +1148,13 @@ mod tests {
 
         let b2 = build_board(
             c,
-            30,
-            Some((2, 3)),
-            None,
-            Some(DaemonState::Running),
+            BoardContext {
+                uptime_secs: 30,
+                of_floors: Some((2, 3)),
+                headline: None,
+                gateway: Some(DaemonState::Running),
+            },
+            ROOM,
             Motion::Full,
             SystemTime::UNIX_EPOCH,
         );
@@ -1151,10 +1167,13 @@ mod tests {
     fn context_with(today: &str, gateway: Option<DaemonState>) -> Vec<BoardSegment> {
         build_board(
             counts(1, 0, 0),
-            30,
-            Some((2, 3)),
-            Some(today),
-            gateway,
+            BoardContext {
+                uptime_secs: 30,
+                of_floors: Some((2, 3)),
+                headline: Some(today),
+                gateway,
+            },
+            ROOM,
             Motion::Full,
             SystemTime::UNIX_EPOCH,
         )
@@ -1174,7 +1193,7 @@ mod tests {
     fn today_drops_first_and_only_past_the_rows_edge() {
         let gateway = Some(DaemonState::Idle);
         let without = text_of(&context_with("", gateway)).replacen("    ", "  ", 1);
-        let width = usize::from(crate::layout::NEON_PANEL_INNER_W);
+        let width = ROOM;
         let taken = segs_cells(&context_with("", gateway)) - "  ".len();
         let room = width - taken - "  ".len();
 
@@ -1187,12 +1206,35 @@ mod tests {
         assert_eq!(text_of(&context_with(&over, gateway)), without);
     }
 
+    /// The floor yields next, on a row whose cells are wider than a unit; a
+    /// gateway's fault never does.
+    #[test]
+    fn the_floor_yields_before_the_row_runs_onto_the_frame() {
+        let row = |room| {
+            let context = BoardContext {
+                uptime_secs: (12 * 60 + 34) * 60,
+                of_floors: Some((1, 2)),
+                headline: Some("38 tool calls"),
+                gateway: Some(DaemonState::Down),
+            };
+            let now = SystemTime::UNIX_EPOCH;
+            text_of(&build_board(counts(1, 0, 0), context, room, Motion::Full, now).context)
+        };
+        let whole = "up 12h34m  F1/2  \u{2b22}gw down";
+        assert_eq!(row(crate::display::text::cells(whole).into()), whole);
+        let narrower = usize::from(crate::display::text::cells(whole)) - 1;
+        for room in [narrower, 0] {
+            assert_eq!(row(room), "up 12h34m  \u{2b22}gw down", "{room} cells");
+        }
+    }
+
     fn board_of(today: Option<Today>) -> String {
         let mut scene = SceneState::uniform(16);
         scene.today = today;
         let board = wall_board(
             &crate::floor::project_floor_scene(&scene, 0),
             None,
+            ROOM,
             Motion::Full,
             SystemTime::UNIX_EPOCH,
         );

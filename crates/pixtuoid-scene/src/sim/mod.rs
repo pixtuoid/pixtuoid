@@ -352,7 +352,7 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
 
     let planner = crate::walk::Planner {
         router: &AStarRouter,
-        motion: conditions.motion,
+        motion: conditions.setting_off(),
     };
     // The AUTHORITATIVE pose derivation, ONCE per frame: it runs the
     // advance_wander / walk_path / drawn_at side effects, and placement
@@ -672,12 +672,8 @@ fn mascot_placements(
                 let seed = mascot_seed(source, instance);
                 let enters_at =
                     presence.entered_at + Duration::from_millis(mascot_enter_delay(seed));
-                if now < enters_at {
-                    // Under Still it appears instead of walking in: shown a
-                    // wait late, it skips nothing.
-                    if ground.planner.motion.motions_take_time() {
-                        next_change.at(enters_at);
-                    }
+                if now < enters_at && ground.planner.motion.motions_take_time() {
+                    next_change.at(enters_at);
                     continue;
                 }
                 e.insert(CreatureWalk::arriving(
