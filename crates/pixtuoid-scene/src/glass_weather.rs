@@ -69,7 +69,8 @@ enum Shape {
         alpha_falloff: f32,
         drift: bool,
     },
-    /// An opaque flake wiggling one unit east and back every [`WIGGLE_MS`].
+    /// An opaque flake wiggling one unit east and back every [`WIGGLE_MS`], but
+    /// not past the glass's east edge.
     Flake,
 }
 
@@ -274,8 +275,9 @@ impl Particle {
                     } else {
                         self.next_shows
                     };
-                    shows.then(|| Mark {
-                        x: (sx * d + d / 2 + if drift { k / 2 } else { 0 }) % cols,
+                    let x = sx * d + d / 2 + if drift { k / 2 } else { 0 };
+                    (shows && x < cols).then(|| Mark {
+                        x,
                         y: y % rows,
                         colour,
                         ink: Ink::Fade {
@@ -291,7 +293,7 @@ impl Particle {
                 }
                 let wiggle = u16::from(!(tick / WIGGLE_MS + seed).is_multiple_of(2));
                 let side = (d / 2).max(1);
-                let x0 = (sx + wiggle) % glass.w * d + (d - side) / 2;
+                let x0 = (sx + wiggle).min(glass.w - 1) * d + (d - side) / 2;
                 let y0 = sy * d + (d - side) / 2;
                 marks.extend((0..side * side).map(|k| Mark {
                     x: x0 + k % side,
@@ -442,16 +444,32 @@ mod tests {
         }
     }
 
+    /// Every mark lies on the glass, and none west of its particle's own column:
+    /// a lean or a sway only goes east, so one there has wrapped round the pane.
     #[test]
     fn every_mark_lies_on_the_glass_at_every_density() {
         let glass = Size { w: 20, h: 13 };
-        for w in Weather::ALL {
+        for (w, idx) in Weather::ALL
+            .into_iter()
+            .flat_map(|w| (0..WINDOWS).map(move |idx| (w, idx)))
+        {
             for tick in [0, 37, 1234, 99_999] {
-                for d in [1, 2, 3, 4] {
-                    for m in glass_weather(Motion::Full, w, tick).marks(3, glass, test_density(d)) {
+                let weather = glass_weather(Motion::Full, w, tick);
+                for (d, (of, p)) in [1, 2, 3, 4]
+                    .into_iter()
+                    .flat_map(|d| weather.particles(idx, glass).map(move |p| (d, p)))
+                {
+                    let mut marks = Vec::new();
+                    p.draw(glass, d, weather.beat.ms(), &mut marks);
+                    for m in marks {
                         assert!(
                             m.x < glass.w * d && m.y < glass.h * d,
-                            "{w:?} {tick} {d}: {m:?}"
+                            "{of:?} window {idx} {tick} {d}: {m:?}"
+                        );
+                        assert!(
+                            m.x >= p.descent.sx * d,
+                            "{of:?} window {idx} {tick} {d}: {m:?} west of column {}",
+                            p.descent.sx
                         );
                     }
                 }

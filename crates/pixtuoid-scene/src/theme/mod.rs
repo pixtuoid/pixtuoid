@@ -118,11 +118,11 @@ pub struct LightingColors {
     pub night_sky_a: Rgb,
     /// Night window-sky gradient near the top.
     pub night_sky_b: Rgb,
-    /// Twilight (dawn/dusk) warm-shift near the horizon.
+    /// Dawn and dusk's window-sky tint near the horizon, and the city's signs by night.
     pub(crate) twilight_a: Rgb,
-    /// Twilight (dawn/dusk) warm-shift near the top.
+    /// Dawn and dusk's window-sky tint near the top.
     pub(crate) twilight_b: Rgb,
-    /// Warm sunlight spill on the floor and walls.
+    /// Warm sunlight on the ground.
     pub(crate) sun_spill: Rgb,
     /// Lounge floor-lamp glow halo.
     pub(crate) floor_lamp_halo: Rgb,

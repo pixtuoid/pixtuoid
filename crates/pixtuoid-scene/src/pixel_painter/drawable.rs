@@ -75,7 +75,9 @@ pub(super) enum DrawableKind<'a> {
         /// Which way this desk seats its occupant; picks the art ([`Desk::facing`]).
         facing: crate::layout::Facing,
         screen_glow: Option<Rgb>,
-        lights: crate::lighting::DeskLights,
+        /// How strongly its standby screen glows
+        /// ([`DeskLights::screen_idle`](crate::lighting::DeskLights::screen_idle)).
+        screen_idle: f32,
         props: DeskProps,
     },
     Character {
@@ -267,7 +269,7 @@ pub(super) fn paint_drawable(kind: &DrawableKind<'_>, c: &mut DrawableCtx<'_>) {
             desk,
             facing,
             screen_glow,
-            lights,
+            screen_idle,
             props,
         } => {
             let art = desk_art(pack, *facing);
@@ -279,16 +281,8 @@ pub(super) fn paint_drawable(kind: &DrawableKind<'_>, c: &mut DrawableCtx<'_>) {
             if let Some(front) = Desk::facing(*facing).front() {
                 blit_frame(pack.piece(front).first(), desk.x, sprite_top, buf);
             }
-            // The desk's light falls on the whole group, its front and props
-            // included, as the cutaway lights every piece after painting it.
-            paint_desk_lamp_pool(buf, lights, theme);
-            paint_screen_idle(
-                buf,
-                desk.x,
-                sprite_top,
-                theme.effects.monitor_idle,
-                lights.screen_idle,
-            );
+            let standby = theme.effects.monitor_idle;
+            paint_screen_idle(buf, desk.x, sprite_top, standby, *screen_idle);
             if let Some(tint) = screen_glow {
                 paint_screen_glow(buf, desk.x, sprite_top, props.scanline, *tint, theme);
             }
@@ -498,18 +492,6 @@ pub(super) fn paint_chair_back(buf: &mut RgbBuffer, top_left: Point, pack: &Offi
     blit_frame(desk_chair_frame(pack), top_left.x, top_left.y, buf);
 }
 
-/// The task lamp's warm pool; the desk art draws the lamp itself.
-pub(super) fn paint_desk_lamp_pool(
-    buf: &mut RgbBuffer,
-    lights: &crate::lighting::DeskLights,
-    theme: &crate::theme::Theme,
-) {
-    if lights.lamp.strength <= 0.0 {
-        return;
-    }
-    super::background::paint_light(buf, &lights.lamp, theme.lighting.desk_lamp);
-}
-
 /// Paint a character at a top-left with per-agent recolor, returning
 /// the size of the frame it drew.
 pub(crate) fn paint_character_at(
@@ -646,7 +628,7 @@ mod tests {
                 desk,
                 facing: crate::layout::Facing::South,
                 screen_glow: None,
-                lights: crate::lighting::DeskLights::new(desk, (0, 0), 0.0, 0.0),
+                screen_idle: 0.0,
                 props: DeskProps {
                     cup: None,
                     token_tier,
@@ -827,57 +809,6 @@ mod tests {
         assert_eq!(paper(Some(1)), paper(None));
     }
 
-    /// The desk's lamp lights its front as it lights the desk: at night a
-    /// monitor cell under the pool keeps its lit colour with the front drawn
-    /// over it, as the desk's art alone, lit, shows it.
-    #[test]
-    fn the_lamp_pool_lights_the_desk_front() {
-        use crate::layout::Facing;
-        let (pack, th) = (test_pack(), theme());
-        let desk = Point { x: 40, y: 30 };
-        let bulb = crate::lighting::DeskBulbs::of(&pack).at(Facing::South);
-        let lights = crate::lighting::DeskLights::new(desk, bulb, 1.0, 0.0);
-        let mut d = desk_cubicle_drawable(desk, 0, None);
-        if let DrawableKind::DeskCubicle { lights: l, .. } = &mut d.kind {
-            *l = lights;
-        }
-        let fill = Rgb { r: 1, g: 2, b: 3 };
-        let mut buf = RgbBuffer::filled(120, 80, fill);
-        paint_drawable(
-            &d.kind,
-            &mut DrawableCtx {
-                buf: &mut buf,
-                pack: &pack,
-                cache: &mut FrameCache::new(),
-                timing: Motion::Full.timing(SystemTime::UNIX_EPOCH),
-                theme: th,
-            },
-        );
-        let art = crate::pack::densest_frame(&pack, Desk::South.piece(), 0, RenderScale::ONE);
-        let top = crate::pack::desk_art_top(&pack, desk.y, art.frame.height());
-        let mut lit = RgbBuffer::filled(120, 80, fill);
-        blit_frame(art.frame, desk.x, top, &mut lit);
-        paint_desk_lamp_pool(&mut lit, &lights, th);
-        let front = pack.piece(Desk::South.front().expect("a front")).first();
-        let mut pooled = 0;
-        for y in 0..front.height() {
-            for x in 0..front.width() {
-                if front.get(x, y).copied().flatten().is_none() {
-                    continue;
-                }
-                let (bx, by) = (desk.x + x, top + y);
-                pooled +=
-                    usize::from(art.frame.get(x, y).copied().flatten() != Some(lit.get(bx, by)));
-                assert_eq!(
-                    buf.get(bx, by),
-                    lit.get(bx, by),
-                    "the front at ({x}, {y}) lost its light"
-                );
-            }
-        }
-        assert!(pooled > 0, "the pool must reach the front");
-    }
-
     #[test]
     fn token_stack_grows_two_px_per_tier_with_a_t3_teeter() {
         let pack = test_pack();
@@ -1015,7 +946,7 @@ mod tests {
                 desk,
                 facing: crate::layout::Facing::South,
                 screen_glow: None,
-                lights: crate::lighting::DeskLights::new(desk, (0, 0), 0.0, 0.0),
+                screen_idle: 0.0,
                 props: DeskProps::default(),
             },
         ] {

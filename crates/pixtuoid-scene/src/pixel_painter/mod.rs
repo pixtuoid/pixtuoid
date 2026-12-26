@@ -220,16 +220,10 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
         ctx.theme,
         ctx.outside,
     );
-    for spill in &lights.spills {
-        paint_light(ctx.buf, spill, ctx.theme.lighting.sun_spill);
-    }
 
     // An empty ground reads dark because its artificial lights go out with
     // `indoor_scale`, not because the GROUND takes a second darkening of its own.
     paint_ground_wash(ctx.buf, top_wall_h, buf_h, look.ground_wash);
-    if let Some(lamp) = &lights.floor_lamp {
-        paint_light(ctx.buf, lamp, ctx.theme.lighting.floor_lamp_halo);
-    }
 
     let neon = crate::floor::neon_look(frame.neon, ctx.theme);
     let Furnishings {
@@ -237,13 +231,20 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
         sorted: mut drawables,
     } = queue_fixtures(ctx, frame, &lights.desks, neon);
     paint_backdrop(ctx, &backdrop, Wash::Spared);
-    // The rest overwrite the floor, so the overlays above cannot reach them, and
-    // they paint before the drawable snapshot, so that pass cannot either. Hence
-    // their own wash, which also keeps the EMITTERS painted above (the floor-lamp
-    // halo) out of it.
+    // The rest overwrite the floor, so the wash above cannot reach them, and they
+    // paint before the drawable snapshot, so that pass cannot either. Hence their
+    // own wash, ahead of the lights, which it would dim.
     let pre_floor_fixtures = ctx.buf.clone();
     paint_backdrop(ctx, &backdrop, Wash::Washed);
     wash_since(ctx.buf, &pre_floor_fixtures, look.object_wash);
+
+    // Before anything that stands, which the sun never lights ([`Emitter::ground_only`]).
+    for spill in &lights.spills {
+        paint_light(ctx.buf, spill, ctx.theme.lighting.sun_spill);
+    }
+    if let Some(lamp) = &lights.floor_lamp {
+        paint_light(ctx.buf, lamp, ctx.theme.lighting.floor_lamp_halo);
+    }
 
     let shadow_strength = crate::ground::shadow_strength(look.darkness);
     let contacts = ctx.layout.fixtures().filter_map(|f| f.contact()).collect();
@@ -302,10 +303,13 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
     // before any drawable exists, so nothing painted carries a time-of-day term.
     wash_since(ctx.buf, &pre_foreground, look.object_wash);
 
-    // LATE, so the light lands ON the shelf and the clock instead of hiding
-    // behind them; after the wash, since the sign is an emitter and its light
-    // isn't dimmed with the room it falls on.
+    // LATE, so the light lands ON the shelf, the clock and the desks instead of
+    // hiding behind them; after the wash, since the sign and the desk lamps are
+    // emitters, whose light isn't dimmed with the room it falls on.
     paint_light(ctx.buf, &lights.neon, neon.halo);
+    for desk in &lights.desks {
+        paint_light(ctx.buf, &desk.lamp, ctx.theme.lighting.desk_lamp);
+    }
 
     // LAST, so a Storm strike briefly flares the whole interior (floor, walls,
     // furniture, characters), not just the window strip.
@@ -478,7 +482,7 @@ fn queue_fixtures<'a>(
                         frame.seated_agents.get(&i).copied().unwrap_or(false),
                         ctx.theme,
                     ),
-                    lights: desk_lights[i.0],
+                    screen_idle: desk_lights[i.0].screen_idle,
                     props: frame.desk(i),
                 }
             }

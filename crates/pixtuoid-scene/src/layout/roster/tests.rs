@@ -620,6 +620,9 @@ const OVERLAP_BY_DESIGN: &[(&str, &str, Option<Size>)] = &[
     // edge of the one behind it.
     ("MeetingChair", "MeetingSofa", None),
     ("MeetingSofa", "MeetingTable", None),
+    // In a narrow room the west chair's corner hides the foot of the plant
+    // behind it.
+    ("MeetingChair", "Plant", Some(Size { w: 1, h: 1 })),
 ];
 
 /// The [`overlap_key`] pairs still overlapping where they should not, each in
@@ -762,6 +765,46 @@ fn no_meeting_furniture_or_plant_blocks_a_doorway() {
         }
     }
     assert!(met > 0, "the sweep met a doorway");
+}
+
+/// A coat rack stands just north of the corridor door's opening, too near the
+/// wall for a figure to pass between.
+#[test]
+fn the_coat_rack_stands_beside_the_corridor_door() {
+    use crate::layout::{CHARACTER_SPRITE_W, coat_rack_ground_at};
+    let (mut racks, mut astray) = (0, Vec::new());
+    for l in offices().chain(census()) {
+        for f in l.fixtures() {
+            let FixtureKind::CoatRack { room } = f.kind else {
+                continue;
+            };
+            racks += 1;
+            let r = l.meeting_rooms[room].bounds;
+            let door = l
+                .doorways
+                .iter()
+                .find(|d| {
+                    d.start.x == d.end.x
+                        && d.start.x == r.x + r.width
+                        && (r.y..r.y + r.height).contains(&d.start.y)
+                })
+                .expect("a meeting room has its corridor door");
+            let (tl, sz) = coat_rack_ground_at(f.at);
+            if tl.y + sz.h != door.start.y || door.start.x - (tl.x + sz.w) >= CHARACTER_SPRITE_W {
+                astray.push(format!(
+                    "{}x{} room {room}: {tl:?} {sz:?} by the door at {:?}",
+                    l.buf_w, l.buf_h, door.start
+                ));
+            }
+        }
+    }
+    assert!(racks > 0, "the sweep met a coat rack");
+    assert!(
+        astray.is_empty(),
+        "{} of {racks} racks:\n{}",
+        astray.len(),
+        astray.join("\n")
+    );
 }
 
 const APPLIANCES: [Station; 2] = [Station::VendingMachine, Station::Printer];

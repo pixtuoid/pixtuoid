@@ -5,7 +5,7 @@
 use crate::sprite::Rgb;
 
 use crate::dither::Dithered;
-use crate::sky::{BodyKind, Element, Sky, SkyBody, Transmission, Weather, WeatherMix};
+use crate::sky::{BodyKind, Element, Sky, SkyBody, Weather, WeatherMix};
 use crate::theme::Theme;
 
 /// One frame's sky, resolved against the theme: [`SkyTones::resolve`] once per
@@ -32,8 +32,6 @@ pub(crate) struct SkyTones {
     /// The weather's veil over the window glass, lit for this frame, as
     /// `(color, alpha)`, or `None` where the city shows crisp.
     pub(crate) glass_veil: Dithered<Option<(Rgb, f32)>>,
-    /// How strongly the golden hour blazes in the sky around the city, 0..=1.
-    pub(crate) golden_hour: f32,
     /// How brightly the star field shows, 0..=1; zero wherever it would be too
     /// faint to read.
     pub(crate) star_strength: f32,
@@ -200,9 +198,9 @@ impl SkyTones {
         let twilight_a = theme.lighting.twilight_a;
         let twilight_b = theme.lighting.twilight_b;
 
-        let warm = (body.warmth * interior).clamp(0.0, 1.0);
-        let glass_horizon = night_a.mix(day_a, exterior).mix(twilight_a, warm * 0.5);
-        let glass_zenith = night_b.mix(day_b, exterior).mix(twilight_b, warm * 0.5);
+        let warm = sky.twilight() * TWILIGHT_SHARE;
+        let glass_horizon = night_a.mix(day_a, exterior).mix(twilight_a, warm);
+        let glass_zenith = night_b.mix(day_b, exterior).mix(twilight_b, warm);
 
         // Leans away from the disc, which the painters place off this same
         // azimuth; `the_spill_leans_away_from_the_disc` pins the
@@ -251,7 +249,6 @@ impl SkyTones {
             glass_veil: dithered(weather, Element::Cloud, |w| {
                 glass_veil(w).map(|(color, alpha)| (lit(color, veil), alpha))
             }),
-            golden_hour: golden_hour(sky),
             star_strength: ((star_strength - STAR_MIN) / (1.0 - STAR_MIN)).max(0.0),
         }
     }
@@ -378,6 +375,9 @@ fn glass_veil(w: Weather) -> Option<(Rgb, f32)> {
 /// scatter that keeps fog reading as fog after dark.
 const NIGHT_VEIL_MIN: f32 = 0.35;
 
+/// How far a full [`Sky::twilight`] takes the sky to the theme's twilight colours.
+const TWILIGHT_SHARE: f32 = 0.5;
+
 /// How much of a weather VEIL's own colour the frame's sky brings up (0..1).
 ///
 /// The day term is the sky body's OWN luminance, deliberately NOT
@@ -385,21 +385,6 @@ const NIGHT_VEIL_MIN: f32 = 0.35;
 /// colour does too), and folding them in would darken a stormy noon twice.
 fn veil_lum(e: &SkyBody) -> f32 {
     NIGHT_VEIL_MIN + (1.0 - NIGHT_VEIL_MIN) * e.lum.clamp(0.0, 1.0)
-}
-
-/// `sky`'s [`golden_hour_blaze`], whatever the theme.
-pub(crate) fn golden_hour(sky: &Sky) -> f32 {
-    golden_hour_blaze(sky.body(), &sky.transmission())
-}
-
-/// Golden-hour blaze strength in the sky around the city — SUN-only: a low moon
-/// must never paint an orange cast, however warm/lit it computes, so the gate
-/// is absolute rather than incidental.
-fn golden_hour_blaze(e: &SkyBody, a: &Transmission) -> f32 {
-    match e.kind {
-        BodyKind::Sun => (e.warmth * e.lum * a.disc).clamp(0.0, 1.0),
-        BodyKind::Moon => 0.0,
-    }
 }
 
 /// How brightly the star field would show this frame, before [`STAR_MIN`]'s
@@ -424,38 +409,6 @@ mod tests {
     use super::*;
     use crate::localclock::at_hour_min;
 
-    // Hand-built SkyBody/Transmission values, not real clock times: a real moon's low
-    // altitude/luminance could never produce these, so a maximally warm/lit MOON
-    // proves the gate is absolute rather than merely well-behaved in practice.
-    #[test]
-    fn golden_hour_blaze_is_sun_only() {
-        let full = Transmission {
-            direct: 1.0,
-            diffuse: 1.0,
-            disc: 1.0,
-        };
-        let moon = SkyBody {
-            kind: BodyKind::Moon,
-            altitude: 1.0,
-            azimuth: 0.5,
-            warmth: 1.0,
-            lum: 1.0,
-        };
-        assert_eq!(
-            golden_hour_blaze(&moon, &full),
-            0.0,
-            "a moon must never blaze, even at maximal warmth/luminance"
-        );
-        let sun = SkyBody {
-            kind: BodyKind::Sun,
-            ..moon
-        };
-        assert!(
-            golden_hour_blaze(&sun, &full) > 0.9,
-            "a maximal sun should blaze near-full"
-        );
-    }
-
     /// Every value the sky hands the painters moves by at most a step a minute,
     /// through every hour, weather and moon age: none flips at dusk or dawn.
     #[test]
@@ -470,7 +423,6 @@ mod tests {
                 ("ground lift", l.ground_wash[1].1),
                 ("object dim", l.object_wash[0].1),
                 ("object lift", l.object_wash[1].1),
-                ("golden hour", l.golden_hour),
                 ("stars", l.star_strength),
             ]
         };
@@ -518,6 +470,32 @@ mod tests {
                     prev = next;
                 }
             }
+        }
+    }
+
+    /// How much of the theme's twilight colour the horizon holds under `sky`:
+    /// how far apart a white one and a black one leave it.
+    fn twilight_share(sky: &Sky) -> f32 {
+        let horizon = |hex| {
+            let mut theme = crate::theme::NORMAL.clone();
+            theme.lighting.twilight_a = Rgb::from_u32(hex);
+            SkyTones::resolve(sky, &theme).glass_horizon.lightness()
+        };
+        horizon(0xff_ffff) - horizon(0)
+    }
+
+    /// The twilight colours show most with the sun on the horizon, and not at
+    /// all in the dead of night.
+    #[test]
+    fn the_twilight_colours_show_most_at_sunrise_and_sunset() {
+        let share = |(h, m)| twilight_share(&Sky::at_with(at_hour_min(h, m), Weather::Clear));
+        assert!(share((0, 0)) < 0.01, "twilight colours at midnight");
+        for (horizon, high) in [((5, 0), (7, 30)), ((20, 0), (17, 30))] {
+            let (low, up) = (share(horizon), share(high));
+            assert!(
+                low > up,
+                "{low} with the sun on the horizon at {horizon:?}, {up} at {high:?}"
+            );
         }
     }
 

@@ -151,6 +151,14 @@ impl Emitter {
         }
     }
 
+    /// Whether it lights the ground, a room's glass wall over it included, and
+    /// nothing else that stands there: the windows are north of all of it, and what
+    /// stands shows the viewer its south side, which the sun through them never
+    /// reaches.
+    pub(crate) fn ground_only(&self) -> bool {
+        matches!(self.light, Light::Spill { .. })
+    }
+
     /// The strength its brightest cell gets: the top of the ramp a painter
     /// steps [`Self::level_at`] down.
     pub(crate) fn peak(&self) -> f32 {

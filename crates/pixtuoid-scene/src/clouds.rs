@@ -87,6 +87,8 @@ struct Mass {
     anchor: f32,
     /// How far east it has drifted this frame, in units.
     off: f32,
+    /// Where its light comes from, [`along`](Mass::along) it.
+    lit_from: f32,
     /// Its deck's widest mass's width, which its wrap clears ([`drifted_west`]).
     widest: f32,
 }
@@ -130,6 +132,7 @@ impl Mass {
                 seed: s.seed,
                 id,
                 off: 0.0,
+                lit_from: 0.5,
                 widest,
             })
             .collect()
@@ -158,6 +161,13 @@ impl Mass {
     fn drift_at(&self, secs: f64, span: f32) -> f32 {
         let travelled = secs * f64::from(self.layer.pace());
         drifted_west(self.anchor, travelled, span, self.widest) - self.anchor
+    }
+
+    /// How far along it `x` is, in its undrifted frame: 0 its west edge and all
+    /// west of it .. 1 its east.
+    fn along(&self, x: f32) -> f32 {
+        let (west, east) = self.extent();
+        ((x - west) / (east - west)).clamp(0.0, 1.0)
     }
 
     /// The mass `share` of the way grown from its base, drifted `off` east.
@@ -510,7 +520,8 @@ fn heaviness(weather: Weather) -> f32 {
 /// How the sky body lights the clouds at one time of day.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Lighting {
-    /// The light's lean on the glass, x east and y down.
+    /// The light's direction on the glass: x its greatest lean, which a mass wholly
+    /// to one side of the sun or moon gets, y down.
     dir: (f32, f32),
     /// Its height: a low sun or moon catches only the edges facing it.
     z: f32,
@@ -523,7 +534,7 @@ struct Lighting {
 }
 
 const DAY: Lighting = Lighting {
-    dir: (-0.35, -1.0),
+    dir: (0.35, -1.0),
     z: 0.8,
     rim: 0.0,
     occlude: 0.5,
@@ -546,7 +557,7 @@ const DAY: Lighting = Lighting {
     ],
 };
 const SUNSET: Lighting = Lighting {
-    dir: (-1.0, 0.15),
+    dir: (1.0, 0.15),
     z: 0.35,
     rim: 0.22,
     occlude: 0.15,
@@ -678,6 +689,12 @@ impl Lighting {
             tones: [tone(0), tone(1), tone(2)],
         }
     }
+
+    /// The light's direction on a mass lit from `lit_from`.
+    fn toward(&self, lit_from: f32) -> (f32, f32) {
+        let (lean, down) = self.dir;
+        ((2.0 * lit_from - 1.0) * lean, down)
+    }
 }
 
 /// A strike: where its light gathers, and its bolt.
@@ -758,14 +775,24 @@ impl MassRaster {
 /// Every input it reads is here, quantized, so a cached raster is the one an
 /// uncached frame would draw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct RasterKey {
+pub(crate) struct RasterKey {
     weather: Weather,
     id: usize,
     span: u16,
     glass_h: u16,
     d: Density,
     share: u8,
+    lit_from: u8,
     light: LightKey,
+}
+
+#[cfg(test)]
+impl RasterKey {
+    /// Whether its mass is one of `before`'s, with only where it is lit from moved.
+    pub(crate) fn relit_from(self, before: &[Self]) -> bool {
+        let lit_from = self.lit_from;
+        (before.iter()).any(|&b| b.lit_from != lit_from && Self { lit_from, ..b } == self)
+    }
 }
 
 /// The light a mass's bands are cut under, in [`LIGHT_STEPS`].
@@ -777,8 +804,8 @@ struct LightKey {
     storm: u8,
 }
 
-/// Each light input's steps: the deck's bands change with the hour and the
-/// weather at most this often.
+/// Each light input's steps, and those of where a mass is lit from: bands change
+/// with the hour, the weather and the drift at most this often.
 const LIGHT_STEPS: f32 = 16.0;
 /// A weather's share's steps: a mass grows in or out in this many.
 const SHARE_STEPS: f32 = 32.0;
@@ -791,8 +818,9 @@ fn dequantize(k: u8, steps: f32) -> f32 {
     f32::from(k) / steps
 }
 
-/// How far ahead [`Clouds::draw_ahead`] looks for a step: a step's every mass,
-/// [`DRAWS_AHEAD`] a frame, is drawn before it lands.
+/// How far ahead [`Clouds::draw_ahead`] looks for a step of the light or a
+/// weather's share: the deck's every mass, [`DRAWS_AHEAD`] a frame, is drawn before
+/// it lands.
 const AHEAD: std::time::Duration = std::time::Duration::from_secs(1);
 const AHEAD_FRAMES: u32 = frames_in(AHEAD);
 /// The masses a frame draws ahead at most: a transition's share and light
@@ -801,7 +829,8 @@ const DRAWS_AHEAD: usize = 2;
 
 /// The office's mass rasters, the most recently used first and at most
 /// `CloudCache::CAPACITY` of them: drawing a mass's bands is most of a
-/// cloudy frame's cost, and a drifting mass's bands don't change.
+/// cloudy frame's cost, and a drifting mass's bands change only as its light
+/// passes over it.
 #[derive(Debug)]
 pub(crate) struct CloudCache {
     entries: lru::LruCache<RasterKey, std::sync::Arc<MassRaster>>,
@@ -836,8 +865,8 @@ impl CloudCache {
     }
 
     #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.entries.len()
+    pub(crate) fn keys(&self) -> Vec<RasterKey> {
+        self.entries.iter().map(|(&key, _)| key).collect()
     }
 
     fn get_or_draw(
@@ -850,6 +879,33 @@ impl CloudCache {
         });
         std::sync::Arc::clone(raster)
     }
+}
+
+/// The run of windows a deck hangs over, in units.
+#[derive(Debug)]
+pub(crate) struct WindowRun {
+    pub(crate) span: u16,
+    pub(crate) glass_h: u16,
+    /// The columns of it the windows' bays span, which the sky's bodies cross.
+    pub(crate) bays: Range<u16>,
+}
+
+impl WindowRun {
+    pub(crate) fn of(wall: &crate::outside::Wall) -> Self {
+        let (run, glass_h) = wall.glass();
+        let bays = wall.bays_span();
+        Self {
+            span: run.end - run.start,
+            glass_h,
+            bays: bays.start.saturating_sub(run.start)..bays.end.saturating_sub(run.start),
+        }
+    }
+}
+
+/// How long `beat` has the deck drifting, in seconds.
+// f64: an epoch-scale beat in f32 steps in minutes, freezing then jumping the deck
+fn secs(beat: crate::anim::Beat) -> f64 {
+    beat.ms() as f64 / 1000.0
 }
 
 /// What the windows' clouds are this frame.
@@ -873,8 +929,8 @@ pub(crate) struct Clouds {
 }
 
 impl Clouds {
-    /// What every mass of `sky`'s clouds is drawn under, quantized: two skies
-    /// with one draw the same bands.
+    /// What every mass of `sky`'s clouds is drawn under, quantized, but for where
+    /// each is lit from ([`RasterKey::lit_from`]).
     fn keyed(sky: &Sky) -> (LightKey, Vec<(Weather, u8)>) {
         let weather = sky.weather();
         let body = sky.body();
@@ -884,7 +940,7 @@ impl Clouds {
         };
         let light = LightKey {
             night: quantize(night, LIGHT_STEPS),
-            sunset: quantize(crate::atmosphere::golden_hour(sky), LIGHT_STEPS),
+            sunset: quantize(sky.twilight(), LIGHT_STEPS),
             heaviness: quantize(weather.lerp(Element::Cloud, heaviness), LIGHT_STEPS),
             storm: quantize(weather.share(Element::Cloud, Weather::Storm), LIGHT_STEPS),
         };
@@ -897,12 +953,12 @@ impl Clouds {
 
     /// The clouds of `sky`, `secs` into their drift, their masses not yet
     /// drawn, and each mass with the key its bands are drawn under.
-    fn plan(
-        sky: &Sky,
-        secs: f64,
-        (span, glass_h): (u16, u16),
-        d: Density,
-    ) -> (Self, Vec<(Mass, RasterKey)>) {
+    fn plan(sky: &Sky, secs: f64, run: &WindowRun, d: Density) -> (Self, Vec<(Mass, RasterKey)>) {
+        let &WindowRun {
+            span,
+            glass_h,
+            ref bays,
+        } = run;
         let (span_f, glass_h_f) = (f32::from(span), f32::from(glass_h));
         let weather = sky.weather();
         let (light, shares) = Self::keyed(sky);
@@ -910,6 +966,7 @@ impl Clouds {
         let sunset = dequantize(light.sunset, LIGHT_STEPS);
         let day = (1.0 - night - sunset).max(0.0);
         let lighting = Lighting::mixed(day, sunset, night);
+        let light_x = crate::celestial::across(bays, sky.body().light_from);
         let heavy = dequantize(light.heaviness, LIGHT_STEPS);
         let tones = weather
             .parts(Element::Cloud)
@@ -951,7 +1008,12 @@ impl Clouds {
         let mut planned = Vec::new();
         for (w, share) in shares {
             for m in deck(w, span_f, glass_h_f) {
-                let mass = m.grown(dequantize(share, SHARE_STEPS), m.drift_at(secs, span_f));
+                let off = m.drift_at(secs, span_f);
+                let lit_from = quantize(m.along(light_x - off), LIGHT_STEPS);
+                let mass = Mass {
+                    lit_from: dequantize(lit_from, LIGHT_STEPS),
+                    ..m.grown(dequantize(share, SHARE_STEPS), off)
+                };
                 let key = RasterKey {
                     weather: w,
                     id: m.id,
@@ -959,6 +1021,7 @@ impl Clouds {
                     glass_h,
                     d,
                     share,
+                    lit_from,
                     light,
                 };
                 planned.push((mass, key));
@@ -967,20 +1030,18 @@ impl Clouds {
         (clouds, planned)
     }
 
-    /// The clouds of `outlook` over a window run `span` units wide and glass
-    /// `glass_h` tall, drawn on a grid `d` to the unit; `cache` keeps the
-    /// masses' bands across frames, and an empty one draws them afresh.
+    /// The clouds of `outlook` over `run`, drawn on a grid `d` to the unit;
+    /// `cache` keeps the masses' bands across frames, and an empty one draws them
+    /// afresh.
     pub(crate) fn of(
         outlook: &crate::atmosphere::Outlook,
-        (span, glass_h): (u16, u16),
+        run: &WindowRun,
         d: Density,
         panes: &[Range<u16>],
         cache: &mut CloudCache,
     ) -> Self {
-        let (span_f, glass_h_f) = (f32::from(span), f32::from(glass_h));
-        // f64: an epoch-scale beat in f32 steps in minutes, freezing then jumping the deck
-        let secs = outlook.beat().ms() as f64 / 1000.0;
-        let (mut clouds, planned) = Self::plan(outlook.sky(), secs, (span, glass_h), d);
+        let (span_f, glass_h_f) = (f32::from(run.span), f32::from(run.glass_h));
+        let (mut clouds, planned) = Self::plan(outlook.sky(), secs(outlook.beat()), run, d);
         let mut drawn: Vec<_> = planned
             .into_iter()
             .map(|(mass, key)| {
@@ -1008,12 +1069,9 @@ impl Clouds {
     /// needs and `cache` lacks, the soonest needed first: each quantized
     /// step's bands drawn a few a frame before it lands, not all in the frame
     /// it does. Its budget is a frame's, so every painted frame calls it.
-    pub(crate) fn draw_ahead(
-        moment: &Moment,
-        size: (u16, u16),
-        d: Density,
-        cache: &mut CloudCache,
-    ) {
+    /// A mass's `lit_from` steps on its own as it passes the sun or moon, so the
+    /// frame that step lands in draws it.
+    pub(crate) fn draw_ahead(moment: &Moment, run: &WindowRun, d: Density, cache: &mut CloudCache) {
         let _ahead = tracing::trace_span!("clouds.ahead").entered();
         let mut budget = if std::mem::take(&mut cache.warming) {
             usize::MAX
@@ -1022,19 +1080,20 @@ impl Clouds {
         };
         let mut was = Self::keyed(&moment.sky);
         for k in 1..=AHEAD_FRAMES {
-            let sky = Sky::at(moment.timing.later(PAINT_FRAME * k), moment.sky.policy());
+            let timing = moment.timing.later(PAINT_FRAME * k);
+            let sky = Sky::at(timing, moment.sky.policy());
             let keyed = Self::keyed(&sky);
             if keyed == was {
                 continue;
             }
             was = keyed;
-            let (next, planned) = Self::plan(&sky, 0.0, size, d);
+            let (next, planned) = Self::plan(&sky, secs(timing.beat), run, d);
             for (mass, key) in planned {
                 if budget == 0 {
                     return;
                 }
                 if !cache.holds(key) {
-                    cache.get_or_draw(key, || next.draw(&mass, f32::from(size.1)));
+                    cache.get_or_draw(key, || next.draw(&mass, f32::from(run.glass_h)));
                     budget -= 1;
                 }
             }
@@ -1342,12 +1401,12 @@ impl Clouds {
         let (nx, ny, nz) = (-gx, -gy, RELIEF);
         let nn = (nx * nx + ny * ny + nz * nz).sqrt();
         let Lighting {
-            dir: (mut lx, mut ly),
             z: mut lz,
             rim,
             occlude,
             ..
         } = self.lighting;
+        let (mut lx, mut ly) = self.lighting.toward(m.lit_from);
         if self.diffuse {
             // a heavy deck hides the sky body: the light is diffuse, from above
             (lx, ly, lz) = (lx * DIFFUSE_SIDE, DIFFUSE_FROM.0, DIFFUSE_FROM.1);
@@ -1721,6 +1780,12 @@ mod tests {
     /// One pane the run's width: a strike may fall anywhere over it.
     const WHOLE_RUN: Range<u16> = 0..SPAN;
     const RUN: &[Range<u16>] = std::slice::from_ref(&WHOLE_RUN);
+    const GLASS: WindowRun = WindowRun {
+        span: SPAN,
+        glass_h: GLASS_H,
+        // The door's slot, east of the last window, is run without a bay.
+        bays: 0..SPAN - crate::layout::WINDOW_W,
+    };
 
     fn clouds(weather: Weather, hour: u32, strike: Option<StrikePhase>) -> Clouds {
         clouds_at(crate::localclock::at_hour(hour), weather, strike)
@@ -1735,7 +1800,7 @@ mod tests {
         let moment = Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
         Clouds::of(
             &moment.outlook(&crate::theme::NORMAL),
-            (SPAN, GLASS_H),
+            &GLASS,
             test_density(1),
             RUN,
             &mut CloudCache::default(),
@@ -1767,7 +1832,8 @@ mod tests {
     }
 
     /// A cache warmed before the first frame draws all of that frame's
-    /// `AHEAD`, so a step landing within it draws nothing on demand.
+    /// `AHEAD`, so a transition's step landing within it draws nothing on demand
+    /// but a mass whose `lit_from` has just stepped.
     #[test]
     fn a_warmed_cache_draws_the_first_second_ahead() {
         use crate::sky::WeatherPolicy;
@@ -1788,44 +1854,52 @@ mod tests {
         cache.warm();
         Clouds::of(
             &moment_at(0).outlook(theme),
-            (SPAN, GLASS_H),
+            &GLASS,
             test_density(4),
             RUN,
             &mut cache,
         );
-        Clouds::draw_ahead(&moment_at(0), (SPAN, GLASS_H), test_density(4), &mut cache);
+        Clouds::draw_ahead(&moment_at(0), &GLASS, test_density(4), &mut cache);
+        let planned = |moment: &Moment| -> Vec<RasterKey> {
+            let secs = secs(moment.timing.beat);
+            let (_, planned) = Clouds::plan(&moment.sky, secs, &GLASS, test_density(4));
+            planned.into_iter().map(|(_, key)| key).collect()
+        };
         for n in 1..AHEAD_FRAMES {
             let moment = moment_at(n);
-            let (_, planned) = Clouds::plan(&moment.sky, 0.0, (SPAN, GLASS_H), test_density(4));
+            let before = planned(&moment_at(n - 1));
             assert!(
-                planned.iter().all(|&(_, key)| cache.holds(key)),
+                (planned(&moment).into_iter())
+                    .all(|key| cache.holds(key) || key.relit_from(&before)),
                 "frame {n} drew on demand"
             );
             Clouds::of(
                 &moment.outlook(theme),
-                (SPAN, GLASS_H),
+                &GLASS,
                 test_density(4),
                 RUN,
                 &mut cache,
             );
-            Clouds::draw_ahead(&moment, (SPAN, GLASS_H), test_density(4), &mut cache);
+            Clouds::draw_ahead(&moment, &GLASS, test_density(4), &mut cache);
         }
     }
 
-    /// A mass's bands are drawn in its own undrifted frame, so the key leaves
-    /// the drift out and a step drawn ahead at drift 0 is the one the frame
-    /// it lands in would draw.
     #[test]
-    fn a_mass_draws_the_same_bands_at_any_drift() {
+    fn a_drift_changes_only_where_a_mass_is_lit_from() {
         for weather in Weather::ALL {
             let sky = Sky::at_with(crate::localclock::at_hour(12), weather);
-            let (clouds, still) = Clouds::plan(&sky, 0.0, (SPAN, GLASS_H), test_density(4));
-            let (_, drifted) = Clouds::plan(&sky, 4321.5, (SPAN, GLASS_H), test_density(4));
+            let (clouds, still) = Clouds::plan(&sky, 0.0, &GLASS, test_density(4));
+            let (_, drifted) = Clouds::plan(&sky, 4321.5, &GLASS, test_density(4));
             assert_eq!(still.len(), drifted.len(), "{weather:?}");
-            for ((a, key_a), (b, key_b)) in still.iter().zip(&drifted) {
-                assert_eq!(key_a, key_b, "{weather:?}");
+            for ((a, key_a), (b, key_b)) in still.iter().zip(drifted) {
+                let lit_from = key_a.lit_from;
+                assert_eq!(*key_a, RasterKey { lit_from, ..key_b }, "{weather:?}");
+                let b = Mass {
+                    lit_from: a.lit_from,
+                    ..b
+                };
                 let glass = f32::from(GLASS_H);
-                assert_eq!(clouds.draw(a, glass), clouds.draw(b, glass), "{weather:?}");
+                assert_eq!(clouds.draw(a, glass), clouds.draw(&b, glass), "{weather:?}");
             }
         }
     }
@@ -1851,10 +1925,11 @@ mod tests {
     /// [`OutsideCache`](crate::outside::OutsideCache), on Full and Calm,
     /// through a weather transition and across dusk, every frame within
     /// [`AHEAD`] of a step, past the first `lead` frames of warm-up, finds its
-    /// every mass already drawn and draws at most [`DRAWS_AHEAD`] ahead: a
-    /// frame that reuses the last one's views draws ahead all the same.
+    /// every mass already drawn, but for one whose `lit_from` has just stepped, and
+    /// draws at most [`DRAWS_AHEAD`] ahead: a frame that reuses the last one's
+    /// views draws ahead all the same.
     #[test]
-    fn every_step_is_drawn_ahead_of_it() {
+    fn every_step_but_a_mass_s_own_is_drawn_ahead_of_it() {
         use crate::sky::WeatherPolicy;
         let theme = &crate::theme::NORMAL;
         let noon = crate::localclock::at_hour(12);
@@ -1875,28 +1950,33 @@ mod tests {
         let lead = AHEAD_FRAMES;
         let pack = crate::pack::test_office();
         let d = test_density(4);
-        // No bays: a frame's masses are planned over the glass, which reads
-        // only the span and the band (`Wall::glass`); a bay adds only a
-        // view's paint and a strike's panes, which draw no mass.
+        let span = 0..crate::layout::WINDOW_W * 3;
         let wall = || crate::outside::Wall {
-            span: 0..crate::layout::WINDOW_W * 3,
+            span: span.clone(),
             band_h: 32,
-            bays: Vec::new(),
+            // One for the light to cross: more would add only their views' paint.
+            bays: crate::layout::window_bays(span.clone(), 0..0)
+                .take(1)
+                .collect(),
         };
-        let (run, glass_h) = wall().glass();
+        let run = WindowRun::of(&wall());
         for motion in [Motion::Full, Motion::Calm] {
             for (start, policy, length) in windows {
                 let timing = |n: u32| motion.timing(start - AHEAD + PAINT_FRAME * n);
-                let planned =
-                    |sky: &Sky| Clouds::plan(sky, 0.0, (run.end - run.start, glass_h), d).1;
+                let planned = |n: u32| -> Vec<RasterKey> {
+                    let timing = timing(n);
+                    let sky = Sky::at(timing, policy);
+                    let (_, planned) = Clouds::plan(&sky, secs(timing.beat), &run, d);
+                    planned.into_iter().map(|(_, key)| key).collect()
+                };
                 // Only a frame within `AHEAD` of a step, where the plan
                 // changes, can draw ahead or on demand, so the rest are
                 // found by the plan alone, which paints nothing, and skipped.
                 let frames = lead + frames_in(length);
                 let mut near = vec![false; frames as usize];
-                let mut last_plan = planned(&Sky::at(timing(0), policy));
+                let mut last_plan = planned(0);
                 for n in 1..frames {
-                    let plan = planned(&Sky::at(timing(n), policy));
+                    let plan = planned(n);
                     if plan != last_plan {
                         // `lead` frames to warm the cache, then `AHEAD`.
                         near[n.saturating_sub(2 * lead) as usize..=n as usize].fill(true);
@@ -1912,10 +1992,11 @@ mod tests {
                 for n in (from..frames).filter(|&n| near[n as usize]) {
                     let timing = timing(n);
                     let moment = Moment::resolve(Sky::at(timing, policy), theme, 0.0, timing);
-                    let missing = planned(&moment.sky)
-                        .iter()
-                        .filter(|&&(_, key)| !cache.clouds.holds(key))
-                        .count();
+                    let before = planned(n.saturating_sub(1));
+                    let (stepped, missing): (Vec<_>, Vec<_>) = planned(n)
+                        .into_iter()
+                        .filter(|&key| !cache.clouds.holds(key))
+                        .partition(|&key| key.relit_from(&before));
                     let drawn = draws(|| {
                         cache.views(
                             &moment,
@@ -1927,9 +2008,12 @@ mod tests {
                         );
                     });
                     if n > from + lead {
-                        assert_eq!(missing, 0, "{motion:?} {policy:?} frame {n} drew on demand");
                         assert!(
-                            drawn <= DRAWS_AHEAD,
+                            missing.is_empty(),
+                            "{motion:?} {policy:?} frame {n} drew on demand"
+                        );
+                        assert!(
+                            drawn <= DRAWS_AHEAD + stepped.len(),
                             "{motion:?} {policy:?} frame {n}: {drawn}"
                         );
                         ahead_drawn += drawn;
@@ -1952,7 +2036,7 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 let c = Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    (SPAN, GLASS_H),
+                    &GLASS,
                     test_density(d),
                     RUN,
                     &mut CloudCache::default(),
@@ -1984,7 +2068,7 @@ mod tests {
             let moment = Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
             Clouds::of(
                 &moment.outlook(&crate::theme::NORMAL),
-                (SPAN, GLASS_H),
+                &GLASS,
                 test_density(1),
                 RUN,
                 &mut CloudCache::default(),
@@ -2129,7 +2213,7 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 let c = Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    (SPAN, GLASS_H),
+                    &GLASS,
                     test_density(d),
                     RUN,
                     &mut cache,
@@ -2179,7 +2263,7 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    (SPAN, GLASS_H),
+                    &GLASS,
                     test_density(1),
                     RUN,
                     &mut CloudCache::default(),
@@ -2334,6 +2418,47 @@ mod tests {
         assert!(shafts > 0, "the sample must fall in shafts");
     }
 
+    #[test]
+    fn each_cloud_is_lit_on_the_edges_facing_the_sun() {
+        let (mut west_of, mut east_of) = (0, 0);
+        for minute in (5 * 60..8 * 60).chain(17 * 60..20 * 60).step_by(5) {
+            let now = crate::localclock::at_hour_min(minute / 60, minute % 60);
+            let sky = Sky::at_with(now, Weather::Clear);
+            let Some(sun) = crate::celestial::Disc::of(&sky, GLASS.bays, 40) else {
+                continue;
+            };
+            let clouds = clouds_at(now, Weather::Clear, None);
+            for (m, raster) in clouds.masses.iter().zip(&clouds.rasters) {
+                let (west, east) = m.extent();
+                let mid = f32::midpoint(west, east);
+                let to_sun = sun.cx - (mid + m.off);
+                if to_sun.abs() < east - west {
+                    continue;
+                }
+                let lit: f32 = (raster.bands.iter().enumerate())
+                    .filter(|&(_, &band)| band == Some(Band::Lit))
+                    .map(|(i, _)| (raster.x0 + (i % raster.w) as i32) as f32 + 0.5 - mid)
+                    .sum();
+                assert!(
+                    lit * to_sun > 0.0,
+                    "{:02}:{:02} mass {}: the sun {to_sun} away, its light {lit}",
+                    minute / 60,
+                    minute % 60,
+                    m.id
+                );
+                *(if to_sun > 0.0 {
+                    &mut west_of
+                } else {
+                    &mut east_of
+                }) += 1;
+            }
+        }
+        assert!(
+            west_of > 0 && east_of > 0,
+            "clouds on both sides of the sun"
+        );
+    }
+
     /// A rim lights only the edge its light falls on: no lit cell has its mass
     /// [`RIM_DEPTH`] on toward the light.
     #[test]
@@ -2344,9 +2469,9 @@ mod tests {
             if c.diffuse || c.lighting.rim <= 0.01 {
                 continue;
             }
-            let (lx, ly) = c.lighting.dir;
-            let l = libm::hypotf(lx, ly).max(f32::EPSILON);
             for m in &c.masses {
+                let (lx, ly) = c.lighting.toward(m.lit_from);
+                let l = libm::hypotf(lx, ly).max(f32::EPSILON);
                 let (west, east) = m.extent();
                 let (mut x, step) = (west, 0.25);
                 while x <= east {
@@ -2416,7 +2541,7 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 let c = Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    (SPAN, GLASS_H),
+                    &GLASS,
                     test_density(1),
                     RUN,
                     &mut cache,
@@ -2475,12 +2600,12 @@ mod tests {
                 Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Still.timing(now));
             Clouds::of(
                 &moment.outlook(&crate::theme::NORMAL),
-                (SPAN, GLASS_H),
+                &GLASS,
                 test_density(1),
                 RUN,
                 &mut CloudCache::default(),
             )
-            .masses
+            .cell_drifts()
         };
         assert_eq!(at(0), at(600_000));
     }

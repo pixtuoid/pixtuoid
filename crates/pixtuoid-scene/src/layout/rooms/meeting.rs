@@ -1,7 +1,13 @@
 //! The meeting room aggregate: bounds + the sofa/table trio.
 
-use super::walls::WALL_H;
-use crate::layout::{Bounds, Furniture, Pivot, Point, anchored_top_left, furniture_def, pct};
+use super::walls::{Doorway, WALL_H};
+use crate::layout::decor::GroundAlign;
+use crate::layout::mask::ground_rect;
+use crate::layout::placement::{boxed, centred};
+use crate::layout::{
+    Bounds, Furniture, OBSTACLE_PAD_PX, Pivot, Point, Size, WallDecorItem, anchored_top_left,
+    furniture_def, pct,
+};
 
 /// One meeting room's furniture trio. The fixed-size array encodes the
 /// invariant that a fitted room produces exactly 2 sofas + 1 table.
@@ -58,8 +64,16 @@ pub struct MeetingRoom {
 }
 
 /// Horizontal offset of each head-of-table chair from the table centre —
-/// mirrored ±: west chair at `table.x − DX` (faces East), east at `+DX`.
-pub(crate) const MEETING_CHAIR_TABLE_DX: u16 = 9;
+/// mirrored ±: west chair at `table.x − DX` (faces East), east at `+DX`. The
+/// first column clear of the padded sofas on both sides: between them a chair's
+/// only open side is its back, which no approach takes.
+pub(crate) const MEETING_CHAIR_TABLE_DX: u16 = {
+    let sofa = furniture_def(Furniture::MeetingSofaBody);
+    match sofa.footprint {
+        Some(ground) => ground.w / 2 + sofa.stand_clearance(),
+        None => panic!("the sofa body must carry a static footprint"),
+    }
+};
 
 /// Columns from a coat rack's pole to a coat hook.
 pub(crate) const COAT_HOOK_DX: u16 = 1;
@@ -71,7 +85,7 @@ pub(crate) const COAT_W: u16 = 2;
 pub(crate) const COAT_RACK_BASE_DY: u16 = 11;
 
 /// The box a coat rack whose pole top is `pos` is drawn in: the one authority
-/// for its painter, its y-sort row, its hover box and the chair-clearance gate.
+/// for its painter, its y-sort row, its hover box and where it finds room.
 pub(crate) fn coat_rack_rect_at(pos: Point) -> Bounds {
     let reach = COAT_HOOK_DX + COAT_W - 1;
     Bounds {
@@ -82,37 +96,27 @@ pub(crate) fn coat_rack_rect_at(pos: Point) -> Bounds {
     }
 }
 
-impl MeetingRoom {
-    /// The coat rack's pole top beside the corridor door (east wall,
-    /// room-centre row) — or `None` when a fitted room is too narrow for the
-    /// rack's coats to clear the east chair and its sitter.
-    pub(crate) fn coat_rack_pos(&self) -> Option<Point> {
-        /// Rows from the room-centre row down to the rack's base.
-        const BASE_BELOW_MID: u16 = 3;
-        let b = self.bounds;
-        if b.width <= 20 {
-            return None;
-        }
-        let pos = Point {
-            x: b.x + b.width - 5,
-            y: (b.y + b.height / 2 + BASE_BELOW_MID).checked_sub(COAT_RACK_BASE_DY)?,
-        };
-        if let Some(t) = &self.trio {
-            // The seated sprite shares the chair body's east edge, so the
-            // body reach IS the sitter's reach.
-            let chair_east_reach = t.table.x
-                + MEETING_CHAIR_TABLE_DX
-                + furniture_def(Furniture::MeetingChair).visual.w / 2;
-            let rack_west_reach = coat_rack_rect_at(pos).x;
-            // Drop only on true overlap: a rack and chair that sit exactly
-            // adjacent keep it.
-            if rack_west_reach <= chair_east_reach {
-                return None;
-            }
-        }
-        Some(pos)
-    }
+/// The floor a coat rack whose pole top is `pos` stands on: its base.
+pub(crate) fn coat_rack_ground_at(pos: Point) -> (Point, Size) {
+    const BASE: Size = Size { w: 3, h: 1 };
+    let drawn = coat_rack_rect_at(pos);
+    ground_rect(
+        Pivot::TopLeft,
+        Point {
+            x: drawn.x,
+            y: drawn.y,
+        },
+        BASE,
+        Size {
+            w: drawn.width,
+            h: drawn.height,
+        },
+        GroundAlign::Center,
+        GroundAlign::End,
+    )
+}
 
+impl MeetingRoom {
     /// Minimum room height that fits the sofa/table trio — the fit gate AND the
     /// floor of `compute`'s meeting/pantry split negotiation. Prices
     /// the TABLE between the sofas, not just the two sofa bodies: with both sofa
@@ -158,6 +162,47 @@ impl MeetingRoom {
                 y: u16::midpoint(north_y, south_y),
             },
         }
+    }
+
+    /// Its doorway from the corridor, in its east wall.
+    pub(crate) fn corridor_door<'a>(&self, doorways: &'a [Doorway]) -> Option<&'a Doorway> {
+        let b = self.bounds;
+        doorways.iter().find(|d| {
+            d.start.x == b.right()
+                && d.end.x == b.right()
+                && (b.y..b.bottom()).contains(&u16::midpoint(d.start.y, d.end.y))
+        })
+    }
+
+    /// The pole top of its coat rack: against the wall, its base just north of the
+    /// corridor door's opening. `None` where the door leaves no wall there, or
+    /// where a sofa or a piece on the wall is too near.
+    pub(crate) fn place_coat_rack(
+        &self,
+        doorways: &[Doorway],
+        wall_decor: &[WallDecorItem],
+    ) -> Option<Point> {
+        /// As near the wall as its coats allow: farther out, more rooms' sofas are
+        /// too near it.
+        const POLE_TO_WALL: u16 = COAT_HOOK_DX + COAT_W;
+        let base = self.corridor_door(doorways)?.start.y.checked_sub(1)?;
+        let pole = Point {
+            x: self.bounds.right().checked_sub(POLE_TO_WALL)?,
+            y: base.checked_sub(COAT_RACK_BASE_DY)?,
+        };
+        // Nearer to a piece on the wall, the two leave a corner no walk gets out of.
+        let rack = coat_rack_rect_at(pole).widened(OBSTACLE_PAD_PX);
+        let sofa = furniture_def(Furniture::MeetingSofaBody).visual;
+        let mut taken = self
+            .trio
+            .into_iter()
+            .flat_map(|t| t.sofas.map(|at| centred(at, sofa)))
+            .chain(
+                wall_decor
+                    .iter()
+                    .map(|d| boxed(d.pos, furniture_def(d.kind.furniture()).visual)),
+            );
+        (base >= self.bounds.y && taken.all(|t| !rack.overlaps(t))).then_some(pole)
     }
 
     /// The east edge past which the wall-band bookshelf must drain to clear the

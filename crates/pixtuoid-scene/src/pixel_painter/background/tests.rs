@@ -3,7 +3,7 @@ use crate::anim::Motion;
 use crate::layout::{WINDOW_W, window_bays, window_run};
 use crate::lighting::SPILL_DEPTH;
 use crate::pack::test_office;
-use crate::sky::{Weather, hour_is_day};
+use crate::sky::Weather;
 use std::time::SystemTime;
 
 /// A wall `w` wide with its band `top_wall_h` tall, and no door.
@@ -517,39 +517,6 @@ fn stars_appear_on_a_clear_night_and_vanish_under_overcast() {
     }
 }
 
-#[test]
-fn disc_never_bleeds_across_a_window_pillar() {
-    // A disc whose `cx` lands near an inter-window gap is wide enough (radius +
-    // glow) to reach the glass on BOTH sides of the solid wall pillar — the
-    // sun/moon showing THROUGH a wall. A wide buffer has many internal gaps;
-    // sweeping the low-sun hours makes `cx` pass over one.
-    let buf_w = 280u16;
-    let top_wall_h = 40u16;
-    let bays: Vec<_> = window_bays(0..buf_w, 0..0).collect();
-    for h in [5u32, 6, 7, 17, 18, 19] {
-        let buf = render_office_at(h, Weather::Clear, buf_w, top_wall_h);
-        let mut wins = std::collections::HashSet::new();
-        // Top third only, so the skyline's lit city dots can't pose as disc pixels.
-        for y in 1..(top_wall_h / 3).max(2) {
-            for x in 0..buf.width() {
-                let p = buf.get(x, y);
-                if !(p.r > 240 && i16::from(p.r) - i16::from(p.b) > 40) {
-                    continue;
-                }
-                if let Some(b) = bays.iter().find(|b| b.span().contains(&x)) {
-                    wins.insert(b.idx);
-                }
-            }
-        }
-        assert!(
-            wins.len() <= 1,
-            "at {h}:00 the disc lit {} windows {:?} — it bled across a wall pillar",
-            wins.len(),
-            wins
-        );
-    }
-}
-
 /// The first whole hour of `day`'s night its moon stands low in the glass,
 /// fully faded in under a clear sky, with that disc: low, since a high moon
 /// clips above the glass like a midday sun. Every pixel inside it is then
@@ -562,7 +529,8 @@ fn low_moon(day: u32, buf_w: u16, top_wall_h: u16) -> Option<(u32, crate::celest
         if !low || sky.nightfall() < 1.0 {
             return None;
         }
-        crate::celestial::Disc::of(&sky, 0..buf_w, top_wall_h).map(|d| (h, d))
+        crate::celestial::Disc::of(&sky, bare_wall(buf_w, top_wall_h).bays_span(), top_wall_h)
+            .map(|d| (h, d))
     })
 }
 
@@ -781,19 +749,16 @@ fn pane(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
     )
 }
 
-/// Local midnight. It is NOT the brightest RENDERED
-/// night pane (the pre-dawn twilight tint reads brighter on every theme), which
-/// is why the two ordering pins below sweep [`night_hours`] instead of sampling
-/// this one.
+/// Local midnight: one of [`night_hours`], whose panes the moon's height tells
+/// apart, so the two ordering pins below sweep those instead.
 const NIGHT_HOUR: u32 = 0;
 /// Solar noon — the daytime reference the pane orderings measure against.
 const NOON_HOUR: u32 = 12;
 
-/// Every whole hour at which the sky shows the MOON, straight off
-/// [`hour_is_day`] — the ONE day/night boundary, so this sweep can't drift
-/// from a second hand-written hour list.
+/// Every whole hour night has wholly fallen by, the twilight's colours gone
+/// from the glass.
 fn night_hours() -> impl Iterator<Item = u32> {
-    (0..24u32).filter(|h| !hour_is_day(*h as f32))
+    (0..24u32).filter(|&h| Sky::clock(crate::localclock::at_hour(h)).nightfall() >= 1.0)
 }
 
 /// The most of its OWN solar-noon brightness a pane may still show at any night
