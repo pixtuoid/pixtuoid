@@ -172,7 +172,8 @@ impl Jank {
     }
 
     /// Spend a due that [`Self::record`] did not take, when the redraw ended
-    /// without one (nothing to show, or nothing changed).
+    /// without one (nothing to show, or nothing changed) or hasn't come (a
+    /// window nobody sees).
     pub(crate) fn spend_due(&mut self) {
         self.due = None;
     }

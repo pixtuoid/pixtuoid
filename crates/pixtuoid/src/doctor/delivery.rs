@@ -17,10 +17,10 @@ use pixtuoid_core::source::hook::{self, EndpointStatus, HookSocketListener, Owne
 use tokio::io::AsyncWriteExt;
 
 use super::{
-    CONT_INDENT, Category, CategoryStatus, DETAIL_INDENT, DoctorSourceRow, EXIT_DEADLINE, Ink,
-    SOURCE_W, ShownPath, sanitize,
+    CONT_INDENT, Category, CategoryStatus, DETAIL_INDENT, DoctorSourceRow, Ink, SOURCE_W,
+    ShownPath, sanitize,
 };
-use crate::install::io::HOOK_BIN;
+use crate::install::io::{CHECK_LIMIT, HOOK_BIN};
 use crate::install::target::{Target, by_source};
 use crate::install::verify::ShimRef;
 use crate::panels::widgets::fmt_age;
@@ -162,7 +162,7 @@ pub(super) fn collect(rows: &[DoctorSourceRow]) -> anyhow::Result<Delivery> {
     let shims = named
         .into_iter()
         .map(|(path, named_by)| ProbedShim {
-            probed: runtime.block_on(probe(&path, &endpoint, EXIT_DEADLINE)),
+            probed: runtime.block_on(probe(&path, &endpoint, CHECK_LIMIT)),
             path: ShownPath::new(path),
             named_by,
         })
@@ -300,19 +300,21 @@ fn shim_row(ProbedShim { path, probed, .. }: &ProbedShim, ink: &Ink) -> String {
     format!("{DETAIL_INDENT}shim  {path} {outcome}")
 }
 
-/// A source's row in a live owner's report, and whether the office lags the disk:
-/// `connect` from a shell reaches a running office's gate only at its next launch,
-/// so hooks that arrive are dropped and nothing else says why it stays empty.
+/// A source's row in a live owner's report, and whether the office lags the disk: a
+/// connect or disconnect from a shell reaches a running office's gate only at its next
+/// launch, and nothing else says why it stays empty, or keeps showing the source.
 fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bool)> {
     let name = row.desc.name;
     let seen = status.last_hook_ago_ms.get(name);
     let gated = !status.connected.contains(name);
-    let lagging = row.connected && gated;
+    let lagging = row.connected == gated;
     if !(row.hooks_installed || seen.is_some() || lagging) {
         return None;
     }
-    let state = if lagging {
+    let state = if lagging && row.connected {
         "connected after this instance started: restart it to see its agents".to_string()
+    } else if lagging {
+        "disconnected after this instance started: restart it to hide its agents".to_string()
     } else if let Some(ms) = seen {
         let age = fmt_age(Duration::from_millis(*ms));
         let gate = if gated {
@@ -332,10 +334,9 @@ fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bo
 /// What repairs `failing`: a connect re-points a source's sound install that names
 /// one at this pixtuoid's shim; a broken install's fix is the one the sources
 /// category prints for it, its connect or its by-hand issue; then reinstalling
-/// pixtuoid, which ships the shim. A bare-named shim is PATH's, which no connect
-/// moves.
+/// pixtuoid. A bare-named shim is PATH's, which no connect moves.
 fn failed_shim_fix(failing: &[&ProbedShim], rows: &[DoctorSourceRow]) -> String {
-    let reinstall = format!("reinstall pixtuoid, which ships {HOOK_BIN}");
+    let reinstall = format!("reinstall pixtuoid (for cargo: `cargo install --force {HOOK_BIN}`)");
     let naming: Vec<&DoctorSourceRow> = rows
         .iter()
         .filter(|row| {
@@ -551,8 +552,8 @@ mod tests {
 
     #[test]
     fn a_silent_source_gets_the_restart_its_pickup_needs() {
-        let rows = [row("kimi", true, true), row("jcode", true, true)];
-        let (_, text) = category(live(&["kimi", "jcode"], &[]), &rows);
+        let rows = [row("codewhale", true, true), row("jcode", true, true)];
+        let (_, text) = category(live(&["codewhale", "jcode"], &[]), &rows);
         let line = |name: &str| {
             text.lines()
                 .find(|l| l.trim_start().starts_with(name))
@@ -561,7 +562,7 @@ mod tests {
         };
         let restart = crate::install::target::RESTART_STEP;
         assert!(
-            line("kimi").ends_with(&format!("no hooks yet \u{2014} {restart}")),
+            line("codewhale").ends_with(&format!("no hooks yet \u{2014} {restart}")),
             "{text}"
         );
         assert!(
@@ -585,6 +586,27 @@ mod tests {
             text.contains("connected after this instance started"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn an_office_still_showing_a_disconnected_source_is_told_to_restart() {
+        let rows = [
+            row("kimi", false, false),
+            row("claude-code", false, false),
+            row("codex", true, true),
+        ];
+        let (status, text) = category(
+            live(&["kimi", "claude-code", "codex"], &[("kimi", 5)]),
+            &rows,
+        );
+        assert_eq!(status, CategoryStatus::Warn, "{text}");
+        for (name, lags) in [("kimi", true), ("claude-code", true), ("codex", false)] {
+            let told = text.lines().any(|l| {
+                l.trim_start().starts_with(name)
+                    && l.contains("disconnected after this instance started")
+            });
+            assert_eq!(told, lags, "{name}: {text}");
+        }
     }
 
     #[test]
@@ -641,7 +663,10 @@ mod tests {
         };
         assert_eq!(
             fix(&failed, &[]).as_deref(),
-            Some("      \u{2192} fix: reinstall pixtuoid, which ships pixtuoid-hook"),
+            Some(
+                "      \u{2192} fix: reinstall pixtuoid (for cargo: `cargo install --force \
+                 pixtuoid-hook`)"
+            ),
             "no source runs it, so only a reinstall repairs it"
         );
         // A sound install whose shim fails: the sources category prescribes nothing.
@@ -650,7 +675,7 @@ mod tests {
             fix(&named_by_codex, &[row("codex", true, true)]).as_deref(),
             Some(
                 "      \u{2192} fix: run `pixtuoid connect codex`; if it still fails, reinstall \
-                 pixtuoid, which ships pixtuoid-hook"
+                 pixtuoid (for cargo: `cargo install --force pixtuoid-hook`)"
             )
         );
         // A broken one's fix is the sources category's, by hand here, which a
@@ -663,8 +688,8 @@ mod tests {
         assert_eq!(
             fix(&named_by_codex, &[by_hand]).as_deref(),
             Some(
-                "      \u{2192} fix: if it still fails after the fix above, reinstall pixtuoid, \
-                 which ships pixtuoid-hook"
+                "      \u{2192} fix: if it still fails after the fix above, reinstall pixtuoid \
+                 (for cargo: `cargo install --force pixtuoid-hook`)"
             )
         );
         // A hook naming the bare shim runs PATH's, which no connect re-points.
@@ -675,7 +700,10 @@ mod tests {
         });
         assert_eq!(
             fix(&failed, &[bare]).as_deref(),
-            Some("      \u{2192} fix: reinstall pixtuoid, which ships pixtuoid-hook")
+            Some(
+                "      \u{2192} fix: reinstall pixtuoid (for cargo: `cargo install --force \
+                 pixtuoid-hook`)"
+            )
         );
 
         for d in [
@@ -826,7 +854,7 @@ mod tests {
         let verdict = probe(
             &stand_in(dir.path(), "exit 3"),
             &beside(dir.path()),
-            EXIT_DEADLINE,
+            CHECK_LIMIT,
         )
         .await;
         assert!(
@@ -844,7 +872,7 @@ mod tests {
         let verdict = probe(
             &stand_in(dir.path(), &body),
             &beside(dir.path()),
-            EXIT_DEADLINE,
+            CHECK_LIMIT,
         )
         .await;
         assert!(
@@ -881,7 +909,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = stand_in(dir.path(), "exit 0");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let verdict = probe(&path, &beside(dir.path()), EXIT_DEADLINE).await;
+        let verdict = probe(&path, &beside(dir.path()), CHECK_LIMIT).await;
         assert!(
             matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),
             "{verdict:?}"
@@ -892,7 +920,7 @@ mod tests {
     async fn a_shim_that_is_gone_fails() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(crate::install::io::hook_sibling_name());
-        let verdict = probe(&path, &beside(dir.path()), EXIT_DEADLINE).await;
+        let verdict = probe(&path, &beside(dir.path()), CHECK_LIMIT).await;
         assert!(
             matches!(&verdict, ShimProbe::Failed(why) if why.contains("would not run")),
             "{verdict:?}"

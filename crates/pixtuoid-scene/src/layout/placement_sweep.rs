@@ -322,6 +322,10 @@ fn check_every_office(found: &mut Found, w: u16, h: u16, seed: u64, l: &SceneLay
         found,
         each_appliance_lands_wherever_its_aisle_fits(w, h, seed, l)
     );
+    check!(
+        found,
+        every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(w, h, seed, l)
+    );
 }
 
 /// The checks the offices at a [`SWEEP_SEEDS`] seed hold, bare and inset.
@@ -1101,7 +1105,34 @@ fn the_spawn_threshold_stands_on_the_floor_not_the_wall_apron(
     )]
 }
 
-/// Routes from `pose::desk_leg_endpoint(desk, l).0`, where the production
+/// Without a way to it a piece that is stood beside is one nobody ever visits, since
+/// whoever is drawn there ambles instead ([`crate::pose::resolve_wander_target`]).
+fn every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(
+    w: u16,
+    h: u16,
+    seed: u64,
+    l: &SceneLayout,
+) -> Vec<String> {
+    let mut v = Vec::new();
+    for wp in &l.waypoints {
+        let furniture = wp.kind.furniture();
+        if super::furniture_def(furniture).occupies_pos {
+            continue;
+        }
+        for desk in &l.home_desks {
+            let way = l.approach_point(furniture, wp.pos, desk.at, wp.facing);
+            if way.is_none_or(|c| l.is_on_a_seat(c)) {
+                v.push(format!(
+                    "{w}x{h} seed {seed}: {:?} at {:?} from {desk:?}: {way:?}",
+                    wp.kind, wp.pos
+                ));
+            }
+        }
+    }
+    v
+}
+
+/// Routes from `pose::desk_leg_end(desk, l).cell`, where the production
 /// wander-out leg starts — NOT from the door. Routing from the door made a desk
 /// an origin-free bystander, so one stranded on the severed side of a coarse cut
 /// never appeared as a route START and the whole class passed through; an
@@ -1155,7 +1186,8 @@ impl std::fmt::Display for WanderLeg {
 }
 
 /// Each production wander-out leg, from a desk's leg origin to a waypoint's
-/// approach.
+/// approach. A shared machine's later visitors end theirs a step aside of it,
+/// where [`SceneLayout::may_stop_at`] holds.
 fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     use crate::pathfind::find_path;
     // Deduped: the desk loop otherwise re-routes one `(origin, approach)` pair
@@ -1163,20 +1195,13 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     let mut seen: std::collections::HashSet<(Point, Point)> = std::collections::HashSet::new();
     let mut legs = Vec::new();
     for &desk in &l.home_desks {
-        let (origin, _) = crate::pose::desk_leg_endpoint(desk, l);
+        let origin = crate::pose::desk_leg_end(desk, l).cell;
         for wp in &l.waypoints {
-            let a = super::approach_point(
-                wp.kind.furniture(),
-                wp.pos,
-                wp.facing,
-                l.pantry_counter_size(),
-                &l.walkable,
-                desk.at,
-                &l.reachable,
-            );
-            // A `wp.pos` sentinel is the documented "no valid approach"
-            // answer — `resolve_wander_target` ambles that cycle instead.
-            if a == wp.pos || !seen.insert((origin, a)) {
+            // Without an approach `resolve_wander_target` ambles that cycle.
+            let Some(a) = l.approach_point(wp.kind.furniture(), wp.pos, desk.at, wp.facing) else {
+                continue;
+            };
+            if !seen.insert((origin, a)) {
                 continue;
             }
             legs.push(WanderLeg {
@@ -1194,7 +1219,7 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
 /// The COARSE twin of [`walkable_is_one_connected_region`]: that one is a
 /// 4-connected PIXEL flood, but the router runs on the 4×4 grid, so a ≤3px
 /// channel is pixel-connected and coarse-IMPASSABLE — `desk_approach_cell` then
-/// returns its no-valid-approach sentinel and every leg for the severed desks
+/// returns `None` and every leg for the severed desks
 /// degrades to a straight `door→chair` line through furniture.
 fn every_home_desk_approach_is_routable_from_the_door(
     w: u16,
@@ -2343,7 +2368,7 @@ fn the_route_sweeps_hold_inside_insets() {
     assert_no_violations_across_cores("inset-route", &offices, check);
 }
 
-/// A walk leg aims at its agent's [`crate::pose::jitter_aim`], which can stand
+/// A walk leg aims at its agent's [`crate::walk::jitter_aim`], which can stand
 /// across a desk row or a wall from where the leg ends, so the sweep routes each
 /// desk's way in for several agents, on the floors a user sees, bare and inside
 /// insets.
@@ -2353,7 +2378,8 @@ fn the_route_sweeps_hold_inside_insets() {
     ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn no_jittered_leg_crosses_blocked_floor() {
-    use crate::pathfind::{AStarRouter, Router};
+    use crate::pathfind::AStarRouter;
+    use crate::walk::{LegEnd, LegPlan, Planner};
     let offices: Vec<(Viewport, u64)> = SWEEP_SIZES
         .iter()
         .flat_map(|&(w, h)| {
@@ -2371,24 +2397,30 @@ fn no_jittered_leg_crosses_blocked_floor() {
         .collect();
     let check = |&(viewport, seed): &(Viewport, u64)| {
         let l = swept_layout(viewport, seed);
-        let mut router = AStarRouter::new();
-        router.new_layout(l.corridor);
+        let planner = Planner {
+            router: &AStarRouter,
+            motion: crate::anim::Motion::Full,
+        };
         let from = l.door_threshold;
         let mut v = Vec::new();
         for &desk in &l.home_desks {
-            let (to, _) = crate::pose::desk_leg_endpoint(desk, &l);
+            let to = crate::pose::desk_leg_end(desk, &l).cell;
             for agent in 0..8 {
                 let id = pixtuoid_core::AgentId::from_parts("probe", &format!("agent-{agent}"));
-                let path = crate::pose::route_jittered(&mut router, &l.walkable, id, from, to);
+                let plan = LegPlan {
+                    from: LegEnd::standing(from),
+                    to: LegEnd::standing(to),
+                    intent: crate::physics::WalkIntent::Entry,
+                };
+                let path = planner.leg(&l, id, plan).path;
                 let blocked = path
                     .windows(2)
                     .flat_map(|segment| crate::physics::segment_pixels(segment[0], segment[1]))
                     .find(|&p| p != from && p != to && !l.walkable.is_walkable(p.x, p.y));
                 if let Some(p) = blocked {
                     v.push(format!(
-                        "{viewport:?} seed {seed}: {id:?}'s leg {from:?}->{to:?} aimed at {:?} \
-                         crosses blocked floor at {p:?}: {path:?}",
-                        crate::pose::jitter_aim(id, to)
+                        "{viewport:?} seed {seed}: {id:?}'s leg {from:?}->{to:?} \
+                         crosses blocked floor at {p:?}: {path:?}"
                     ));
                 }
             }

@@ -148,18 +148,18 @@ fn text_lines(rows: &[OutcomeRow]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sources::WireOutcome;
+    use crate::sources::{OPEN_OFFICE_STEP, WireOutcome};
 
     #[test]
     fn outcome_envelope_is_the_id_outcome_raycast_contract() {
-        let connected = Made::new("codewhale", true, WireOutcome::Connected, false, None, None);
+        let kept = Made::new("codewhale", true, WireOutcome::NoOp, false, None, None);
         let rows = vec![
-            OutcomeRow::new("codewhale", &Ok(connected)),
+            OutcomeRow::new("codewhale", &Ok(kept)),
             OutcomeRow::new("kimi", &Err(anyhow::anyhow!("boom"))),
         ];
         assert_eq!(
             serde_json::to_string(&rows).unwrap(),
-            r#"[{"id":"codewhale","outcome":"connected"},{"id":"kimi","outcome":"failed","message":"boom"}]"#
+            r#"[{"id":"codewhale","outcome":"no_op"},{"id":"kimi","outcome":"failed","message":"boom"}]"#
         );
     }
 
@@ -188,8 +188,10 @@ mod tests {
                 "dsh: connected",
                 "  \u{21b3} \u{26a0} pixtuoid-hook not on PATH",
                 "  \u{21b3} restart it",
+                &format!("  \u{21b3} {OPEN_OFFICE_STEP}"),
                 "codex: disconnected",
                 "  \u{21b3} \u{26a0} plugin left registered (codex not on PATH)",
+                &format!("  \u{21b3} {OPEN_OFFICE_STEP}"),
                 "kimi: failed: boom",
             ]
         );
@@ -198,15 +200,11 @@ mod tests {
     /// `no_op` especially: a re-run of `sources set` must not nag about
     /// sessions the user already restarted.
     #[test]
-    fn a_change_with_nothing_to_say_is_its_row_alone() {
-        let row =
-            |id, outcome| OutcomeRow::new(id, &Ok(Made::new(id, true, outcome, false, None, None)));
+    fn a_change_that_changed_nothing_is_its_row_alone() {
+        let kept = Made::new("dsh", true, WireOutcome::NoOp, false, None, None);
         assert_eq!(
-            text_lines(&[
-                row("dsh", WireOutcome::NoOp),
-                row("claude-code", WireOutcome::Connected),
-            ]),
-            ["dsh: no_op", "claude-code: connected"]
+            text_lines(&[OutcomeRow::new("dsh", &Ok(kept))]),
+            ["dsh: no_op"]
         );
     }
 }
