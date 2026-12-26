@@ -100,7 +100,7 @@ pub(crate) fn sample_scene(now: SystemTime, max_desks: usize, n_agents: usize) -
 fn demo_repo(team: usize, source: &str) -> (Arc<Path>, SlotLabel) {
     let repo = pixtuoid_scene::DEMO_REPOS[team % pixtuoid_scene::DEMO_TEAMS];
     let cwd = PathBuf::from("/demo").join(repo);
-    let label = SlotLabel::of_folder(source, &cwd);
+    let label = SlotLabel::from_folder_or_prefix(source, &cwd);
     (Arc::from(cwd.as_path()), label)
 }
 

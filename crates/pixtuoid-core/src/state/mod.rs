@@ -214,9 +214,9 @@ impl SlotLabel {
         crate::source::decoder::cwd_basename_label(prefix, cwd).map(Self::derived)
     }
 
-    /// The name the folder `cwd` gives `source`'s agent: the bare prefix when
+    /// The name the folder `cwd` gives `source`'s agent, or the bare prefix when
     /// `cwd` has no last part.
-    pub fn of_folder(source: &str, cwd: &Path) -> Self {
+    pub fn from_folder_or_prefix(source: &str, cwd: &Path) -> Self {
         Self::from_folder(source, cwd)
             .unwrap_or_else(|| Self::derived(crate::source::decoder::label_prefix_for(source)))
     }

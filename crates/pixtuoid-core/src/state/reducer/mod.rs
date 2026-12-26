@@ -172,10 +172,15 @@ fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
     }
 }
 
-/// Take `slot` to `cwd`, and its name too unless a rename gave it.
+/// Take `slot` to `cwd`, and its name too unless a rename gave it. One already
+/// there keeps what it registered with, a folder without a last part's number
+/// included.
 fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
+    if *slot.cwd == *cwd {
+        return;
+    }
     if !slot.label.is_renamed() {
-        slot.label = crate::state::SlotLabel::of_folder(&slot.source, cwd);
+        slot.label = crate::state::SlotLabel::from_folder_or_prefix(&slot.source, cwd);
     }
     slot.cwd = Arc::from(cwd);
     slot.unknown_cwd = false;

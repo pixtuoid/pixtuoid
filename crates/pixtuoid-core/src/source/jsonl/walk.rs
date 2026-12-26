@@ -687,7 +687,7 @@ async fn emit_registration(
         // A first sight renames even a slot a hook created first.
         false => AgentEvent::Rename { agent_id, label },
     });
-    for ev in registration.sent().chain(named) {
+    for ev in registration.into_events().chain(named) {
         let _ = tx.send((Transport::Jsonl, ev)).await;
     }
 }

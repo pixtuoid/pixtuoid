@@ -1737,7 +1737,7 @@ mod tests {
             ("/", "cx"),
             ("", "cx"),
         ] {
-            let got = crate::state::SlotLabel::of_folder("codex", Path::new(cwd));
+            let got = crate::state::SlotLabel::from_folder_or_prefix("codex", Path::new(cwd));
             assert_eq!(&*got, want, "{cwd:?}");
         }
     }

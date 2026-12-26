@@ -325,6 +325,7 @@ pub(crate) const TURN_CONTEXT: &str = "turn_context";
 const EM_TURN_START: &[&str] = &["task_started"];
 const EM_TURN_END: &[&str] = &["task_complete", "turn_aborted"];
 const EM_TOKENS: &[&str] = &["token_count"];
+const EM_SETTINGS: &[&str] = &["thread_settings_applied"];
 
 const RI_TOOL_START: &[&str] = &["function_call", "custom_tool_call"];
 const RI_CALL_OUTPUT: &str = "function_call_output";
@@ -353,6 +354,12 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
     // The turns ride the rollout, which is complete and in order; their keys
     // are `sub_id` (`codex-rs/core/src/tasks/mod.rs:848-850` at rust-v0.164.0).
     let turn = || payload.and_then(|p| turn_of(p, inner));
+    let folder = |of: &Map<String, Value>, line: &str| {
+        required(SOURCE_NAME, line, "cwd", |k| non_empty(of, k)).map(|cwd| AgentEvent::Folder {
+            agent_id,
+            cwd: cwd.into(),
+        })
+    };
     match (outer, inner) {
         (EVENT_MSG, i) if EM_TURN_START.contains(&i) => turn()
             .map(|turn| AgentEvent::TurnStart { agent_id, turn })
@@ -421,24 +428,32 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
                 vec![]
             }
         }
+        // Where Codex itself takes a thread's folder from
+        // (https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/state/src/extract.rs#L175-L184):
+        // a resume elsewhere writes one and no second `session_meta`, and a
+        // fork's own follows the lines it copied from its parent.
+        (EVENT_MSG, i) if EM_SETTINGS.contains(&i) => {
+            required(SOURCE_NAME, i, "thread_settings", |k| {
+                payload?.get(k)?.as_object()
+            })
+            .and_then(|settings| folder(settings, i))
+            .into_iter()
+            .collect()
+        }
         // `turn_context` opens every turn carrying the model and, on reasoning
         // turns only, the effort — both RAW verbatim, last-seen-wins, so a
         // mid-session switch tracks. Absent effort ≠ downgrade: the reducer
-        // only refreshes on Some. Its folder is the session's, as Codex's own list
-        // reads it (`codex-rs/rollout/src/recorder.rs:2253-2269` at
-        // rust-v0.179.0): a resume elsewhere writes no second `session_meta`.
+        // only refreshes on Some.
         (TURN_CONTEXT, _) => {
-            let folder = required(SOURCE_NAME, TURN_CONTEXT, "cwd", |k| non_empty(payload?, k));
+            // A long rollout is met from its tail, which the last settings line
+            // can be ahead of.
+            let folder = payload.and_then(|p| folder(p, TURN_CONTEXT));
             let model = payload
                 .and_then(|p| p.get("model"))
                 .and_then(|m| m.as_str());
             let effort = payload
                 .and_then(|p| p.get("effort"))
                 .and_then(|e| e.as_str());
-            let folder = folder.map(|cwd| AgentEvent::Folder {
-                agent_id,
-                cwd: cwd.into(),
-            });
             (folder.into_iter())
                 .chain(AgentEvent::model_info(agent_id, model, effort))
                 .collect()
@@ -632,11 +647,12 @@ mod tests {
                 "payload": {"type": inner, "turn_id": "t1", "cwd": "/r",
                             "name": "bash", "call_id": "c1", "arguments": "{}",
                             "model": "gpt-5.6-sol", "effort": "xhigh",
-                            "info": {"last_token_usage": {"input_tokens": 1}}},
+                            "info": {"last_token_usage": {"input_tokens": 1}},
+                            "thread_settings": {"cwd": "/r"}},
             });
             !decode_codex_line("/p/rollout-2026-07-10-abc.jsonl", "codex", v).is_empty()
         };
-        for inner in [EM_TURN_START, EM_TURN_END, EM_TOKENS].concat() {
+        for inner in [EM_TURN_START, EM_TURN_END, EM_TOKENS, EM_SETTINGS].concat() {
             assert!(
                 drive(EVENT_MSG, inner),
                 "event_msg/{inner} must reach an arm"

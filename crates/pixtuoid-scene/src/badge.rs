@@ -290,7 +290,7 @@ mod tests {
         use pixtuoid_core::{source::claude_code::SOURCE_NAME, state::SlotLabel};
         for repo in &crate::DEMO_REPOS[..crate::DEMO_TEAMS] {
             let cwd = PathBuf::from("/demo").join(repo);
-            let label = SlotLabel::of_folder(SOURCE_NAME, &cwd);
+            let label = SlotLabel::from_folder_or_prefix(SOURCE_NAME, &cwd);
             let a = slot(&label, "session-aaaa", 0, running());
             let b = slot(&label, "session-bbbb", 1, running());
             let want = format!("{label}{}", Suffix::of(a.agent_id).tail());

@@ -1048,6 +1048,32 @@ fn a_new_folder_renames_only_a_desk_its_folder_named() {
     }
 }
 
+/// A registration sends its folder after its start.
+#[test]
+fn a_session_told_the_folder_it_is_in_stays_as_it_registered() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("codex", "cx-sess");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let root = PathBuf::from("/");
+    let start = AgentEvent::SessionStart {
+        agent_id: id,
+        source: "codex".into(),
+        session_id: "cx-sess".into(),
+        cwd: root.clone(),
+        parent_id: None,
+    };
+    r.apply(&mut scene, start, t0, Transport::Jsonl);
+    let folder = AgentEvent::Folder {
+        agent_id: id,
+        cwd: root,
+    };
+    r.apply(&mut scene, folder, t0, Transport::Jsonl);
+    let slot = &scene.agents[&id];
+    assert_eq!(&*slot.label, "cx#1", "no last part names it");
+    assert!(slot.unknown_cwd, "still in the 3-min reap");
+}
+
 #[test]
 fn backfill_does_not_clobber_a_renamed_label() {
     let mut scene = SceneState::uniform(4);

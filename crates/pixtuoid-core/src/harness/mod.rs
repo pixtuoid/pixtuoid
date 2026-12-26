@@ -158,10 +158,10 @@ pub struct Driven {
     /// Every daemon payload's presence deltas, which [`Fold::feed`] merges
     /// into `scene` on their own channel, never through the reducer.
     pub presence: Vec<PresenceMsg>,
-    /// The index in `events` of each SEED, which stands in for the watcher's
-    /// registration, not the wire's own output. A census reports
-    /// [`Self::wire_events`]: a seed registers a slot unconditionally, so
-    /// counting it scores garbage 1/1.
+    /// The index in `events` of each event of a SEED, a start and the folder
+    /// its head names: it stands in for the watcher's registration, not the
+    /// wire's own output. A census reports [`Self::wire_events`]: the start
+    /// registers a slot unconditionally, so counting it scores garbage 1/1.
     pub(crate) seeds: Vec<usize>,
     /// Non-blank lines driven (blank lines are skipped, not counted).
     pub lines: usize,
@@ -1058,7 +1058,7 @@ impl Fold {
             let registration = self.registration(drive, own, lines, &life);
             // The stand-in is no folder its head named, so it moves no desk a
             // hook made.
-            let seed = (registration.into_iter().flat_map(Registration::sent)).filter(
+            let seed = (registration.into_iter().flat_map(Registration::into_events)).filter(
                 |ev| !matches!(ev, AgentEvent::Folder { cwd, .. } if cwd == Path::new(SEED_CWD)),
             );
             fed.extend(seed.map(Delivered::Seed));

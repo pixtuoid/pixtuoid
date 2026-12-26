@@ -298,40 +298,69 @@ fn seat_by_hook(fold: &mut Watched, id: AgentId, source: &str, cwd: &str) {
     assert_eq!(&*fold.scene.agents[&id].cwd, Path::new(cwd));
 }
 
-/// A resume can run in another folder than the rollout's head names
-/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/session_resume.rs#L84-L135>),
-/// and writes no second head (`codex-rs/rollout/src/recorder.rs#L1001` there).
+/// The line a Codex thread's settings are saved on.
+fn codex_settings_line(thread: &str, cwd: &str) -> serde_json::Value {
+    serde_json::json!({"type": "event_msg", "payload": {
+        "type": "thread_settings_applied", "thread_id": thread,
+        "thread_settings": {"cwd": cwd}}})
+}
+
+/// A resume saves the settings it runs on before any prompt, and no second head
+/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/mod.rs#L2065-L2083>).
 #[tokio::test]
 async fn a_codex_session_resumed_elsewhere_goes_by_the_folder_it_runs_in() {
-    use crate::{codex_meta_line, codex_watcher};
+    use crate::{codex_meta_line, codex_watcher, codex_work_line};
     const UUID: &str = "0a0a0a0a-0b0b-7c0c-8d0d-0e0e0e0e0e0e";
-    let turn = |cwd: &str, call: &str| {
-        [
-            serde_json::json!({"type": "turn_context", "payload": {"cwd": cwd}}),
-            serde_json::json!({"type": "response_item", "payload": {
-                "type": "function_call", "name": "exec_command", "call_id": call}}),
-        ]
-    };
     let dir = TempDir::new().unwrap();
     let path = dir
         .path()
         .join(format!("rollout-2026-01-01T00-00-00-{UUID}.jsonl"));
-    let mut lines = vec![codex_meta_line(UUID, "/work/a")];
-    lines.extend(turn("/work/a", "one"));
+    let lines = [codex_meta_line(UUID, "/work/a"), codex_work_line()];
     write_lines(&path, &lines).await;
     let (tx, rx) = mpsc::channel(64);
     let watcher = codex_watcher(dir.path().to_path_buf());
     let handle = tokio::spawn(async move { watcher.run(tx).await });
     let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
-    fold.until("the first run", starts_call("one")).await;
+    fold.until("the first run", a_replay_closes()).await;
 
-    let id = AgentId::from_parts("codex", UUID);
-    seat_by_hook(&mut fold, id, "codex", "/work/b");
-    for line in turn("/work/b", "two") {
-        append(&path, &format!("{line}\n"));
-    }
-    fold.until("the resumed turn", starts_call("two")).await;
-    let slot = &fold.scene.agents[&id];
+    append(
+        &path,
+        &format!("{}\n", codex_settings_line(UUID, "/work/b")),
+    );
+    fold.until("the resume", |ev| matches!(ev, AgentEvent::Folder { .. }))
+        .await;
+    let slot = &fold.scene.agents[&AgentId::from_parts("codex", UUID)];
+    let got = (&*slot.cwd, &*slot.label);
+    assert_eq!(got, (Path::new("/work/b"), "cx·b"));
+    handle.abort();
+}
+
+/// A fork's own head comes first, then its parent's lines, then its own
+/// settings
+/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/mod.rs#L2130-L2139>).
+#[tokio::test]
+async fn a_codex_fork_goes_by_its_own_folder_and_not_its_parents() {
+    use crate::{codex_meta_line, codex_watcher, codex_work_line};
+    const PARENT: &str = "0a0a0a0a-0b0b-7c0c-8d0d-0e0e0e0e0e0e";
+    const FORK: &str = "0a0a0a0a-0b0b-7c0c-8d0d-0f0f0f0f0f0f";
+    let dir = TempDir::new().unwrap();
+    let path = dir
+        .path()
+        .join(format!("rollout-2026-01-01T00-00-00-{FORK}.jsonl"));
+    let lines = [
+        codex_meta_line(FORK, "/work/b"),
+        serde_json::json!({"type": "turn_context", "payload": {"cwd": "/work/a"}}),
+        codex_settings_line(PARENT, "/work/a"),
+        codex_work_line(),
+        codex_settings_line(FORK, "/work/b"),
+    ];
+    write_lines(&path, &lines).await;
+    let (tx, rx) = mpsc::channel(64);
+    let watcher = codex_watcher(dir.path().to_path_buf());
+    let handle = tokio::spawn(async move { watcher.run(tx).await });
+    let mut fold = Watched::new(rx, Reducer::new(), SystemTime::now());
+    fold.until("the fork", a_replay_closes()).await;
+    let slot = &fold.scene.agents[&AgentId::from_parts("codex", FORK)];
     let got = (&*slot.cwd, &*slot.label);
     assert_eq!(got, (Path::new("/work/b"), "cx·b"));
     handle.abort();

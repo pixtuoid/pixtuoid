@@ -86,7 +86,7 @@ impl Registration {
     /// the slot first, in the folder a `cd` took Claude Code to
     /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
     /// a start never replaces.
-    pub(crate) fn sent(self) -> impl Iterator<Item = AgentEvent> {
+    pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
         let folder = match &self.start {
             AgentEvent::SessionStart { agent_id, cwd, .. } if !cwd.as_os_str().is_empty() => {
                 Some(AgentEvent::Folder {

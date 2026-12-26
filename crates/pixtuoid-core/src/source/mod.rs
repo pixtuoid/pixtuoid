@@ -255,9 +255,9 @@ pub enum AgentEvent {
         label: String,
     },
     /// The folder a session's transcript says it works in: its head's, or the one
-    /// it named since (Claude Code's and Copilot's `/cd`, a Codex turn's). A start
-    /// that repeats never replaces a slot's folder; this does, and the name the
-    /// old folder gave it. An absent slot stays absent.
+    /// it named since (a `/cd`, a resume elsewhere). A start that repeats never
+    /// replaces a slot's folder; this does, and the name the old folder gave it.
+    /// An absent slot stays absent.
     Folder {
         /// The session's agent.
         agent_id: AgentId,

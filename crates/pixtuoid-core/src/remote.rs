@@ -1010,7 +1010,7 @@ fn inflate_agent(
         .map(PathBuf::from);
     let unknown_cwd = cwd.is_none();
     let cwd = cwd.unwrap_or_default();
-    let label = SlotLabel::of_folder(&source, &cwd);
+    let label = SlotLabel::from_folder_or_prefix(&source, &cwd);
     let state_started_at = local(agent.state_since_ms);
     AgentSlot {
         agent_id: agent.id,
