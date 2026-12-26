@@ -588,6 +588,10 @@ fn the_entry_runs_the_epilogue_every_frame() {
         PerFloor::new(Arc::new(crate::pack::test_office())),
         PerOffice::new(),
     );
+    // Everyone has a coffee long since cold, which a fetch replaces.
+    for &id in scene.agents.keys() {
+        office.coffee.insert(id, t0 - Duration::from_secs(3_600));
+    }
     let mut coffee_seen = false;
     let mut door_seen = false;
     for step in 0..1_200u64 {
@@ -601,7 +605,7 @@ fn the_entry_runs_the_epilogue_every_frame() {
         )
         .expect("lays out");
         for (id, at) in office.coffee.map() {
-            if !before.contains_key(id) {
+            if before.get(id) != Some(at) {
                 assert_eq!(*at, now, "step {step}: a cup stamped off its frame");
                 coffee_seen = true;
             }

@@ -57,7 +57,7 @@ return_self_not_must_use        = "warn"
 cast_lossless                   = "warn"
 
 # Rustdoc lints only fire during a doc build, so they're invisible to
-# `cargo build`/`clippy`; CI's `docs` job runs `cargo doc` to execute them.
+# `cargo build`/`clippy`; `just doc-check` runs `cargo doc` to execute them.
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
 private_intra_doc_links = "deny"

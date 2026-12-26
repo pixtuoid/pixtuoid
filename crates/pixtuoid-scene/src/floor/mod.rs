@@ -4,7 +4,6 @@
 //! per-office [`CoffeeState`] bookkeeping.
 
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -307,8 +306,9 @@ impl FloorCtx {
     }
 }
 
-/// Cross-frame coffee bookkeeping: ONE map — an agent holds a desk cup iff its
-/// id is a key, and the value is WHEN it was fetched (drives the steam window).
+/// Cross-frame coffee bookkeeping: ONE map — an agent has a coffee, on its desk
+/// or in its hand (`WalkState::coffee_in_hand`), iff its id is a key, and the
+/// value is WHEN it was fetched (drives the steam window).
 /// Deliberately a single map, not a `HashSet` + `HashMap` pair: cup-without-stamp
 /// and stamp-without-cup are unrepresentable instead of merely maintained. One
 /// per OFFICE, not per floor — an agent's cup survives floor navigation.
@@ -316,18 +316,15 @@ impl FloorCtx {
 pub struct CoffeeState(HashMap<AgentId, SystemTime>);
 
 impl CoffeeState {
-    /// Desk-cup steam window (secs) — ONE source of truth for the sim's
-    /// desk-cup steam gate and [`record`](CoffeeState::record)'s
-    /// refetch-refresh.
+    /// How long a coffee steams on a desk after it was fetched (secs).
     pub(crate) const STEAM_WINDOW_SECS: u64 = 120;
 
-    /// The map view the sim borrows: key = carrier, value = fetch time.
+    /// The map view the sim borrows: key = owner, value = fetch time.
     pub fn map(&self) -> &HashMap<AgentId, SystemTime> {
         &self.0
     }
 
-    /// Force a carrier with a chosen fetch stamp (overwrites) — a seeding seam;
-    /// production detection goes through `record`.
+    /// `id` fetched a coffee at `fetched_at`, in place of any it had.
     pub fn insert(&mut self, id: AgentId, fetched_at: SystemTime) {
         self.0.insert(id, fetched_at);
     }
@@ -336,29 +333,6 @@ impl CoffeeState {
     /// the agent.
     pub(crate) fn evict_missing(&mut self, scene: &SceneState) {
         self.0.retain(|id, _| scene.agents.contains_key(id));
-    }
-
-    /// Persist newly detected coffee carriers. A carrier re-reported WITHIN the
-    /// steam window keeps its stamp — carriers re-report every frame of a
-    /// walk-back, and a re-render must not restart an old cup's steam.
-    pub(crate) fn record(&mut self, carriers: impl IntoIterator<Item = AgentId>, now: SystemTime) {
-        for id in carriers {
-            match self.0.entry(id) {
-                Entry::Occupied(mut e) => {
-                    // Backward clock (duration_since err) reads as not-expired:
-                    // keep the old stamp rather than restamping on a clock step.
-                    let expired = now
-                        .duration_since(*e.get())
-                        .is_ok_and(|d| d.as_secs() >= Self::STEAM_WINDOW_SECS);
-                    if expired {
-                        e.insert(now);
-                    }
-                }
-                Entry::Vacant(v) => {
-                    v.insert(now);
-                }
-            }
-        }
     }
 }
 
@@ -370,7 +344,9 @@ fn frame_epilogue(
     carriers: impl IntoIterator<Item = pixtuoid_core::AgentId>,
     now: SystemTime,
 ) {
-    coffee.record(carriers, now);
+    for id in carriers {
+        coffee.insert(id, now);
+    }
     fctx.recompute_door_anim_max_ms(now);
 }
 

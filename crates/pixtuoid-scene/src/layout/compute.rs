@@ -1,5 +1,6 @@
 //! Layout computation helpers for `SceneLayout`.
 
+use super::approach::{Footing, approach_cells};
 use super::decor::{DESK_GROUND_H, DESK_GROUND_W};
 use super::mask;
 use super::*;
@@ -641,23 +642,18 @@ pub(super) fn compute(
     // From the door, where agents enter, so always in the main component.
     let reachable = ReachSet::from_mask(&walkable, door_threshold);
 
-    // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
+    let footing = Footing {
+        mask: &walkable,
+        reachable: &reachable,
+        pantry_counter_size: plan.pantry_counter_size,
+    };
     let home_desks: Vec<HomeDesk> = pod_desks
         .iter()
         .map(|&HomeDesk { at, facing }| {
-            let facing = if facing == Facing::North && {
-                // `approach_point` returns the probed cell itself as its "no side" sentinel.
-                let chair = desk_walk_anchor_facing(at, facing, inner);
-                approach_point(
-                    Furniture::Desk,
-                    chair,
-                    facing,
-                    plan.pantry_counter_size,
-                    &walkable,
-                    chair,
-                    &reachable,
-                ) == chair
-            } {
+            let chair = desk_walk_anchor_facing(at, facing, inner);
+            let mut ways_in = approach_cells(footing, Furniture::Desk, chair, facing);
+            // A narrow band can wall off a back-turned desk's SOUTH front — demote, don't drop.
+            let facing = if facing == Facing::North && ways_in.next().is_none() {
                 Facing::South
             } else {
                 facing

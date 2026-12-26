@@ -8,7 +8,7 @@ use crate::effects::look::REQUIRES_ACTION_MARK_1X;
 use crate::layout::{Bounds, Pivot, SEAT_RENDER_Y_OFF, SceneLayout, Size, WALKING_Y_OFF};
 use pixtuoid_core::AgentSlot;
 
-use crate::layout::{Point, WaypointKind};
+use crate::layout::Point;
 use crate::pose;
 use crate::sim::seat::Seat;
 
@@ -104,32 +104,6 @@ pub(crate) fn inside_insets(layout: &SceneLayout, pivot: Pivot, pos: Point, size
     keep_sprite_inside(pivot, pos, size, layout.inner)
 }
 
-/// How far a later arrival steps aside along x so two agents at one
-/// stand-beside spot don't render on top of each other: a sprite's width and a
-/// pixel of daylight.
-const STEP_ASIDE_DX: i16 = CHARACTER_SPRITE_W as i16 + 1;
-
-/// X-offset applied to a waypoint top-left when multiple agents land at the
-/// SAME waypoint in the same cycle. rank 0 = first arrival (no offset); later
-/// arrivals step aside.
-///
-/// An EXCLUSIVE spot never steps aside: sliding an occupant sideways off a
-/// discrete slot renders them on thin air. Gating on `exclusive` — the one authority
-/// for "single-occupancy destination" — covers every seat, the stand-beside
-/// singles, and anything added later without a second list to keep in sync.
-/// Shareable spots (pantry counter / vending / printer / snack shelf) still step
-/// aside; queueing is the intent there.
-pub(crate) fn waypoint_rank_offset_x(kind: WaypointKind, rank: usize) -> i16 {
-    if crate::layout::furniture_def(kind.furniture()).exclusive {
-        return 0;
-    }
-    match rank {
-        1 => STEP_ASIDE_DX,
-        2 => -STEP_ASIDE_DX,
-        _ => 0,
-    }
-}
-
 /// Where a figure of `size` drawn at `top_left` hangs its name badge: over its
 /// top-centre, and no lower than `ceiling`.
 pub(crate) fn badge_anchor(top_left: Point, size: Size, ceiling: Option<u16>) -> Point {
@@ -171,11 +145,8 @@ pub(crate) fn character_top_left(
         Pose::SeatedIdle | Pose::SeatedTyping => {
             seated_top_left(desk.at, w, desk.facing, layout.inner)
         }
-        Pose::AtWaypoint { wp, kind } => {
-            let wp_obj = layout.waypoints.get(wp)?;
-            let stand = layout.stand_point(wp_obj.kind, wp_obj.pos, desk.at, wp_obj.facing);
-            // Via [`Seat::render_top_left`], the sprite blit's authority.
-            Seat::at_waypoint(kind, stand, wp_obj.facing).render_top_left(w)
+        Pose::AtWaypoint { wp, dest, .. } => {
+            Seat::of_visitor(layout.waypoints.get(wp)?, dest).render_top_left(w)
         }
         Pose::AimlessAt { dest: at } | Pose::Held { at } => waypoint_top_left(at, w),
         Pose::Walking { segment, .. } => walking_top_left(segment.at(), w),

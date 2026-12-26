@@ -182,7 +182,12 @@ fn door_anim_excludes_arrived_entry_profiles() {
     walk.entry = Some(crate::walk::WalkLeg {
         started_at: t0,
         profile,
-        from: crate::layout::Point { x: 0, y: 0 },
+        plan: crate::walk::LegPlan {
+            from: crate::layout::Point { x: 0, y: 0 },
+            to: crate::layout::Point { x: 0, y: 0 },
+            settle: crate::walk::Settle::None,
+            intent: crate::physics::WalkIntent::Entry,
+        },
     });
     fctx.walks.insert(id, walk);
 
@@ -912,64 +917,6 @@ fn light_snap_to_vacant_forces_min_level() {
     let mut dim = VacancyDim::new();
     dim.snap_to_vacant();
     assert!((dim.level() - VacancyDim::MIN_LEVEL).abs() < f32::EPSILON);
-}
-
-#[test]
-fn coffee_record_stamps_only_new_carriers_and_evict_follows_the_scene() {
-    let id = AgentId::from_parts("claude-code", "coffee-test");
-    let t0 = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let t1 = t0 + std::time::Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS / 2);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    assert_eq!(coffee.map().get(&id), Some(&t0), "a new carrier is stamped");
-    coffee.record([id], t1);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "an already-recorded carrier keeps its original fetch stamp"
-    );
-    let empty = SceneState::new([8; MAX_FLOORS]);
-    coffee.evict_missing(&empty);
-    assert!(coffee.map().is_empty());
-}
-
-#[test]
-fn coffee_second_trip_after_steam_window_restamps() {
-    let id = AgentId::from_parts("claude-code", "coffee-refetch");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    let within = t0 + Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS - 1);
-    coffee.record([id], within);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "a re-report within the steam window keeps the original stamp"
-    );
-    let refetch = t0 + Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS);
-    coffee.record([id], refetch);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&refetch),
-        "a fetch after the steam window expired must restamp"
-    );
-}
-
-#[test]
-fn coffee_record_keeps_stamp_on_a_backward_clock_step() {
-    // An NTP/suspend step makes `duration_since` err, which must read as
-    // not-expired: the two forward tests can't catch a treat-error-as-expired
-    // regression because their `duration_since` never errs.
-    let id = AgentId::from_parts("claude-code", "coffee-backclock");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    coffee.record([id], t0 - Duration::from_secs(10));
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "a backward clock step must keep the original stamp, not rewind it"
-    );
 }
 
 #[test]
@@ -4119,16 +4066,15 @@ mod figure_box {
         let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
         let viewport = Viewport::full(160, 96);
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        // Long idle, their trips walk one to the canvas's west edge and one to its
-        // east; the third is held at its top.
-        let [west, east, held] = ["/edge/9.jsonl", "/edge/22.jsonl", "/edge/held5.jsonl"]
+        // Two long idle, on their trips; the third is carried along the canvas's edges.
+        let [stays, leaves, held] = ["/edge/9.jsonl", "/edge/22.jsonl", "/edge/held5.jsonl"]
             .map(AgentId::from_transcript_path);
         // Twins but for their cwd, so for their outfit: where their pictures
         // differ, a sprite drew.
         let mut twins = ["/alpha", "/omega"].map(|cwd| {
             let mut scene = SceneState::uniform(16);
             let idle = t0 - Duration::from_secs(900);
-            for (desk, id) in [(1, west), (6, east), (0, held)] {
+            for (desk, id) in [(1, stays), (6, leaves), (0, held)] {
                 scene.agents.insert(
                     id,
                     AgentSlot {
@@ -4261,17 +4207,19 @@ mod figure_box {
                 }
             }
             // Lifted mid-room, where its hair rises over its frame, then carried
-            // to the top, where the canvas cuts it.
-            let x = viewport.size.w / 2;
+            // to each edge, where the canvas cuts it.
+            let (x, y) = (viewport.size.w / 2, viewport.size.h / 2);
             let grip = match step {
                 0 => Gesture::Lift {
                     figure: Figure::Agent(held),
-                    at: Point {
-                        x,
-                        y: viewport.size.h / 2,
-                    },
+                    at: Point { x, y },
                 },
-                1 => Gesture::Carry(Point { x, y: 0 }),
+                1 => Gesture::Carry(Point { x: 0, y }),
+                2 => Gesture::Carry(Point {
+                    x: viewport.size.w - 1,
+                    y,
+                }),
+                3 => Gesture::Carry(Point { x, y: 0 }),
                 _ => continue,
             };
             for office in offices.iter_mut().flatten() {
@@ -4288,9 +4236,9 @@ mod figure_box {
         assert_eq!(showed.len(), 3, "premise: every outfit shows");
         let now = t0 + Duration::from_secs(60);
         for twin in &mut twins {
-            let slot = twin.agents.get_mut(&west).expect("west");
+            let slot = twin.agents.get_mut(&stays).expect("stays");
             slot.desk = Some(FloorDesk::new(1, 0));
-            twin.agents.remove(&east);
+            twin.agents.remove(&leaves);
         }
         for (look, offices) in looks.iter().zip(&mut offices) {
             let (boxes, _) = frame(offices, &twins, *look, now);

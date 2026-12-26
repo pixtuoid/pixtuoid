@@ -23,49 +23,33 @@ permissions:
   contents: read
 
 jobs:
-  # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
-  # pushes run the light tier and pass ci-gate on it; the full tier runs on
-  # main and on every merge-queue draft (docs/CONTRIBUTING.md#how-mergify-merges).
-  tier:
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      full: ${{ steps.tier.outputs.full }}
-    steps:
-      - id: tier
-        env:
-          # The queue's branches live in this repo; a fork's same-named branch
-          # must not buy itself the full tier's runners.
-          FULL: ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: echo "full=$FULL" >> "$GITHUB_OUTPUT"
-
   lint:
     name: Lint & Hygiene
     uses: ./.github/workflows/ci-lint.yml
 
   builds:
     name: Builds & Packaging
-    needs: tier
     uses: ./.github/workflows/ci-builds.yml
-    with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+    with: &tier
+      # Two-step CI (https://docs.mergify.com/merge-queue/two-step/): a PR's
+      # pushes run the light tier and pass ci-gate on it; the full tier runs on
+      # main and on every merge-queue draft (docs/CONTRIBUTING.md#how-mergify-merges).
+      # The queue's branches live in this repo; a fork's same-named branch must
+      # not buy itself the full tier's runners.
+      full: ${{ github.event_name != 'pull_request' || (startsWith(github.head_ref, 'mergify/merge-queue/') && github.event.pull_request.head.repo.full_name == github.repository) }}
 
   tests:
     name: Test Suite & Coverage
-    needs: tier
     permissions:
       contents: read
       id-token: write
     uses: ./.github/workflows/ci-tests.yml
-    with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+    with: *tier
 
   site:
     name: Site
-    needs: tier
     uses: ./.github/workflows/site.yml
-    with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+    with: *tier
 
   raycast:
     name: Raycast
@@ -73,10 +57,8 @@ jobs:
 
   hermetic:
     name: Hermetic
-    needs: tier
     uses: ./.github/workflows/hermetic.yml
-    with:
-      full: ${{ needs.tier.outputs.full == 'true' }}
+    with: *tier
 
   gate:
     name: ci-gate

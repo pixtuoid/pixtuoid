@@ -15,7 +15,7 @@ use crate::anim::Motion;
 use crate::layout::{HomeDesk, Point, SceneLayout, WaypointKind};
 use crate::pathfind::Router;
 use crate::pose::{
-    SpotClaims, WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms, resolve_wander_target,
+    Pose, SpotClaims, WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms, resolve_wander_target,
     seated_dwell_ms, stale_resume_gap_ms, takes_trip,
 };
 use crate::pose::{desk_leg_endpoint, route_jittered};
@@ -53,21 +53,39 @@ pub(crate) struct WanderFrame {
     pub turns_at: Option<SystemTime>,
 }
 
-/// A one-shot walk leg (entry / exit / snap-back / walk home).
-#[derive(Debug, Clone)]
+/// A one-shot walk leg (entry / exit / snap-back / a pointer's walk home).
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct WalkLeg {
     /// Wall-clock instant the leg armed.
     pub(crate) started_at: SystemTime,
     /// Frozen physics profile for the leg.
     pub(crate) profile: WalkProfile,
-    /// Frozen leg origin, recorded at arm-time so the leg doesn't drift.
-    pub(crate) from: Point,
+    /// What `profile` measured, frozen with it: a leg drawn from anywhere else
+    /// drifts, or ends before or after its time.
+    pub(crate) plan: LegPlan,
+}
+
+impl WalkLeg {
+    pub(crate) fn set_off(
+        planner: &mut Planner<'_>,
+        mask: &WalkableMask,
+        id: AgentId,
+        started_at: SystemTime,
+        plan: LegPlan,
+    ) -> Self {
+        Self {
+            started_at,
+            profile: snapshot_leg_profile(planner, mask, id, plan),
+            plan,
+        }
+    }
 }
 
 /// A resolved wander destination: the walkable target cell plus WHAT it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WanderTarget {
-    /// Destination pixel of the current trip (the walkable approach/amble cell).
+    /// Destination pixel of the current trip: an amble cell, a waypoint's approach,
+    /// or a later visitor's place a step aside of a shared machine's.
     pub dest: Point,
     /// Whether `dest` is a named waypoint (with optional seat) or an aimless amble.
     pub kind: WanderKind,
@@ -101,21 +119,13 @@ impl WanderKind {
 
     pub(crate) fn at_pose(self, dest: Point) -> crate::pose::Pose {
         match self {
-            WanderKind::Named { wp_idx, kind, .. } => {
-                crate::pose::Pose::AtWaypoint { wp: wp_idx, kind }
-            }
+            WanderKind::Named { wp_idx, kind, .. } => crate::pose::Pose::AtWaypoint {
+                wp: wp_idx,
+                kind,
+                dest,
+            },
             WanderKind::Aimless => crate::pose::Pose::AimlessAt { dest },
         }
-    }
-
-    pub(crate) fn carries_coffee(self) -> bool {
-        matches!(
-            self,
-            WanderKind::Named {
-                kind: WaypointKind::Pantry,
-                ..
-            }
-        )
     }
 }
 
@@ -147,17 +157,16 @@ pub struct WanderState {
 pub struct WalkState {
     /// The arrival walk, snapshotted at door-crossing and again on a new layout
     /// ([`relaid`](Self::relaid)), or a pointer's walk home ([`Lifted::Home`])
-    /// once that arrives. Carries its own `from` because a resurrect that
-    /// cancels an IN-FLIGHT walkout re-enters from wherever the sprite is.
+    /// once that arrives. A resurrect that cancels an IN-FLIGHT walkout re-enters
+    /// from wherever the sprite is.
     pub(crate) entry: Option<WalkLeg>,
     /// The walkout, snapshotted when `exiting_at` fires and again on a new
-    /// layout. `from` is where a pointer's hold lands it, else where it was last
+    /// layout, from where a pointer's hold lands it, else where it was last
     /// drawn walking or at a waypoint (a new layout forgets that), else the desk
     /// anchor, so the exit doesn't teleport to the desk.
     pub(crate) exit: Option<WalkLeg>,
-    /// The state-transition snap-back walk. `from` is the FROZEN origin recorded
-    /// when the leg armed, reused every frame so the walk doesn't drift toward
-    /// the desk (mirrors `exit`).
+    /// The snap-back: the walk to its chair of an agent whose state changed
+    /// while it was out.
     pub(crate) snap_back: Option<WalkLeg>,
 
     /// The elastic cyclic-wander timeline state machine. See [`WanderState`].
@@ -167,13 +176,17 @@ pub struct WalkState {
     /// walking; the walkable debug layer draws it.
     pub(crate) walk_path: Option<Vec<Point>>,
 
+    /// A coffee is in its hand: from the counter, or off its desk on its way
+    /// out, until it next sits at its desk.
+    pub(crate) coffee_in_hand: bool,
+
     /// Lifted by a pointer, and walking home after: overrides the wander and
     /// the state's pose until it arrives.
     pub(crate) lifted: Option<Lifted>,
 }
 
 /// An agent a pointer lifted.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) enum Lifted {
     /// In hand, its feet at this point.
     Held(Point),
@@ -184,25 +197,14 @@ pub(crate) enum Lifted {
 }
 
 impl Default for WalkState {
-    /// A fresh `WalkState`. Both wander instants are `UNIX_EPOCH` so
-    /// `advance_wander` detects a bootstrap agent via the sentinel.
     fn default() -> Self {
         Self {
             entry: None,
             exit: None,
             snap_back: None,
-            wander: WanderState {
-                cycle_n: 0,
-                phase: WanderPhase::Seated,
-                phase_started_at: SystemTime::UNIX_EPOCH,
-                // Placeholder — replaced on first WalkingOut transition.
-                target: WanderTarget {
-                    dest: Point { x: 0, y: 0 },
-                    kind: WanderKind::Aimless,
-                },
-                last_advanced_at: SystemTime::UNIX_EPOCH,
-            },
+            wander: WanderState::fresh(),
             walk_path: None,
+            coffee_in_hand: false,
             lifted: None,
         }
     }
@@ -228,28 +230,68 @@ impl WalkState {
         matches!(self.lifted, Some(Lifted::Held(_)))
     }
 
-    /// In a pointer's hand, its feet at `at`.
+    /// In a pointer's hand, its feet at `at`, which ends its trip.
     pub(crate) fn carry(&mut self, at: Point) {
         self.lifted = Some(Lifted::Held(at));
+        self.wander = WanderState::fresh();
     }
 
     /// Set down at `at`, to walk home from there.
     pub(crate) fn set_down(&mut self, at: Point) {
         self.lifted = Some(Lifted::Dropped(at));
+        // One lifted and set down between two steps was never carried.
+        self.wander = WanderState::fresh();
+    }
+
+    /// Moves its coffee as `pose` has it: into its hand at the counter, and
+    /// onto its desk as it sits there. `leaves_with_one` where it walks out with
+    /// a coffee to its name. Whether it just fetched one.
+    pub(crate) fn move_coffee(&mut self, pose: &Pose, leaves_with_one: bool) -> bool {
+        let at_counter = matches!(
+            pose,
+            Pose::AtWaypoint {
+                kind: WaypointKind::Pantry,
+                ..
+            }
+        );
+        let fetched = at_counter && !self.coffee_in_hand;
+        self.coffee_in_hand = match pose {
+            Pose::SeatedIdle | Pose::SeatedTyping => false,
+            _ => self.coffee_in_hand || at_counter || leaves_with_one,
+        };
+        fetched
     }
 
     /// On a new layout: fresh, as a floor fitted there directly finds it, but
-    /// for where a pointer holds or set it down, which is the pointer's.
+    /// for where a pointer holds or set it down, which is the pointer's, and the
+    /// coffee in its hand, which nothing else says is off its desk.
     pub(crate) fn relaid(&mut self) {
         let lifted = self.lifted.take().filter(|l| !matches!(l, Lifted::Home(_)));
         *self = Self {
             lifted,
+            coffee_in_hand: self.coffee_in_hand,
             ..Self::default()
         };
     }
 }
 
 impl WanderState {
+    /// Seated, both instants at the sentinel [`advance_wander`] bootstraps from,
+    /// so its clock starts once it next sits idle at its desk.
+    pub(crate) fn fresh() -> Self {
+        Self {
+            cycle_n: 0,
+            phase: WanderPhase::Seated,
+            phase_started_at: SystemTime::UNIX_EPOCH,
+            // Placeholder — replaced on first WalkingOut transition.
+            target: WanderTarget {
+                dest: Point { x: 0, y: 0 },
+                kind: WanderKind::Aimless,
+            },
+            last_advanced_at: SystemTime::UNIX_EPOCH,
+        }
+    }
+
     /// When the current phase began.
     #[doc(hidden)]
     pub fn phase_started_at(&self) -> SystemTime {
@@ -289,7 +331,7 @@ pub(crate) fn advance_wander(
     // A fresh WalkState's epoch `phase_started_at` is below any real
     // `state_started_at`; we also re-seed when the slot (re-)entered Idle after a
     // different state.
-    let is_fresh = walk.wander.phase_started_at + Duration::from_millis(1) <= slot.state_started_at;
+    let is_fresh = walk.wander.phase_started_at < slot.state_started_at;
 
     // Stale resume: advanced before, but more than a full wander cycle ago — its
     // floor was off-screen (only the current floor renders) or `now` was frozen
@@ -461,27 +503,24 @@ fn sit_down(walk: &mut WalkState, walk_total: u64) {
     advance_phase_clock(walk, walk_total);
 }
 
-/// The exclusive-spot waypoints every OTHER agent on this floor is out on a trip
-/// to — the exclusion set that keeps a single-occupancy spot to one occupant.
-/// Read from the live wander targets, so it must be built BEFORE the caller
-/// takes its own `&mut WalkState`.
+/// What every OTHER agent on this floor out on a named trip claims. Read from the
+/// live wander targets, so it must be built BEFORE the caller takes its own
+/// `&mut WalkState`.
 ///
 /// Gating on **phase ≠ Seated** (not on the kind) is the honest "is this agent
 /// actually out" signal: the bootstrap / stale-resume path re-seats an agent
-/// WITHOUT touching its target. Gating on **`exclusive`** reuses the one
-/// authority for "single-occupancy destination", so a future exclusive kind
-/// inherits it; shareable waypoints are NOT claimed, since the painter's rank
-/// offset is a genuine step-aside queue there.
+/// WITHOUT touching its target. One leaving the office keeps its target too, for
+/// the seat it rises off, and claims nothing.
 fn spot_claims(walks: &HashMap<AgentId, WalkState>, exclude: AgentId) -> SpotClaims {
     let mut claims = SpotClaims::default();
     for (id, walk) in walks {
-        if *id == exclude || matches!(walk.wander.phase, WanderPhase::Seated) {
+        if *id == exclude || walk.exit.is_some() || matches!(walk.wander.phase, WanderPhase::Seated)
+        {
             continue;
         }
-        if let WanderKind::Named { wp_idx, kind, .. } = walk.wander.target.kind
-            && crate::layout::furniture_def(kind.furniture()).exclusive
-        {
-            claims.claim(wp_idx);
+        let WanderTarget { dest, kind } = walk.wander.target;
+        if let WanderKind::Named { wp_idx, kind, .. } = kind {
+            claims.claim(wp_idx, kind, dest);
         }
     }
     claims

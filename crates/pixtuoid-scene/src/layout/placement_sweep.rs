@@ -322,6 +322,10 @@ fn check_every_office(found: &mut Found, w: u16, h: u16, seed: u64, l: &SceneLay
         found,
         each_appliance_lands_wherever_its_aisle_fits(w, h, seed, l)
     );
+    check!(
+        found,
+        every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(w, h, seed, l)
+    );
 }
 
 /// The checks the offices at a [`SWEEP_SEEDS`] seed hold, bare and inset.
@@ -1101,6 +1105,33 @@ fn the_spawn_threshold_stands_on_the_floor_not_the_wall_apron(
     )]
 }
 
+/// Without a way to it a piece that is stood beside is one nobody ever visits, since
+/// whoever is drawn there ambles instead ([`crate::pose::resolve_wander_target`]).
+fn every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(
+    w: u16,
+    h: u16,
+    seed: u64,
+    l: &SceneLayout,
+) -> Vec<String> {
+    let mut v = Vec::new();
+    for wp in &l.waypoints {
+        let furniture = wp.kind.furniture();
+        if super::furniture_def(furniture).occupies_pos {
+            continue;
+        }
+        for desk in &l.home_desks {
+            let way = l.approach_point(furniture, wp.pos, desk.at, wp.facing);
+            if way.is_none_or(|c| l.is_on_a_seat(c)) {
+                v.push(format!(
+                    "{w}x{h} seed {seed}: {:?} at {:?} from {desk:?}: {way:?}",
+                    wp.kind, wp.pos
+                ));
+            }
+        }
+    }
+    v
+}
+
 /// Routes from `pose::desk_leg_endpoint(desk, l).0`, where the production
 /// wander-out leg starts — NOT from the door. Routing from the door made a desk
 /// an origin-free bystander, so one stranded on the severed side of a coarse cut
@@ -1155,7 +1186,8 @@ impl std::fmt::Display for WanderLeg {
 }
 
 /// Each production wander-out leg, from a desk's leg origin to a waypoint's
-/// approach.
+/// approach. A shared machine's later visitors end theirs a step aside of it,
+/// where [`SceneLayout::may_stop_at`] holds.
 fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     use crate::pathfind::find_path;
     // Deduped: the desk loop otherwise re-routes one `(origin, approach)` pair
@@ -1165,18 +1197,11 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     for &desk in &l.home_desks {
         let (origin, _) = crate::pose::desk_leg_endpoint(desk, l);
         for wp in &l.waypoints {
-            let a = super::approach_point(
-                wp.kind.furniture(),
-                wp.pos,
-                wp.facing,
-                l.pantry_counter_size(),
-                &l.walkable,
-                desk.at,
-                &l.reachable,
-            );
-            // A `wp.pos` sentinel is the documented "no valid approach"
-            // answer — `resolve_wander_target` ambles that cycle instead.
-            if a == wp.pos || !seen.insert((origin, a)) {
+            // Without an approach `resolve_wander_target` ambles that cycle.
+            let Some(a) = l.approach_point(wp.kind.furniture(), wp.pos, desk.at, wp.facing) else {
+                continue;
+            };
+            if !seen.insert((origin, a)) {
                 continue;
             }
             legs.push(WanderLeg {
@@ -1194,7 +1219,7 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
 /// The COARSE twin of [`walkable_is_one_connected_region`]: that one is a
 /// 4-connected PIXEL flood, but the router runs on the 4×4 grid, so a ≤3px
 /// channel is pixel-connected and coarse-IMPASSABLE — `desk_approach_cell` then
-/// returns its no-valid-approach sentinel and every leg for the severed desks
+/// returns `None` and every leg for the severed desks
 /// degrades to a straight `door→chair` line through furniture.
 fn every_home_desk_approach_is_routable_from_the_door(
     w: u16,
