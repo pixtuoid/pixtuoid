@@ -192,7 +192,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             "the `{NAME}` hook is disabled (`\"enabled\": false`)"
         ));
     }
-    assemble(&missing, true, shim, extra)
+    assemble(&missing, shim, extra)
 }
 
 #[cfg(test)]

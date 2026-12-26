@@ -146,7 +146,6 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
     };
     let hooks = doc.pointer(at.hooks).and_then(Value::as_object);
     let mut missing = Vec::new();
-    let mut any = false;
     let mut shim = ShimRef::Unknown;
     for ev in events {
         let entry = hooks
@@ -157,16 +156,15 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
             missing.push(*ev);
             continue;
         };
-        any = true;
         if shim == ShimRef::Unknown {
             shim = entry.pointer(at.hook).map_or(ShimRef::Unknown, hook_shim);
         }
     }
-    // `assemble`'s own wording names a sentinel no plugin file carries.
-    if !any {
+    // `assemble` would blame an older install, which never wrote a file without hooks.
+    if missing.len() == events.len() {
         return SchemaParse::broken("the plugin file holds no pixtuoid hooks (hand-edited)");
     }
-    assemble(&missing, any, shim, vec![])
+    assemble(&missing, shim, vec![])
 }
 
 fn hook_shim(hook: &Value) -> ShimRef {
@@ -239,10 +237,8 @@ mod tests {
         }
     }
 
-    /// A plugin file carries no sentinel, so one with no hooks must not be reported
-    /// as missing it.
     #[test]
-    fn a_plugin_file_with_no_hooks_says_so_without_naming_a_sentinel() {
+    fn a_plugin_file_with_no_hooks_says_so() {
         for content in [
             r#"{"hooks":{"Notification":[]}}"#,
             r#"{"hooks":{"Stop":[]}}"#,

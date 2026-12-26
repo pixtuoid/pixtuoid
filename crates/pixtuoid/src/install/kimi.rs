@@ -204,7 +204,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             None => missing.push(*ev),
         }
     }
-    assemble(&missing, true, shim, vec![])
+    assemble(&missing, shim, vec![])
 }
 
 #[cfg(test)]

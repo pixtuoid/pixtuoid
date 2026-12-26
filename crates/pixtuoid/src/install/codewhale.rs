@@ -296,7 +296,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             None => missing.push(ev),
         }
     }
-    let mut parse = assemble(&missing, !entries.is_empty(), shim, vec![]);
+    let mut parse = assemble(&missing, shim, vec![]);
     // The merge keeps the user's own switch (`merge_install`).
     if hooks
         .and_then(|h| h.get("enabled"))

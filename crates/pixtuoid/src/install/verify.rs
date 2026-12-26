@@ -154,20 +154,9 @@ impl SchemaVerifyResult {
 
 /// Assemble a `SchemaParse` from a per-target scan, centralizing the issue
 /// wording so every target reports consistently.
-pub(crate) fn assemble(
-    missing_events: &[&str],
-    any_managed: bool,
-    shim: ShimRef,
-    extra: Vec<String>,
-) -> SchemaParse {
+pub(crate) fn assemble(missing_events: &[&str], shim: ShimRef, extra: Vec<String>) -> SchemaParse {
     let mut issues = extra;
-    if !any_managed {
-        issues.push(
-            "no managed pixtuoid hook entries (the `_pixtuoid` sentinel is absent — the config \
-             was hand-edited or hooks were never installed)"
-                .into(),
-        );
-    } else if !missing_events.is_empty() {
+    if !missing_events.is_empty() {
         issues.push(format!(
             "missing hook entries for: {} (an older pixtuoid install, or an upstream config-schema \
              change, orphaned them)",
