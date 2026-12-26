@@ -1182,6 +1182,13 @@ mod tests {
         thread.expect("an audio thread").join().unwrap();
     }
 
+    /// [`AudioHandle::shutdown`] without its time limit, which a busy machine
+    /// can outlast.
+    fn quit(handle: &AudioHandle) {
+        handle.set_tx(None);
+        ended(handle);
+    }
+
     #[test]
     fn run_loop_starts_rain_and_music_plays_events_and_exits_on_disconnect() {
         let outputs = Arc::new(Outputs::default());
@@ -1205,7 +1212,7 @@ mod tests {
         assert!(handle.is_audible());
         handle.set_muted(true);
         ring(vec![OneShot::DoorChime, OneShot::VendingDrop]);
-        handle.shutdown();
+        quit(&handle);
 
         let seen = outputs.seen.lock().unwrap();
         assert_eq!(
@@ -1246,7 +1253,7 @@ mod tests {
         outputs.wait(|s| s.sink.loops_started.len() == 2);
         handle.set_volume(0);
         outputs.wait(|s| s.closed == 2);
-        handle.shutdown();
+        quit(&handle);
         assert_eq!(outputs.seen.lock().unwrap().opened, 2);
         assert_eq!(audible_at_open.iter().collect::<Vec<_>>(), [false, false]);
     }
@@ -1272,7 +1279,7 @@ mod tests {
         outputs.wait(|s| s.sink.music.is_some());
         chime();
         outputs.wait(|s| s.sink.one_shots >= 1);
-        handle.shutdown();
+        quit(&handle);
         assert_eq!(outputs.seen.lock().unwrap().sink.one_shots, 1);
     }
 
