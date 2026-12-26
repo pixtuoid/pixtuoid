@@ -1,17 +1,23 @@
 {
   "origin": "recorded",
   "cli": "dsh",
-  "version": "0.3.0-rc.4",
-  "captured": "2026-12-19",
+  "version": "0.3.0-rc.5",
+  "captured": "2026-12-26",
   "command": "just hermetic --record dsh",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 2
   },
-  "aimock": "1.50.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/dsh/hermetic/permission.json",
   "dropped": {
     "os": "macos",
     "at": {}
+  },
+  "sentinel_reads": {
+    "hook-payloads.jsonl": [
+      "3:/cacheWriteTokens",
+      "8:/cacheWriteTokens"
+    ]
   }
 }
