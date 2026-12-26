@@ -297,10 +297,12 @@ pub(crate) fn compose_at<'a>(
         text,
     };
     let (mut collected, mut host_text) = collect_pieces(inputs, outside);
+    let flash = crate::display::light::Flash::of(&moment.sky);
+    let sign = crate::floor::neon_look(frame.neon, theme).interior;
     host_text.signs = TextRun::signs(
         board,
         (office.layout, text.grid()),
-        (frame.floor_place, frame.neon),
+        (frame.floor_place, flash.on(sign)),
         theme,
     );
     collected.extend(signs(office, &host_text.signs));
@@ -323,7 +325,7 @@ pub(crate) fn compose_at<'a>(
         lights: lights(inputs, ambient, lights_cache),
         ambient,
         carpet: moment.look.carpet(theme),
-        flash: crate::display::light::Flash::of(&moment.sky),
+        flash,
         // [`compose`] sets it from its `Showing`.
         dim: crate::look::Dim::NONE,
         flash_phase: crate::screen::FlashPhase::of(&moment.sky, frame),

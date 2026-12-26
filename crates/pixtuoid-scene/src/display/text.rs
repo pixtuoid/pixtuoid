@@ -152,8 +152,9 @@ pub struct TextRun {
     pub within: Bounds,
     /// Its spans, in reading order.
     pub spans: Vec<TextSpan>,
-    /// The fill behind it. A wall board's line has the sign's own color, for a
-    /// terminal, which shows none of the image in a cell of text.
+    /// The fill behind it. A wall board's line has the sign's color as the
+    /// frame draws it, for a terminal, which shows none of the image in a cell
+    /// of text.
     pub plate: Rgb,
     /// A ring round a badge's text, inside its plate, in this ink.
     pub ring: Option<Rgb>,
@@ -387,15 +388,14 @@ impl TextRun {
         }
     }
 
-    /// The room's signs, written on `map`: `board`'s lines on `layout`'s, lit
-    /// as `neon`, then the floor indicator naming `floor` over its elevator.
+    /// The room's signs, written on `map`: `board`'s lines on `layout`'s, on
+    /// `fill`, then the floor indicator naming `floor` over its elevator.
     pub(crate) fn signs(
         board: &crate::neon_sign::BoardModel,
         (layout, map): (&crate::layout::SceneLayout, CellMap),
-        (floor, neon): (crate::floor::FloorPlace, crate::floor::NeonLevels),
+        (floor, fill): (crate::floor::FloorPlace, Rgb),
         theme: &Theme,
     ) -> Vec<Self> {
-        let fill = crate::floor::neon_look(neon, theme).interior;
         let mut runs = board.runs(theme, (layout.board(), fill), (layout.text_area(), map));
         runs.push(Self::indicator(layout, floor, theme));
         runs

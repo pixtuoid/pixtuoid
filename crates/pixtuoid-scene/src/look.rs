@@ -13,7 +13,7 @@ use crate::cutaway::canvas::{CanvasFrame, CutawayCanvas};
 use crate::display::Hovers;
 use crate::floor::{FloorInputs, OfficeStores, PerFloor, step_floor};
 use crate::layout::{Bounds, SceneLayout, Viewport};
-use crate::pixel_painter::{ClassicCaches, Drawn, PaintCtx, paint_frame};
+use crate::pixel_painter::{ClassicCaches, Drawn, PaintCtx, paint_frame, strike_lit};
 use crate::render_scale::RenderScale;
 use crate::theme::Theme;
 
@@ -817,10 +817,11 @@ pub fn render(
             let drawn = paint_frame(&mut paint, &stepped.frame);
             classic.drew(drawn);
             classic.dim = dim;
+            let sign = crate::floor::neon_look(stepped.frame.neon, theme).interior;
             classic.signs = crate::display::TextRun::signs(
                 &board,
                 (&stepped.layout, text.grid()),
-                (stepped.frame.floor_place, stepped.frame.neon),
+                (stepped.frame.floor_place, strike_lit(sign, &sky)),
                 theme,
             );
             if look == Look::HALF_BLOCKS {

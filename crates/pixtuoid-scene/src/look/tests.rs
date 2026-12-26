@@ -735,6 +735,84 @@ fn a_cutaway_leaving_its_text_to_the_host_hands_over_the_classics() {
     assert_eq!(handed.signs, classic.signs);
 }
 
+/// A terminal's cell of text hides the image behind it, so each board line's
+/// fill is the sign's color as that frame draws it: on a lit sign and on a
+/// starved one catching, in every phase of a strike.
+#[test]
+fn a_board_lines_fill_is_the_sign_as_drawn() {
+    use crate::anim::{FULL_TICK_MS, Motion};
+    use crate::sky::{Sky, StrikePhase, Weather};
+    let (pack, scale) = bundled();
+    let tick = Duration::from_millis(FULL_TICK_MS);
+    let catches = |now| {
+        let mut neon = crate::floor::NeonState::new();
+        for at in [now - tick, now] {
+            let mood = crate::neon_sign::OfficeMood::Empty;
+            neon.tick(mood, true, Motion::Full.timing(at));
+        }
+        neon.stutters()
+    };
+    let phases = [
+        None,
+        Some(StrikePhase::Primary),
+        Some(StrikePhase::Dim),
+        Some(StrikePhase::After),
+    ];
+    // Each phase, at an instant a starved tube catches in too.
+    let instants = phases.map(|phase| {
+        std::iter::successors(Some(crate::localclock::at_hour(12)), |&at| Some(at + tick))
+            .take(100_000)
+            .find(|&at| Sky::at_with(at, Weather::Storm).strike() == phase && catches(at))
+            .unwrap_or_else(|| panic!("no catch in {phase:?}"))
+    });
+    let text = WorldText::HALF_BLOCKS;
+    for (look, s) in [
+        (Look::HALF_BLOCKS, 1),
+        (Look::Cutaway { scale, text }, scale.get()),
+    ] {
+        for vacant in [false, true] {
+            let [dark, primary, ..] = instants.map(|now| {
+                let (mut floor, mut office_wide) =
+                    (PerFloor::new(Arc::clone(&pack)), PerOffice::new());
+                let scene = if vacant {
+                    floor.ctx.vacancy_dim.snap_to_vacant();
+                    SceneState::uniform(8)
+                } else {
+                    office(now)
+                };
+                let scene = crate::floor::project_floor_scene(&scene, 0);
+                let mut board = None;
+                for at in [now - tick, now] {
+                    let mut inputs = inputs(&scene, at);
+                    inputs.world.conditions.weather =
+                        crate::sky::WeatherPolicy::Forced(Weather::Storm);
+                    let drawn = render(&mut floor, office_wide.stores(), look, inputs);
+                    board = Some(drawn.expect("lays out").hits.layout().board());
+                }
+                let at = format!("{look:?}, vacant {vacant}, {now:?}");
+                assert_eq!(floor.ctx.neon.stutters(), vacant, "premise: {at}");
+                let board = board.expect("two frames");
+                let pixels = floor.raster.pixels().expect("a frame");
+                let sign: HashSet<_> = (board.y * s..(board.y + board.height) * s)
+                    .flat_map(|y| (board.x * s..(board.x + board.width) * s).map(move |x| (x, y)))
+                    .map(|(x, y)| pixels.get(x, y))
+                    .collect();
+                let signs = floor.raster.host_text().expect("the host's text").signs;
+                let lines: HashSet<_> = (signs.iter())
+                    .filter(|run| run.role != crate::display::TextRole::Indicator)
+                    .map(|run| run.plate)
+                    .collect();
+                assert_eq!(lines, sign, "{at}");
+                lines
+            });
+            assert_ne!(
+                primary, dark,
+                "premise: a strike lights the sign in {look:?}"
+            );
+        }
+    }
+}
+
 /// The cutaway's recoloured figures leave with their agents: a long run that
 /// sees sessions come and go holds none of the gone ones' art.
 #[test]

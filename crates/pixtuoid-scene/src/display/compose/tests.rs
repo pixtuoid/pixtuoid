@@ -666,10 +666,7 @@ fn no_run_overprints_another_on_its_line() {
             &TextRun::signs(
                 quiet_board(),
                 (&layout, CellMap::HALF_BLOCK),
-                (
-                    crate::floor::FloorPlace::at(0, 1),
-                    crate::floor::NeonLevels::RUNNING,
-                ),
+                (crate::floor::FloorPlace::at(0, 1), FILL),
                 &crate::theme::NORMAL,
             ),
         )
