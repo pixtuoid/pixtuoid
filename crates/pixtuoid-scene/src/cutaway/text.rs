@@ -80,25 +80,23 @@ fn by_hand(c: char) -> Option<Rows> {
     Some(art.map(|ink| ink << (u8::BITS - u32::from(GLYPH_W))))
 }
 
-/// The characters `cluster` is drawn with: each letter as one with its marks,
-/// where the face has what they make, as a shaper picks its glyphs
-/// ([HarfBuzz](https://github.com/harfbuzz/harfbuzz/blob/15.2.0/src/hb-ot-shape-normalize.cc#L47-L50)).
-/// Otherwise as it is spelled, less the marks: the face has none.
-fn spelled(cluster: &str) -> Vec<char> {
-    let seen = |c: &char| own_cells(*c) > 0;
+/// The characters `cluster` is drawn with: its letters joined with their marks
+/// where the face has every one, else as given, less what takes no cell.
+fn drawn_chars(cluster: &str) -> Vec<char> {
     let mut joined: Vec<char> = Vec::new();
     for c in cluster.chars() {
-        let whole = joined.last().and_then(|&letter| compose(letter, c));
-        if whole.is_some() {
-            joined.pop();
+        if let Some(letter) = joined.last_mut()
+            && let Some(whole) = compose(*letter, c)
+        {
+            *letter = whole;
+        } else {
+            joined.push(c);
         }
-        joined.push(whole.unwrap_or(c));
     }
-    joined.retain(seen);
     if joined.iter().all(|&c| glyph(c).is_some()) {
         joined
     } else {
-        cluster.chars().filter(seen).collect()
+        cluster.chars().filter(|&c| own_cells(c) > 0).collect()
     }
 }
 
@@ -108,11 +106,11 @@ fn own_cells(c: char) -> u16 {
 }
 
 /// What `cluster`'s `n` cells show, each glyph with the cells it takes. When its
-/// [`spelled`] characters' own cells add up to `n`, each draws in its own, a
+/// [`drawn_chars`]' own cells add up to `n`, each draws in its own, a
 /// halfwidth sound mark beside its letter. Otherwise, as with a VS16 heart or a
 /// ZWJ sequence, it is one box `n` cells wide.
 pub(crate) fn glyphs(cluster: &str, n: u16) -> impl Iterator<Item = (Rows, u16)> {
-    let chars = spelled(cluster);
+    let chars = drawn_chars(cluster);
     let fits = chars.iter().map(|&c| own_cells(c)).sum::<u16>() == n;
     let each = chars.into_iter().filter(move |_| fits).map(|c| {
         let k = own_cells(c);
@@ -599,6 +597,14 @@ mod tests {
             assert_eq!(cells(decomposed), cells(composed), "{composed}");
             assert_eq!(ink(decomposed), ink(composed), "{composed}");
         }
+    }
+
+    /// No one character is an old syllable, though the font has the one its first
+    /// two letters make.
+    #[cfg(feature = "pixel-font")]
+    #[test]
+    fn an_old_korean_syllable_is_a_box() {
+        assert_eq!(ink("\u{1112}\u{1169}\u{11d9}"), ink("\u{3400}"));
     }
 
     /// The font has neither `ệ` nor `ď`.
