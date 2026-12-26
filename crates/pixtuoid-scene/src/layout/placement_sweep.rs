@@ -1962,11 +1962,11 @@ fn scatter_plants_keep_obstacle_clearance_and_survive_by_sliding(
     v
 }
 
-/// Holds `is_visually_clear` to each piece's `opaque`, both ways. Its no-`..`
-/// destructure catches a new COLLECTION; this catches a member of an existing
-/// one read with the wrong anchor, kind or size — the class that shipped
-/// incomplete twice (lounge + the runtime-sized kinds, then the free-standing
-/// whiteboard).
+/// Holds `is_visually_clear` to each piece's `opaque`, both ways. The no-`..`
+/// destructure of [`SceneLayout::fixtures`] catches a new COLLECTION; this catches
+/// a member of an existing one read with the wrong anchor, kind or size — the
+/// class that shipped incomplete twice (lounge + the runtime-sized kinds, then
+/// the free-standing whiteboard).
 fn the_visual_clearance_predicate_agrees_with_the_sweep(
     w: u16,
     h: u16,

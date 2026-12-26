@@ -10,7 +10,7 @@ use crate::floor::{FloorInputs, PetInputs};
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::layout::{HomeDesk, Point, Size, sort_row_at, upright_top_left};
 use crate::pack::desk_art_top;
-use crate::pack::{Piece, Walk};
+use crate::pack::{Desk, Piece, Walk};
 use crate::physics::LegProgress;
 use crate::pose;
 use crate::sim::anchors::{back_couch_top_left, seated_top_left};
@@ -6675,10 +6675,11 @@ fn light_and_shadows_fall_on_the_rugs() {
     assert!(missing.is_empty(), "stopped at a rug's edge: {missing:?}");
 }
 
-/// A desk lamp lights the desk it stands on and never darkens the floor its pool
-/// falls on: at night, on a vacant floor's dimmed lights and on a working floor's
-/// full ones, bare floor in its reach is at least as light as with the room's
-/// lights off.
+/// A desk lamp lights its desk, the monitor's front included, and never darkens
+/// the floor its pool falls on: at night, on a vacant floor's dimmed lights and on
+/// a working floor's full ones, bare floor in its reach is at least as light as
+/// with the room's lights off. A desk's light is told by its colour, since a
+/// screen's standby glow brightens with the room's lights too.
 #[test]
 fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
     let pack = crate::pack::test_office();
@@ -6702,15 +6703,16 @@ fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
     let band_h = layout.wall_band_h();
     paint_ground_wash(&mut ground, band_h, layout.buf_h, moment.look.ground_wash);
 
-    let paint = |indoor_scale| {
+    let paint = |theme, indoor_scale| {
         let frame = SimFrame {
             indoor_scale,
             ..frame.clone()
         };
         paint_empty_office(&layout, &pack, theme, night, &frame)
     };
-    let unlit = paint(0.0);
-    let desk = crate::layout::desk_furniture_def().visual;
+    let unlit = paint(theme, 0.0);
+    let mut green = theme.clone();
+    green.lighting.desk_lamp = Rgb { r: 0, g: 255, b: 0 };
     for indoor_scale in [crate::floor::VacancyDim::MIN_LEVEL, 1.0] {
         let lamps = Lights::of(
             &layout,
@@ -6724,7 +6726,7 @@ fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
             },
         )
         .desks;
-        let lit = paint(indoor_scale);
+        let lit = paint(theme, indoor_scale);
         let mut pooled = 0;
         for y in band_h..layout.buf_h {
             for x in 0..layout.buf_w {
@@ -6746,13 +6748,17 @@ fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
             pooled > 0,
             "lights at {indoor_scale}: no pool reaches the floor"
         );
-        for at in layout.home_desks.iter().map(|d| d.at) {
-            assert!(
-                (at.y..at.y + desk.h)
-                    .flat_map(|y| (at.x..at.x + desk.w).map(move |x| (x, y)))
-                    .any(|(x, y)| lit.get(x, y).lightness() > unlit.get(x, y).lightness()),
-                "lights at {indoor_scale}: the desk at {at:?} keeps its lamp's light off it"
-            );
+        let recoloured = paint(&green, indoor_scale);
+        for desk in &layout.home_desks {
+            let which = Desk::facing(desk.facing);
+            let art = pack.piece(which.front().unwrap_or(which.piece())).first();
+            let top = desk_art_top(&pack, desk.at.y, art.height());
+            let shows = (0..art.height())
+                .flat_map(|y| (0..art.width()).map(move |x| (x, y)))
+                .filter(|&(x, y)| art.get(x, y).copied().flatten().is_some())
+                .map(|(x, y)| (desk.at.x + x, top + y))
+                .any(|(x, y)| lit.get(x, y) != recoloured.get(x, y));
+            assert!(shows, "lights at {indoor_scale}: no lamplight on {desk:?}");
         }
     }
 }
