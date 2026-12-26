@@ -66,6 +66,13 @@ pub(crate) fn enter_requires_action(
     slot.last_event_at = now;
 }
 
+/// A waiting slot asks `asks` now: the same wait, so its clock runs on.
+pub(crate) fn reword_wait(slot: &mut AgentSlot, asks: Option<Arc<str>>) {
+    if let ActivityState::RequiresAction { reason } = &mut slot.state {
+        *reason = asks;
+    }
+}
+
 /// What a [`settle`] lands on besides the slot's own state.
 pub(crate) struct SettleCtx {
     /// The item of the slot's newest call that started and has not ended, a

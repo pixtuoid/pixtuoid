@@ -567,7 +567,7 @@ mod tests {
         assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");
     }
 
-    /// A turn that fires no prompt hook is named by the transcript alone.
+    /// The transcript alone opens a turn that fires no prompt hook.
     #[test]
     fn a_cells_call_runs_in_the_turn_the_transcript_opened_since() {
         let mut turns = TurnLedger::default();

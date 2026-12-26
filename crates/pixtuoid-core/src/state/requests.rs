@@ -69,7 +69,8 @@ pub(crate) struct Raise<'a> {
     pub(crate) parent: Option<&'a str>,
     /// The CLI's own reviewer may decide it.
     pub(crate) reviewer_may_decide: bool,
-    /// What it asks, in the wire's words.
+    /// What it asks: the wire's words, or the decoder's own where the wire has
+    /// none.
     pub(crate) reason: Option<&'a str>,
 }
 
@@ -96,7 +97,7 @@ enum Key {
         name: Arc<str>,
         calls: Vec<Arc<str>>,
     },
-    /// None: the sole pending call, if there is one.
+    /// Keyless: the sole pending call, if there is one.
     Bare {
         call: Option<Arc<str>>,
         raised_on: Transport,
@@ -190,9 +191,9 @@ impl ActionRequest {
     }
 }
 
-/// Every agent's open requests. An agent waits while it has an entry, which its
-/// slot's `RequiresAction` shows with the newest one's reason: until an event
-/// answers the last of them, or the slot goes.
+/// Every agent's open requests, the newest last. An agent waits while it has
+/// any, and its slot's `RequiresAction` gives the newest one's reason: until an
+/// event answers the last of them, or the slot goes.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ActionRequests {
     open: HashMap<AgentId, Vec<ActionRequest>>,
@@ -497,7 +498,7 @@ mod tests {
         assert_eq!(
             agent.members(),
             ["a"],
-            "a raise with no key changes nothing"
+            "a raise with no key holds no other call"
         );
         agent.raise(raise(Some("y"), None, HOOK));
         assert_eq!(agent.members(), ["a", "y"]);
@@ -570,7 +571,7 @@ mod tests {
         let (t1, t2) = (turn("t1"), turn("t2"));
         let named = || raised(vec![], raise(Some("x"), None, HOOK));
         let bound = || raised(vec![("x", None, HOOK)], raise(None, None, HOOK));
-        let keyless = |from| raised(vec![], raise(None, None, from));
+        let keyless = || raised(vec![], raise(None, None, HOOK));
         let turns = CallTurns::of(&t1);
         let scoped = || {
             let mut agent = Agent::default();
@@ -610,13 +611,13 @@ mod tests {
             ),
             (
                 "a keyless request, its transport's start",
-                keyless(HOOK),
+                keyless(),
                 Seen::Start(HOOK),
                 true,
             ),
             (
                 "a keyless request, the other transport's start",
-                keyless(HOOK),
+                keyless(),
                 Seen::Start(JSONL),
                 false,
             ),
@@ -664,13 +665,13 @@ mod tests {
                 false,
             ),
             (
-                "an id-less hook end, nothing named",
+                "an id-less end, nothing named",
                 bound(),
                 Seen::End(None),
                 true,
             ),
             (
-                "an id-less hook end, a call named",
+                "an id-less end, a call named",
                 named(),
                 Seen::End(None),
                 false,
@@ -733,7 +734,7 @@ mod tests {
             ),
             (
                 "a child under a bare prompt",
-                keyless(HOOK),
+                keyless(),
                 Seen::ChildResumed(&none),
                 true,
             ),
@@ -747,7 +748,7 @@ mod tests {
     }
 
     #[test]
-    fn a_raise_for_another_turn_replaces_the_standing_request() {
+    fn a_raise_for_another_turn_replaces_the_standing_ones() {
         let (n, m) = (turn("n"), turn("m"));
         let (in_n, in_m) = (CallTurns::of(&n), CallTurns::of(&m));
         let scoped = |call, turns| Raise {

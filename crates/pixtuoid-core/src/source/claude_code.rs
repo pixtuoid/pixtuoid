@@ -1927,22 +1927,40 @@ mod tests {
 
     #[test]
     fn user_content_skips_every_block_but_a_tool_result_naming_its_call() {
-        let out = decode_cc_line(
-            "/x/.claude/projects/p/s.jsonl",
-            "claude-code",
-            json!({"type":"user","message":{"content":[
-                "str",
-                {"type":"text","text":"hi"},
-                {"type":"tool_result"},
-                {"type":"tool_result","tool_use_id":"tu"}
-            ]}}),
-        );
+        let ends = |content| {
+            let line = json!({"type":"user","message":{"content":content}});
+            decode_cc_line("/x/.claude/projects/p/s.jsonl", "claude-code", line)
+        };
+        let out = ends(json!([
+            "str",
+            {"type":"text","text":"hi"},
+            {"type":"tool_result","tool_use_id":"tu"}
+        ]));
         assert_eq!(out.len(), 1, "{out:?}");
         match &out[0] {
             AgentEvent::ToolUseEnd { tool_use_id, .. } => {
                 assert_eq!(tool_use_id.as_deref(), Some("tu"));
             }
             other => panic!("expected ToolUseEnd, got {other:?}"),
+        }
+        for unnamed in [
+            json!({"type":"tool_result"}),
+            json!({"type":"tool_result","tool_use_id":""}),
+        ] {
+            let logs = crate::test_capture::capture_logs(|| {
+                let out = ends(json!([unnamed]));
+                assert!(out.is_empty(), "{unnamed}: {out:?}");
+            });
+            let fields = [("event", "tool_result"), ("field", "tool_use_id")];
+            assert!(
+                crate::source::drift::breadcrumbed(
+                    &logs,
+                    SOURCE_NAME,
+                    crate::source::drift::DriftKind::MissingField,
+                    &fields
+                ),
+                "{unnamed}: {logs}"
+            );
         }
     }
 }

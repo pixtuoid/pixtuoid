@@ -1620,8 +1620,8 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
     );
 }
 
-/// The turn axis over one agent's `Seq` stream, as `step` checks it after
-/// each event.
+/// The turn axis, and the slot's wait, over one agent's `Seq` stream, as `step`
+/// checks them after each event.
 mod turn_property {
     use std::time::{Duration, SystemTime};
 
@@ -1722,7 +1722,8 @@ mod turn_property {
         (r, scene)
     }
 
-    /// Apply `ev` as the `n`th event and check the property after it.
+    /// Apply `ev` as the `n`th event, then check the turn axis, and that the slot
+    /// waits, and says why, as its requests do.
     pub(super) fn step(
         r: &mut Reducer,
         scene: &mut SceneState,

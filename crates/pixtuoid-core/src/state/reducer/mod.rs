@@ -397,17 +397,14 @@ impl Reducer {
         from: Transport,
     ) {
         let id = event.agent_id();
-        self.dispatch(scene, event, now, from);
-        // The event can answer the newest request and leave an older one: the slot
-        // then says what that one asks, and its clock runs on with the wait.
-        if let Some(slot) = scene.agents.get_mut(&id)
-            && let ActivityState::RequiresAction { reason } = &mut slot.state
-        {
-            *reason = self.corr.action_requests.reason(&id);
+        self.fold(scene, event, now, from);
+        // The event can answer the newest request and leave an older one.
+        if let Some(slot) = scene.agents.get_mut(&id) {
+            fsm::reword_wait(slot, self.corr.action_requests.reason(&id));
         }
     }
 
-    fn dispatch(
+    fn fold(
         &mut self,
         scene: &mut SceneState,
         event: AgentEvent,
@@ -860,27 +857,14 @@ impl Reducer {
         let ends_item = scene
             .agents
             .get(&agent_id)
-            .is_some_and(|slot| match (&slot.state, call) {
-                (
-                    ActivityState::Running {
-                        item:
-                            Some(ToolUse {
-                                tool_use_id: Some(shown),
-                                ..
-                            }),
-                    },
-                    Some(call),
-                ) => **shown == *call,
-                (
-                    ActivityState::Running {
-                        item:
-                            Some(ToolUse {
-                                tool_use_id: Some(_),
-                                ..
-                            }),
-                    },
-                    _,
-                ) => false,
+            .is_some_and(|slot| match &slot.state {
+                ActivityState::Running {
+                    item:
+                        Some(ToolUse {
+                            tool_use_id: Some(shown),
+                            ..
+                        }),
+                } => call == Some(&**shown),
                 _ => true,
             });
         self.end_item(scene, agent_id, resolved, ends_item, now);
