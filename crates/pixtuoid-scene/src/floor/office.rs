@@ -434,13 +434,6 @@ impl OfficeSession {
         self.views.get(floor).map(|view| &view.floor)
     }
 
-    /// Floor `floor`, and the office-wide state a frame of it draws beside.
-    #[doc(hidden)]
-    pub fn floor_mut(&mut self, floor: usize) -> Option<(&mut PerFloor, &mut PerOffice)> {
-        let view = self.views.get_mut(floor)?;
-        Some((&mut view.floor, &mut self.office))
-    }
-
     /// Every floor grown so far, for what reaches all of them at once.
     #[doc(hidden)]
     pub fn floors_mut(&mut self) -> impl Iterator<Item = &mut PerFloor> {
@@ -635,9 +628,9 @@ impl OfficeSession {
     }
 
     /// Whether the floor showing's last frame changes between beats: someone
-    /// walks, the sign's, the room's or the frame's light is mid-fade, a token
-    /// sheet falls or a petted pet's hearts rise. Otherwise its frame holds per beat
-    /// (`both_painters_paint_one_frame_per_beat`) but for a change its floor
+    /// walks, the elevator is open, the sign's, the room's or the frame's light is
+    /// mid-fade, a token sheet falls or a petted pet's hearts rise. Otherwise its
+    /// frame holds per beat (`both_painters_paint_one_frame_per_beat`) but for a change its floor
     /// scheduled, so [`Self::until_next_paint`] waits for the sooner of the two
     /// only while this is false.
     pub(crate) fn moves_off_beat(&self) -> bool {

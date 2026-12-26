@@ -5,10 +5,10 @@
 //! not the authority.
 
 use super::*;
-use crate::layout::Bounds;
+use crate::layout::{Bounds, upright_top_left};
 use crate::pack::Piece;
 
-use crate::sim::anchors::{back_couch_top_left, waypoint_top_left};
+use crate::sim::anchors::back_couch_top_left;
 
 /// The still back view — also the fallback for a pose that has none of its own,
 /// so a back-turned sitter keeps their back to the camera whenever the pack has
@@ -59,9 +59,9 @@ enum SeatKind {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct Seat {
     kind: SeatKind,
-    /// The cell the SPRITE renders on — a waypoint's resolved stand cell, a
+    /// The cell the SPRITE renders on — a visitor's ([`Self::of_visitor`]), a
     /// desk's walk anchor. NOT the settle foot-cell `settle_seat` matches on,
-    /// which for a couch/sofa/chair is `WALKING_Y_OFF - SEAT_RENDER_Y_OFF`
+    /// which for a couch/sofa/chair is `UPRIGHT_Y_OFF - SEAT_RENDER_Y_OFF`
     /// further south; constructing a `Seat` from that shifts top-left and sort row.
     pos: Point,
     /// Which way the SITTER looks, decoupled from the side they approached from.
@@ -91,6 +91,13 @@ impl Seat {
             pos,
             facing,
         }
+    }
+
+    /// Where a visitor to `wp` is, `dest` its trip's end: on `wp` itself if it
+    /// sits there, else standing at `dest`.
+    pub(crate) fn of_visitor(wp: &crate::layout::Waypoint, dest: Point) -> Self {
+        let sits = crate::layout::furniture_def(wp.kind.furniture()).occupies_pos;
+        Self::at_waypoint(wp.kind, if sits { wp.pos } else { dest }, wp.facing)
     }
 
     /// The seat at a home `desk`. Its cell is the desk's walk anchor — the ONE
@@ -237,7 +244,7 @@ impl Seat {
         } else {
             // The desk sitter keeps the UPRIGHT top-left: their seat cell IS the
             // walk anchor the arrival settles on, so sprite and walk share it.
-            waypoint_top_left(self.pos, sprite_w)
+            upright_top_left(self.pos, sprite_w)
         }
     }
 }

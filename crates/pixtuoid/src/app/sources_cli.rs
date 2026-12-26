@@ -135,9 +135,26 @@ fn emit_outcomes(rows: &[SourceChange], json: bool) -> Result<bool> {
         .any(|r| r.outcome == sources::WireOutcome::Failed))
 }
 
+/// An office reads its connections as it starts, so none open follows a shell's change.
+const OPEN_OFFICE_STEP: &str = "an office already open shows this once restarted";
+
+/// What a row's change still asks of the user or warns of.
+fn notes(done: &Result<Made>) -> Vec<String> {
+    let Ok(made) = done else {
+        return Vec::new();
+    };
+    let mut notes = made.changed().notes();
+    if matches!(
+        made.outcome(),
+        sources::WireOutcome::Connected | sources::WireOutcome::Disconnected
+    ) {
+        notes.push(OPEN_OFFICE_STEP.to_owned());
+    }
+    notes
+}
+
 /// The ONE human (non-`--json`) form of a batch: each row as `id: token`, with
-/// the failure detail appended, and under it what its change still asks of the
-/// user or warns of.
+/// the failure detail appended, and its [`notes`] under it.
 fn text_lines(rows: &[SourceChange]) -> Vec<String> {
     let mut lines = Vec::new();
     for (id, done) in rows {
@@ -146,7 +163,7 @@ fn text_lines(rows: &[SourceChange]) -> Vec<String> {
             Some(m) => format!("{}: {}: {m}", row.id, row.outcome),
             None => format!("{}: {}", row.id, row.outcome),
         });
-        for note in done.iter().flat_map(|made| made.changed().notes()) {
+        for note in notes(done) {
             lines.push(format!("  \u{21b3} {note}"));
         }
     }
@@ -157,11 +174,7 @@ fn text_lines(rows: &[SourceChange]) -> Vec<String> {
 /// FAILURE, so a note there would change its meaning.
 fn json_notes(rows: &[SourceChange]) -> Vec<String> {
     rows.iter()
-        .flat_map(|(id, done)| {
-            done.iter()
-                .flat_map(|made| made.changed().notes())
-                .map(move |note| format!("{id}: {note}"))
-        })
+        .flat_map(|(id, done)| notes(done).into_iter().map(move |n| format!("{id}: {n}")))
         .collect()
 }
 
@@ -220,8 +233,10 @@ mod tests {
                 "dsh: connected".to_owned(),
                 "  \u{21b3} \u{26a0} pixtuoid-hook not on PATH".to_owned(),
                 format!("  \u{21b3} {step}"),
+                format!("  \u{21b3} {OPEN_OFFICE_STEP}"),
                 "codex: disconnected".to_owned(),
                 "  \u{21b3} \u{26a0} plugin left registered (codex not on PATH)".to_owned(),
+                format!("  \u{21b3} {OPEN_OFFICE_STEP}"),
                 "kimi: failed: boom".to_owned(),
             ]
         );
@@ -230,7 +245,9 @@ mod tests {
             [
                 "dsh: \u{26a0} pixtuoid-hook not on PATH".to_owned(),
                 format!("dsh: {step}"),
+                format!("dsh: {OPEN_OFFICE_STEP}"),
                 "codex: \u{26a0} plugin left registered (codex not on PATH)".to_owned(),
+                format!("codex: {OPEN_OFFICE_STEP}"),
             ]
         );
     }
@@ -238,25 +255,12 @@ mod tests {
     /// `no_op` especially: a re-run of `sources set` must not nag about
     /// sessions the user already restarted.
     #[test]
-    fn a_change_with_nothing_to_say_is_its_row_alone() {
-        let rows: Vec<SourceChange> = vec![
-            (
-                "dsh",
-                Ok(Made::new("dsh", true, WireOutcome::NoOp, false, None, None)),
-            ),
-            (
-                "claude-code",
-                Ok(Made::new(
-                    "claude-code",
-                    true,
-                    WireOutcome::Connected,
-                    false,
-                    None,
-                    None,
-                )),
-            ),
-        ];
-        assert_eq!(text_lines(&rows), ["dsh: no_op", "claude-code: connected"]);
+    fn a_change_that_changed_nothing_is_its_row_alone() {
+        let rows: Vec<SourceChange> = vec![(
+            "dsh",
+            Ok(Made::new("dsh", true, WireOutcome::NoOp, false, None, None)),
+        )];
+        assert_eq!(text_lines(&rows), ["dsh: no_op"]);
         assert!(json_notes(&rows).is_empty());
     }
 }

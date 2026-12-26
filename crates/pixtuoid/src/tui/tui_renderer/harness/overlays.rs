@@ -383,7 +383,7 @@ fn a_panel_opened_by_key_hides_the_tooltip_at_rest() {
     let mut r = build(140, 48, vec![]);
     // A frame as the TUI's loop draws one: the panels, then the office.
     let frame = |r: &mut TuiRenderer<TestBackend>, ui: &mut crate::panels::ui_state::UiState| {
-        r.set_frames(ui.build_frames(t0(), &scene, &[]), t0());
+        r.set_frames(ui.build_frames(t0(), &scene, &[], false), t0());
         r.render(&scene, t0()).unwrap();
         frame_text(r.frame_buffer())
     };
@@ -398,7 +398,7 @@ fn a_panel_opened_by_key_hides_the_tooltip_at_rest() {
         },
         &mut ui,
         &mut r,
-        click_cx(&scene, |_| panic!("a hover focuses nothing")),
+        click_cx(&scene, |_, _| panic!("a hover focuses nothing")),
         t0(),
     );
     assert!(

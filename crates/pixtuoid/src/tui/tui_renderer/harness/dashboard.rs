@@ -414,6 +414,66 @@ fn connection_panel_last_result_overrides_per_state_detail() {
     );
 }
 
+/// A failure of several lines, such as a config's parse error, never runs one
+/// into the next: each has its own row where the panel wraps it, a space parts
+/// them where it scrolls, and a last line break leaves no empty row.
+#[test]
+fn connection_panel_keeps_a_failures_lines_apart() {
+    use crate::panels::connection::{ConnectionRow, LiveInfo, SourceOp, format_failure};
+    let error = anyhow::anyhow!("no\nCaused by:\n  line 3\n");
+    let reason = crate::install::io::failure_reason(&error);
+    let row = ConnectionRow {
+        source_id: "codex",
+        label_prefix: "cx",
+        display_name: "Codex CLI",
+        state: ConnState::Disconnected,
+        config_path: None,
+        target: None,
+        health: None,
+    };
+    let scene = scene_with(vec![], 16);
+    let (mut wrapped, mut scrolled) = (false, false);
+    for h in 1..=44 {
+        let mut r = build(120, h, vec![]);
+        r.set_frames(
+            RenderFrames {
+                connection: ConnectionFrame {
+                    open: true,
+                    rows: vec![(row.clone(), LiveInfo::default()); 15],
+                    result: Some(format_failure(SourceOp::Connect, "Codex CLI", &reason)),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            t0(),
+        );
+        r.render(&scene, t0()).unwrap();
+        let text = frame_text(r.frame_buffer());
+        let screen: Vec<&str> = text.lines().collect();
+        let Some(at) = screen
+            .iter()
+            .position(|row| row.contains("failed \u{2014} no"))
+        else {
+            continue;
+        };
+        if screen[at].contains("no Caused by:   line 3") {
+            scrolled = true;
+            continue;
+        }
+        wrapped = true;
+        for (below, words) in [(1, "Caused by:"), (2, "line 3"), (3, "j/k move")] {
+            assert!(
+                screen[at + below].contains(words),
+                "{h} rows, `{words}`:\n{text}"
+            );
+        }
+    }
+    assert!(
+        wrapped && scrolled,
+        "wrapped at some height: {wrapped}, scrolled: {scrolled}"
+    );
+}
+
 #[test]
 fn connection_panel_empty_rows_renders_panel_with_blank_detail() {
     let mut r = build(120, 44, vec![]);

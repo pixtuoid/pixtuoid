@@ -3,7 +3,7 @@
 //! curves and wall-clock helpers every layer shares.
 //!
 //! Wall-clock `SystemTime`, not `Instant`: matches the rest of the animation
-//! state (FloorTransition, VacancyDim, PoseHistory) — serializable, no
+//! state (FloorTransition, VacancyDim) — serializable, no
 //! out-of-process consumer today.
 
 use std::time::{Duration, SystemTime};

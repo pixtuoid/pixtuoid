@@ -367,61 +367,6 @@ fn departed_agent_walks_are_evicted_on_a_non_current_floor() {
 }
 
 #[test]
-fn evict_missing_drops_history_and_walks_on_every_floor() {
-    let cap = 16;
-    let a = AgentId::from_transcript_path("/ev2/floor0.jsonl");
-    let b = AgentId::from_transcript_path("/ev2/floor1.jsonl");
-    // Fresh agents: the entry walk populates BOTH history (per-frame walker
-    // position records) and walks (entry profile) on their floors.
-    let scene = scene_with(vec![slot(a, 0, 0, t0()), slot(b, 1, 0, t0())], cap);
-    let mut r = build(100, 40, vec![]);
-    let mut now = t0();
-
-    for _ in 0..5 {
-        now += PAINT_FRAME;
-        r.render(&scene, now).expect("render");
-    }
-    r.navigate_floor(1, now);
-    render_until_settled(&mut r, &scene, &mut now, 1);
-    for _ in 0..5 {
-        now += PAINT_FRAME;
-        r.render(&scene, now).expect("render");
-    }
-    assert_eq!(
-        r.floor_history(0).map(|h| h.contains(a)),
-        Some(true),
-        "floor-0 history should hold agent A after its entry frames"
-    );
-    assert_eq!(
-        r.floor_history(1).map(|h| h.contains(b)),
-        Some(true),
-        "floor-1 history should hold agent B after its entry frames"
-    );
-    assert!(
-        r.floor_walks(1).and_then(|m| m.get(&b)).is_some(),
-        "floor-1 walks should hold agent B"
-    );
-
-    let empty = SceneState::uniform(cap);
-    r.evict_missing(&empty);
-
-    for floor in 0..2 {
-        assert_eq!(
-            r.floor_history(floor)
-                .map(|h| h.contains(a) || h.contains(b)),
-            Some(false),
-            "departed agents' PoseHistory must be evicted on floor {floor}"
-        );
-        assert_eq!(
-            r.floor_walks(floor)
-                .map(|m| m.contains_key(&a) || m.contains_key(&b)),
-            Some(false),
-            "departed agents' WalkState must be evicted on floor {floor}"
-        );
-    }
-}
-
-#[test]
 fn floor_transition_clears_stale_pet_position() {
     let cap = 16;
     let mut scene = SceneState::uniform(cap);
@@ -459,29 +404,6 @@ fn layout_compute_none_bails_to_footer_only() {
     assert!(
         r.cached_layout().is_none(),
         "a layout that fails compute yields no cached layout"
-    );
-}
-
-/// A refused frame steps nothing, but the door still closes on time: the
-/// clamp is the refused frame's own, not the last drawn one's.
-#[test]
-fn a_refused_classic_frame_keeps_the_doors_clamp_on_time() {
-    let (cols, rows) = crate::tui::renderer::min_terminal_size();
-    let mut r = build(cols, rows, vec![]);
-    let scene = scene_with(vec![idle("/door/0.jsonl", 0, t0())], 16);
-    r.render(&scene, t0()).expect("render");
-    assert!(
-        r.session.floor(0).expect("a floor").ctx.door_anim_max_ms > 0,
-        "the entry walk holds the door"
-    );
-    let (small_cols, small_rows) = too_small_terminal();
-    r.terminal.backend_mut().resize(small_cols, small_rows);
-    r.render(&scene, t0() + Duration::from_secs(600))
-        .expect("render");
-    assert_eq!(
-        r.session.floor(0).expect("a floor").ctx.door_anim_max_ms,
-        0,
-        "the walk long arrived"
     );
 }
 

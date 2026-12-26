@@ -3,18 +3,17 @@
 //! `AStarRouter` runs A* on a coarsened cell grid whose primitives
 //! (`cell_walkable`/`snap`/`CoarseGraph`/`CELL_SIZE`) are the SHARED
 //! `layout::coarse` ones `layout::reach` also rides, so router reachability
-//! can't drift from `ReachSet`. Routes are memoized per `(from, to, aim)` until a
-//! new layout, or the cache outgrowing its cap, clears them.
+//! can't drift from `ReachSet`.
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap, VecDeque};
+use std::collections::{BinaryHeap, VecDeque};
 
 use crate::grid::Grid;
 use crate::walkable::WalkableMask;
 
 use crate::layout::{
-    Bounds, COARSE_CELL_SIZE, Point, cell_anchor, cell_center, cell_dims, cell_holding,
-    cell_walkable, grid_origin, snap, snap_cell, snap_where,
+    Bounds, COARSE_CELL_SIZE, Point, SceneLayout, cell_anchor, cell_center, cell_dims,
+    cell_holding, cell_walkable, grid_origin, snap, snap_cell, snap_where,
 };
 use crate::physics::{OCTILE_DIAGONAL_COST, OCTILE_STRAIGHT_COST, octile_cost};
 
@@ -23,75 +22,23 @@ use crate::physics::{OCTILE_DIAGONAL_COST, OCTILE_STRAIGHT_COST, octile_cost};
 /// coarsening.
 pub(crate) const CELL_SIZE: u16 = COARSE_CELL_SIZE;
 
-/// Abstract pathfinder — routes from `from` to `to` over the supplied mask,
+/// Abstract pathfinder — routes from `from` to `to` over a layout's floor,
 /// returning a polyline (first = `from`, last = `to`, intermediate = corners).
 pub(crate) trait Router: std::fmt::Debug {
-    /// Compute or look up the route, coming in toward `aim`: a caller sets it
-    /// apart from `to` to vary the way in, and to `to` for the plain route.
-    fn route(&mut self, mask: &WalkableMask, from: Point, to: Point, aim: Point) -> Vec<Point>;
-
-    /// Route over a new layout from here, keeping nothing routed over the
-    /// last, and bias the cost function toward `zone` (the office corridor) so
-    /// paths hug the hallway instead of cutting across the cubicle floor.
-    fn new_layout(&mut self, zone: Bounds);
+    /// The route, coming in toward `aim`: a caller sets it apart from `to` to
+    /// vary the way in, and to `to` for the plain route.
+    fn route(&self, layout: &SceneLayout, from: Point, to: Point, aim: Point) -> Vec<Point>;
 }
 
-/// Path-cache entry cap, sized above the recurring routes of a fully loaded
-/// floor. The key space is unbounded in steady state — aimless wander
-/// mints a fresh destination every cycle and snap-back/exit legs route from live
-/// interpolated origins — so an always-on office would accumulate keys forever.
-/// Overflowing clears the whole map, which is safe: an evicted route re-routes
-/// to the same path.
-const PATH_CACHE_CAP: usize = 512;
-
-/// A* router with an internal path cache.
-#[derive(Debug, Default, Clone)]
-pub(crate) struct AStarRouter {
-    paths: HashMap<(Point, Point, Point), Vec<Point>>,
-    /// Cells inside this zone get a cost discount during A*.
-    preferred_zone: Option<Bounds>,
-}
-
-impl AStarRouter {
-    /// Construct an empty router — no cached paths, no preferred zone.
-    pub(crate) fn new() -> Self {
-        Self::default()
-    }
-
-    /// Number of cached routes currently held.
-    #[cfg(test)]
-    pub(crate) fn len(&self) -> usize {
-        self.paths.len()
-    }
-
-    /// Whether the path cache holds no routes.
-    #[cfg(test)]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.paths.is_empty()
-    }
-}
+/// The A* router, its paths hugging the office corridor instead of cutting across
+/// the cubicle floor.
+#[derive(Debug)]
+pub(crate) struct AStarRouter;
 
 impl Router for AStarRouter {
-    fn route(&mut self, mask: &WalkableMask, from: Point, to: Point, aim: Point) -> Vec<Point> {
-        if let Some(p) = self.paths.get(&(from, to, aim)) {
-            return p.clone();
-        }
-        // Only a new layout changes a pair's route, so a pair the layout can't
-        // route caches its straight line as any route caches.
-        let path =
-            find_path(mask, self.preferred_zone, from, to, aim).unwrap_or_else(|| vec![from, to]);
-        self.paths.insert((from, to, aim), path.clone());
-        if self.paths.len() > PATH_CACHE_CAP {
-            self.paths.clear();
-        }
-        path
-    }
-
-    fn new_layout(&mut self, zone: Bounds) {
-        // Every cached path was routed over the last layout's mask, so one could
-        // cross a wall in this layout.
-        self.paths.clear();
-        self.preferred_zone = Some(zone);
+    fn route(&self, layout: &SceneLayout, from: Point, to: Point, aim: Point) -> Vec<Point> {
+        find_path(&layout.walkable, Some(layout.corridor), from, to, aim)
+            .unwrap_or_else(|| vec![from, to])
     }
 }
 
@@ -144,8 +91,7 @@ const MAX_SNAP_RADIUS: u16 = 12;
 
 /// Run A* on the layout's walkability mask.
 ///
-/// `#[doc(hidden)] pub` for `benches/routing.rs`: the crate-private
-/// `AStarRouter` caches each pair, so a bench through it would time cache hits.
+/// `#[doc(hidden)] pub` for `benches/routing.rs`.
 #[doc(hidden)]
 pub fn find_path(
     mask: &WalkableMask,

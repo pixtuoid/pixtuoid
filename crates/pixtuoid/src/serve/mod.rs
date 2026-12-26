@@ -231,10 +231,12 @@ async fn serve(
 /// defaults to, else why there is none.
 fn greeting(host: Result<String>, port: u16) -> String {
     match host {
-        Ok(host) => format!("listening on {host}:{port}; `pixtuoid pair` lets a device in"),
+        Ok(host) => {
+            format!("listening on {host}:{port}; `pixtuoid pair --port {port}` lets a device in")
+        }
         Err(why) => format!(
-            "listening on port {port}; no address a device reaches ({why:#}), so `pixtuoid pair` \
-             needs --host"
+            "listening on port {port}; no address a device reaches ({why:#}), so `pixtuoid pair \
+             --port {port}` needs --host"
         ),
     }
 }
@@ -362,17 +364,19 @@ fn print_link(store: &Store, out: &mut impl Write, host: Option<String>, port: u
     writeln!(out, "{}", qr(&link)?)?;
     writeln!(out, "Scan within {minutes} minutes, or enter:\n{link}")?;
     if by_address {
-        writeln!(out, "{ADDRESS_CAN_MOVE}")?;
+        writeln!(out, "{ADDRESS_MAY_NOT_REACH}")?;
     }
     writeln!(out, "{CONSENT}")?;
     Ok(())
 }
 
-/// Said when a link pairs by IPv4: a DHCP server only "attempts" to hand a
-/// client its address back (<https://www.rfc-editor.org/rfc/rfc2131#section-2.2>), and
-/// a device can't follow it.
-const ADDRESS_CAN_MOVE: &str = "This address can change with your network: pass --host \
-                                with a name for one that doesn't.";
+/// Said when a link pairs by IPv4, which [`local_host`] can't know a device
+/// reaches: a VPN can take the default route
+/// (<https://github.com/OpenVPN/openvpn/blob/v2.6.14/doc/man-sections/vpn-network-options.rst#L305-L307>),
+/// and WSL2's address is its own
+/// (<https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-a-wsl-2-distribution-from-your-local-area-network-lan>).
+const ADDRESS_MAY_NOT_REACH: &str = "If a device can't reach this address, as under a VPN or \
+                                     WSL2's default NAT, pass --host with one it can.";
 
 /// What pairing lets a device do, said where the owner pairs it.
 const CONSENT: &str = "A paired device sees your agents and can connect or disconnect \
@@ -412,9 +416,10 @@ fn local_host() -> Result<String> {
 }
 
 /// `pair`'s default host and `serve`'s greeting: the default route's private or
-/// link-local IPv4, which a device reaches with no name service to answer for
-/// this machine. It is the source address of a datagram to TEST-NET-1, which no
-/// route but the default covers ("These blocks are not for local use",
+/// link-local IPv4, which a device on that network reaches with no name service
+/// to answer for this machine. It is the source address of a datagram to
+/// TEST-NET-1, which no route but the default covers ("These blocks are not for
+/// local use",
 /// <https://www.rfc-editor.org/rfc/rfc5737#section-4>).
 #[cfg(not(target_os = "macos"))]
 fn local_host() -> Result<String> {

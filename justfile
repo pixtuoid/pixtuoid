@@ -340,8 +340,8 @@ deny:
     cargo deny check bans licenses sources
 
 # Advisories judge the whole graph, so they run where their policy changes
-# (ci-lint's deny job) and on audit.yml's schedule; a PR's new crates are
-# ci-lint's dependency-review job's.
+# (in ci-lint) and on audit.yml's schedule; a PR's new crates are ci-lint's
+# dependency review's.
 [doc('RustSec advisory gate over the whole dependency graph')]
 [group('rust')]
 deny-advisories:
@@ -368,7 +368,7 @@ arch:
     fi
     echo "arch: pixtuoid-core + pixtuoid-scene depend only on deny-arch.toml's crates"
 
-# Fast, independent lint checks in parallel.
+# Fast, independent checks in parallel, for the pre-push hook and for ci-lint.
 [group('rust')]
 lint: (_npm ".")
     #!/usr/bin/env bash
@@ -1048,8 +1048,7 @@ npm-check: (_npm ".")
 # The local gate `.githooks/pre-push` runs: lint + clippy, fast over warm build
 # caches. Tests are CI's: in the hook, every worktree's push re-ran the whole
 # suite on one shared machine. `full` adds the feature powerset and the tests,
-# built with linux-test's features — the Rust recipes CI's lint/clippy/hack/test
-# jobs run; what it still can't see are ci.yml's other jobs.
+# built with linux-test's features; CI runs more recipes than these.
 [doc('Local gate: lint → clippy; `full` = lint → clippy → hack → test')]
 [group('meta')]
 preflight mode="":

@@ -132,10 +132,11 @@ def run_pty(argv, env, geometry, secs, hover):
     time.sleep(secs)
     stop.set()
     os.kill(pid, signal.SIGTERM)
-    os.waitpid(pid, 0)
+    _, status = os.waitpid(pid, 0)
     drain.terminate()
     drain.wait()
     os.close(fd)
+    return os.waitstatus_to_exitcode(status)
 
 
 def run_for(child, secs):
@@ -146,13 +147,14 @@ def run_for(child, secs):
     except subprocess.TimeoutExpired:
         child.send_signal(signal.SIGTERM)
         child.wait()
+    return child.returncode
 
 
 def run_live(argv, env, secs):
     # The binary draws to the terminal, by its device's name, whatever this
     # script's own output is redirected to.
     with open(os.ttyname(0), "wb", buffering=0) as tty:
-        run_for(subprocess.Popen(argv, env=env, stdout=tty, stderr=tty), secs)
+        return run_for(subprocess.Popen(argv, env=env, stdout=tty, stderr=tty), secs)
 
 
 FIELD = re.compile(r'(\w+)=("[^"]*"|\S+)')
@@ -223,12 +225,12 @@ def main():
     )
     argv = [str(BIN), "--log-level", "info", "run", *look]
     if args.floating:
-        run_for(
+        code = run_for(
             subprocess.Popen([str(BIN), "--log-level", "info", "floating"], env=env),
             args.secs,
         )
     elif args.live:
-        run_live(argv, env, args.secs)
+        code = run_live(argv, env, args.secs)
     else:
         # A local terminal, whatever this script runs in: any other goes unasked.
         for name in ("TERM_PROGRAM", "TMUX", "STY", "SSH_CONNECTION", "SSH_TTY"):
@@ -238,8 +240,11 @@ def main():
             int(n)
             for n in pacing("terminal", "16" if args.scale == "classic" else args.scale)
         )
-        run_pty(argv, env, geometry, args.secs, args.hover)
+        code = run_pty(argv, env, geometry, args.secs, args.hover)
 
+    # 0 is a quit by key; a run that died early would be judged on its good part.
+    if code not in (0, -signal.SIGTERM):
+        sys.exit(f"pace-check: the binary ended with {code}: {log}")
     if not any(events(log, "the clock starts at PIXTUOID_FAKE_NOW")):
         sys.exit(f"pace-check: the binary ran on the real clock, not the run's: {log}")
     windows = list(events(log, "frame pacing"))

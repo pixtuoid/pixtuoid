@@ -263,7 +263,7 @@ pub(crate) struct ClickCtx<'a> {
     pub(crate) scene: Option<&'a pixtuoid_core::state::SceneState>,
     /// Injected because the real `crate::focus::focus_slot` raises a terminal,
     /// so a test's click would drive the developer's desktop.
-    pub(crate) focus: fn(&AgentSlot),
+    pub(crate) focus: fn(&pixtuoid_core::state::SceneState, &AgentSlot),
     /// Injected because the real `crate::open_url` launches a browser.
     pub(crate) open: fn(&str),
 }
@@ -294,8 +294,10 @@ pub(crate) fn mouse_ladder(
         PointerEvent::Move => office.moved(),
         PointerEvent::Release => match office.release().filter(|_| modal == ModalMouse::Office) {
             Some(HitAction::Focus(id)) => {
-                if let Some(slot) = cx.scene.and_then(|scene| scene.agents.get(&id)) {
-                    (cx.focus)(slot);
+                if let Some(scene) = cx.scene
+                    && let Some(slot) = scene.agents.get(&id)
+                {
+                    (cx.focus)(scene, slot);
                 }
             }
             Some(HitAction::Pet(kind)) => office.pet(kind),
@@ -1039,11 +1041,11 @@ pub(crate) struct KeyCtx<'a, H: Host> {
     pub(crate) now: SystemTime,
     /// Injected because the real `crate::audio::respawn` opens an output device, so a
     /// test firing an audio arm would grab the machine's sound hardware.
-    pub(crate) respawn: fn(&crate::audio::AudioHandle, f32),
+    pub(crate) respawn: fn(&crate::audio::AudioHandle, u8),
     pub(crate) saves: &'a Saves,
     /// Injected because the real `crate::focus::focus_slot` raises a terminal,
     /// so a test's focus key would drive the developer's desktop.
-    pub(crate) focus: fn(&AgentSlot),
+    pub(crate) focus: fn(&pixtuoid_core::state::SceneState, &AgentSlot),
     /// Where a started job sends its [`JobDone`] back to the loop.
     pub(crate) job_tx: &'a LandedTx,
     /// Injected because the real [`run_job`] runs host CLIs and rewrites
@@ -1129,7 +1131,7 @@ pub(crate) fn apply_key_action<H: Host>(action: KeyAction, cx: &mut KeyCtx<'_, H
                 .dashboard_focus()
                 .and_then(|id| cx.snapshot.agents.get(&id))
             {
-                (cx.focus)(slot);
+                (cx.focus)(cx.snapshot, slot);
             }
         }
         KeyAction::ToggleConnection => {
@@ -2348,14 +2350,14 @@ impl Office for NotedOffice {
 pub(crate) mod noted {
     use std::cell::RefCell;
 
-    use pixtuoid_core::{AgentId, AgentSlot};
+    use pixtuoid_core::{AgentId, AgentSlot, SceneState};
 
     thread_local! {
         static FOCUSED: RefCell<Vec<AgentId>> = const { RefCell::new(Vec::new()) };
         static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(crate) fn focus(slot: &AgentSlot) {
+    pub(crate) fn focus(_: &SceneState, slot: &AgentSlot) {
         FOCUSED.with_borrow_mut(|focused| focused.push(slot.agent_id));
     }
 

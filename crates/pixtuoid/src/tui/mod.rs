@@ -601,8 +601,10 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                     now = ui.now();
                     snapshot = scene_rx.borrow_and_update().clone();
                     let deaths = deaths_rx.borrow_and_update().clone();
-                    let volume_flash = audio_ctl.tick(std::time::Instant::now());
-                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths), now);
+                    let at = std::time::Instant::now();
+                    let volume_flash = audio_ctl.tick(at);
+                    let no_output = audio_ctl.no_output(at);
+                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths, no_output), now);
                     renderer.set_volume_flash(volume_flash);
                     renderer.render(&snapshot, now)?;
 
@@ -1316,7 +1318,7 @@ mod apply_key_action_tests {
     use std::time::SystemTime;
 
     /// Stands in for `crate::audio::respawn`, which opens a real output device.
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
 
     struct Harness {
         ui: super::ui_state::UiState,
@@ -1360,7 +1362,7 @@ mod apply_key_action_tests {
                 audio_ctl: crate::audio::AudioController::new_with(
                     crate::config::AudioConfig {
                         muted: false,
-                        volume: 1.0,
+                        volume: 100,
                     },
                     saves.clone(),
                     no_respawn,
@@ -1444,7 +1446,7 @@ mod apply_key_action_tests {
         /// The frame the loop paints next, a line of text per row.
         fn frame(&mut self) -> String {
             let now = SystemTime::UNIX_EPOCH;
-            let frames = self.ui.build_frames(now, &self.snapshot, &[]);
+            let frames = self.ui.build_frames(now, &self.snapshot, &[], false);
             self.renderer.set_frames(frames, now);
             self.renderer.render(&self.snapshot, now).expect("render");
             crate::tui::tui_renderer::harness::frame_text(self.renderer.frame_buffer())
@@ -1860,7 +1862,7 @@ mod apply_key_action_tests {
         std::fs::write(&h.config_path, "not = [valid").unwrap();
         h.apply(KeyAction::AdjustVolume(false));
         let faded = std::time::Instant::now()
-            + std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+            + std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
         assert_eq!(h.audio_ctl.tick(faded), None, "the readout has faded");
         h.settle();
         let footer = h.footer();
@@ -1885,8 +1887,7 @@ mod apply_key_action_tests {
             }),
             ("the volume's flush", |h| {
                 h.apply(KeyAction::AdjustVolume(false));
-                let faded =
-                    std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+                let faded = std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
                 h.audio_ctl.tick(std::time::Instant::now() + faded);
             }),
         ];

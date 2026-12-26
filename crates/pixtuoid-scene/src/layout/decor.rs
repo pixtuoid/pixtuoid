@@ -154,8 +154,7 @@ pub struct FurnitureDef {
     /// south row derive from this; the mask derives from `footprint`.
     pub visual: Size,
     /// The agent occupies `pos` DIRECTLY (sprite renders ON the furniture), so
-    /// `stand_point` passes `pos` through unchanged instead of resolving a walkable
-    /// cell beside the furniture. NOT "a human can sit here", and NOT capacity: a
+    /// its visitor is drawn there and not at its trip's `dest`. NOT "a human can sit here", and NOT capacity: a
     /// phone booth renders stand-beside yet holds exactly one caller, so capacity
     /// lives on the separate [`exclusive`](Self::exclusive) field. This is the set
     /// `seated_foot_cell` switches on (its `unreachable!` arm keeps the two in step).
@@ -163,8 +162,8 @@ pub struct FurnitureDef {
     /// A single-occupancy DESTINATION: at most one agent is assigned here at a
     /// time. SUPERSET of `occupies_pos` — every seat, PLUS the enclosed
     /// stand-beside singles (`PhoneBooth`, `StandingDesk`) that render at a SIDE
-    /// cell yet still hold exactly one person. Queue spots (pantry / vending /
-    /// printer / snack shelf) are NOT exclusive — agents share and step aside.
+    /// cell yet still hold exactly one person. Shared machines (pantry / vending /
+    /// printer / snack shelf) are NOT exclusive — each visitor has a place of its own.
     pub(crate) exclusive: bool,
     /// Per-spot idle dwell window. `range_ms == 0` (the `DECOR` rows) marks a kind
     /// that is NOT a wander destination; `dwell_ms` guards with
@@ -222,8 +221,8 @@ impl FurnitureDef {
 /// Canonical seat approach: front + sides, exclude the back. Rotates with facing
 /// so a north- or south-facing sofa each exclude their own back — for the couch,
 /// seated facing North at the window, that resolves to {N, E, W}. A seat walled
-/// in on ALL of those is un-sittable: `approach_point` returns the `pos` sentinel
-/// and the wander SKIPS it, never entering over the backrest.
+/// in on ALL of those is un-sittable: `approach_point` returns `None` and the
+/// wander ambles instead, never entering over the backrest.
 const SEAT_APPROACH: ApproachSides = ApproachSides {
     n: false,
     s: true,
@@ -287,7 +286,7 @@ pub enum Furniture {
     Pantry,
     /// An aisle phone booth. Ground contact is the door/base; the column
     /// overhangs north (invariant #6) and hides a walker behind it by its own
-    /// y-sort, while `stand_point` parks the USER clear of the full `visual`.
+    /// y-sort, while `approach_cells` parks the USER clear of the full `visual`.
     PhoneBooth,
     /// An aisle standing desk (alternate workstation). Ground contact is the
     /// legs/base; the desktop overhangs north and occludes a walker behind it.
@@ -362,8 +361,7 @@ pub enum Furniture {
     IslandStand,
     /// Snack shelf against the pantry's west wall — an approachable obstacle
     /// (vending-machine class): tall shelf sprite, shallow walk-behind base.
-    /// `stand_point` delegates to `approach_point`, which finds the open side
-    /// by reachability.
+    /// `approach_cells` finds the open side by reachability.
     SnackShelf,
     /// The agent's OWNED home workstation. Not a [`WaypointKind`] (per-agent,
     /// forced-seat when Running, never a wander destination) but a first-class
@@ -469,8 +467,8 @@ pub(crate) const fn repels_plants(kind: Furniture) -> bool {
 /// truth for ground shape, sprite size, occupancy, dwell and approach. Every
 /// geometric dependent derives from a row; never re-type these numbers elsewhere.
 pub const fn furniture_def(kind: Furniture) -> FurnitureDef {
-    // Not a wander destination: no dwell, and the approach set is unused (decor
-    // never runs stand_point). `ground_y: End` suits the `..DECOR` overhang rows.
+    // Not a wander destination: no dwell, and the approach set is unused (nobody
+    // walks to decor). `ground_y: End` suits the `..DECOR` overhang rows.
     const DECOR: FurnitureDef = FurnitureDef {
         pad: TIGHT_PAD_PX,
         footprint: None,
@@ -807,13 +805,22 @@ pub(crate) const fn desk_furniture_def() -> FurnitureDef {
     furniture_def(Furniture::Desk)
 }
 
-/// Vertical offset baked into the walking / waypoint sprite top-left
-/// (`p.y - WALKING_Y_OFF`) — the standing sprite height, owned here so
+/// Vertical offset of an upright sprite's top-left (`p.y - UPRIGHT_Y_OFF`) —
+/// the standing sprite height, owned here so
 /// [`seated_foot_cell`] and the top-left invert each other by construction.
-pub(crate) const WALKING_Y_OFF: u16 = 12;
+pub(crate) const UPRIGHT_Y_OFF: u16 = 12;
+
+/// The top-left of a figure whose feet are at `p`.
+pub(crate) fn upright_top_left(p: Point, sprite_w: u16) -> Point {
+    Point {
+        x: p.x.saturating_sub(sprite_w / 2),
+        y: p.y.saturating_sub(UPRIGHT_Y_OFF),
+    }
+}
+
 /// Vertical offset of the back-view seat sprite top-left (`pos.y - SEAT_RENDER_Y_OFF`).
-/// The seat's settle cell is `WALKING_Y_OFF - SEAT_RENDER_Y_OFF` px south of `pos`,
-/// where `walking_top_left` lands exactly on `back_couch_top_left`.
+/// The seat's settle cell is `UPRIGHT_Y_OFF - SEAT_RENDER_Y_OFF` px south of `pos`,
+/// where `upright_top_left` lands exactly on `back_couch_top_left`.
 pub(crate) const SEAT_RENDER_Y_OFF: u16 = 7;
 
 /// How far south of their seat a sitter on seated furniture (couch, sofa,
@@ -828,9 +835,7 @@ pub(crate) fn seated_sort_row(seat: Point) -> u16 {
 
 /// Y offset from a home desk's top-left to the agent's WALK anchor — how far south
 /// of the desk origin a FAR seat sits (a near one takes `DESK_WALK_Y_OFF_BACK`).
-/// The no-arrival-pop identity holds structurally now that sprite and walk both
-/// route through `Seat::render_top_left`, and
-/// `desk_walk_anchor_settles_exactly_on_the_seat` still pins it.
+/// Sprite and walk both go through [`upright_top_left`], so an arrival can't pop.
 pub(crate) const DESK_WALK_Y_OFF: u16 = 4;
 
 /// A point packed into one hash input, its column counted from the floor's
@@ -863,10 +868,10 @@ fn seat_center_x(desk: Point, inner: Bounds) -> u16 {
     base.saturating_add(nudge).max(0) as u16
 }
 
-pub(crate) const DESK_WALK_Y_OFF_BACK: u16 = WALKING_Y_OFF;
+pub(crate) const DESK_WALK_Y_OFF_BACK: u16 = UPRIGHT_Y_OFF;
 
-// Below `WALKING_Y_OFF`, `seated_top_left`'s `saturating_sub` clamps and the sitter's sprite lands off its chair.
-const _: () = assert!(DESK_WALK_Y_OFF_BACK >= WALKING_Y_OFF);
+// Below `UPRIGHT_Y_OFF`, `upright_top_left`'s `saturating_sub` clamps and the sitter's sprite lands off its chair.
+const _: () = assert!(DESK_WALK_Y_OFF_BACK >= UPRIGHT_Y_OFF);
 
 /// Where an agent walks to/from for its home `desk` (`East`/`West` never
 /// occur, and take the `South` arrangement).
@@ -888,7 +893,7 @@ pub(crate) fn desk_seat_row(desk: Point, facing: Facing) -> u16 {
 
 /// The cell where a seated agent's WALK visually ends so the seated sprite renders
 /// with no arrival jump — the inverse of the render top-left under
-/// [`WALKING_Y_OFF`], solving `walking_top_left(S) == render_top_left(pos)`. `Some`
+/// [`UPRIGHT_Y_OFF`], solving `upright_top_left(S) == render_top_left(pos)`. `Some`
 /// for every `occupies_pos` furniture; `None` for obstacles, whose sprite renders
 /// AT the approach cell. The post-A\* settle walks `approach_point → S`, and a
 /// blocked `S` (meeting sofa, desk) makes that leg the "sit down" motion rather
@@ -901,7 +906,7 @@ pub(crate) fn seated_foot_cell(kind: Furniture, pos: Point, inner: Bounds) -> Op
     Some(match kind {
         Furniture::Couch | Furniture::MeetingSofa | Furniture::MeetingChair => Point {
             x: pos.x,
-            y: pos.y + (WALKING_Y_OFF - SEAT_RENDER_Y_OFF),
+            y: pos.y + (UPRIGHT_Y_OFF - SEAT_RENDER_Y_OFF),
         },
         Furniture::IslandStand => pos,
         Furniture::Desk => desk_walk_anchor_facing(pos, crate::layout::Facing::South, inner),

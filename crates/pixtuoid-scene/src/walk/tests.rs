@@ -18,6 +18,41 @@ fn walk_state_default_fields() {
     assert!(walk.walk_path.is_none());
 }
 
+/// A way in that sets off from the floor passes no door, and one a pointer cut
+/// off is no longer walked.
+#[test]
+fn the_elevator_opens_for_each_walk_through_it_and_for_no_other() {
+    let (door, desk) = (Point { x: 10, y: 10 }, Point { x: 90, y: 60 });
+    let profile = WalkProfile {
+        duration_ms: 4_000,
+        ..WalkProfile::INSTANT
+    };
+    let walk = |from, to| {
+        Some(OneShotLeg {
+            started_at: SystemTime::UNIX_EPOCH,
+            leg: WalkLeg {
+                profile,
+                path: [from, to].into(),
+            },
+        })
+    };
+    let entering = |from| WalkState {
+        entry: walk(from, desk),
+        ..WalkState::default()
+    };
+    let leaving = WalkState {
+        exit: walk(desk, door),
+        ..WalkState::default()
+    };
+    let mut lifted = entering(door);
+    lifted.carry(desk);
+
+    let soon = SystemTime::UNIX_EPOCH + Duration::from_secs(2);
+    let frames = [leaving, entering(door), entering(desk), lifted]
+        .map(|walk| crate::door::door_frame(walk.door_window(door), soon));
+    assert_eq!(frames, [2, 2, 0, 0]);
+}
+
 #[test]
 fn path_len_empty_is_zero() {
     assert_eq!(octile_path_len(&[]), 0);
@@ -52,31 +87,24 @@ use crate::pose::{
     WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms, seated_dwell_ms, stale_resume_gap_ms,
     takes_trip,
 };
-use crate::walkable::{WalkableMask, WalkableMaskBuilder};
-use pixtuoid_core::state::ActivityState;
+use pixtuoid_core::state::{ActivityState, FloorDesk};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Debug)]
 struct Straight;
 impl Router for Straight {
-    fn new_layout(&mut self, _: crate::layout::Bounds) {}
-    fn route(&mut self, _: &WalkableMask, from: Point, to: Point, _: Point) -> Vec<Point> {
+    fn route(&self, _: &SceneLayout, from: Point, to: Point, _: Point) -> Vec<Point> {
         vec![from, to]
     }
 }
 
-/// Captures every `(from, to, aim)` route request — pins WHICH goal the profile
-/// snapshots route to and aim at.
+/// Routes by way of the aim, so a leg's path shows where it aimed.
 #[derive(Debug)]
-struct Recording {
-    calls: Vec<(Point, Point, Point)>,
-}
-impl Router for Recording {
-    fn new_layout(&mut self, _: crate::layout::Bounds) {}
-    fn route(&mut self, _: &WalkableMask, from: Point, to: Point, aim: Point) -> Vec<Point> {
-        self.calls.push((from, to, aim));
-        vec![from, to]
+struct ByTheAim;
+impl Router for ByTheAim {
+    fn route(&self, _: &SceneLayout, from: Point, to: Point, aim: Point) -> Vec<Point> {
+        vec![from, aim, to]
     }
 }
 
@@ -87,8 +115,7 @@ struct FixedLen {
     octile_len: u32,
 }
 impl Router for FixedLen {
-    fn new_layout(&mut self, _: crate::layout::Bounds) {}
-    fn route(&mut self, _: &WalkableMask, from: Point, _to: Point, _: Point) -> Vec<Point> {
+    fn route(&self, _: &SceneLayout, from: Point, _to: Point, _: Point) -> Vec<Point> {
         let steps = (self.octile_len / crate::physics::OCTILE_STRAIGHT_COST) as u16;
         let mid = Point {
             x: from.x + steps / 2,
@@ -132,9 +159,8 @@ fn trip_agent(prefix: &str) -> AgentId {
         .expect("should find a trip agent quickly")
 }
 
-/// The variant KIND of a `WanderPhase`. The walk variants carry a non-`Eq`
-/// `WalkProfile`, so this is the phase's identity for "has the agent left this
-/// phase?" — the transition tests never key on which profile got frozen.
+/// The variant KIND of a `WanderPhase`: the phase's identity for "has the agent
+/// left this phase?" — the transition tests never key on which leg got frozen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PhaseKind {
     Seated,
@@ -143,11 +169,11 @@ enum PhaseKind {
     WalkingBack,
 }
 
-fn phase_kind(phase: WanderPhase) -> PhaseKind {
+fn phase_kind(phase: &WanderPhase) -> PhaseKind {
     match phase {
         WanderPhase::Seated => PhaseKind::Seated,
         WanderPhase::WalkingOut(_) => PhaseKind::WalkingOut,
-        WanderPhase::AtWaypoint(_) => PhaseKind::AtWaypoint,
+        WanderPhase::AtWaypoint => PhaseKind::AtWaypoint,
         WanderPhase::WalkingBack(_) => PhaseKind::WalkingBack,
     }
 }
@@ -173,7 +199,7 @@ impl<R: Router> WanderRig<R> {
         }
     }
 
-    fn advance(&mut self, now: SystemTime) {
+    fn advance(&mut self, now: SystemTime) -> Drawn {
         let desk = self
             .layout
             .home_desk_of(&self.slot)
@@ -183,12 +209,13 @@ impl<R: Router> WanderRig<R> {
             now,
             &self.layout,
             desk,
-            &mut Planner {
-                router: &mut self.route.router,
+            Planner {
+                router: &self.route.router,
                 motion: self.route.motion,
             },
             &mut self.route.walks,
-        );
+        )
+        .0
     }
 
     fn state(&self) -> &WalkState {
@@ -220,7 +247,7 @@ impl<R: Router> WanderRig<R> {
             .route
             .walks
             .get(&self.slot.agent_id)
-            .map(|walk| phase_kind(walk.wander.phase))
+            .map(|walk| phase_kind(&walk.wander.phase))
             == Some(from_phase)
         {
             let elapsed = now
@@ -332,7 +359,7 @@ fn walking_out_transitions_to_at_waypoint_on_arrival() {
 
     let walk = rig.state();
     assert!(
-        matches!(walk.wander.phase, WanderPhase::AtWaypoint(_)),
+        matches!(walk.wander.phase, WanderPhase::AtWaypoint),
         "expected AtWaypoint after walk-out arrival, got {:?}",
         walk.wander.phase
     );
@@ -358,10 +385,7 @@ fn at_waypoint_transitions_to_walking_back_after_dwell() {
     rig.advance(now);
     let t1 = rig.advance_until_leaves(now, PhaseKind::Seated, 60_000);
     let t2 = rig.advance_until_leaves(t1, PhaseKind::WalkingOut, 20_000);
-    assert!(matches!(
-        rig.state().wander.phase,
-        WanderPhase::AtWaypoint(_)
-    ));
+    assert!(matches!(rig.state().wander.phase, WanderPhase::AtWaypoint));
     rig.advance_until_leaves(t2, PhaseKind::AtWaypoint, 60_000);
 
     let walk = rig.state();
@@ -440,76 +464,89 @@ fn dwell_time_independent_of_path_length() {
     );
 }
 
+/// A leg is timed over the whole path it is drawn on, seats included: a duration
+/// short of it pops the figure at the leg's end.
 #[test]
-fn settle_collapses_a_seat_pair_and_gives_it_back() {
-    let p = Point { x: 1, y: 1 };
-    let q = Point { x: 2, y: 2 };
-    let cases = [
-        (None, None, Settle::None),
-        (Some(p), None, Settle::Start(p)),
-        (None, Some(q), Settle::End(q)),
-        (Some(p), Some(q), Settle::Both { start: p, end: q }),
-    ];
-    for (start, end, want) in cases {
-        let got = Settle::from_pair(start, end);
-        assert_eq!(got, want, "({start:?}, {end:?})");
-        assert_eq!((got.start(), got.end()), (start, end), "{got:?}");
+fn a_leg_is_timed_over_the_path_it_is_drawn_on() {
+    let l = layout();
+    let id = AgentId::from_parts("test", "leg");
+    let end = |cell, seat| LegEnd { cell, seat };
+    let (a, b) = (Point { x: 4, y: 8 }, Point { x: 40, y: 8 });
+    let (seat_a, seat_b) = (Point { x: 2, y: 5 }, Point { x: 42, y: 10 });
+    let aim = jitter_aim(id, b);
+    assert_ne!(aim, b, "premise: the aim is off the goal");
+    let leg = |router: &dyn Router, from, to| {
+        let motion = Motion::Full;
+        let intent = WalkIntent::WanderOut;
+        Planner { router, motion }.leg(&l, id, LegPlan { from, to, intent })
+    };
+    for (leg, path) in [
+        (leg(&Straight, end(a, None), end(b, None)), vec![a, b]),
+        (leg(&Straight, end(a, Some(a)), end(b, Some(b))), vec![a, b]),
+        (
+            leg(&Straight, end(a, Some(seat_a)), end(b, None)),
+            vec![seat_a, a, b],
+        ),
+        (
+            leg(&Straight, end(a, None), end(b, Some(seat_b))),
+            vec![a, b, seat_b],
+        ),
+        (
+            leg(&ByTheAim, end(a, Some(seat_a)), end(b, Some(seat_b))),
+            vec![seat_a, a, aim, b, seat_b],
+        ),
+    ] {
+        assert_eq!(*leg.path, path);
+        let WalkProfile { duration_ms, .. } = leg.profile;
+        assert_eq!(
+            leg.profile.path_len_octile,
+            octile_path_len(&path),
+            "{path:?}"
+        );
+        assert_eq!(leg.segment(0).at(), path[0], "{path:?}");
+        assert_eq!(
+            Some(&leg.segment(duration_ms).at()),
+            path.last(),
+            "{path:?}"
+        );
+        assert!(!leg.arrived(duration_ms), "{path:?}: it pauses there");
+        assert!(leg.arrived(leg.profile.total_ms()), "{path:?}");
     }
 }
 
+/// The desk moves under a leg while the layout stays: the leg is still drawn the
+/// way it set off on.
 #[test]
-fn snapshot_leg_profile_measures_the_routed_leg_plus_settles() {
-    use crate::physics::{WalkIntent, walk_profile};
-
-    let mask = WalkableMaskBuilder::new_open(64, 64).freeze();
-    let id = AgentId::from_parts("test", "leg-profile");
-    let from = Point { x: 4, y: 8 };
-    let to = Point { x: 40, y: 8 };
-    let seat = Point { x: 42, y: 10 };
-
-    // Pins that measurement runs on the ROUTED polyline plus the settles, not
-    // on the raw `from`→`to` line.
-    let got = snapshot_leg_profile(
-        &mut Planner {
-            router: &mut Straight,
-            motion: crate::anim::Motion::Full,
-        },
-        &mask,
-        id,
-        LegPlan {
-            from,
-            to,
-            settle: Settle::End(seat),
-            intent: WalkIntent::WanderOut,
-        },
-    );
-    let path = route_jittered(&mut Straight, &mask, id, from, to);
-    let expect = walk_profile(
-        measured_leg_len(&path, Settle::End(seat)),
-        WalkIntent::WanderOut,
-        id,
-    );
-    assert_eq!(got.path_len_octile, expect.path_len_octile);
-    assert_eq!(got.duration_ms, expect.duration_ms);
-
-    let no_settle = snapshot_leg_profile(
-        &mut Planner {
-            router: &mut Straight,
-            motion: crate::anim::Motion::Full,
-        },
-        &mask,
-        id,
-        LegPlan {
-            from,
-            to,
-            settle: Settle::None,
-            intent: WalkIntent::WanderOut,
-        },
-    );
-    assert!(
-        got.path_len_octile > no_settle.path_len_octile,
-        "an end settle must add octile length to the measured leg"
-    );
+fn a_leg_keeps_its_way_when_the_desk_moves() {
+    let slot = AgentSlot {
+        agent_id: trip_agent("desk"),
+        ..idle_slot("/dummy", t0())
+    };
+    let mut rig = WanderRig::new(slot, Straight);
+    let mut now = t0();
+    rig.advance(now);
+    for (dwell, walk, desk) in [
+        (PhaseKind::Seated, PhaseKind::WalkingOut, 1),
+        (PhaseKind::AtWaypoint, PhaseKind::WalkingBack, 2),
+    ] {
+        now = rig.advance_until_leaves(now, dwell, 60_000);
+        let wander = &rig.state().wander;
+        let (WanderPhase::WalkingOut(leg) | WanderPhase::WalkingBack(leg)) = wander.phase.clone()
+        else {
+            panic!("no leg after {dwell:?}");
+        };
+        let set_off = wander.phase_started_at;
+        rig.slot.desk = Some(FloorDesk::new(0, desk));
+        now += Duration::from_millis(leg.profile.duration_ms / 2);
+        let drawn = rig.advance(now);
+        let elapsed_ms = crate::anim::elapsed_ms(now, set_off);
+        assert_eq!(
+            drawn.pose,
+            Drawn::walking(&leg, elapsed_ms).pose,
+            "{walk:?}"
+        );
+        now = rig.advance_until_leaves(now, walk, 20_000);
+    }
 }
 
 #[test]
@@ -541,8 +578,8 @@ fn arrival_pause_holds_walking_out_phase() {
     rig.advance(now);
     let t1 = rig.advance_until_leaves(now, PhaseKind::Seated, 60_000);
     let out_started = rig.state().wander.phase_started_at;
-    let actual_profile = match rig.state().wander.phase {
-        WanderPhase::WalkingOut(p) => p,
+    let actual_profile = match &rig.state().wander.phase {
+        WanderPhase::WalkingOut(leg) => leg.profile,
         other => panic!("expected WalkingOut, got {other:?}"),
     };
     let actual_mid_elapsed = actual_profile.duration_ms + actual_profile.pause_ms / 2;
@@ -573,7 +610,7 @@ fn idempotent_same_now_does_not_mutate_state() {
 
     let (phase_before, cycle_before) = {
         let walk = rig.state();
-        (walk.wander.phase, walk.wander.cycle_n)
+        (walk.wander.phase.clone(), walk.wander.cycle_n)
     };
 
     rig.advance(t1);
@@ -669,10 +706,7 @@ fn long_dwell_never_trips_stale_resume_on_screen() {
     rig.advance(now);
     let t1 = rig.advance_until_leaves(now, PhaseKind::Seated, 60_000);
     let t2 = rig.advance_until_leaves(t1, PhaseKind::WalkingOut, 20_000);
-    assert!(matches!(
-        rig.state().wander.phase,
-        WanderPhase::AtWaypoint(_)
-    ));
+    assert!(matches!(rig.state().wander.phase, WanderPhase::AtWaypoint));
 
     // Base the window on the ACTUAL AtWaypoint phase start — the poll-observed
     // `t2` can lag the real transition by up to one poll step — and leave a 2 s
@@ -690,144 +724,65 @@ fn long_dwell_never_trips_stale_resume_on_screen() {
         );
     }
     assert!(
-        matches!(rig.state().wander.phase, WanderPhase::AtWaypoint(_)),
+        matches!(rig.state().wander.phase, WanderPhase::AtWaypoint),
         "agent should still be AtWaypoint just before the dwell ends"
     );
 }
 
-use crate::pose::jitter_aim;
-
-/// A trip agent whose [`jitter_aim`] goal jitter is nonzero, so the lockstep
-/// assertions below have teeth.
-fn jittering_trip_agent(prefix: &str) -> AgentId {
-    let probe = Point { x: 50, y: 50 };
-    (0u64..2000)
-        .map(|i| AgentId::from_transcript_path(&format!("/p/{prefix}_{i}.jsonl")))
-        .find(|id| takes_trip(*id, 0) && jitter_aim(*id, probe) != probe)
-        .expect("should find a jittering trip agent quickly")
-}
-
 #[test]
-fn wander_out_profile_aims_at_the_jittered_goal_the_render_uses() {
-    let trip_id = jittering_trip_agent("jout");
-    let now = t0();
-    let slot = AgentSlot {
-        agent_id: trip_id,
-        ..idle_slot("/dummy", now)
-    };
-    let mut rig = WanderRig::new(slot, Recording { calls: Vec::new() });
-
-    rig.advance(now);
-    rig.advance_until_leaves(now, PhaseKind::Seated, 60_000);
-
-    let walk = rig.state();
-    assert!(matches!(walk.wander.phase, WanderPhase::WalkingOut(_)));
-    let (_, routed_to, aim) = *rig
-        .route
-        .router
-        .calls
-        .last()
-        .expect("the trip snapshot routed");
-    let dest = walk.wander.target.dest;
-    assert_eq!(
-        (routed_to, aim),
-        (dest, jitter_aim(trip_id, dest)),
-        "the WalkingOut profile must route to the render's goal, aimed at its jitter"
-    );
-}
-
-#[test]
-fn back_profile_aims_at_the_jittered_desk_goal_the_render_uses() {
-    let trip_id = jittering_trip_agent("jback");
-    let now = t0();
-    let slot = AgentSlot {
-        agent_id: trip_id,
-        ..idle_slot("/dummy", now)
-    };
-    let l = layout();
-    let mut router = Recording { calls: Vec::new() };
-    let mut walk = WalkState::default();
-    walk.wander.target.dest = Point { x: 40, y: 60 };
-
-    let mut planner = Planner {
-        router: &mut router,
-        motion: crate::anim::Motion::Full,
-    };
-    let _ = snapshot_back_profile(&slot, &walk, &l, l.home_desks[0], &mut planner);
-
-    let (snap_to, _) = desk_leg_endpoint(l.home_desks[0], &l);
-    assert_eq!(
-        router.calls,
-        vec![(
-            walk.wander.target.dest,
-            snap_to,
-            jitter_aim(trip_id, snap_to)
-        )],
-        "the walk-back profile must route to the render's desk goal, aimed at its jitter"
-    );
-}
-
-#[test]
-fn wander_dest_for_pantry_is_the_home_desk_stand_point() {
+fn a_lone_visitor_goes_to_the_pantrys_side_nearest_its_desk() {
     let l = layout();
     let pantry_idx = l
         .waypoints
         .iter()
         .position(|w| w.kind == WaypointKind::Pantry)
         .expect("standard floor has a pantry");
-    let (path, _id) = (0u64..8000)
-        .find_map(|i| {
-            let p = format!("/p/mirror_{i}.jsonl");
-            let id = AgentId::from_transcript_path(&p);
-            (takes_trip(id, 0)
+    let id = (0u64..8000)
+        .map(|i| AgentId::from_transcript_path(&format!("/p/mirror_{i}.jsonl")))
+        .find(|&id| {
+            takes_trip(id, 0)
                 && !is_aimless_cycle(id, 0)
-                && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == pantry_idx)
-                .then_some((p, id))
+                && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == pantry_idx
         })
         .expect("an agent lands at the pantry on cycle 0");
 
-    let now = t0();
-    let mut rig = WanderRig {
-        layout: l,
-        ..WanderRig::new(idle_slot(&path, now), Straight) // desk 0
-    };
-    rig.advance(now);
-    rig.advance_until_leaves(now, PhaseKind::Seated, 120_000);
-
-    let l = &rig.layout;
-    let walk = rig.state();
-    assert!(matches!(
-        walk.wander.target.kind,
-        WanderKind::Named {
-            kind: WaypointKind::Pantry,
-            seat: None, // Pantry is an obstacle (stands AT, not sits ON)
-            ..
-        }
-    ));
-    let desk = l.home_desks[0].at;
-    let expected = crate::layout::approach_point(
-        WaypointKind::Pantry.furniture(),
-        l.waypoints[pantry_idx].pos,
-        l.waypoints[pantry_idx].facing,
-        l.pantry_counter_size(),
-        &l.walkable,
-        desk,
-        &l.reachable,
-    );
-    assert_eq!(
-        walk.wander.target.dest, expected,
-        "the wander dest must equal the home-desk approach_point (core↔tui mirror)"
-    );
+    let pantry = l.waypoints[pantry_idx];
+    let sides: Vec<_> = l
+        .approach_cells(pantry.kind.furniture(), pantry.pos, pantry.facing)
+        .filter(|&c| !l.is_on_a_seat(c))
+        .collect();
+    assert!(sides.len() > 1, "premise: a side to choose, of {sides:?}");
+    for at in sides {
+        // A desk on the side itself has none nearer.
+        let desk = HomeDesk {
+            at,
+            ..l.home_desks[0]
+        };
+        let target = resolve_wander_target(id, 0, &l, desk, &SpotClaims::default());
+        assert!(
+            matches!(
+                target.kind,
+                WanderKind::Named {
+                    kind: WaypointKind::Pantry,
+                    seat: None, // Pantry is an obstacle (stands AT, not sits ON)
+                    ..
+                }
+            ),
+            "from {at:?}: {:?}",
+            target.kind
+        );
+        assert_eq!(target.dest, at);
+    }
 }
 
 #[test]
 fn resolve_wander_target_falls_back_to_aimless_when_boxed_in() {
     use crate::layout::ReachSet;
+    use crate::walkable::WalkableMaskBuilder;
 
     let mut l = layout();
     assert!(!l.waypoints.is_empty(), "layout must have waypoints");
-    // Box EVERY waypoint in, so approach_point finds no allowed+reachable side
-    // and returns its blocked-`pos` sentinel.
+    // Box EVERY waypoint in, so approach_point finds no allowed+reachable side.
     let (w, h) = (l.walkable.width(), l.walkable.height());
     let mut sealed = WalkableMaskBuilder::new(w, h, l.walkable.routed());
     sealed.mark_blocked(0, 0, w, h, 0);
@@ -889,10 +844,9 @@ fn wander_named_seat_is_some_iff_the_destination_is_sat_on() {
     );
 }
 
-fn tripping_at(id: AgentId, wp_idx: usize, kind: WaypointKind) -> WalkState {
+fn tripping_at(wp_idx: usize, kind: WaypointKind) -> WalkState {
     let mut walk = WalkState::default();
-    walk.wander.phase =
-        WanderPhase::AtWaypoint(crate::physics::walk_profile(100, WalkIntent::WanderOut, id));
+    walk.wander.phase = WanderPhase::AtWaypoint;
     walk.wander.target = WanderTarget {
         dest: Point { x: 0, y: 0 },
         kind: WanderKind::Named {
@@ -911,18 +865,15 @@ fn spot_claims_holds_only_exclusive_spots_of_other_agents_out_on_a_trip() {
     let caller = AgentId::from_transcript_path("/p/claims-caller.jsonl");
     let stander = AgentId::from_transcript_path("/p/claims-stander.jsonl");
     let mut walks = HashMap::new();
-    walks.insert(sitter, tripping_at(sitter, 3, WaypointKind::MeetingChair));
-    walks.insert(caller, tripping_at(caller, 9, WaypointKind::PhoneBooth));
-    walks.insert(stander, tripping_at(stander, 7, WaypointKind::Printer));
-    walks.insert(me, tripping_at(me, 5, WaypointKind::Couch));
+    walks.insert(sitter, tripping_at(3, WaypointKind::MeetingChair));
+    walks.insert(caller, tripping_at(9, WaypointKind::PhoneBooth));
+    walks.insert(stander, tripping_at(7, WaypointKind::Printer));
+    walks.insert(me, tripping_at(5, WaypointKind::Couch));
 
     let claims = spot_claims(&walks, me);
     assert!(claims.holds(3), "another agent's seat must be claimed");
     assert!(claims.holds(9), "a phone booth is exclusive → claimed");
-    assert!(
-        !claims.holds(7),
-        "a shareable queue obstacle is not claimed"
-    );
+    assert!(!claims.holds(7), "a shared machine is never held whole");
     assert!(
         !claims.holds(5),
         "an agent must not claim a spot against itself"
@@ -936,7 +887,7 @@ fn spot_claims_holds_only_exclusive_spots_of_other_agents_out_on_a_trip() {
 fn spot_claims_ignores_a_seated_agents_stale_target() {
     let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
     let resumed = AgentId::from_transcript_path("/p/claims-resumed.jsonl");
-    let mut walk = tripping_at(resumed, 3, WaypointKind::MeetingChair);
+    let mut walk = tripping_at(3, WaypointKind::MeetingChair);
     walk.wander.phase = WanderPhase::Seated; // what the stale-resume bootstrap does
     let mut walks = HashMap::new();
     walks.insert(resumed, walk);
@@ -945,6 +896,144 @@ fn spot_claims_ignores_a_seated_agents_stale_target() {
         !spot_claims(&walks, me).holds(3),
         "an agent re-seated at its desk must not keep holding a meeting seat"
     );
+}
+
+/// One in a pointer's hand, or set down before a step saw it there, is off its
+/// trip, so whoever wants the seat may take it.
+#[test]
+fn a_lifted_sitter_gives_up_its_seat() {
+    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
+    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
+    for lift in [WalkState::carry, WalkState::set_down] {
+        let mut walks = HashMap::from([(sitter, tripping_at(3, WaypointKind::MeetingChair))]);
+        assert!(spot_claims(&walks, me).holds(3), "premise: it sits there");
+        lift(
+            walks.get_mut(&sitter).expect("inserted"),
+            Point { x: 0, y: 0 },
+        );
+        assert!(!spot_claims(&walks, me).holds(3));
+    }
+}
+
+/// One called out of the office is off its trip for good, so whoever wants the
+/// seat may take it.
+#[test]
+fn a_leaver_gives_up_its_seat() {
+    let me = AgentId::from_transcript_path("/p/claims-me.jsonl");
+    let sitter = AgentId::from_transcript_path("/p/claims-sitter.jsonl");
+    let mut walk = tripping_at(3, WaypointKind::MeetingChair);
+    let at = walk.wander.target.dest;
+    walk.exit = Some(OneShotLeg {
+        started_at: SystemTime::UNIX_EPOCH,
+        leg: WalkLeg {
+            profile: WalkProfile::INSTANT,
+            path: [at, at].into(),
+        },
+    });
+    assert!(!spot_claims(&HashMap::from([(sitter, walk)]), me).holds(3));
+}
+
+/// A new layout leaves one in a pointer's hand, or set down out of it, where it
+/// is, and the coffee in its own hand too: its cup is on its desk only once it
+/// sits there.
+#[test]
+fn a_refit_leaves_a_lifted_agent_its_coffee() {
+    for lift in [WalkState::carry, WalkState::set_down] {
+        let mut walk = WalkState {
+            coffee_in_hand: true,
+            ..WalkState::default()
+        };
+        lift(&mut walk, Point { x: 0, y: 0 });
+        walk.relaid();
+        assert!(walk.lifted.is_some(), "premise: it stays where it was put");
+        assert!(walk.coffee_in_hand);
+    }
+}
+
+/// Everyone drawn to a shared machine gets a place of their own there, each step
+/// aside clear of the machine too, and whoever finds it full goes on to the next
+/// destination: in an open office, and in one whose printer stands at its east
+/// edge.
+#[test]
+fn visitors_fill_a_shared_machine_without_overlapping_then_go_elsewhere() {
+    fill_each_shared_machine(240, 160);
+    fill_each_shared_machine(64, 160);
+}
+
+fn fill_each_shared_machine(w: u16, h: u16) {
+    use crate::layout::{
+        Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, FixtureKind, Pivot, Size, furniture_def,
+    };
+    use crate::sim::{anchors::inside_insets, seat::Seat};
+    let l = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, 0).expect("fits");
+    let size = Size {
+        w: CHARACTER_SPRITE_W,
+        h: CHARACTER_SPRITE_H,
+    };
+    for (machine, wp) in l.waypoints.iter().enumerate() {
+        if furniture_def(wp.kind.furniture()).exclusive {
+            continue;
+        }
+        let drawn = |p| {
+            let stander = Seat::of_visitor(wp, p).render_top_left(size.w);
+            let at = inside_insets(&l, Pivot::TopLeft, stander, size);
+            Bounds {
+                x: at.x,
+                y: at.y,
+                width: size.w,
+                height: size.h,
+            }
+        };
+        let art = l
+            .fixtures()
+            .find(
+                |f| matches!(f.kind, FixtureKind::Station { waypoint, .. } if waypoint == machine),
+            )
+            .expect("a shared machine is a station")
+            .visual;
+        let id = (0u64..5000)
+            .map(|i| AgentId::from_transcript_path(&format!("/p/share_{i}.jsonl")))
+            .find(|&id| {
+                takes_trip(id, 0)
+                    && !is_aimless_cycle(id, 0)
+                    && waypoint_index_for_cycle(id, 0, l.waypoints.len()) == machine
+            })
+            .expect("some agent is drawn to it");
+        // The side it is come to from follows the desk set off from.
+        for &origin in &l.home_desks {
+            let mut claims = SpotClaims::default();
+            let mut places: Vec<Point> = Vec::new();
+            let elsewhere = loop {
+                let target = resolve_wander_target(id, 0, &l, origin, &claims);
+                match target.kind {
+                    WanderKind::Named { wp_idx, kind, .. } if wp_idx == machine => {
+                        assert!(l.may_stop_at(target.dest), "{kind:?}: {:?}", target.dest);
+                        for &p in &places {
+                            assert!(
+                                !drawn(p).overlaps(drawn(target.dest)),
+                                "{w}x{h} {kind:?}: {:?} overlaps {p:?}",
+                                target.dest
+                            );
+                        }
+                        assert!(
+                            places.is_empty() || !drawn(target.dest).overlaps(art),
+                            "{w}x{h} {kind:?}: a step aside to {:?} is on the machine, {art:?}",
+                            target.dest
+                        );
+                        places.push(target.dest);
+                        claims.claim(wp_idx, kind, target.dest);
+                    }
+                    other => break other,
+                }
+            };
+            assert!(!places.is_empty(), "{:?} takes nobody", wp.kind);
+            assert!(
+                matches!(elsewhere, WanderKind::Named { .. }),
+                "{:?}: a full machine must send its visitor on, not strand them",
+                wp.kind
+            );
+        }
+    }
 }
 
 /// The probe works because a venue's seats are CONTIGUOUS in `layout.waypoints`
@@ -981,7 +1070,8 @@ fn a_claimed_seat_sends_the_agent_to_the_next_seat_of_the_same_venue() {
         .expect("some agent must pick a meeting seat on cycle 0");
 
     let mut claims = SpotClaims::default();
-    claims.claim(taken);
+    let seat = l.waypoints[taken];
+    claims.claim(taken, seat.kind, seat.pos);
     let target = resolve_wander_target(id, 0, &l, origin, &claims);
     let WanderKind::Named { wp_idx, kind, .. } = target.kind else {
         panic!("a claimed seat must not strand the agent into an aimless amble");

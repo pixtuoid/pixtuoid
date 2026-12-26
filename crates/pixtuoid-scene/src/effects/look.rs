@@ -5,7 +5,7 @@ use crate::sprite::{HeadView, Rgb};
 
 use super::{Cap, Effect, EffectKind, HEART_LIFE_MS, SLEEP_Z_RISE_MS, STEAM_CYCLE_MS};
 use crate::composite::WHITE;
-use crate::layout::{Point, WALKING_Y_OFF};
+use crate::layout::{Point, UPRIGHT_Y_OFF};
 use crate::theme::Theme;
 
 /// The scanline's color over a screen glowing `tint`.
@@ -242,7 +242,7 @@ fn plot_steam_puff(
 pub(crate) fn walking_dust_foot(walker_top_left: Point, foot: u64) -> Point {
     Point {
         x: walker_top_left.x + if foot == 0 { 6 } else { 1 },
-        y: walker_top_left.y + WALKING_Y_OFF,
+        y: walker_top_left.y + UPRIGHT_Y_OFF,
     }
 }
 

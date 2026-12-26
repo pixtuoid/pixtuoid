@@ -578,18 +578,20 @@ fn a_carried_agents_badge_is_cut_as_its_painter_cuts_it() {
     );
 }
 
-/// The entry runs the sim's epilogue every frame it steps: a carrier's cup is
-/// stamped with the frame that saw it, and the door's clamp is the frame's own.
+/// A carrier's cup is stamped with the frame that saw it.
 #[test]
-fn the_entry_runs_the_epilogue_every_frame() {
+fn a_carriers_cup_is_stamped_with_its_frame() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let scene = office(t0);
     let (mut floor, mut office) = (
         PerFloor::new(Arc::new(crate::pack::test_office())),
         PerOffice::new(),
     );
+    // Everyone has a coffee long since cold, which a fetch replaces.
+    for &id in scene.agents.keys() {
+        office.coffee.insert(id, t0 - Duration::from_secs(3_600));
+    }
     let mut coffee_seen = false;
-    let mut door_seen = false;
     for step in 0..1_200u64 {
         let now = t0 + Duration::from_millis(step * 500);
         let before = office.coffee.map().clone();
@@ -601,26 +603,15 @@ fn the_entry_runs_the_epilogue_every_frame() {
         )
         .expect("lays out");
         for (id, at) in office.coffee.map() {
-            if !before.contains_key(id) {
+            if before.get(id) != Some(at) {
                 assert_eq!(*at, now, "step {step}: a cup stamped off its frame");
                 coffee_seen = true;
             }
         }
-        let clamp = floor.ctx.door_anim_max_ms;
-        floor.ctx.recompute_door_anim_max_ms(now);
-        assert_eq!(
-            clamp, floor.ctx.door_anim_max_ms,
-            "step {step}: a stale door clamp"
-        );
-        door_seen |= clamp > 0;
-        if coffee_seen && door_seen {
+        if coffee_seen {
             break;
         }
     }
-    assert!(
-        door_seen,
-        "no frame walked the door, so its clamp went untested"
-    );
     assert!(
         coffee_seen,
         "no carrier fetched coffee, so its stamp went untested"
