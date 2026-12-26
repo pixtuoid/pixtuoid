@@ -52,7 +52,7 @@ first, and `npm run e2e` only previews the `dist/` already there.
 
 In CI, `.github/workflows/site.yml` runs `verify`'s checks, the e2e and
 Lighthouse. `audit` runs daily in `audit.yml`; a PR's new dependencies are
-judged by ci-lint's dependency-review job. `.github/workflows/pages.yml`
+judged by ci-lint's dependency review. `.github/workflows/pages.yml`
 deploys.
 
 ## Design

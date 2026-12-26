@@ -160,20 +160,6 @@ impl MeetingRoom {
         }
     }
 
-    /// The entrance doormat's sprite box (bordered rug on the cubicle side, one
-    /// clear column east of the room's east wall) — `None` on a room too narrow.
-    /// The roster's mat also gives way to what stands over it.
-    pub(crate) fn doormat_rect(&self) -> Option<Bounds> {
-        let b = self.bounds;
-        // Lazy `.then`: `b.height / 2 - 2` must not run for a sub-gate room.
-        (b.width > 10).then(|| Bounds {
-            x: b.x + b.width + 1,
-            y: b.y + b.height / 2 - 2,
-            width: 4,
-            height: 5,
-        })
-    }
-
     /// The east edge past which the wall-band bookshelf must drain to clear the
     /// sofa's padded ground — read from the REAL placed sofa, NOT reconstructed
     /// from `bounds`, so a sofa resize can't desync it from `mask`'s

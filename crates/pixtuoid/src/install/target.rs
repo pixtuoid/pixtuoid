@@ -450,7 +450,7 @@ pub(crate) const CODEX: Target = Target {
     // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
     // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
     own_step: Some(OwnStep::Always(
-        "running sessions must restart, then trust pixtuoid's hooks at the \"Hooks need review\" prompt",
+        "restart running sessions, then trust pixtuoid's hooks at \"Hooks need review\"",
     )),
     pickup: Pickup::Plugin(&crate::install::codex::HOST),
     #[cfg(test)]
@@ -649,10 +649,10 @@ pub(crate) const KIMI: Target = Target {
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
     own_step: None,
-    // Its hooks runner indexes `[[hooks]]` once, and again only on a plugin reload, never
-    // when config.toml reloads (`externalHooksRunnerService.ts:42-46` under
-    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.8.1).
-    pickup: Pickup::NextStart,
+    // Its hooks runner re-indexes `[[hooks]]` when a saved config.toml changes them
+    // (`externalHooksRunnerService.ts:53-60` under
+    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.11.0).
+    pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::kimi::KIMI_EVENTS.to_vec(),
 };
@@ -673,11 +673,12 @@ pub(crate) const DSH: Target = Target {
     // The plugin spawns the shim under Node by embedded path — no PATH.
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::dsh::detect_installed,
-    // Of the official profiles only `web` keeps `hmr`, which watches both user patch files
-    // (`packages/boot/hmr/src/index.ts:385,406`); `acp-app`, `headless` and `sdk-app` disable
-    // it in their `cordis.patch.yml`, and `sdk-minimal` lacks `base` (@ dsh-v0.2.2-rc.5).
+    // `hmr`, which `web`, Desktop and `sdk-preset` keep, loads the row a first connect adds
+    // to the home patch file, one of those it watches, and compares only modules under the
+    // profile, so never a rewritten plugin file
+    // (`packages/boot/hmr/src/index.ts:387,955,1111-1120` @ dsh-v0.3.0-rc.4).
     own_step: Some(OwnStep::Always(
-        "running sessions must restart to load the plugin, except under the web profile",
+        "running sessions must restart, except web and Desktop ones on a first connect",
     )),
     pickup: Pickup::NextStart,
     #[cfg(test)]

@@ -34,6 +34,8 @@ use tokio_rustls::rustls::{
 
 /// What every link `pair` prints begins with.
 const PAIR_LINK: &str = "https://pixtuoid.dev/pair/";
+/// What `pair` says under a link by address.
+const MAY_NOT_REACH: &str = "If a device can't reach this address";
 
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -304,8 +306,8 @@ impl World {
             "pairing says what it allows: {said}"
         );
         assert!(
-            said.contains("This address can change"),
-            "pairing by address says it can move: {said}"
+            said.contains(MAY_NOT_REACH),
+            "pairing by address says what to do where it isn't reached: {said}"
         );
         let link: PairLink = said
             .lines()
@@ -642,6 +644,8 @@ fn the_greeting_names_the_host_pair_defaults_to() {
     let (server, port) = world.serve();
     let greeting = server.line_with("listening on");
     assert!(!greeting.contains("0.0.0.0"), "{greeting}");
+    let pair = format!("`pixtuoid pair --port {port}`");
+    assert!(greeting.contains(&pair), "{greeting}");
     let paired = world.run(&["pair", "--port", &port.to_string()]);
     let greeted = if paired.status.success() {
         let said = String::from_utf8_lossy(&paired.stdout);
@@ -658,15 +662,15 @@ fn the_greeting_names_the_host_pair_defaults_to() {
     assert!(greeting.starts_with(&greeted), "{greeting} / {paired:?}");
 }
 
-/// Only a link by address says it can move: a name follows its machine.
+/// A name was the owner's own choice.
 #[test]
-fn a_link_by_name_says_nothing_of_moving() {
+fn a_link_by_name_says_nothing_of_reaching_it() {
     let world = World::new();
     let out = world.run(&["pair", "--host", "studio.local"]);
     assert!(out.status.success(), "{out:?}");
     let said = String::from_utf8(out.stdout).expect("UTF-8");
     assert!(said.contains(PAIR_LINK), "premise: it paired: {said}");
-    assert!(!said.contains("This address can change"), "{said}");
+    assert!(!said.contains(MAY_NOT_REACH), "{said}");
 }
 
 /// The App pairs from the QR, and the owner reads how long its code lasts.

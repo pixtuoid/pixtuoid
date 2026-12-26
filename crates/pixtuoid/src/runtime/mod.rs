@@ -1,7 +1,7 @@
 //! Runtime wiring: `RunConfig` (the startup inputs), how a command that arms its
 //! quit signals starts and ends its runtime ([`on_runtime`]), the boot-capacity math,
-//! and the headless summary formatter. The untestable async glue (reducer task, source spawn, Ctrl-C
-//! loop) lives in `driver.rs`, which is excluded from coverage.
+//! and the headless summary formatter. The async glue lives in `driver.rs`, over the
+//! tasks `pipeline.rs` spawns.
 
 pub(crate) mod driver;
 pub(crate) mod gate;
@@ -666,6 +666,7 @@ mod tests {
             fit,
             route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
             cell,
+            window_cell: None,
             chosen: crate::graphics::Chosen::Answer,
         });
         let seed = resolve_boot_caps(None, Some(cutaway), || term(cols, rows));
@@ -699,6 +700,7 @@ mod tests {
                 fit,
                 route: crate::graphics::Route::direct(ImageProtocol::Kitty, false),
                 cell,
+                window_cell: None,
                 chosen: crate::graphics::Chosen::Answer,
             }),
         };
@@ -899,7 +901,7 @@ mod tests {
             &mut scene,
             AgentEvent::user_action_request(
                 asking,
-                Some("allow\r\nthis".into()),
+                Some("allow\r\nthis\tone".into()),
                 pixtuoid_core::source::RequestKeys::default(),
             ),
             now,
@@ -908,7 +910,10 @@ mod tests {
 
         let summary = summarize(&scene);
         assert!(summary.contains("running(Bash: cd a b c)"), "{summary}");
-        assert!(summary.contains("requires_action(allow this)"), "{summary}");
+        assert!(
+            summary.contains("requires_action(allow this one)"),
+            "{summary}"
+        );
     }
 
     /// A desk counts on from the floors below it; an unseated agent has none to

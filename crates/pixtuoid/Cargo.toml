@@ -81,6 +81,8 @@ tempfile           = { workspace = true }
 # jiff turns on, the zone the office reads.
 jiff               = { workspace = true }
 open               = "5"
+# The crash link's query. winit brings it already on Linux.
+percent-encoding   = "2"
 semver             = { workspace = true }
 # What `panels::widgets::wrap_options` wraps, by display width. No line-break or
 # optimal-fit tables: first-fit at spaces is all a panel's short prose needs.
@@ -156,6 +158,10 @@ objc2-app-kit = { version = "0.2.2", features = ["NSRunningApplication", "libc"]
 # versions and features wgpu-hal already builds, so they add no crate.
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGColorSpace"] }
 objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-graphics", "CAMetalLayer"] }
+# With stdin redirected the office reads its keys from /dev/tty, which kqueue,
+# crossterm's default here, can't watch
+# (https://github.com/crossterm-rs/crossterm/issues/500).
+crossterm = { workspace = true, features = ["use-dev-tty"] }
 
 # Focus-jump on Linux (focus/linux.rs): the EWMH _NET_ACTIVE_WINDOW protocol needs
 # an X11 client, and x11rb is already in-tree transitively via winit — so this MUST

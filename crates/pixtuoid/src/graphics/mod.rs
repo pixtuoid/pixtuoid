@@ -17,6 +17,7 @@ use pixtuoid_scene::layout::Size;
 use pixtuoid_scene::look::LookKind;
 use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::sprite::format::Density;
+use ratatui::backend::WindowSize;
 use ratatui::layout::Size as TermSize;
 
 /// String Terminator: ends any APC or DCS a cut-short write left open.
@@ -184,7 +185,7 @@ impl ImageProtocol {
     }
 }
 
-/// A terminal cell's size in real pixels, as the terminal reports it.
+/// A terminal cell's size in pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CellSize {
     /// Cell width in pixels.
@@ -194,8 +195,11 @@ pub(crate) struct CellSize {
 }
 
 impl CellSize {
-    /// The cell of a `window`, `None` where it reports no pixels.
-    pub(crate) fn of_window(window: ratatui::backend::WindowSize) -> Option<Self> {
+    /// A `window`'s pixels divided among its cells, `None` where it reports
+    /// none. What a window counts below its last row, as Ghostty's does
+    /// (<https://github.com/ghostty-org/ghostty/blob/v1.4.0/src/renderer/size.zig#L40-L44>),
+    /// is shared out too, so it may be too tall.
+    pub(crate) fn of_window(window: WindowSize) -> Option<Self> {
         let (cells, px) = (window.columns_rows, window.pixels);
         if cells.width == 0 || cells.height == 0 || px.width == 0 || px.height == 0 {
             return None;
@@ -382,7 +386,7 @@ pub(crate) enum ClassicReason {
     TmuxNeedsKitty(ImageProtocol),
     /// The terminal has a protocol, but its cell has no [`cutaway_fit`].
     CellTooSmall {
-        /// The cell the terminal reported.
+        /// The terminal's cell.
         cell: CellSize,
         /// The pack's [`max_density_variant`](pixtuoid_scene::pack::OfficeArt::max_density_variant).
         max_density: Density,
@@ -419,6 +423,8 @@ pub(crate) struct CutawayPlan {
     pub(crate) route: Route,
     /// The cell the scale was fitted to.
     pub(crate) cell: CellSize,
+    /// [`Detected::window_cell`].
+    pub(crate) window_cell: Option<CellSize>,
     /// What named the protocol.
     pub(crate) chosen: Chosen,
 }
@@ -557,8 +563,11 @@ pub(crate) struct Detected {
     /// The graphics protocol the terminal speaks, `None` when it has none we
     /// can drive.
     pub(crate) protocol: Option<ImageProtocol>,
-    /// The cell size the terminal reports, `None` when it reports none.
+    /// The terminal's cell, from its answer or its window, `None` when neither
+    /// gives one.
     pub(crate) cell: Option<CellSize>,
+    /// The window's cell at the probe, which a font zoom is told from.
+    pub(crate) window_cell: Option<CellSize>,
     /// Whether this process runs inside tmux — from the environment, not the
     /// terminal's answer.
     pub(crate) tmux: bool,
@@ -693,6 +702,7 @@ pub(crate) fn resolve(
         fit,
         route: Route::of(protocol, d.tmux, d.shm),
         cell,
+        window_cell: d.window_cell,
         chosen: if forced.is_some() {
             Chosen::Forced
         } else if d.named {
@@ -845,6 +855,7 @@ impl Plan {
                 fit,
                 route,
                 cell,
+                window_cell: _,
                 chosen,
             }) => {
                 let (protocol, tmux, medium) = (route.protocol(), route.tmux(), route.medium());
@@ -1114,6 +1125,7 @@ mod tests {
         Probe::Answered(Detected {
             protocol,
             cell: Some(cell),
+            window_cell: None,
             tmux,
             unanimated: false,
             named: false,
@@ -1313,6 +1325,7 @@ mod tests {
                 route,
                 cell,
                 chosen,
+                ..
             }) = got
             else {
                 panic!("{protocol:?}: {got:?}");
@@ -1693,6 +1706,7 @@ mod tests {
                 Probe::Answered(Detected {
                     protocol: Some(ImageProtocol::Kitty),
                     cell: None,
+                    window_cell: None,
                     tmux: false,
                     unanimated: false,
                     named: false,
@@ -1904,6 +1918,7 @@ mod tests {
                 Probe::Answered(Detected {
                     protocol: None,
                     cell: Some(CELL_8X16),
+                    window_cell: None,
                     tmux: false,
                     unanimated: true,
                     named: false,
@@ -1919,6 +1934,7 @@ mod tests {
                 Probe::Answered(Detected {
                     protocol: Some(ImageProtocol::Kitty),
                     cell: None,
+                    window_cell: None,
                     tmux: false,
                     unanimated: false,
                     named: false,
@@ -1987,6 +2003,7 @@ mod tests {
             Probe::Answered(Detected {
                 protocol: Some(ImageProtocol::Kitty),
                 cell: Some(CELL_8X16),
+                window_cell: None,
                 tmux,
                 unanimated: false,
                 named: false,
@@ -2024,6 +2041,7 @@ mod tests {
         let probe = Probe::Answered(Detected {
             protocol: None,
             cell: Some(CELL_8X16),
+            window_cell: None,
             tmux: false,
             unanimated: true,
             named: false,

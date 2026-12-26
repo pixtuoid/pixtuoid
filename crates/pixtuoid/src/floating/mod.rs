@@ -71,6 +71,9 @@ pub(crate) fn run(
             // Accessory: no Dock icon, doesn't steal focus — an ambient companion.
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder.with_activation_policy(ActivationPolicy::Accessory);
+            // Its Cmd+H (winit-0.30.13 `macos/menu.rs:34-41`) would hide an app
+            // that has nothing left to click.
+            builder.with_default_menu(false);
         }
         let event_loop = builder
             .build()
@@ -153,14 +156,9 @@ pub(crate) struct PipelineBoot {
 pub(crate) struct LivePipeline {
     pub(crate) scene_rx: tokio::sync::watch::Receiver<std::sync::Arc<pixtuoid_core::SceneState>>,
     pub(crate) floor_caps: tokio::sync::watch::Sender<[usize; pixtuoid_core::state::MAX_FLOORS]>,
-    deaths_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
-}
-
-impl LivePipeline {
     /// The sources that died, for the Sources panel and the footer.
-    pub(crate) fn deaths(&self) -> Vec<pixtuoid_core::source::manager::SourceDeath> {
-        self.deaths_rx.borrow().clone()
-    }
+    pub(crate) deaths_rx:
+        tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
 }
 
 impl PipelineBoot {

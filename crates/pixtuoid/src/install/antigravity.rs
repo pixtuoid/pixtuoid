@@ -133,7 +133,9 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 /// `plugin list --json`'s shape is the one "List installed plugins" shows
 /// (<https://antigravity.google/docs/plugins#cli-shell-subcommands-agy-plugin>).
 fn is_registered() -> Result<bool> {
-    let listed = CLI.run(&[PLUGIN.as_ref(), LIST.as_ref(), JSON_OUTPUT.as_ref()])?;
+    let list = [PLUGIN.as_ref(), LIST.as_ref(), JSON_OUTPUT.as_ref()];
+    // A launch asks before it draws.
+    let listed = CLI.run_within(&list, crate::install::io::CHECK_LIMIT)?;
     let plugins: Vec<Value> =
         serde_json::from_str(&listed).context("parsing `agy plugin list --json`")?;
     Ok(plugins

@@ -999,6 +999,11 @@ mod tests {
         item("codex/native.rs", "is_rollout_filename", PATH_AXIS),
         item("codex.rs", "REVIEWER", REFUSED_HEAD),
         item("codex.rs", "codex_head", REFUSED_HEAD),
+        item(
+            "codex/native.rs",
+            "shared_app_servers",
+            "Codex's record of its shared app-server, which no capture records",
+        ),
         item("grok.rs", "classify_path", PATH_AXIS),
         item("grok.rs", "AGENT_HOST_DIR", PATH_AXIS),
         item("grok.rs", "PROJECTS_DIR", PATH_AXIS),

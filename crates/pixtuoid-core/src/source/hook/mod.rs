@@ -34,6 +34,8 @@ pub(crate) type HookConn = tokio::io::Take<imp::Conn>;
 
 use imp::Client;
 pub(crate) use imp::connect;
+#[cfg(all(windows, feature = "harness"))]
+pub(crate) use windows::owner_only;
 #[cfg(all(windows, test))]
 pub(crate) use windows::{PIPE_BUSY_BACKOFF, PIPE_BUSY_BOUND};
 

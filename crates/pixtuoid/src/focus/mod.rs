@@ -7,15 +7,11 @@
 //! reaches pid 1, remote agent, activation denied, unsupported compositor — is a
 //! SILENT no-op with a `tracing::debug!` breadcrumb.
 //!
-//! KNOWN common miss (#538): an agent inside a terminal MULTIPLEXER. The
-//! multiplexer SERVER is daemonized and owns no GUI surface, so the walk
-//! dead-ends at pid 1.
-//!
 //! Lives in the BINARY (invariant #1: core/scene stay window-free); the walker
 //! is PURE over an injected [`ProcessTable`], the per-OS glue thin.
 
-use pixtuoid_core::AgentSlot;
 use pixtuoid_core::source::registry;
+use pixtuoid_core::{AgentSlot, SceneState};
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -25,6 +21,25 @@ pub(crate) use linux::detect_channel;
 mod macos;
 #[cfg(windows)]
 mod windows;
+
+/// The clicks that can miss (#538), told to the user because nothing here can
+/// tell one from a click that works: the agent runs under a session SERVER that
+/// is no child of the app showing it. The walk from there dead-ends at pid 1, or,
+/// for Codex's, finds another terminal, so its source names no pid.
+/// - tmux's is daemonized
+///   (<https://github.com/tmux/tmux/blob/3.8a/proc.c#L374-L396>), and so is Zellij's on Unix
+///   (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/lib.rs#L3429-L3440>).
+/// - screen's is the child of the `screen` that started it, until that one ends
+///   (<https://sources.debian.org/src/screen/5.0.2-1/screen.c/#L978>).
+/// - Codex's shared app-server belongs to the `codex` that started it
+///   (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-daemon/src/backend/pid_start.rs#L185-L194>),
+///   whichever terminal shows the session.
+/// - iTerm2's own is iTerm2's child
+///   (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
+///   until an update or a crash ends the iTerm2 that started it.
+pub(crate) const KNOWN_MISSES: &str = "click can no-op for an agent inside tmux, screen or \
+     Zellij, for a Codex session in its shared app-server, or in an iTerm2 tab kept across an \
+     iTerm2 update or crash";
 
 /// The process-tree view `ancestor_walk` needs — injected so the walk is a pure
 /// function. Deliberately BUNDLES the kernel reads (`ppid`/`start_time`) with
@@ -128,19 +143,29 @@ pub(crate) fn resolve_pid(
 
 /// The painter-agnostic focus dispatch: ANY painter's trigger resolves + walks +
 /// activates through this ONE entry with the real OS table.
-pub(crate) fn focus_slot(slot: &AgentSlot) {
-    focus_agent(slot, &FocusPaths::from_env(), &OsProcessTable, activate_os);
+pub(crate) fn focus_slot(scene: &SceneState, slot: &AgentSlot) {
+    focus_agent(
+        scene,
+        slot,
+        &FocusPaths::from_env(),
+        &OsProcessTable,
+        activate_os,
+    );
 }
 
 /// The ONE caller of the per-OS glue. `activate` is injected so dispatch tests
 /// never touch the OS; production passes [`activate_os`].
 pub(crate) fn focus_agent(
+    scene: &SceneState,
     slot: &AgentSlot,
     paths: &FocusPaths,
     table: &impl ProcessTable,
     activate: impl FnOnce(i32) -> bool,
 ) {
-    let Some(pid) = resolve_pid(slot, paths, table) else {
+    // A subagent with no pid of its own runs inside an ancestor's process. The
+    // reducer refuses a parent that would close a cycle.
+    let mut lineage = std::iter::successors(Some(slot), |s| scene.agents.get(&s.parent_id?));
+    let Some(pid) = lineage.find_map(|s| resolve_pid(s, paths, table)) else {
         tracing::debug!(agent = ?&*slot.label, "focus: no pid resolved");
         return;
     };
@@ -302,6 +327,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_click_looks_up_claude_code_and_codex_pids_where_their_env_points() {
         let home = tempfile::tempdir().expect("home");
@@ -309,8 +335,10 @@ mod tests {
         std::fs::create_dir_all(&codex).expect("CODEX_HOME exists");
         let paths = temp_env::with_vars(
             [
-                ("CLAUDE_CONFIG_DIR", Some(&cc)),
-                ("CODEX_HOME", Some(&codex)),
+                ("HOME", Some(home.path())),
+                ("PI_CODING_AGENT_DIR", None),
+                ("CLAUDE_CONFIG_DIR", Some(cc.as_path())),
+                ("CODEX_HOME", Some(codex.as_path())),
             ],
             FocusPaths::from_env,
         );
@@ -410,6 +438,7 @@ mod tests {
         };
         let mut activated = None;
         focus_agent(
+            &SceneState::uniform(1),
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
@@ -421,10 +450,16 @@ mod tests {
         assert_eq!(activated, Some(100), "the terminal app pid is activated");
 
         let mut called = false;
-        focus_agent(&slot("kimi", "s", None), &no_paths(), &t, |_| {
-            called = true;
-            true
-        });
+        focus_agent(
+            &SceneState::uniform(1),
+            &slot("kimi", "s", None),
+            &no_paths(),
+            &t,
+            |_| {
+                called = true;
+                true
+            },
+        );
         assert!(!called, "silent no-op without a pid");
     }
 
@@ -437,6 +472,7 @@ mod tests {
         };
         let mut activated: Option<i32> = None;
         focus_agent(
+            &SceneState::uniform(1),
             &slot("dsh", "s", Some(pid_id(4242, None))),
             &no_paths(),
             &t,
@@ -446,6 +482,38 @@ mod tests {
             },
         );
         assert_eq!(activated, None, "no focusable ancestor ⇒ nothing activated");
+    }
+
+    #[test]
+    fn a_subagent_with_no_pid_focuses_its_leads_terminal() {
+        let t = MockTable {
+            parents: HashMap::from([(4242, 100)]),
+            focusable: vec![100],
+            started: HashMap::new(),
+        };
+        let lead = slot("claude-code", "lead", Some(pid_id(4242, None)));
+        let mut child = slot("claude-code", "agent-1", None);
+        child.parent_id = Some(lead.agent_id);
+        let mut grandchild = slot("claude-code", "agent-2", None);
+        grandchild.parent_id = Some(child.agent_id);
+        let mut leaving = grandchild.clone();
+        leaving.exiting_at = Some(std::time::SystemTime::UNIX_EPOCH);
+        let mut scene = SceneState::uniform(1);
+        for s in [&lead, &child] {
+            scene.agents.insert(s.agent_id, s.clone());
+        }
+        for (scene, clicked, want) in [
+            (&scene, &grandchild, Some(100)),
+            (&scene, &leaving, Some(100)),
+            (&SceneState::uniform(1), &grandchild, None),
+        ] {
+            let mut activated = None;
+            focus_agent(scene, clicked, &no_paths(), &t, |app| {
+                activated = Some(app);
+                true
+            });
+            assert_eq!(activated, want);
+        }
     }
 
     /// Each hop of the walk is the OS table's real answer: a child it is asked

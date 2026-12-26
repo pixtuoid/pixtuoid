@@ -113,7 +113,9 @@ pub(crate) fn paint_connection_panel(
         if wrapped.len() <= room {
             wrapped
         } else {
-            scroll(res)
+            // ratatui drops the line breaks of a row (ratatui-core-0.1.2
+            // `text/span.rs:314`), so they go first, as spaces.
+            scroll(&crate::strip_control_chars(res))
         }
     } else if let Some((row, live)) = rows.get(selected) {
         scroll(&if let Some(op) = live.in_flight {

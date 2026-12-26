@@ -541,15 +541,16 @@ fn install_target_round_trips_every_registered_target() {
                         .1
                 };
                 let restart = Some(target::RESTART_STEP);
-                assert_eq!(step("kimi"), restart, "hook-only, loads at start");
+                assert_eq!(step("codewhale"), restart, "hook-only, loads at start");
                 assert_eq!(step("claude"), restart, "a plugin it loads at start");
+                assert_eq!(step("kimi"), None, "applies a saved config at once");
                 assert_eq!(step("jcode"), None, "re-reads a changed config");
                 assert_eq!(step("opencode"), None, "watches its plugin dir");
                 assert_eq!(step("hermes"), None, "the connect reloads it");
                 let codex = step("codex").expect("its trust prompt");
                 assert!(codex.contains("Hooks need review"), "{codex}");
                 let dsh = step("dsh").expect("its web profile");
-                assert!(dsh.contains("web profile"), "{dsh}");
+                assert!(dsh.contains("except web"), "{dsh}");
                 assert_eq!(step("openclaw"), None, "its gateway applies the write");
             });
         },
@@ -812,6 +813,27 @@ fn verify_target_flags_a_missing_shim_binary() {
         )]
     );
     assert!(v.by_hand.is_empty(), "{:?}", v.by_hand);
+}
+
+/// A folder's mode carries execute bits too, so only asking for a file tells it
+/// from a program.
+#[test]
+fn verify_target_flags_a_folder_given_as_the_shim() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let cfg = tmp.path().join("settings.json");
+    let folder = tmp.path().join("bin");
+    std::fs::create_dir(&folder).unwrap();
+    install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(folder.clone())).unwrap();
+    let v = temp_env::with_var(io::HOOK_OVERRIDE_ENV, Some(&folder), || {
+        verify_installed(&CLAUDE_FILE, &cfg)
+    });
+    assert_eq!(
+        v.issues,
+        [format!(
+            "shim binary missing: {}",
+            crate::display_path(&folder)
+        )]
+    );
 }
 
 // A DIRECTORY exists, so read_config's missing-file early-Ok doesn't apply.
@@ -3125,6 +3147,18 @@ fn antigravity_reports_what_agy_lists() {
         assert!(is_registered().is_err());
         uninstall_target(&ANTIGRAVITY, None).unwrap();
         assert!(!is_registered().unwrap(), "disconnected");
+    });
+}
+
+/// A launch asks before it draws, so a hung `agy` holds the office no longer than a check.
+#[cfg(unix)]
+#[test]
+fn antigravity_gives_up_on_an_agy_that_never_answers() {
+    with_fake_hosts(|fake| {
+        std::fs::write(fake.join("agy"), "#!/bin/sh\nexec sleep 600\n").unwrap();
+        let e = (ANTIGRAVITY.host().unwrap().is_registered)().unwrap_err();
+        let limit = format!("did not finish within {:?}", io::CHECK_LIMIT);
+        assert!(format!("{e:#}").contains(&limit), "{e:#}");
     });
 }
 
