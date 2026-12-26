@@ -127,7 +127,6 @@ impl ActionRequest {
         if let Key::Tool { name, calls } = &mut self.key
             && p.tool_name == Some(name.as_ref())
             && p.own == self.turns.as_ref().map(|t| &t.own)
-            && !calls.contains(p.call)
         {
             calls.push(Arc::clone(p.call));
         }
@@ -616,6 +615,21 @@ mod tests {
             ("a member's end", named(), Seen::End(Some("x")), true),
             ("a non-member's end", named(), Seen::End(Some("y")), false),
             ("a bound member's end", bound(), Seen::End(Some("x")), true),
+            (
+                "another call's end, before its tool's own call is known",
+                raised(vec![], raise(None, Some("Bash"), HOOK)),
+                Seen::End(Some("y")),
+                false,
+            ),
+            (
+                "the end of one of its tool's two calls",
+                raised(
+                    vec![("x", Some("Bash"), HOOK), ("y", Some("Bash"), HOOK)],
+                    raise(None, Some("Bash"), HOOK),
+                ),
+                Seen::End(Some("x")),
+                false,
+            ),
             (
                 "the end of the call that dispatched a member",
                 raised(
