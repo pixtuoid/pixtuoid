@@ -428,10 +428,18 @@ mod controller_tests {
         k.c.handle().no_output.store(true, Ordering::Relaxed);
         k.c.tick(t0);
         let flash = Duration::from_millis(FLASH_MS as u64);
+        let ms = Duration::from_millis(1);
         let shown = t0 + flash;
         assert!(k.c.no_output(shown), "a hidden window's tick keeps it");
-        assert!(k.c.no_output(shown + flash - Duration::from_millis(1)));
-        assert!(!k.c.no_output(shown + flash));
+        // A retry fails too, with the first warning still up.
+        k.c.handle().no_output.store(true, Ordering::Relaxed);
+        let again = shown + flash - ms;
+        assert!(k.c.no_output(again));
+        assert!(
+            k.c.no_output(again + flash - ms),
+            "it gets a second of its own"
+        );
+        assert!(!k.c.no_output(again + flash));
     }
 
     /// A config the save refuses to rewrite fails each save, which says so.
