@@ -198,7 +198,7 @@ impl SkyTones {
         let twilight_a = theme.lighting.twilight_a;
         let twilight_b = theme.lighting.twilight_b;
 
-        let warm = golden_hour(sky) * TWILIGHT_SHARE;
+        let warm = sky.twilight() * TWILIGHT_SHARE;
         let glass_horizon = night_a.mix(day_a, exterior).mix(twilight_a, warm);
         let glass_zenith = night_b.mix(day_b, exterior).mix(twilight_b, warm);
 
@@ -375,7 +375,7 @@ fn glass_veil(w: Weather) -> Option<(Rgb, f32)> {
 /// scatter that keeps fog reading as fog after dark.
 const NIGHT_VEIL_MIN: f32 = 0.35;
 
-/// How far a full golden hour takes the sky to the theme's twilight colours.
+/// How far a full [`Sky::twilight`] takes the sky to the theme's twilight colours.
 const TWILIGHT_SHARE: f32 = 0.5;
 
 /// How much of a weather VEIL's own colour the frame's sky brings up (0..1).
@@ -385,12 +385,6 @@ const TWILIGHT_SHARE: f32 = 0.5;
 /// colour does too), and folding them in would darken a stormy noon twice.
 fn veil_lum(e: &SkyBody) -> f32 {
     NIGHT_VEIL_MIN + (1.0 - NIGHT_VEIL_MIN) * e.lum.clamp(0.0, 1.0)
-}
-
-/// How strongly the low sun colours `sky` and its clouds, 0..=1: its twilight,
-/// as far as the weather lets the disc through.
-pub(crate) fn golden_hour(sky: &Sky) -> f32 {
-    sky.twilight() * sky.transmission().disc
 }
 
 /// How brightly the star field would show this frame, before [`STAR_MIN`]'s

@@ -886,14 +886,16 @@ impl Sky {
         self.nightfall
     }
 
-    /// How much of dawn's or dusk's colour the sky holds, 0..=1: all of it with
-    /// the sun on the horizon, none at noon or once night has fallen. Never off
-    /// the moon, which is as warm when it is down.
+    /// How much of dawn's or dusk's colour the sky holds, 0..=1, as far as the
+    /// weather lets the disc through: all of it with the sun on the horizon, fading
+    /// by noon on one side and through [`nightfall`] on the other. Never off the
+    /// moon, which is as warm when it is down.
     pub(crate) fn twilight(&self) -> f32 {
-        match self.body.kind {
+        let afterglow = match self.body.kind {
             BodyKind::Sun => self.body.warmth,
             BodyKind::Moon => 1.0 - self.nightfall,
-        }
+        };
+        afterglow * self.transmission().disc
     }
 
     /// The lightning envelope at this instant: its strike's level, or 0.

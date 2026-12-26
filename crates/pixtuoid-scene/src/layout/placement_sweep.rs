@@ -2263,8 +2263,8 @@ fn seen_from(l: &SceneLayout, west: u16, from: u16, hung: Hung) -> [(&'static st
         .filter(|f| hung == Hung::Kept || !hangs_from_the_inset(f.kind))
         .map(|f| {
             let kind = match f.kind {
-                // An exit sign no room is left for takes its number from the
-                // pieces after it.
+                // Where the insets leave no room for an exit sign, each wall piece
+                // after it is numbered one lower.
                 FixtureKind::Wall { kind, .. } => FixtureKind::Wall { item: 0, kind },
                 kind => kind,
             };

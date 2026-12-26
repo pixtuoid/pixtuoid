@@ -330,7 +330,7 @@ impl OutsideCache {
         weather: GlassWeather,
     ) -> Views {
         let drawn = OutsideKey::of(moment, wall, density, weather);
-        let glass = crate::clouds::Glass::of(&drawn.wall);
+        let glass = crate::clouds::WindowRun::of(&drawn.wall);
         if let Some(last) = &self.last
             && last.key == drawn
         {
@@ -412,7 +412,7 @@ impl Outside {
             sky: SkyView::of(&outlook, wall, theme),
             clouds: crate::clouds::Clouds::of(
                 &outlook,
-                &crate::clouds::Glass::of(wall),
+                &crate::clouds::WindowRun::of(wall),
                 density,
                 &panes,
                 clouds,
@@ -520,9 +520,7 @@ pub(crate) mod tests {
             }
         }
         assert!(
-            skies
-                .iter()
-                .any(|s| crate::atmosphere::golden_hour(&s.sky) > 0.1),
+            skies.iter().any(|s| s.sky.twilight() > 0.1),
             "the sweep reaches a sunset's colours"
         );
         skies

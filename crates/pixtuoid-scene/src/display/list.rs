@@ -359,9 +359,8 @@ pub fn fingerprint_hasher() -> impl std::hash::Hasher {
 }
 
 /// How a piece takes the room's light, which the cutaway's emission pass
-/// reads. The classic paints its lights over everything they fall on, the
-/// glass included, so the two looks light a window alike
-/// (`the_neon_halo_lifts_the_window_glass_it_falls_on`).
+/// reads. The classic paints its windows before its lights, so the two looks
+/// light a window alike (`the_neon_halo_lifts_the_window_glass_it_falls_on`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Emits<'a> {
     /// A window. What its glass shows ([`WindowView::shows`]) is its own light,

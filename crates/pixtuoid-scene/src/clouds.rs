@@ -689,6 +689,12 @@ impl Lighting {
             tones: [tone(0), tone(1), tone(2)],
         }
     }
+
+    /// The light's direction on a mass lit from `lit_from`.
+    fn toward(&self, lit_from: f32) -> (f32, f32) {
+        let (lean, down) = self.dir;
+        ((2.0 * lit_from - 1.0) * lean, down)
+    }
 }
 
 /// A strike: where its light gathers, and its bolt.
@@ -866,16 +872,16 @@ impl CloudCache {
     }
 }
 
-/// The glass a deck hangs over, in units.
+/// The run of windows a deck hangs over, in units.
 #[derive(Debug)]
-pub(crate) struct Glass {
+pub(crate) struct WindowRun {
     pub(crate) span: u16,
     pub(crate) h: u16,
-    /// The columns of its run the windows' bays span, which the sky's bodies cross.
+    /// The columns of it the windows' bays span, which the sky's bodies cross.
     pub(crate) bays: Range<u16>,
 }
 
-impl Glass {
+impl WindowRun {
     pub(crate) fn of(wall: &crate::outside::Wall) -> Self {
         let (run, h) = wall.glass();
         let bays = wall.bays_span();
@@ -925,7 +931,7 @@ impl Clouds {
         };
         let light = LightKey {
             night: quantize(night, LIGHT_STEPS),
-            sunset: quantize(crate::atmosphere::golden_hour(sky), LIGHT_STEPS),
+            sunset: quantize(sky.twilight(), LIGHT_STEPS),
             heaviness: quantize(weather.lerp(Element::Cloud, heaviness), LIGHT_STEPS),
             storm: quantize(weather.share(Element::Cloud, Weather::Storm), LIGHT_STEPS),
         };
@@ -938,7 +944,7 @@ impl Clouds {
 
     /// The clouds of `sky`, `secs` into their drift, their masses not yet
     /// drawn, and each mass with the key its bands are drawn under.
-    fn plan(sky: &Sky, secs: f64, glass: &Glass, d: Density) -> (Self, Vec<(Mass, RasterKey)>) {
+    fn plan(sky: &Sky, secs: f64, glass: &WindowRun, d: Density) -> (Self, Vec<(Mass, RasterKey)>) {
         let (span, glass_h) = (glass.span, glass.h);
         let (span_f, glass_h_f) = (f32::from(span), f32::from(glass_h));
         let weather = sky.weather();
@@ -1016,7 +1022,7 @@ impl Clouds {
     /// afresh.
     pub(crate) fn of(
         outlook: &crate::atmosphere::Outlook,
-        glass: &Glass,
+        glass: &WindowRun,
         d: Density,
         panes: &[Range<u16>],
         cache: &mut CloudCache,
@@ -1052,7 +1058,12 @@ impl Clouds {
     /// it does. Its budget is a frame's, so every painted frame calls it.
     /// A mass's `lit_from` steps on its own as it passes the sun or moon, so the
     /// frame that step lands in draws it.
-    pub(crate) fn draw_ahead(moment: &Moment, glass: &Glass, d: Density, cache: &mut CloudCache) {
+    pub(crate) fn draw_ahead(
+        moment: &Moment,
+        glass: &WindowRun,
+        d: Density,
+        cache: &mut CloudCache,
+    ) {
         let _ahead = tracing::trace_span!("clouds.ahead").entered();
         let mut budget = if std::mem::take(&mut cache.warming) {
             usize::MAX
@@ -1382,13 +1393,12 @@ impl Clouds {
         let (nx, ny, nz) = (-gx, -gy, RELIEF);
         let nn = (nx * nx + ny * ny + nz * nz).sqrt();
         let Lighting {
-            dir: (lean, mut ly),
             z: mut lz,
             rim,
             occlude,
             ..
         } = self.lighting;
-        let mut lx = (2.0 * m.lit_from - 1.0) * lean;
+        let (mut lx, mut ly) = self.lighting.toward(m.lit_from);
         if self.diffuse {
             // a heavy deck hides the sky body: the light is diffuse, from above
             (lx, ly, lz) = (lx * DIFFUSE_SIDE, DIFFUSE_FROM.0, DIFFUSE_FROM.1);
@@ -1762,7 +1772,7 @@ mod tests {
     /// One pane the run's width: a strike may fall anywhere over it.
     const WHOLE_RUN: Range<u16> = 0..SPAN;
     const RUN: &[Range<u16>] = std::slice::from_ref(&WHOLE_RUN);
-    const GLASS: Glass = Glass {
+    const GLASS: WindowRun = WindowRun {
         span: SPAN,
         h: GLASS_H,
         // The door's slot, east of the last window, is run without a bay.
@@ -1939,7 +1949,7 @@ mod tests {
                 .take(1)
                 .collect(),
         };
-        let glass = Glass::of(&wall());
+        let glass = WindowRun::of(&wall());
         for motion in [Motion::Full, Motion::Calm] {
             for (start, policy, length) in windows {
                 let timing = |n: u32| motion.timing(start - AHEAD + PAINT_FRAME * n);
@@ -1978,10 +1988,8 @@ mod tests {
                         .filter(|&key| !cache.clouds.holds(key))
                         .partition(|&key| {
                             (before.iter()).any(|&b| {
-                                RasterKey {
-                                    lit_from: key.lit_from,
-                                    ..b
-                                } == key
+                                let lit_from = key.lit_from;
+                                b.lit_from != lit_from && RasterKey { lit_from, ..b } == key
                             })
                         });
                     let drawn = draws(|| {
@@ -2456,9 +2464,8 @@ mod tests {
             if c.diffuse || c.lighting.rim <= 0.01 {
                 continue;
             }
-            let (lean, ly) = c.lighting.dir;
             for m in &c.masses {
-                let lx = (2.0 * m.lit_from - 1.0) * lean;
+                let (lx, ly) = c.lighting.toward(m.lit_from);
                 let l = libm::hypotf(lx, ly).max(f32::EPSILON);
                 let (west, east) = m.extent();
                 let (mut x, step) = (west, 0.25);
