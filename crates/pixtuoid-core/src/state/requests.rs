@@ -69,6 +69,8 @@ pub(crate) struct Raise<'a> {
     pub(crate) parent: Option<&'a str>,
     /// The CLI's own reviewer may decide it.
     pub(crate) reviewer_may_decide: bool,
+    /// What it asks, in the wire's words.
+    pub(crate) reason: Option<&'a str>,
 }
 
 /// The calls a raise holds on, its members, by the strongest key its wire gives.
@@ -107,6 +109,7 @@ struct ActionRequest {
     key: Key,
     turns: Option<CallTurns>,
     reviewer_may_decide: bool,
+    reason: Option<Arc<str>>,
 }
 
 impl ActionRequest {
@@ -188,8 +191,8 @@ impl ActionRequest {
 }
 
 /// Every agent's open requests. An agent waits while it has an entry, which its
-/// slot's `RequiresAction` shows: until an event answers the last of them, or
-/// the slot goes.
+/// slot's `RequiresAction` shows with the newest one's reason: until an event
+/// answers the last of them, or the slot goes.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ActionRequests {
     open: HashMap<AgentId, Vec<ActionRequest>>,
@@ -199,6 +202,11 @@ impl ActionRequests {
     /// Whether `id` waits.
     pub(crate) fn contains(&self, id: &AgentId) -> bool {
         self.open.contains_key(id)
+    }
+
+    /// What the newest of `id`'s requests asks.
+    pub(crate) fn reason(&self, id: &AgentId) -> Option<Arc<str>> {
+        self.open.get(id)?.last()?.reason.clone()
     }
 
     /// `id` raised a request over `calls`.
@@ -212,6 +220,7 @@ impl ActionRequests {
                     .is_none_or(|standing| standing == runs)
             });
         }
+        let reason = raise.reason.map(Arc::from);
         let key = match (raise.call, raise.tool_name) {
             (Some(call), _) => Key::Call {
                 call: Arc::from(call),
@@ -221,15 +230,18 @@ impl ActionRequests {
                 name: Arc::from(name),
                 calls: Vec::new(),
             },
-            // Claude Code's `Notification` repeats the prompt its
-            // `PermissionRequest` raised (`claude_code/fixtures/permission-hermetic`).
-            // Kept, it would wait past that prompt's answer, for the agent's next
-            // start.
-            (None, None) if !open.is_empty() => return,
-            // A deduction, not a key, so it draws only from the calls seen on
-            // its transport: the other's copy of a queued call can land while
-            // the human still decides (#951).
             (None, None) => {
+                // Claude Code's `Notification` repeats the prompt its
+                // `PermissionRequest` raised, and alone has its text
+                // (`claude_code/fixtures/permission-hermetic`). Kept, it would
+                // wait past that prompt's answer, for the agent's next start.
+                if let Some(newest) = open.last_mut() {
+                    newest.reason = reason;
+                    return;
+                }
+                // A deduction, not a key, so it draws only from the calls seen on
+                // its transport: the other's copy of a queued call can land while
+                // the human still decides (#951).
                 let own = raise.turns.map(|t| &t.own);
                 let mut seen_here = calls.pending_in(&id, own).filter(|p| p.seen_on(raise.from));
                 let first = seen_here.next();
@@ -244,6 +256,7 @@ impl ActionRequests {
             key,
             turns: raise.turns.cloned(),
             reviewer_may_decide: raise.reviewer_may_decide,
+            reason,
         };
         calls.pending(&id).for_each(|p| req.join(&p));
         open.push(req);
@@ -373,6 +386,7 @@ mod tests {
             from,
             parent: None,
             reviewer_may_decide: false,
+            reason: None,
         }
     }
 

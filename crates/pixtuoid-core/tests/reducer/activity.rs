@@ -2309,7 +2309,8 @@ fn a_cc_prompt_holds_its_tools_pending_call() {
 }
 
 /// An MCP server's form names no call, so another call's prompt and end leave
-/// its wait, until the agent works again.
+/// its wait, until the agent works again. The slot says what the newest one
+/// asks, in Claude Code's own words once its `Notification` brings them.
 #[test]
 fn a_cc_form_outlasts_another_calls_prompt() {
     use serde_json::json;
@@ -2319,24 +2320,29 @@ fn a_cc_form_outlasts_another_calls_prompt() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     start_at(&mut r, &mut scene, id, t0);
     let bash = json!({"tool_use_id": "t1"});
+    let notice = |kind: &str, message: &str| json!({"notification_type": kind, "message": message});
+    let asking = |text: &str| ActivityState::RequiresAction {
+        reason: Some(text.into()),
+    };
     for (event, extra) in [
         ("PreToolUse", bash.clone()),
         (
             "PreToolUse",
             json!({"tool_name": "mcp__forms__ask", "tool_use_id": "m1"}),
         ),
-        (
-            "Notification",
-            json!({"notification_type": "elicitation_dialog"}),
-        ),
+        ("Notification", notice("elicitation_dialog", "the form")),
         ("PermissionRequest", json!({})),
-        ("PostToolUse", bash),
+        ("Notification", notice("permission_prompt", "the command")),
     ] {
         feed(&mut r, &mut scene, cc_hook(event, extra), t0);
     }
-    assert!(requires_action(&scene, id), "the form still waits");
+    assert_eq!(scene.agents[&id].state, asking("the command"));
+    let later = t0 + Duration::from_secs(1);
+    feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), later);
+    assert_eq!(scene.agents[&id].state, asking("the form"));
+    assert_eq!(scene.agents[&id].state_started_at, t0, "it waits on");
     let next = json!({"tool_use_id": "t2"});
-    feed(&mut r, &mut scene, cc_hook("PreToolUse", next), t0);
+    feed(&mut r, &mut scene, cc_hook("PreToolUse", next), later);
     assert!(!requires_action(&scene, id));
 }
 

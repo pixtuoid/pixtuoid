@@ -397,6 +397,24 @@ impl Reducer {
         from: Transport,
     ) {
         let id = event.agent_id();
+        self.dispatch(scene, event, now, from);
+        // The event can answer the newest request and leave an older one: the slot
+        // then says what that one asks, and its clock runs on with the wait.
+        if let Some(slot) = scene.agents.get_mut(&id)
+            && let ActivityState::RequiresAction { reason } = &mut slot.state
+        {
+            *reason = self.corr.action_requests.reason(&id);
+        }
+    }
+
+    fn dispatch(
+        &mut self,
+        scene: &mut SceneState,
+        event: AgentEvent,
+        now: SystemTime,
+        from: Transport,
+    ) {
+        let id = event.agent_id();
         let Preprocessed::Dispatch {
             observed,
             delegated,
@@ -494,7 +512,6 @@ impl Reducer {
                 self.apply_user_action_request(
                     scene,
                     agent_id,
-                    reason.as_deref(),
                     Raise {
                         call: tool_use_id.as_deref(),
                         tool_name: tool_name.as_deref(),
@@ -502,6 +519,7 @@ impl Reducer {
                         from,
                         parent: parent_tool_use_id.as_deref(),
                         reviewer_may_decide,
+                        reason: reason.as_deref(),
                     },
                     now,
                 );
@@ -1016,7 +1034,6 @@ impl Reducer {
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
-        reason: Option<&str>,
         raise: Raise<'_>,
         now: SystemTime,
     ) {
@@ -1026,10 +1043,9 @@ impl Reducer {
             if raise.reviewer_may_decide && reviewed {
                 return;
             }
-            self.corr
-                .action_requests
-                .raise(agent_id, raise, &self.corr.calls);
-            fsm::enter_requires_action(slot, reason.map(Arc::<str>::from), now);
+            let requests = &mut self.corr.action_requests;
+            requests.raise(agent_id, raise, &self.corr.calls);
+            fsm::enter_requires_action(slot, requests.reason(&agent_id), now);
         }
     }
 

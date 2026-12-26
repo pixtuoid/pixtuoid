@@ -1681,7 +1681,7 @@ mod turn_property {
                 },
                 Ev::Raise { call: c, turn } => AgentEvent::user_action_request(
                     id(),
-                    Some("permission".into()),
+                    Some(format!("{self:?}")),
                     RequestKeys {
                         tool_use_id: c.as_ref().map(call),
                         turn: turn.map(TurnKey::Seq),
@@ -1742,9 +1742,15 @@ mod turn_property {
         if open.is_some() && *state == ActivityState::Idle {
             return Err(format!("after {ev:?}: Idle with turn {open:?} open"));
         }
-        let waits = r.corr.action_requests.contains(&id());
-        if matches!(state, ActivityState::RequiresAction { .. }) != waits {
-            return Err(format!("after {ev:?}: {state:?}, a request open: {waits}"));
+        let requests = &r.corr.action_requests;
+        let waits = (requests.contains(&id())).then(|| ActivityState::RequiresAction {
+            reason: requests.reason(&id()),
+        });
+        let shown = matches!(state, ActivityState::RequiresAction { .. }).then(|| state.clone());
+        if shown != waits {
+            return Err(format!(
+                "after {ev:?}: {state:?}, its requests say {waits:?}"
+            ));
         }
         if open != oracle.open() {
             return Err(format!(
