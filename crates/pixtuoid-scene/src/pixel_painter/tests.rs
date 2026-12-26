@@ -6675,11 +6675,12 @@ fn light_and_shadows_fall_on_the_rugs() {
     assert!(missing.is_empty(), "stopped at a rug's edge: {missing:?}");
 }
 
-/// A desk lamp never darkens the floor its pool falls on: at night, on a
-/// vacant floor's dimmed lights and on a working floor's full ones, bare floor
-/// in its reach is at least as light as with the room's lights off.
+/// A desk lamp lights the desk it stands on and never darkens the floor its pool
+/// falls on: at night, on a vacant floor's dimmed lights and on a working floor's
+/// full ones, bare floor in its reach is at least as light as with the room's
+/// lights off.
 #[test]
-fn a_desk_lamp_only_brightens_the_floor_it_falls_on() {
+fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
     let pack = crate::pack::test_office();
     let theme = crate::theme::theme_by_name("normal").expect("normal theme");
     let layout = SceneLayout::compute(crate::layout::Viewport::full(192, 160), None, 0)
@@ -6709,6 +6710,7 @@ fn a_desk_lamp_only_brightens_the_floor_it_falls_on() {
         paint_empty_office(&layout, &pack, theme, night, &frame)
     };
     let unlit = paint(0.0);
+    let desk = crate::layout::desk_furniture_def().visual;
     for indoor_scale in [crate::floor::VacancyDim::MIN_LEVEL, 1.0] {
         let lamps = Lights::of(
             &layout,
@@ -6744,5 +6746,13 @@ fn a_desk_lamp_only_brightens_the_floor_it_falls_on() {
             pooled > 0,
             "lights at {indoor_scale}: no pool reaches the floor"
         );
+        for at in layout.home_desks.iter().map(|d| d.at) {
+            assert!(
+                (at.y..at.y + desk.h)
+                    .flat_map(|y| (at.x..at.x + desk.w).map(move |x| (x, y)))
+                    .any(|(x, y)| lit.get(x, y).lightness() > unlit.get(x, y).lightness()),
+                "lights at {indoor_scale}: the desk at {at:?} keeps its lamp's light off it"
+            );
+        }
     }
 }

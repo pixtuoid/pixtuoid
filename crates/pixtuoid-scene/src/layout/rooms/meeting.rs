@@ -174,9 +174,9 @@ impl MeetingRoom {
         })
     }
 
-    /// The pole top of its coat rack: against the wall north of its corridor
-    /// door, the base on the row above the opening. `None` where the door leaves
-    /// no wall there, or where a sofa or a piece on the wall is too near.
+    /// The pole top of its coat rack: against the wall, its base just north of the
+    /// corridor door's opening. `None` where the door leaves no wall there, or
+    /// where a sofa or a piece on the wall is too near.
     pub(crate) fn place_coat_rack(
         &self,
         doorways: &[Doorway],

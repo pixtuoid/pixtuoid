@@ -238,6 +238,7 @@ pub(crate) fn paint_frame(ctx: &mut PaintCtx<'_>, frame: &SimFrame) -> Drawn {
     paint_backdrop(ctx, &backdrop, Wash::Washed);
     wash_since(ctx.buf, &pre_floor_fixtures, look.object_wash);
 
+    // Before anything that stands, which they never light ([`Emitter::ground_only`]).
     for spill in &lights.spills {
         paint_light(ctx.buf, spill, ctx.theme.lighting.sun_spill);
     }

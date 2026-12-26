@@ -1050,8 +1050,8 @@ impl Clouds {
     /// needs and `cache` lacks, the soonest needed first: each quantized
     /// step's bands drawn a few a frame before it lands, not all in the frame
     /// it does. Its budget is a frame's, so every painted frame calls it.
-    /// Where the light falls on a mass from steps for each alone, as it passes the
-    /// sun or moon, so that mass is drawn in the frame its step lands in.
+    /// A mass's `lit_from` steps on its own as it passes the sun or moon, so the
+    /// frame that step lands in draws it.
     pub(crate) fn draw_ahead(moment: &Moment, glass: &Glass, d: Density, cache: &mut CloudCache) {
         let _ahead = tracing::trace_span!("clouds.ahead").entered();
         let mut budget = if std::mem::take(&mut cache.warming) {

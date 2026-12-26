@@ -433,7 +433,7 @@ pub(crate) struct SkyBody {
     pub(crate) azimuth: f32,
     /// Where its light comes from, on `azimuth`'s scale. The moon's eases over
     /// from the set sun's as night falls, to the rising sun's before dawn, and from
-    /// overhead as it rises and sets, so the light never jumps across.
+    /// overhead as it rises and back as it sets, so the light never jumps across.
     pub(crate) light_from: f32,
     /// 0 neutral (apex) .. 1 warm/red (horizon).
     pub(crate) warmth: f32,

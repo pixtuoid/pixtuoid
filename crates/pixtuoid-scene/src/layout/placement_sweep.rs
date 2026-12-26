@@ -198,7 +198,7 @@ fn every_swept_office_holds_its_invariants() {
     if probed < MIN_PROBED_SPRITES {
         check!(
             found,
-            the_visual_clearance_predicate_covers_what_the_sweep_says =>
+            the_visual_clearance_predicate_agrees_with_the_sweep =>
                 [format!("the sweep must reach pieces, saw {probed}")]
         );
     }
@@ -364,7 +364,7 @@ fn check_the_swept_seeds(found: &mut Found, w: u16, h: u16, seed: u64, l: &Scene
     );
     check!(
         found,
-        the_visual_clearance_predicate_covers_what_the_sweep_says(
+        the_visual_clearance_predicate_agrees_with_the_sweep(
             w,
             h,
             seed,
@@ -421,8 +421,7 @@ struct Piece {
     /// SKIP a slot whose whole sprite wouldn't fit the band, and that skip is
     /// part of the contract, not just the ground.
     visual_in_container: bool,
-    /// Whether [`SceneLayout::is_visually_clear`] keeps rests out from under it,
-    /// held to it by [`the_visual_clearance_predicate_covers_what_the_sweep_says`].
+    /// Whether [`SceneLayout::is_visually_clear`] keeps rests out from under it.
     opaque: bool,
     /// Pieces sharing a group id are ONE physical cluster, exempt from the
     /// pairwise-overlap invariant WITHIN the group. The harness's one exemption
@@ -1963,12 +1962,12 @@ fn scatter_plants_keep_obstacle_clearance_and_survive_by_sliding(
     v
 }
 
-/// `is_visually_clear`'s completeness against the already-compile-forced
-/// enumeration. Its no-`..` destructure catches a new COLLECTION; this catches a
-/// member of an existing one read with the wrong anchor, kind or size — the class
-/// that shipped incomplete twice (lounge + the runtime-sized kinds, then the
-/// free-standing whiteboard).
-fn the_visual_clearance_predicate_covers_what_the_sweep_says(
+/// Holds `is_visually_clear` to each piece's `opaque`, both ways. Its no-`..`
+/// destructure catches a new COLLECTION; this catches a member of an existing
+/// one read with the wrong anchor, kind or size — the class that shipped
+/// incomplete twice (lounge + the runtime-sized kinds, then the free-standing
+/// whiteboard).
+fn the_visual_clearance_predicate_agrees_with_the_sweep(
     w: u16,
     h: u16,
     seed: u64,

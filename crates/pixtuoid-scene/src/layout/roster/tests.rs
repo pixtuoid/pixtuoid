@@ -767,7 +767,7 @@ fn no_meeting_furniture_or_plant_blocks_a_doorway() {
     assert!(met > 0, "the sweep met a doorway");
 }
 
-/// A coat rack stands on the row above the corridor door's opening, too near the
+/// A coat rack stands just north of the corridor door's opening, too near the
 /// wall for a figure to pass between.
 #[test]
 fn the_coat_rack_stands_beside_the_corridor_door() {
