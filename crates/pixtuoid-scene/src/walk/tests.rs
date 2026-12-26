@@ -87,7 +87,7 @@ use crate::pose::{
     WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms, seated_dwell_ms, stale_resume_gap_ms,
     takes_trip,
 };
-use pixtuoid_core::state::ActivityState;
+use pixtuoid_core::state::{ActivityState, FloorDesk};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -199,7 +199,7 @@ impl<R: Router> WanderRig<R> {
         }
     }
 
-    fn advance(&mut self, now: SystemTime) {
+    fn advance(&mut self, now: SystemTime) -> Drawn {
         let desk = self
             .layout
             .home_desk_of(&self.slot)
@@ -214,7 +214,8 @@ impl<R: Router> WanderRig<R> {
                 motion: self.route.motion,
             },
             &mut self.route.walks,
-        );
+        )
+        .0
     }
 
     fn state(&self) -> &WalkState {
@@ -510,6 +511,41 @@ fn a_leg_is_timed_over_the_path_it_is_drawn_on() {
         );
         assert!(!leg.arrived(duration_ms), "{path:?}: it pauses there");
         assert!(leg.arrived(leg.profile.total_ms()), "{path:?}");
+    }
+}
+
+/// The desk moves under a leg while the layout stays: the leg is still drawn the
+/// way it set off on.
+#[test]
+fn a_leg_keeps_its_way_when_the_desk_moves() {
+    let slot = AgentSlot {
+        agent_id: trip_agent("desk"),
+        ..idle_slot("/dummy", t0())
+    };
+    let mut rig = WanderRig::new(slot, Straight);
+    let mut now = t0();
+    rig.advance(now);
+    for (dwell, walk, desk) in [
+        (PhaseKind::Seated, PhaseKind::WalkingOut, 1),
+        (PhaseKind::AtWaypoint, PhaseKind::WalkingBack, 2),
+    ] {
+        now = rig.advance_until_leaves(now, dwell, 60_000);
+        let wander = &rig.state().wander;
+        let (WanderPhase::WalkingOut(leg) | WanderPhase::WalkingBack(leg)) = wander.phase.clone()
+        else {
+            panic!("no leg after {dwell:?}");
+        };
+        let set_off = wander.phase_started_at;
+        rig.slot.desk = Some(FloorDesk::new(0, desk));
+        now += Duration::from_millis(leg.profile.duration_ms / 2);
+        let drawn = rig.advance(now);
+        let elapsed_ms = crate::anim::elapsed_ms(now, set_off);
+        assert_eq!(
+            drawn.pose,
+            Drawn::walking(&leg, elapsed_ms).pose,
+            "{walk:?}"
+        );
+        now = rig.advance_until_leaves(now, walk, 20_000);
     }
 }
 

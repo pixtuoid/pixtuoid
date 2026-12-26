@@ -315,10 +315,9 @@ impl WanderState {
     }
 }
 
-/// Advance the wander state machine by one frame for the given idle agent, and
-/// draw it; beside that, when a dwell's phase ends and its next leg sets off,
-/// drawn as begun then, or `None` while a leg is walked and under a tier no leg
-/// takes time.
+/// Advance the wander state machine by one frame for the given idle agent.
+/// Returns its draw, and the instant its dwell ends, from which its next leg is
+/// drawn: `None` while a leg is walked, and under a tier no leg takes time.
 ///
 /// Transitions run ONLY when `now > wander.last_advanced_at`; otherwise the pose
 /// is computed from the existing phase WITHOUT mutating any wander field, so a

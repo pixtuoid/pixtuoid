@@ -1487,7 +1487,7 @@ fn desk_sitter_feet_row_is_its_sort_row_on_the_documented_side_of_the_desk() {
             for w in [CHARACTER_SPRITE_W, 10] {
                 let seat = Seat::at_desk(desk, facing, crate::layout::BARE_OFFICE);
                 assert_eq!(
-                    seat.render_top_left(w).y + crate::layout::WALKING_Y_OFF,
+                    seat.render_top_left(w).y + crate::layout::UPRIGHT_Y_OFF,
                     seat.sort_row(),
                     "{facing:?}: the sitter's feet row must BE the row they sort on"
                 );
@@ -4772,7 +4772,7 @@ fn an_upright_occupant_sorts_on_the_row_their_sprite_bottoms_out_on() {
         }
         let seat = Seat::at_waypoint(kind, stand, Facing::South);
         assert_eq!(
-            seat.render_top_left(w).y + crate::layout::WALKING_Y_OFF,
+            seat.render_top_left(w).y + crate::layout::UPRIGHT_Y_OFF,
             seat.sort_row(),
             "{kind:?}: an upright occupant's feet row must BE the row they sort on"
         );

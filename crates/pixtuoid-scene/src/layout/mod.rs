@@ -20,7 +20,7 @@ mod windows;
 pub(crate) use compute::PANTRY_COUNTER_LARGE_W;
 pub use compute::min_layout_size;
 pub(crate) use decor::{
-    DwellWindow, SEAT_RENDER_Y_OFF, WALKING_Y_OFF, desk_furniture_def, desk_seat_row,
+    DwellWindow, SEAT_RENDER_Y_OFF, UPRIGHT_Y_OFF, desk_furniture_def, desk_seat_row,
     desk_walk_anchor_facing, seated_foot_cell, upright_top_left,
 };
 pub use decor::{

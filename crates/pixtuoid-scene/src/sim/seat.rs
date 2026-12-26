@@ -61,7 +61,7 @@ pub(crate) struct Seat {
     kind: SeatKind,
     /// The cell the SPRITE renders on — a visitor's ([`Self::of_visitor`]), a
     /// desk's walk anchor. NOT the settle foot-cell `settle_seat` matches on,
-    /// which for a couch/sofa/chair is `WALKING_Y_OFF - SEAT_RENDER_Y_OFF`
+    /// which for a couch/sofa/chair is `UPRIGHT_Y_OFF - SEAT_RENDER_Y_OFF`
     /// further south; constructing a `Seat` from that shifts top-left and sort row.
     pos: Point,
     /// Which way the SITTER looks, decoupled from the side they approached from.

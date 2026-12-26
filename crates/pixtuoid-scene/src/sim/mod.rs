@@ -27,7 +27,7 @@ use crate::creatures::{
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
-use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, WALKING_Y_OFF, upright_top_left};
+use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, UPRIGHT_Y_OFF, upright_top_left};
 use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
 use crate::pose::{self, Pose};
@@ -1045,7 +1045,7 @@ pub(crate) fn resolve_characters(
                         sort_row: if held {
                             IN_HAND_ROW
                         } else {
-                            top_left.y + WALKING_Y_OFF
+                            top_left.y + UPRIGHT_Y_OFF
                         },
                         anim_name: Piece::Standing,
                         frame_idx: 0,
@@ -1096,7 +1096,7 @@ pub(crate) fn resolve_characters(
                         agent_idx,
                         sort_row: match settle {
                             Some(seat) => seat.sort_row(),
-                            None => walker_top_left.y + WALKING_Y_OFF,
+                            None => walker_top_left.y + UPRIGHT_Y_OFF,
                         },
                         anim_name,
                         frame_idx: frame,

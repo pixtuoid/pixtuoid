@@ -1619,7 +1619,7 @@ impl Hand {
         let tl = self.drawn.expect("drawn to be lifted");
         let at = Point {
             x: tl.x + crate::layout::CHARACTER_SPRITE_W / 2,
-            y: tl.y + crate::layout::WALKING_Y_OFF,
+            y: tl.y + crate::layout::UPRIGHT_Y_OFF,
         };
         self.grip(crate::interact::Gesture::Lift {
             figure: crate::interact::Figure::Agent(self.id),
@@ -1662,7 +1662,7 @@ impl Hand {
         let tl = self.drawn.expect("drawn");
         Point {
             x: tl.x + crate::layout::CHARACTER_SPRITE_W / 2,
-            y: tl.y + crate::layout::WALKING_Y_OFF,
+            y: tl.y + crate::layout::UPRIGHT_Y_OFF,
         }
     }
 
