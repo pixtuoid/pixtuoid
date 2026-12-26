@@ -254,6 +254,7 @@ mod tests {
         let t0 = Instant::now();
         for (minimized, held) in [(Some(true), true), (Some(false), false), (None, false)] {
             let mut clock = FrameClock::new(t0);
+            clock.set_occluded(!held, t0);
             clock.set_minimized(minimized, t0);
             assert_eq!(clock.occluded(), held, "{minimized:?}");
         }
