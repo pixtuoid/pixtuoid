@@ -250,13 +250,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_window_known_to_be_minimized_is_held_back() {
+    fn only_a_window_known_to_be_minimized_counts_as_occluded() {
         let t0 = Instant::now();
-        for (minimized, held) in [(Some(true), true), (Some(false), false), (None, false)] {
+        for (minimized, occluded) in [(Some(true), true), (Some(false), false), (None, false)] {
             let mut clock = FrameClock::new(t0);
-            clock.set_occluded(!held, t0);
+            clock.set_occluded(!occluded, t0);
             clock.set_minimized(minimized, t0);
-            assert_eq!(clock.occluded(), held, "{minimized:?}");
+            assert_eq!(clock.occluded(), occluded, "{minimized:?}");
         }
     }
 

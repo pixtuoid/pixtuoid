@@ -113,7 +113,8 @@ pub(crate) struct AudioController {
     /// When the `♩ N%` readout was armed. Doubles as the debounce clock: the
     /// volume save is queued once this window elapses.
     flash_at: Option<std::time::Instant>,
-    /// When the audio thread last ended for want of an output.
+    /// When a frame first told of the audio thread's last end for want of an
+    /// output.
     no_output_at: Option<std::time::Instant>,
 }
 
@@ -186,19 +187,21 @@ impl AudioController {
         flashing(self.flash_at, now).then_some(self.ui.volume)
     }
 
-    /// Whether to warn that sound was wanted and no output played it.
-    pub(crate) fn no_output(&self, now: std::time::Instant) -> bool {
+    /// Whether to warn that sound was wanted and no output played it. Only a
+    /// frame about to be drawn asks: that starts the warning's time, which a
+    /// hidden window would use up unseen.
+    pub(crate) fn no_output(&mut self, now: std::time::Instant) -> bool {
+        if self.ui.handle.take_no_output() {
+            self.no_output_at = Some(now);
+        }
         flashing(self.no_output_at, now)
     }
 
     /// Per frame: flush the debounced volume save once its window has elapsed,
-    /// note an output gone missing, and return the `♩ N%` readout to draw.
+    /// and return the `♩ N%` readout to draw.
     pub(crate) fn tick(&mut self, now: std::time::Instant) -> Option<u8> {
         if self.volume_dirty && !flashing(self.flash_at, now) {
             self.save_volume();
-        }
-        if self.ui.handle.take_no_output() {
-            self.no_output_at = Some(now);
         }
         self.volume_flash(now)
     }
@@ -421,14 +424,13 @@ mod controller_tests {
     fn a_missing_output_is_warned_of_for_as_long_as_the_volume_readout() {
         let mut k = Ctl::new(false, 50);
         let t0 = Instant::now();
-        k.c.tick(t0);
         assert!(!k.c.no_output(t0));
         k.c.handle().no_output.store(true, Ordering::Relaxed);
         k.c.tick(t0);
-        assert!(k.c.no_output(t0));
-        let after = t0 + Duration::from_millis(FLASH_MS as u64 + 50);
-        k.c.tick(after);
-        assert!(!k.c.no_output(after));
+        let faded = Duration::from_millis(FLASH_MS as u64 + 50);
+        let shown = t0 + faded;
+        assert!(k.c.no_output(shown), "a hidden window's tick keeps it");
+        assert!(!k.c.no_output(shown + faded));
     }
 
     /// A config the save refuses to rewrite fails each save, which says so.
@@ -722,7 +724,7 @@ pub(crate) struct AudioHandle {
     /// Whether the audio thread holds an open output.
     open: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Set when the audio thread ends for want of an output, until
-    /// [`AudioController::tick`] takes it.
+    /// [`AudioController::no_output`] takes it.
     no_output: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The device thread's join handle, so [`shutdown`](Self::shutdown) can WAIT
     /// for `run_loop` to drop its `RodioSink` (the OS device close) before the

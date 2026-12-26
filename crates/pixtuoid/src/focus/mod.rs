@@ -496,13 +496,19 @@ mod tests {
         child.parent_id = Some(lead.agent_id);
         let mut grandchild = slot("claude-code", "agent-2", None);
         grandchild.parent_id = Some(child.agent_id);
+        let mut leaving = grandchild.clone();
+        leaving.exiting_at = Some(std::time::SystemTime::UNIX_EPOCH);
         let mut scene = SceneState::uniform(1);
         for s in [&lead, &child] {
             scene.agents.insert(s.agent_id, s.clone());
         }
-        for (scene, want) in [(&scene, Some(100)), (&SceneState::uniform(1), None)] {
+        for (scene, clicked, want) in [
+            (&scene, &grandchild, Some(100)),
+            (&scene, &leaving, Some(100)),
+            (&SceneState::uniform(1), &grandchild, None),
+        ] {
             let mut activated = None;
-            focus_agent(scene, &grandchild, &no_paths(), &t, |app| {
+            focus_agent(scene, clicked, &no_paths(), &t, |app| {
                 activated = Some(app);
                 true
             });
