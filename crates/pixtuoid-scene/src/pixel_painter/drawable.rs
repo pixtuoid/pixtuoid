@@ -1042,7 +1042,7 @@ mod tests {
             };
             let beat = Motion::Full.beat(now);
             let effects =
-                crate::sim::pet_effects(PetKind::Cat, (pos, size, false), anim_name, None, beat);
+                crate::sim::pet_effects(PetKind::Cat, (pos, size, true), anim_name, None, beat);
             let d = Drawable {
                 sort_row: pos.y,
                 layer: Layer::Creature,

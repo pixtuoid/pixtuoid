@@ -578,17 +578,17 @@ fn pet_placement(
     };
     let size = pack_frame_size(pack, anim_name, frame_idx);
     let pos = inside_insets(layout, Pivot::Center, at, size);
-    let flip = walk.heads_west() != drawn_west;
+    let heads_west = walk.heads_west();
     Some(PetPlacement {
         kind,
         pos,
         sort_row: creature_row(pos, size.h, walk.carried()),
-        flip,
+        flip: heads_west != drawn_west,
         anim_name,
         frame_idx,
         effects: pet_effects(
             kind,
-            (pos, size, flip),
+            (pos, size, heads_west),
             anim_name,
             petted.map(|p| if hearts_rise { p.elapsed_ms(now) } else { 0 }),
             beat,
@@ -600,12 +600,12 @@ fn pet_placement(
 /// Staggers the pet's sleep z off every sleeper's at its desk.
 const PET_SLEEP_Z_SEED: u64 = 0xCAFE;
 
-/// What rides on a `kind` pet centred at `pos`, its `anim_name` frame `size` big
-/// and mirrored when `flip`: hearts while it is being petted, `petted_ms` in,
-/// else a z over its head while it sleeps.
+/// What rides on a `kind` pet centred at `pos`, its `anim_name` frame `size`
+/// big: hearts while it is being petted, `petted_ms` in, else a z over its head
+/// while it sleeps.
 pub(crate) fn pet_effects(
     kind: PetKind,
-    (pos, size, flip): (Point, Size, bool),
+    (pos, size, heads_west): (Point, Size, bool),
     anim_name: Piece,
     petted_ms: Option<u64>,
     beat: Beat,
@@ -615,10 +615,9 @@ pub(crate) fn pet_effects(
         None if anim_name == kind.sleep_anim() => {
             let Point { x, y } =
                 crate::layout::anchored_top_left(Pivot::Center, pos, size.w, size.h);
-            // Its sleep is drawn with the head at the west end.
             let east_end = size.w.saturating_sub(effects::look::SLEEP_Z_1X.width());
             let at = Point {
-                x: x + if flip { east_end } else { 0 },
+                x: x + if heads_west { 0 } else { east_end },
                 y,
             };
             effects::sleep_z(at, PET_SLEEP_Z_SEED, beat)
