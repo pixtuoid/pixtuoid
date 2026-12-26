@@ -1,15 +1,15 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.179.0",
-  "captured": "2026-12-19",
+  "version": "codex-cli 0.180.0",
+  "captured": "2026-12-26",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 281
   },
   "seed": "tests/sources/codex/hermetic/subagent-stop-hook",
-  "aimock": "1.50.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/subagent-stop-hook.json",
   "dropped": {
     "os": "macos",
@@ -30,12 +30,12 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-19T14-16-33-01a28ea9-5cde-72d3-8a6b-6b2c61f7c0d4.jsonl": [
+    "rollout-2026-12-26T15-11-21-01a2b2e8-0b7b-7e81-b223-e888ad878b92.jsonl": [
       "6:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens"
     ],
-    "rollout-2026-12-19T14-16-37-01a28ea9-69af-72f3-a7d5-0566ad922e6f.jsonl": [
+    "rollout-2026-12-26T15-11-24-01a2b2e8-17c7-7f22-b27b-74623047e33c.jsonl": [
       "10:/payload/info/last_token_usage/cached_input_tokens",
       "11:/payload/info/last_token_usage/cached_input_tokens",
       "6:/payload/info/last_token_usage/cached_input_tokens",
