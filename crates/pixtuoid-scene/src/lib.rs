@@ -53,6 +53,7 @@ pub mod demo;
 #[doc(hidden)]
 pub mod display;
 pub(crate) mod dither;
+pub(crate) mod door;
 pub(crate) mod effects;
 pub mod floor;
 #[doc(hidden)]

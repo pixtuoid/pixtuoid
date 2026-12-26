@@ -27,17 +27,15 @@ use crate::creatures::{
 };
 use crate::effects::{self, Effect};
 use crate::floor::{CoffeeState, FloorInputs, FloorPlace, VacancyDim};
-use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, WALKING_Y_OFF};
-use crate::pathfind::Router;
+use crate::layout::{Facing, Pivot, Point, SceneLayout, Size, UPRIGHT_Y_OFF, upright_top_left};
+use crate::pathfind::AStarRouter;
 use crate::pet::PetKind;
-use crate::pose::{self, Pose, PoseHistory};
+use crate::pose::{self, Pose};
 use crate::walk::WalkState;
 
 use crate::layout::CHARACTER_SPRITE_W;
 use crate::pack::{desk_art, desk_art_top};
-use anchors::{
-    badge_anchor, inside_insets, mark_top_left, walking_top_left, waypoint_top_left, with_breath,
-};
+use anchors::{badge_anchor, inside_insets, mark_top_left, with_breath};
 use seat::{Seat, settle_seat};
 
 pub(crate) mod anchors;
@@ -48,8 +46,6 @@ pub use anchors::seated_top_left;
 
 /// The mutable world state one `sim_step` advances.
 pub(crate) struct SimStores<'a> {
-    pub router: &'a mut dyn Router,
-    pub history: &'a mut PoseHistory,
     pub walks: &'a mut HashMap<AgentId, WalkState>,
     pub vacancy_dim: &'a mut VacancyDim,
     pub offline_dim: &'a mut VacancyDim,
@@ -313,8 +309,6 @@ pub(crate) struct SimInputs<'a> {
     pub(crate) layout: &'a SceneLayout,
     /// Owner → fetch time of each coffee, in hand or on a desk.
     pub(crate) coffee: &'a HashMap<AgentId, SystemTime>,
-    /// [`FloorCtx::door_anim_max_ms`](crate::floor::FloorCtx::door_anim_max_ms).
-    pub(crate) door_anim_max_ms: u64,
 }
 
 /// Advance the world one tick WITHOUT painting, into the [`SimFrame`] every
@@ -325,7 +319,6 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         pack,
         layout,
         coffee,
-        door_anim_max_ms,
     } = inputs;
     let FloorInputs {
         scene: floor_scene,
@@ -357,8 +350,12 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         timing,
     );
 
+    let planner = crate::walk::Planner {
+        router: &AStarRouter,
+        motion: conditions.motion,
+    };
     // The AUTHORITATIVE pose derivation, ONCE per frame: it runs the
-    // advance_wander / walk_path / history side effects, and placement
+    // advance_wander / walk_path / drawn_at side effects, and placement
     // resolution below looks the result up instead of re-deriving. The
     // `exiting_at` filter is INTENTIONALLY absent — an exiting agent's pose is
     // still needed to place its character.
@@ -371,11 +368,7 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
                 now,
                 layout,
                 &mut pose::RouteCtx {
-                    planner: crate::walk::Planner {
-                        router: &mut *stores.router,
-                        motion: conditions.motion,
-                    },
-                    history: &mut *stores.history,
+                    planner,
                     walks: &mut *stores.walks,
                     next_change: &mut next_change,
                 },
@@ -411,19 +404,13 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         &waypoint_visitors,
         now,
     );
-    let mut ground = Ground {
-        layout,
-        planner: crate::walk::Planner {
-            router: &mut *stores.router,
-            motion: conditions.motion,
-        },
-    };
-    let pet = pet_placement(&agents, pack, world, timing, &mut ground, stores.creatures);
+    let ground = Ground { layout, planner };
+    let pet = pet_placement(&agents, pack, world, timing, &ground, stores.creatures);
     let mascots = mascot_placements(
         scene,
         pack,
         timing,
-        &mut ground,
+        &ground,
         stores.creatures,
         &mut next_change,
     );
@@ -436,18 +423,14 @@ pub(crate) fn sim_step(stores: &mut SimStores<'_>, inputs: SimInputs<'_>) -> Sim
         timing,
     );
 
-    let through_door: Vec<&AgentSlot> = agents
-        .iter()
-        .filter(|a| {
-            (stores.walks.get(&a.agent_id)).is_none_or(|w| w.walks_the_door(a.exiting_at.is_some()))
-        })
-        .collect();
-    let door_frame =
-        anchors::compute_door_frame_idx(through_door.iter().copied(), now, door_anim_max_ms);
-    if let Some(at) = anchors::door_changes_at(through_door.iter().copied(), now, door_anim_max_ms)
-    {
-        next_change.at(at);
-    }
+    let agent_windows = agents.iter().filter_map(|a| {
+        stores
+            .walks
+            .get(&a.agent_id)?
+            .door_window(layout.door_threshold)
+    });
+    let creature_windows = (stores.creatures.values()).filter_map(CreatureWalk::door_window);
+    let door_frame = crate::door::door_frame(agent_windows.chain(creature_windows), now);
     SimFrame {
         floor_place: floor_scene.floor_place(),
         agents,
@@ -541,7 +524,7 @@ fn pet_placement(
     pack: &OfficeArt,
     world: FloorInputs<'_>,
     timing: Timing,
-    ground: &mut Ground<'_>,
+    ground: &Ground<'_>,
     creatures: &mut HashMap<CreatureKey, CreatureWalk>,
 ) -> Option<PetPlacement> {
     let Timing { now, beat } = timing;
@@ -657,7 +640,7 @@ fn mascot_placements(
     scene: &SceneState,
     pack: &OfficeArt,
     timing: Timing,
-    ground: &mut Ground<'_>,
+    ground: &Ground<'_>,
     creatures: &mut HashMap<CreatureKey, CreatureWalk>,
     next_change: &mut SelfChange,
 ) -> Vec<MascotPlacement> {
@@ -1055,14 +1038,14 @@ pub(crate) fn resolve_characters(
             }
             Pose::AimlessAt { dest: at } | Pose::Held { at } => {
                 let held = matches!(p, Pose::Held { .. });
-                let top_left = waypoint_top_left(at, CHARACTER_SPRITE_W);
+                let top_left = upright_top_left(at, CHARACTER_SPRITE_W);
                 placements.push((
                     CharacterPlacement {
                         agent_idx,
                         sort_row: if held {
                             IN_HAND_ROW
                         } else {
-                            top_left.y + WALKING_Y_OFF
+                            top_left.y + UPRIGHT_Y_OFF
                         },
                         anim_name: Piece::Standing,
                         frame_idx: 0,
@@ -1080,7 +1063,7 @@ pub(crate) fn resolve_characters(
             }
             Pose::Walking { segment } => {
                 let (from, to, travelled) = (segment.from(), segment.to(), segment.travelled());
-                let walker_top_left = walking_top_left(segment.at(), CHARACTER_SPRITE_W);
+                let walker_top_left = upright_top_left(segment.at(), CHARACTER_SPRITE_W);
                 let dx = i32::from(to.x) - i32::from(from.x);
                 let dy = i32::from(to.y) - i32::from(from.y);
                 // A glide on/off a seat (`to` is a foot-cell sitting down,
@@ -1113,7 +1096,7 @@ pub(crate) fn resolve_characters(
                         agent_idx,
                         sort_row: match settle {
                             Some(seat) => seat.sort_row(),
-                            None => walker_top_left.y + WALKING_Y_OFF,
+                            None => walker_top_left.y + UPRIGHT_Y_OFF,
                         },
                         anim_name,
                         frame_idx: frame,

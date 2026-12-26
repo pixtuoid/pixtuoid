@@ -436,11 +436,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
     }
 
     #[cfg(test)]
-    pub(crate) fn floor_history(&self, floor: usize) -> Option<&pixtuoid_scene::pose::PoseHistory> {
-        self.session.floor(floor).map(|f| &f.ctx.history)
-    }
-
-    #[cfg(test)]
     pub(crate) fn floor_walks(
         &self,
         floor: usize,
@@ -728,16 +723,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         }
         self.screen.blank(term_size);
         self.chrome.popup.last_scale = popup_scale;
-        self.rest_floor(now);
         flushed.map(|()| None)
-    }
-
-    /// A refused frame steps nothing, but the door's clamp still keeps time, as
-    /// `step_floor` keeps it for a stepped one.
-    fn rest_floor(&mut self, now: SystemTime) {
-        if let Some((floor, _)) = self.session.floor_mut(self.session.nav().current()) {
-            floor.ctx.recompute_door_anim_max_ms(now);
-        }
     }
 }
 

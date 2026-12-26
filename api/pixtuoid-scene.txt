@@ -215,12 +215,8 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::floor::Feed
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::floor::Feed
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::floor::Feed
 pub struct pixtuoid_scene::floor::FloorCtx
-pub pixtuoid_scene::floor::FloorCtx::door_anim_max_ms: u64
-pub pixtuoid_scene::floor::FloorCtx::history: pixtuoid_scene::pose::PoseHistory
 pub pixtuoid_scene::floor::FloorCtx::vacancy_dim: pixtuoid_scene::floor::VacancyDim
 pub pixtuoid_scene::floor::FloorCtx::walks: std::collections::hash::map::HashMap<pixtuoid_core::id::AgentId, pixtuoid_scene::walk::WalkState>
-impl pixtuoid_scene::floor::FloorCtx
-pub fn pixtuoid_scene::floor::FloorCtx::recompute_door_anim_max_ms(&mut self, std::time::SystemTime)
 impl core::default::Default for pixtuoid_scene::floor::FloorCtx
 pub fn pixtuoid_scene::floor::FloorCtx::default() -> Self
 impl core::fmt::Debug for pixtuoid_scene::floor::FloorCtx
@@ -1938,22 +1934,6 @@ impl core::marker::UnsafeUnpin for pixtuoid_scene::pet::PetState
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::pet::PetState
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::pet::PetState
 pub mod pixtuoid_scene::pose
-pub struct pixtuoid_scene::pose::PoseHistory
-impl pixtuoid_scene::pose::PoseHistory
-pub fn pixtuoid_scene::pose::PoseHistory::contains(&self, pixtuoid_core::id::AgentId) -> bool
-impl core::clone::Clone for pixtuoid_scene::pose::PoseHistory
-pub fn pixtuoid_scene::pose::PoseHistory::clone(&self) -> Self
-impl core::default::Default for pixtuoid_scene::pose::PoseHistory
-pub fn pixtuoid_scene::pose::PoseHistory::default() -> Self
-impl core::fmt::Debug for pixtuoid_scene::pose::PoseHistory
-pub fn pixtuoid_scene::pose::PoseHistory::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
-impl core::marker::Freeze for pixtuoid_scene::pose::PoseHistory
-impl core::marker::Send for pixtuoid_scene::pose::PoseHistory
-impl core::marker::Sync for pixtuoid_scene::pose::PoseHistory
-impl core::marker::Unpin for pixtuoid_scene::pose::PoseHistory
-impl core::marker::UnsafeUnpin for pixtuoid_scene::pose::PoseHistory
-impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_scene::pose::PoseHistory
-impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::pose::PoseHistory
 pub fn pixtuoid_scene::pose::est_wander_cycle_ms(pixtuoid_core::id::AgentId) -> u64
 pub fn pixtuoid_scene::pose::is_aimless_cycle(pixtuoid_core::id::AgentId, u64) -> bool
 pub fn pixtuoid_scene::pose::seated_dwell_ms(pixtuoid_core::id::AgentId) -> u64

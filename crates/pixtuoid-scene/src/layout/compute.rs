@@ -1559,9 +1559,10 @@ fn clears_the_workstations(
         && home_desks.iter().all(|&desk| {
             [Facing::North, Facing::South].into_iter().all(|facing| {
                 let foot = desk_walk_anchor_facing(desk, facing, inner);
+                let at = upright_top_left(foot, CHARACTER_SPRITE_W);
                 let sitter = Bounds {
-                    x: foot.x.saturating_sub(CHARACTER_SPRITE_W / 2),
-                    y: foot.y.saturating_sub(WALKING_Y_OFF),
+                    x: at.x,
+                    y: at.y,
                     width: CHARACTER_SPRITE_W,
                     height: CHARACTER_SPRITE_H,
                 };

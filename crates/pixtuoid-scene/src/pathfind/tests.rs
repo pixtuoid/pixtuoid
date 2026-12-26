@@ -1,5 +1,6 @@
 use super::*;
 use crate::layout::{SceneLayout, WallSegment};
+use crate::physics::octile_path_len;
 use crate::walkable::WalkableMaskBuilder;
 
 fn make_layout() -> SceneLayout {
@@ -102,11 +103,8 @@ fn vertical_wall_is_impassable_except_through_the_door() {
     let to = Point { x: wall_x + 12, y };
     let path = find_path(&l.walkable, None, from, to, to)
         .expect("rooms stay connected through the door gap");
-    let direct = crate::physics::octile_distance(from, to);
-    let routed: u32 = path
-        .windows(2)
-        .map(|w| crate::physics::octile_distance(w[0], w[1]))
-        .sum();
+    let direct = octile_path_len(&[from, to]);
+    let routed = octile_path_len(&path);
     assert!(
         routed > direct * 2,
         "expected a detour around the wall (routed {routed} vs direct {direct}); \
@@ -233,69 +231,6 @@ fn reachset_never_claims_an_unroutable_cell() {
     }
 }
 
-/// The cache is observed through a SEALED mask: on a fully-blocked grid
-/// `find_path` returns `None` and `route` mints the 2-point `[from, to]`
-/// fallback, so a multi-point answer proves the cached polyline was served
-/// instead of a fresh A* run. A `router.len()` assertion cannot do this —
-/// `route`'s miss arm re-`insert`s the SAME key, so it is green either way. The
-/// mask is a sound probe because the cache is deliberately mask-BLIND: it keys
-/// on `(from, to, aim)` alone and never reads the mask.
-#[test]
-fn router_serves_the_cached_path_instead_of_re_running_astar() {
-    let l = make_layout();
-    let mut router = AStarRouter::new();
-    let from = Point { x: 30, y: 80 };
-    let to = Point { x: 30, y: 120 };
-
-    let first = router.route(&l.walkable, from, to, to);
-    assert!(
-        first.len() > 2,
-        "the fixture must CORNER, else a hit is indistinguishable from the \
-         straight-line fallback: {first:?}"
-    );
-
-    let sealed = sealed_like(&l.walkable);
-    let second = router.route(&sealed, from, to, to);
-    assert_eq!(
-        second, first,
-        "a repeat leg must be served from the cache — a re-route on the sealed \
-         mask could only yield the 2-point fallback"
-    );
-}
-
-#[test]
-fn path_cache_is_bounded_and_still_routes_after_the_clear() {
-    // Aimless wander destinations + snap-back/exit origins mint ever-new keys,
-    // so without the cap the cache grows without bound in an always-on office.
-    let mask = WalkableMaskBuilder::new_open(400, 400).freeze();
-    let mut router = AStarRouter::new();
-    // On a cell-center (x % 4 == 2) so same-row routes collapse to the
-    // straight 2-point polyline.
-    let from = Point { x: 10, y: 50 };
-    // Strictly more distinct routes than the cap holds, so the overflow clear
-    // provably fires at least once.
-    let distinct_routes = PATH_CACHE_CAP + 100;
-    for i in 0..distinct_routes {
-        let to = Point {
-            x: (8 + (i % 90) * 4) as u16,
-            y: (8 + (i / 90) * 4) as u16,
-        };
-        let _ = router.route(&mask, from, to, to);
-        assert!(
-            router.len() <= PATH_CACHE_CAP,
-            "cache must stay bounded: {} entries after {} distinct routes",
-            router.len(),
-            i + 1
-        );
-    }
-    let to = Point { x: 90, y: 50 };
-    assert_eq!(
-        router.route(&mask, from, to, to),
-        vec![from, to],
-        "post-clear routing must still return correct paths"
-    );
-}
-
 #[test]
 fn snap_to_walkable_returns_cell_when_already_walkable() {
     let l = make_layout();
@@ -342,13 +277,6 @@ fn heuristic_straight_horizontal() {
 fn heuristic_diagonal_uses_octile() {
     let h = heuristic((0, 0), (2, 2));
     assert_eq!(h, 28);
-}
-
-/// A mask `like`'s size with every pixel blocked.
-fn sealed_like(like: &WalkableMask) -> WalkableMask {
-    let mut sealed = WalkableMaskBuilder::new_open(like.width(), like.height());
-    sealed.mark_blocked(0, 0, like.width(), like.height(), 0);
-    sealed.freeze()
 }
 
 /// An open mask whose coarse grid tiles from a corner off the canvas's, off
@@ -402,70 +330,33 @@ fn cell_center_is_midpoint_of_cell() {
     assert_eq!(cell_center(&field, 3, 5), at(14, 22));
 }
 
+/// The router is what biases a route toward the corridor, so the bias is checked
+/// through it, on the desks' walks whose way it changes.
 #[test]
-fn cell_in_zone_false_when_none() {
-    assert!(!cell_in_zone(&offset_field(), None, 5, 5));
-}
-
-// A cell center landing EXACTLY on the exclusive far edge (x+width / y+height)
-// is OUTSIDE — the bound is a strict `<`. The zone edge is derived from
-// `cell_center` so the alignment holds regardless of CELL_SIZE. Without this,
-// a `<`->`<=` mutation is invisible (no on-edge cell is ever tested).
-#[test]
-fn cell_in_zone_false_on_exclusive_edges() {
-    let field = offset_field();
-    let right_edge = cell_center(&field, 2, 1).x;
-    let zone_x = Bounds {
-        x: 0,
-        y: 0,
-        width: right_edge,
-        height: 40,
+fn a_route_hugs_the_corridor() {
+    let l = make_layout();
+    let in_corridor = |path: &[Point]| {
+        path.windows(2)
+            .flat_map(|way| crate::physics::segment_pixels(way[0], way[1]))
+            .filter(|&p| l.corridor.contains(p))
+            .count()
     };
-    assert!(!cell_in_zone(&field, Some(zone_x), 2, 1));
-
-    let bottom_edge = cell_center(&field, 1, 2).y;
-    let zone_y = Bounds {
-        x: 0,
-        y: 0,
-        width: 40,
-        height: bottom_edge,
-    };
-    assert!(!cell_in_zone(&field, Some(zone_y), 1, 2));
-}
-
-// Inside on ONE axis but outside on the other is OUTSIDE — the four bounds
-// are AND-joined. The both-axes-outside test above leaves an `&&`->`||`
-// mutation on the middle joins invisible (F||F is still F); a single-axis
-// miss (T on one pair, F on the other) is what makes the conjunction observable.
-#[test]
-fn cell_in_zone_false_when_outside_on_one_axis_only() {
-    let field = offset_field();
-    let inside = cell_center(&field, 1, 1);
-    let zone = Bounds {
-        x: 0,
-        y: 0,
-        width: inside.x + 1,
-        height: inside.y + 1,
-    };
-    assert!(!cell_in_zone(&field, Some(zone), 20, 1)); // outside x, inside y
-    assert!(!cell_in_zone(&field, Some(zone), 1, 20)); // inside x, outside y
-}
-
-// The complement of the exclusive-edge test: a cell center landing EXACTLY
-// on the INCLUSIVE near edge (x / y) is INSIDE — the lower bound is `>=`.
-// Without this a `>=`->`>` mutation on either lower bound survives (the
-// mirror of the `<`->`<=` gap above; sibling-set-spans-axes).
-#[test]
-fn cell_in_zone_true_on_inclusive_lower_edges() {
-    let field = offset_field();
-    let near = cell_center(&field, 1, 1);
-    let zone = Bounds {
-        x: near.x,
-        y: near.y,
-        width: 40,
-        height: 40,
-    };
-    assert!(cell_in_zone(&field, Some(zone), 1, 1));
+    let mut biased = 0;
+    for &desk in &l.home_desks {
+        let from = crate::pose::desk_leg_end(desk, &l).cell;
+        for wp in &l.waypoints {
+            let approach = l.approach_point(wp.kind.furniture(), wp.pos, desk.at, wp.facing);
+            let Some(to) = approach else { continue };
+            let plain = find_path(&l.walkable, None, from, to, to).expect("a way there");
+            let route = AStarRouter.route(&l, from, to, to);
+            if route != plain {
+                biased += 1;
+                let (hugs, cuts) = (in_corridor(&route), in_corridor(&plain));
+                assert!(hugs > cuts, "{from:?} to {to:?}: {hugs}px against {cuts}px");
+            }
+        }
+    }
+    assert!(biased > 0, "no walk takes the corridor");
 }
 
 #[test]
@@ -580,7 +471,7 @@ fn find_path_none_when_two_regions_split_by_a_full_wall() {
 
 #[test]
 fn octile_cost_is_the_shared_diag_straight_formula() {
-    // The ONE formula the A* heuristic and `physics::octile_distance` both call.
+    // The ONE formula the A* heuristic and `octile_path_len` both measure by.
     assert_eq!(
         octile_cost(3, 5),
         OCTILE_DIAGONAL_COST * 3 + OCTILE_STRAIGHT_COST * 2
@@ -594,7 +485,7 @@ fn octile_cost_is_the_shared_diag_straight_formula() {
     assert_eq!(octile_cost(4, 4), OCTILE_DIAGONAL_COST * 4, "pure diagonal");
     let a = crate::layout::Point { x: 2, y: 7 };
     let b = crate::layout::Point { x: 9, y: 3 };
-    assert_eq!(crate::physics::octile_distance(a, b), octile_cost(7, 4));
+    assert_eq!(octile_path_len(&[a, b]), octile_cost(7, 4));
 }
 
 #[test]
@@ -680,18 +571,11 @@ fn a_route_comes_in_toward_its_aim_only_where_its_end_stays_on_open_floor() {
     let (from, to) = (Point { x: 2, y: 30 }, Point { x: 30, y: 30 });
     let aim = Point { x: 30, y: 50 };
     let open = WalkableMaskBuilder::new_open(64, 64).freeze();
-    let mut router = AStarRouter::new();
-    let aimed = router.route(&open, from, to, aim);
-    let plain = router.route(&open, from, to, to);
+    let aimed = find_path(&open, None, from, to, aim).expect("open floor");
     assert_eq!(aimed.last(), Some(&to), "{aimed:?}");
     assert!(
         aimed.iter().any(|p| p.y > to.y),
         "the way in comes from the aim's side: {aimed:?}"
-    );
-    assert_eq!(
-        plain,
-        [from, to],
-        "the plain leg routed after the aimed one is not served its path"
     );
 
     let mut walled = WalkableMaskBuilder::new_open(64, 64);

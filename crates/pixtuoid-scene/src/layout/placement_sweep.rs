@@ -1132,7 +1132,7 @@ fn every_desk_has_a_way_to_each_stand_beside_piece_off_the_seats(
     v
 }
 
-/// Routes from `pose::desk_leg_endpoint(desk, l).0`, where the production
+/// Routes from `pose::desk_leg_end(desk, l).cell`, where the production
 /// wander-out leg starts — NOT from the door. Routing from the door made a desk
 /// an origin-free bystander, so one stranded on the severed side of a coarse cut
 /// never appeared as a route START and the whole class passed through; an
@@ -1195,7 +1195,7 @@ fn wander_legs(l: &SceneLayout) -> Vec<WanderLeg> {
     let mut seen: std::collections::HashSet<(Point, Point)> = std::collections::HashSet::new();
     let mut legs = Vec::new();
     for &desk in &l.home_desks {
-        let (origin, _) = crate::pose::desk_leg_endpoint(desk, l);
+        let origin = crate::pose::desk_leg_end(desk, l).cell;
         for wp in &l.waypoints {
             // Without an approach `resolve_wander_target` ambles that cycle.
             let Some(a) = l.approach_point(wp.kind.furniture(), wp.pos, desk.at, wp.facing) else {
@@ -2368,7 +2368,7 @@ fn the_route_sweeps_hold_inside_insets() {
     assert_no_violations_across_cores("inset-route", &offices, check);
 }
 
-/// A walk leg aims at its agent's [`crate::pose::jitter_aim`], which can stand
+/// A walk leg aims at its agent's [`crate::walk::jitter_aim`], which can stand
 /// across a desk row or a wall from where the leg ends, so the sweep routes each
 /// desk's way in for several agents, on the floors a user sees, bare and inside
 /// insets.
@@ -2378,7 +2378,8 @@ fn the_route_sweeps_hold_inside_insets() {
     ignore = "an exhaustive sweep outlasts its budget instrumented; `just hack` runs it on every PR"
 )]
 fn no_jittered_leg_crosses_blocked_floor() {
-    use crate::pathfind::{AStarRouter, Router};
+    use crate::pathfind::AStarRouter;
+    use crate::walk::{LegEnd, LegPlan, Planner};
     let offices: Vec<(Viewport, u64)> = SWEEP_SIZES
         .iter()
         .flat_map(|&(w, h)| {
@@ -2396,24 +2397,30 @@ fn no_jittered_leg_crosses_blocked_floor() {
         .collect();
     let check = |&(viewport, seed): &(Viewport, u64)| {
         let l = swept_layout(viewport, seed);
-        let mut router = AStarRouter::new();
-        router.new_layout(l.corridor);
+        let planner = Planner {
+            router: &AStarRouter,
+            motion: crate::anim::Motion::Full,
+        };
         let from = l.door_threshold;
         let mut v = Vec::new();
         for &desk in &l.home_desks {
-            let (to, _) = crate::pose::desk_leg_endpoint(desk, &l);
+            let to = crate::pose::desk_leg_end(desk, &l).cell;
             for agent in 0..8 {
                 let id = pixtuoid_core::AgentId::from_parts("probe", &format!("agent-{agent}"));
-                let path = crate::pose::route_jittered(&mut router, &l.walkable, id, from, to);
+                let plan = LegPlan {
+                    from: LegEnd::standing(from),
+                    to: LegEnd::standing(to),
+                    intent: crate::physics::WalkIntent::Entry,
+                };
+                let path = planner.leg(&l, id, plan).path;
                 let blocked = path
                     .windows(2)
                     .flat_map(|segment| crate::physics::segment_pixels(segment[0], segment[1]))
                     .find(|&p| p != from && p != to && !l.walkable.is_walkable(p.x, p.y));
                 if let Some(p) = blocked {
                     v.push(format!(
-                        "{viewport:?} seed {seed}: {id:?}'s leg {from:?}->{to:?} aimed at {:?} \
-                         crosses blocked floor at {p:?}: {path:?}",
-                        crate::pose::jitter_aim(id, to)
+                        "{viewport:?} seed {seed}: {id:?}'s leg {from:?}->{to:?} \
+                         crosses blocked floor at {p:?}: {path:?}"
                     ));
                 }
             }
