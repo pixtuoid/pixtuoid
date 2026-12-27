@@ -1557,9 +1557,10 @@ mod recorder {
                 .replace("\"_shim_ts_ms\":1", "\"_shim_ts_ms\":2")
         }
 
-        /// dsh's committed `scenario`, under the record its run writes, then
-        /// `record`-edited, and a run of it whose bytes are those with every id
-        /// renamed, then `run`-edited, under the dsh and aimock versions given.
+        /// dsh's committed `scenario`, under its own record as a run here writes
+        /// it, then `record`-edited, and a run of it whose bytes are those with
+        /// every id renamed, then `run`-edited, under the dsh and aimock versions
+        /// given.
         fn rerun(
             scenario: &str,
             versions: (&str, &str),
@@ -1588,15 +1589,13 @@ mod recorder {
             }
             let committed = Provenance::read(&sources_root().join(&fixture).join(PROVENANCE))
                 .expect("its record");
-            let mut over = serde_json::json!({
-                "version": dsh_version(),
-                "script": format!("tests/sources/dsh/hermetic/{scenario}.json"),
-                "sentinel_reads": committed.recorded().sentinel_reads,
-            });
-            record(&mut over);
-            let committed_record: Provenance =
-                serde_json::from_value(complete_record(over)).expect("a record");
-            committed_record
+            let mut staged = serde_json::to_value(committed).expect("json");
+            staged["version"] = dsh_version().into();
+            staged["aimock"] = AIMOCK.into();
+            staged["dropped"]["os"] = std::env::consts::OS.into();
+            record(&mut staged);
+            serde_json::from_value::<Provenance>(staged)
+                .expect("a record")
                 .write_to(&dest.join(PROVENANCE))
                 .expect("record");
             let manifest = Manifest {
@@ -1800,11 +1799,11 @@ mod recorder {
 
         #[test]
         fn a_re_record_that_renamed_only_ids_keeps_the_fixture_whole() {
-            // The control for each scenario a test below asserts is rewritten: one
+            // The control for each test below that asserts a rewrite: a scenario
             // rewritten with nothing edited would pass there whatever the edit.
-            for scenario in ["tool-run", "subagent"] {
-                let p = rerun(scenario, (dsh_version(), AIMOCK), |_| {}, unchanged);
-                assert!(kept(&p), "{scenario}: only ids differ");
+            for s in hermetic::profile("dsh").expect("dsh's profile").scenarios {
+                let p = rerun(s.name, (dsh_version(), AIMOCK), |_| {}, unchanged);
+                assert!(kept(&p), "{}: only ids differ", s.name);
             }
         }
 
@@ -1845,7 +1844,12 @@ mod recorder {
             let p = rerun(
                 "tool-run",
                 (dsh_version(), AIMOCK),
-                |r| r["sentinel_reads"] = serde_json::json!({HOOK_PAYLOADS: ["1:/cwd"]}),
+                |r| {
+                    let reads = &mut r["sentinel_reads"][HOOK_PAYLOADS];
+                    let mut with = reads.as_array().cloned().unwrap_or_default();
+                    with.push("1:/cwd".into());
+                    *reads = with.into();
+                },
                 unchanged,
             );
             assert!(!kept(&p));
