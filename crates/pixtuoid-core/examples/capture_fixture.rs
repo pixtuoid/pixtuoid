@@ -1586,13 +1586,12 @@ mod recorder {
                     std::fs::write(to, text).expect("write");
                 }
             }
+            let committed = Provenance::read(&sources_root().join(&fixture).join(PROVENANCE))
+                .expect("its record");
             let mut over = serde_json::json!({
-                "origin": "recorded",
                 "version": dsh_version(),
-                "deidentified": {"method": "decoder-allowlist", "blanked": 0},
-                "aimock": AIMOCK,
                 "script": format!("tests/sources/dsh/hermetic/{scenario}.json"),
-                "dropped": {"os": std::env::consts::OS, "at": {}},
+                "sentinel_reads": committed.recorded().sentinel_reads,
             });
             record(&mut over);
             let committed_record: Provenance =
@@ -1801,8 +1800,12 @@ mod recorder {
 
         #[test]
         fn a_re_record_that_renamed_only_ids_keeps_the_fixture_whole() {
-            let p = rerun("tool-run", (dsh_version(), AIMOCK), |_| {}, unchanged);
-            assert!(kept(&p), "only ids differ");
+            // The control for each scenario a test below asserts is rewritten: one
+            // rewritten with nothing edited would pass there whatever the edit.
+            for scenario in ["tool-run", "subagent"] {
+                let p = rerun(scenario, (dsh_version(), AIMOCK), |_| {}, unchanged);
+                assert!(kept(&p), "{scenario}: only ids differ");
+            }
         }
 
         #[test]
