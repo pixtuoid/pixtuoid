@@ -599,8 +599,8 @@ mod tests {
         }
     }
 
-    /// No one character is an old syllable
-    /// (<https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-18/#G11861>),
+    /// No single character encodes an old syllable
+    /// (<https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-18/#G11859>),
     /// though the font has the one its first two letters make.
     #[cfg(feature = "pixel-font")]
     #[test]

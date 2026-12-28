@@ -126,9 +126,9 @@ pub(crate) struct Piece {
     /// shadow is painted before any piece, so it lies under them all; it may
     /// reach past `span`, but never past [`reach`](Self::reach).
     pub(crate) shadow: Option<crate::ground::Contact>,
-    /// Two pieces with one span and one fingerprint paint the same pixels over
-    /// the same pixels under them, so a caller can keep a piece whose pair did
-    /// not change without painting it. Compare it only within one layout,
+    /// Two pieces with one span and one fingerprint, in one place among a list's
+    /// pieces, paint the same pixels over the same pixels under them, so a caller
+    /// can keep such a piece without painting it. Compare it only within one layout,
     /// theme, pack, scale and ambient: it does not capture a change to those.
     pub(crate) fingerprint: u64,
 }

@@ -316,7 +316,7 @@ impl CutawayCanvas {
 }
 
 /// The spans of the footprints in `was` or `now` but not both, counting
-/// repeats; each once, in order.
+/// repeats, or out of the place they had among the rest; each once, in order.
 fn changed(was: &[(Span, u64)], now: &[(Span, u64)]) -> Vec<Span> {
     let mut count: HashMap<(Span, u64), isize> = HashMap::new();
     for &f in was {
@@ -325,6 +325,14 @@ fn changed(was: &[(Span, u64)], now: &[(Span, u64)]) -> Vec<Span> {
     for &f in now {
         *count.entry(f).or_default() -= 1;
     }
+    // Two badges trade places as one figure passes in front of the other.
+    let kept = |f: &&(Span, u64)| count[*f] == 0;
+    let moved: Vec<(Span, u64)> = (was.iter().filter(kept))
+        .zip(now.iter().filter(kept))
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| *a)
+        .collect();
+    count.extend(moved.into_iter().map(|f| (f, 1)));
     was.iter()
         .chain(now)
         .filter_map(|f| {
@@ -564,6 +572,28 @@ mod tests {
             tally.missed_by_span > 0,
             "diffing by span missed no shadow, so the reach goes untested: {tally:?}"
         );
+    }
+
+    /// An agent lifted off the spot it stands on comes in front of the one beside
+    /// it, and neither badge moves: the canvas repaints where they overlap.
+    #[test]
+    fn two_badges_that_trade_places_are_repainted() {
+        let (layout, pack, frames, _) = sit_down(crate::layout::Facing::South, 0);
+        let mut stood = frames[0].clone();
+        stood.agents[0].label = "lifted away".into();
+        let mut beside = stood.agents[0].clone();
+        beside.agent_id = AgentId::from_transcript_path("/cutaway/beside.jsonl");
+        beside.label = "left standing".into();
+        stood.agents.push(beside);
+        let mut at = stood.characters[0].clone();
+        at.agent_idx = 1;
+        at.top_left.x += crate::layout::CHARACTER_SPRITE_W / 2;
+        stood.characters.push(at);
+        let mut lifted = stood.clone();
+        lifted.characters[0].sort_row = u16::MAX;
+        let now = crate::localclock::at_hour(12);
+        let tally = run(layout, pack, &[(stood, now), (lifted, now)]);
+        assert_eq!(tally.partial, 1, "{tally:?}");
     }
 
     /// Under a host's dim, every frame the canvas shows is the full render
