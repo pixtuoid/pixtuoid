@@ -445,36 +445,50 @@ mod tests {
     }
 
     /// Every mark lies on the glass, and none west of its particle's own column:
-    /// a lean or a sway only goes east, so one there has wrapped round the glass.
+    /// a lean or a wiggle only goes east, so one there has wrapped round the glass.
     #[test]
     fn every_mark_lies_on_the_glass_at_every_density() {
         let glass = Size { w: 20, h: 13 };
+        // As many windows as columns, so that particles fall in every column.
+        let windows = 0..glass.w;
+        let (mut flakes_at_the_edge, mut leaning_at_the_edge) = (0, 0);
         for (w, idx) in Weather::ALL
             .into_iter()
-            .flat_map(|w| (0..WINDOWS).map(move |idx| (w, idx)))
+            .flat_map(|w| windows.clone().map(move |idx| (w, idx)))
         {
             for tick in [0, 37, 1234, 99_999] {
                 let weather = glass_weather(Motion::Full, w, tick);
-                for (d, (of, p)) in [1, 2, 3, 4]
+                for (d, (id, p)) in [1, 2, 3, 4]
                     .into_iter()
                     .flat_map(|d| weather.particles(idx, glass).map(move |p| (d, p)))
                 {
+                    if p.shows && p.descent.sx == glass.w - 1 {
+                        match p.fall.shape {
+                            Shape::Flake => flakes_at_the_edge += 1,
+                            Shape::Streak { drift, .. } => leaning_at_the_edge += u32::from(drift),
+                        }
+                    }
                     let mut marks = Vec::new();
                     p.draw(glass, d, weather.beat.ms(), &mut marks);
                     for m in marks {
                         assert!(
                             m.x < glass.w * d && m.y < glass.h * d,
-                            "{of:?} window {idx} {tick} {d}: {m:?}"
+                            "{id:?} window {idx} {tick} {d}: {m:?}"
                         );
                         assert!(
                             m.x >= p.descent.sx * d,
-                            "{of:?} window {idx} {tick} {d}: {m:?} west of column {}",
+                            "{id:?} window {idx} {tick} {d}: {m:?} west of column {}",
                             p.descent.sx
                         );
                     }
                 }
             }
         }
+        assert!(
+            flakes_at_the_edge > 0 && leaning_at_the_edge > 0,
+            "nothing in the east column could have wrapped: {flakes_at_the_edge} flakes, \
+             {leaning_at_the_edge} leaning streaks"
+        );
     }
 
     #[test]

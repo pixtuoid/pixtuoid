@@ -16,8 +16,8 @@ use crate::sky::{BodyKind, HORIZON_FADE, Sky};
 use crate::theme::Theme;
 
 /// One frame's disc (sun by day, moon by night), arcing across the window
-/// wall. `cx` is an ABSOLUTE buffer x, not a per-window offset: one disc across
-/// all the windows, shown by the one it stands over ([`Disc::hosted_by`]).
+/// wall. `cx` is an ABSOLUTE x in layout units, not a per-window offset: one disc
+/// across all the windows, shown by the one it stands over ([`Disc::hosted_by`]).
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Disc {
     pub(crate) cx: f32,
