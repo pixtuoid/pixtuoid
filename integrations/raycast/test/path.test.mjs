@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
-import { adoptShellPath, onPath } from "../src/path.ts";
+import { adoptShellPath, findOnShellPath, onPath } from "../src/path.ts";
 
 const { PATH: RAYCASTS, HOME } = process.env;
 afterEach(() => Object.assign(process.env, { PATH: RAYCASTS, HOME }));
@@ -65,4 +65,23 @@ test("a dir or a plain file of the name is no program", () => {
   const program = executable(join(third, "some-cli"), "");
   process.env.PATH = [first, second, third].join(":");
   assert.equal(onPath("some-cli"), program);
+});
+
+test("only an answer the program was found by is kept", async () => {
+  const [dir, state] = [scratch(), scratch()];
+  const [log, answers] = [join(state, "log"), join(state, "answers")];
+  const shell = shellWith(`echo >>'${log}'\n[ -e '${answers}' ] || exit 1\nexport PATH='${dir}':"$PATH"`);
+  const asked = () => readFileSync(log, "utf8").length;
+
+  await findOnShellPath(() => "found all the same", shell);
+  writeFileSync(answers, "");
+  assert.equal(await findOnShellPath(() => onPath("some-cli"), shell), undefined);
+  assert.equal(asked(), 2, "a shell that failed is asked again");
+
+  const program = executable(join(dir, "some-cli"), "");
+  for (const why of ["what was not found is looked up again", "what was found is kept"]) {
+    assert.equal(await findOnShellPath(() => onPath("some-cli"), shell), program);
+    assert.equal(asked(), 3, why);
+  }
+  assert.equal(process.env.PATH.split(":").filter((d) => d === dir).length, 1);
 });

@@ -15,6 +15,9 @@ const INSTALL_DIRS = [
   join(homedir(), ".local", "bin"),
 ];
 
+/** Raycast's own `PATH`, which each lookup starts from: one made again then repeats no dir. */
+const INHERITED = process.env.PATH;
+
 /** Tells `PATH`'s line from what the shell's rc files print. */
 const MARK = "_PIXTUOID_PATH_";
 
@@ -28,6 +31,7 @@ async function shellPath(shell: string, deadlineMs: number): Promise<string | un
   // `\n` a trap's `echo -e` turns into a line break when it prints the command.
   const tell = `/bin/sh -c 'printf "\\n%s%s\\n" ${MARK} "$PATH"'`;
   const asked = pExecFile(shell, ["-ilc", tell], {
+    env: { ...process.env, PATH: INHERITED },
     timeout: deadlineMs,
     // An interactive bash ignores SIGTERM (https://www.gnu.org/software/bash/manual/html_node/Signals.html).
     killSignal: "SIGKILL",
@@ -39,10 +43,24 @@ async function shellPath(shell: string, deadlineMs: number): Promise<string | un
 }
 
 /** Give this process, and so each child it starts, the user's own `PATH`: Raycast's has no
- *  Homebrew, Cargo or npm dir, and pixtuoid looks each agent CLI up on the one it inherits. */
-export async function adoptShellPath(shell: string, deadlineMs = 5_000): Promise<void> {
-  const path = (await shellPath(shell, deadlineMs).catch(() => undefined)) ?? process.env.PATH;
-  process.env.PATH = [path, ...INSTALL_DIRS].filter(Boolean).join(":");
+ *  Homebrew, Cargo or npm dir, and pixtuoid looks each agent CLI up on the one it inherits.
+ *  Whether `shell` told it. */
+export async function adoptShellPath(shell: string, deadlineMs = 5_000): Promise<boolean> {
+  const path = await shellPath(shell, deadlineMs).catch(() => undefined);
+  process.env.PATH = [path ?? INHERITED, ...INSTALL_DIRS].filter(Boolean).join(":");
+  return path !== undefined;
+}
+
+let adopted: Promise<boolean> | undefined;
+
+/** What `find` finds once this process has the user's own `PATH`. An answer that `shell` gave
+ *  and `find` succeeded by is kept for the process's life. */
+export async function findOnShellPath<T>(find: () => T | undefined, shell: string): Promise<T | undefined> {
+  const told = await (adopted ??= adoptShellPath(shell));
+  const found = find();
+  // The user may mend an rc file, or install into a dir one adds, before trying again.
+  if (!told || found === undefined) adopted = undefined;
+  return found;
 }
 
 export function isExecutable(p: string): boolean {
