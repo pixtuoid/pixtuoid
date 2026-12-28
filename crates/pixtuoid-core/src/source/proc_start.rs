@@ -131,6 +131,12 @@ fn boot_from(realtime: std::time::Duration, boottime: std::time::Duration) -> Op
     Some(realtime.checked_sub(boottime)?.as_secs())
 }
 
+/// How far a session's claimed start may precede its process's: a realtime step
+/// moves the start `boot_secs` dates, not the claim. Small, since a pid recycled
+/// this soon after the claim would pass for its process.
+#[cfg(unix)]
+pub(crate) const PID_START_TOLERANCE_SECS: u64 = 10;
+
 /// The pids a registry probe has judged by their epoch start, each known by
 /// its marker after: a realtime step moves Linux's epoch start, never the
 /// marker, so a session judged once keeps its vouch across one.
@@ -148,22 +154,21 @@ impl StartPins {
         Self(std::sync::Mutex::new(Pinned::new()))
     }
 
-    /// Whether the process at `pid` is the one whose start `claim` names:
-    /// judged by `fits` over its epoch start until that passes, then by its
-    /// marker alone. With no `start`, kill(0) alone decides.
-    pub(crate) fn admits(
-        &self,
-        pid: i32,
-        claim: u64,
-        start: Option<Start>,
-        fits: impl FnOnce(u64) -> bool,
-    ) -> bool {
+    /// Whether the process at `pid` can be the one that opened a session at
+    /// `claim`, in epoch seconds: judged by its epoch start until that passes,
+    /// then by its marker alone. With no `start`, kill(0) alone decides.
+    pub(crate) fn admits(&self, pid: i32, claim: u64, start: Option<Start>) -> bool {
         let Some(start) = start else { return true };
         let mut pins = self.lock();
         if let Some(&marker) = pins.get(&(pid, claim)) {
             return marker == start.marker;
         }
-        let fits = fits(start.secs);
+        // Never bounded above, since a process can open a session at any age. grok's
+        // app stamps the claim as it registers one
+        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/src/app/effects/mod.rs#L133-L140>),
+        // and Claude Code 2.1.353 gave one to a process that had waited 16 s for it
+        // (recorded under `just hermetic`).
+        let fits = start.secs <= claim + PID_START_TOLERANCE_SECS;
         if fits {
             pins.insert((pid, claim), start.marker);
         }
@@ -249,6 +254,20 @@ mod any_host_tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn only_a_claim_older_than_its_process_is_a_recycled_pids() {
+        let claim = 10_000;
+        for (secs, fits) in [
+            (claim - 3_600, true),
+            (claim + PID_START_TOLERANCE_SECS, true),
+            (claim + PID_START_TOLERANCE_SECS + 1, false),
+        ] {
+            let start = Some(Start { marker: 1, secs });
+            assert_eq!(StartPins::new().admits(7, claim, start), fits, "{secs}");
+        }
+    }
+
     /// A clock step moves the epoch start the kernel's marker doesn't: once a
     /// claim fits, the marker alone holds it, and a new marker is a new process.
     #[cfg(unix)]
@@ -256,43 +275,39 @@ mod any_host_tests {
     fn a_claim_judged_once_is_held_by_its_marker() {
         let pins = StartPins::new();
         let (claim, later) = (1_000, 1_060);
-        let fits = |claim: u64| move |secs: u64| secs == claim;
         let at = |marker, secs| Some(Start { marker, secs });
         let step = 3_600;
         assert!(
-            !pins.admits(7, claim, at(1, claim + 1), fits(claim)),
+            !pins.admits(7, claim, at(1, claim + step)),
             "a misfit, by its secs"
         );
         assert!(
-            !pins.admits(7, claim, at(1, claim + 1), fits(claim)),
+            !pins.admits(7, claim, at(1, claim + step)),
             "a refusal pins nothing"
         );
+        assert!(pins.admits(7, claim, at(1, claim)), "a fit pins the marker");
         assert!(
-            pins.admits(7, claim, at(1, claim), fits(claim)),
-            "a fit pins the marker"
-        );
-        assert!(
-            !pins.admits(7, later, at(1, claim + step), fits(later)),
+            !pins.admits(7, later, at(1, claim + step)),
             "a new claim on a pinned pid is judged afresh"
         );
         assert!(
-            pins.admits(7, later, at(1, later), fits(later)),
+            pins.admits(7, later, at(1, later)),
             "one pid, a second claim"
         );
         assert!(
-            pins.admits(7, claim, at(1, claim + step), fits(claim)),
+            pins.admits(7, claim, at(1, claim + step)),
             "a step moves secs"
         );
         assert!(
-            pins.admits(7, later, at(1, later + step), fits(later)),
+            pins.admits(7, later, at(1, later + step)),
             "each claim its own pin"
         );
         assert!(
-            !pins.admits(7, claim, at(2, claim), fits(claim)),
+            !pins.admits(7, claim, at(2, claim)),
             "a new marker, a recycled pid"
         );
         assert!(
-            pins.admits(7, claim, None, |_| false),
+            pins.admits(7, claim, None),
             "no start leaves kill(0) to decide"
         );
     }
@@ -306,7 +321,7 @@ mod any_host_tests {
         let pins = StartPins::new();
         let at = |marker, secs| Some(Start { marker, secs });
         for pid in [7, 8, 9] {
-            assert!(pins.admits(pid, 1_000, at(1, 1_000), |_| true));
+            assert!(pins.admits(pid, 1_000, at(1, 1_000)));
         }
         pins.retain(|pid| match pid {
             7 => at(1, 4_600),

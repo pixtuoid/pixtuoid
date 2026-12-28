@@ -15,22 +15,19 @@ static PINS: StartPins = StartPins::new();
 
 /// CC's first-party live-process registry: `<claude_home>/sessions/<pid>.json`,
 /// one tiny undocumented JSON file per running CC process (`{pid, sessionId,
-/// cwd, status, startedAt, procStart, ...}`). Returns the session UUIDs (+
-/// every pid registering each) of entries whose pid is still ALIVE — a registry
-/// file can outlive a crashed CC, so each entry is verified with kill(pid, 0).
+/// cwd, status, startedAt, procStart, ...}`, recorded from 2.1.353). Returns the
+/// session UUIDs (+ every pid registering each) of entries whose pid is still
+/// ALIVE: a killed CC can't remove its file, so each is verified with kill(pid, 0).
 ///
 /// Failure is explicit (#223): an UNREADABLE-or-MISSING registry dir is
-/// `None` — its absence is ambiguous (older CC without the registry, a
-/// permissions problem), so the watcher changes nothing. An EMPTY but readable
-/// dir is `Some(empty)`: a healthy "no CC running" observation the negative
-/// vouch may act on.
+/// `None`, which says nothing of who runs, so the watcher changes nothing. An
+/// EMPTY but readable dir is `Some(empty)`: a healthy "no CC running" observation
+/// the negative vouch may act on.
 ///
-/// PID-reuse guard: kill(0) only proves SOME process owns the pid, so where the
-/// kernel reports the process start time it must agree with the entry's
-/// `startedAt` within `PID_START_TOLERANCE_SECS`, or the entry is skipped: a
-/// recycled pid, or a realtime step before this process first judged it,
-/// which reads the same. An entry passes that once; its pid's start marker
-/// holds it after (`StartPins`).
+/// PID-reuse guard: kill(0) only proves SOME process owns the pid, so an entry
+/// whose `startedAt` predates the start the kernel reports is skipped
+/// (`StartPins::admits`): a recycled pid, or a realtime step before this
+/// process first judged it, which reads the same.
 pub fn live_cc_session_ids(sessions_dir: &Path) -> Option<ProbeSnapshot> {
     #[cfg(unix)]
     {
@@ -85,19 +82,17 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<ProbeSnapshot> {
                 continue;
             }
         };
-        if !pid_alive(reg.pid) {
+        if reg.hosts_none || !pid_alive(reg.pid) {
             continue;
         }
         let claimed_secs = reg.started_at_ms / 1000;
         let start = pid_start(reg.pid);
-        if !pins.admits(reg.pid, claimed_secs, start, |actual_secs| {
-            claimed_secs.abs_diff(actual_secs) <= PID_START_TOLERANCE_SECS
-        }) {
+        if !pins.admits(reg.pid, claimed_secs, start) {
             tracing::debug!(
                 pid = reg.pid,
                 claimed_secs,
                 start = ?start,
-                "registry startedAt does not match the pid's start; skipping"
+                "registry startedAt predates the pid's start; skipping"
             );
             continue;
         }
@@ -124,8 +119,16 @@ const MAX_REGISTRY_ENTRY_BYTES: u64 = 64 * 1024;
 struct RegistryEntry {
     pid: i32,
     session_id: String,
-    /// `startedAt` — ms-epoch CC stamps at startup.
+    /// `startedAt` — ms-epoch at which the process took its session: 2.1.353
+    /// stamped a warm worker 16 s after its own start, and kept that stamp once a
+    /// conversation ran there (recorded under `just hermetic`).
     started_at_ms: u64,
+    /// Nobody works here under this id: the conversation moved to a background
+    /// job (`parkedJobId`,
+    /// <https://code.claude.com/docs/en/agent-view#switch-sessions-without-leaving-the-terminal>),
+    /// or no conversation has come to this warm worker yet (`spare`). Both keys
+    /// recorded from 2.1.353.
+    hosts_none: bool,
 }
 
 /// One registry-file parse outcome — the seam the #247 drift warn keys on.
@@ -147,7 +150,7 @@ enum RegistryParse {
     ShapeDrift(&'static str),
 }
 
-/// Extract `{pid, sessionId, startedAt}` from one registry file.
+/// Extract a [`RegistryEntry`] from one registry file.
 /// `serde_json::Value` on purpose — the format is undocumented, so we read
 /// only the fields the join needs and tolerate everything else changing.
 #[cfg(unix)]
@@ -164,10 +167,15 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
             return Err(RegistryParse::Skip);
         }
         let started_at_ms = consumed(&v, "startedAt", serde_json::Value::as_u64)?;
+        let hosts_none = v
+            .get("parkedJobId")
+            .is_some_and(serde_json::Value::is_string)
+            || v.get("spare").and_then(serde_json::Value::as_bool) == Some(true);
         Ok(RegistryEntry {
             pid,
             session_id: session_id.to_string(),
             started_at_ms,
+            hosts_none,
         })
     };
     parse().map_or_else(|outcome| outcome, RegistryParse::Entry)
@@ -185,17 +193,6 @@ fn consumed<'v, T>(
         .and_then(read)
         .ok_or(RegistryParse::ShapeDrift(key))
 }
-
-/// Tolerance for the `startedAt` ↔ kernel-start-time identity check. CC stamps
-/// `startedAt` once its runtime has loaded (`startedAt:Date.now()` in `$Y`,
-/// `@anthropic-ai/claude-code-darwin-arm64@2.1.332`), a little after the start the
-/// kernel reports (macOS's `pbi_start_tvsec`,
-/// <https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.121.6/bsd/sys/proc_info.h#L80>;
-/// Linux's `starttime` dated by the boot,
-/// <https://man7.org/linux/man-pages/man5/proc_pid_stat.5.html>), so this is
-/// generous margin while far below any plausible pid-recycling interval.
-#[cfg(unix)]
-pub(crate) const PID_START_TOLERANCE_SECS: u64 = 10;
 
 /// `kill(pid, 0)` liveness: Ok = alive and signalable; EPERM = alive but owned
 /// by another user; anything else = no such process.
@@ -246,6 +243,8 @@ pub(crate) fn cc_sessions_dir(projects_root: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod liveness_tests {
     use super::*;
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    use crate::source::proc_start::{PID_START_TOLERANCE_SECS, Start};
     #[cfg(unix)]
     use std::collections::HashSet;
 
@@ -433,47 +432,6 @@ mod liveness_tests {
         let dir = tempfile::tempdir().unwrap();
         let missing = dir.path().join("does-not-exist");
         assert!(live_cc_session_ids(&missing).is_none());
-    }
-
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
-    #[test]
-    fn started_at_exactly_at_tolerance_still_vouches() {
-        let own_pid = std::process::id() as i32;
-        let actual = pid_start(own_pid)
-            .expect("own pid must be introspectable")
-            .secs;
-        let dir = tempfile::tempdir().unwrap();
-        let entry = |name: &str, claimed_secs: u64, sid: &str| {
-            std::fs::write(
-                dir.path().join(name),
-                serde_json::json!({
-                    "pid": own_pid,
-                    "sessionId": sid,
-                    "startedAt": claimed_secs * 1000,
-                })
-                .to_string(),
-            )
-            .unwrap();
-        };
-        entry(
-            "boundary.json",
-            actual + PID_START_TOLERANCE_SECS,
-            "boundary-session",
-        );
-        entry(
-            "recycled.json",
-            actual + PID_START_TOLERANCE_SECS + 1,
-            "recycled-session",
-        );
-        let live = live_cc_session_ids(dir.path()).expect("readable dir is a healthy probe");
-        assert!(
-            live.contains("boundary-session"),
-            "a claim exactly at the tolerance must still vouch, got {live:?}"
-        );
-        assert!(
-            !live.contains("recycled-session"),
-            "one second past the tolerance is a recycled pid, got {live:?}"
-        );
     }
 
     #[cfg(unix)]
@@ -666,15 +624,57 @@ mod liveness_tests {
             .to_string(),
         )
         .unwrap();
+        std::fs::write(
+            dir.path().join("claimed.json"),
+            serde_json::json!({
+                "pid": own_pid,
+                "sessionId": "claimed-an-old-spare",
+                "startedAt": (own_start + 3600) * 1000
+            })
+            .to_string(),
+        )
+        .unwrap();
         let pins = StartPins::new();
         for scan_no in 1..=2 {
             let live = scan(dir.path(), &pins).expect("readable dir is a healthy probe");
             assert_eq!(
                 live.ids().cloned().collect::<HashSet<_>>(),
-                HashSet::from(["genuine-session".to_string()]),
-                "scan {scan_no}: a recycled-pid entry must be dropped; the identity-matching one kept"
+                HashSet::from(["genuine-session", "claimed-an-old-spare"].map(String::from)),
+                "scan {scan_no}: only a claim older than its process is a recycled pid's"
             );
         }
+    }
+
+    /// The entries recorded from Claude Code 2.1.353 after `←` moved a conversation
+    /// to the background, under this process's pid and start.
+    #[cfg(unix)]
+    #[test]
+    fn a_process_vouches_only_for_a_session_it_hosts() {
+        let own_pid = std::process::id() as i32;
+        let started_ms = pid_start(own_pid).map_or(0, |start| start.secs) * 1000;
+        let dir = tempfile::tempdir().unwrap();
+        for (session_id, mut entry) in [
+            (
+                "moved",
+                serde_json::json!({"kind": "interactive", "parkedJobId": "ed97a88f"}),
+            ),
+            (
+                "unclaimed",
+                serde_json::json!({"kind": "bg", "jobId": "ae0af79a", "spare": true}),
+            ),
+            (
+                "background",
+                serde_json::json!({"kind": "bg", "jobId": "ed97a88f"}),
+            ),
+        ] {
+            entry["pid"] = own_pid.into();
+            entry["sessionId"] = session_id.into();
+            entry["startedAt"] = started_ms.into();
+            let path = dir.path().join(format!("{session_id}.json"));
+            std::fs::write(path, entry.to_string()).unwrap();
+        }
+        let live = scan(dir.path(), &StartPins::new()).expect("a healthy probe");
+        assert_eq!(live.ids().cloned().collect::<Vec<_>>(), ["background"]);
     }
 
     /// The probe's own pins outlive a call: a running pixtuoid keeps the vouch
@@ -683,8 +683,8 @@ mod liveness_tests {
     #[test]
     fn the_probe_keeps_its_pins_between_calls() {
         let pid = std::process::id() as i32;
-        let start = pid_start(pid);
-        let claimed_secs = start.map_or(0, |start| start.secs) + PID_START_TOLERANCE_SECS + 3_600;
+        let start = pid_start(pid).expect("own start time");
+        let claimed_secs = start.secs - PID_START_TOLERANCE_SECS - 3_600;
         let dir = tempfile::tempdir().unwrap();
         write_entry_started(
             dir.path(),
@@ -693,7 +693,11 @@ mod liveness_tests {
             "kept",
             claimed_secs * 1000,
         );
-        PINS.admits(pid, claimed_secs, start, |_| true);
+        let at_claim = Start {
+            secs: claimed_secs,
+            ..start
+        };
+        PINS.admits(pid, claimed_secs, Some(at_claim));
         assert!(
             live_cc_session_ids(dir.path())
                 .expect("a healthy probe")
@@ -707,9 +711,9 @@ mod liveness_tests {
     #[test]
     fn an_entry_judged_before_a_clock_step_keeps_its_vouch() {
         let pid = std::process::id() as i32;
-        let start = pid_start(pid);
+        let start = pid_start(pid).expect("own start time");
         // After the step, the claim CC stamped no longer fits the start read now.
-        let claimed_secs = start.map_or(0, |start| start.secs) + PID_START_TOLERANCE_SECS + 3_600;
+        let claimed_secs = start.secs - PID_START_TOLERANCE_SECS - 3_600;
         let dir = tempfile::tempdir().unwrap();
         let write = || {
             write_entry_started(
@@ -731,8 +735,11 @@ mod liveness_tests {
             !vouches(),
             "never judged, the misfit reads as a recycled pid"
         );
-        // Judged before the step, when the claim fitted.
-        pins.admits(pid, claimed_secs, start, |_| true);
+        let before_the_step = Start {
+            secs: claimed_secs,
+            ..start
+        };
+        pins.admits(pid, claimed_secs, Some(before_the_step));
         assert!(vouches(), "judged once, the marker holds it");
         // Half-written, as a read can find an entry mid-write (`RegistryParse::Skip`).
         std::fs::write(dir.path().join("stepped.json"), "").unwrap();
