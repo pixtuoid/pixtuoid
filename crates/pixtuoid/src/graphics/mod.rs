@@ -735,16 +735,15 @@ pub(crate) fn resolve(
     })
 }
 
-/// The tmux command a [`ClassicReason`] names, for `scope`: `-p`, this pane, or
-/// `-g`, every pane with no value of its own
-/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#OPTIONS>). `all`, since `on`
-/// drops what a hidden pane sends
-/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>); it came with
-/// 3.4 (<https://github.com/tmux/tmux/blob/3.4/CHANGES#L94>), and before it the
+/// The tmux command a [`ClassicReason`] names, `run` being `tmux ` in a shell and
+/// nothing at tmux's own prompt: `all`, since `on` drops what a hidden pane
+/// sends, and `-p`, this pane alone
+/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>). `all` came
+/// with 3.4 (<https://github.com/tmux/tmux/blob/3.4/CHANGES#L94>); before it the
 /// option is a flag
 /// (<https://github.com/tmux/tmux/blob/3.3a/options-table.c#L804-L807>).
-fn allow_passthrough(scope: &str) -> String {
-    format!("`tmux set {scope} allow-passthrough all` (`on` before tmux 3.4)")
+fn allow_passthrough(run: &str) -> String {
+    format!("`{run}set -p allow-passthrough all` (`on` before tmux 3.4)")
 }
 
 impl ClassicReason {
@@ -775,9 +774,15 @@ impl ClassicReason {
             ),
             Self::TmuxNoAnswer => format!(
                 "no answer to the capability query came through tmux — if its \
-                 allow-passthrough is off, {}, run in that tmux, lets it through",
-                // An ssh started in that tmux holds this pane, so it is typed in another.
-                allow_passthrough("-g")
+                 allow-passthrough is off, {}, typed at that tmux's command prompt (prefix, \
+                 then `:`), lets it through",
+                // An ssh started in that tmux holds this pane's shell, and what is typed
+                // at tmux's prompt
+                // (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#DEFAULT_KEY_BINDINGS>) is
+                // for the pane in front
+                // (<https://github.com/tmux/tmux/blob/3.8a/server-client.c#L1502-L1504>,
+                // <https://github.com/tmux/tmux/blob/3.8a/cmd-find.c#L887-L902>).
+                allow_passthrough("")
             ),
             Self::NoProtocol => format!(
                 "terminal reports no graphics protocol ({})",
@@ -786,7 +791,7 @@ impl ClassicReason {
             Self::TmuxPassthroughOff => format!(
                 "inside tmux with allow-passthrough off — {} lets this pane's kitty graphics \
                  through",
-                allow_passthrough("-p")
+                allow_passthrough("tmux ")
             ),
             Self::NoCutawayProtocol => format!(
                 "this terminal has no image protocol the cutaway animates with — \
@@ -1989,8 +1994,8 @@ mod tests {
                 silent(Some(CELL_8X16), true),
                 BUNDLED,
                 "no answer to the capability query came through tmux — if its \
-                 allow-passthrough is off, `tmux set -g allow-passthrough all` (`on` before \
-                 tmux 3.4), run in that tmux, lets it through",
+                 allow-passthrough is off, `set -p allow-passthrough all` (`on` before tmux \
+                 3.4), typed at that tmux's command prompt (prefix, then `:`), lets it through",
             ),
             (
                 LOCAL,
