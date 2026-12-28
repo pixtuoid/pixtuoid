@@ -318,11 +318,11 @@ fn clip_cols(s: &str, budget: usize) -> String {
 /// chosen tier already right-flushed to `budget`, so a painter renders the runs
 /// with zero policy.
 ///
-/// Tiers: **warning** (preempts all; the `▲N need you` alarm and the `▲F{n}`
-/// cue stay PINNED through body truncation) → **full** → **medium** →
-/// **minimal** → **fallback** (only the keybind tail). A prompt outranks the
-/// key hints: while one is up, every hint but the quit gives way before its
-/// count or its cue does.
+/// Tiers: **warning** (preempts all but a prompt it has no room beside; the
+/// `▲N need you` alarm and the `▲F{n}` cue stay PINNED through body truncation)
+/// → **full** → **medium** → **minimal** → **fallback** (only the keybind tail).
+/// A prompt outranks the key hints: while one is up, every hint but the quit
+/// gives way before its count or its cue does.
 pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
     let ctx = &inputs.context;
     let mut counts = inputs.counts;
@@ -360,13 +360,15 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         };
         let prefix = " \u{26a0} ";
         let suffix = " ";
-        let full = format!("{prefix}{warn}{alarm}{suffix}");
-        let text = if cols(&full) <= avail {
-            full
-        } else {
-            let chrome = cols(prefix) + cols(suffix) + cols(&alarm);
-            let body_budget = avail.saturating_sub(chrome);
-            if body_budget >= 1 {
+        let chrome = cols(prefix) + cols(suffix) + cols(&alarm);
+        let body_budget = avail.saturating_sub(chrome);
+        // With no room for any of it beside a prompt, the tiers below keep the
+        // prompt, which clipping would cut.
+        if body_budget >= 1 || alarm.is_empty() {
+            let full = format!("{prefix}{warn}{alarm}{suffix}");
+            let text = if cols(&full) <= avail {
+                full
+            } else if body_budget >= 1 {
                 let mut body: String = warn.chars().take(body_budget.saturating_sub(1)).collect();
                 body.push('\u{2026}');
                 format!("{prefix}{body}{alarm}{suffix}")
@@ -374,18 +376,18 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
                 String::new()
             } else {
                 format!("{}\u{2026}", clip_cols(&full, avail - 1))
+            };
+            let pad = w.saturating_sub(cols(&text) + cols(&quit));
+            let mut out = Vec::new();
+            if !text.is_empty() {
+                out.push(FooterSegment::new(text, FooterTone::Warning));
             }
-        };
-        let pad = w.saturating_sub(cols(&text) + cols(&quit));
-        let mut out = Vec::new();
-        if !text.is_empty() {
-            out.push(FooterSegment::new(text, FooterTone::Warning));
+            if pad > 0 {
+                out.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
+            }
+            out.push(FooterSegment::new(quit, FooterTone::Neutral));
+            return FooterModel { segments: out };
         }
-        if pad > 0 {
-            out.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
-        }
-        out.push(FooterSegment::new(quit, FooterTone::Neutral));
-        return FooterModel { segments: out };
     }
 
     let count_str = match of_floors {
@@ -526,13 +528,13 @@ fn fit_tiers(
 
 /// Right-flush a chosen tier: pad the gap so the keybind suffix sits at the exact
 /// `budget` edge.
-fn finish_tier(mut tier: Vec<FooterSegment>, quit: &str, budget: u16) -> FooterModel {
+fn finish_tier(mut tier: Vec<FooterSegment>, tail: &str, budget: u16) -> FooterModel {
     let stats_len: usize = tier.iter().map(|s| cols(&s.text)).sum();
-    let pad = (budget as usize).saturating_sub(stats_len + cols(quit));
+    let pad = (budget as usize).saturating_sub(stats_len + cols(tail));
     if pad > 0 {
         tier.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
     }
-    tier.push(FooterSegment::new(quit.to_string(), FooterTone::Neutral));
+    tier.push(FooterSegment::new(tail.to_string(), FooterTone::Neutral));
     FooterModel { segments: tier }
 }
 
@@ -795,24 +797,12 @@ mod tests {
     fn neither_a_narrow_row_nor_a_warning_hides_a_prompt() {
         let ask = requires_action_slot;
         let run = |path: &str| running_slot(path, "Bash", ToolKind::Bash);
-        // From the smallest floating window's row, on a 1x screen.
-        let narrow = 26..=64u16;
-        let wide = 200..=200;
-        for (slots, warning, widths, (alarm, cue)) in [
-            (vec![ask("/0")], None, narrow.clone(), (true, false)),
-            (vec![ask("/0"), ask("/1")], None, narrow, (true, true)),
-            (
-                vec![run("/0"), ask("/1")],
-                None,
-                wide.clone(),
-                (false, true),
-            ),
-            (
-                vec![run("/0"), ask("/1")],
-                Some("dead"),
-                wide,
-                (false, true),
-            ),
+        for (slots, warning, (alarm, cue)) in [
+            (vec![ask("/0")], None, (true, false)),
+            (vec![ask("/0"), ask("/1")], None, (true, true)),
+            (vec![ask("/0"), ask("/1")], Some("dead"), (true, true)),
+            (vec![run("/0"), ask("/1")], None, (false, true)),
+            (vec![run("/0"), ask("/1")], Some("dead"), (false, true)),
         ] {
             let mut office = SceneState::uniform(16);
             for (floor, slot) in slots.into_iter().enumerate() {
@@ -820,12 +810,14 @@ mod tests {
                 (office.agents).insert(slot.agent_id, AgentSlot { desk, ..slot });
             }
             let drawn = crate::floor::project_floor_scene(&office, 0);
-            for w in widths {
+            // From the smallest floating window's row, on a 1x screen.
+            for w in (26..=64).chain([200]) {
                 let ctx = FooterContext::new(&office, false, None, warning, KEYS);
                 let line = build_footer(&FooterInputs::new(&drawn, ctx), w);
-                let alarmed = (line.segments.iter())
-                    .any(|s| s.tone == FooterTone::Rung(RungKind::RequiresAction));
                 let text = line.text();
+                let alarmed = text.contains("\u{25b2}1 need you")
+                    || (line.segments.iter())
+                        .any(|s| s.tone == FooterTone::Rung(RungKind::RequiresAction));
                 assert_eq!(
                     (
                         alarmed,

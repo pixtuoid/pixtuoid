@@ -117,7 +117,9 @@ pub(crate) fn paint_connection_panel(
         if wrapped.len() <= room {
             wrapped
         } else {
-            scroll(res)
+            // ratatui drops the line breaks of a row (ratatui-core-0.1.2
+            // `text/span.rs:314`), so they go first, as spaces.
+            scroll(&crate::strip_control_chars(res))
         }
     } else if let Some((row, live)) = rows.get(selected) {
         scroll(&if let Some(op) = live.in_flight {
@@ -132,11 +134,12 @@ pub(crate) fn paint_connection_panel(
             match row.state {
                 ConnState::Connected => match &row.config_path {
                     Some(p) => format!("installed at: {}", p.display()),
-                    None => "connected".to_string(),
+                    None => row.state.word().to_owned(),
                 },
                 ConnState::Disconnected => {
                     format!(
-                        "disconnected \u{2014} press {} to connect",
+                        "{} \u{2014} press {} to connect",
+                        row.state.word(),
                         keys::SOURCE_TOGGLE
                     )
                 }
@@ -191,9 +194,9 @@ fn connection_line(
 
     let (c_glyph, c_text, c_color) = match (live.in_flight, row.state) {
         (Some(op), _) => ('\u{2026}', op.progress_word(), theme.ui.label_warn),
-        (None, ConnState::Connected) => ('\u{25cf}', "connected", theme.ui.label_ok),
-        (None, ConnState::Disconnected) => ('\u{25cb}', "disconnected", theme.ui.label_idle),
-        (None, ConnState::NoCli { .. }) => ('\u{2014}', "no CLI", theme.ui.label_idle),
+        (None, ConnState::Connected) => ('\u{25cf}', row.state.word(), theme.ui.label_ok),
+        (None, ConnState::Disconnected) => ('\u{25cb}', row.state.word(), theme.ui.label_idle),
+        (None, ConnState::NoCli { .. }) => ('\u{2014}', row.state.word(), theme.ui.label_idle),
     };
     let conn_cell = format!("{c_glyph} {:<width$}", c_text, width = CONN_W - SIGN_W);
 

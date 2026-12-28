@@ -475,7 +475,6 @@ impl core::marker::UnsafeUnpin for pixtuoid_core::source::codex::CodexSource
 impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::codex::CodexSource
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::codex::CodexSource
 pub const pixtuoid_core::source::codex::HOME_ENV: &str
-pub const pixtuoid_core::source::codex::SESSIONS_DIR: &str
 pub const pixtuoid_core::source::codex::SOURCE_NAME: &str
 pub fn pixtuoid_core::source::codex::codex_home() -> core::result::Result<std::path::PathBuf, pixtuoid_core::source::codex::CodexHomeUnresolved>
 pub fn pixtuoid_core::source::codex::codex_home_inputs() -> alloc::vec::Vec<&'static str>
@@ -762,8 +761,27 @@ pub fn pixtuoid_core::source::grok::grok_home() -> std::path::PathBuf
 pub fn pixtuoid_core::source::grok::user_grok_home() -> core::option::Option<std::path::PathBuf>
 pub fn pixtuoid_core::source::grok::user_grok_home_inputs() -> alloc::vec::Vec<&'static str>
 pub mod pixtuoid_core::source::hermes
+pub enum pixtuoid_core::source::hermes::HermesHomeUnresolved
+pub pixtuoid_core::source::hermes::HermesHomeUnresolved::NoHome
+pub pixtuoid_core::source::hermes::HermesHomeUnresolved::NoProfile(alloc::string::String)
+impl core::cmp::Eq for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::cmp::PartialEq for pixtuoid_core::source::hermes::HermesHomeUnresolved
+pub fn pixtuoid_core::source::hermes::HermesHomeUnresolved::eq(&self, &Self) -> bool
+impl core::error::Error for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::fmt::Debug for pixtuoid_core::source::hermes::HermesHomeUnresolved
+pub fn pixtuoid_core::source::hermes::HermesHomeUnresolved::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for pixtuoid_core::source::hermes::HermesHomeUnresolved
+pub fn pixtuoid_core::source::hermes::HermesHomeUnresolved::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::marker::Freeze for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::marker::Send for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::marker::Sync for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::marker::Unpin for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::marker::UnsafeUnpin for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::hermes::HermesHomeUnresolved
+impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::hermes::HermesHomeUnresolved
 pub const pixtuoid_core::source::hermes::SOURCE_NAME: &str
-pub fn pixtuoid_core::source::hermes::hermes_home() -> core::option::Option<std::path::PathBuf>
+pub fn pixtuoid_core::source::hermes::hermes_home() -> core::result::Result<std::path::PathBuf, pixtuoid_core::source::hermes::HermesHomeUnresolved>
 pub fn pixtuoid_core::source::hermes::hermes_home_inputs() -> alloc::vec::Vec<&'static str>
 pub mod pixtuoid_core::source::hook
 pub enum pixtuoid_core::source::hook::EndpointStatus
@@ -1075,6 +1093,7 @@ pub pixtuoid_core::source::AgentEvent::UserActionRequest::agent_id: pixtuoid_cor
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>
+pub pixtuoid_core::source::AgentEvent::UserActionRequest::reviewer_may_decide: bool
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::tool_name: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::source::AgentEvent::UserActionRequest::turn: core::option::Option<pixtuoid_core::state::TurnKey>
@@ -1108,6 +1127,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for pixtuoid_core::source::AgentEve
 impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::source::AgentEvent
 #[non_exhaustive] pub enum pixtuoid_core::source::Resolution
 pub pixtuoid_core::source::Resolution::Approved(alloc::string::String)
+pub pixtuoid_core::source::Resolution::Reviewer(pixtuoid_core::state::TurnKey)
 pub pixtuoid_core::source::Resolution::Turn(pixtuoid_core::state::TurnKey)
 impl core::clone::Clone for pixtuoid_core::source::Resolution
 pub fn pixtuoid_core::source::Resolution::clone(&self) -> Self
@@ -1875,6 +1895,7 @@ pub pixtuoid_core::AgentEvent::UserActionRequest::agent_id: pixtuoid_core::id::A
 pub pixtuoid_core::AgentEvent::UserActionRequest::parent_tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::reason: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::request_id: core::option::Option<alloc::string::String>
+pub pixtuoid_core::AgentEvent::UserActionRequest::reviewer_may_decide: bool
 pub pixtuoid_core::AgentEvent::UserActionRequest::tool_name: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::tool_use_id: core::option::Option<alloc::string::String>
 pub pixtuoid_core::AgentEvent::UserActionRequest::turn: core::option::Option<pixtuoid_core::state::TurnKey>

@@ -12,7 +12,7 @@ use super::{
 };
 use crate::atmosphere::Moment;
 use crate::display::pen::{ArtPx, ArtRect, Pen};
-use crate::display::text::{Align, LABEL_GAP, LINE_H, TextRun, advance, width};
+use crate::display::text::{Align, LABEL_GAP, LINE_H, TextRole, TextRun, advance, width};
 use crate::effects::EffectKind;
 use crate::glass_weather::GlassWeather;
 use crate::layout::{
@@ -107,10 +107,7 @@ pub(crate) fn ring_insets(run: &TextRun) -> Option<PlateInsets> {
 /// sign's own pixels: on the base art's grid its lines stand closer than a glyph
 /// is tall, so a fill would cover the line above.
 pub(crate) fn on_plate(run: &TextRun) -> bool {
-    match run.align {
-        Align::Over | Align::Centre => true,
-        Align::Left | Align::Right => false,
-    }
+    !matches!(run.role, TextRole::Brand | TextRole::Star | TextRole::Board)
 }
 
 /// A `w`×`h` rect on the art grid, centred on column `centre`, its top at row `top`.
@@ -300,10 +297,12 @@ pub(crate) fn compose_at<'a>(
         text,
     };
     let (mut collected, mut host_text) = collect_pieces(inputs, outside);
+    let flash = crate::display::light::Flash::of(&moment.sky);
+    let sign = crate::floor::neon_look(frame.neon, theme).interior;
     host_text.signs = TextRun::signs(
         board,
         (office.layout, text.grid()),
-        (frame.floor_place, frame.neon),
+        (frame.floor_place, flash.on(sign)),
         theme,
     );
     collected.extend(signs(office, &host_text.signs));
@@ -326,7 +325,7 @@ pub(crate) fn compose_at<'a>(
         lights: lights(inputs, ambient, lights_cache),
         ambient,
         carpet: moment.look.carpet(theme),
-        flash: crate::display::light::Flash::of(&moment.sky),
+        flash,
         // [`compose`] sets it from its `Showing`.
         dim: crate::look::Dim::NONE,
         flash_phase: crate::screen::FlashPhase::of(&moment.sky, frame),

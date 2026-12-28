@@ -818,6 +818,38 @@ mod tests {
     }
 
     #[test]
+    fn a_run_is_padded_and_bold_as_its_role_says() {
+        use super::TextRole::{Board, Brand, Bubble, Indicator, Star};
+        let bubble = Bubble(idle("x").agent_id);
+        for (role, text, bold) in [
+            (Brand, "x", true),
+            (Star, "x", true),
+            (Board, "x", false),
+            (Indicator, " x ", true),
+            (bubble, " x ", false),
+        ] {
+            let run = super::TextRun {
+                at: pixtuoid_scene::layout::Point { x: 0, y: 0 },
+                below: 0,
+                align: pixtuoid_scene::display::Align::Left,
+                within: BARE_OFFICE,
+                spans: vec![pixtuoid_scene::display::TextSpan::new(
+                    "x",
+                    theme::NORMAL.ui.tooltip_text,
+                )],
+                plate: theme::NORMAL.ui.tooltip_bg,
+                ring: None,
+                role,
+            };
+            let line = super::run_line(&run);
+            let written: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            let bolds = (line.spans.iter())
+                .any(|s| (s.style.add_modifier).contains(ratatui::style::Modifier::BOLD));
+            assert_eq!((written.as_str(), bolds), (text, bold), "{role:?}");
+        }
+    }
+
+    #[test]
     fn a_chitchat_bubble_centres_over_its_speakers_badge() {
         use pixtuoid_scene::layout::Point;
         let mut term = Terminal::new(TestBackend::new(40, 12)).unwrap();

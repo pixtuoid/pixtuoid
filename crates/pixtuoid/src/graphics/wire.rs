@@ -33,7 +33,7 @@ impl Passthrough {
     }
 }
 
-/// How an image's raw RGB reaches a kitty-protocol terminal.
+/// The keys and payload that carry one image by a [`Medium`](super::Medium).
 pub(crate) struct Load {
     transport_keys: String,
     /// What the escapes carry.
@@ -53,8 +53,11 @@ impl Load {
         }
     }
 
-    /// The shared-memory object `name`, holding exactly the RGB's `len` bytes
-    /// (`S`: a mapping's size is a whole number of pages).
+    /// The shared-memory object `name`, which holds the RGB's `len` bytes; its own
+    /// size may be more, as macOS rounds it up to a page
+    /// (<https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/posix_shm.c#L607-L643>),
+    /// so `S` says how much to read
+    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#local-client>).
     #[cfg(unix)]
     pub(crate) fn shm(name: &str, len: usize) -> Self {
         Self {
@@ -89,9 +92,9 @@ pub(crate) enum Question<'a> {
     /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
     /// It asks with a tile's [own keys](Load::keys): Contour takes a plain image
     /// and refuses a compressed one
-    /// (<https://github.com/contour-terminal/contour/blob/v0.8.0.9335/src/vtbackend/screen/Screen.cpp#L5670-L5671>),
+    /// (<https://github.com/contour-terminal/contour/blob/v0.8.0.9335/src/vtbackend/screen/Screen.cpp#L5670-L5673>),
     /// and Zellij refuses the placeholders
-    /// (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/panes/kitty_graphics/parser.rs#L494-L502>).
+    /// (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/panes/kitty_graphics/parser.rs#L495-L502>).
     Kitty { id: u32, shm: Option<&'a str> },
     /// The primary device attributes, which list SIXEL as `4` (`CSI Ps c`,
     /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
@@ -102,8 +105,10 @@ pub(crate) enum Question<'a> {
 }
 
 /// The bytes asking `questions` inside `passthrough`, then the device-status
-/// request every terminal answers (`CSI 5 n`,
-/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>),
+/// request (`CSI 5 n`,
+/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>)
+/// every terminal answers
+/// (<https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker/cap_parser.rs#L157-L159>),
 /// whose reply ends the answer.
 #[cfg(unix)]
 pub(crate) fn ask(questions: &[Question<'_>], passthrough: Passthrough) -> String {
@@ -154,18 +159,18 @@ pub(crate) struct ReportedCell {
 }
 
 /// Where the [`Reader`] is in an escape sequence: the DEC parser's states
-/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC's text is kept
-/// as a DCS's is, since kitty answers in one.
+/// (<https://vt100.net/emu/dec_ansi_parser>), except that an APC is kept as a
+/// DCS is, since kitty answers in one: here, a string is either.
 #[cfg(unix)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum State {
     Ground,
     Escape,
     Csi,
-    /// A DCS or an APC, its introducer first in [`Reader::seq`].
-    Text,
+    /// A string, its introducer first in [`Reader::seq`].
+    String,
     /// An ESC inside one: the ST's first byte, or a new escape.
-    TextEscape,
+    StringEscape,
 }
 
 #[cfg(unix)]
@@ -214,19 +219,19 @@ impl Reader {
     }
 
     fn step(&mut self, byte: u8) {
-        if self.state == State::TextEscape {
+        if self.state == State::StringEscape {
             if byte == b'\\' {
-                self.text();
+                self.string();
                 self.state = State::Ground;
                 return;
             }
             self.state = State::Escape;
         }
         self.state = match (self.state, byte) {
-            (State::Text, ESC) => State::TextEscape,
-            (State::Text, _) => {
+            (State::String, ESC) => State::StringEscape,
+            (State::String, _) => {
                 self.seq.push(byte);
-                State::Text
+                State::String
             }
             (_, ESC) => State::Escape,
             (State::Escape, b'[') => {
@@ -236,7 +241,7 @@ impl Reader {
             (State::Escape, b'P' | b'_') => {
                 self.seq.clear();
                 self.seq.push(byte);
-                State::Text
+                State::String
             }
             // Parameter and intermediate bytes.
             (State::Csi, 0x20..=0x3f) => {
@@ -276,9 +281,9 @@ impl Reader {
         }
     }
 
-    /// The terminal's name, `DCS > | name ST`, or a kitty reply, APC `G` then
-    /// its keys, `;` and `OK` or an error.
-    fn text(&mut self) {
+    /// The reply to [`Question::Name`], `DCS > | name ST`, or to
+    /// [`Question::Kitty`], APC `G` then its keys, `;` and `OK` or an error.
+    fn string(&mut self) {
         if let Some(name) = self.seq.strip_prefix(b"P>|") {
             self.answer.name = String::from_utf8(name.to_vec()).ok();
         }
@@ -409,10 +414,10 @@ mod tests {
         }
     }
 
-    /// An APC or a DCS cut short gives way to the next escape, so the status
-    /// reply still ends the answer.
+    /// A string cut short gives way to the next escape, so the status reply
+    /// still ends the answer.
     #[test]
-    fn an_unterminated_text_gives_way_to_the_status_reply() {
+    fn an_unterminated_string_gives_way_to_the_status_reply() {
         for cut in [&b"\x1b_Gi=31;OK\x1b[0n"[..], b"\x1bP>|kitty(0.51.1)\x1b[0n"] {
             assert_eq!(read(31, cut), (Answer::default(), true), "{cut:?}");
         }

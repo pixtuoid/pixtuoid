@@ -72,26 +72,31 @@ fn build_rows_from_state_follows_connected_set_with_nocli_override() {
         connected,
         health: None,
     };
-    let no_target = |connected| RowInput {
+    let no_target = |present, connected| RowInput {
         source: registered("copilot"),
         target: None,
-        facts: None,
+        facts: Some(RowFacts {
+            present,
+            config_path: None,
+        }),
         connected,
         health: None,
     };
     let rows = build_rows_from(vec![
-        present(true),    // present + connected → Connected
-        present(false),   // present + unbound → Disconnected
-        absent(true),     // CLI absent → NoCli even if a stale flag says connected
-        no_target(true),  // no-target source binds via flag only → Connected
-        no_target(false), // → Disconnected
+        present(true),          // present + connected → Connected
+        present(false),         // present + unbound → Disconnected
+        absent(true),           // CLI absent → NoCli even if it is still connected
+        no_target(true, true),  // no install target, present + connected → Connected
+        no_target(true, false), // → Disconnected
+        no_target(false, true), // → NoCli
     ]);
     assert_eq!(rows[0].state, ConnState::Connected);
     assert_eq!(rows[1].state, ConnState::Disconnected);
     // Without the carried bit a connected-but-absent NoCli would be
     // indistinguishable from a never-connected one, and un-disconnectable via
-    // the panel — its hooks live in the config, not the missing binary.
+    // the panel.
     assert_eq!(rows[2].state, ConnState::NoCli { connected: true });
+    assert_eq!(rows[5].state, ConnState::NoCli { connected: true });
     assert_eq!(rows[3].state, ConnState::Connected);
     assert_eq!(rows[4].state, ConnState::Disconnected);
     assert_eq!(rows[0].display_name, "Claude Code");
@@ -241,7 +246,11 @@ fn move_selection_clamps_at_both_ends() {
 #[test]
 fn build_rows_covers_every_registry_source() {
     let rows = build_rows(&HashSet::new(), "");
-    assert!(rows.len() >= 5, "expected the 5 install targets + sources");
+    assert!(
+        rows.iter()
+            .map(|r| r.source_id)
+            .eq(pixtuoid_core::source::registry::registered_source_names())
+    );
     assert!(
         rows.iter()
             .any(|r| r.source_id == "copilot" && r.target.is_none()),
@@ -265,21 +274,28 @@ fn a_disconnected_row_shows_no_health_line() {
 
 #[test]
 fn build_rows_honors_the_connected_set() {
-    let mut set = HashSet::new();
-    set.insert("copilot".to_string()); // no-target → flag alone drives it
-    let rows = build_rows(&set, "");
-    let cp = rows.iter().find(|r| r.source_id == "copilot").unwrap();
-    assert_eq!(cp.state, ConnState::Connected);
-    for r in &rows {
-        if r.source_id != "copilot" {
-            assert_ne!(
-                r.state,
-                ConnState::Connected,
-                "source {:?} not in the set but rendered Connected",
-                r.source_id
-            );
+    let set: HashSet<String> = ["copilot".to_string()].into();
+    let home = tempfile::tempdir().unwrap();
+    temp_env::with_var("COPILOT_HOME", Some(home.path()), || {
+        for (present, state) in [
+            (false, ConnState::NoCli { connected: true }),
+            (true, ConnState::Connected),
+        ] {
+            if present {
+                std::fs::create_dir(home.path().join("session-state")).unwrap();
+            }
+            for r in build_rows(&set, "") {
+                let on = matches!(
+                    r.state,
+                    ConnState::Connected | ConnState::NoCli { connected: true }
+                );
+                assert_eq!(on, set.contains(r.source_id), "{}", r.source_id);
+                if r.source_id == "copilot" {
+                    assert_eq!(r.state, state);
+                }
+            }
         }
-    }
+    });
 }
 
 // A namespace drift between `SourceDescriptor.name` and `Target.core_source`

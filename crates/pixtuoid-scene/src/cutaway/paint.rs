@@ -322,7 +322,8 @@ fn paint_pieces(
                     }
                     Emits::Emissive => Glow::Emissive,
                     Emits::ByArt if glowing => marked(),
-                    Emits::Pane(_) | Emits::ByArt | Emits::Lit => Glow::Lit,
+                    Emits::Glass if emission.get(x, y) == Glow::Backdrop => Glow::Backdrop,
+                    Emits::Pane(_) | Emits::ByArt | Emits::Glass | Emits::Lit => Glow::Lit,
                 };
                 emission.set(x, y, glow);
             }

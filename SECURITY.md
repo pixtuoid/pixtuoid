@@ -58,7 +58,7 @@ office over local IPC, never a network.
   "Its Unix access mode MUST be 0700"), and a `PIXTUOID_SOCKET` endpoint is
   yours to trust, so neither gets the peer check.
 - **On Windows** it writes to a named pipe, `\\.\pipe\pixtuoid-<user>`,
-  with an owner-only DACL. On that default pipe the shim checks that the pipe
+  with a DACL for your user alone. On that default pipe the shim checks that the pipe
   server's token user SID matches its own (`GetNamedPipeServerProcessId`, then
   a token compare) before writing, which closes the same squat-and-read attack in Windows'
   machine-wide pipe namespace (#495).

@@ -47,9 +47,11 @@ static SENTINEL: Cell = {
 /// numbers each picture from one counter of its app's
 /// (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/ScreenChar/ScreenChar.m#L190>),
 /// which starts over at 0xf000
-/// (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/ExternalSessionState/ComplexCharRegistry.swift#L242-L258>)
-/// and gives out the number of a tile still on screen, which then shows the
-/// newer picture. Half a round leaves the rest to what else counts on it.
+/// (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/ExternalSessionState/ComplexCharRegistry.swift#L29>)
+/// and gives out the number of a tile still on screen
+/// (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/ExternalSessionState/ComplexCharRegistry.swift#L242-L258>),
+/// which then shows the newer picture. Half a round leaves the rest to what
+/// else counts on it.
 pub(crate) const PICTURES_BEFORE_WHOLE: usize = 0xf000 / 2;
 
 /// What a frame's tiles are cut for: the scene's cells, each `cell` big, and

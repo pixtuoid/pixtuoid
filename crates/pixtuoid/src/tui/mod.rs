@@ -276,7 +276,8 @@ impl std::io::Write for FrameOut {
 
 /// Enters the terminal modes ATOMICALLY: a failure after raw mode is on rolls
 /// the terminal all the way back, or the error path strands the user's shell echo-less
-/// and/or on the alt screen. `Terminal::new`'s `.size()` query can fail too.
+/// and/or on the alt screen. `Terminal::new`'s `.size()` query can fail too
+/// (<https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/terminal/init.rs#L124>).
 /// `_armed` proves the quit arms came first, as a signal past this point killing the
 /// process would strand the shell the same way.
 ///
@@ -289,6 +290,8 @@ pub(crate) fn setup_terminal(
     _armed: &QuitArms,
 ) -> Result<Term> {
     // On the WinAPI fallback (no VT), crossterm maps Color::Rgb to console attribute 0
+    // (https://github.com/crossterm-rs/crossterm/blob/0.29/src/style/sys/windows.rs#L131-L132,
+    // https://github.com/crossterm-rs/crossterm/blob/0.29/src/style/sys/windows.rs#L163-L164)
     // and the office renders black-on-black invisible. Gate, don't degrade.
     #[cfg(windows)]
     if !crossterm::ansi_support::supports_ansi() {
@@ -300,7 +303,8 @@ pub(crate) fn setup_terminal(
     enable_raw_mode()?;
     let mut out = out;
     // Mouse capture drives the hover tooltip: terminals emit MouseEventKind::Moved on
-    // cursor motion only while it is on.
+    // cursor motion only while it is on
+    // (https://github.com/crossterm-rs/crossterm/blob/0.29/src/event.rs#L328-L329).
     let entered = execute!(out, EnterAlternateScreen, EnableMouseCapture);
     // Bracketed, a paste is one `Event::Paste`, which the event loop ignores; else it is
     // typed keys, whose `q` quits and leaves the rest to the shell. Unix-only: on Windows
@@ -356,7 +360,7 @@ fn unwind_after<W: std::io::Write>(
     disable_raw: impl FnOnce() -> std::io::Result<()>,
 ) -> Result<()> {
     // A frame cut short may have left a synchronized update open, which
-    // would hold the screen after exit.
+    // would hold the screen after exit ([`BEGIN_SYNC`]).
     let images = out
         .write_all(END_SYNC)
         .and_then(|()| out.write_all(prelude));
@@ -367,7 +371,9 @@ fn unwind_after<W: std::io::Write>(
         DisableMouseCapture,
         LeaveAlternateScreen
     );
-    // Its own write: `execute!` stops at the first failed command.
+    // Its own write: `execute!` stops at the first failed command
+    // (https://github.com/crossterm-rs/crossterm/blob/0.29/src/macros.rs#L122, by
+    // https://github.com/crossterm-rs/crossterm/blob/0.29/src/macros.rs#L71-L73).
     let cursor = execute!(out, Show);
     let raw = disable_raw();
     images?;
@@ -550,11 +556,12 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
     let term = setup_terminal(out.clone(), plan, &arms)?;
     let (tell, mut quit) = tokio::sync::oneshot::channel();
     // A task of its own: a terminal that reads no more holds the loop, and the
-    // restore after it, in a write for good.
+    // restore after it, in a write for good
+    // (https://pubs.opengroup.org/onlinepubs/9799919799/functions/write.html).
     let quitting = tokio::spawn(async move {
         let signal = arms.signalled().await;
         let _ = tell.send(signal);
-        // Unix only: elsewhere a re-raised signal ends nothing, and the loop's
+        // Unix only: elsewhere [`QuitSignal::reraise`] returns, and the loop's
         // own restore would run after this one.
         #[cfg(unix)]
         {
@@ -599,8 +606,10 @@ pub(crate) async fn run_tui(session: TuiSession) -> Result<Option<QuitSignal>> {
                     now = ui.now();
                     snapshot = scene_rx.borrow_and_update().clone();
                     let deaths = deaths_rx.borrow_and_update().clone();
-                    let volume_flash = audio_ctl.tick(std::time::Instant::now());
-                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths));
+                    let at = std::time::Instant::now();
+                    let volume_flash = audio_ctl.tick(at);
+                    let no_output = audio_ctl.no_output(at);
+                    renderer.set_frames(ui.build_frames(now, &snapshot, &deaths, no_output));
                     renderer.set_volume_flash(volume_flash);
                     renderer.render(&snapshot, now)?;
 
@@ -820,8 +829,8 @@ mod frame_out_tests {
         }
     }
 
-    /// A frame that changes no cell never reaches the terminal, which would
-    /// redraw its window for it: not even the first one after a change.
+    /// A frame that draws nothing, or changes no cell, never reaches the terminal
+    /// ([`FrameOut::present`] says why): not even the first one after a change.
     /// Unix-only, as `a_failed_restore_leaves_ratatui_nothing_to_retry_on_drop`.
     #[cfg(unix)]
     #[test]
@@ -839,6 +848,9 @@ mod frame_out_tests {
                 },
             )
             .expect("a fixed viewport needs no size query");
+            out.begin();
+            out.present().expect("presented");
+            assert_eq!(tty.seen().writes.len(), 0, "sync {sync}: nothing drawn");
             let mut writes = |text: &str| {
                 out.begin();
                 term.draw(|f| f.render_widget(text, f.area()))
@@ -1314,7 +1326,7 @@ mod apply_key_action_tests {
     use std::time::SystemTime;
 
     /// Stands in for `crate::audio::respawn`, which opens a real output device.
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
 
     struct Harness {
         ui: super::ui_state::UiState,
@@ -1358,7 +1370,7 @@ mod apply_key_action_tests {
                 audio_ctl: crate::audio::AudioController::new_with(
                     crate::config::AudioConfig {
                         muted: false,
-                        volume: 1.0,
+                        volume: 100,
                     },
                     saves.clone(),
                     no_respawn,
@@ -1442,7 +1454,7 @@ mod apply_key_action_tests {
         /// The frame the loop paints next, a line of text per row.
         fn frame(&mut self) -> String {
             let now = SystemTime::UNIX_EPOCH;
-            let frames = self.ui.build_frames(now, &self.snapshot, &[]);
+            let frames = self.ui.build_frames(now, &self.snapshot, &[], false);
             self.renderer.set_frames(frames);
             self.renderer.render(&self.snapshot, now).expect("render");
             crate::tui::tui_renderer::harness::frame_text(self.renderer.frame_buffer())
@@ -1883,7 +1895,7 @@ mod apply_key_action_tests {
         std::fs::write(&h.config_path, "not = [valid").unwrap();
         h.apply(KeyAction::AdjustVolume(false));
         let faded = std::time::Instant::now()
-            + std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+            + std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
         assert_eq!(h.audio_ctl.tick(faded), None, "the readout has faded");
         h.settle();
         let footer = h.footer();
@@ -1908,8 +1920,7 @@ mod apply_key_action_tests {
             }),
             ("the volume's flush", |h| {
                 h.apply(KeyAction::AdjustVolume(false));
-                let faded =
-                    std::time::Duration::from_millis(crate::audio::VOLUME_FLASH_MS as u64 + 50);
+                let faded = std::time::Duration::from_millis(crate::audio::FLASH_MS as u64 + 50);
                 h.audio_ctl.tick(std::time::Instant::now() + faded);
             }),
         ];

@@ -142,7 +142,8 @@ pub struct Feed {
 
 /// Which floor an office shows, and the slide to another: what every painter's
 /// floor keys and frame loop share. Navigation never starts a slide during
-/// one, and a slide lands on its destination however it ends.
+/// one, and however a slide ends it lands on its destination, or on the last
+/// floor left where that is gone.
 #[derive(Debug, Default)]
 pub struct FloorNav {
     current: usize,
@@ -182,8 +183,8 @@ impl FloorNav {
     }
 
     /// The navigation over `n_floors` at `now`: a slide that finished, or that
-    /// leaves or nears a floor gone, lands, and the floor showing stays in the
-    /// building.
+    /// leaves or nears a floor gone, lands as [`FloorNav`] says, and the floor
+    /// showing stays in the building.
     pub(crate) fn settle(&mut self, n_floors: usize, now: SystemTime) {
         if self
             .transition
@@ -413,15 +414,15 @@ impl OfficeSession {
         self.office.evict_missing(scene);
     }
 
-    /// End a slide at once on its destination: a cancel (a resize) must not
-    /// silently revert a navigation.
+    /// Land a slide at once ([`FloorNav`]): a cancel (a resize) must not silently
+    /// revert a navigation.
     #[doc(hidden)]
     pub fn cancel_slide(&mut self) {
         self.nav.cancel(self.n_floors);
     }
 
-    /// End a slide no frame shows: it lands on its destination, and its last
-    /// composed frame goes too, since the frame on screen is not it.
+    /// End a slide no frame shows: it lands, and its last composed frame goes
+    /// too, since the frame on screen is not it.
     fn drop_slide(&mut self) {
         self.cancel_slide();
         self.slide = None;
@@ -431,13 +432,6 @@ impl OfficeSession {
     #[doc(hidden)]
     pub fn floor(&self, floor: usize) -> Option<&PerFloor> {
         self.views.get(floor).map(|view| &view.floor)
-    }
-
-    /// Floor `floor`, and the office-wide state a frame of it draws beside.
-    #[doc(hidden)]
-    pub fn floor_mut(&mut self, floor: usize) -> Option<(&mut PerFloor, &mut PerOffice)> {
-        let view = self.views.get_mut(floor)?;
-        Some((&mut view.floor, &mut self.office))
     }
 
     /// Every floor grown so far, for what reaches all of them at once.
@@ -634,9 +628,9 @@ impl OfficeSession {
     }
 
     /// Whether the floor showing's last frame changes between beats: someone
-    /// walks, the sign's, the room's or the frame's light is mid-fade, a token
-    /// sheet falls or a petted pet's hearts rise. Otherwise its frame holds per beat
-    /// (`both_painters_paint_one_frame_per_beat`) but for a change its floor
+    /// walks, the elevator is open, the sign's, the room's or the frame's light is
+    /// mid-fade, a token sheet falls or a petted pet's hearts rise. Otherwise its
+    /// frame holds per beat (`both_painters_paint_one_frame_per_beat`) but for a change its floor
     /// scheduled, so [`Self::until_next_paint`] waits for the sooner of the two
     /// only while this is false.
     pub(crate) fn moves_off_beat(&self) -> bool {

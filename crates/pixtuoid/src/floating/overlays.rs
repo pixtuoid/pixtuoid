@@ -206,7 +206,7 @@ pub fn panel_frames(
         crate::doctor::DriftSeen::default(),
     );
     open(&mut ui, scene);
-    Some(ui.build_frames(now, scene, &[]))
+    Some(ui.build_frames(now, scene, &[], false))
 }
 
 /// What open `panels` draw over: the cells they ink, and one cell more right
@@ -547,10 +547,10 @@ mod tests {
         let window = (800, 640);
         let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
         let size = (window, at);
-        let shut = ui.build_frames(now, &scene, &[]);
+        let shut = ui.build_frames(now, &scene, &[], false);
         assert_eq!(panels_grid(&shut, size, now, theme), None);
         ui.toggle_help();
-        let help = ui.build_frames(now, &scene, &[]);
+        let help = ui.build_frames(now, &scene, &[], false);
         let grid = panels_grid(&help, size, now, theme).expect("help is open");
         let text: String = (0..grid.height())
             .flat_map(|y| (0..grid.width()).map(move |x| (x, y)))
@@ -735,7 +735,7 @@ mod tests {
                 &mut office,
                 crate::panels::ClickCtx {
                     scene: None,
-                    focus: |_| panic!("a press focuses nothing"),
+                    focus: |_, _| panic!("a press focuses nothing"),
                     open: |url| panic!("a press off the link opened {url}"),
                 },
             )

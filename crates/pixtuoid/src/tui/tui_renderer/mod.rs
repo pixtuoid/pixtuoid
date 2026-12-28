@@ -70,7 +70,7 @@ struct Chrome {
     /// Transient volume readout (percent) after
     /// [`VOLUME_UP`](crate::panels::keys::VOLUME_UP) or
     /// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN); `None` past
-    /// [`crate::audio::VOLUME_FLASH_MS`].
+    /// [`crate::audio::FLASH_MS`].
     volume_flash: Option<u8>,
     weather: pixtuoid_scene::sky::WeatherPolicy,
     motion: pixtuoid_scene::anim::Motion,
@@ -395,11 +395,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
     }
 
     #[cfg(test)]
-    pub(crate) fn floor_history(&self, floor: usize) -> Option<&pixtuoid_scene::pose::PoseHistory> {
-        self.session.floor(floor).map(|f| &f.ctx.history)
-    }
-
-    #[cfg(test)]
     pub(crate) fn floor_walks(
         &self,
         floor: usize,
@@ -666,16 +661,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
             self.chrome.audio.frame(audio);
         }
         self.screen.blank(term_size);
-        self.rest_floor(now);
         flushed.map(|()| None)
-    }
-
-    /// A refused frame steps nothing, but the door's clamp still keeps time, as
-    /// `step_floor` keeps it for a stepped one.
-    fn rest_floor(&mut self, now: SystemTime) {
-        if let Some((floor, _)) = self.session.floor_mut(self.session.nav().current()) {
-            floor.ctx.recompute_door_anim_max_ms(now);
-        }
     }
 }
 

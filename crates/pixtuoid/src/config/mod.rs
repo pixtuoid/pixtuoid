@@ -128,14 +128,15 @@ pub(crate) struct AudioConfigRaw {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AudioConfig {
     pub muted: bool,
-    pub volume: f32,
+    /// In percent.
+    pub volume: u8,
 }
 
 pub(crate) fn resolve_audio(config: &AppConfig) -> AudioConfig {
     let raw = config.audio.clone().unwrap_or_default();
     AudioConfig {
         muted: raw.muted.unwrap_or(true),
-        volume: raw.volume.unwrap_or(1.0).clamp(0.0, 1.0),
+        volume: (raw.volume.unwrap_or(1.0).clamp(0.0, 1.0) * 100.0).round() as u8,
     }
 }
 
@@ -189,16 +190,14 @@ impl SaveOutcome {
 
 pub(crate) fn save_audio_muted(path: &Path, muted: bool) -> Result<()> {
     update_config(path, |doc| {
-        doc["audio"]["muted"] = toml_edit::value(muted);
+        set(&mut doc["audio"]["muted"], muted);
     })
 }
 
-pub(crate) fn save_audio_volume(path: &Path, volume: f32) -> Result<()> {
-    // Quantize to the footer's percent vocabulary before widening — a raw
-    // f32→f64 writes float noise (0.949999988079071) into a hand-edited file.
-    let percent = (volume * 100.0).round() / 100.0;
+pub(crate) fn save_audio_volume(path: &Path, percent: u8) -> Result<()> {
     update_config(path, |doc| {
-        doc["audio"]["volume"] = toml_edit::value(f64::from(percent));
+        // As an f32 it would be written as 0.6499999761581421.
+        set(&mut doc["audio"]["volume"], f64::from(percent) / 100.0);
     })
 }
 
@@ -291,13 +290,48 @@ pub(crate) fn load(path: &Path, warnings: &mut Vec<String>) -> AppConfig {
             warn_user(
                 warnings,
                 format!(
-                    "malformed config {} — ALL settings reset to defaults ({e})",
+                    "malformed config {} — ALL settings reset to defaults: {e}",
                     path.display()
                 ),
             );
             AppConfig::default()
         }
     }
+}
+
+/// What a launch reads from config.toml and its flags.
+pub(crate) struct Resolved {
+    pub(crate) theme: &'static pixtuoid_scene::theme::Theme,
+    pub(crate) desk_cap: Option<usize>,
+    pub(crate) pets: Vec<pixtuoid_scene::pet::Pet>,
+    pub(crate) look: crate::graphics::LookMode,
+    pub(crate) motion: MotionMode,
+    pub(crate) audio: AudioConfig,
+    pub(crate) floating: FloatingConfig,
+}
+
+/// Every setting resolved, so `doctor`, which passes no flags, lists each warning a
+/// launch prints.
+///
+/// # Errors
+///
+/// [`resolve_theme`]'s.
+pub(crate) fn resolve(
+    config: &AppConfig,
+    cli_theme: Option<&str>,
+    cli_max_desks: Option<usize>,
+    cli_look: Option<crate::graphics::LookMode>,
+    warnings: &mut Vec<String>,
+) -> Result<Resolved> {
+    Ok(Resolved {
+        theme: resolve_theme(config, cli_theme, warnings)?,
+        desk_cap: resolve_desk_cap(config, cli_max_desks, warnings),
+        pets: resolve_pets(config, warnings),
+        look: resolve_look(config, cli_look, warnings),
+        motion: resolve_motion(config, warnings),
+        audio: resolve_audio(config),
+        floating: resolve_floating(config),
+    })
 }
 
 /// Load-modify-write under ONE advisory lock held across the whole
@@ -332,7 +366,7 @@ where
     } else {
         let doc = contents.parse::<toml_edit::DocumentMut>().map_err(|e| {
             anyhow::anyhow!(
-                "refusing to rewrite {}: it exists but is not valid TOML ({e}); fix or delete it",
+                "refusing to rewrite {}: it exists but is not valid TOML; fix or delete it: {e}",
                 real_path.display()
             )
         })?;
@@ -342,7 +376,7 @@ where
         // still pass (forward-compat).
         toml::from_str::<AppConfig>(&contents).map_err(|e| {
             anyhow::anyhow!(
-                "refusing to rewrite {}: it exists but has invalid values ({e}); fix or delete it",
+                "refusing to rewrite {}: it exists but has invalid values; fix or delete it: {e}",
                 real_path.display()
             )
         })?;
@@ -353,6 +387,18 @@ where
         &contents,
         doc.to_string(),
     ))
+}
+
+/// Set `item` to `value` for an [`update_config`] save. toml_edit holds a line's trailing
+/// comment on its value
+/// (<https://github.com/toml-rs/toml/blob/v0.25.21/crates/toml_edit/src/repr.rs#L185-L187>),
+/// so the comment moves to the new one.
+fn set(item: &mut toml_edit::Item, value: impl Into<toml_edit::Value>) {
+    let mut value = value.into();
+    if let Some(old) = item.as_value() {
+        *value.decor_mut() = old.decor().clone();
+    }
+    *item = toml_edit::Item::Value(value);
 }
 
 /// Save the appearance picker's commit: `theme`, and the look `picked`
@@ -366,7 +412,7 @@ pub(crate) fn save_appearance(
     picked: Option<pixtuoid_scene::look::LookKind>,
 ) -> Result<()> {
     update_config(path, |doc| {
-        doc["theme"] = toml_edit::value(theme);
+        set(&mut doc["theme"], theme);
         let Some(picked) = picked else {
             return;
         };
@@ -377,45 +423,27 @@ pub(crate) fn save_appearance(
             .unwrap_or_default();
         let target = persisted.picking(picked);
         if target != persisted {
-            doc["look"] = toml_edit::value(target.to_string());
+            set(&mut doc["look"], target.to_string());
         }
     })
 }
 
 pub(crate) fn save_version(path: &Path, version: &str) -> Result<()> {
     update_config(path, |doc| {
-        doc["last-seen-version"] = toml_edit::value(version);
+        set(&mut doc["last-seen-version"], version);
     })
 }
 
-/// Rewrite `[sources]` as exactly the `ids` that are on once `change` applies,
-/// each `= true`, dropping the table when none is. The current flags are read
-/// under the config lock, so a concurrent writer's change survives.
-pub(crate) fn save_flag_sources(
-    path: &Path,
-    ids: &[&str],
-    change: Option<(&str, bool)>,
-) -> Result<()> {
+/// Set `sid`'s flag in `[sources]`, where one that is off is no key.
+pub(crate) fn save_source_flag(path: &Path, sid: &str, on: bool) -> Result<()> {
     update_config(path, |doc| {
-        let mut table = toml_edit::Table::new();
-        for &sid in ids {
-            let on = match change {
-                Some((id, want)) if id == sid => want,
-                _ => {
-                    doc.get("sources")
-                        .and_then(|s| s.get(sid))
-                        .and_then(toml_edit::Item::as_bool)
-                        == Some(true)
-                }
-            };
-            if on {
-                table[sid] = toml_edit::value(true);
-            }
-        }
-        if table.is_empty() {
-            doc.as_table_mut().remove("sources");
-        } else {
-            doc["sources"] = toml_edit::Item::Table(table);
+        if on {
+            set(&mut doc["sources"][sid], true);
+        } else if let Some(flags) = doc
+            .get_mut("sources")
+            .and_then(toml_edit::Item::as_table_like_mut)
+        {
+            flags.remove(sid);
         }
     })
 }
@@ -453,7 +481,7 @@ pub(crate) fn save_floating(path: &Path, save: &FloatingSave) -> Result<()> {
             ("zoom", zoomed.then(|| i64::from(zoom.steps()))),
         ] {
             match val {
-                Some(v) => doc["floating"][key] = toml_edit::value(v),
+                Some(v) => set(&mut doc["floating"][key], v),
                 // `as_table_like_mut`, not `as_table_mut`: `floating` serializes as
                 // an INLINE table, for which the standard-table accessor returns
                 // None and the key would never drop.
@@ -489,9 +517,7 @@ pub(crate) fn resolve_max_desks(config: &AppConfig, warnings: &mut Vec<String>) 
 /// Resolve CLI + config into the desk cap the runtime uses (CLI > config).
 ///
 /// The config lookup is EAGER — `.or`, never `.or_else` — so the
-/// `max-desks = 0` warning still fires when the CLI flag wins (#836). Don't
-/// inline this back into `build_run_config`: that call site reads the real
-/// `config_path()`, so nothing there can assert the warning.
+/// `max-desks = 0` warning still fires when the CLI flag wins (#836).
 pub(crate) fn resolve_desk_cap(
     config: &AppConfig,
     cli_max_desks: Option<usize>,

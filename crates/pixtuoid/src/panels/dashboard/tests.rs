@@ -265,7 +265,7 @@ fn open_on_the_last_row(scene: &SceneState) -> UiState {
 /// What the next frame lists: its rows' agents, and the selected one.
 fn listed(ui: &mut UiState, scene: &SceneState) -> (Vec<AgentId>, Option<AgentId>) {
     let list = ui
-        .build_frames(SystemTime::UNIX_EPOCH, scene, &[])
+        .build_frames(SystemTime::UNIX_EPOCH, scene, &[], false)
         .dashboard;
     let agents = list.rows.iter().map(|r| r.agent_id).collect();
     (agents, list.selected)

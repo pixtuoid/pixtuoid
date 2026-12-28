@@ -229,9 +229,9 @@ impl OfficeMood {
 /// state, the requires-action lamp dark unless `lit`. Exiting agents are absent by
 /// design: a walkout isn't the mood.
 ///
-/// Its text is ASCII and each lamp one cell, so a roll keeps every column in
-/// place (pinned by `every_l2_face_is_one_cell_per_char`). It abbreviates its
-/// words in a row of `room` cells they don't fit.
+/// Each of its characters and lamps takes one cell, so a roll keeps every
+/// column in place (pinned by `every_l2_face_is_one_cell_per_char`). It
+/// abbreviates its words in a row of `room` cells they don't fit.
 pub(crate) fn board_mood_segments(
     counts: StateCounts,
     lit: bool,
@@ -1077,19 +1077,35 @@ mod tests {
         assert_eq!(segs[0].tone, BoardTone::Dim);
     }
 
+    /// On a row a cell too narrow the tally abbreviates, and the persona, which
+    /// can't, leaves the row to it.
     #[test]
-    fn mood_big_office_abbreviates_to_fit_the_panel_interior() {
-        let c = StateCounts {
-            running: 150,
-            requires_action: 150,
-            idle: 150,
-            exiting: 0,
-            total: 450,
-        };
-        let text = mood_text(c);
-        let width = text.chars().count();
-        assert!(width <= ROOM, "fits the panel interior: {text} = {width}");
-        assert!(text.contains("\u{25b2}150 rq"), "abbreviated big-N: {text}");
+    fn the_mood_keeps_to_its_row() {
+        let tally = "\u{25b2}1 req  \u{25cf}1 run  \u{25cb}1 idle";
+        let persona = "\u{25cf} heads down, shipping";
+        let cells = |line| usize::from(crate::display::text::cells(line));
+        let (each, one) = (counts(1, 1, 1), counts(1, 0, 0));
+        for (of, ms, room, shown) in [
+            (each, 0, cells(tally), tally),
+            (
+                each,
+                0,
+                cells(tally) - 1,
+                "\u{25b2}1 rq  \u{25cf}1 rn  \u{25cb}1 id",
+            ),
+            (
+                counts(150, 150, 150),
+                0,
+                ROOM,
+                "\u{25b2}150 rq  \u{25cf}150 rn  \u{25cb}150 id",
+            ),
+            (one, FLAP_HALF_MS, cells(persona), persona),
+            (one, FLAP_HALF_MS, cells(persona) - 1, "\u{25cf}1 run"),
+        ] {
+            let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms);
+            let board = build_board(of, BoardContext::default(), room, Motion::Full, now);
+            assert_eq!(text_of(&board.mood), shown, "{room} cells");
+        }
     }
 
     #[test]

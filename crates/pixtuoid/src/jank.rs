@@ -136,7 +136,8 @@ pub(crate) struct Painter {
     pub(crate) scale: u16,
     /// Inside tmux.
     pub(crate) tmux: bool,
-    /// `$TERM_PROGRAM`, which a terminal started from another's shell inherits.
+    /// `$TERM_PROGRAM`, which may name another terminal (`graphics::probe`'s
+    /// `Terminal::of` says when).
     pub(crate) terminal: Option<String>,
     /// Each frame goes out inside a synchronized update.
     pub(crate) sync: bool,
@@ -172,7 +173,8 @@ impl Jank {
     }
 
     /// Spend a due that [`Self::record`] did not take, when the redraw ended
-    /// without one (nothing to show, or nothing changed).
+    /// without one (nothing to show, or nothing changed) or hasn't come (a
+    /// window nobody sees).
     pub(crate) fn spend_due(&mut self) {
         self.due = None;
     }

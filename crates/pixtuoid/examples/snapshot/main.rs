@@ -709,7 +709,7 @@ fn main() -> Result<()> {
         dashboard: dashboard_frame,
         connection: connection_frame,
         onboarding: onboarding_frame,
-        warning: pixtuoid::dev::footer_warning(&deaths, &[], &drifted),
+        warning: pixtuoid::dev::footer_warning(&deaths, &[], false, &drifted),
         ..Default::default()
     };
     let mut draw_ctx = DrawCtx::offscreen(

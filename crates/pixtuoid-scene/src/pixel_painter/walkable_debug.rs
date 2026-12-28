@@ -11,9 +11,7 @@ use crate::sprite::{Rgb, RgbBuffer};
 use pixtuoid_core::{AgentId, SceneState};
 
 use super::palette::blend_pixel;
-use crate::layout::{
-    Furniture, Point, SceneLayout, Size, WaypointKind, desk_walk_anchor_facing, furniture_def,
-};
+use crate::layout::{Furniture, Point, SceneLayout, desk_walk_anchor_facing, furniture_def};
 use crate::walk::WalkState;
 
 const BLOCKED: Rgb = Rgb {
@@ -36,9 +34,6 @@ const ROUTE: Rgb = Rgb {
     g: 210,
     b: 235,
 };
-
-/// N, S, E, W unit dirs (same axes `ApproachSides::allows` expects).
-const DIRS: [(i32, i32); 4] = [(0, -1), (0, 1), (1, 0), (-1, 0)];
 
 pub(super) fn paint(
     buf: &mut RgbBuffer,
@@ -80,72 +75,22 @@ fn paint_mask(buf: &mut RgbBuffer, layout: &SceneLayout) {
     }
 }
 
-/// The seat-approach scan, borrowed from the sim's own authority rather than
-/// mirrored here: a second copy of the ladder (or of its scan bound) could make
-/// the green dots disagree with where agents actually route.
-fn first_reachable_on_side(layout: &SceneLayout, origin: Point, dx: i32, dy: i32) -> Option<Point> {
-    crate::layout::first_reachable_on_side(&layout.walkable, &layout.reachable, origin, dx, dy)
-}
-
 fn paint_approach(buf: &mut RgbBuffer, layout: &SceneLayout) {
-    for wp in &layout.waypoints {
-        let def = furniture_def(wp.kind.furniture());
-        if def.occupies_pos {
-            blob(buf, i32::from(wp.pos.x), i32::from(wp.pos.y), SEAT, 0.7);
-            // A* routes to an APPROACH POINT off an allowed side, distinct from
-            // the seat — so the viewer can confirm the agent enters from its
-            // natural side, not the backrest.
-            for (dx, dy) in DIRS {
-                if !def.approach.allows(wp.facing, (dx, dy)) {
-                    continue;
-                }
-                if let Some(c) = first_reachable_on_side(layout, wp.pos, dx, dy) {
-                    blob(buf, i32::from(c.x), i32::from(c.y), APPROACH, 0.7);
-                }
-            }
-            continue;
+    // The desk's chair, not its top-left corner, and its OWN facing: what
+    // `desk_approach_cell` asks the approach of.
+    let desks = layout.home_desks.iter().map(|d| {
+        let chair = desk_walk_anchor_facing(d.at, d.facing, layout.inner);
+        (Furniture::Desk, chair, d.facing)
+    });
+    let waypoints = (layout.waypoints.iter()).map(|w| (w.kind.furniture(), w.pos, w.facing));
+    for (kind, pos, facing) in waypoints.chain(desks) {
+        for c in layout.approach_cells(kind, pos, facing) {
+            blob(buf, i32::from(c.x), i32::from(c.y), APPROACH, 0.7);
         }
-        // Pantry's footprint is runtime-sized.
-        let fp = if wp.kind == WaypointKind::Pantry {
-            Some(layout.pantry_counter_size())
-        } else {
-            def.footprint
-        };
-        let Some(Size { w, h }) = fp else {
-            continue;
-        };
-        let (hx, hy) = (i32::from(w / 2), i32::from(h / 2));
-        for (dx, dy) in DIRS {
-            if def.approach.allows(wp.facing, (dx, dy)) {
-                blob(
-                    buf,
-                    i32::from(wp.pos.x) + dx * (hx + 1),
-                    i32::from(wp.pos.y) + dy * (hy + 1),
-                    APPROACH,
-                    0.7,
-                );
-            }
-        }
-    }
-    // Home desks get the same seat/approach split. Scan from the CHAIR, not the
-    // desk's top-left corner, or the east side never shows — the corner scan
-    // can't clear the desk body.
-    let desk_def = furniture_def(Furniture::Desk);
-    for &crate::layout::HomeDesk { at, facing } in &layout.home_desks {
-        let chair = desk_walk_anchor_facing(at, facing, layout.inner);
         // SEAT last: the 3x3 blobs overlap when the approach cell lands a pixel off the chair.
-        for (dx, dy) in DIRS {
-            // The desk's OWN facing, as production reads it — a fixed South here
-            // mirrors the blobs on every back-turned desk, and this layer is
-            // what the next reader reaches for to check that very geometry.
-            if !desk_def.approach.allows(facing, (dx, dy)) {
-                continue;
-            }
-            if let Some(c) = first_reachable_on_side(layout, chair, dx, dy) {
-                blob(buf, i32::from(c.x), i32::from(c.y), APPROACH, 0.7);
-            }
+        if furniture_def(kind).occupies_pos {
+            blob(buf, i32::from(pos.x), i32::from(pos.y), SEAT, 0.7);
         }
-        blob(buf, i32::from(chair.x), i32::from(chair.y), SEAT, 0.7);
     }
 }
 
@@ -207,7 +152,7 @@ mod tests {
         let couch = l
             .waypoints
             .iter()
-            .find(|w| w.kind == WaypointKind::Couch)
+            .find(|w| w.kind == crate::layout::WaypointKind::Couch)
             .expect("a lounge couch seat");
         let mut buf = RgbBuffer::filled(l.buf_w, l.buf_h, Rgb { r: 0, g: 0, b: 0 });
         paint_approach(&mut buf, &l);
@@ -218,14 +163,9 @@ mod tests {
             buf.get(couch.pos.x, couch.pos.y)
         );
 
-        // Expected cells come from the SIM's own scan, so this asserts the layer
-        // marks where the router routes — not "something green near the couch".
-        let def = furniture_def(couch.kind.furniture());
-        let found_green_approach = DIRS.iter().any(|&(dx, dy)| {
-            def.approach.allows(couch.facing, (dx, dy))
-                && first_reachable_on_side(&l, couch.pos, dx, dy)
-                    .is_some_and(|c| greenish(buf.get(c.x, c.y)))
-        });
+        let found_green_approach = l
+            .approach_cells(couch.kind.furniture(), couch.pos, couch.facing)
+            .any(|c| greenish(buf.get(c.x, c.y)));
         assert!(
             found_green_approach,
             "at least one allowed, reachable approach cell must be tinted toward APPROACH (green)"
@@ -234,7 +174,7 @@ mod tests {
 
     #[test]
     fn debug_layer_marks_desk_approach_distinct_from_the_chair() {
-        use crate::layout::{Facing, Furniture};
+        use crate::layout::Facing;
         let l = SceneLayout::compute(crate::layout::Viewport::full(200, 130), Some(8), 0).unwrap();
         // A south-only layout paints the same blobs whichever facing the layer reads.
         assert!(
@@ -244,7 +184,6 @@ mod tests {
         let mut buf = RgbBuffer::filled(l.buf_w, l.buf_h, Rgb { r: 0, g: 0, b: 0 });
         paint_approach(&mut buf, &l);
 
-        let def = furniture_def(Furniture::Desk);
         for desk in &l.home_desks {
             let chair = desk_walk_anchor_facing(desk.at, desk.facing, l.inner);
             assert!(
@@ -252,27 +191,25 @@ mod tests {
                 "{desk:?}: the chair must be tinted toward SEAT (magenta), got {:?}",
                 buf.get(chair.x, chair.y)
             );
-            // Scan from the CHAIR (== production `desk_approach_cell`), not the desk corner.
             // A cell beside the chair sits under the SEAT blob painted last, so the
-            // green shows one step further along the scan, at its blob's far edge.
-            let far_green = |c: Point, (dx, dy): (i32, i32)| {
-                let x = u16::try_from(i32::from(c.x) + dx).unwrap();
-                let y = u16::try_from(i32::from(c.y) + dy).unwrap();
-                greenish(buf.get(x, y))
+            // green shows one step further out, at its blob's far edge.
+            let far_green = |c: Point| {
+                let out = |c: u16, seat: u16| (i32::from(c) - i32::from(seat)).signum() as i16;
+                greenish(buf.get(
+                    c.x.saturating_add_signed(out(c.x, chair.x)),
+                    c.y.saturating_add_signed(out(c.y, chair.y)),
+                ))
             };
-            let mut found_green_approach = false;
-            for &dir in &DIRS {
-                let Some(c) = first_reachable_on_side(&l, chair, dir.0, dir.1) else {
-                    continue;
-                };
-                if def.approach.allows(desk.facing, dir) {
-                    found_green_approach |= greenish(buf.get(c.x, c.y)) || far_green(c, dir);
-                } else {
-                    assert!(
-                        !far_green(c, dir),
-                        "{desk:?}: the side {dir:?} its facing forbids is tinted green"
-                    );
-                }
+            let cells = |facing| l.approach_cells(Furniture::Desk, chair, facing);
+            let own: Vec<Point> = cells(desk.facing).collect();
+            let found_green_approach =
+                (own.iter()).any(|&c| greenish(buf.get(c.x, c.y)) || far_green(c));
+            let either_way = [Facing::North, Facing::South].into_iter().flat_map(cells);
+            for c in either_way.filter(|c| !own.contains(c)) {
+                assert!(
+                    !far_green(c),
+                    "{desk:?}: {c:?}, on the side its facing forbids, is tinted green"
+                );
             }
             assert!(
                 found_green_approach,
@@ -342,25 +279,10 @@ mod tests {
             "an agent with no walk_path, or no walk at all, draws nothing"
         );
         let with_route = WalkState {
-            walk_path: Some(vec![Point { x: 5, y: 5 }, Point { x: 80, y: 80 }]),
+            walk_path: Some([Point { x: 5, y: 5 }, Point { x: 80, y: 80 }].into()),
             ..WalkState::default()
         };
         walks.insert(id_path, with_route);
         assert!(painted(&walks), "the walk_path must draw a route polyline");
-    }
-
-    #[test]
-    fn first_reachable_on_side_breaks_on_negative_coords() {
-        let l = SceneLayout::compute(crate::layout::Viewport::full(200, 130), Some(8), 0).unwrap();
-        assert_eq!(
-            first_reachable_on_side(&l, Point { x: 0, y: 0 }, -1, 0),
-            None,
-            "scanning into negative x must break and return None"
-        );
-        assert_eq!(
-            first_reachable_on_side(&l, Point { x: 0, y: 0 }, 0, -1),
-            None,
-            "scanning into negative y must break and return None"
-        );
     }
 }

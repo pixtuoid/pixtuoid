@@ -42,7 +42,10 @@ pub(super) fn slot(id: AgentId, floor: usize, desk: usize, started: SystemTime) 
 
 /// What a click reaches from a harness test: `focus` on `scene`'s agents,
 /// and no page, since a harness click names none.
-pub(super) fn click_cx(scene: &SceneState, focus: fn(&AgentSlot)) -> crate::panels::ClickCtx<'_> {
+pub(super) fn click_cx(
+    scene: &SceneState,
+    focus: fn(&SceneState, &AgentSlot),
+) -> crate::panels::ClickCtx<'_> {
     crate::panels::ClickCtx {
         scene: Some(scene),
         focus,

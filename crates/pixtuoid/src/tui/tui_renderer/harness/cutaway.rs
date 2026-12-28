@@ -1011,9 +1011,10 @@ fn the_protocols_cadence_gates_its_transmits() {
     assert!(wire.take().contains(SIXEL));
 }
 
-/// A tile iTerm2 has held for a round of its picture numbers would show
-/// another's, so before one is over every tile is sent again, changed or not,
-/// once; kitty's images keep the ids we give them.
+/// Before iTerm2's picture numbers come round
+/// ([`PICTURES_BEFORE_WHOLE`](crate::tui::cutaway::PICTURES_BEFORE_WHOLE)) every
+/// tile is sent again, changed or not, once; kitty's images keep the ids we
+/// give them.
 #[test]
 fn every_tile_is_sent_again_before_iterm2s_picture_numbers_come_round() {
     for (protocol, intro, again) in [
@@ -1034,7 +1035,7 @@ fn every_tile_is_sent_again_before_iterm2s_picture_numbers_come_round() {
         r.cutaway
             .as_mut()
             .expect("a cutaway")
-            .having_sent(crate::tui::cutaway::PICTURES_BEFORE_WHOLE - 1);
+            .having_sent(crate::tui::cutaway::PICTURES_BEFORE_WHOLE - every);
         r.forget_frame();
         let sends = [sent(&mut r), sent(&mut r), sent(&mut r)];
         let owed = if again { every } else { 0 };
@@ -1742,28 +1743,6 @@ fn kitty_transmits_before_the_flush_and_sixel_after() {
     }
 }
 
-/// The cutaway's twin of the classic's refused-frame clamp: the door closes
-/// on time while the frame is refused.
-#[test]
-fn a_refused_cutaway_frame_keeps_the_doors_clamp_on_time() {
-    let (mut r, _wire) = kitty(120, 40);
-    let scene = office();
-    r.render(&scene, t0()).expect("render");
-    assert!(
-        r.session.floor(0).expect("a floor").ctx.door_anim_max_ms > 0,
-        "the entry walk holds the door"
-    );
-    let (small_cols, small_rows) = too_small_terminal();
-    r.terminal.backend_mut().resize(small_cols, small_rows);
-    r.render(&scene, t0() + Duration::from_secs(600))
-        .expect("render");
-    assert_eq!(
-        r.session.floor(0).expect("a floor").ctx.door_anim_max_ms,
-        0,
-        "the walk long arrived"
-    );
-}
-
 /// A slide cancelled on its first frame never paints, so nothing marks the
 /// screen as the slide's; the destination floor drawn before still repaints
 /// whole once the terminal is back, not as a diff of its own last frame.
@@ -2159,7 +2138,7 @@ fn press(
     path: &Path,
     code: crossterm::event::KeyCode,
 ) {
-    fn no_respawn(_: &crate::audio::AudioHandle, _: f32) {}
+    fn no_respawn(_: &crate::audio::AudioHandle, _: u8) {}
     let action = crate::panels::dispatch_key(
         code,
         crossterm::event::KeyModifiers::NONE,
@@ -2175,7 +2154,7 @@ fn press(
     let mut audio_ctl = crate::audio::AudioController::new_with(
         crate::config::AudioConfig {
             muted: true,
-            volume: 1.0,
+            volume: 100,
         },
         saves.clone(),
         no_respawn,
@@ -2192,7 +2171,7 @@ fn press(
             now: t0(),
             respawn: no_respawn,
             saves: &saves,
-            focus: |_| panic!("a look key focuses nothing"),
+            focus: |_, _| panic!("a look key focuses nothing"),
             job_tx: &tokio::sync::mpsc::unbounded_channel().0,
             run_job: |_| panic!("a look key changes no source"),
         },
