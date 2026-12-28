@@ -3319,7 +3319,9 @@ for (const [device, viewport] of [
       await page.setViewportSize(viewport);
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
-      await page.goto(path);
+      // The journey's hooks, tab stops too, come late and push the rest down.
+      if (path === './how-it-works/') await gotoJourney(page);
+      else await page.goto(path);
       await page.evaluate(() =>
         document.querySelectorAll('details').forEach((d) => (d.open = true))
       );
