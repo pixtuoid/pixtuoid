@@ -4106,18 +4106,15 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     let mut list = list_at(&frame, office, 12);
     list.lights_mut()
         .retain(|l| l.kind == crate::lighting::EmitterKind::WindowSpill);
-    let figures: Vec<Span> = list
-        .pieces()
-        .iter()
-        .filter(|p| {
-            matches!(
-                p.kind,
-                PieceKind::Character { .. } | PieceKind::Creature { .. }
-            )
-        })
-        .map(|p| p.span)
-        .collect();
-    let mut on_figures = vec![0; figures.len()];
+    let spans_of = |of: fn(&PieceKind) -> bool| -> Vec<Span> {
+        let kept = list.pieces().iter().filter(|p| of(&p.kind));
+        kept.map(|p| p.span).collect()
+    };
+    let furniture_person_cat = [
+        spans_of(|k| matches!(k, PieceKind::Prop { .. } | PieceKind::Animated { .. })),
+        spans_of(|k| matches!(k, PieceKind::Character { .. })),
+        spans_of(|k| matches!(k, PieceKind::Creature { .. })),
+    ];
     // Without their shadows, the pieces are all that hides the bare ground.
     for piece in list.pieces_mut() {
         piece.shadow = None;
@@ -4127,7 +4124,7 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     let shade = painted(&list, size);
     list.pieces_mut().retain(|p| p.kind.reads_under());
     let unfurnished = painted(&list, size);
-    let (mut standing, mut ground, mut through_glass) = (0, 0, 0);
+    let (mut standing, mut ground, mut through_glass) = ([0; 3], 0, 0);
     for (x, y) in spills.iter().flat_map(|l| l.view.lit()) {
         let lit = sunlit.get(x, y) != shade.get(x, y);
         let cell = crate::layout::Bounds {
@@ -4137,9 +4134,8 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
             height: 1,
         };
         if shade.get(x, y) != unfurnished.get(x, y) {
-            standing += 1;
-            for (n, span) in on_figures.iter_mut().zip(&figures) {
-                *n += usize::from(span.meets(cell));
+            for (n, spans) in standing.iter_mut().zip(&furniture_person_cat) {
+                *n += usize::from(spans.iter().any(|s| s.meets(cell)));
             }
             assert!(!lit, "the sun lights a standing piece at ({x}, {y})");
         } else if lit {
@@ -4148,12 +4144,9 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
         }
     }
     assert!(
-        standing > 0 && ground > 0 && through_glass > 0,
-        "standing {standing}, ground {ground}, through a wall's glass {through_glass}"
-    );
-    assert!(
-        matches!(on_figures[..], [person, cat] if person > 0 && cat > 0),
-        "a person and a cat stand in the sun: {on_figures:?}"
+        !standing.contains(&0) && ground > 0 && through_glass > 0,
+        "on furniture, a person and a cat {standing:?}, ground {ground}, \
+         through a wall's glass {through_glass}"
     );
 }
 
