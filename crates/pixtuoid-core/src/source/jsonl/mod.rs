@@ -364,8 +364,8 @@ impl JsonlWatcher {
         }
     }
 
-    /// Consume the watcher: read what the root already holds, then watch it,
-    /// feeding each decoded event to `tx`.
+    /// Consume the watcher: watch the root, read what it already holds, and feed
+    /// each decoded event to `tx`.
     ///
     /// # Errors
     ///
