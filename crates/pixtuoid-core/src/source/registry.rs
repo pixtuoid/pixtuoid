@@ -404,7 +404,7 @@ pub struct FocusProbe {
     /// Whether a path is there as the lookup reads it (`Path::is_dir` or
     /// `Path::is_file`): a stray file where a dir belongs reads missing.
     pub present: fn(&std::path::Path) -> bool,
-    /// The live session's pid, as `path` names it.
+    /// The pid a click on the live session walks up from, as `path` names it.
     pub pid_for_session: fn(path: &std::path::Path, session_id: &str) -> Option<i32>,
 }
 

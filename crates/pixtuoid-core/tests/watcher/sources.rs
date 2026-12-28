@@ -341,24 +341,16 @@ async fn claude_code_source_run_vouches_for_a_session_its_registry_lists() {
     let registry = home.path().join("sessions");
     std::fs::create_dir(&projects_root).unwrap();
     std::fs::create_dir(&registry).unwrap();
-    // The probe refuses a pid that started long before its entry's `startedAt`,
-    // as this process may have.
-    let mut child = std::process::Command::new("sleep")
-        .arg("30")
-        .spawn()
-        .unwrap();
     let started_at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
     let entry = serde_json::json!({
-        "pid": child.id(), "sessionId": "ses-live", "startedAt": started_at, "status": "idle"
+        "pid": std::process::id(), "sessionId": "ses-live", "startedAt": started_at, "status": "idle"
     });
     std::fs::write(registry.join("live.json"), entry.to_string()).unwrap();
 
     run_until_vouched(ClaudeCodeSource { projects_root }, "ses-live").await;
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[cfg(unix)]
