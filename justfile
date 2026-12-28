@@ -603,16 +603,19 @@ _toolchain-covers version name:
         || { echo "error: rust-toolchain.toml pins $pin, a newer Rust minor than {{ name }}'s rustc {{ version }} covers: move {{ name }} with it" >&2; exit 1; }
 
 # Doc-rendering gate: (1) rustdoc's lints, which rustc doesn't run
-# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html), each warning an error,
-# over every item but one hidden by its own `#[doc(hidden)]`, unless that is a
-# module, a field or a variant
-# (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/strip_hidden.rs#L155-L180).
+# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html), each warning an error.
+# A dead link still goes unseen on an item that itself carries `#[doc(hidden)]`
+# and all it holds, unless it is a module, a field or a variant
+# (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/strip_hidden.rs#L155-L180),
+# and in an `impl` of a type or trait hidden by itself or by its module, as those
+# in pixtuoid-core's `harness` are
+# (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/stripper.rs#L238-L250).
 # By default rustdoc documents only what is publicly reachable
 # (https://doc.rust-lang.org/1.100.0/rustdoc/command-line-arguments.html#--document-private-items-show-items-that-are-not-public),
 # so a private item's dead link would go unseen; a public doc's link to a
 # private item still fails here
 # (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html#private_intra_doc_links).
-# "Every item" spans the `pixtuoid` bin, the examples, pixtuoid-core's `harness`,
+# The passes span the `pixtuoid` bin, the examples, pixtuoid-core's `harness`,
 # which no default feature turns on, and each `DOC_TARGETS` triple, whose `cfg`
 # arms the host pass compiles out (`cfg(target_os = "linux")` arms render only in
 # CI); (2) the doctests, which nextest doesn't run (https://nexte.st/docs/running/).

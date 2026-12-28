@@ -217,9 +217,8 @@ impl SourceCaps {
 
     /// The short-idle-reaper policy, derived: it pays off only where the sweep
     /// alone ends some session (`exits_can_go_unseen`), and its false positive,
-    /// a live idle slot no probe vouches for
-    /// ([`PROOF_OF_LIFE_TTL`](crate::state::correlation::PROOF_OF_LIFE_TTL)),
-    /// must self-heal (`re_registers_each_turn`).
+    /// a live idle slot no probe vouches for (`PROOF_OF_LIFE_TTL`), must
+    /// self-heal (`re_registers_each_turn`).
     pub(crate) fn short_idle_reap(&self) -> bool {
         self.exits_can_go_unseen && self.re_registers_each_turn
     }
