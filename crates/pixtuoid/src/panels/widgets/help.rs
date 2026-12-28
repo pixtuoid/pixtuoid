@@ -44,10 +44,10 @@ fn rows(host: &[Shortcut], look_offered: bool) -> Vec<Shortcut> {
         shortcut(keys::HELP, "toggle this overlay"),
         shortcut("\u{2191} \u{2193} j k", "switch floor"),
         shortcut("PgUp / PgDn", "switch floor"),
-        shortcut("click agent", "focus its terminal"),
+        shortcut("click agent", "focus its session"),
         shortcut(
             format!("{} (dashboard)", keys::DASHBOARD_FOCUS),
-            "focus selected agent's terminal",
+            "focus selected agent's session",
         ),
         shortcut(keys::VERSION, "what's new (version popup)"),
         shortcut("Enter / Esc", "dismiss popup"),

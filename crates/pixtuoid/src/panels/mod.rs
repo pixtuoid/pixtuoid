@@ -261,7 +261,7 @@ pub(crate) struct ClickCtx<'a> {
     /// The office a focused agent is looked up in, as the painter's keys read
     /// it; `None` before one runs.
     pub(crate) scene: Option<&'a pixtuoid_core::state::SceneState>,
-    /// Injected because the real `crate::focus::focus_slot` raises a terminal,
+    /// Injected because the real `crate::focus::focus_slot` raises another app,
     /// so a test's click would drive the developer's desktop.
     pub(crate) focus: fn(&pixtuoid_core::state::SceneState, &AgentSlot),
     /// Injected because the real `crate::open_url` launches a browser.
@@ -857,7 +857,7 @@ pub(crate) mod keys {
     /// Opens the version popup.
     pub(crate) const VERSION: KeyCode = KeyCode::Char('v');
     pub(crate) const DASHBOARD: KeyCode = KeyCode::Tab;
-    /// The dashboard's: focuses the selected agent's terminal.
+    /// The dashboard's: focuses the selected agent's session.
     pub(crate) const DASHBOARD_FOCUS: KeyCode = KeyCode::Char('f');
     /// The dashboard's: folds or unfolds every root.
     pub(crate) const DASHBOARD_FOLD_ALL: KeyCode = KeyCode::Char('z');
@@ -1043,7 +1043,7 @@ pub(crate) struct KeyCtx<'a, H: Host> {
     /// test firing an audio arm would grab the machine's sound hardware.
     pub(crate) respawn: fn(&crate::audio::AudioHandle, u8),
     pub(crate) saves: &'a Saves,
-    /// Injected because the real `crate::focus::focus_slot` raises a terminal,
+    /// Injected because the real `crate::focus::focus_slot` raises another app,
     /// so a test's focus key would drive the developer's desktop.
     pub(crate) focus: fn(&pixtuoid_core::state::SceneState, &AgentSlot),
     /// Where a started job sends its [`JobDone`] back to the loop.
@@ -1818,7 +1818,7 @@ mod dispatch_tests {
         assert_eq!(
             dispatch_key(KeyCode::Char('f'), NONE, d, nav()),
             KeyAction::DashboardFocus,
-            "f focuses the selected agent's terminal"
+            "f focuses the selected agent's session"
         );
         assert_eq!(
             dispatch_key(KeyCode::Esc, NONE, d, nav()),

@@ -1220,7 +1220,7 @@ fn roots_category(roots: &[RootStatus], ink: &Ink) -> Option<Category> {
     })
 }
 
-/// Click a sprite → its terminal comes forward. The channel buckets come
+/// Click a sprite → its session comes forward. The channel buckets come
 /// straight from the registry, so a new source lands in the right bucket with
 /// no edit here.
 fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
