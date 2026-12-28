@@ -14,10 +14,12 @@ use crate::source::jsonl::ProbeSnapshot;
 static PINS: StartPins = StartPins::new();
 
 /// CC's first-party live-process registry: `<claude_home>/sessions/<pid>.json`,
-/// one tiny undocumented JSON file per running CC process (`{pid, sessionId,
-/// cwd, status, startedAt, procStart, ...}`, recorded from 2.1.353). Returns the
-/// session UUIDs (+ every pid registering each) of entries whose pid is still
-/// ALIVE: a killed CC can't remove its file, so each is verified with kill(pid, 0).
+/// one small file per running session
+/// (<https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically>),
+/// its keys undocumented (`{pid, sessionId, cwd, status, startedAt, procStart,
+/// ...}`, recorded from 2.1.353). Returns the session UUIDs (+ every pid
+/// registering each) of entries that host a session and whose pid is still ALIVE:
+/// a killed CC can't remove its file, so each is verified with kill(pid, 0).
 ///
 /// Failure is explicit (#223): an UNREADABLE-or-MISSING registry dir is
 /// `None`, which says nothing of who runs, so the watcher changes nothing. An
@@ -31,7 +33,7 @@ static PINS: StartPins = StartPins::new();
 pub fn live_cc_session_ids(sessions_dir: &Path) -> Option<ProbeSnapshot> {
     #[cfg(unix)]
     {
-        scan(sessions_dir, &PINS)
+        Some(scan(sessions_dir, &PINS)?.hosts())
     }
     #[cfg(not(unix))]
     {
@@ -42,10 +44,70 @@ pub fn live_cc_session_ids(sessions_dir: &Path) -> Option<ProbeSnapshot> {
     }
 }
 
-/// [`live_cc_session_ids`] against `pins`.
+/// The process whose terminal a click on `session_id` brings forward.
+pub(crate) fn pid_for_session(sessions_dir: &Path, session_id: &str) -> Option<i32> {
+    #[cfg(unix)]
+    {
+        scan(sessions_dir, &PINS)?.terminals().focus_pid(session_id)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (sessions_dir, session_id);
+        None
+    }
+}
+
+/// The registry's entries whose process runs.
 #[cfg(unix)]
-fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<ProbeSnapshot> {
-    let mut live = ProbeSnapshot::default();
+struct Registry(Vec<RegistryEntry>);
+
+#[cfg(unix)]
+impl Registry {
+    /// Each session somebody works in, under the process that runs it.
+    fn hosts(&self) -> ProbeSnapshot {
+        self.bind(|entry| {
+            let hosts = entry.parked_job_id.is_none() && !entry.spare;
+            hosts.then_some(entry.pid)
+        })
+    }
+
+    /// Each session under the process whose terminal shows it. A background one
+    /// runs below a supervisor
+    /// (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>),
+    /// recorded from 2.1.353 as the child of whichever `claude` started it, so
+    /// its terminal is the one that moved it there, if any did.
+    fn terminals(&self) -> ProbeSnapshot {
+        self.bind(|entry| {
+            let Some(job) = &entry.job_id else {
+                return Some(entry.pid);
+            };
+            let mut others = self.0.iter();
+            let moved_it = others.find(|other| other.parked_job_id.as_ref() == Some(job))?;
+            Some(moved_it.pid)
+        })
+    }
+
+    fn bind(&self, pid_of: impl Fn(&RegistryEntry) -> Option<i32>) -> ProbeSnapshot {
+        let mut bound = ProbeSnapshot::default();
+        for entry in &self.0 {
+            if let Some(pid) = pid_of(entry) {
+                // Two live entries share a sessionId when one session is resumed
+                // in a second terminal without forking, both writing to one
+                // transcript
+                // (https://code.claude.com/docs/en/sessions#branch-a-session): each
+                // CC registers its own pid under it, and both bind, so neither
+                // pid's death alone ends it.
+                bound.bind_pid(entry.session_id.clone(), pid);
+            }
+        }
+        bound
+    }
+}
+
+/// The registry in `sessions_dir`, each process judged against `pins`.
+#[cfg(unix)]
+fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<Registry> {
+    let mut live = Vec::new();
     let Ok(entries) = std::fs::read_dir(sessions_dir) else {
         tracing::debug!(
             path = ?sessions_dir,
@@ -82,7 +144,7 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<ProbeSnapshot> {
                 continue;
             }
         };
-        if reg.hosts_none || !pid_alive(reg.pid) {
+        if !pid_alive(reg.pid) {
             continue;
         }
         let claimed_secs = reg.started_at_ms / 1000;
@@ -96,15 +158,10 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<ProbeSnapshot> {
             );
             continue;
         }
-        // Two live entries share a sessionId when one session is resumed in a
-        // second terminal without forking, both writing to one transcript
-        // (https://code.claude.com/docs/en/sessions#branch-a-session): each CC
-        // registers its own pid under it, and both bind, so neither pid's death
-        // alone ends it.
-        live.bind_pid(reg.session_id, reg.pid);
+        live.push(reg);
     }
     pins.retain(pid_start);
-    Some(live)
+    Some(Registry(live))
 }
 
 /// Bounds ONE registry entry — real entries are <1 KiB, and the bound keeps
@@ -113,22 +170,25 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<ProbeSnapshot> {
 #[cfg(unix)]
 const MAX_REGISTRY_ENTRY_BYTES: u64 = 64 * 1024;
 
-/// One parsed registry entry — the fields the liveness join needs.
+/// One parsed registry entry: the fields the probe and the click need, the
+/// optional ones recorded from 2.1.353.
 #[cfg(unix)]
 #[derive(Debug)]
 struct RegistryEntry {
     pid: i32,
     session_id: String,
-    /// `startedAt` — ms-epoch at which the process took its session: 2.1.353
-    /// stamped a warm worker 16 s after its own start, and kept that stamp once a
-    /// conversation ran there (recorded under `just hermetic`).
+    /// `startedAt` — ms-epoch at which the process took its session, which can be
+    /// long after its own start ([`StartPins::admits`]).
     started_at_ms: u64,
-    /// Nobody works here under this id: the conversation moved to a background
-    /// job (`parkedJobId`,
-    /// <https://code.claude.com/docs/en/agent-view#switch-sessions-without-leaving-the-terminal>),
-    /// or no conversation has come to this warm worker yet (`spare`). Both keys
-    /// recorded from 2.1.353.
-    hosts_none: bool,
+    /// `jobId`: this process runs the session as a background job.
+    job_id: Option<String>,
+    /// `parkedJobId`: the job this process's conversation moved to, under a new
+    /// session id. It stays that job's terminal, `Esc` back to the conversation
+    /// included
+    /// (<https://code.claude.com/docs/en/agent-view#switch-sessions-without-leaving-the-terminal>).
+    parked_job_id: Option<String>,
+    /// `spare`: no conversation has come to this warm worker yet.
+    spare: bool,
 }
 
 /// One registry-file parse outcome — the seam the #247 drift warn keys on.
@@ -167,15 +227,14 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
             return Err(RegistryParse::Skip);
         }
         let started_at_ms = consumed(&v, "startedAt", serde_json::Value::as_u64)?;
-        let hosts_none = v
-            .get("parkedJobId")
-            .is_some_and(serde_json::Value::is_string)
-            || v.get("spare").and_then(serde_json::Value::as_bool) == Some(true);
+        let text = |key| Some(v.get(key)?.as_str()?.to_string());
         Ok(RegistryEntry {
             pid,
             session_id: session_id.to_string(),
             started_at_ms,
-            hosts_none,
+            job_id: text("jobId"),
+            parked_job_id: text("parkedJobId"),
+            spare: v.get("spare").and_then(serde_json::Value::as_bool) == Some(true),
         })
     };
     parse().map_or_else(|outcome| outcome, RegistryParse::Entry)
@@ -505,7 +564,7 @@ mod liveness_tests {
         }
     }
 
-    /// The keys the probe consumes, typed as CC 2.1.318 writes them, beside
+    /// The keys the probe requires, typed as CC 2.1.318 writes them, beside
     /// one it doesn't: `procStart`, a date string despite its name. The format
     /// is undocumented, so no upstream text pins the rest.
     #[cfg(unix)]
@@ -638,43 +697,65 @@ mod liveness_tests {
         for scan_no in 1..=2 {
             let live = scan(dir.path(), &pins).expect("readable dir is a healthy probe");
             assert_eq!(
-                live.ids().cloned().collect::<HashSet<_>>(),
+                live.hosts().ids().cloned().collect::<HashSet<_>>(),
                 HashSet::from(["genuine-session", "claimed-an-old-spare"].map(String::from)),
                 "scan {scan_no}: only a claim older than its process is a recycled pid's"
             );
         }
     }
 
-    /// The entries recorded from Claude Code 2.1.353 after `←` moved a conversation
-    /// to the background, under this process's pid and start.
+    /// The entries recorded from Claude Code 2.1.353 after `←` moved a
+    /// conversation to the background, the terminal's process apart from the
+    /// supervisor's, and a session that agent view started.
     #[cfg(unix)]
     #[test]
-    fn a_process_vouches_only_for_a_session_it_hosts() {
-        let own_pid = std::process::id() as i32;
-        let started_ms = pid_start(own_pid).map_or(0, |start| start.secs) * 1000;
+    fn a_moved_session_is_vouched_where_it_runs_and_clicked_where_it_shows() {
+        let mut worker = crate::test_child::sleeper();
+        let (terminal, job) = (std::process::id() as i32, worker.id() as i32);
         let dir = tempfile::tempdir().unwrap();
-        for (session_id, mut entry) in [
+        for (session_id, pid, mut entry) in [
+            ("in-the-terminal", terminal, serde_json::json!({})),
             (
-                "moved",
-                serde_json::json!({"kind": "interactive", "parkedJobId": "ed97a88f"}),
+                "left-behind",
+                terminal,
+                serde_json::json!({"parkedJobId": "ed97a88f"}),
             ),
+            ("moved", job, serde_json::json!({"jobId": "ed97a88f"})),
+            ("dispatched", job, serde_json::json!({"jobId": "2ca19626"})),
             (
                 "unclaimed",
-                serde_json::json!({"kind": "bg", "jobId": "ae0af79a", "spare": true}),
-            ),
-            (
-                "background",
-                serde_json::json!({"kind": "bg", "jobId": "ed97a88f"}),
+                job,
+                serde_json::json!({"jobId": "ae0af79a", "spare": true}),
             ),
         ] {
-            entry["pid"] = own_pid.into();
+            entry["pid"] = pid.into();
             entry["sessionId"] = session_id.into();
-            entry["startedAt"] = started_ms.into();
+            entry["startedAt"] = (pid_start(pid).map_or(0, |start| start.secs) * 1000).into();
             let path = dir.path().join(format!("{session_id}.json"));
             std::fs::write(path, entry.to_string()).unwrap();
         }
-        let live = scan(dir.path(), &StartPins::new()).expect("a healthy probe");
-        assert_eq!(live.ids().cloned().collect::<Vec<_>>(), ["background"]);
+        // Read, then reap, then assert: a panicking assert would leak the sleeper.
+        let hosts = live_cc_session_ids(dir.path());
+        let sessions = [
+            "in-the-terminal",
+            "left-behind",
+            "moved",
+            "dispatched",
+            "unclaimed",
+        ];
+        let clicked = sessions.map(|id| pid_for_session(dir.path(), id));
+        let _ = worker.kill();
+        let _ = worker.wait();
+        let hosts = hosts.expect("a healthy probe");
+        assert_eq!(
+            sessions.map(|id| hosts.pids(id)),
+            [vec![terminal], vec![], vec![job], vec![job], vec![]]
+        );
+        assert_eq!(
+            clicked,
+            [Some(terminal), Some(terminal), Some(terminal), None, None],
+            "a background session's own process leads to the terminal that started the supervisor"
+        );
     }
 
     /// The probe's own pins outlive a call: a running pixtuoid keeps the vouch
@@ -729,6 +810,7 @@ mod liveness_tests {
         let vouches = || {
             scan(dir.path(), &pins)
                 .expect("a healthy probe")
+                .hosts()
                 .contains("stepped")
         };
         assert!(

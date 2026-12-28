@@ -25,7 +25,8 @@ mod windows;
 /// The clicks that can miss (#538), told to the user because nothing here can
 /// tell one from a click that works: the agent runs under a session SERVER that
 /// is no child of the app showing it. The walk from there dead-ends at pid 1, or,
-/// for Codex's, finds another terminal, so its source names no pid.
+/// for Codex's and Claude Code's, finds another terminal, so neither source names
+/// a pid there.
 /// - tmux's is daemonized
 ///   (<https://github.com/tmux/tmux/blob/3.8a/proc.c#L374-L396>), and so is Zellij's on Unix
 ///   (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/lib.rs#L3429-L3440>).
@@ -34,12 +35,16 @@ mod windows;
 /// - Codex's shared app-server belongs to the `codex` that started it
 ///   (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-daemon/src/backend/pid_start.rs#L185-L194>),
 ///   whichever terminal shows the session.
+/// - Claude Code's supervisor
+///   (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>) belongs to
+///   the `claude` that started it, so a background session names the terminal that
+///   moved it there, if one did.
 /// - iTerm2's own is iTerm2's child
 ///   (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
 ///   until an update or a crash ends the iTerm2 that started it.
 pub(crate) const KNOWN_MISSES: &str = "click can no-op for an agent inside tmux, screen or \
-     Zellij, for a Codex session in its shared app-server, or in an iTerm2 tab kept across an \
-     iTerm2 update or crash";
+     Zellij, for a Codex session in its shared app-server, for a Claude Code background session \
+     that no open terminal moved there, or in an iTerm2 tab kept across an iTerm2 update or crash";
 
 /// The process-tree view `ancestor_walk` needs — injected so the walk is a pure
 /// function. Deliberately BUNDLES the kernel reads (`ppid`/`start_time`) with

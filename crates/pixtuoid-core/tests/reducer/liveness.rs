@@ -724,8 +724,8 @@ fn vouched_idle_parent_without_tasks_does_not_shield_idle_child() {
 }
 
 /// A Workflow's agents run with no Agent call open in their session, so its
-/// vouch covers none of them, and Claude Code answers a command only once it
-/// ends or reaches its ceiling
+/// vouch covers none of them, and Claude Code may answer a command as late as
+/// its ceiling
 /// (<https://code.claude.com/docs/en/tools-reference#timeout-and-output-limits>).
 #[test]
 fn a_workflow_agents_command_may_run_to_claude_codes_ceiling() {
@@ -744,7 +744,6 @@ fn a_workflow_agents_command_may_run_to_claude_codes_ceiling() {
         Transport::Hook,
     );
     let ceiling = Duration::from_secs(10 * 60);
-    // The latest answer measured came 12 s past it.
     let answered = started + ceiling + Duration::from_secs(12);
     sweep_through(&mut r, &mut scene, started, answered);
     assert!(

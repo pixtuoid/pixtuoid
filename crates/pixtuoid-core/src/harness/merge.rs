@@ -4,12 +4,10 @@
 //! transcript line no sooner than it was written and at most the watcher's
 //! `DEFAULT_POLL_INTERVAL` after, behind every line above it, since the
 //! watcher reads a file in order. A line's write stamp dates its write, or
-//! for a line with none, the stamped lines around it do; one ahead of the
-//! transcript's first stamp was written no sooner than the earliest stamp
-//! either stream records. By the same stamps, [`calls_after_child_end`], a
-//! corpus rule, folds a recorded run's every file to list the calls a child
-//! makes once the reducer ended it, and [`write_windows`] dates a capture's
-//! bytes.
+//! for a line with none, the stamped lines around it do. By the same stamps,
+//! [`calls_after_child_end`], a corpus rule, folds a recorded run's every file
+//! to list the calls a child makes once the reducer ended it, and
+//! [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
 use std::ops::RangeInclusive;
@@ -145,16 +143,8 @@ impl Drive {
                 |_, e| e.into_iter().map(Delivered::Wire).collect(),
                 &mut decoded,
                 |v| Stamp::ForwardedAt.read(v),
-                None,
             );
-            let transcript = written(
-                &self.decode,
-                lines,
-                read,
-                &mut decoded,
-                |v| stamp.read(v),
-                hooks.iter().map(|h| h.at).min(),
-            );
+            let transcript = written(&self.decode, lines, read, &mut decoded, |v| stamp.read(v));
             (hooks, transcript)
         });
         decoded.breadcrumbs = sink.take();
@@ -253,16 +243,14 @@ pub fn write_windows(
 
 /// `lines`' lines `read` delivers events for, each stamped by `stamp` and
 /// counted in `d`. A line with no stamp of its own was written between the
-/// stamped lines around it, and one ahead of the file's first stamp no sooner
-/// than the earlier of that stamp and `other_earliest`, the other stream's
-/// earliest stamp (`None` for the hooks, which are read first).
+/// stamped lines around it, and one ahead of the file's first stamp at any time
+/// before that.
 fn written<S: Borrow<WireLine>>(
     decode: &Decode,
     lines: &[S],
     mut read: impl FnMut(&WireLine, Vec<AgentEvent>) -> Vec<Delivered>,
     d: &mut Driven,
     stamp: impl Fn(&Value) -> Option<(Duration, Duration)>,
-    other_earliest: Option<SystemTime>,
 ) -> Vec<Written> {
     let mut out = Vec::new();
     let mut stamps = Vec::new();
@@ -300,13 +288,8 @@ fn written<S: Borrow<WireLine>>(
         next_after[index] = next;
         next = own.or(next);
     }
-    // Never at the epoch: the next arrival would read as a wake from sleep
-    // (`Reducer::tick`), which production's never is.
-    let first = stamps.iter().flatten().map(|&(at, _)| at).next();
-    let floor = first.into_iter().chain(other_earliest).min();
     for w in &mut out {
         w.until = w.until.or(next_after[w.line]);
-        w.at = floor.map_or(w.at, |floor| w.at.max(floor));
     }
     out
 }
@@ -791,33 +774,6 @@ mod tests {
                 vec![(H, 0), (J, 0), (H, 1), (J, 2)],
             ]
         );
-    }
-
-    /// A line ahead of the file's first stamp lands no sooner than the earliest
-    /// stamp either stream records, never at the epoch.
-    #[test]
-    fn an_unstamped_head_line_lands_no_sooner_than_the_earliest_stamp_either_stream_records() {
-        let earliest = crate::state::reducer::STALE_BLOCKED_TIMEOUT + DEFAULT_POLL_INTERVAL;
-        let ms = u64::try_from(earliest.as_millis()).expect("ms");
-        // The hook's stamp first, then the transcript's, with and without a
-        // hook after it.
-        for (hooks, first_stamp) in [
-            (vec![hook("SessionStart", ms)], ms + 1_000),
-            (vec![], ms),
-            (vec![hook("SessionStart", ms + 500)], ms),
-        ] {
-            let lines = vec![unstamped(&call(0)), output(first_stamp)];
-            let mut led = 0;
-            for merged in drive().merges(&hooks, &lines).expect("codex merges") {
-                let first = merged.steps.first().expect("a step");
-                if (first.transport, first.line) == (J, 0) {
-                    led += 1;
-                    let at = SystemTime::UNIX_EPOCH + earliest;
-                    assert_eq!(first.at, at, "{:?}", merged.arrivals());
-                }
-            }
-            assert!(led > 0, "{hooks:?}: no order leads with the head line");
-        }
     }
 
     /// A line past the file's last stamp was written at no instant the file

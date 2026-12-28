@@ -163,11 +163,11 @@ impl StartPins {
         if let Some(&marker) = pins.get(&(pid, claim)) {
             return marker == start.marker;
         }
-        // Never bounded above, since a process can open a session at any age. grok's
-        // app stamps the claim as it registers one
+        // A claim may come any time after the start, since a process can open a
+        // session at any age: grok's app stamps it as it registers one
         // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-pager/src/app/effects/mod.rs#L133-L140>),
-        // and Claude Code 2.1.353 gave one to a process that had waited 16 s for it
-        // (recorded under `just hermetic`).
+        // and Claude Code gives one to a process it started ahead (recorded from
+        // 2.1.353 under `just hermetic`).
         let fits = start.secs <= claim + PID_START_TOLERANCE_SECS;
         if fits {
             pins.insert((pid, claim), start.marker);

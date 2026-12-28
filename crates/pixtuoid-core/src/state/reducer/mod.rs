@@ -33,9 +33,9 @@ const _: () = assert!(EXIT_GRACE_WINDOW.as_nanos() < STRAGGLER_TTL.as_nanos());
 #[doc(hidden)]
 pub const B1_CASCADE_GRACE: Duration = Duration::from_millis(2500);
 
-/// Silence mid-tool past this is death, so it outlasts the longest call a live
-/// agent is silent in: Claude Code lets a foreground command ask for ten minutes
-/// at most by default (<https://code.claude.com/docs/en/tools-reference#timeout-and-output-limits>).
+/// Silence mid-tool past this reads as death. It outlasts the ten minutes Claude
+/// Code lets a foreground command ask for by default
+/// (<https://code.claude.com/docs/en/tools-reference#timeout-and-output-limits>).
 #[doc(hidden)]
 pub const STALE_TOOL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Never reaps a human on a break.
@@ -1668,10 +1668,9 @@ impl Reducer {
         scope::cascade_exit(scene, &fired, scope::StampSeed::No, now);
     }
 
-    /// Mark agents as exiting when they haven't emitted any event for longer
-    /// than their state-adaptive threshold. Uses `last_event_at` as the
-    /// liveness signal, NOT `state_started_at`, which only tracks the current
-    /// state's age.
+    /// Mark agents as exiting once their [silence](Correlation::silence) outlasts
+    /// their state-adaptive threshold. Uses `last_event_at` as the liveness
+    /// signal, NOT `state_started_at`, which only tracks the current state's age.
     fn sweep_stale(&mut self, scene: &mut SceneState, now: SystemTime) {
         let agents = &scene.agents;
         let tree = scope::ScopeTree::of(agents);

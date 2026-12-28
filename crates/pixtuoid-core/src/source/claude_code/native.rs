@@ -8,8 +8,8 @@ use anyhow::{Context as _, Result};
 
 use super::{SOURCE_NAME, cc_derive_label, claude_config_dir};
 use crate::platform::NO_HOME;
-use crate::source::cc_probe::cc_sessions_dir;
 pub use crate::source::cc_probe::live_cc_session_ids;
+use crate::source::cc_probe::{cc_sessions_dir, pid_for_session};
 use crate::source::jsonl::JsonlWatcher;
 use crate::source::registry::{FocusProbe, Native, NativeTranscript};
 use crate::source::{Source, TaggedSender};
@@ -119,10 +119,6 @@ fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
 /// elsewhere yields `None`.
 pub fn registry_dir(projects_root: &Path) -> Option<PathBuf> {
     cc_sessions_dir(projects_root)
-}
-
-fn pid_for_session(sessions_dir: &Path, session_id: &str) -> Option<i32> {
-    live_cc_session_ids(sessions_dir)?.focus_pid(session_id)
 }
 
 #[cfg(test)]
