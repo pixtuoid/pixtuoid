@@ -33,7 +33,7 @@ impl Passthrough {
     }
 }
 
-/// How an image's raw RGB reaches a kitty-protocol terminal.
+/// The keys and payload that carry one image by a [`Medium`](super::Medium).
 pub(crate) struct Load {
     transport_keys: String,
     /// What the escapes carry.

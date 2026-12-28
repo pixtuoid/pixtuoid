@@ -244,7 +244,7 @@ pub(crate) fn probe(ask: bool) -> Probe {
         reader.feed(chunk)
     }) {
         None => Probe::NotQueried,
-        Some(false) => Probe::NoAnswer,
+        Some(false) => Probe::NoAnswer(detected(reader.answer(), &env, window_size())),
         Some(true) => {
             let mut d = detected(reader.answer(), &env, window_size());
             d.shm = super::Route::may_share(d.protocol, d.tmux) && reads_shared_memory();

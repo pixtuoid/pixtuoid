@@ -51,7 +51,7 @@ pub(crate) struct LookArgs {
     /// default is `auto`. `pixtuoid doctor` shows what this terminal supports.
     #[arg(long, value_enum)]
     pub(crate) look: Option<crate::graphics::LookMode>,
-    /// Draw the cutaway in this protocol whatever protocol the terminal reports.
+    /// Draw the cutaway in this protocol whichever the terminal reports, if any.
     ///
     /// It implies `--look cutaway`.
     #[arg(long, value_enum, conflicts_with = "look")]

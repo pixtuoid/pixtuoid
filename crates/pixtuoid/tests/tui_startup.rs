@@ -3,7 +3,8 @@
 #![cfg(unix)]
 
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
@@ -42,8 +43,10 @@ const LEFT_ALT_SCREEN: &ModeSequence = b"\x1b[?1049l";
 /// The first of crossterm's `EnableMouseCapture`, which only the office's setup
 /// writes: the startup is past its queries.
 const MOUSE_SET: &[u8] = b"\x1b[?1000h";
-/// Begin synchronized update, which only a frame writes.
+/// Begin and end synchronized update, which the office writes only around a
+/// frame until it quits.
 const FRAME: &ModeSequence = b"\x1b[?2026h";
+const FRAME_END: &ModeSequence = b"\x1b[?2026l";
 // <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>
 const PASTE_SET: &ModeSequence = b"\x1b[?2004h";
 const PASTE_RESET: &ModeSequence = b"\x1b[?2004l";
@@ -60,7 +63,8 @@ const SIZE: PtySize = PtySize {
     pixel_width: 0,
     pixel_height: 0,
 };
-/// How long the office may take to start, and to exit once told to.
+/// How long the office may take to start and to exit once told to, and `doctor`
+/// to report.
 const BUDGET: Duration = Duration::from_secs(20);
 /// How long a typed `q` gets to quit the office before it is typed again: one
 /// typed before the office reads input is discarded with what the startup left.
@@ -503,9 +507,22 @@ fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
     wait_for("the terminal to stop reading", || {
         office.closed.load(Ordering::Relaxed)
     });
-    // Every cell is written again, to fill the pty.
-    (office.master.resize(PtySize { cols: 100, ..SIZE })).expect("resize");
-    std::thread::sleep(RETYPE);
+    // Full, it holds the office's next write, a frame's or the restore's.
+    let mut pty = std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(office.master.tty_name().expect("the pty's name"))
+        .expect("the office's side of the pty");
+    let mut full = || matches!(pty.write(&[0; 4096]), Err(e) if e.kind() == ErrorKind::WouldBlock);
+    // Twice: Linux makes room behind the write, as it moves the bytes to the
+    // reader's side
+    // (<https://github.com/torvalds/linux/blob/v6.17/drivers/tty/tty_buffer.c#L551-L566>).
+    wait_for("the terminal to fill up", || {
+        full() && {
+            std::thread::sleep(POLL);
+            full()
+        }
+    });
 
     let out_of_raw = || {
         let both = libc::ICANON | libc::ECHO;
@@ -637,16 +654,12 @@ fn a_focus_regained_inside_tmux_sends_every_picture_again() {
             run.env("TMUX", "/nowhere,1,0");
         }
         let mut office = Office::start(run, Duration::ZERO, reply);
-        // Past the discard of what the startup left, so the key is read.
-        wait_for("a frame", || office.seen.lock().expect("seen").painted);
-        let type_in = |office: &Office, bytes: &[u8]| {
-            (office.send)
-                .send((Instant::now(), bytes.to_vec(), false))
-                .expect("type");
-        };
-        type_in(&office, b"p");
-        std::thread::sleep(RETYPE);
-
+        // Whole, it has sent every picture, and what is typed is past the discard
+        // of what the startup left.
+        wait_for("a whole frame", || {
+            let wrote = office.wrote.lock().expect("wrote");
+            wrote.windows(FRAME_END.len()).any(|w| w == FRAME_END)
+        });
         let pictures = |wrote: &[u8]| -> BTreeSet<String> {
             let wrote = String::from_utf8_lossy(wrote);
             let placed = wrote.split("a=T,U=1,i=").skip(1);
@@ -663,7 +676,12 @@ fn a_focus_regained_inside_tmux_sends_every_picture_again() {
             "premise: it draws through kitty's images"
         );
         if tmux {
-            type_in(&office, FOCUS_IN);
+            // Paused by the time the focus is read, so no picture comes of a
+            // change.
+            let typed = [b"p", FOCUS_IN].concat();
+            (office.send)
+                .send((Instant::now(), typed, false))
+                .expect("type");
             wait_for("every picture again", || {
                 pictures(&office.wrote.lock().expect("wrote")[before..]).is_superset(&every)
             });
@@ -715,10 +733,44 @@ fn a_redirected_stdin_leaves_the_office_its_keys() {
 /// This terminal answers nothing, so each question runs out its budget.
 #[test]
 fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
+    let out = doctor_on_a_silent_terminal(&["doctor"], SIZE);
+    let normal = on_the_normal_screen(&out);
+    for question in [ANSWERS[DECRQSS].0, b"\x1b_Ga=q,"] {
+        let asked = question.escape_ascii();
+        let holds = |bytes: &[u8]| bytes.windows(question.len()).any(|w| w == question);
+        assert!(holds(&out), "doctor never asked {asked}");
+        assert!(!holds(&normal), "asked on the user's own screen: {asked}");
+    }
+    let normal = String::from_utf8_lossy(&normal);
+    assert!(
+        normal.contains("focus-jump"),
+        "the report stayed on the alternate screen: {normal}"
+    );
+}
+
+/// `--protocol` draws on a terminal that answers nothing, its cell read from
+/// the window's size.
+#[test]
+fn a_named_protocol_draws_on_a_terminal_that_answers_nothing() {
+    let size = PtySize {
+        pixel_width: SIZE.cols * 10,
+        pixel_height: SIZE.rows * 20,
+        ..SIZE
+    };
+    let out = doctor_on_a_silent_terminal(&["doctor", "--protocol", "kitty"], size);
+    let report = String::from_utf8_lossy(&out);
+    assert!(
+        report.contains("graphics: kitty (forced by --protocol) on a 10x20 cell"),
+        "{report}"
+    );
+}
+
+/// What `args`' doctor writes to a `size`d terminal that answers nothing.
+fn doctor_on_a_silent_terminal(args: &[&str], size: PtySize) -> Vec<u8> {
     let home = tempfile::tempdir().expect("home");
-    let mut doctor = common::isolated(&["doctor"], home.path());
+    let mut doctor = common::isolated(args, home.path());
     doctor.env("TERM", "xterm-256color");
-    let pty = NativePtySystem::default().openpty(SIZE).expect("openpty");
+    let pty = NativePtySystem::default().openpty(size).expect("openpty");
     let mut reader = pty.master.try_clone_reader().expect("pty reader");
     let (sent, received) = mpsc::channel();
     std::thread::spawn(move || {
@@ -734,17 +786,5 @@ fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
     );
     drop(pty.slave);
 
-    let out = received.recv_timeout(BUDGET).expect("doctor's output");
-    let normal = on_the_normal_screen(&out);
-    for question in [ANSWERS[DECRQSS].0, b"\x1b_Ga=q,"] {
-        let asked = question.escape_ascii();
-        let holds = |bytes: &[u8]| bytes.windows(question.len()).any(|w| w == question);
-        assert!(holds(&out), "doctor never asked {asked}");
-        assert!(!holds(&normal), "asked on the user's own screen: {asked}");
-    }
-    let normal = String::from_utf8_lossy(&normal);
-    assert!(
-        normal.contains("focus-jump"),
-        "the report stayed on the alternate screen: {normal}"
-    );
+    received.recv_timeout(BUDGET).expect("doctor's output")
 }

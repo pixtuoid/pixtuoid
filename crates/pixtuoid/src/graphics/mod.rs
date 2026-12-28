@@ -150,6 +150,15 @@ impl ImageProtocol {
         }
     }
 
+    /// Every protocol's [`name`](Self::name), `between` each two.
+    fn names(between: &str) -> String {
+        let all = <Self as clap::ValueEnum>::value_variants();
+        all.iter()
+            .map(|p| p.name())
+            .collect::<Vec<_>>()
+            .join(between)
+    }
+
     /// The least time between two frames' transmits: kitty's is the event
     /// loop's tick, and SIXEL and iTerm2 encode heavier images less often.
     pub(crate) fn cadence(self) -> std::time::Duration {
@@ -470,14 +479,21 @@ struct TermEnv {
 
 impl TermEnv {
     fn read() -> Self {
+        Self::of(pixtuoid_core::platform::text_env, env_set)
+    }
+
+    /// `text` reads a variable and `set` tells whether it is there.
+    /// `scripts/pace-check.py` sets or clears each of them
+    /// (`pace_check_covers_every_variable_of_the_terminal`).
+    fn of(text: impl Fn(&str) -> Option<String>, set: impl Fn(&str) -> bool) -> Self {
         Self {
-            term: pixtuoid_core::platform::text_env("TERM"),
-            term_program: pixtuoid_core::platform::text_env("TERM_PROGRAM"),
-            tmux_client: env_set("TMUX"),
+            term: text("TERM"),
+            term_program: text("TERM_PROGRAM"),
+            tmux_client: set("TMUX"),
             // What ssh sets in a session, SSH_TTY only with a tty
             // (https://man.openbsd.org/OpenBSD-8.0/ssh.1#ENVIRONMENT).
-            ssh: env_set("SSH_CONNECTION") || env_set("SSH_TTY"),
-            screen_window: env_set("STY"),
+            ssh: set("SSH_CONNECTION") || set("SSH_TTY"),
+            screen_window: set("STY"),
         }
     }
 
@@ -599,12 +615,13 @@ pub(crate) enum Probe {
         expect(dead_code, reason = "only the Unix graphics probe returns it")
     )]
     NotQueried,
-    /// The terminal was asked and its reply never completed.
+    /// The terminal was asked and its reply never completed: what is known
+    /// without it, for a protocol the user names.
     #[cfg_attr(
         all(not(unix), not(test)),
         expect(dead_code, reason = "only the Unix graphics probe returns it")
     )]
-    NoAnswer,
+    NoAnswer(Detected),
     /// Inside tmux with `allow-passthrough` off, so nothing was asked.
     #[cfg_attr(
         all(not(unix), not(test)),
@@ -674,8 +691,9 @@ pub(crate) fn resolve(
     let classic = |reason| Plan::Classic { reason };
     let d = match probe {
         Probe::Answered(d) => d,
+        Probe::NoAnswer(d) if forced.is_some() => d,
         Probe::NotQueried => return classic(ClassicReason::NotQueried),
-        Probe::NoAnswer => return classic(ClassicReason::NoAnswer),
+        Probe::NoAnswer(_) => return classic(ClassicReason::NoAnswer),
         Probe::TmuxPassthroughOff => return classic(ClassicReason::TmuxPassthroughOff),
         Probe::Unsupported => return classic(ClassicReason::Unsupported),
     };
@@ -733,17 +751,15 @@ impl ClassicReason {
                  is no controlling terminal, or $TERM is dumb) — run in an interactive \
                  terminal to see what it supports"
                 .to_string(),
-            Self::NoAnswer => "the terminal did not answer the capability query".to_string(),
-            Self::NoProtocol => {
-                let names: Vec<&str> = <ImageProtocol as clap::ValueEnum>::value_variants()
-                    .iter()
-                    .map(|p| p.name())
-                    .collect();
-                format!(
-                    "terminal reports no graphics protocol ({})",
-                    names.join("/")
-                )
-            }
+            Self::NoAnswer => format!(
+                "the terminal did not answer the capability query — `--protocol {}` draws \
+                 without an answer",
+                ImageProtocol::names("|")
+            ),
+            Self::NoProtocol => format!(
+                "terminal reports no graphics protocol ({})",
+                ImageProtocol::names("/")
+            ),
             // `all`, since `on` drops what a hidden pane sends, and `-p`, this
             // pane alone (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
             // `all` came with 3.4 (https://github.com/tmux/tmux/blob/3.4/CHANGES#L94);
@@ -753,17 +769,11 @@ impl ClassicReason {
                  `tmux set -p allow-passthrough all` (`on` before tmux 3.4) lets this \
                  pane's kitty graphics through"
                 .to_string(),
-            Self::NoCutawayProtocol => {
-                let names: Vec<&str> = <ImageProtocol as clap::ValueEnum>::value_variants()
-                    .iter()
-                    .map(|p| p.name())
-                    .collect();
-                format!(
-                    "this terminal has no image protocol the cutaway animates with — \
-                     `--protocol {}` forces one",
-                    names.join("|")
-                )
-            }
+            Self::NoCutawayProtocol => format!(
+                "this terminal has no image protocol the cutaway animates with — \
+                 `--protocol {}` forces one",
+                ImageProtocol::names("|")
+            ),
             Self::NoCellSize => "terminal reports no cell size in pixels".to_string(),
             Self::TmuxNeedsKitty(p) => format!(
                 "inside tmux only kitty graphics survive a pane switch here, and this terminal \
@@ -1084,16 +1094,51 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_environment_names_the_link() {
-        const VARS: [&str; 5] = ["TERM", "TERM_PROGRAM", "TMUX", "SSH_CONNECTION", "SSH_TTY"];
-        let link = |set: &[(&str, &str)]| {
-            let vars = VARS.map(|name| {
+    /// Every variable [`TermEnv::read`] reads: `of` asks for each, as it finds
+    /// none set.
+    fn variables() -> Vec<String> {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let ask = |name: &str| asked.borrow_mut().push(name.to_owned());
+        let _ = TermEnv::of(
+            |name| {
+                ask(name);
+                None
+            },
+            |name| {
+                ask(name);
+                false
+            },
+        );
+        asked.into_inner()
+    }
+
+    /// What `read` makes of an environment with `set` alone of [`variables`].
+    fn in_env<T>(set: &[(&str, &str)], read: impl FnOnce() -> T) -> T {
+        let vars: Vec<_> = (variables().into_iter())
+            .map(|name| {
                 let value = set.iter().find(|(n, _)| *n == name).map(|(_, v)| *v);
                 (name, value)
-            });
-            temp_env::with_vars(vars, Link::of_env)
-        };
+            })
+            .collect();
+        temp_env::with_vars(vars, read)
+    }
+
+    /// The fluency gate's pty must be a local terminal wherever its script
+    /// runs, so the script sets or clears each variable that says otherwise.
+    #[test]
+    fn pace_check_covers_every_variable_of_the_terminal() {
+        let script = include_str!("../../../../scripts/pace-check.py");
+        for name in variables() {
+            assert!(
+                script.contains(&format!("\"{name}\"")),
+                "scripts/pace-check.py must set or clear {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_environment_names_the_link() {
+        let link = |set: &[(&str, &str)]| in_env(set, Link::of_env);
         let tmux = Link {
             tmux: true,
             ..Link::default()
@@ -1131,6 +1176,19 @@ mod tests {
             protocol,
             cell: Some(cell),
             window_cell: None,
+            tmux,
+            unanimated: false,
+            named: false,
+            shm: false,
+        })
+    }
+
+    /// A terminal that never answers, `cell` its window's.
+    fn silent(cell: Option<CellSize>, tmux: bool) -> Probe {
+        Probe::NoAnswer(Detected {
+            protocol: None,
+            cell,
+            window_cell: cell,
             tmux,
             unanimated: false,
             named: false,
@@ -1369,9 +1427,8 @@ mod tests {
         }
     }
 
-    /// A named protocol replaces the terminal's answer, whatever it was; every
-    /// other fact — the cell, tmux, a terminal that never answered — still
-    /// decides.
+    /// A named protocol replaces the terminal's answer, whatever it was or
+    /// where none came; every other fact, the cell and tmux, still decides.
     #[test]
     fn a_named_protocol_overrides_the_answer_and_nothing_else() {
         for want in [
@@ -1380,41 +1437,44 @@ mod tests {
             ImageProtocol::Iterm2,
         ] {
             let mode = Some(want);
-            for answered_with in [None, Some(ImageProtocol::Kitty)] {
-                let got = resolve(
-                    mode,
-                    answered(answered_with, CELL_8X16, false),
-                    BUNDLED,
-                    AREA,
-                );
+            for probe in [
+                answered(None, CELL_8X16, false),
+                capable(CELL_8X16),
+                silent(Some(CELL_8X16), false),
+            ] {
+                let got = resolve(mode, probe, BUNDLED, AREA);
                 assert!(
                     matches!(got, Plan::Cutaway(CutawayPlan { route, chosen: Chosen::Forced, .. }) if route.protocol() == want),
-                    "{want:?} over {answered_with:?}: {got:?}"
+                    "{want:?} over {probe:?}: {got:?}"
                 );
             }
             let tiny = cell(2, 4);
+            for probe in [capable(tiny), silent(Some(tiny), false)] {
+                assert_eq!(
+                    resolve(mode, probe, BUNDLED, AREA),
+                    too_small(tiny, BUNDLED),
+                    "{probe:?}"
+                );
+            }
             assert_eq!(
-                resolve(mode, capable(tiny), BUNDLED, AREA),
-                too_small(tiny, BUNDLED)
-            );
-            assert_eq!(
-                resolve(mode, Probe::NoAnswer, BUNDLED, AREA),
+                resolve(mode, silent(None, false), BUNDLED, AREA),
                 Plan::Classic {
-                    reason: ClassicReason::NoAnswer
+                    reason: ClassicReason::NoCellSize
                 }
             );
         }
-        assert_eq!(
-            resolve(
-                Some(ImageProtocol::Sixel),
-                answered(Some(ImageProtocol::Kitty), CELL_8X16, true),
-                BUNDLED,
-                AREA
-            ),
-            Plan::Classic {
-                reason: ClassicReason::TmuxNeedsKitty(ImageProtocol::Sixel)
-            }
-        );
+        for probe in [
+            answered(Some(ImageProtocol::Kitty), CELL_8X16, true),
+            silent(Some(CELL_8X16), true),
+        ] {
+            assert_eq!(
+                resolve(Some(ImageProtocol::Sixel), probe, BUNDLED, AREA),
+                Plan::Classic {
+                    reason: ClassicReason::TmuxNeedsKitty(ImageProtocol::Sixel)
+                },
+                "{probe:?}"
+            );
+        }
     }
 
     /// The classic starts a run in the classic, asking the terminal where
@@ -1640,24 +1700,15 @@ mod tests {
 
     #[test]
     fn the_environment_names_a_screen_window() {
-        let env = |sty: Option<&str>, tmux: Option<&str>| {
-            temp_env::with_vars(
-                [
-                    ("STY", sty),
-                    ("TMUX", tmux),
-                    ("TERM", None),
-                    ("TERM_PROGRAM", None),
-                ],
-                TermEnv::read,
-            )
-        };
-        assert!(env(Some("12345.pts-0.host"), None).screen());
+        let screen = |set: &[(&str, &str)]| in_env(set, TermEnv::read).screen();
+        let window = ("STY", "12345.pts-0.host");
+        assert!(screen(&[window]));
         for blank in ["", " \t"] {
-            assert!(!env(Some(blank), None).screen(), "{blank:?} is unset");
+            assert!(!screen(&[("STY", blank)]), "{blank:?} is unset");
         }
-        assert!(!env(None, None).screen());
+        assert!(!screen(&[]));
         assert!(
-            !env(Some("12345.pts-0.host"), Some("/tmp/tmux-501/default,1,0")).screen(),
+            !screen(&[window, ("TMUX", "/tmp/tmux-501/default,1,0")]),
             "tmux inside screen"
         );
     }
@@ -1700,7 +1751,11 @@ mod tests {
         let small = |cell, max_density| ClassicReason::CellTooSmall { cell, max_density };
         let cases = [
             (Probe::NotQueried, BASE_ONLY, ClassicReason::NotQueried),
-            (Probe::NoAnswer, BASE_ONLY, ClassicReason::NoAnswer),
+            (
+                silent(Some(CELL_8X16), false),
+                BASE_ONLY,
+                ClassicReason::NoAnswer,
+            ),
             (
                 Probe::TmuxPassthroughOff,
                 BASE_ONLY,
@@ -1833,7 +1888,7 @@ mod tests {
                 format!("{painted} — `run` paints classic here: {why}")
             );
         }
-        let classic = plan(Probe::NoAnswer, BUNDLED);
+        let classic = plan(silent(Some(CELL_8X16), false), BUNDLED);
         assert_eq!(
             classic.diagnostic_row(Some(unasked)),
             classic.diagnostic_row(None)
@@ -1851,7 +1906,7 @@ mod tests {
              `look = \"classic\"` — `t` switches to the cutaway"
         );
         assert_eq!(
-            row(classic, Probe::NoAnswer, BUNDLED),
+            row(classic, silent(Some(CELL_8X16), false), BUNDLED),
             "graphics: classic half-blocks — chosen by `--look classic` or `look = \"classic\"`"
         );
     }
@@ -1898,9 +1953,10 @@ mod tests {
             (
                 LOCAL,
                 look(LookMode::Auto),
-                Probe::NoAnswer,
+                silent(Some(CELL_8X16), false),
                 BUNDLED,
-                "the terminal did not answer the capability query",
+                "the terminal did not answer the capability query — \
+                 `--protocol kitty|sixel|iterm2` draws without an answer",
             ),
             (
                 LOCAL,

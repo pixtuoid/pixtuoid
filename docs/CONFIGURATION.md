@@ -50,9 +50,9 @@ graphics, or the classic office in half-block text cells.
 
 An unknown `look` value is ignored with a warning. `run --look <value>`
 overrides the setting for one run. `run --protocol <value>` draws the cutaway
-in that protocol whatever the terminal reports; `pixtuoid run --help` lists
-the protocols. Terminal graphics need macOS or Linux, so on Windows `run` and
-`doctor` stay classic. `pixtuoid doctor` shows what your terminal supports.
+in that protocol whichever the terminal reports, if any; `pixtuoid run --help`
+lists the protocols. Terminal graphics need macOS or Linux, so on Windows `run`
+and `doctor` stay classic. `pixtuoid doctor` shows what your terminal supports.
 
 ### Motion
 
