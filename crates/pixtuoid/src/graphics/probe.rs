@@ -95,8 +95,15 @@ impl Pick {
 
 impl Terminal {
     /// The terminal its own `name` gives. Where it gave none, `env` is trusted
-    /// only to name Tabby or Hyper: any other terminal can have inherited the
-    /// environment of the shell it was started from.
+    /// only to name Tabby or Hyper, since it can miss the terminal or name
+    /// another: ssh passes on only `TERM` by default
+    /// (<https://man.openbsd.org/OpenBSD-8.0/ssh_config.5#SendEnv>), a container
+    /// starts with none of the host's variables
+    /// (<https://docs.docker.com/engine/containers/run/#environment-variables>),
+    /// tmux puts its own name there
+    /// (<https://github.com/tmux/tmux/blob/3.8a/environ.c#L267>), and a Zellij
+    /// pane has the environment its session was started in
+    /// (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/os_input_output_unix.rs#L173-L192>).
     fn of(name: Option<&str>, env: &TermEnv) -> Self {
         let Some(name) = name else {
             return match env.term_program.as_deref() {
@@ -588,9 +595,8 @@ mod tests {
     }
 
     /// What each terminal draws through by its own name and answers, and
-    /// whether the name alone says so; the same wherever it runs, since what
-    /// the environment names may be another: the terminal whose shell started
-    /// this one, tmux itself, or none over ssh and in Docker.
+    /// whether the name alone says so; the same whatever the environment names
+    /// ([`Terminal::of`]).
     #[test]
     fn each_terminal_draws_through_what_its_own_name_says() {
         use ImageProtocol::{Iterm2, Kitty, Sixel};
