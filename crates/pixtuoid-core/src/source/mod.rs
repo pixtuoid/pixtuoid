@@ -434,8 +434,8 @@ pub enum Asker {
     /// The agent the event names.
     #[default]
     Named,
-    /// That agent or one below it, which then raised the same request in its own
-    /// name before (Claude Code's `permission_prompt`).
+    /// That agent, or one below it that has raised the same request in its own
+    /// name already (Claude Code's `permission_prompt`).
     NamedOrBelow,
     /// The only one, of that agent and those below it, whose last call to start
     /// is in flight and was not answered since, about that call; that agent where

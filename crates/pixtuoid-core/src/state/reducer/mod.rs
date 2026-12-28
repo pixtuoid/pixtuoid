@@ -495,13 +495,13 @@ impl Reducer {
                 }
             }
             AgentEvent::UserActionRequest { .. } if !observed.is_none_or(|o| o.rose) => {}
-            // The call it gates is over, so nobody is asked any more: the
-            // listener serves hooks concurrently, and this one came last.
+            // The call whose end would answer it is over already: the listener
+            // serves hooks concurrently, and this one came last.
             AgentEvent::UserActionRequest {
                 agent_id,
-                parent_tool_use_id: Some(gated),
+                parent_tool_use_id: Some(parent),
                 ..
-            } if self.corr.calls.has_ended(&agent_id, &gated) => {}
+            } if self.corr.calls.has_ended(&agent_id, &parent) => {}
             AgentEvent::UserActionRequest {
                 agent_id,
                 reason,

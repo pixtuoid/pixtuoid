@@ -415,9 +415,11 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 tool_use_id: tool_use_id(),
             },
         ],
-        // Every prompt that holds the agent for a person, a sudo password's and an
-        // MCP form's too, and none an approval the auxiliary LLM decides
+        // An MCP form's prompt fires it as an approval, and an approval the auxiliary
+        // LLM decides doesn't
         // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1658-L1666>).
+        // Nor does a secret's or a password manager's, though a person answers it
+        // (`#L1750` there).
         ON_HUMAN_INPUT_REQUEST => {
             let kind = required(SOURCE_NAME, event, "kind", |k| field(obj, k));
             vec![

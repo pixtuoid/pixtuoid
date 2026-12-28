@@ -201,7 +201,7 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             identity(),
             AgentEvent::user_action_request(agent_id, None, RequestKeys::default()),
         ],
-        // Each turn's opening fires it too, when nothing waits (`docs/HOOKS.md:257`).
+        // Each turn's opening fires it too, when nothing waits (`docs/HOOKS.md:256`).
         "session_busy" => vec![
             identity(),
             AgentEvent::UserActionResolved {

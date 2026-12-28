@@ -353,11 +353,11 @@ pub(crate) fn decode_copilot_line(
                 as_child: true,
             }]
         }
-        // Only the root's ends its turn: neither listener of it in 1.0.98's
-        // bundled `cli-main.js` (:2122, :3100) passes `includeSubAgents`, without
-        // which `SessionClient._dispatchEvent` (:1536) skips one with an `agentId`.
-        // An abort reports the turn over whoever stopped it
-        // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L9450-L9464>).
+        // Only the root's ends its turn: neither listener of `session.task_complete`
+        // in 1.0.98's bundled `cli-main.js` (:2122, :3100) passes `includeSubAgents`,
+        // without which `SessionClient._dispatchEvent` (:1536) skips one with an
+        // `agentId`. An abort ends the turn whoever stopped it
+        // (<https://github.com/github/copilot-sdk/blob/a2431e0a31acfc89785111a7027234228e41f463/nodejs/src/generated/session-events.ts#L1176-L1187>).
         SESSION_TASK_COMPLETE | ABORT if acting == root => vec![AgentEvent::turn_end(root)],
         // Each call's own usage record (`UsageAccountingRecordData`, 1.0.117's
         // `schemas/session-events.schema.json:30518-30536`), since a shutdown's

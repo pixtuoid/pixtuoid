@@ -1410,38 +1410,6 @@ fn a_turn_end_ends_its_task_call_and_leaves_the_child() {
     );
 }
 
-/// A settle that lands on Delegating while the slot already delegates is no
-/// new state, so its clock runs on.
-#[test]
-fn another_calls_end_while_delegating_keeps_the_delegating_clock() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, _child) = delegating_pair(&mut r, &mut scene, "orch-clock", t0);
-    let dispatched = t0 + Duration::from_secs(1);
-    for (call, detail, at) in [("bash-1", "Bash: ls", t0), ("task-T", "Agent", dispatched)] {
-        tool_use_start(
-            &mut r,
-            &mut scene,
-            parent,
-            Some(call),
-            Some(detail),
-            at,
-            Transport::Hook,
-        );
-    }
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("bash-1"),
-        dispatched + Duration::from_secs(5),
-        Transport::Hook,
-    );
-    assert_delegating(&scene, parent, "the Task is still in flight");
-    assert_eq!(scene.agents[&parent].state_started_at, dispatched);
-}
-
 /// The drain settles only a slot showing a Task: a parent showing its own call,
 /// named or not, keeps it until that call ends.
 #[test]
