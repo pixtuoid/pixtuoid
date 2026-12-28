@@ -619,7 +619,7 @@ pub(crate) enum Probe {
     )]
     NotQueried,
     /// The terminal was asked and its reply never completed: what came of it and
-    /// the environment established, for a protocol the user names.
+    /// the environment established.
     #[cfg_attr(
         all(not(unix), not(test)),
         expect(dead_code, reason = "only the Unix graphics probe returns it")
@@ -694,7 +694,7 @@ pub(crate) fn resolve(
     let classic = |reason| Plan::Classic { reason };
     let d = match probe {
         Probe::Answered(d) => d,
-        // Whatever is forced: a tmux that dropped the question drops the pictures.
+        // Whatever is forced: with its passthrough off, tmux drops the pictures too.
         Probe::NoAnswer(d) if d.tmux => return classic(ClassicReason::TmuxNoAnswer),
         Probe::NoAnswer(d) if forced.is_some() => d,
         Probe::NotQueried => return classic(ClassicReason::NotQueried),
@@ -735,9 +735,9 @@ pub(crate) fn resolve(
     })
 }
 
-/// The tmux command a [`ClassicReason`] names, for `scope`: `-p` this pane alone,
-/// or `-g` every pane, where ssh holds this one and the user types it in another
-/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#set-option>). `all`, since `on`
+/// The tmux command a [`ClassicReason`] names, for `scope`: `-p`, this pane, or
+/// `-g`, every pane with no value of its own
+/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#OPTIONS>). `all`, since `on`
 /// drops what a hidden pane sends
 /// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>); it came with
 /// 3.4 (<https://github.com/tmux/tmux/blob/3.4/CHANGES#L94>), and before it the
@@ -776,6 +776,7 @@ impl ClassicReason {
             Self::TmuxNoAnswer => format!(
                 "no answer to the capability query came through tmux — if its \
                  allow-passthrough is off, {}, run in that tmux, lets it through",
+                // Over ssh the user types it in another pane, since ssh holds this one.
                 allow_passthrough("-g")
             ),
             Self::NoProtocol => format!(
