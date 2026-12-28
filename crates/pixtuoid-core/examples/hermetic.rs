@@ -54,7 +54,7 @@ mod run {
         AbsPath, Argv, CapturePlan, DaemonPlan, Invocation, Placeholder, Word,
     };
     use pixtuoid_core::harness::provenance::NonEmpty;
-    use pixtuoid_core::harness::tap::Endpoint;
+    use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
         BOOT, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, capture_root,
         capture_workspace, capture_workspace_tail, required_version_probe, version_answer,
@@ -2285,8 +2285,12 @@ mod run {
             .daemon
             .as_ref()
             .map_or(Duration::ZERO, |_| *DAEMON_BOOT.here());
-        let turns = 1 + u32::from(plan.second_turn.is_some());
-        boot + *TURN_BUDGET.here() * turns
+        let turn = *TURN_BUDGET.here();
+        let second = plan
+            .second_turn
+            .as_ref()
+            .map_or(Duration::ZERO, |_| Tap::LONGEST_SETTLE + turn);
+        boot + turn + second
     }
 
     /// How long a run that would start at `now` waits, so that no UTC midnight
@@ -3152,16 +3156,17 @@ mod run {
         }
 
         #[test]
-        fn a_run_reaches_over_its_daemons_boot_and_every_turn() {
+        fn a_run_reaches_over_its_daemons_boot_every_turn_and_the_wait_between_two() {
             let reach_of = |source: &str, scenario: &str| {
                 let p = hermetic::profile(source).expect("a profile");
                 reach(&plan_of(p, p.scenario(scenario).expect("the row")))
             };
             let (boot, turn) = (*DAEMON_BOOT.here(), *TURN_BUDGET.here());
             assert_eq!(reach_of("omp", "subagent"), turn);
-            assert_eq!(reach_of("omp", "resume"), turn * 2);
+            let two = turn * 2 + Tap::LONGEST_SETTLE;
+            assert_eq!(reach_of("omp", "resume"), two);
             assert_eq!(reach_of("opencode", "tool-run"), boot + turn);
-            assert_eq!(reach_of("opencode", "delete"), boot + turn * 2);
+            assert_eq!(reach_of("opencode", "delete"), boot + two);
         }
 
         #[test]
