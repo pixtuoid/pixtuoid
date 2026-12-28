@@ -87,17 +87,15 @@ impl Registry {
     /// that one ends, so a click takes the process that moved the session there,
     /// if one did. No recorded key names the terminal it is attached in.
     fn focus_pid(&self, session_id: &str) -> Option<i32> {
-        let entries = || self.0.iter();
-        let walks_from = |entry: &RegistryEntry| match &entry.job_id {
-            None => Some(entry.pid),
-            job => entries()
-                .filter(|other| other.parked_job_id == *job)
-                .map(|other| other.pid)
-                .max(),
+        let named = |entry: &RegistryEntry| entry.session_id == session_id;
+        let moved_it = |entry: &RegistryEntry| {
+            let mut jobs = self.0.iter().filter(|job| named(job));
+            entry.parked_job_id.is_some() && jobs.any(|job| job.job_id == entry.parked_job_id)
         };
-        entries()
-            .filter(|entry| entry.session_id == session_id)
-            .filter_map(walks_from)
+        self.0
+            .iter()
+            .filter(|entry| (named(entry) && entry.job_id.is_none()) || moved_it(entry))
+            .map(|entry| entry.pid)
             .max()
     }
 }
@@ -179,10 +177,9 @@ struct RegistryEntry {
     started_at_ms: u64,
     /// `jobId`: this process runs the session as a background job.
     job_id: Option<String>,
-    /// `parkedJobId`: the job this process's conversation moved to, under a new
-    /// session id. It stays that job's terminal, `Esc` back to the conversation
-    /// included
-    /// (<https://code.claude.com/docs/en/agent-view#switch-sessions-without-leaving-the-terminal>).
+    /// `parkedJobId`: the job this process moved its conversation to, under a new
+    /// session id. `Esc` back to the conversation doesn't clear it (recorded from
+    /// 2.1.353).
     parked_job_id: Option<String>,
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
@@ -841,11 +838,17 @@ mod liveness_tests {
     fn a_session_id_two_live_entries_register_binds_both_pids() {
         let mut children = [crate::test_child::sleeper(), crate::test_child::sleeper()];
         let dir = tempfile::tempdir().unwrap();
-        for (name, child) in ["aaa.json", "zzz.json"].into_iter().zip(&children) {
-            write_entry(dir.path(), name, i64::from(child.id()), "dup");
-        }
         let mut expected = children.each_ref().map(|c| c.id() as i32);
         expected.sort_unstable();
+        let [low, high] = expected;
+        // Under both names, so that the order the folder is read in can't pick
+        // the right one by luck.
+        let clicked = [[low, high], [high, low]].map(|pids| {
+            for (name, pid) in ["aaa.json", "zzz.json"].into_iter().zip(pids) {
+                write_entry(dir.path(), name, i64::from(pid), "dup");
+            }
+            pid_for_session(dir.path(), "dup")
+        });
         // Probe, then reap, then assert: a panicking assert would leak both
         // sleepers.
         let snapshot = live_cc_session_ids(dir.path());
@@ -856,6 +859,8 @@ mod liveness_tests {
         let live = snapshot.expect("readable dir is a healthy probe");
         assert_eq!(live.ids().cloned().collect::<Vec<_>>(), ["dup"]);
         assert_eq!(live.pids("dup"), expected);
+        assert_eq!(clicked, [Some(high); 2], "a click takes the largest pid");
+        assert_eq!(live.focus_pid("dup"), Some(high), "by the snapshot's rule");
     }
 
     #[test]
