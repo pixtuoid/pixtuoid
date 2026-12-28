@@ -59,7 +59,7 @@ export async function adoptShellPath(shell: string, deadlineMs = 5_000): Promise
 let adopted: Promise<boolean> | undefined;
 
 /** What `find` finds once this process has the user's own `PATH`. The answer `shell` gave is
- *  kept for the process's life once `find` has succeeded with it. */
+ *  kept while `find` succeeds with it. */
 export async function findOnShellPath<T>(find: () => T | undefined, shell: string): Promise<T | undefined> {
   const told = await (adopted ??= adoptShellPath(shell));
   const found = find();

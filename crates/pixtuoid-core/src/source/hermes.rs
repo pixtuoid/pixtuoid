@@ -199,8 +199,9 @@ fn apply_parent_dirs(path: &Path) -> PathBuf {
     if !path.components().any(|part| part == Component::ParentDir) {
         return path.to_path_buf();
     }
-    // On Windows `absolute` applies every `..`, by name as upstream does there, and leaves none
-    // to the loop (https://doc.rust-lang.org/1.100.1/std/path/fn.absolute.html).
+    // On Windows `absolute` applies each `..` itself, by name as upstream does there, unless
+    // the path starts with `\\?\`
+    // (https://doc.rust-lang.org/1.100.1/std/path/fn.absolute.html).
     let absolute = std::path::absolute(path).unwrap_or_default();
     let mut applied = PathBuf::new();
     for part in absolute.components() {
