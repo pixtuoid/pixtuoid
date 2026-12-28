@@ -1737,8 +1737,8 @@ mod tests {
     fn a_cli_runs_in_the_home_folder() {
         let home = TempDir::new().unwrap();
         let at = Some(home.path().as_os_str());
-        let out = temp_env::with_vars([("HOME", at), ("USERPROFILE", at)], || {
-            with_fake("pwd -P", "cd", || FAKE.run(&[]))
+        let out = with_fake("pwd -P", "cd", || {
+            temp_env::with_vars([("HOME", at), ("USERPROFILE", at)], || FAKE.run(&[]))
         })
         .unwrap();
         assert_eq!(
