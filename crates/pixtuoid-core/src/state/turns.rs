@@ -33,7 +33,7 @@ pub(crate) enum Start {
     Stale,
 }
 
-/// What a [`TurnLedger::end`] did.
+/// What a turn's end did, which [`TurnLedger::end`] returns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum End {
     /// The agent's work ends, and the turn it had open is over, whichever
@@ -77,7 +77,7 @@ impl Closing<'_> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CallTurns {
     /// The one its wire names, else the open one: a request binds the calls of
-    /// the same one, and only that turn's own word answers it.
+    /// the same one.
     pub(crate) own: TurnKey,
     /// The one seen to run it, whose end ends it. `None` once its own turn is
     /// over with no sign of the next, and whichever ends next ends it: codex
@@ -196,7 +196,8 @@ impl TurnLedger {
         }
     }
 
-    /// What the end of `id`'s `turn` closes, where [`Self::end`] did `end`.
+    /// What the end of `id`'s `turn` closes: `end` is what [`Self::end`] did, or
+    /// [`End::Applied`] for a turn another's start superseded.
     pub(crate) fn closing<'a>(
         &'a self,
         id: &AgentId,
