@@ -244,7 +244,8 @@ pub(crate) enum HeadVerdict {
 /// reads a whole multi-MB transcript.
 pub(crate) const HEAD_BYTES: usize = 1 << 20;
 
-/// Judges a file's opening bytes, its whole lines only (see [`HeadVerdict`]).
+/// Judges a file's opening bytes as they were read, up to [`HEAD_BYTES`] of them,
+/// so the last line may be torn (see [`HeadVerdict`]).
 pub(crate) type HeadFilter = fn(&[u8]) -> HeadVerdict;
 
 /// Narrow a raw JSON integer to a valid POSIX pid: `i32` range AND strictly

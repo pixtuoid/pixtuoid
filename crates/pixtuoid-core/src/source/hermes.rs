@@ -415,8 +415,8 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 tool_use_id: tool_use_id(),
             },
         ],
-        // An MCP form's prompt fires it as an approval, and an approval the auxiliary
-        // LLM decides doesn't
+        // An MCP form's prompt fires it too, and an approval the auxiliary LLM
+        // decides doesn't
         // (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/apps/docs/content/en/user-guide/features/hooks.md?plain=1#L1658-L1666>).
         // Nor does a secret's or a password manager's, though a person answers it
         // (`#L1750` there).

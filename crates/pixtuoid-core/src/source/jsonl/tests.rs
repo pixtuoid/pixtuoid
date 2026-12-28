@@ -873,10 +873,10 @@ async fn a_header_past_the_first_read_is_still_found() {
     assert!(cursors.lock().await.contains_key(&late));
 }
 
-/// A first line longer than the head read of it names no writer. codex's is a
+/// A first line longer than the head leaves no record in it to judge. codex's is a
 /// session all the same, and omp's is none.
 #[tokio::test]
-async fn a_first_line_past_the_head_is_a_codex_session_and_no_omp_one() {
+async fn a_first_line_longer_than_the_head_is_a_codex_session_and_no_omp_one() {
     let line = format!(
         "{{\"type\":\"session_meta\",\"payload\":{{\"dynamic_tools\":\"{}\"}}}}\n",
         "x".repeat(HEAD_BYTES)

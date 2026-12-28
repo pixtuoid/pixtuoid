@@ -332,11 +332,12 @@ const REVIEWER: &str = "guardian";
 /// it names the session it reviews as its parent, which delegated nothing to it.
 fn codex_head(head: &[u8]) -> HeadVerdict {
     let Some(first) = crate::source::admit::records(head).flatten().next() else {
-        // A first line that fills the head is no reviewer's: it saves the tools an
-        // app-server client passed, however many
+        // A first line that fills the head is taken for a session's: it saves the
+        // tools an app-server client passed, however many
         // (`codex-rs/core/src/session/session.rs:1264-1268`), and a reviewer starts
         // with none (`codex-rs/core/src/thread_manager.rs:567`,
-        // `codex-rs/core/src/codex_delegate.rs:167`, all at rust-v0.180.0).
+        // `codex-rs/core/src/codex_delegate.rs:167`, all at rust-v0.180.0). Only a
+        // policy prompt as long, saved there too, would let one in.
         return if head.len() < HEAD_BYTES {
             HeadVerdict::Undecided
         } else {
@@ -1729,6 +1730,12 @@ mod tests {
         }
         let torn = meta(json!("cli"));
         assert_eq!(filter(torn.trim_end().as_bytes()), HeadVerdict::Undecided);
+        for (len, verdict) in [
+            (HEAD_BYTES - 1, HeadVerdict::Undecided),
+            (HEAD_BYTES, HeadVerdict::Admits),
+        ] {
+            assert_eq!(filter(&vec![b'x'; len]), verdict, "{len}");
+        }
     }
 
     #[test]
