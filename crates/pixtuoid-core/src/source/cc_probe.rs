@@ -13,13 +13,15 @@ use crate::source::jsonl::ProbeSnapshot;
 #[cfg(unix)]
 static PINS: StartPins = StartPins::new();
 
-/// CC's first-party live-process registry: `<claude_home>/sessions/<pid>.json`,
-/// one small file per running session
-/// (<https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically>),
-/// its keys undocumented (`{pid, sessionId, cwd, status, startedAt, procStart,
-/// ...}`, recorded from 2.1.353). Returns the session UUIDs (+ every pid
-/// registering each) of entries that host a session and whose pid is still ALIVE:
-/// a killed CC can't remove its file, so each is verified with kill(pid, 0).
+/// CC's first-party live-process registry. `<claude_home>/sessions/` holds small
+/// files for each running session, one of them to detect concurrent sessions and
+/// crashes
+/// (<https://code.claude.com/docs/en/claude-directory#cleaned-up-automatically>).
+/// Its name and keys are undocumented: `<pid>.json` and `{pid, sessionId, cwd,
+/// status, startedAt, procStart, ...}`, recorded from 2.1.353. Returns the session
+/// UUIDs (+ every pid registering each) of entries that host a session and whose
+/// pid is still ALIVE: a killed CC can't remove its file, so each is verified with
+/// kill(pid, 0).
 ///
 /// Failure is explicit (#223): an UNREADABLE-or-MISSING registry dir is
 /// `None`, which says nothing of who runs, so the watcher changes nothing. An
