@@ -96,13 +96,14 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 };
 
 /// The Hermes home dir (`config.yaml` lives directly in it), mirroring hermes's
-/// own `get_process_hermes_home` (`hermes_constants.py:237-246`, `:46-58` at
-/// v0.22.5): `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
+/// own `get_process_hermes_home`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L299-L308>):
+/// `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
 /// by Python's `expanduser(expandvars(..))` — even for a dir that does not
 /// exist, unlike Codex's exists-check — else the PLATFORM-NATIVE default, which is
 /// `%LOCALAPPDATA%\hermes` on Windows and only elsewhere `<user_home>/.hermes`,
 /// with `HERMES_DATA_DIR_SUFFIX` appended literally
-/// (`website/docs/reference/environment-variables.md:894`).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L74-L82>).
 ///
 /// Then the profile a bare `hermes` command would run in: a connect both writes
 /// files here and runs such commands.
@@ -135,7 +136,7 @@ pub fn hermes_home() -> std::result::Result<PathBuf, HermesHomeUnresolved> {
     })
 }
 
-/// Why [`hermes_home`] names none.
+/// Why [`hermes_home`] resolves to no home.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum HermesHomeUnresolved {
     /// None of [`hermes_home_inputs`] is set.
@@ -148,17 +149,17 @@ pub enum HermesHomeUnresolved {
     NoProfile(String),
 }
 
-/// `root`, or the home in it of the profile `hermes profile use` last chose, as
-/// a bare `hermes` command resolves it
+/// The home a bare `hermes` command started with `root` runs in: that of the
+/// profile `hermes profile use` last chose, or `root` with none chosen
 /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L380-L400>,
 /// <https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L388-L393>).
 fn active_profile_home(
     root: PathBuf,
     default_home: Option<PathBuf>,
 ) -> std::result::Result<PathBuf, HermesHomeUnresolved> {
-    // A home inside the default one takes the choice saved there
+    // A `root` inside the default home follows the choice saved in the default home
     // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L135-L143),
-    // yet its profiles are its own
+    // but the profile of that name is looked for in `root`
     // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L2308-L2332).
     let holds_root = |home: &PathBuf| {
         let real = (root.canonicalize(), home.canonicalize());
@@ -173,10 +174,11 @@ fn active_profile_home(
         return Ok(root);
     }
     let home = root.join(PROFILES_DIR).join(&name);
-    // Two of the checks upstream refuses a profile by, which keep a write inside one that is there
+    // Two of the checks upstream refuses a profile by. They keep every write inside a profile
+    // that exists
     // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L444-L450,
     // https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L521-L526).
-    // The connect's own `hermes` command makes the rest.
+    // The `hermes` command that a connect runs makes upstream's other checks.
     let is_id_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
     if name.bytes().all(is_id_char) && home.is_dir() {
         Ok(home)
@@ -187,17 +189,18 @@ fn active_profile_home(
 
 const PROFILES_DIR: &str = "profiles";
 
-/// `path` with each `..` applied, one after a symlink from the link's target, and the rest as
-/// it is spelled: upstream's `_apply_pardir`, by which it asks whether a home is a profile's
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L116-L132>),
-/// and which it leaves out without a `..`
-/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L159-L163>).
+/// `path` with each `..` applied as upstream's `_apply_pardir` does
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L116-L132>):
+/// by name, except that a `..` right after a symlink climbs from the link's target.
+/// Upstream skips this for a path with no `..`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L159-L163>),
+/// so such a path comes back as it is.
 fn apply_parent_dirs(path: &Path) -> PathBuf {
     if !path.components().any(|part| part == Component::ParentDir) {
         return path.to_path_buf();
     }
-    // On Windows this applies them, by name as upstream does there
-    // (https://doc.rust-lang.org/1.100.1/std/path/fn.absolute.html).
+    // On Windows `absolute` applies every `..`, by name as upstream does there, and leaves none
+    // to the loop (https://doc.rust-lang.org/1.100.1/std/path/fn.absolute.html).
     let absolute = std::path::absolute(path).unwrap_or_default();
     let mut applied = PathBuf::new();
     for part in absolute.components() {
@@ -776,9 +779,10 @@ mod tests {
     }
 
     /// `hermes_home` must read through the TRIMMING twin: upstream applies
-    /// `os.environ.get(K, "").strip()` (`hermes_constants.py:245` at v0.22.5), so
-    /// a padded override IS the stripped path. Nothing else pins that binding — swap `path_env_trimmed` for
-    /// `path_env` in `hermes_home()` and every other test still passes.
+    /// `os.environ.get(K, "").strip()`
+    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L307>),
+    /// so a padded override IS the stripped path. Nothing else pins that binding: swap
+    /// `path_env_trimmed` for `path_env` in `hermes_home()` and every other test still passes.
     #[test]
     fn hermes_home_strips_a_padded_env_override_like_upstream() {
         let got = temp_env::with_var("HERMES_HOME", Some("  /custom/hm  "), hermes_home);

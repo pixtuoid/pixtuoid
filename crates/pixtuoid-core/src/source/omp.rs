@@ -2855,7 +2855,7 @@ mod tests {
     fn a_pair_omp_refuses_is_dropped_after_the_whole_file_parses() {
         let got = |text: &str| parse_omp_env_file(text, EnvNameCase::Exact);
         let none: Vec<(String, String)> = Vec::new();
-        // A NUL passes Bun's parser and not `isSafeEnvValue`; the function cites both.
+        // A NUL passes Bun's parser and not `isSafeEnvValue`; `parse_omp_env_file` cites both.
         assert_eq!(got("A=a\0b"), none);
         assert_eq!(
             got("A=\"\0\nC=1\n\"\nD=2"),

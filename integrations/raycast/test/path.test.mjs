@@ -47,7 +47,7 @@ test("a shell that gives no PATH leaves the one there was", async () => {
 });
 
 test("a shell stuck in its rc files is killed at the deadline", { timeout: 15_000 }, async () => {
-  // As an interactive bash ignores it, which `shellPath` cites.
+  // An interactive bash ignores SIGTERM too, as `shellPath` cites.
   await adoptShellPath(shellWith("trap '' TERM\nwhile :; do sleep 0.1; done"), 500);
   assert.ok(process.env.PATH.startsWith(`${RAYCASTS}:`), process.env.PATH);
 });

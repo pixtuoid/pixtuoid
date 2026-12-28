@@ -44,8 +44,8 @@ function expandTilde(p: string): string {
 
 /**
  * Resolve the pixtuoid binary, on the `PATH` this process then runs it with.
- * The preference is re-read and the dirs are searched on every call, so setting
- * the one or installing into the other + Refresh takes effect immediately.
+ * The preference is re-read and the dirs are searched on every call, so a new
+ * preference or a new install takes effect at the next Refresh.
  */
 export async function resolveBinary(): Promise<string> {
   const found = await findOnShellPath(() => {

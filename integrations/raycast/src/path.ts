@@ -29,9 +29,10 @@ const MARK = "_PIXTUOID_PATH_";
  *  (https://zsh.sourceforge.io/Doc/Release/Files.html). */
 async function shellPath(shell: string, deadlineMs: number): Promise<string | undefined> {
   // One command prints the mark and the value on a line of their own: an rc file can leave a
-  // line unfinished, or print before every command. The mark is no part of the format, whose
-  // `\n` a trap's `echo -e` turns into a line break when it prints the command. The test
-  // "nothing an rc file prints hides the shell's PATH" has a real bash do both.
+  // line unfinished, or print before every command. The mark stays out of the format: a trap
+  // that prints the command with `echo -e` breaks the line at the format's `\n`, and a mark
+  // there would start a line. The test "nothing an rc file prints hides the shell's PATH" has a
+  // real bash leave a line unfinished and run such a trap.
   const tell = `/bin/sh -c 'printf "\\n%s%s\\n" ${MARK} "$PATH"'`;
   const asked = pExecFile(shell, ["-ilc", tell], {
     env: { ...process.env, PATH: INHERITED },
@@ -48,7 +49,7 @@ async function shellPath(shell: string, deadlineMs: number): Promise<string | un
 /** Give this process, and so each child it starts, the user's own `PATH`, on which pixtuoid
  *  looks each agent CLI up. Raycast, like any app not started from a shell, has nothing the rc
  *  files set (https://github.com/microsoft/vscode-docs/blob/98fd20ed40dfda56a143a4f10fa7f244e70ad07a/docs/supporting/faq.md?plain=1#L390).
- *  Returns whether `shell` told it. */
+ *  Returns whether `shell` gave that `PATH`. */
 export async function adoptShellPath(shell: string, deadlineMs = 5_000): Promise<boolean> {
   const path = await shellPath(shell, deadlineMs).catch(() => undefined);
   process.env.PATH = [path ?? INHERITED, ...INSTALL_DIRS].filter(Boolean).join(":");
@@ -57,12 +58,12 @@ export async function adoptShellPath(shell: string, deadlineMs = 5_000): Promise
 
 let adopted: Promise<boolean> | undefined;
 
-/** What `find` finds once this process has the user's own `PATH`. An answer that `shell` gave
- *  and `find` succeeded by is kept for the process's life. */
+/** What `find` finds once this process has the user's own `PATH`. The answer `shell` gave is
+ *  kept for the process's life once `find` has succeeded with it. */
 export async function findOnShellPath<T>(find: () => T | undefined, shell: string): Promise<T | undefined> {
   const told = await (adopted ??= adoptShellPath(shell));
   const found = find();
-  // The user may mend an rc file, or install into a dir one adds, before trying again.
+  // Before trying again, the user may mend an rc file, or install into a dir that one adds.
   if (!told || found === undefined) adopted = undefined;
   return found;
 }

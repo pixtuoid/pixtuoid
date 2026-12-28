@@ -83,7 +83,7 @@ fn home() -> Result<PathBuf> {
         HermesHomeUnresolved::NoHome => {
             io::home_unset("the Hermes home", &hermes_home_inputs().join("/"))
         }
-        // The one choice hermes still takes from a profile that is gone
+        // With the chosen profile gone, `hermes profile use` takes no other name
         // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main_profile_recovery.py#L37-L46).
         HermesHomeUnresolved::NoProfile(chosen) => anyhow!(
             "Hermes is set to use the profile {chosen:?}, which does not exist; switch back with `hermes profile use default`"
@@ -102,7 +102,7 @@ fn config_path() -> Result<PathBuf> {
     Ok(home()?.join("config.yaml"))
 }
 
-/// Probes the home DIR, not config.yaml, which Hermes runs without
+/// Probes the home DIR, not config.yaml: Hermes reads a missing config.yaml as empty
 /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/config.py#L1669-L1671>).
 pub(crate) fn detect_installed() -> bool {
     match hermes_home() {

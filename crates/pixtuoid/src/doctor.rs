@@ -518,10 +518,10 @@ fn probe_version(
     let Some(home) = home else {
         return InstalledVersion::Unknown("no home folder to run it in".into());
     };
-    // Looked up here since on Windows std adds no extension but `.exe`
-    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new), and from
-    // the folder it runs in, by which this resolves a relative `PATH` entry
-    // (https://docs.rs/which/8.0.7/which/fn.which_in.html).
+    // Looked up here, since on Windows std adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new). `which_in`
+    // resolves a relative `PATH` entry from the folder it is given
+    // (https://docs.rs/which/8.0.7/which/fn.which_in.html), so it gets the one the CLI runs in.
     let program = match which::which_in(cmd, std::env::var_os("PATH"), home) {
         Ok(program) => program,
         Err(e) => return InstalledVersion::Unknown(format!("it would not run: {e}")),
@@ -786,7 +786,7 @@ fn collect_roots() -> Vec<RootStatus> {
                     let exists = root.is_dir();
                     Ok((ShownPath::new(root), exists))
                 }
-                // Worded by what refuses a connect, so doctor and it give one reason.
+                // The error a connect refuses with, so doctor and a connect give one reason.
                 None => {
                     let host = crate::install::target::by_source(d.name)?.host()?;
                     Err(sanitize(&format!("{:#}", (host.home)().err()?)))
@@ -1165,7 +1165,7 @@ fn drift_category(r: &DoctorReport, ink: &Ink) -> Category {
 /// One row per source with a PRIMARY on-disk root (omp may watch further
 /// profile roots this row does not list). A FACT row, not an alarm — a missing
 /// root is normal for a CLI the user never runs, so only what
-/// [`RootStatus::alarms`] names is one (#880).
+/// [`RootStatus::alarms`] names is an alarm (#880).
 fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
     let source = format!("{DETAIL_INDENT}{:<SOURCE_W$}", r.source);
     let (root, exists) = match &r.root {

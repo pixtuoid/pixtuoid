@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::jsonl::JsonlWatcher;
-use pixtuoid_core::source::{AgentEvent, Transport};
+use pixtuoid_core::source::{AgentEvent, DEFAULT_POLL_INTERVAL, Transport};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
@@ -15,9 +15,12 @@ use tokio::sync::mpsc;
 mod wait;
 use wait::{collect_for, collect_until};
 
-/// Past any native watch setup, short of hanging CI: every wait's hang guard,
-/// and the held-open tests' verdict, so it stays under the sources' own poll.
+/// Past any native watch setup, short of hanging CI: every wait's hang guard.
 const DEADLINE: Duration = Duration::from_secs(30);
+
+// The sources' own poll brings a held-open test's event too, so one wait must be shorter
+// than that poll's interval.
+const _: () = assert!(DEADLINE.as_secs() < DEFAULT_POLL_INTERVAL.as_secs());
 
 /// How long a check listens past its positive event: the same read's events
 /// are queued behind it.
@@ -307,11 +310,11 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 /// codex and omp hold their transcript open for the whole session, and macOS's
 /// FSEvents reports a file's writes only at its close
 /// (<https://github.com/apple-oss-distributions/xnu/blob/xnu-12377.1.9/bsd/vfs/vfs_vnops.c#L887-L893>).
-/// Each source's own poll is `DEFAULT_POLL_INTERVAL`, past [`DEADLINE`].
 ///
-/// Not on Windows, where first lines written to a file already held open wait for the
-/// poll: only a claimed transcript is looked at sooner, which
-/// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds and says why.
+/// Not on Windows, where the first lines written to a file already held open wait for the
+/// poll. A transcript already registered is looked at sooner there:
+/// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds that, and its
+/// doc says why Windows differs.
 #[cfg(unix)]
 mod held_open {
     use std::io::Write;
@@ -515,10 +518,9 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
         (path, AgentId::from_parts("omp", stem))
     };
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let source = OmpSource::single_root(root);
-    // Its watcher polls at the rescan's interval, first once that has passed.
-    let before_the_poll = tokio::time::Instant::now() + source.rescan_interval;
-    let handle = tokio::spawn(Box::new(source).run(tx));
+    // The watcher starts later than this line, so it polls no sooner than `first_poll`.
+    let first_poll = tokio::time::Instant::now() + DEFAULT_POLL_INTERVAL;
+    let handle = tokio::spawn(Box::new(OmpSource::single_root(root)).run(tx));
 
     // Lower-case stems, which the Windows id fold leaves alone.
     let (_, canary) = publish("01a1cafe-0000-7000-8000-0000000000b2");
@@ -526,8 +528,9 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
     let (path, id) = publish("01a10000-0000-7000-8000-0000000000b2");
     collect_until(&mut rx, "the published transcript", |e| is_start(e, &id)).await;
 
-    // The registering walk's own handle, were it to close after the append, would report the
-    // append. The watcher ends one walk before the next, so a later start is past it.
+    // The walk that registers the transcript opens it, and that handle closing after the
+    // append would report the append. The watcher ends each walk before the next, so a later
+    // transcript's start shows the handle closed.
     let (_, later) = publish("01a1beef-0000-7000-8000-0000000000b2");
     collect_until(&mut rx, "a later transcript", |e| is_start(e, &later)).await;
     let activity = serde_json::json!({
@@ -552,7 +555,7 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
     )
     .await;
     assert!(
-        tokio::time::Instant::now() < before_the_poll,
+        tokio::time::Instant::now() < first_poll,
         "too slow a run to tell the append from the poll"
     );
     drop(held);

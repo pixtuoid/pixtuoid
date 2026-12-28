@@ -3,8 +3,8 @@
 
 use anyhow::Result;
 
-/// The Windows hook `command`, `<path> --source <name>`: the env prefix of the Unix one is
-/// POSIX shell syntax
+/// The Windows hook `command`, `<path> --source <name>`. The source rides a flag, since the
+/// env prefix that the Unix form puts it in is POSIX shell syntax
 /// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_09_01>).
 pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
     Ok(format!(
@@ -17,7 +17,7 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 /// Whether `command` is what [`windows_hook_command`] writes for `source`, or what releases
 /// through v0.24.0 did, always unquoted. The whole of it is compared because no part is
 /// pixtuoid's alone: a shim can be renamed, and another program can take the flag, as the
-/// one `kimi`'s `is_managed_command` cites does.
+/// bridge that `kimi`'s `is_managed_command` cites does.
 pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
     let path = windows_program(command);
     let bare = format!("{path}{}{source}", super::SOURCE_FLAG);

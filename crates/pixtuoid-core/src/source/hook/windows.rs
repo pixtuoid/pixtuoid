@@ -47,7 +47,7 @@ pub(crate) fn our_user_only() -> std::io::Result<SecurityDescriptor> {
     }
     // SAFETY: `text` is the NUL-terminated string the conversion allocated.
     let sid = unsafe { wide_at(text) };
-    // SAFETY: the conversion's, freed once here as it asks
+    // SAFETY: the conversion allocated `text` and asks its caller for this one free
     // (https://learn.microsoft.com/en-us/windows/win32/api/sddl/nf-sddl-convertsidtostringsidw).
     unsafe { LocalFree(text.cast()) };
     SecurityDescriptor::from_sddl(&format!("D:P(A;;GA;;;{})", sid.display()))

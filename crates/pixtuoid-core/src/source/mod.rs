@@ -9,7 +9,8 @@ use crate::state::TurnKey;
 /// ride, so "how often we look at the filesystem" has one authority. Ungated,
 /// because it also bounds how far a transcript lags its write for the state
 /// layer.
-pub(crate) const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
+#[doc(hidden)]
+pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Which transport produced an event. The reducer reads it for:
 ///
