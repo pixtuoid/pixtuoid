@@ -1862,9 +1862,10 @@ mod tests {
         assert_eq!(checked, 64, "the derived window must visit 8x8 sizes");
     }
 
-    /// A gateway's one `DaemonState` lights exactly its own flag on its card.
+    /// A gateway's one `DaemonState` lights exactly its own flag on its card, and
+    /// its mascot is grey while the backend fails, bubbling while a turn runs.
     #[test]
-    fn a_gateways_state_reaches_its_card() {
+    fn a_gateways_state_reaches_its_card_and_its_mascot() {
         let key = openclaw_key("18789");
         let in_flight = || {
             std::collections::HashMap::from([(
@@ -1872,17 +1873,14 @@ mod tests {
                 at(0),
             )])
         };
+        let failing = DaemonLiveness::Up { degraded: true };
         for (liveness, in_flight_turns, running, degraded) in [
             (DaemonLiveness::UP, Default::default(), false, false),
             (DaemonLiveness::UP, in_flight(), true, false),
-            (
-                DaemonLiveness::Up { degraded: true },
-                in_flight(),
-                false,
-                true,
-            ),
+            (failing, in_flight(), false, true),
             (DaemonLiveness::Down, in_flight(), false, false),
         ] {
+            let bubbles = !in_flight_turns.is_empty();
             let mut scene = SceneState::uniform(16);
             scene.insert_daemon(
                 key.source(),
@@ -1902,6 +1900,15 @@ mod tests {
                 (running, degraded),
                 "{liveness:?}"
             );
+            // Long up, it rests in the room; one never seen alive was never in it.
+            let mascots: Vec<(bool, bool)> = Office::new(160, 120)
+                .frame(&scene, None, None, 600_000)
+                .mascots
+                .iter()
+                .map(|m| (m.degraded, !m.effects.is_empty()))
+                .collect();
+            let drawn = (liveness != DaemonLiveness::Down).then_some((degraded, bubbles));
+            assert_eq!(mascots, Vec::from_iter(drawn), "{liveness:?}");
         }
     }
 
