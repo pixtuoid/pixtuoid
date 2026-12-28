@@ -1143,10 +1143,8 @@ mod tests {
         };
         let busy = crate::neon_sign::build_board(
             counts,
-            60,
-            None,
-            None,
-            None,
+            crate::neon_sign::BoardContext::default(),
+            crate::layout::NEON_PANEL_INNER_W.into(),
             Motion::Full,
             Hovering::now(),
         );

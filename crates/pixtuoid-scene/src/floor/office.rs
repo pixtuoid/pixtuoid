@@ -142,7 +142,8 @@ pub struct Feed {
 
 /// Which floor an office shows, and the slide to another: what every painter's
 /// floor keys and frame loop share. Navigation never starts a slide during
-/// one, and a slide lands on its destination however it ends.
+/// one, and however a slide ends it lands on its destination, or on the last
+/// floor left where that is gone.
 #[derive(Debug, Default)]
 pub struct FloorNav {
     current: usize,
@@ -181,18 +182,18 @@ impl FloorNav {
         }
     }
 
-    /// The navigation over `n_floors` at `now`: a slide to or from a floor
-    /// gone is dropped, a finished one lands, and the floor showing stays in
-    /// the building.
+    /// The navigation over `n_floors` at `now`: a slide that finished, or that
+    /// leaves or nears a floor gone, lands as [`FloorNav`] says, and the floor
+    /// showing stays in the building.
     pub(crate) fn settle(&mut self, n_floors: usize, now: SystemTime) {
-        self.transition
-            .take_if(|tr| tr.from_floor >= n_floors || tr.to_floor >= n_floors);
-        if let Some(tr) = self.transition.take_if(|tr| tr.is_done(now)) {
-            self.current = tr.to_floor;
+        if self
+            .transition
+            .as_ref()
+            .is_some_and(|tr| tr.is_done(now) || tr.from_floor.max(tr.to_floor) >= n_floors)
+        {
+            self.cancel(n_floors);
         }
-        if self.current >= n_floors {
-            self.current = n_floors - 1;
-        }
+        self.current = self.current.min(n_floors - 1);
     }
 }
 
@@ -413,15 +414,15 @@ impl OfficeSession {
         self.office.evict_missing(scene);
     }
 
-    /// End a slide at once on its destination: a cancel (a resize) must not
-    /// silently revert a navigation.
+    /// Land a slide at once ([`FloorNav`]): a cancel (a resize) must not silently
+    /// revert a navigation.
     #[doc(hidden)]
     pub fn cancel_slide(&mut self) {
         self.nav.cancel(self.n_floors);
     }
 
-    /// End a slide no frame shows: it lands on its destination, and its last
-    /// composed frame goes too, since the frame on screen is not it.
+    /// End a slide no frame shows: it lands, and its last composed frame goes
+    /// too, since the frame on screen is not it.
     fn drop_slide(&mut self) {
         self.cancel_slide();
         self.slide = None;
@@ -433,8 +434,7 @@ impl OfficeSession {
         self.views.get(floor).map(|view| &view.floor)
     }
 
-    /// Every floor grown so far, for what reaches all of them at once (the
-    /// pacing bench's whole repaint).
+    /// Every floor grown so far, for what reaches all of them at once.
     #[doc(hidden)]
     pub fn floors_mut(&mut self) -> impl Iterator<Item = &mut PerFloor> {
         self.views.iter_mut().map(|view| &mut view.floor)
@@ -470,6 +470,9 @@ impl OfficeSession {
         let scene = inputs.world.scene;
         let now = inputs.world.now;
         self.prepare(scene, now);
+        if !inputs.world.conditions.setting_off().motions_take_time() {
+            self.cancel_slide();
+        }
         let draw = |views: &mut Vec<FloorView>,
                     office: &mut PerOffice,
                     pettings: &[Option<PetState>],

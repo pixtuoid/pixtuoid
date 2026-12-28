@@ -7,9 +7,9 @@ use crate::sprite::blit::blit_frame_scaled;
 
 use crate::atmosphere::Carpet;
 use crate::cutaway::shade::{Ramp, fill, slab};
-use crate::display::compose::kept_art;
 #[cfg(test)]
 use crate::display::compose::{art_size, desk_front_h};
+use crate::display::compose::{kept_art, on_plate};
 use crate::display::pen::{ArtPx, ArtRect, BufferPx, Pen};
 use crate::display::{
     Art, Backdrop, Content, Covering, DisplayList, Emits, Figure, Flip, Office, PieceKind,
@@ -69,9 +69,9 @@ impl Screen {
     }
 }
 
-/// Paint `run`: its plate, if it has one, and its ring, then its spans end to
-/// end from its [line's start](line_start), each icon in `pack`'s art, cut to
-/// what of it shows ([`kept_art`]).
+/// Paint `run`: its plate, if it is set [on one](on_plate), and its ring, then
+/// its spans end to end from its [line's start](line_start), each icon in
+/// `pack`'s art, cut to what of it shows ([`kept_art`]).
 pub(crate) fn paint_run(run: &TextRun, (pack, pen): (&OfficeArt, Pen), buf: &mut RgbBuffer) {
     let (rect, shown) = kept_art(run_rect(run, pen), run.within, pen);
     let [xs, ys] = shown.map(|r| pen.buffer(ArtPx(r.start)).0..pen.buffer(ArtPx(r.end)).0);
@@ -85,8 +85,8 @@ fn paint_run_whole(
     (pack, pen): (&OfficeArt, Pen),
     buf: &mut RgbBuffer,
 ) {
-    if let Some(ground) = run.plate {
-        pen.fill(buf, rect, ground);
+    if on_plate(run) {
+        pen.fill(buf, rect, run.plate);
     }
     if let (Some(insets), Some(ink)) = (ring_insets(run), run.ring) {
         for edge in insets.ring(rect) {

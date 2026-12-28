@@ -51,10 +51,10 @@ impl CellMap {
         },
     };
 
-    /// The cell `(col, row)` a line of world text lands in whose classic
-    /// cell lies over logical point `p`: the one under that cell's centre.
-    /// World text is laid out on the classic's grid, and a cell holding a
-    /// fraction of a unit either way rounds it by its middle, never its edge.
+    /// The cell `(col, row)` that stands for the classic cell over logical
+    /// point `p`: the one under that cell's centre. World text is laid out on the
+    /// classic's grid, and a cell holding a fraction of a unit either way rounds
+    /// it by its middle, never its edge.
     pub(crate) fn cell_of(self, p: crate::layout::Point) -> (u16, u16) {
         let rows = crate::layout::CELL_ROWS;
         // Doubled, so the centre, half a column in and half a cell row down,

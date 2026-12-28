@@ -62,8 +62,8 @@ New Year's fireworks.
 - **`full`** moves all of it.
 - **`calm`** plays it slower, with fewer repaints, but walks as `full`
   does.
-- **`still`** holds it still, for reduced motion: a walk ends where it's going
-  at once, and the elevator stays shut.
+- **`still`** holds it still, for reduced motion: a walk or a floor change ends
+  where it's going at once, and the elevator stays shut.
 - **`auto`** is `full`, except `calm` over SIXEL or iTerm2 graphics, inside
   tmux or over ssh. The floating window's `auto` is `full`.
 

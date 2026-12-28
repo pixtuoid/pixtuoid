@@ -5,7 +5,7 @@ use crate::display::compose::tests::{
     base_size, cap_rider, empty_frame, kind_name, list_at, lively_office, many_layouts, queued,
     quiet_board, showing, sit_down, sit_down_as, sit_down_in,
 };
-use crate::display::compose::{compose_at, ground_shadow, push_windows};
+use crate::display::compose::{PLATE_PAD, compose_at, ground_shadow, push_windows};
 use crate::display::pen::test_density;
 use crate::display::{Piece, Span, fingerprint};
 use crate::glass_weather::GlassWeather;
@@ -324,7 +324,7 @@ fn both_profiles_seat_an_occupant_on_the_side_the_layout_chose() {
 }
 
 /// A run's spans step on one grid, wide characters included, on a plate
-/// or off one: the span after `text` starts
+/// or off one, as a wall board's line is: the span after `text` starts
 /// [`advance`](crate::display::text::advance)`(text)` on.
 #[test]
 fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
@@ -335,16 +335,17 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
         Pen::new(RenderScale::new(4).expect("nonzero"), test_density(4)).expect("4 divides 4");
     let (first, second) = ("I日b", "I");
     let (a, b) = (Rgb { r: 255, g: 0, b: 0 }, Rgb { r: 0, g: 255, b: 0 });
-    for (align, plate, role) in [
-        (Align::Left, None, TextRole::Board),
-        (
-            Align::Centre,
-            Some(Rgb { r: 1, g: 1, b: 1 }),
-            TextRole::Indicator,
-        ),
+    let plate = Rgb { r: 1, g: 1, b: 1 };
+    for (align, role, plated) in [
+        (Align::Left, TextRole::Board, false),
+        (Align::Left, TextRole::Brand, false),
+        (Align::Left, TextRole::Star, false),
+        (Align::Left, TextRole::Indicator, true),
+        (Align::Centre, TextRole::Indicator, true),
     ] {
         let run = TextRun {
             at: Point { x: 8, y: 0 },
+            below: 0,
             align,
             within: crate::layout::BARE_OFFICE,
             spans: vec![TextSpan::new(first, a), TextSpan::new(second, b)],
@@ -361,7 +362,14 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
             left(a).expect("the first span"),
             left(b).expect("the second span"),
         );
+        let pad = if plated { PLATE_PAD } else { 0 };
+        assert_eq!(la, run_rect(&run, pen).x.0 + pad, "{align:?} {role:?}");
         assert_eq!(lb - la, advance(first).0, "{align:?}");
+        assert_eq!(
+            buf.as_slice().contains(&plate),
+            plated,
+            "{align:?} {role:?}"
+        );
     }
 }
 

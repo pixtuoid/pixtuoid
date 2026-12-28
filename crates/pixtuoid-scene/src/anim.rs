@@ -84,8 +84,9 @@ pub enum Motion {
     /// aliases on the slower repaint. A figure's walks keep Full's pace.
     Calm,
     /// No loop moves and no lightning flashes: each holds its first frame. No
-    /// idle wander sets off, a walk set off ends where it's going the frame it
-    /// starts and opens no elevator, and one already under way finishes.
+    /// idle wander sets off, a walk or a floor's slide set off ends where it's
+    /// going the frame it starts, the walk opening no elevator, and a walk
+    /// already under way finishes.
     Still,
 }
 
@@ -226,9 +227,9 @@ impl Motion {
     /// Every tier.
     pub(crate) const ALL: [Motion; 3] = [Motion::Full, Motion::Calm, Motion::Still];
 
-    /// Whether a motion set off now takes its time (a walk, a token sheet's
-    /// fall, a petted pet's hearts), and whether an idle agent sets off on a
-    /// wander: false on [`Still`](Self::Still) alone.
+    /// Whether a motion set off now takes its time (a walk, a floor's slide, a
+    /// token sheet's fall, a petted pet's hearts), and whether an idle agent
+    /// sets off on a wander: false on [`Still`](Self::Still) alone.
     pub(crate) const fn motions_take_time(self) -> bool {
         !matches!(self, Self::Still)
     }
@@ -283,7 +284,9 @@ fn loop_time(wall: SystemTime, pace: u64) -> u64 {
 
 /// A painter's pause: while paused, every read of the clock gives the
 /// instant the pause began, so the whole office holds still; a resume shows
-/// the present, not that instant.
+/// the present, not that instant. The office still follows its sessions, and
+/// whoever sets off meanwhile is at once where it was going
+/// ([`Conditions::paused`](crate::floor::Conditions::paused)).
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PauseClock {

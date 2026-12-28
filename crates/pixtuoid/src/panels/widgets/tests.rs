@@ -446,16 +446,12 @@ fn footer_line(scene: &SceneState, width: u16, floor: usize, warning: Option<&st
 }
 
 const QUIT_SUFFIX: &str = " [?]help [p]ause [t]heme [q]uit ";
+const DEAD_SOURCE: &str = "claude-code source died — see the log, then restart pixtuoid";
 
 #[test]
 fn footer_source_warning_replaces_stats_and_keeps_quit() {
     let s = scene_of(vec![idle("myproject")]);
-    let line = footer_line(
-        &s,
-        100,
-        0,
-        Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)"),
-    );
+    let line = footer_line(&s, 100, 0, Some(DEAD_SOURCE));
     assert!(line.contains('⚠'), "warning marker present: {line}");
     assert!(line.contains("claude-code source died"), "got: {line}");
     assert!(line.ends_with(" [q]uit "), "quit hint survives: {line}");
@@ -470,12 +466,7 @@ fn footer_source_warning_replaces_stats_and_keeps_quit() {
 fn footer_source_warning_survives_every_width() {
     let s = scene_of(vec![idle("myproject")]);
     for w in [20u16, 30, 40, 60, 80] {
-        let line = footer_line(
-            &s,
-            w,
-            0,
-            Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)"),
-        );
+        let line = footer_line(&s, w, 0, Some(DEAD_SOURCE));
         assert!(
             line.contains('⚠') || line.contains('…'),
             "warning must never be tiered away (w={w}): {line}"
