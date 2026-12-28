@@ -1445,11 +1445,7 @@ fn exit_while_wandering_does_not_teleport_to_desk() {
     use crate::sim::anchors::character_top_left;
 
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    // A real-sized floor, not the tiny 120×96 `layout()`: in the tiny room the
-    // meeting sofas are boxed in to their backrest, so a trip agent skips them and
-    // never wanders far — and this test needs the agent to genuinely walk out.
-    let l =
-        SceneLayout::compute(crate::layout::Viewport::full(160, 120), Some(4), 0).expect("fits");
+    let l = layout();
     let idle_ms = 120_000;
     let trip_id = (0u64..1000)
         .map(|i| AgentId::from_transcript_path(&format!("/exitw/{i}.jsonl")))

@@ -1599,7 +1599,7 @@ fn no_piece_is_queued_twice() {
 
 /// Wall decor that stands on the ground sorts among the ground's pieces, so a
 /// figure north of a whiteboard between pods goes behind it; decor that
-/// only hangs on the band is left to the backdrop.
+/// only hangs on the band is a [`PieceKind::Hung`].
 #[test]
 fn ground_standing_wall_decor_sorts_with_the_ground() {
     let pack = test_office();
