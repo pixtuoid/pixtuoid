@@ -774,14 +774,8 @@ fn fresh_event_resets_stale_timer() {
 
     let almost = t0 + STALE_IDLE_TIMEOUT - Duration::from_secs(60);
     sweep_through(&mut reducer, &mut scene, t0, almost);
-    user_action_request(
-        &mut reducer,
-        &mut scene,
-        id,
-        "perm",
-        almost,
-        Transport::Hook,
-    );
+    // Idle before it and after, so only the time it was heard moves the limit.
+    turn_end(&mut reducer, &mut scene, id, almost, Transport::Hook);
 
     sweep_through(
         &mut reducer,
