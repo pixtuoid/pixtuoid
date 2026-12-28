@@ -369,7 +369,7 @@ impl FocusChannel {
 pub(crate) struct Native {
     /// The primary on-disk root [`crate::source::resolved_source_root`] reports.
     pub(crate) root: Option<fn() -> Option<std::path::PathBuf>>,
-    /// The click-time pid lookup, for a source whose stamp is absent or untrusted.
+    /// The click-time lookup, for a source whose stamp is absent or untrusted.
     pub(crate) focus_probe: Option<FocusProbe>,
 }
 
@@ -392,7 +392,19 @@ pub(crate) struct NativeTranscript {
     pub(crate) cwd_derive: Option<CwdDeriver>,
 }
 
-/// A source's click-time pid lookup: a point query against the CLI's live
+/// What a click on a live session goes to.
+#[cfg(feature = "native")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FocusTarget {
+    /// The process the click walks up from, to the app that shows the session.
+    Process(i32),
+    /// A link that opens the session in the app that hosts it. The source builds
+    /// all of it from an id it has checked, and never passes on a string it read:
+    /// the click opens whatever it is given.
+    Link(String),
+}
+
+/// A source's click-time lookup: a point query against the CLI's live
 /// state, never a transcript scan, riding the recycle-guarded probe, which is
 /// why a transcript family's pid is never taken from the shim parent.
 #[cfg(feature = "native")]
@@ -404,8 +416,8 @@ pub struct FocusProbe {
     /// Whether a path is there as the lookup reads it (`Path::is_dir` or
     /// `Path::is_file`): a stray file where a dir belongs reads missing.
     pub present: fn(&std::path::Path) -> bool,
-    /// The pid a click on the live session walks up from, as `path` names it.
-    pub pid_for_session: fn(path: &std::path::Path, session_id: &str) -> Option<i32>,
+    /// What a click on the live session goes to, as `path` names it.
+    pub target_for_session: fn(path: &std::path::Path, session_id: &str) -> Option<FocusTarget>,
 }
 
 /// The two source classes, type-isolated: the registry-driven demux and the
@@ -504,8 +516,8 @@ impl SourceDescriptor {
         }
     }
 
-    /// Its click-time pid lookup, `None` in a non-unix build, whose every
-    /// `pid_for_session` finds nothing.
+    /// Its click-time lookup, `None` in a non-unix build, whose every
+    /// `target_for_session` finds nothing.
     #[cfg(feature = "native")]
     pub fn focus_probe(&self) -> Option<&FocusProbe> {
         self.native.focus_probe.as_ref().filter(|_| cfg!(unix))

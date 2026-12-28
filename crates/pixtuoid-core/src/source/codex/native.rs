@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result};
 
 use super::{CodexHomeUnresolved, SOURCE_NAME, codex_home, codex_id_from_path};
 use crate::source::jsonl::{JsonlWatcher, ProbeSnapshot};
-use crate::source::registry::{FocusProbe, Native, NativeTranscript};
+use crate::source::registry::{FocusProbe, FocusTarget, Native, NativeTranscript};
 use crate::source::{Source, TaggedSender};
 
 /// Codex's liveness probe: the rollout UUIDs (in `codex_id_from_path` id-space,
@@ -81,7 +81,7 @@ pub(crate) const NATIVE: Native = Native {
     focus_probe: Some(FocusProbe {
         paths: probe_paths,
         present: Path::is_dir,
-        pid_for_session,
+        target_for_session,
     }),
 };
 
@@ -98,12 +98,12 @@ fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
         .map_err(|unresolved| unresolved.reason())
 }
 
-/// The pid of the `codex` that runs the live session, unless it is the shared
+/// The `codex` that runs the live session, unless it is the shared
 /// one, keyed by the rollout UUID (the slot's `session_id`) — NOT the rollout
 /// path, which comes back kernel-canonicalized from the fd probe and is
 /// deliberately not matched on.
-fn pid_for_session(sessions_root: &Path, uuid: &str) -> Option<i32> {
-    pid_in(&live_codex_rollout_ids(sessions_root)?, sessions_root, uuid)
+fn target_for_session(sessions_root: &Path, uuid: &str) -> Option<FocusTarget> {
+    pid_in(&live_codex_rollout_ids(sessions_root)?, sessions_root, uuid).map(FocusTarget::Process)
 }
 
 fn pid_in(live: &ProbeSnapshot, sessions_root: &Path, uuid: &str) -> Option<i32> {
@@ -277,8 +277,8 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn pid_for_session_misses_on_unknown_uuid() {
+    fn target_for_session_misses_on_unknown_uuid() {
         let root = tempfile::tempdir().unwrap();
-        assert_eq!(pid_for_session(root.path(), "0000-none"), None);
+        assert_eq!(target_for_session(root.path(), "0000-none"), None);
     }
 }

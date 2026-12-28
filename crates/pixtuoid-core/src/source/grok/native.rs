@@ -11,7 +11,7 @@ use super::{AGENT_HOST_DIR, PROJECTS_DIR, SOURCE_NAME, grok_cwd_from_path, grok_
 use crate::source::jsonl::{JsonlWatcher, ProbeSnapshot};
 #[cfg(unix)]
 use crate::source::proc_start::{Start, StartPins};
-use crate::source::registry::{FocusProbe, Native, NativeTranscript};
+use crate::source::registry::{FocusProbe, FocusTarget, Native, NativeTranscript};
 use crate::source::{Source, TaggedSender};
 
 /// Sized for the whole registry, not one entry: grok writes EVERY live TUI
@@ -203,7 +203,7 @@ pub(crate) const NATIVE: Native = Native {
     focus_probe: Some(FocusProbe {
         paths: probe_paths,
         present: Path::is_file,
-        pid_for_session,
+        target_for_session,
     }),
 };
 
@@ -219,10 +219,11 @@ fn session_registry(grok_root: &Path) -> PathBuf {
     grok_root.join("active_sessions.json")
 }
 
-/// The live session's pid, keyed by the session id (== the transcript's
+/// The live session's process, keyed by the session id (== the transcript's
 /// stem), as grok's own registry names it.
-fn pid_for_session(registry: &Path, session_id: &str) -> Option<i32> {
-    live_grok_session_ids(registry.parent()?)?.focus_pid(session_id)
+fn target_for_session(registry: &Path, session_id: &str) -> Option<FocusTarget> {
+    let live = live_grok_session_ids(registry.parent()?)?;
+    live.focus_pid(session_id).map(FocusTarget::Process)
 }
 
 #[cfg(test)]
@@ -637,7 +638,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn pid_for_session_binds_a_live_registry_pid_and_misses_otherwise() {
+    fn target_for_session_is_a_live_registry_pid_and_misses_otherwise() {
         let root = tempfile::tempdir().unwrap();
         let me = std::process::id();
         // No `opened_at`: a fixed stamp would predate this process's kernel
@@ -651,10 +652,10 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            pid_for_session(&registry, "focus-grok"),
-            Some(me as i32),
+            target_for_session(&registry, "focus-grok"),
+            Some(FocusTarget::Process(me as i32)),
             "hit: the session's own live registry pid"
         );
-        assert_eq!(pid_for_session(&registry, "unknown-sess"), None);
+        assert_eq!(target_for_session(&registry, "unknown-sess"), None);
     }
 }

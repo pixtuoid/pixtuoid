@@ -907,6 +907,7 @@ mod tests {
     /// admitted, and `auto-review`'s live run then decodes to a second agent.
     const REFUSED_HEAD: &str = "the head of a rollout the walk refuses, so no capture holds it";
     const GROK_SESSION_RECORD: &str = "grok's session record, which no capture records";
+    const CC_REGISTRY: &str = "CC's session registry file, which no capture records";
 
     const fn item(module: &'static str, name: &'static str, why: &'static str) -> Exempt {
         Exempt {
@@ -938,11 +939,8 @@ mod tests {
         item("antigravity.rs", "KEYS", LABEL_DETAIL),
         item("cc_probe.rs", "cc_sessions_dir", PATH_AXIS),
         item("cc_probe.rs", "scan", PATH_AXIS),
-        item(
-            "cc_probe.rs",
-            "parse_registry_entry",
-            "CC's session registry file, which no capture records",
-        ),
+        item("cc_probe.rs", "parse_registry_entry", CC_REGISTRY),
+        item("cc_probe.rs", "desktop_link", CC_REGISTRY),
         item("claude_code.rs", "WORKFLOW_JOURNAL", PATH_AXIS),
         item("claude_code.rs", "HOME_ENV", PATH_AXIS),
         item("claude_code.rs", "SUBAGENT_STEM", PATH_AXIS),

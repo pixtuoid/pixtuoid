@@ -12,7 +12,7 @@ use super::{
 };
 use crate::platform::NO_HOME;
 use crate::source::jsonl::{JsonlWatcher, Nudge, ProbeSnapshot, RootWatch, Wake, absolute_root};
-use crate::source::registry::{FocusProbe, Native, NativeTranscript};
+use crate::source::registry::{FocusProbe, FocusTarget, Native, NativeTranscript};
 use crate::source::{DEFAULT_POLL_INTERVAL, Source, TaggedSender};
 
 /// The profile-roots lister [`OmpSource::run`] re-invokes on each new profile
@@ -252,7 +252,7 @@ pub(crate) const NATIVE: Native = Native {
     focus_probe: Some(FocusProbe {
         paths: probe_paths,
         present: Path::is_dir,
-        pid_for_session,
+        target_for_session,
     }),
 };
 
@@ -267,11 +267,12 @@ fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
         .collect())
 }
 
-/// The live session's pid, keyed by the `omp_id_from_path` stem CHAIN (the
+/// The live session's process, keyed by the `omp_id_from_path` stem CHAIN (the
 /// slot's `session_id`, so a nested subagent resolves its OWN pid — which is
 /// the parent's, since omp subagents run in-process and inherit the fd).
-fn pid_for_session(sessions_root: &Path, session_id: &str) -> Option<i32> {
-    live_omp_session_ids(sessions_root)?.focus_pid(session_id)
+fn target_for_session(sessions_root: &Path, session_id: &str) -> Option<FocusTarget> {
+    let live = live_omp_session_ids(sessions_root)?;
+    live.focus_pid(session_id).map(FocusTarget::Process)
 }
 
 #[cfg(test)]
@@ -363,8 +364,8 @@ mod tests {
     /// recognizes (`bun`/`omp`), which a test binary is not.
     #[cfg(unix)]
     #[test]
-    fn pid_for_session_misses_on_unknown_session() {
+    fn target_for_session_misses_on_unknown_session() {
         let root = tempfile::tempdir().unwrap();
-        assert_eq!(pid_for_session(root.path(), "any-session"), None);
+        assert_eq!(target_for_session(root.path(), "any-session"), None);
     }
 }

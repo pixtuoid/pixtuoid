@@ -107,7 +107,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
         // puts omp on `HookPidWatch` (prompt exits) and makes a bridge-only,
         // never-persisted session focusable from birth. Stamp-less shapes —
         // `--no-extensions`, a session predating the bridge install — still
-        // focus through its `NATIVE` focus probe, which `resolve_pid` reads
+        // focus through its `NATIVE` focus probe, which `resolve_target` reads
         // with no channel gate.
         focus: FocusChannel::PluginStamp,
     },

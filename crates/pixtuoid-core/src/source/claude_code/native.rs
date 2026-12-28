@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result};
 use super::{SOURCE_NAME, cc_derive_label, claude_config_dir};
 use crate::platform::NO_HOME;
 pub use crate::source::cc_probe::live_cc_session_ids;
-use crate::source::cc_probe::{cc_sessions_dir, pid_for_session};
+use crate::source::cc_probe::{cc_sessions_dir, target_for_session};
 use crate::source::jsonl::JsonlWatcher;
 use crate::source::registry::{FocusProbe, Native, NativeTranscript};
 use crate::source::{Source, TaggedSender};
@@ -100,7 +100,7 @@ pub(crate) const NATIVE: Native = Native {
     focus_probe: Some(FocusProbe {
         paths: probe_paths,
         present: Path::is_dir,
-        pid_for_session,
+        target_for_session,
     }),
 };
 
@@ -114,7 +114,7 @@ fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {
         .ok_or("non-standard projects root")
 }
 
-/// CC's sessions registry, the dir its pid lookup reads: the SAME
+/// CC's sessions registry, the dir its click-time lookup reads: the SAME
 /// standard-layout gate the probe applies, so a projects root pointed
 /// elsewhere yields `None`.
 pub fn registry_dir(projects_root: &Path) -> Option<PathBuf> {

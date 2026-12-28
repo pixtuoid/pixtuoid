@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::proc_start::{StartPins, pid_start};
 use crate::source::decoder::checked_pid;
 use crate::source::jsonl::ProbeSnapshot;
+use crate::source::registry::FocusTarget;
 
 /// One set for every reader of this host's registry, the probe and the focus
 /// lookup alike: `FocusProbe` takes a stateless `fn`.
@@ -46,10 +47,10 @@ pub fn live_cc_session_ids(sessions_dir: &Path) -> Option<ProbeSnapshot> {
     }
 }
 
-pub(crate) fn pid_for_session(sessions_dir: &Path, session_id: &str) -> Option<i32> {
+pub(crate) fn target_for_session(sessions_dir: &Path, session_id: &str) -> Option<FocusTarget> {
     #[cfg(unix)]
     {
-        scan(sessions_dir, &PINS)?.focus_pid(session_id)
+        scan(sessions_dir, &PINS)?.focus_target(session_id)
     }
     #[cfg(not(unix))]
     {
@@ -81,24 +82,28 @@ impl Registry {
         live
     }
 
-    /// The process a click on `session_id` walks up from, the largest pid as
-    /// [`ProbeSnapshot::focus_pid`] picks. A background session runs below a
-    /// supervisor
+    /// What a click on `session_id` goes to: the link or else the process of one
+    /// entry, the largest pid's as [`ProbeSnapshot::focus_pid`] picks. A
+    /// background session runs below a supervisor
     /// (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>),
     /// recorded from 2.1.353 as the child of the `claude` that started it until
     /// that one ends, so a click takes the process that moved the session there,
     /// if one did. No recorded key names the terminal it is attached in.
-    fn focus_pid(&self, session_id: &str) -> Option<i32> {
+    fn focus_target(&self, session_id: &str) -> Option<FocusTarget> {
         let named = |entry: &RegistryEntry| entry.session_id == session_id;
         let moved_it = |entry: &RegistryEntry| {
             let mut jobs = self.0.iter().filter(|job| named(job));
             entry.parked_job_id.is_some() && jobs.any(|job| job.job_id == entry.parked_job_id)
         };
-        self.0
+        let entry = self
+            .0
             .iter()
             .filter(|entry| (named(entry) && entry.job_id.is_none()) || moved_it(entry))
-            .map(|entry| entry.pid)
-            .max()
+            .max_by_key(|entry| entry.pid)?;
+        Some(match &entry.desktop_link {
+            Some(link) => FocusTarget::Link(link.clone()),
+            None => FocusTarget::Process(entry.pid),
+        })
     }
 }
 
@@ -185,6 +190,7 @@ struct RegistryEntry {
     parked_job_id: Option<String>,
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
+    desktop_link: Option<String>,
 }
 
 /// One registry-file parse outcome — the seam the #247 drift warn keys on.
@@ -231,9 +237,27 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
             job_id: text("jobId"),
             parked_job_id: text("parkedJobId"),
             spare: v.get("spare").and_then(serde_json::Value::as_bool) == Some(true),
+            desktop_link: desktop_link(&v),
         })
     };
     parse().map_or_else(|outcome| outcome, RegistryParse::Entry)
+}
+
+/// The link that opens an entry's session in the Claude desktop app, if the app
+/// hosts it: each session there is a child of the one app process, so a walk up
+/// from its pid shows whichever is open. Neither the keys nor the link are
+/// documented. Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop
+/// app 20.3155.1, whose own session list gives this link.
+#[cfg(unix)]
+fn desktop_link(entry: &serde_json::Value) -> Option<String> {
+    if entry.get("entrypoint")?.as_str()? != "claude-desktop" {
+        return None;
+    }
+    let session = entry.get("hostSessionId")?.as_str()?;
+    // The id goes into a URL, so it may hold nothing a URL reads as structure.
+    let id = session.strip_prefix("local_")?;
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .then(|| format!("claude://claude.ai/epitaxy/{session}"))
 }
 
 /// `key`'s value in `v` as `read` takes it, else the shape drift naming `key`:
@@ -740,7 +764,7 @@ mod liveness_tests {
             "unclaimed",
             "unknown",
         ];
-        let clicked = sessions.map(|id| pid_for_session(dir.path(), id));
+        let clicked = sessions.map(|id| target_for_session(dir.path(), id));
         let _ = worker.kill();
         let _ = worker.wait();
         let hosts = hosts.expect("a healthy probe");
@@ -751,15 +775,93 @@ mod liveness_tests {
         assert_eq!(
             clicked,
             [
-                Some(terminal),
-                Some(terminal),
-                Some(terminal),
+                Some(FocusTarget::Process(terminal)),
+                Some(FocusTarget::Process(terminal)),
+                Some(FocusTarget::Process(terminal)),
                 None,
                 None,
                 None
             ],
             "a background session's own process leads to the terminal that started the supervisor"
         );
+    }
+
+    /// What a click on `clicked` goes to with `entries` registered: each a
+    /// session id, its process and its other keys.
+    #[cfg(unix)]
+    fn click(entries: &[(&str, i32, serde_json::Value)], clicked: &str) -> Option<FocusTarget> {
+        let dir = tempfile::tempdir().unwrap();
+        for (session_id, pid, keys) in entries {
+            let mut entry = keys.clone();
+            entry["pid"] = (*pid).into();
+            entry["sessionId"] = (*session_id).into();
+            entry["startedAt"] = (pid_start(*pid).map_or(0, |start| start.secs) * 1000).into();
+            let path = dir.path().join(format!("{session_id}.json"));
+            std::fs::write(path, entry.to_string()).unwrap();
+        }
+        target_for_session(dir.path(), clicked)
+    }
+
+    /// The keys recorded from Claude Code 2.1.358 for a session the desktop app
+    /// hosts, and the link the app's own list gives that session.
+    #[cfg(unix)]
+    #[test]
+    fn a_click_on_a_desktop_session_goes_to_its_link() {
+        let me = std::process::id() as i32;
+        let desktop =
+            |host: &str| serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": host});
+        let target = |keys| click(&[("s", me, keys)], "s");
+        assert_eq!(
+            target(desktop("local_00000000-0000-4000-8000-000000000001")),
+            Some(FocusTarget::Link(
+                "claude://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001".into()
+            ))
+        );
+        for keys in [
+            serde_json::json!({}),
+            // A `claude -p` that inherits a desktop session's variables.
+            serde_json::json!({"entrypoint": "claude-desktop"}),
+            serde_json::json!({"hostSessionId": "local_a"}),
+            serde_json::json!({"entrypoint": "cli", "hostSessionId": "local_a"}),
+            serde_json::json!({"entrypoint": 1, "hostSessionId": "local_a"}),
+            serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": 1}),
+            desktop(""),
+            desktop("a"),
+            desktop("local_"),
+            desktop("local_a/../new?q=x"),
+            desktop("local_a%2F"),
+            desktop("local_é"),
+        ] {
+            assert_eq!(
+                target(keys.clone()),
+                Some(FocusTarget::Process(me)),
+                "{keys} names no desktop session"
+            );
+        }
+    }
+
+    /// A background worker registers no `hostSessionId`, even when its supervisor
+    /// hands it that of a desktop session: the link is its mover's.
+    #[cfg(unix)]
+    #[test]
+    fn a_background_session_opens_where_it_was_moved_from() {
+        let mut worker = crate::test_child::sleeper();
+        let moved = serde_json::json!({"entrypoint": "cli", "jobId": "ed97a88f"});
+        let mover = serde_json::json!({
+            "entrypoint": "claude-desktop",
+            "hostSessionId": "local_mover",
+            "parkedJobId": "ed97a88f",
+        });
+        let entries = [
+            ("moved", worker.id() as i32, moved),
+            ("left-behind", std::process::id() as i32, mover),
+        ];
+        // Click, then reap, then assert: a panicking assert would leak the sleeper.
+        let clicked = click(&entries, "moved");
+        let _ = worker.kill();
+        let _ = worker.wait();
+        let link = "claude://claude.ai/epitaxy/local_mover".to_owned();
+        assert_eq!(clicked, Some(FocusTarget::Link(link)));
     }
 
     /// The probe's own pins outlive a call: a running pixtuoid keeps the vouch
@@ -849,7 +951,7 @@ mod liveness_tests {
             for (name, pid) in ["aaa.json", "zzz.json"].into_iter().zip(pids) {
                 write_entry(dir.path(), name, i64::from(pid), "dup");
             }
-            pid_for_session(dir.path(), "dup")
+            target_for_session(dir.path(), "dup")
         });
         // Probe, then reap, then assert: a panicking assert would leak both
         // sleepers.
@@ -861,7 +963,12 @@ mod liveness_tests {
         let live = snapshot.expect("readable dir is a healthy probe");
         assert_eq!(live.ids().cloned().collect::<Vec<_>>(), ["dup"]);
         assert_eq!(live.pids("dup"), expected);
-        assert_eq!(clicked, [Some(high); 2], "a click takes the largest pid");
+        let largest = Some(FocusTarget::Process(high));
+        assert_eq!(
+            clicked,
+            [largest.clone(), largest],
+            "a click takes the largest pid"
+        );
         assert_eq!(live.focus_pid("dup"), Some(high), "by the snapshot's rule");
     }
 
