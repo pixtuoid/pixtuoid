@@ -479,12 +479,6 @@ fn a_fork_of_a_fork_counts_nothing_its_grandparent_read() {
     }
     let reaped = end_and_reap(&mut r, &mut scene, parent, t0());
     let later = reaped + COPY_RETENTION;
-    r.apply(
-        &mut scene,
-        AgentEvent::ProofOfLife { agent_id: fork },
-        later,
-        TAIL,
-    );
     r.tick(&mut scene, later);
     assert!(
         scene.agents[&fork].exiting_at.is_none(),

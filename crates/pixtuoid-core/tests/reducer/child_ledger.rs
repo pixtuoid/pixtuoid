@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::harness::sweep_through;
 use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::{CHILD_END_GATE_TTL, Reducer, STRAGGLER_TTL};
@@ -721,15 +722,15 @@ fn a_grok_childs_parentless_next_start_is_readmitted_under_its_remembered_parent
 /// in place on its next `user_prompt_submit`, though that names no parent.
 #[test]
 fn a_walking_out_grok_childs_parentless_next_start_revives_it_under_its_parent() {
-    use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, STALE_BLOCKED_TIMEOUT};
+    use pixtuoid_core::state::reducer::{EXIT_GRACE_WINDOW, STALE_SHORT_IDLE_TIMEOUT};
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let (parent, child_sess, child, started) = linked_grok_child(&mut r, &mut scene);
-    let sweep = started + STALE_BLOCKED_TIMEOUT + Duration::from_secs(1);
     let mut running = grok_hook("pre_tool_use", "parent-sess");
     running["toolName"] = "read_file".into();
-    apply_hook_payload(&mut r, &mut scene, running, sweep - Duration::from_secs(1));
-    r.tick(&mut scene, sweep);
+    apply_hook_payload(&mut r, &mut scene, running, started);
+    let sweep = started + STALE_SHORT_IDLE_TIMEOUT + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, started, sweep);
     assert!(scene.agents[&parent].exiting_at.is_none(), "parent swept");
     assert!(scene.agents[&child].exiting_at.is_some(), "child not swept");
 
@@ -1412,11 +1413,10 @@ fn a_parent_waits_with_its_subagent_on_a_permission_prompt() {
     cc.start(&mut r, &mut scene, t1);
     let ask = serde_json::json!({"hook_event_name": "PermissionRequest", "agent_id": CcTurns::AGENT,
         "agent_type": "general-purpose", "tool_name": "Bash", "tool_input": {"command": "ls"}});
-    cc.hook(&mut r, &mut scene, ask, t1 + Duration::from_secs(1));
-    r.tick(
-        &mut scene,
-        t1 + Duration::from_secs(1) + STALE_TOOL_TIMEOUT + Duration::from_secs(1),
-    );
+    let asked = t1 + Duration::from_secs(1);
+    cc.hook(&mut r, &mut scene, ask, asked);
+    let past = asked + STALE_TOOL_TIMEOUT + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, asked, past);
     assert!(cc.live(&scene), "the requires-action subagent was swept");
     assert!(
         scene.agents[&cc.root].exiting_at.is_none(),
@@ -2040,8 +2040,10 @@ fn a_turn_start_that_revives_no_codex_child_opens_nothing() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let cx = CodexTurns::new(&mut r, &mut scene);
-    let sweep = cx.t0 + STALE_SHORT_IDLE_TIMEOUT + Duration::from_secs(1);
-    cx.root_prompt(&mut r, &mut scene, cx.t0 + STALE_SHORT_IDLE_TIMEOUT);
+    let prompted = cx.t0 + STALE_SHORT_IDLE_TIMEOUT;
+    sweep_through(&mut r, &mut scene, cx.t0, prompted);
+    cx.root_prompt(&mut r, &mut scene, prompted);
+    let sweep = prompted + Duration::from_secs(1);
     r.tick(&mut scene, sweep);
     assert!(!cx.live(&scene), "the idle child outlived the short reap");
     let at = |s| sweep + Duration::from_secs(s);
