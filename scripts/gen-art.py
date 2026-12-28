@@ -262,8 +262,7 @@ def south_monitor_1x(g):
 def desk_south_1x():
     """The viewer-facing desk at 1x: the monitor's back, lit along its top
     edge. Its glass rows stay casing: a viewer-facing seat never shows a
-    screen, though the glow still lights them where a pack ships no
-    `desk_north` and this art stands in for it."""
+    screen."""
     g = desk_1x(0, "desk")
     south_monitor_1x(g)
     return g

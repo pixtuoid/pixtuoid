@@ -1111,7 +1111,7 @@ mod tests {
         );
     }
 
-    /// Every character pose fits the half-block's 8x12 sprite
+    /// Every character pose fits the half-block's sprite
     /// ([`CHARACTER_SPRITE_W`](crate::layout::CHARACTER_SPRITE_W) by
     /// [`CHARACTER_SPRITE_H`](crate::layout::CHARACTER_SPRITE_H)): a taller one
     /// breaks on terminals whose cells are taller than 1:2.
