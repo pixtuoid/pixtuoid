@@ -3,8 +3,9 @@
 
 use anyhow::Result;
 
-/// The Windows hook `command`, `<path> --source <name>`. It takes the source as a flag,
-/// since cmd has no `VAR=value cmd` env prefix.
+/// The Windows hook `command`, `<path> --source <name>`: the env prefix of the Unix one is
+/// POSIX shell syntax
+/// (<https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html#tag_19_09_01>).
 pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
     Ok(format!(
         "{}{}{source}",

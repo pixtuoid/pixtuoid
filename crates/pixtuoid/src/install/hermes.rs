@@ -102,8 +102,8 @@ fn config_path() -> Result<PathBuf> {
     Ok(home()?.join("config.yaml"))
 }
 
-/// Probes the home DIR, not config.yaml: Hermes creates the home on first run but may
-/// not write config.yaml until `hermes setup`.
+/// Probes the home DIR, not config.yaml, which Hermes runs without
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/config.py#L1669-L1671>).
 pub(crate) fn detect_installed() -> bool {
     match hermes_home() {
         Ok(home) => home.exists(),

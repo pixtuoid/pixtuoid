@@ -2458,9 +2458,12 @@ mod tests {
 
     #[test]
     fn a_source_with_no_root_has_no_root_row_when_its_home_resolves_to_none() {
-        let unset =
-            ["REASONIX_HOME", "HOME", "USERPROFILE", "APPDATA"].map(|var| (var, None::<&str>));
-        let roots = temp_env::with_vars(unset, collect_roots);
+        use pixtuoid_core::platform::{GO_USER_CONFIG_DIR_VAR, USER_HOME_VAR};
+        let read: Vec<_> = ["REASONIX_HOME", USER_HOME_VAR]
+            .into_iter()
+            .chain(GO_USER_CONFIG_DIR_VAR)
+            .collect();
+        let roots = temp_env::with_vars_unset(read, collect_roots);
         assert!(roots.iter().all(|r| r.source != "reasonix"));
     }
 
@@ -2894,7 +2897,7 @@ mod tests {
         );
     }
 
-    /// Copilot CLI's flag outlives its folder.
+    /// Copilot is connected by pixtuoid's own flag, which outlives Copilot's folder.
     #[test]
     fn a_connected_row_whose_cli_is_absent_says_no_cli() {
         let mut row = summary_row("copilot");

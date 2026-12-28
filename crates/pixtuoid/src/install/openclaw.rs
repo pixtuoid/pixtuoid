@@ -213,8 +213,9 @@ fn render_plugin(hook_path: &str) -> Result<String> {
     crate::install::merge::bake_hook_path(PLUGIN_TEMPLATE, hook_path, "openclaw")
 }
 
-/// OpenClaw's config-include key — its presence means the EFFECTIVE `plugins`
-/// block may not be the one in this document.
+/// OpenClaw's config-include key
+/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/includes.ts#L25>): its
+/// presence means the EFFECTIVE `plugins` block may not be the one in this document.
 const INCLUDE_KEY: &str = "$include";
 
 /// The key upstream compares every `allow`, `deny` and `entries` id by
@@ -511,8 +512,8 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef};
     let Ok(root) = serde_json::from_str::<Value>(content) else {
-        // NOT "broken": OpenClaw reads this as JSON5, so a document our strict parser
-        // rejects may be loading fine.
+        // NOT "broken": OpenClaw may load a document our strict parser rejects, as
+        // `parse_for_merge`'s doc cites.
         return SchemaParse {
             notes: vec![
                 "openclaw.json is not strict JSON (OpenClaw reads it as JSON5), so pixtuoid \

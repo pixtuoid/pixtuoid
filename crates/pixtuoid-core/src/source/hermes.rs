@@ -24,7 +24,7 @@
 //! `HookDecoding::ClaimsAll`: it claims EVERY event.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use crate::AgentId;
 use crate::platform::python;
@@ -115,7 +115,10 @@ pub fn hermes_home() -> std::result::Result<PathBuf, HermesHomeUnresolved> {
     let from_env = raw.is_some();
     let root = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))
         .ok_or(HermesHomeUnresolved::NoHome)?;
-    let names_a_profile = from_env && root.parent().is_some_and(|p| p.ends_with(PROFILES_DIR));
+    let names_a_profile = from_env
+        && apply_parent_dirs(&root)
+            .parent()
+            .is_some_and(|p| p.ends_with(PROFILES_DIR));
     let dir = if names_a_profile {
         root
     } else {
@@ -169,6 +172,27 @@ fn active_profile_home(root: PathBuf) -> std::result::Result<PathBuf, HermesHome
 }
 
 const PROFILES_DIR: &str = "profiles";
+
+/// `path` with each `..` applied, one after a symlink from the link's target, and the rest as
+/// it is spelled: upstream's `_apply_pardir`, by which it asks whether a home is a profile's
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L116-L132>).
+fn apply_parent_dirs(path: &Path) -> PathBuf {
+    // On Windows this applies them, by name as upstream does there
+    // (https://doc.rust-lang.org/1.100.1/std/path/fn.absolute.html).
+    let absolute = std::path::absolute(path).unwrap_or_default();
+    let mut applied = PathBuf::new();
+    for part in absolute.components() {
+        if part != Component::ParentDir {
+            applied.push(part);
+            continue;
+        }
+        if applied.is_symlink() {
+            applied = applied.canonicalize().unwrap_or(applied);
+        }
+        applied.pop();
+    }
+    applied
+}
 
 /// Pure precedence core, separated so the Windows arm is unit-testable on any
 /// host: `HERMES_HOME` arrives trimmed from the read boundary, and `var` reads
@@ -777,12 +801,28 @@ mod tests {
         }
         std::fs::write(root.path().join("active_profile"), "coder").unwrap();
         let work = root.path().join("profiles").join("work");
-        std::fs::create_dir_all(&work).unwrap();
+        std::fs::create_dir_all(work.join("sub")).unwrap();
         // `hermes profile create --clone-all --clone-from default` copies the default's:
         // none of its exclude lists names the file
         // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L56-L103).
         std::fs::write(work.join("active_profile"), "coder").unwrap();
-        assert_eq!(at(&work), work, "a home that is a profile's stands");
+        for home in [work.clone(), coder.join("../work"), work.join("sub/..")] {
+            assert_eq!(at(&home), home, "a home that is a profile's stands");
+        }
+        #[cfg(unix)]
+        {
+            let other = root.path().join("other");
+            std::fs::create_dir_all(other.join("work")).unwrap();
+            std::fs::write(other.join("work").join("active_profile"), "gone").unwrap();
+            std::fs::create_dir(other.join("deep")).unwrap();
+            let link = root.path().join("profiles").join("link");
+            std::os::unix::fs::symlink(other.join("deep"), &link).unwrap();
+            assert_eq!(
+                resolved(&link.join("../work")),
+                Err(HermesHomeUnresolved::NoProfile("gone".to_owned())),
+                "`..` climbs the link's target, which is no profiles dir"
+            );
+        }
     }
 
     /// hermes's `expanduser(expandvars(raw))`, in either flavour, so a

@@ -512,24 +512,24 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
         let path = project.join(format!("{stem}.jsonl"));
         std::fs::write(&staged, format!("{head}\n")).unwrap();
         std::fs::rename(&staged, &path).unwrap();
-        path
+        (path, AgentId::from_parts("omp", stem))
     };
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    let handle = tokio::spawn(Box::new(OmpSource::single_root(root)).run(tx));
+    let source = OmpSource::single_root(root);
+    // Its watcher polls at the rescan's interval, first once that has passed.
+    let before_the_poll = tokio::time::Instant::now() + source.rescan_interval;
+    let handle = tokio::spawn(Box::new(source).run(tx));
 
     // Lower-case stems, which the Windows id fold leaves alone.
-    let canary = "01a1cafe-0000-7000-8000-0000000000b2";
-    publish(canary);
-    let canary_id = AgentId::from_parts("omp", canary);
-    collect_until(&mut rx, "the watch going live", |e| is_start(e, &canary_id)).await;
-    let stem = "01a10000-0000-7000-8000-0000000000b2";
-    let path = publish(stem);
-    let id = AgentId::from_parts("omp", stem);
+    let (_, canary) = publish("01a1cafe-0000-7000-8000-0000000000b2");
+    collect_until(&mut rx, "the watch going live", |e| is_start(e, &canary)).await;
+    let (path, id) = publish("01a10000-0000-7000-8000-0000000000b2");
     collect_until(&mut rx, "the published transcript", |e| is_start(e, &id)).await;
 
-    // The registering walk's own handle, were it to close after the append,
-    // would report the append.
-    collect_for(&mut rx, TRAIL, "past the registering walk").await;
+    // The registering walk's own handle, were it to close after the append, would report the
+    // append. The watcher ends one walk before the next, so a later start is past it.
+    let (_, later) = publish("01a1beef-0000-7000-8000-0000000000b2");
+    collect_until(&mut rx, "a later transcript", |e| is_start(e, &later)).await;
     let activity = serde_json::json!({
         "type": "message", "id": "m1", "parentId": null,
         "timestamp": "2026-10-26T00:00:01.000Z",
@@ -551,6 +551,10 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
         is_activity,
     )
     .await;
+    assert!(
+        tokio::time::Instant::now() < before_the_poll,
+        "too slow a run to tell the append from the poll"
+    );
     drop(held);
     assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
     handle.abort();
