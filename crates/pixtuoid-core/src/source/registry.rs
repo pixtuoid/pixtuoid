@@ -332,7 +332,7 @@ pub enum FocusChannel {
     /// session shares and no window owns: the exit watch binds it, a focus
     /// click no-ops.
     ServerStamp,
-    /// Pid resolves through a recycle-guarded liveness probe at CLICK time; hook
+    /// The click resolves through a recycle-guarded liveness probe; hook
     /// stamps are never trusted (the shim resolves the nearest non-shell
     /// ancestor, not necessarily the CLI). The probe is the row's `focus_probe`.
     TranscriptProbe,

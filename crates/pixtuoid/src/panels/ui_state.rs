@@ -399,7 +399,7 @@ impl UiState {
 
     /// [`keys::DASHBOARD_FOCUS`](super::keys::DASHBOARD_FOCUS): the selected
     /// row's agent, for the focus-jump. The panel STAYS open — focusing a
-    /// terminal is a glance-and-return action, unlike Enter's floor navigation
+    /// session is a glance-and-return action, unlike Enter's floor navigation
     /// which closes to show it.
     pub(crate) fn dashboard_focus(&self) -> Option<pixtuoid_core::AgentId> {
         self.dashboard.selected

@@ -173,7 +173,7 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<Registry> {
 const MAX_REGISTRY_ENTRY_BYTES: u64 = 64 * 1024;
 
 /// One parsed registry entry: the fields the probe and the click need, the
-/// optional ones recorded from 2.1.353.
+/// job ones recorded from 2.1.353.
 #[cfg(unix)]
 #[derive(Debug)]
 struct RegistryEntry {
@@ -190,6 +190,7 @@ struct RegistryEntry {
     parked_job_id: Option<String>,
     /// `spare`: no conversation has come to this warm worker yet.
     spare: bool,
+    /// What [`desktop_link`] makes of `entrypoint` and `hostSessionId`.
     desktop_link: Option<String>,
 }
 
@@ -245,12 +246,20 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
 
 /// The link that opens an entry's session in the Claude desktop app, if the app
 /// hosts it: each session there is a child of the one app process, so a walk up
-/// from its pid shows whichever is open. Neither the keys nor the link are
-/// documented. Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop
-/// app 20.3155.1, whose own session list gives this link.
+/// from its pid shows whichever is open. The keys are undocumented, and no link the
+/// app documents opens an existing Code session
+/// (<https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link>).
+/// Recorded on 2026-12-28 from Claude Code 2.1.358, and from desktop app
+/// 20.3155.1, whose own session list gives this link.
 #[cfg(unix)]
 fn desktop_link(entry: &serde_json::Value) -> Option<String> {
-    if entry.get("entrypoint")?.as_str()? != "claude-desktop" {
+    // `-3p`: the app on another provider
+    // (<https://claude.com/docs/third-party/claude-desktop/overview.md>), whose entry
+    // is unrecorded. The app's own code gives such a session this name and an id.
+    if !matches!(
+        entry.get("entrypoint")?.as_str()?,
+        "claude-desktop" | "claude-desktop-3p"
+    ) {
         return None;
     }
     let session = entry.get("hostSessionId")?.as_str()?;
@@ -733,7 +742,7 @@ mod liveness_tests {
         let mut worker = crate::test_child::sleeper();
         let (terminal, job) = (std::process::id() as i32, worker.id() as i32);
         let dir = tempfile::tempdir().unwrap();
-        for (session_id, pid, mut entry) in [
+        let entries = [
             ("in-the-terminal", terminal, serde_json::json!({})),
             (
                 "left-behind",
@@ -747,13 +756,8 @@ mod liveness_tests {
                 job,
                 serde_json::json!({"jobId": "ae0af79a", "spare": true}),
             ),
-        ] {
-            entry["pid"] = pid.into();
-            entry["sessionId"] = session_id.into();
-            entry["startedAt"] = (pid_start(pid).map_or(0, |start| start.secs) * 1000).into();
-            let path = dir.path().join(format!("{session_id}.json"));
-            std::fs::write(path, entry.to_string()).unwrap();
-        }
+        ];
+        register(dir.path(), &entries);
         // Read, then reap, then assert: a panicking assert would leak the sleeper.
         let hosts = live_cc_session_ids(dir.path());
         let sessions = [
@@ -786,40 +790,46 @@ mod liveness_tests {
         );
     }
 
-    /// What a click on `clicked` goes to with `entries` registered: each a
-    /// session id, its process and its other keys.
+    /// Registers each session id with its process, claimed at that one's start,
+    /// and its other keys.
     #[cfg(unix)]
-    fn click(entries: &[(&str, i32, serde_json::Value)], clicked: &str) -> Option<FocusTarget> {
-        let dir = tempfile::tempdir().unwrap();
+    fn register(dir: &Path, entries: &[(&str, i32, serde_json::Value)]) {
         for (session_id, pid, keys) in entries {
             let mut entry = keys.clone();
             entry["pid"] = (*pid).into();
             entry["sessionId"] = (*session_id).into();
             entry["startedAt"] = (pid_start(*pid).map_or(0, |start| start.secs) * 1000).into();
-            let path = dir.path().join(format!("{session_id}.json"));
+            let path = dir.join(format!("{session_id}-{pid}.json"));
             std::fs::write(path, entry.to_string()).unwrap();
         }
-        target_for_session(dir.path(), clicked)
     }
 
-    /// The keys recorded from Claude Code 2.1.358 for a session the desktop app
-    /// hosts, and the link the app's own list gives that session.
+    /// [`desktop_link`]'s recorded shape, and each way an entry falls short of it.
     #[cfg(unix)]
     #[test]
     fn a_click_on_a_desktop_session_goes_to_its_link() {
         let me = std::process::id() as i32;
         let desktop =
             |host: &str| serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": host});
-        let target = |keys| click(&[("s", me, keys)], "s");
-        assert_eq!(
-            target(desktop("local_00000000-0000-4000-8000-000000000001")),
-            Some(FocusTarget::Link(
-                "claude://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001".into()
-            ))
-        );
+        let target = |keys| {
+            let dir = tempfile::tempdir().unwrap();
+            register(dir.path(), &[("s", me, keys)]);
+            target_for_session(dir.path(), "s")
+        };
+        for entrypoint in ["claude-desktop", "claude-desktop-3p"] {
+            let mut keys = desktop("local_00000000-0000-4000-8000-000000000001");
+            keys["entrypoint"] = entrypoint.into();
+            assert_eq!(
+                target(keys),
+                Some(FocusTarget::Link(
+                    "claude://claude.ai/epitaxy/local_00000000-0000-4000-8000-000000000001".into()
+                )),
+                "{entrypoint}"
+            );
+        }
         for keys in [
             serde_json::json!({}),
-            // A `claude -p` that inherits a desktop session's variables.
+            // A `claude -p` that inherits a desktop session's variables (2.1.358).
             serde_json::json!({"entrypoint": "claude-desktop"}),
             serde_json::json!({"hostSessionId": "local_a"}),
             serde_json::json!({"entrypoint": "cli", "hostSessionId": "local_a"}),
@@ -841,7 +851,8 @@ mod liveness_tests {
     }
 
     /// A background worker registers no `hostSessionId`, even when its supervisor
-    /// hands it that of a desktop session: the link is its mover's.
+    /// hands it that of a desktop session (recorded from 2.1.358): the link is its
+    /// mover's.
     #[cfg(unix)]
     #[test]
     fn a_background_session_opens_where_it_was_moved_from() {
@@ -856,8 +867,10 @@ mod liveness_tests {
             ("moved", worker.id() as i32, moved),
             ("left-behind", std::process::id() as i32, mover),
         ];
+        let dir = tempfile::tempdir().unwrap();
+        register(dir.path(), &entries);
         // Click, then reap, then assert: a panicking assert would leak the sleeper.
-        let clicked = click(&entries, "moved");
+        let clicked = target_for_session(dir.path(), "moved");
         let _ = worker.kill();
         let _ = worker.wait();
         let link = "claude://claude.ai/epitaxy/local_mover".to_owned();
@@ -970,6 +983,41 @@ mod liveness_tests {
             "a click takes the largest pid"
         );
         assert_eq!(live.focus_pid("dup"), Some(high), "by the snapshot's rule");
+    }
+
+    /// One entry answers the click whole: the other's link never stands in.
+    #[cfg(unix)]
+    #[test]
+    fn a_click_on_a_twice_registered_session_takes_no_link_of_the_smaller_pid() {
+        let mut children = [crate::test_child::sleeper(), crate::test_child::sleeper()];
+        let mut pids = children.each_ref().map(|c| c.id() as i32);
+        pids.sort_unstable();
+        let clicked = pids.map(|hosted| {
+            let dir = tempfile::tempdir().unwrap();
+            let entries = pids.map(|pid| {
+                let keys = if pid == hosted {
+                    serde_json::json!({"entrypoint": "claude-desktop", "hostSessionId": "local_a"})
+                } else {
+                    serde_json::json!({})
+                };
+                ("dup", pid, keys)
+            });
+            register(dir.path(), &entries);
+            target_for_session(dir.path(), "dup")
+        });
+        // Click, then reap, then assert: a panicking assert would leak both sleepers.
+        for child in &mut children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let link = "claude://claude.ai/epitaxy/local_a".to_owned();
+        assert_eq!(
+            clicked,
+            [
+                Some(FocusTarget::Process(pids[1])),
+                Some(FocusTarget::Link(link))
+            ]
+        );
     }
 
     #[test]

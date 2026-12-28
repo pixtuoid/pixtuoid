@@ -1235,7 +1235,7 @@ fn focus_category(r: &DoctorReport, ink: &Ink) -> Category {
             row.desc.name == p.source.name && row.state() == crate::sources::ConnState::Connected
         });
         let row = format!(
-            "{DETAIL_INDENT}{}\u{b7}{} — pid probe{}",
+            "{DETAIL_INDENT}{}\u{b7}{} — focus probe{}",
             p.source.label_prefix,
             p.source.name,
             if fallback {
@@ -1476,9 +1476,9 @@ mod tests {
         assert_eq!(c.status, CategoryStatus::Ok);
         assert_eq!(c.summary, "test-backend");
         let s = c.details.join("\n");
-        assert!(s.contains("claude-code — pid probe ✓"), "{s}");
+        assert!(s.contains("claude-code — focus probe ✓"), "{s}");
         assert!(
-            s.contains("om\u{b7}omp — pid probe (stamp-less fallback)"),
+            s.contains("om\u{b7}omp — focus probe (stamp-less fallback)"),
             "omp keeps its fallback-probe row beside the stamp census: {s}"
         );
         let bucket = |label: &str| {
@@ -1557,7 +1557,7 @@ mod tests {
         assert!(
             c.details
                 .iter()
-                .any(|l| l.contains("pid probe disabled (non-standard projects root)")),
+                .any(|l| l.contains("focus probe disabled (non-standard projects root)")),
             "{:?}",
             c.details
         );
@@ -2154,7 +2154,7 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("claude-code — pid probe ✗ missing /tmp/reg"),
+            out.contains("claude-code — focus probe ✗ missing /tmp/reg"),
             "{out}"
         );
     }

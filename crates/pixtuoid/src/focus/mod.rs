@@ -1,8 +1,7 @@
-//! Focus-jump: click a sprite → the terminal app hosting that agent comes to the
-//! foreground. `resolve_target` (slot cache → per-source probe) → `ancestor_walk`
-//! (pid → the first *focusable* ancestor, i.e. the terminal GUI app) → per-OS
-//! `activate`. App-level only by design — no tab/pane precision, but for a session
-//! whose source has a link to it, which opens instead of the walk.
+//! Focus-jump: click a sprite → its session comes forward. `resolve_target` (slot
+//! cache → per-source probe) gives a link to the session, which opens, or a pid:
+//! `ancestor_walk` (pid → the first *focusable* ancestor, i.e. the terminal GUI
+//! app) → per-OS `activate`, app-level only by design — no tab/pane precision.
 //!
 //! ONE failure rule (user-directed, no fallbacks): any miss — no target, walk
 //! reaches pid 1, remote agent, activation denied, unsupported compositor, a link
@@ -560,7 +559,7 @@ mod tests {
     fn a_session_with_a_link_is_opened_and_its_app_is_not_activated() {
         let sessions = tempfile::tempdir().expect("sessions dir");
         let me = std::process::id() as i32;
-        // No start is older than a claim from the far future.
+        // Every start is older than a claim from the far future, so none is a recycled pid's.
         let entry = format!(
             r#"{{"pid":{me},"sessionId":"s","startedAt":{},"entrypoint":"claude-desktop","hostSessionId":"local_a-1"}}"#,
             u64::from(u32::MAX) * 1000
