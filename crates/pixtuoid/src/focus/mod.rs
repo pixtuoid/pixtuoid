@@ -48,8 +48,9 @@ mod windows;
 ///   until an update or a crash ends the iTerm2 that started it.
 pub(crate) const KNOWN_MISSES: &str = "click can no-op for an agent inside tmux, screen or \
      Zellij, for a Codex session in its shared app-server, or in an iTerm2 tab kept across an \
-     iTerm2 update or crash; for a Claude Code session in the background it brings forward the \
-     terminal of the claude that moved it there, if that one still runs";
+     iTerm2 update or crash; a click on a Claude Code session in the background brings forward \
+     the terminal of the claude that moved it there, and no-ops where none still runs, as after \
+     /background or a start from agent view";
 
 /// The process-tree view `ancestor_walk` needs — injected so the walk is a pure
 /// function. Deliberately BUNDLES the kernel reads (`ppid`/`start_time`) with
