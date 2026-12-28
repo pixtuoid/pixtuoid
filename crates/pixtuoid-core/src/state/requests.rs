@@ -452,6 +452,20 @@ mod tests {
     }
 
     #[test]
+    fn a_raise_naming_nothing_holds_on_the_sole_pending_call_of_its_turn() {
+        let mut agent = Agent::default();
+        for (call, t) in [("a", "t1"), ("c", "t0")] {
+            agent.pre_use_in((call, None, HOOK), Some(&turn(t)));
+        }
+        let t1 = CallTurns::of(&turn("t1"));
+        agent.raise(Raise {
+            turns: Some(&t1),
+            ..raise(None, None, HOOK)
+        });
+        assert_eq!(agent.members(), ["a"]);
+    }
+
+    #[test]
     fn a_pre_use_delivered_after_its_request_joins_it() {
         let mut agent = raised(vec![], raise(None, Some("Bash"), HOOK));
         agent.pre_use(("other", Some("Read"), HOOK));
@@ -550,6 +564,13 @@ mod tests {
     }
 
     impl Ended {
+        /// `turn`'s end comes next, with no start ahead of it.
+        fn then(mut self, turn: &TurnKey) -> Self {
+            self.end = self.turns.end(id(), Some(turn), Brackets::OneStream);
+            self.turn = Some(turn.clone());
+            self
+        }
+
         fn seen(&self) -> Seen<'_> {
             Seen::TurnEnd(self.turns.closing(&id(), self.turn.as_ref(), self.end))
         }
@@ -578,6 +599,15 @@ mod tests {
         let other = ended(&[&t2], Some(&t2));
         let next = ended(&[&t1, &t2], Some(&t2));
         let unseen = ended(&[], Some(&t1));
+        let next_unseen = ended(&[&t1], Some(&t1)).then(&t2);
+        let replayed = ended(&[&t1], Some(&t1)).then(&t1);
+        let (first, second) = (TurnKey::Seq(1), TurnKey::Seq(2));
+        let late = ended(&[&second], Some(&first));
+        let in_first = CallTurns::of(&first);
+        let past = CallTurns {
+            own: t1.clone(),
+            runs: None,
+        };
         let unnamed = ended(&[&t1], None);
         for (what, agent, seen, want) in [
             (
@@ -691,7 +721,43 @@ mod tests {
                 unseen.seen(),
                 true,
             ),
+            (
+                "its turn's end, read past a later turn's start",
+                raised(
+                    vec![],
+                    Raise {
+                        turns: Some(&in_first),
+                        ..raise(Some("x"), None, HOOK)
+                    },
+                ),
+                late.seen(),
+                true,
+            ),
+            (
+                "a turnless request, the replay of a turn's end",
+                bound(),
+                replayed.seen(),
+                false,
+            ),
+            (
+                "a request past its turn, the end of a turn whose start went unseen",
+                raised(
+                    vec![],
+                    Raise {
+                        turns: Some(&past),
+                        ..raise(Some("x"), None, HOOK)
+                    },
+                ),
+                next_unseen.seen(),
+                true,
+            ),
             ("an end naming no turn", named(), unnamed.seen(), true),
+            (
+                "a named request, the end of a Task it does not name",
+                named(),
+                Seen::Drained("y"),
+                false,
+            ),
             (
                 "a child under its Task's prompt",
                 raised_over_a_task(raise(None, None, HOOK)),

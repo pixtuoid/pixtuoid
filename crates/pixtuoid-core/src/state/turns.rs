@@ -44,7 +44,7 @@ pub(crate) enum End {
     /// current turn and what no turn scoped was its.
     StartUnseen,
     /// The turn is over, a replay or an older turn's end, or another turn is
-    /// open on [`Brackets::Split`]: it ends nothing.
+    /// open on [`Brackets::Split`]: it ends only what runs in the turn it names.
     Stale,
 }
 
@@ -619,6 +619,15 @@ mod tests {
             runs: Some(key("b")),
         };
         assert_eq!(turns.place(&id(), Some(&key("a"))), Some(call));
+    }
+
+    /// A hook can land before its turn's start is read.
+    #[test]
+    fn a_call_ahead_of_its_turns_start_runs_in_that_turn() {
+        let mut turns = TurnLedger::default();
+        turns.start(id(), key("a"));
+        let b = key("b");
+        assert_eq!(turns.place(&id(), Some(&b)), Some(CallTurns::of(&b)));
     }
 
     #[test]
