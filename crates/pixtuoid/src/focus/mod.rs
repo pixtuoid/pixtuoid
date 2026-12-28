@@ -39,9 +39,10 @@ mod windows;
 /// - Claude Code's supervisor
 ///   (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>) runs every
 ///   background session, so a click takes the process that moved the session
-///   there. `/background` leaves none, since it goes back to the shell
-///   (<https://code.claude.com/docs/en/agent-view#send-the-session-to-the-background>),
-///   and after `claude attach` in another terminal
+///   there, while it runs. A start from agent view has none, and `/background`
+///   leaves none, since it goes back to the shell
+///   (<https://code.claude.com/docs/en/agent-view#send-the-session-to-the-background>).
+///   After `claude attach` in another terminal
 ///   (<https://code.claude.com/docs/en/agent-view#attach-to-a-session>) the click
 ///   brings the first one forward.
 /// - iTerm2's own is iTerm2's child
