@@ -1067,19 +1067,48 @@ fn a_session_told_the_folder_it_is_in_stays_as_it_registered() {
         parent_id: None,
     };
     r.apply(&mut scene, start, t0, Transport::Jsonl);
-    let folder = AgentEvent::Cwd {
+    let cwd_event = AgentEvent::Cwd {
         agent_id: id,
         cwd: root,
     };
-    r.apply(&mut scene, folder, t0, Transport::Jsonl);
+    r.apply(&mut scene, cwd_event, t0, Transport::Jsonl);
     let slot = &scene.agents[&id];
     assert_eq!(&*slot.label, "cx#1", "no last part names it");
-    assert!(slot.unknown_cwd, "still in the 3-min reap");
 }
 
-/// `/` names a desk no better than no folder does.
+/// `/` is a folder like any other, though it gives its desk no name.
 #[test]
-fn a_ghost_told_it_is_in_the_root_folder_stays_in_the_early_reap() {
+fn a_desk_in_the_root_folder_stays_there_when_a_start_or_a_hook_names_another() {
+    let id = AgentId::from_parts("codex", "cx-sess");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let start = |cwd: &str| AgentEvent::SessionStart {
+        agent_id: id,
+        source: "codex".into(),
+        session_id: "cx-sess".into(),
+        cwd: PathBuf::from(cwd),
+        parent_id: None,
+    };
+    let elsewhere = "/Users/me/repo";
+    let identity = AgentEvent::Identity {
+        agent_id: id,
+        source: "codex".into(),
+        session_id: "cx-sess".into(),
+        cwd: Some(PathBuf::from(elsewhere)),
+        pid: None,
+    };
+    for later in [start(elsewhere), identity] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        r.apply(&mut scene, start("/"), t0, Transport::Hook);
+        r.apply(&mut scene, later.clone(), t0, Transport::Hook);
+        let slot = &scene.agents[&id];
+        assert_eq!(&*slot.cwd, std::path::Path::new("/"), "{later:?}");
+        assert_eq!(&*slot.label, "cx#1", "{later:?}");
+    }
+}
+
+#[test]
+fn a_ghost_told_it_is_in_the_root_folder_leaves_the_early_reap() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("codex", "cx-sess");
@@ -1092,14 +1121,14 @@ fn a_ghost_told_it_is_in_the_root_folder_stays_in_the_early_reap() {
         parent_id: None,
     };
     r.apply(&mut scene, start, t0, Transport::Jsonl);
-    let folder = AgentEvent::Cwd {
+    let cwd_event = AgentEvent::Cwd {
         agent_id: id,
         cwd: PathBuf::from("/"),
     };
-    r.apply(&mut scene, folder, t0, Transport::Jsonl);
+    r.apply(&mut scene, cwd_event, t0, Transport::Jsonl);
     let slot = &scene.agents[&id];
     assert_eq!(&*slot.cwd, std::path::Path::new("/"));
-    assert!(slot.unknown_cwd, "still in the 3-min reap");
+    assert!(!slot.unknown_cwd, "its folder is known");
 }
 
 #[test]

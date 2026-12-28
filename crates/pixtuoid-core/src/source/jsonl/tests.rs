@@ -2564,25 +2564,50 @@ fn folders(events: &[(Transport, AgentEvent)]) -> Vec<PathBuf> {
 }
 
 /// A read that registers says its last folder there alone: sent again after it,
-/// the ones before would walk the desk back through them, and take from one in
-/// `/` the early sweep it registered with.
+/// the ones before would walk the desk back through them. The start Copilot's
+/// transcript opens with names the first of them, and moves no desk.
 #[tokio::test]
 async fn a_read_that_registers_sends_no_folder_it_left() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cc.jsonl");
-    let moved = |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to});
-    let body = format!("{HEAD_LINE}{}\n{}\n", moved("/work/b"), moved("/"));
-    tokio::fs::write(&path, body).await.unwrap();
-    let (cursors, seen) = Default::default();
-    let events = walk_decoded(
-        &path,
-        Duration::from_secs(3600),
-        cc_decoders(),
-        &cursors,
-        &seen,
-    )
-    .await;
-    assert_eq!(folders(&events), [Path::new("/"); 2], "{events:?}");
+    let relocated = |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to});
+    let changed =
+        |to: &str| serde_json::json!({"type": "session.context_changed", "data": {"cwd": to}});
+    let start = serde_json::json!({
+        "type": "session.start", "data": {"sessionId": "sid", "context": {"cwd": "/work/a"}}
+    });
+    let copilot = SourceDecoders {
+        decode_line: crate::source::copilot::decode_copilot_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::copilot::copilot_id_from_path),
+        ..t_decoders()
+    };
+    let rows = [
+        (
+            cc_decoders(),
+            format!("{HEAD_LINE}{}\n{}\n", relocated("/work/b"), relocated("/")),
+        ),
+        (
+            copilot,
+            format!("{start}\n{}\n{}\n", changed("/work/b"), changed("/")),
+        ),
+    ];
+    for (decoders, body) in rows {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sid").join("events.jsonl");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        tokio::fs::write(&path, body).await.unwrap();
+        let (cursors, seen) = Default::default();
+        let events =
+            walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen).await;
+        let moves: Vec<_> = (events.iter())
+            .filter_map(|(_, e)| match e {
+                AgentEvent::Cwd { cwd, .. } => Some(&**cwd),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(moves, [Path::new("/")], "{events:?}");
+        let office = office_after(&events);
+        let desks: Vec<_> = office.agents.values().map(|slot| &*slot.cwd).collect();
+        assert_eq!(desks, [Path::new("/")], "{events:?}");
+    }
 }
 
 /// A read of sidecar lines alone sends no registration, so the folder one names

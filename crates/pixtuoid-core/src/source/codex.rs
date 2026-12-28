@@ -354,7 +354,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
     // The turns ride the rollout, which is complete and in order; their keys
     // are `sub_id` (`codex-rs/core/src/tasks/mod.rs:848-850` at rust-v0.164.0).
     let turn = || payload.and_then(|p| turn_of(p, inner));
-    let folder = |of: &Map<String, Value>, line: &str| {
+    let cwd_event = |of: &Map<String, Value>, line: &str| {
         required(SOURCE_NAME, line, "cwd", |k| non_empty(of, k)).map(|cwd| AgentEvent::Cwd {
             agent_id,
             cwd: cwd.into(),
@@ -438,7 +438,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
             required(SOURCE_NAME, i, "thread_settings", |k| {
                 payload?.get(k)?.as_object()
             })
-            .and_then(|settings| folder(settings, i))
+            .and_then(|settings| cwd_event(settings, i))
             .into_iter()
             .collect()
         }
@@ -449,14 +449,14 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
         (TURN_CONTEXT, _) => {
             // A long rollout is met from its tail, which the last settings line
             // can be ahead of.
-            let folder = payload.and_then(|p| folder(p, TURN_CONTEXT));
+            let cwd = payload.and_then(|p| cwd_event(p, TURN_CONTEXT));
             let model = payload
                 .and_then(|p| p.get("model"))
                 .and_then(|m| m.as_str());
             let effort = payload
                 .and_then(|p| p.get("effort"))
                 .and_then(|e| e.as_str());
-            (folder.into_iter())
+            (cwd.into_iter())
                 .chain(AgentEvent::model_info(agent_id, model, effort))
                 .collect()
         }

@@ -1,9 +1,10 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
 use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc;
 
+use pixtuoid_core::Reducer;
 use pixtuoid_core::source::AgentEvent;
 use pixtuoid_core::source::Source;
 use pixtuoid_core::source::Transport;
@@ -13,7 +14,7 @@ use pixtuoid_core::source::codex::CodexSource;
 use pixtuoid_core::source::copilot::CopilotSource;
 use pixtuoid_core::source::grok::GrokSource;
 
-use crate::{TRAIL, collect_for, collect_until, fast_watch, first_of, start_id, text};
+use crate::{TRAIL, Watched, collect_for, collect_until, fast_watch, first_of, start_id, text};
 
 #[tokio::test]
 async fn codex_source_run_emits_events_from_rollout() {
@@ -413,6 +414,40 @@ async fn omp_source_run_watches_profile_roots_beside_the_primary() {
     )
     .await;
     handle.abort();
+}
+
+/// An omp child's parent rides only the start its own header decodes to: the
+/// watcher's registration, which comes first, names none.
+#[tokio::test]
+async fn an_omp_child_sits_under_the_session_its_file_nests_in() {
+    use pixtuoid_core::AgentId;
+    use pixtuoid_core::source::omp::OmpSource;
+
+    fast_watch();
+    let dir = TempDir::new().unwrap();
+    const SESSION: &str = "0197f0aa-0000-7000-8000-000000000021";
+    let nest = (dir.path().join("-dev-proj")).join(format!("2026-07-09T08-00-00-000Z_{SESSION}"));
+    tokio::fs::create_dir_all(&nest).await.unwrap();
+    let (session, child) = (nest.with_extension("jsonl"), nest.join("Alpha.jsonl"));
+    write_omp_header(&session, SESSION).await;
+    write_omp_header(&child, "0197f0aa-0000-7000-8000-000000000022").await;
+
+    let (tx, rx) = mpsc::channel::<(Transport, AgentEvent)>(32);
+    let src = OmpSource::single_root(dir.path().to_path_buf());
+    let handle = tokio::spawn(async move { Box::new(src).run(tx).await });
+    let id = |path| AgentId::from_parts("omp", &omp_watcher_key(path));
+    let mut office = Watched::new(rx, Reducer::new(), SystemTime::now());
+    office
+        .until("a start naming the child's parent", |e| {
+            matches!(e, AgentEvent::SessionStart { agent_id, parent_id: Some(_), .. }
+                if *agent_id == id(&child))
+        })
+        .await;
+    handle.abort();
+    assert_eq!(
+        office.scene.agents[&id(&child)].parent_id,
+        Some(id(&session))
+    );
 }
 
 /// An `OmpSource` over `dir`'s primary root, its profile roots every

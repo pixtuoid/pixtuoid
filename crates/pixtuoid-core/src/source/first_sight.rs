@@ -87,7 +87,7 @@ impl Registration {
     /// (<https://code.claude.com/docs/en/hooks#reference-scripts-by-path>), which
     /// a start never replaces.
     pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
-        let folder = match &self.start {
+        let cwd_event = match &self.start {
             AgentEvent::SessionStart { agent_id, cwd, .. } if !cwd.as_os_str().is_empty() => {
                 Some(AgentEvent::Cwd {
                     agent_id: *agent_id,
@@ -96,7 +96,7 @@ impl Registration {
             }
             _ => None,
         };
-        std::iter::once(self.start).chain(folder)
+        std::iter::once(self.start).chain(cwd_event)
     }
 }
 

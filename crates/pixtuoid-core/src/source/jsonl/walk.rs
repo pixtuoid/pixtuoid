@@ -634,9 +634,10 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
 
 /// Send `path`'s registration when `head` is `Some`: the one its first sight
 /// claimed, else one resolved from `head`, awaited only then. A read of sidecar
-/// lines alone passes `None` even where it registers. Either way the claim takes
-/// in what the read `said`. Shared by the normal tail-read path and the oversized
-/// path so the two emit IDENTICAL events from one place.
+/// lines alone, an oversized one judged by its tail, passes `None` even where it
+/// registers. Either way the claim takes in what the read `said`. Shared by the
+/// normal tail-read path and the oversized path so the two emit IDENTICAL events
+/// from one place.
 async fn emit_registration(
     path: &Path,
     decoders: SourceDecoders,

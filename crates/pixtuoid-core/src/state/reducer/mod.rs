@@ -1421,9 +1421,7 @@ impl Reducer {
     /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
     /// established one.
     fn backfill_cwd(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
-        if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
-            && crate::state::SlotLabel::from_cwd(&slot.source, cwd).is_some()
-        {
+        if slot.cwd.as_os_str().is_empty() {
             self.move_slot(slot, cwd);
         }
     }
@@ -1435,22 +1433,21 @@ impl Reducer {
         if *slot.cwd == *cwd {
             return;
         }
-        let named = crate::state::SlotLabel::from_cwd(&slot.source, cwd);
-        // `/` names nothing, so it says no more of whether the session is a
-        // ghost: the sweep stays as it was.
-        slot.unknown_cwd &= named.is_none();
         if !slot.label.is_renamed() {
-            slot.label = named.unwrap_or_else(|| self.next_placeholder(&slot.source));
+            slot.label = self.label_in(&slot.source, cwd);
         }
+        slot.unknown_cwd = false;
         slot.cwd = Arc::from(cwd);
     }
 
-    /// The label of a `source` desk no folder names, numbered since the bare
-    /// prefix would tell no two apart.
-    fn next_placeholder(&mut self, source: &str) -> crate::state::SlotLabel {
-        self.next_label_n += 1;
-        let prefix = label_prefix_for(source);
-        crate::state::SlotLabel::derived(format!("{prefix}#{}", self.next_label_n))
+    /// The label of a `source` desk in `cwd`, numbered where that names nothing,
+    /// since the bare prefix would tell no two apart.
+    fn label_in(&mut self, source: &str, cwd: &std::path::Path) -> crate::state::SlotLabel {
+        crate::state::SlotLabel::from_cwd(source, cwd).unwrap_or_else(|| {
+            self.next_label_n += 1;
+            let prefix = label_prefix_for(source);
+            crate::state::SlotLabel::derived(format!("{prefix}#{}", self.next_label_n))
+        })
     }
 
     /// [`Reducer::register_slot`], recording the link it applies.
@@ -1484,9 +1481,7 @@ impl Reducer {
             session_id,
             cwd,
         } = ctx;
-        let named = crate::state::SlotLabel::from_cwd(source, cwd);
-        let has_cwd = named.is_some();
-        let label = named.unwrap_or_else(|| self.next_placeholder(source));
+        let label = self.label_in(source, cwd);
         // Same-cwd sessions are disambiguated at render time, not with a `·xxxx`.
         scene.agents.insert(
             agent_id,
@@ -1507,7 +1502,7 @@ impl Reducer {
                 running_ms: 0,
                 // A PARENTED slot came from an explicit subagent signal (e.g.
                 // Copilot's `subagent.started`, whose payload carries no cwd).
-                unknown_cwd: !has_cwd && parent_id.is_none(),
+                unknown_cwd: cwd.as_os_str().is_empty() && parent_id.is_none(),
                 parent_id,
                 pid: None,
                 model: None,

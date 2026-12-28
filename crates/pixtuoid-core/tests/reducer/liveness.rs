@@ -754,6 +754,39 @@ fn unknown_cwd_agent_reaps_faster() {
     );
 }
 
+/// `/` gives its desk no name, but the session's folder is known.
+#[test]
+fn a_session_in_the_root_folder_keeps_the_ordinary_idle_window() {
+    use pixtuoid_core::state::reducer::{STALE_IDLE_TIMEOUT, STALE_UNKNOWN_CWD_TIMEOUT};
+    let mut scene = SceneState::uniform(4);
+    let mut reducer = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "s");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    reducer.apply(
+        &mut scene,
+        AgentEvent::SessionStart {
+            agent_id: id,
+            source: "claude-code".into(),
+            session_id: "s".into(),
+            cwd: PathBuf::from("/"),
+            parent_id: None,
+        },
+        t0,
+        Transport::Jsonl,
+    );
+    for (window, leaves) in [
+        (STALE_UNKNOWN_CWD_TIMEOUT, false),
+        (STALE_IDLE_TIMEOUT, true),
+    ] {
+        reducer.tick(&mut scene, t0 + window + Duration::from_secs(1));
+        assert_eq!(
+            scene.agents[&id].exiting_at.is_some(),
+            leaves,
+            "past {window:?}"
+        );
+    }
+}
+
 #[test]
 fn parented_empty_cwd_subagent_is_not_ghost_reaped() {
     use pixtuoid_core::state::reducer::STALE_UNKNOWN_CWD_TIMEOUT;
