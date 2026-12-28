@@ -57,8 +57,8 @@ pub(crate) struct CallTurns {
     /// The one seen to run it, whose end ends it. `None` once its own turn is
     /// over with no sign of the next, and whichever ends next ends it: codex
     /// starts one on another agent's message, which fires no prompt hook
-    /// (`codex-rs/core/src/tasks/mod.rs:621-628`,
-    /// `codex-rs/core/src/hook_runtime.rs:819-822` at rust-v0.179.0).
+    /// (`codex-rs/core/src/tasks/mod.rs:489-496`,
+    /// `codex-rs/core/src/hook_runtime.rs:824-826` at rust-v0.180.0).
     pub(crate) runs: Option<TurnKey>,
 }
 
@@ -88,7 +88,7 @@ pub(crate) struct TurnLedger {
     /// The turns whose approvals each agent's CLI decides itself
     /// ([`Resolution::Reviewer`]): several, since a codex cell can ask under
     /// the turn that started it after that turn is over
-    /// (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51` at rust-v0.179.0).
+    /// (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51` at rust-v0.180.0).
     ///
     /// [`Resolution::Reviewer`]: crate::source::Resolution::Reviewer
     reviewed: HashMap<AgentId, HashSet<TurnKey>>,
@@ -205,10 +205,10 @@ impl TurnLedger {
         // A codex cell's call names the turn that started the cell
         // (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51`), but is
         // dispatched only while a turn samples
-        // (`codex-rs/core/src/session/turn.rs:2287-2291`), which holds its
-        // approval (`codex-rs/core/src/session/mod.rs:3827-3854`) and drops it
-        // at its end (`codex-rs/core/src/session/input_queue.rs:475-481`), all
-        // at rust-v0.179.0. So one that began runs in the turn the hooks named
+        // (`codex-rs/core/src/session/turn.rs:2112-2116`), which holds its
+        // approval (`codex-rs/core/src/session/mod.rs:3861-3888`) and drops it
+        // at its end (`codex-rs/core/src/session/input_queue.rs:486-492`), all
+        // at rust-v0.180.0. So one that began runs in the turn the hooks named
         // or the transcript opened since.
         let began = open == Some(wire) || self.is_closed(*id, wire);
         let runs = if began {

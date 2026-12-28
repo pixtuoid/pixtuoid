@@ -37,7 +37,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Codex CLI",
     label_prefix: "cx",
-    verified_version: "0.179.0",
+    verified_version: "0.180.0",
     version_probe: Some(&["codex", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
@@ -166,7 +166,7 @@ pub(crate) fn decode_codex_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // readiness).
         "SubagentStart" => subagent_start(hook, str::to_owned).map(Some),
         // A prompt names its turn
-        // (`codex-rs/core/src/hook_runtime.rs:786-789` at rust-v0.179.0), and
+        // (`codex-rs/core/src/hook_runtime.rs:800-802` at rust-v0.180.0), and
         // can arrive before the watcher reads the earlier turn's end, which then
         // can't end a child mid-turn, nor a wait the new turn runs.
         "UserPromptSubmit" => {
@@ -263,7 +263,7 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
         // at rust-v0.172.0), so this is its only signal. A `write_stdin`
         // prompt names its own call (`codex-rs/core/src/tools/approvals.rs:200-226`),
         // which no `PreToolUse` announces. It runs before codex picks who
-        // decides, and says nothing of it (`:628-650` at rust-v0.179.0).
+        // decides, and says nothing of it (`:628-650` at rust-v0.180.0).
         CallHook::PermissionRequest => vec![
             identity(),
             AgentEvent::user_action_request(
@@ -456,7 +456,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
             let model = field("model").and_then(Value::as_str);
             let effort = field("effort").and_then(Value::as_str);
             // Codex's own reviewer decides under both
-            // (`codex-rs/ext/guardian-reviewer/src/routing.rs:64-72` at rust-v0.179.0).
+            // (`codex-rs/ext/guardian-reviewer/src/routing.rs:63-71` at rust-v0.180.0).
             let reviewed = field("approvals_reviewer").is_some_and(|r| r == "auto_review")
                 && field("approval_policy")
                     .is_some_and(|p| p == "on-request" || p.get("granular").is_some());

@@ -1,8 +1,8 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.179.0",
-  "captured": "2026-12-25",
+  "version": "codex-cli 0.180.0",
+  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
@@ -30,12 +30,12 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-25T05-50-05-01a2ad77-4867-7a32-9651-5e43766ca42b.jsonl": [
+    "rollout-2026-12-28T06-12-07-01a2bcfe-8a74-7d01-a717-789647739891.jsonl": [
       "6:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens"
     ],
-    "rollout-2026-12-25T05-50-08-01a2ad77-5516-74c1-9e01-a3872a5bb6bf.jsonl": [
+    "rollout-2026-12-28T06-12-11-01a2bcfe-9689-71a0-8d43-8384087bba91.jsonl": [
       "10:/payload/info/last_token_usage/cached_input_tokens",
       "11:/payload/info/last_token_usage/cached_input_tokens",
       "6:/payload/info/last_token_usage/cached_input_tokens",
