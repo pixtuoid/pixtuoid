@@ -117,7 +117,7 @@ fn dashboard_line(
     };
     let mut label_cell =
         marquee_or_truncate(&format!("{prefix}{shown}{count}"), name_w, is_selected, now);
-    // By cells: a format width pads by chars, and a wide one takes two cells.
+    // By cells, since a wide character takes two.
     label_cell.extend(std::iter::repeat_n(
         ' ',
         name_w.saturating_sub(cells(&label_cell).into()),
