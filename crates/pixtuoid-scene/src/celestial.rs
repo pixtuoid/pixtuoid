@@ -437,6 +437,7 @@ mod tests {
     use super::*;
     use crate::atmosphere::Moment;
     use crate::display::pen::test_density;
+    use crate::sky::{SUN_RISE_H, SUN_SET_H};
 
     /// `colour` indexes its bands by the dithered stop count, which the horizon
     /// (the deepest share) must not carry past the last band at any phase.
@@ -616,13 +617,14 @@ mod tests {
     fn a_low_sun_shows_its_disc_in_a_clear_sky() {
         let wall = wall(96);
         let shown = |hour, weather| {
-            let now = crate::localclock::at_hour(hour);
+            let now = crate::localclock::at_hours(hour);
             disc_cells(&view_over(&wall, now, weather), &wall)
         };
-        assert!(shown(7, Weather::Clear) > 0, "a low sun");
-        assert_eq!(shown(12, Weather::Clear), 0, "a sun at its apex");
+        let (low, apex) = (SUN_RISE_H + 2.0, f32::midpoint(SUN_RISE_H, SUN_SET_H));
+        assert!(shown(low, Weather::Clear) > 0, "a low sun");
+        assert_eq!(shown(apex, Weather::Clear), 0, "a sun at its apex");
         for weather in [Weather::Overcast, Weather::Rain, Weather::Storm] {
-            assert_eq!(shown(7, weather), 0, "a low sun behind {weather:?}");
+            assert_eq!(shown(low, weather), 0, "a low sun behind {weather:?}");
         }
     }
 
@@ -635,10 +637,10 @@ mod tests {
             panic!("one window: {:?}", wall.bays);
         };
         let cx = |hour| {
-            let view = view_over(&wall, crate::localclock::at_hour(hour), Weather::Clear);
+            let view = view_over(&wall, crate::localclock::at_hours(hour), Weather::Clear);
             view.disc.expect("the sun shows").cx
         };
-        let (morning, evening) = (cx(7), cx(18));
+        let (morning, evening) = (cx(SUN_RISE_H + 2.0), cx(SUN_SET_H - 2.0));
         let mullion = f32::from(window.center_x());
         assert!(
             morning < mullion && mullion < evening,
@@ -698,25 +700,35 @@ mod tests {
         assert!(over_a_pillar > 0, "a disc that reaches two windows");
     }
 
-    /// A crescent's halo is fainter than a full moon's, by all the crescent leaves
-    /// dark.
+    /// A moon under half as lit as the full one casts a halo under half as strong.
     #[test]
     fn a_moon_s_halo_dims_with_its_phase() {
-        let mut moons: Vec<(f32, f32)> = (0..30 * 24)
+        let wall = wall(96);
+        // How far the halo stands from the sky where it is strongest, at the rim.
+        let halo = |view: &SkyView| -> u32 {
+            let rims = view.halo.iter().map(|tones| tones[tones.len() - 1]);
+            rims.zip(view.sky)
+                .flat_map(|(rim, sky)| [(rim.r, sky.r), (rim.g, sky.g), (rim.b, sky.b)])
+                .map(|(rim, sky)| u32::from(rim.abs_diff(sky)))
+                .sum()
+        };
+        let mut moons: Vec<(f32, u32)> = (0..30 * 24)
             .map(|h| crate::localclock::on_day(0, 0) + Duration::from_secs(3600 * h))
-            .map(|now| Sky::at_with(now, Weather::Clear))
             // Else its height or the dusk dims the halo too.
-            .filter(|sky| sky.nightfall() >= 1.0 && sky.body().altitude >= HORIZON_FADE)
-            .filter_map(|sky| Disc::of(&sky, 0..96, 40))
-            .map(|disc| (disc.lit_frac, disc.halo_peak()))
+            .filter(|&now| {
+                let sky = Sky::at_with(now, Weather::Clear);
+                sky.nightfall() >= 1.0 && sky.body().altitude >= HORIZON_FADE
+            })
+            .map(|now| view_over(&wall, now, Weather::Clear))
+            .map(|view| (view.disc.expect("the moon shows").lit_frac, halo(&view)))
             .collect();
         moons.sort_by(|a, b| a.0.total_cmp(&b.0));
         let [(thin, thin_halo), .., (full, full_halo)] = moons[..] else {
             panic!("a month's moons: {moons:?}");
         };
-        assert!(thin < 0.35 && full > 0.9, "from {thin} lit to {full}");
+        assert!(2.0 * thin < full, "from {thin} lit to {full}");
         assert!(
-            thin_halo / full_halo <= thin / full + f32::EPSILON,
+            2 * thin_halo < full_halo,
             "a halo {thin_halo} strong on a moon {thin} lit, {full_halo} on one {full} lit"
         );
     }

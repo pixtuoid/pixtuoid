@@ -81,7 +81,8 @@ fn azimuth_advances_from_dawn_to_dusk() {
 /// to a moon risen at the other too.
 #[test]
 fn the_skys_light_never_jumps_across() {
-    /// The crossing at dusk takes [`NIGHTFALL_H`], the fastest of them.
+    /// Just over the fastest, a moon that rises or sets, eased over
+    /// [`HORIZON_FADE`], while [`NIGHTFALL_H`] hands it the light or takes it.
     const MAX_STEP: f32 = 0.05;
     let light_from = |day, m: u64| {
         let now = on_day(day, 0) + Duration::from_secs(60 * m);
