@@ -4,11 +4,13 @@
 // ONLY what they can never carry — pre-persist presence and empty-session
 // shutdown — into the `pixtuoid-hook` shim.
 // It NEVER blocks omp: it registers NO gating handlers (omp's `tool_call`
-// gate fails CLOSED on a throw/timeout), and every handler is try/catch'd.
-// The ONE awaited thing is the shim itself — bounded by its own write-timeout
-// watchdog, always exit 0 — because `session_shutdown` fires during process
-// exit: an un-awaited child loses the race and the empty-session shutdown never
-// arrives (capture-verified).
+// gate fails CLOSED on a throw/timeout:
+// https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/extensibility/extensions/runner.ts#L2797-L2800),
+// and every handler is try/catch'd. The ONE awaited thing is the shim itself —
+// bounded by its own write-timeout watchdog, always exit 0 — so an empty session's
+// shutdown is sent before omp, which waits for the handler
+// (https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/agent-session.ts#L9016-L9020),
+// exits.
 //
 // Privacy allowlist: event type, session file/id (plus the previous session's
 // file on a switch or branch), cwd, and process.pid. Never prompts, messages,

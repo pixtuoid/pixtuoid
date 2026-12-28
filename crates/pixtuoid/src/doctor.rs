@@ -552,8 +552,7 @@ fn probe_version(
 /// Whether `doctor` may spawn this source's `<cli> --version` probe: only with
 /// evidence the user already runs that CLI — CONNECTED, or PRESENT.
 ///
-/// `--version` is not side-effect-free on the other side: several agent CLIs
-/// bootstrap their own state dir on ANY invocation, and those dirs are what
+/// A CLI that makes its own state dir on ANY invocation makes what
 /// [`cli_present`](crate::sources::cli_present) keys on, so an unconditional probe
 /// MANUFACTURED the presence it was diagnosing and the natural `doctor` →
 /// `setup --yes` order then installed hooks into CLIs `setup --yes` alone had

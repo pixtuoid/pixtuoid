@@ -322,9 +322,10 @@ pub(crate) struct Transcript {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusChannel {
     /// The shim RESOLVES the CLI's pid into `_pid` by walking past the runner's
-    /// interposed shell (`pixtuoid-hook`'s `cli_pid`) — `cmd` or PowerShell on
-    /// Windows, a `$SHELL -c` wrapper on Unix, which need NOT exec-replace itself with
-    /// the shim (#896). How far to trust the resolved pid is the [`Corroboration`].
+    /// interposed shell (`pixtuoid-hook`'s `cli_pid`) — `cmd` or PowerShell on Windows
+    /// (`host_shells` in `pixtuoid`'s `install/hook_cmd/windows.rs` cites each CLI's), a
+    /// `$SHELL -c` wrapper on Unix, which need NOT exec-replace itself with the shim
+    /// (#896). How far to trust the resolved pid is the [`Corroboration`].
     ShimStamp(Corroboration),
     /// The source's own runtime stamps `_pid` — cross-platform, and survives
     /// even where the shim sends nothing.

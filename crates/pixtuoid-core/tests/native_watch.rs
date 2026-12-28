@@ -311,7 +311,7 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
 ///
 /// Not on Windows, where first lines written to a file already held open wait for the
 /// poll: only a claimed transcript is looked at sooner, which
-/// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds.
+/// [`an_append_to_a_published_omp_transcript_decodes_before_the_poll`] holds and says why.
 #[cfg(unix)]
 mod held_open {
     use std::io::Write;

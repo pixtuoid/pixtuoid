@@ -29,8 +29,6 @@ use crate::install::{io, merge};
 use pixtuoid_core::source::kimi::SOURCE_NAME;
 
 /// Each has a decoder arm (`every_registered_kimi_event_decodes`).
-/// `PostToolUseFailure` ends a failed tool, and `StopFailure` and `Interrupt` a
-/// failed or a cancelled turn.
 pub(crate) const KIMI_EVENTS: &[&str] = &[
     "SessionStart",
     "PreToolUse",

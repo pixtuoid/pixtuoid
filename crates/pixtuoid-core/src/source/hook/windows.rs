@@ -285,7 +285,9 @@ mod tests {
 
     #[test]
     fn another_user_is_not_us() {
-        // The anonymous logon, which no test runner is.
+        // The anonymous logon
+        // (https://learn.microsoft.com/en-us/windows/win32/secauthz/well-known-sids),
+        // which no test runner is.
         assert!(!names_us("S-1-5-7"));
     }
 

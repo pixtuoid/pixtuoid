@@ -15,7 +15,8 @@ pub(super) fn windows_hook_command(path: &str, source: &str) -> Result<String> {
 
 /// Whether `command` is what [`windows_hook_command`] writes for `source`, or what releases
 /// through v0.24.0 did, always unquoted. The whole of it is compared because no part is
-/// pixtuoid's alone: a shim can be renamed, and other programs take the flag.
+/// pixtuoid's alone: a shim can be renamed, and another program can take the flag, as the
+/// one `kimi`'s `is_managed_command` cites does.
 pub(crate) fn is_windows_hook_command(command: &str, source: &str) -> bool {
     let path = windows_program(command);
     let bare = format!("{path}{}{source}", super::SOURCE_FLAG);

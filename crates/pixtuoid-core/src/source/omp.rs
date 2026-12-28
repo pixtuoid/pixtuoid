@@ -699,12 +699,10 @@ const TITLE_FIELD: &str = "title";
 
 /// The `customType` marking a clean teardown — the ONLY structural end omp writes.
 /// The guard falls through to `_ => vec![]`: rename it upstream and no omp
-/// TRANSCRIPT ever ends cleanly, with no breadcrumb. Appended on every clean
-/// teardown, SIGINT/SIGTERM included; its reason/kind is
-/// ignored, because every kind ("normal"|"signal"|"fatal"|"process_exit") IS an
-/// end. Skipped when the session never produced an assistant message (the
-/// bridge's `session_shutdown` ends that one outright), and SIGKILL writes
-/// nothing.
+/// TRANSCRIPT ever ends cleanly, with no breadcrumb. Its reason/kind is ignored,
+/// because every kind IS an end, a signal's included. A session with no assistant
+/// message gets none (the bridge's `session_shutdown` ends that one outright):
+/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/agent-session.ts#L5456-L5486>.
 const SESSION_EXIT: &str = "session_exit";
 
 /// The `customType`s of an approval wait and its outcome, flushed to the file
@@ -2857,8 +2855,7 @@ mod tests {
     fn a_pair_omp_refuses_is_dropped_after_the_whole_file_parses() {
         let got = |text: &str| parse_omp_env_file(text, EnvNameCase::Exact);
         let none: Vec<(String, String)> = Vec::new();
-        // Bun admits a NUL, which `isSafeEnvValue` drops: it would corrupt the C
-        // string of a real spawn.
+        // A NUL passes Bun's parser and not `isSafeEnvValue`; the function cites both.
         assert_eq!(got("A=a\0b"), none);
         assert_eq!(
             got("A=\"\0\nC=1\n\"\nD=2"),
