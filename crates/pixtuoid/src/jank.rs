@@ -136,7 +136,8 @@ pub(crate) struct Painter {
     pub(crate) scale: u16,
     /// Inside tmux.
     pub(crate) tmux: bool,
-    /// `$TERM_PROGRAM`, the terminal's own name for itself.
+    /// `$TERM_PROGRAM`, which may name another terminal (`graphics::probe`'s
+    /// `Terminal::of` says when).
     pub(crate) terminal: Option<String>,
     /// Each frame goes out inside a synchronized update.
     pub(crate) sync: bool,

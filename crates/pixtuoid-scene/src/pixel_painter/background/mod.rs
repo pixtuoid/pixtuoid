@@ -2,9 +2,9 @@
 //! clock, corridor runner, entry mat, time-of-day overlays, lamp halo,
 //! floor shadows, and weather effects.
 //!
-//! Everything here paints BEFORE the y-sorted entity pass, in the order the
-//! orchestrator (`pixel_painter/mod.rs`) calls it; the backdrop fixtures
-//! among it (clock, runner, mats) in roster order.
+//! The orchestrator (`pixel_painter/mod.rs`) paints it all BEFORE the y-sorted
+//! entity pass but the light that falls on what stands there: the neon's halo,
+//! the desk lamps' and a strike's.
 
 mod ground_wash;
 mod lighting;
@@ -28,15 +28,21 @@ use crate::theme::Theme;
 
 /// How far a strike's peak washes the window glass white.
 const BOLT_ALPHA: f32 = 0.6;
+/// How far it washes the whole room, the glass too.
+const BOUNCE_ALPHA: f32 = 0.20;
 
-/// Room-wide ambient bounce from a lightning strike, at [`Sky::flash`].
+/// `c` in the room-wide ambient bounce from a lightning strike, at
+/// [`Sky::flash`].
+pub(crate) fn strike_lit(c: Rgb, sky: &Sky) -> Rgb {
+    blend_rgb(c, WHITE, BOUNCE_ALPHA * sky.flash())
+}
+
+/// The whole of `buf` as a strike lights it ([`strike_lit`]).
 pub(super) fn paint_lightning_flash(buf: &mut RgbBuffer, sky: &Sky) {
-    let level = sky.flash();
-    if level <= 0.0 {
+    if sky.flash() <= 0.0 {
         return;
     }
-    let alpha = 0.20 * level;
-    let lut = RgbLut::tabulate(|c| blend_rgb(c, WHITE, alpha));
+    let lut = RgbLut::tabulate(|c| strike_lit(c, sky));
     for px in buf.as_mut_slice() {
         *px = lut.apply(*px);
     }

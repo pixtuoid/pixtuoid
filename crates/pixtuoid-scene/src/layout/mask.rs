@@ -3,8 +3,9 @@
 
 use super::decor::{FurnitureDef, GroundAlign};
 use super::{
-    Bounds, Furniture, MeetingRoom, PANTRY_FOOTPRINT_DEPTH, Pivot, PlantItem, PodDecorItem, Point,
-    Size, WALL_THICK_V, WallDecorItem, Waypoint, WaypointKind, anchored_top_left, furniture_def,
+    Bounds, Furniture, MeetingRoom, OBSTACLE_PAD_PX, PANTRY_FOOTPRINT_DEPTH, Pivot, PlantItem,
+    PodDecorItem, Point, Size, WALL_THICK_V, WallDecorItem, Waypoint, WaypointKind,
+    anchored_top_left, coat_rack_ground_at, furniture_def,
 };
 use crate::walkable::{WalkableMask, WalkableMaskBuilder};
 
@@ -83,6 +84,7 @@ pub(super) struct MaskObstacles<'a> {
     pub(super) top_margin: u16,
     pub(super) home_desks: &'a [Point],
     pub(super) meeting_rooms: &'a [MeetingRoom],
+    pub(super) coat_racks: &'a [Option<Point>],
     pub(super) kitchen_island: Option<Point>,
     pub(super) waypoints: &'a [Waypoint],
     pub(super) plants: &'a [PlantItem],
@@ -111,6 +113,7 @@ impl MaskObstacles<'_> {
             top_margin: super::WALL_BAND_TO_TOP_MARGIN,
             home_desks: &[],
             meeting_rooms: &[],
+            coat_racks: &[],
             kitchen_island: None,
             waypoints: &[],
             plants: &[],
@@ -144,6 +147,7 @@ pub(super) fn build_walkable_mask(obs: &MaskObstacles) -> WalkableMask {
         top_margin,
         home_desks,
         meeting_rooms,
+        coat_racks,
         kitchen_island,
         waypoints,
         plants,
@@ -211,6 +215,18 @@ pub(super) fn build_walkable_mask(obs: &MaskObstacles) -> WalkableMask {
         stamp_ground(&mut mask, &table_def, Pivot::Center, trio.table);
     }
 
+    for (room, pole) in meeting_rooms.iter().zip(coat_racks) {
+        let Some(pole) = *pole else {
+            continue;
+        };
+        let (base, size) = coat_rack_ground_at(pole);
+        // On to the wall, and padded north and south, or a routing cell its base
+        // falls in stays walkable. Not padded west: that closes a narrow room's way
+        // to the north sofa's east end.
+        let (y, h) = (base.y - OBSTACLE_PAD_PX, size.h + 2 * OBSTACLE_PAD_PX);
+        mask.mark_blocked(base.x, y, room.bounds.right() - base.x, h, 0);
+    }
+
     if let Some(island) = kitchen_island {
         // South-anchored base only; the countertop rows overhang (walk-behind).
         let def = furniture_def(Furniture::KitchenIsland);
@@ -218,8 +234,8 @@ pub(super) fn build_walkable_mask(obs: &MaskObstacles) -> WalkableMask {
     }
 
     for wp in waypoints {
-        // `None` = meeting slots, which sit/stand on sofa/table furniture
-        // already stamped above — no obstacle of their own.
+        // `None` = a slot at a sofa or the island, stamped above, or a meeting
+        // chair, whose cell stays walkable.
         let Some(Size { w, h }) = super::approach::obstacle_footprint(wp.kind, pantry_counter_size)
         else {
             continue;
