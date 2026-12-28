@@ -106,6 +106,12 @@ pub fn at_hour_min(h: u32, m: u32) -> SystemTime {
     local(0, h, m)
 }
 
+/// `h` hours into day 0.
+#[cfg(test)]
+pub(crate) fn at_hours(h: f32) -> SystemTime {
+    local(0, 0, 0) + std::time::Duration::from_secs_f32(3600.0 * h)
+}
+
 /// [`try_on_day`] where that local time exists.
 #[cfg(test)]
 pub(crate) fn on_day(day: u32, h: u32) -> SystemTime {

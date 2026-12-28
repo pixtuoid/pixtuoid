@@ -67,7 +67,7 @@ impl Screen {
 /// occlusion pass.
 pub(crate) struct DisplayList<'a> {
     pub(super) pieces: Vec<Piece>,
-    /// The room's own lights, which light every piece at once.
+    /// The room's own lights, painted in one pass over every piece.
     pub(super) lights: Vec<LightPiece>,
     /// How dark the room is: every non-emissive pixel is painted under it, so a
     /// change repaints the whole frame.
@@ -197,8 +197,8 @@ impl<'a> DisplayList<'a> {
         &mut self.pieces
     }
 
-    /// The room's lights: a pixel's light is the brightest's, ties to the
-    /// first.
+    /// The room's lights: a pixel takes the brightest that lands on it, ties to
+    /// the first.
     pub(crate) fn lights(&self) -> &[LightPiece] {
         &self.lights
     }
@@ -359,9 +359,8 @@ pub fn fingerprint_hasher() -> impl std::hash::Hasher {
 }
 
 /// How a piece takes the room's light, which the cutaway's emission pass
-/// reads. The classic paints its lights over everything they fall on, the
-/// glass included, so the two looks light a window alike
-/// (`the_neon_halo_lifts_the_window_glass_it_falls_on`).
+/// reads. The classic paints its windows before its lights, so the two looks
+/// light a window alike (`the_neon_halo_lifts_the_window_glass_it_falls_on`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Emits<'a> {
     /// A window. What its glass shows ([`WindowView::shows`]) is its own light,
@@ -373,7 +372,10 @@ pub(crate) enum Emits<'a> {
     Emissive,
     /// Each pixel as its art marks it: a screen that glows, a bulb.
     ByArt,
-    /// Darkened with the room, lifted by its lights: most of it.
+    /// A room's glass wall, its frame included: as the ground where it stands over
+    /// that, else [`Lit`](Self::Lit).
+    Glass,
+    /// Darkened with the room, lifted by every light but the sun's: most of it.
     Lit,
 }
 
@@ -388,8 +390,8 @@ impl PieceKind {
             | PieceKind::Animated { .. }
             | PieceKind::Hung { .. }
             | PieceKind::Door { .. } => Emits::ByArt,
-            PieceKind::WallSeg { .. }
-            | PieceKind::Chair { .. }
+            PieceKind::WallSeg { .. } => Emits::Glass,
+            PieceKind::Chair { .. }
             | PieceKind::DeskProp(_)
             | PieceKind::DeskFront { .. }
             | PieceKind::Creature { .. }
