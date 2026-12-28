@@ -157,9 +157,10 @@ impl SchemaVerifyResult {
 pub(crate) fn assemble(missing_events: &[&str], shim: ShimRef, extra: Vec<String>) -> SchemaParse {
     let mut issues = extra;
     if !missing_events.is_empty() {
+        // The Sources panel gives an issue one row, whose head a long list would fill.
         issues.push(format!(
-            "missing hook entries for: {} (an older pixtuoid install, or an upstream config-schema \
-             change, orphaned them)",
+            "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
+             config-schema change: {}",
             missing_events.join(", ")
         ));
     }

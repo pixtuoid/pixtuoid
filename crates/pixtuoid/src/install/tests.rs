@@ -1242,14 +1242,15 @@ fn verify_target_flags_a_missing_event() {
     install_target_from(&CLAUDE_FILE, Some(cfg.clone()), Some(exe)).unwrap();
     let mut v: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&cfg).unwrap()).unwrap();
+    v["hooks"]["SessionStart"] = serde_json::json!([]);
     v["hooks"].as_object_mut().unwrap().remove("SessionEnd");
     std::fs::write(&cfg, serde_json::to_string_pretty(&v).unwrap()).unwrap();
     let res = verify_installed(&CLAUDE_FILE, &cfg);
     assert!(!res.is_sound());
     assert!(
-        res.issues
-            .iter()
-            .any(|i| i.contains("missing hook entries") && i.contains("SessionEnd")),
+        res.issues.iter().any(
+            |i| i.contains("missing hook entries") && i.ends_with(": SessionStart, SessionEnd")
+        ),
         "{:?}",
         res.issues
     );

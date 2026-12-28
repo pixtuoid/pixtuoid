@@ -160,10 +160,6 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
             shim = entry.pointer(at.hook).map_or(ShimRef::Unknown, hook_shim);
         }
     }
-    // `assemble` would blame an older install, which never wrote a file without hooks.
-    if missing.len() == events.len() {
-        return SchemaParse::broken("the plugin file holds no pixtuoid hooks (hand-edited)");
-    }
     assemble(&missing, shim, vec![])
 }
 
@@ -233,21 +229,6 @@ mod tests {
                 !holds_hooks(&t.removed(), CLAUDE_SHAPE).unwrap(),
                 "{}",
                 t.name
-            );
-        }
-    }
-
-    #[test]
-    fn a_plugin_file_with_no_hooks_says_so() {
-        for content in [
-            r#"{"hooks":{"Notification":[]}}"#,
-            r#"{"hooks":{"Stop":[]}}"#,
-        ] {
-            let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"]);
-            assert_eq!(
-                v.issues,
-                ["the plugin file holds no pixtuoid hooks (hand-edited)"],
-                "{content}"
             );
         }
     }

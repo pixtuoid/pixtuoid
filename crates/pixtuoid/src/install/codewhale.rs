@@ -742,8 +742,8 @@ command = "echo hi"
         assert_eq!(
             res.issues,
             [format!(
-                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
-                 config-schema change, orphaned them)",
+                "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
+                 config-schema change: {}",
                 absent.join(", ")
             )]
         );
