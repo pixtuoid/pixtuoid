@@ -1137,14 +1137,7 @@ const officeDriverUrl = asset('office-driver.js');
 
     // Registered UNCONDITIONALLY, not behind the reduced-motion gate: on a page loaded reduced, only these fill
     // `blocks`, and the frame loop reads it once motion returns.
-    let rraf = 0;
-    window.addEventListener('resize', function () {
-      if (rraf) return;
-      rraf = requestAnimationFrame(function () {
-        rraf = 0;
-        measure();
-      });
-    });
+    window.addEventListener('resize', measure);
     // content below (boot reveal, lazy media) can shift rects after load
     window.addEventListener('load', measure);
     // A Showcase channel tune swaps stages of different heights, which resize and load alone miss. Call measure()
