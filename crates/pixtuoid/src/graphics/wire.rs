@@ -89,7 +89,7 @@ pub(crate) enum Question<'a> {
     /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#querying-support-and-available-transmission-mediums>).
     /// It asks with a tile's [own keys](Load::keys): Contour takes a plain image
     /// and refuses a compressed one
-    /// (<https://github.com/contour-terminal/contour/blob/v0.8.0.9335/src/vtbackend/screen/Screen.cpp#L5670-L5671>),
+    /// (<https://github.com/contour-terminal/contour/blob/v0.8.0.9335/src/vtbackend/screen/Screen.cpp#L5670-L5673>),
     /// and Zellij refuses the placeholders
     /// (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/panes/kitty_graphics/parser.rs#L494-L502>).
     Kitty { id: u32, shm: Option<&'a str> },

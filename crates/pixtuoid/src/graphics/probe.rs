@@ -107,10 +107,13 @@ impl Terminal {
     fn of(name: Option<&str>, env: &TermEnv) -> Self {
         let Some(name) = name else {
             return match env.term_program.as_deref() {
-                // Their xterm.js, 5, gives no name, which it learnt in
-                // https://github.com/xtermjs/xterm.js/pull/5502
+                // They set it
                 // (https://github.com/Eugeny/tabby/blob/v1.0.238/tabby-local/src/session.ts#L77,
-                // https://github.com/vercel/hyper/blob/v4.0.0-canary.5/app/session.ts#L125).
+                // https://github.com/vercel/hyper/blob/v4.0.0-canary.5/app/session.ts#L125)
+                // and give no name until the xterm.js they ship
+                // (https://github.com/Eugeny/tabby/blob/v1.0.238/tabby-terminal/package.json#L30,
+                // https://github.com/vercel/hyper/blob/v4.0.0-canary.5/package.json#L63)
+                // has https://github.com/xtermjs/xterm.js/pull/5502.
                 Some("Tabby" | "Hyper") => Self::XtermJs,
                 _ => Self::Other,
             };
@@ -121,7 +124,8 @@ impl Terminal {
             "iTerm2" => Self::Iterm2,
             // https://github.com/warpdotdev/warp/blob/dff4ea8e19162c5d5cbe8cadefa9ff623582d67f/crates/warp_terminal/src/model/grid/ansi_handler.rs#L432-L436
             "Warp" => Self::Warp,
-            // https://github.com/wezterm/wezterm/blob/5bd1a6af071cb65279e1bd0bd2aa2b455adb0050/term/src/terminalstate/mod.rs#L1444-L1452
+            // https://github.com/wezterm/wezterm/blob/5bd1a6af071cb65279e1bd0bd2aa2b455adb0050/term/src/terminalstate/mod.rs#L1444-L1452,
+            // https://github.com/wezterm/wezterm/blob/5bd1a6af071cb65279e1bd0bd2aa2b455adb0050/mux/src/domain.rs#L621-L627
             "WezTerm" => Self::WezTerm,
             // https://github.com/KDE/konsole/blob/v26.12.0/src/Vt102Emulation.cpp#L2733-L2736
             "Konsole" => Self::Konsole,
@@ -146,8 +150,8 @@ impl Terminal {
             // images nearly so; its SIXEL keeps up (measured in iTerm2 3.7.3, #1405).
             Self::Iterm2 => &[Sixel, Kitty, Iterm2(Iterm2Sign::Name)],
             Self::Warp => &[],
-            // Neither implements kitty's placeholders, Konsole's SIXEL is
-            // buggy, and WezTerm draws better through iTerm2
+            // Neither implements kitty's placeholders correctly, Konsole's
+            // SIXEL is buggy, and WezTerm draws better through iTerm2
             // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L119-L128).
             Self::WezTerm => &[Iterm2(Iterm2Sign::Name)],
             Self::Konsole => &[],
@@ -159,9 +163,11 @@ impl Terminal {
             // then the iTerm2 guess
             // (https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker.rs#L136-L140).
             Self::SpeaksIterm2 => &[Kitty, Sixel, Iterm2(Iterm2Sign::Name)],
-            // It repaints its window from the last 16 pictures, fewer than a
-            // frame's tiles
-            // (`MAX_GRAPHICS`, https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/graphics.h#L53).
+            // It repaints its window from the pictures it keeps
+            // (https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/graphics.c#L1568-L1579),
+            // 16 at most
+            // (https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/graphics.h#L53),
+            // fewer than a frame's tiles.
             Self::Xterm => &[],
             Self::Other => &[Kitty, Sixel],
         }
@@ -605,7 +611,8 @@ mod tests {
             ("iTerm2 3.7.10", BOTH, Some(Sixel), false),
             ("iTerm2 3.7.10", KITTY, Some(Kitty), false),
             ("iTerm2 3.7.10", NOTHING, Some(Iterm2), true),
-            // These answer kitty's query and have no placeholders.
+            // These answer kitty's query, and its placeholders fail in them
+            // ([`Terminal::animates`]).
             ("Warp(v0.2026.09.30)", KITTY, None, false),
             ("WezTerm 20240203-110809-5046fc22", BOTH, Some(Iterm2), true),
             ("Konsole 26.12.0", BOTH, None, false),
@@ -645,7 +652,7 @@ mod tests {
     /// iTerm2's images, once their image addon lists SIXEL. Any other terminal
     /// that gives none draws what it answers, kitty's before SIXEL.
     #[test]
-    fn a_terminal_that_gives_no_name_is_told_by_the_environment() {
+    fn without_a_name_only_tabby_and_hyper_are_named_by_the_environment() {
         use ImageProtocol::{Iterm2, Kitty, Sixel};
         for (program, answers, want) in [
             ("Tabby", SIXEL, Some(Iterm2)),
