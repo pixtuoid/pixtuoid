@@ -1202,7 +1202,7 @@ mod recorder {
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
         use pixtuoid_core::harness::plan::Argv;
-        use pixtuoid_core::harness::{BOOT, capture_workspace, jsonl_files_under};
+        use pixtuoid_core::harness::{capture_workspace, jsonl_files_under};
         use std::collections::BTreeMap;
 
         /// An operator nobody's bytes carry, so no test reads the machine's.
@@ -2778,6 +2778,7 @@ mod recorder {
         #[cfg(unix)]
         #[test]
         fn a_signal_that_ends_the_recorder_ends_its_turn() {
+            use pixtuoid_core::harness::BOOT;
             const TEST: &str = "a_signal_that_ends_the_recorder_ends_its_turn";
             if let Some(dir) = as_fake_turn(TEST) {
                 if std::env::args().any(|a| a == FAKE_RECORDER) {

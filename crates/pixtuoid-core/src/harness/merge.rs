@@ -54,17 +54,6 @@ pub struct Merged {
     pub steps: Vec<Step>,
 }
 
-impl Merged {
-    /// Its lines in the order they arrived, as each one's stream and index, a
-    /// line's run of steps once.
-    pub fn arrivals(&self) -> Vec<(Transport, usize)> {
-        let mut lines: Vec<(Transport, usize)> =
-            self.steps.iter().map(|s| (s.transport, s.line)).collect();
-        lines.dedup();
-        lines
-    }
-}
-
 /// A line `read` delivered events for, its seed alone included, and when its
 /// CLI wrote it: no sooner than `at`, and no later than `until`'s stamp allows.
 #[derive(Debug)]
@@ -777,9 +766,18 @@ mod tests {
         WireLine::unchecked(line.to_string())
     }
 
-    /// Each order's [`Merged::arrivals`].
+    /// `merged`'s lines in the order they arrived, as each one's stream and index,
+    /// a line's run of steps once.
+    fn arrivals(merged: &Merged) -> Vec<(Transport, usize)> {
+        let mut lines: Vec<(Transport, usize)> =
+            merged.steps.iter().map(|s| (s.transport, s.line)).collect();
+        lines.dedup();
+        lines
+    }
+
+    /// Each order's [`arrivals`].
     fn orders(merges: Merges) -> Vec<Vec<(Transport, usize)>> {
-        merges.map(|m| m.arrivals()).collect()
+        merges.map(|m| arrivals(&m)).collect()
     }
 
     const H: Transport = Transport::Hook;
@@ -917,7 +915,7 @@ mod tests {
                 if (first.transport, first.line) == (J, 0) {
                     led += 1;
                     let at = SystemTime::UNIX_EPOCH + earliest;
-                    assert_eq!(first.at, at, "{:?}", merged.arrivals());
+                    assert_eq!(first.at, at, "{:?}", arrivals(&merged));
                 }
             }
             assert!(led > 0, "{hooks:?}: no order leads with the head line");
