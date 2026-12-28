@@ -769,9 +769,9 @@ mod tests {
             std::fs::write(root.path().join("active_profile"), active).unwrap();
             assert_eq!(at(root.path()), home, "{active:?}");
         }
-        for none in ["gone", "../other"] {
-            std::fs::write(root.path().join("active_profile"), none).unwrap();
-            let refused = Err(HermesHomeUnresolved::NoProfile(none.to_owned()));
+        for missing in ["gone", "../other"] {
+            std::fs::write(root.path().join("active_profile"), missing).unwrap();
+            let refused = Err(HermesHomeUnresolved::NoProfile(missing.to_owned()));
             assert_eq!(resolved(root.path()), refused);
         }
         std::fs::write(root.path().join("active_profile"), "coder").unwrap();

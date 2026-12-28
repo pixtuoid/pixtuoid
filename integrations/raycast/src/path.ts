@@ -15,7 +15,8 @@ const INSTALL_DIRS = [
   join(homedir(), ".local", "bin"),
 ];
 
-/** Raycast's own `PATH`, which each lookup starts from: one made again then repeats no dir. */
+/** Raycast's own `PATH`, captured once: each lookup builds from it, so asking the shell again
+ *  never repeats a dir. */
 const INHERITED = process.env.PATH;
 
 /** Tells `PATH`'s line from what the shell's rc files print. */
@@ -42,9 +43,10 @@ async function shellPath(shell: string, deadlineMs: number): Promise<string | un
   return new RegExp(`^${MARK}(.+)$`, "m").exec(stdout)?.[1];
 }
 
-/** Give this process, and so each child it starts, the user's own `PATH`: Raycast's has no
- *  Homebrew, Cargo or npm dir, and pixtuoid looks each agent CLI up on the one it inherits.
- *  Whether `shell` told it. */
+/** Give this process, and so each child it starts, the user's own `PATH`, on which pixtuoid
+ *  looks each agent CLI up. Raycast, like any app not started from a shell, has nothing the rc
+ *  files set (https://github.com/microsoft/vscode-docs/blob/98fd20ed40dfda56a143a4f10fa7f244e70ad07a/docs/supporting/faq.md?plain=1#L390).
+ *  Returns whether `shell` told it. */
 export async function adoptShellPath(shell: string, deadlineMs = 5_000): Promise<boolean> {
   const path = await shellPath(shell, deadlineMs).catch(() => undefined);
   process.env.PATH = [path ?? INHERITED, ...INSTALL_DIRS].filter(Boolean).join(":");

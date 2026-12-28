@@ -105,7 +105,7 @@ fn config_path() -> Result<PathBuf> {
 pub(crate) fn detect_installed() -> bool {
     match hermes_home() {
         Ok(home) => home.exists(),
-        // Read from the home that keeps the choice.
+        // The choice was read from a home that exists, so Hermes is there.
         Err(HermesHomeUnresolved::NoProfile(_)) => true,
         Err(HermesHomeUnresolved::NoHome) => false,
     }
