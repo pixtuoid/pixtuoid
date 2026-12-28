@@ -394,7 +394,8 @@ pub(crate) const NEON_PANEL_BORDER: u16 = 1;
 /// tighter stride read as bathroom tiling rather than a woven runner at
 /// half-block scale.
 pub(crate) const RUNNER_LATTICE_STRIDE: i32 = 10;
-/// The dark interior's cell WIDTH — the board's usable text width.
+/// The dark interior's WIDTH, and the cells a half-block or the pixel font
+/// writes across it.
 pub const NEON_PANEL_INNER_W: u16 = NEON_PANEL_W - 2 * NEON_PANEL_BORDER;
 /// The dark interior's pixel HEIGHT.
 pub const NEON_PANEL_INNER_H: u16 = NEON_PANEL_H - 2 * NEON_PANEL_BORDER;

@@ -25,6 +25,8 @@ pub struct RenderFrames {
     pub appearance: AppearanceFrame,
     pub version_popup: VersionPopupFrame,
     pub help_open: bool,
+    /// The office's clock is held.
+    pub paused: bool,
     /// [`footer_warning`]'s.
     pub warning: Option<String>,
     pub dashboard: DashboardFrame,
@@ -574,6 +576,7 @@ impl UiState {
                 upgraded: self.upgraded,
             },
             help_open: self.help_open,
+            paused: self.paused(),
             warning,
             dashboard: dashboard_frame,
             connection: connection_frame,
@@ -593,8 +596,12 @@ pub(crate) fn log_text(log: Option<&crate::run_log::LogLocation>) -> String {
     log.map(|at| at.read().0).unwrap_or_default()
 }
 
+/// What a dead source asks of the user, in the order that works: a restart
+/// alone meets a lasting cause again.
+const DEATH_STEPS: &str = " — see the log, then restart pixtuoid";
+
 /// The one footer warning every painter shows: a source's death (HIGHEST
-/// priority — the office is partially frozen), else each setting named
+/// priority: nothing restarts it), else each setting named
 /// `unsaved`, which the user just changed and which reverts at the next launch,
 /// else that the sound found no output, else a passive decode-drift nudge naming
 /// each `drifted` source prefix.
@@ -607,16 +614,10 @@ pub fn footer_warning(
     match deaths {
         [] => {}
         [d] => {
-            return Some(format!(
-                "{} source died — its agents are frozen; restart pixtuoid (see log)",
-                d.source
-            ));
+            return Some(format!("{} source died{DEATH_STEPS}", d.source));
         }
         many => {
-            return Some(format!(
-                "{} sources died — restart pixtuoid (see log)",
-                many.len()
-            ));
+            return Some(format!("{} sources died{DEATH_STEPS}", many.len()));
         }
     }
     if !unsaved.is_empty() {
@@ -669,11 +670,11 @@ mod tests {
         let drifted = ["cc", "cx"];
         assert_eq!(
             footer_warning(&[died("claude-code")], &[], true, &drifted).as_deref(),
-            Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)")
+            Some("claude-code source died — see the log, then restart pixtuoid")
         );
         assert_eq!(
             footer_warning(&[died("claude-code"), died("codex")], &[], false, &drifted).as_deref(),
-            Some("2 sources died — restart pixtuoid (see log)")
+            Some("2 sources died — see the log, then restart pixtuoid")
         );
         assert_eq!(
             footer_warning(&[], &["appearance", "volume"], true, &drifted).as_deref(),

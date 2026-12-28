@@ -76,6 +76,9 @@ pub struct Conditions {
     pub weather: crate::sky::WeatherPolicy,
     /// How its loops and walks move: [`Motion`](crate::anim::Motion).
     pub motion: crate::anim::Motion,
+    /// Whether its host holds its clock, as [`PauseClock`](crate::anim::PauseClock)
+    /// does.
+    pub paused: bool,
     /// Whether its host has lost the feed that fills it, which dims its rooms
     /// as an emptied floor's dim and darkens its whole frame.
     pub offline: bool,
@@ -92,6 +95,17 @@ impl Conditions {
     #[must_use]
     pub fn with_motion(self, motion: crate::anim::Motion) -> Self {
         Self { motion, ..self }
+    }
+
+    /// The tier a walk, a floor's slide or the wall sign's roll runs at. On a
+    /// held clock it would never leave the step it is on, so it is at its end,
+    /// as under [`Motion::Still`](crate::anim::Motion::Still).
+    pub(crate) fn setting_off(self) -> crate::anim::Motion {
+        if self.paused {
+            crate::anim::Motion::Still
+        } else {
+            self.motion
+        }
     }
 }
 
@@ -627,6 +641,7 @@ impl FloorSession {
         crate::neon_sign::wall_board(
             &floor_scene,
             crate::tally::office_gateway(floor_scene.scene()),
+            crate::layout::NEON_PANEL_INNER_W.into(),
             motion,
             now,
         )
@@ -699,19 +714,21 @@ pub(crate) fn step_floor(
     for &id in &frame.new_coffee_carriers {
         coffee.insert(id, world.now);
     }
-    fctx.off_beat = frame
-        .poses
-        .values()
-        .flatten()
-        .any(|pose| matches!(pose, crate::pose::Pose::Walking { .. }))
-        || fctx.creatures.values().any(|w| w.walks_at(world.now))
-        // it swings shut behind a walker that is gone
-        || frame.door_frame != 0
-        || fctx.neon.fading(world.now)
-        || fctx.vacancy_dim.easing()
-        || offline_dim.easing()
-        || frame.desks.iter().any(|desk| desk.sheet_fall.is_some())
-        || frame.pet.as_ref().is_some_and(|pet| pet.hearts_rise);
+    // A held clock moves none of these on, whatever was under way as it stopped.
+    fctx.off_beat = !world.conditions.paused
+        && (frame
+            .poses
+            .values()
+            .flatten()
+            .any(|pose| matches!(pose, crate::pose::Pose::Walking { .. }))
+            || fctx.creatures.values().any(|w| w.walks_at(world.now))
+            // it swings shut behind a walker that is gone
+            || frame.door_frame != 0
+            || fctx.neon.fading(world.now)
+            || fctx.vacancy_dim.easing()
+            || offline_dim.easing()
+            || frame.desks.iter().any(|desk| desk.sheet_fall.is_some())
+            || frame.pet.as_ref().is_some_and(|pet| pet.hearts_rise));
     fctx.next_change = frame.next_change;
     Some(SteppedFloor { layout, frame })
 }

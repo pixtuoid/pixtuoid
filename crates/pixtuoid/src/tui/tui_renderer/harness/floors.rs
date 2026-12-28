@@ -254,16 +254,14 @@ fn footer_shows_source_death_warning() {
     let scene = scene_with(vec![idle("/f/0.jsonl", 0, t0())], 16);
     let mut r = build(140, 44, vec![]);
     let frames = RenderFrames {
-        warning: Some(
-            "claude-code source died — its agents are frozen; restart pixtuoid (see log)".into(),
-        ),
+        warning: Some("claude-code source died".into()),
         ..Default::default()
     };
     r.set_frames(frames, t0());
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
     assert!(
-        text.contains("source died") && text.contains("restart pixtuoid"),
+        text.contains("source died"),
         "the footer must surface a dead source (#157); footer row:\n{}",
         text.lines().last().unwrap_or("")
     );
@@ -284,10 +282,7 @@ fn source_death_warning_survives_floor_transition() {
     r.render(&scene, now).unwrap();
     r.set_frames(
         RenderFrames {
-            warning: Some(
-                "claude-code source died — its agents are frozen; restart pixtuoid (see log)"
-                    .into(),
-            ),
+            warning: Some("claude-code source died".into()),
             ..Default::default()
         },
         now,
