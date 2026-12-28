@@ -314,7 +314,10 @@ jobs:
           # so a launcher live before its platform package installs no program.
           for dir in ./npm/@pixtuoid/cli-*; do
             name=$(node -p "require('./${dir}/package.json').name")
-            until npm view "${name}@${VERSION}" version >/dev/null 2>&1; do
+            # Fetches the tarball, as an install does
+            # (https://docs.npmjs.com/cli/v11/commands/npm-pack#description);
+            # `npm view` would read the metadata alone.
+            until npm pack --dry-run "${name}@${VERSION}" >/dev/null 2>&1; do
               echo "waiting for ${name}@${VERSION} to go live"
               sleep 15
             done

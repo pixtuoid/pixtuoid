@@ -33,7 +33,8 @@ The table is not the schema: [`Provenance`](../../src/harness/provenance.rs)
 is. A record it doesn't parse fails every test that walks the captures, and
 `the_fixtures_readme_states_each_origin` holds this table to it.
 
-A scenario's own story is the comment on its row in its source's profile.
+A scenario whose name doesn't say enough has a comment on its row in its
+source's profile.
 
 ## What the recorder does
 
