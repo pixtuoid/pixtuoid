@@ -24,9 +24,9 @@ const QUESTIONS: [Question<'static>; 4] = [
 
 /// The terminal, as far as the cutaway's protocols go.
 ///
-/// Its rows mirror ratatui-image 11.1.0's picker, cited per row, except
-/// where iTerm2 is told apart from what merely speaks its images, Warp and
-/// xterm.
+/// Its rows mirror ratatui-image 11.1.0's picker, cited per row, except those
+/// of xterm.js, Warp and xterm, and that iTerm2 is told apart from what merely
+/// speaks its images.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Terminal {
     Iterm2,
@@ -132,10 +132,12 @@ impl Terminal {
             // https://github.com/xtermjs/xterm.js/blob/f70764dd3da05ebda0390605c6f9adbbea3f0e90/src/common/InputHandler.ts#L1776
             "xterm.js" => Self::XtermJs,
             // https://github.com/mintty/mintty/blob/3.8.4/src/termout.c#L3291-L3293,
+            // https://github.com/mintty/mintty/blob/3.8.4/src/appinfo.h#L4,
             // https://github.com/raphamorim/rio/blob/v0.5.32/rio-vt/src/crosswords/mod.rs#L4121-L4127,
             // https://github.com/ismail-yilmaz/Bobcat/blob/0.9.9/Bobcat/Terminal.cpp#L40
             "mintty" | "Rio" | "Bobcat" => Self::SpeaksIterm2,
-            // https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/charproc.c#L5515-L5526
+            // https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/charproc.c#L5515-L5526,
+            // https://github.com/ThomasDickey/xterm-snapshots/blob/xterm-415/version.h#L44-L46
             "XTerm" => Self::Xterm,
             _ => Self::Other,
         }
@@ -188,15 +190,18 @@ fn detected(answer: &Answer, env: &TermEnv, window: Option<WindowSize>) -> Detec
     let pick = animates.iter().copied().find(|p| p.shown_by(answer));
     let tmux = env.tmux();
     let divided = window.and_then(CellSize::of_window);
-    // iTerm2 3.7.5 to 3.7.10 answers in points, half its pixels on a 2x screen
+    // iTerm2 answers in points, half its pixels on a 2x screen, from 3.7.5
+    // (<https://github.com/gnachman/iTerm2/blob/v3.7.5/sources/VT100/VT100Terminal.m#L2939-L2954>)
+    // to 3.7.10
     // (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/VT100/VT100Terminal.m#L3063-L3079>),
     // and in pixels from 3.7.11beta1
-    // (<https://github.com/gnachman/iTerm2/commit/a064a1ca48>). The window's
-    // cell is then twice the answer.
+    // (<https://github.com/gnachman/iTerm2/blob/v3.7.11beta1/sources/VT100/VT100Terminal.m#L3101-L3116>).
+    // Where it is in points, the window's cell is twice the answer.
     let in_points =
         |cell: &ReportedCell| divided.is_some_and(|d| d.w / 2 >= cell.w && d.h / 2 >= cell.h);
-    // Inside tmux the window counts tmux's cell, 16x32 until it learns one
-    // (<https://github.com/tmux/tmux/blob/3.8a/window.c#L414-L417>), so it
+    // Inside tmux the window counts tmux's cell, 16x32
+    // (<https://github.com/tmux/tmux/blob/3.8a/tmux.h#L122-L123>) until it learns
+    // one (<https://github.com/tmux/tmux/blob/3.8a/window.c#L414-L417>), so it
     // says nothing about the terminal's answer.
     let answered = answer
         .cell
@@ -242,7 +247,6 @@ pub(crate) fn probe(ask: bool) -> Probe {
         Some(false) => Probe::NoAnswer,
         Some(true) => {
             let mut d = detected(reader.answer(), &env, window_size());
-            // Never through tmux: see `resolve`.
             d.shm = super::Route::may_share(d.protocol, d.tmux) && reads_shared_memory();
             Probe::Answered(d)
         }
@@ -273,8 +277,9 @@ fn reads_shared_memory() -> bool {
 }
 
 /// Whether tmux says that our pane passes no picture on, as `read` finds it.
-/// Asked only of a tmux client (`$TMUX`): without it — a tmux `TERM` carried
-/// over ssh — a bare `tmux` answers for whatever server this host runs.
+/// Asked only of a tmux client (`$TMUX`): without it, as where ssh carried a
+/// tmux `TERM` over, `tmux` asks the default server
+/// (<https://github.com/tmux/tmux/blob/3.8a/tmux.c#L556-L577>), which isn't ours.
 fn passthrough_off(env: &TermEnv, read: impl FnOnce() -> Option<bool>) -> bool {
     env.tmux_client && read() == Some(false)
 }
@@ -617,7 +622,7 @@ mod tests {
             ("WezTerm 20240203-110809-5046fc22", BOTH, Some(Iterm2), true),
             ("Konsole 26.12.0", BOTH, None, false),
             ("xterm.js(6.1.0-beta.337)", BOTH, Some(Iterm2), false),
-            // Its image addon isn't loaded, or is, but lists no SIXEL.
+            // Its image addon isn't loaded, or is, with SIXEL off ([`Iterm2Sign::Sixel`]).
             ("xterm.js(6.1.0-beta.337)", NOTHING, None, false),
             ("xterm.js(6.1.0-beta.337)", KITTY, None, false),
             ("mintty 3.8.4", NOTHING, Some(Iterm2), true),
@@ -650,10 +655,10 @@ mod tests {
         }
     }
 
-    /// Tabby and Hyper give no name, so the environment does: they draw
-    /// iTerm2's images, once their image addon lists SIXEL. Any other terminal
-    /// that gives none draws what it answers, kitty's before SIXEL, whatever
-    /// the environment names ([`Terminal::of`]).
+    /// Of the terminals that give no name, Tabby and Hyper have the environment's
+    /// ([`Terminal::of`]), and draw iTerm2's images once they list SIXEL
+    /// ([`Iterm2Sign::Sixel`]); any other draws what it answers, kitty's before
+    /// SIXEL, whatever the environment names.
     #[test]
     fn without_a_name_only_tabby_and_hyper_are_named_by_the_environment() {
         use ImageProtocol::{Iterm2, Kitty, Sixel};
@@ -689,9 +694,8 @@ mod tests {
         }
     }
 
-    /// Under a tmux whose `default-terminal` is not tmux's own, `$TMUX` alone
-    /// puts this process inside tmux: the image is wrapped, and the link is
-    /// tmux's.
+    /// `$TMUX` alone puts this process inside tmux: the image is wrapped, and
+    /// the link is tmux's.
     #[test]
     fn a_tmux_client_is_inside_tmux_whatever_its_term() {
         let pane = TermEnv {
@@ -703,20 +707,19 @@ mod tests {
         assert!(query(&pane).starts_with("\x1bPtmux;"), "{:?}", query(&pane));
     }
 
-    /// A tmux `TERM` without `$TMUX`, as carried over ssh, names no server this
-    /// process runs in.
     #[test]
     fn passthrough_is_read_only_for_a_tmux_clients_own_pane() {
         let carried = env("tmux-256color", "");
-        assert!(!passthrough_off(&carried, || Some(false)));
+        assert!(!passthrough_off(&carried, || panic!("read for no client")));
         let own = TermEnv {
             tmux_client: true,
             ..carried
         };
-        assert!(passthrough_off(&own, || Some(false)));
+        for (passes, off) in [(Some(false), true), (Some(true), false), (None, false)] {
+            assert_eq!(passthrough_off(&own, || passes), off, "{passes:?}");
+        }
     }
 
-    /// The same `TERM`/`TERM_PROGRAM` test ratatui-image applies.
     #[test]
     fn tmux_is_named_by_term_or_term_program() {
         assert!(env("tmux-256color", "").tmux());

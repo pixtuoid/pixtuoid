@@ -232,7 +232,8 @@ def main():
     elif args.live:
         code = run_live(argv, env, args.secs)
     else:
-        # A local terminal, whatever this script runs in: any other goes unasked.
+        # A local terminal, whatever this script runs in: ssh and tmux calm the
+        # motion, and ssh or GNU screen leaves a classic run unasked.
         for name in ("TERM_PROGRAM", "TMUX", "STY", "SSH_CONNECTION", "SSH_TTY"):
             env.pop(name, None)
         env.update(TERM="xterm-256color")

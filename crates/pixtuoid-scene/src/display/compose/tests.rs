@@ -645,7 +645,8 @@ fn the_star_sits_flush_with_the_interior_at_every_scale() {
 
 /// At every scale, no sign run overprints another on its line: where the
 /// pixel font is too wide for the sign's interior (the base art's grid), the
-/// star yields to the brand rather than writing over it.
+/// star yields to the brand rather than writing over it. On that grid a line is
+/// also taller than its row; on any other no line overprints the next.
 #[test]
 fn no_run_overprints_another_on_its_line() {
     let pack = test_office();
@@ -692,7 +693,7 @@ fn no_run_overprints_another_on_its_line() {
         for (i, (a, ya, ra)) in rects.iter().enumerate() {
             for (b, yb, rb) in &rects[i + 1..] {
                 assert!(
-                    ya != yb || !meets(*ra, *rb),
+                    !meets(*ra, *rb) || (s == 1 && ya != yb),
                     "at scale {s} {a:?} {ra:?} overprints {b:?} {rb:?}"
                 );
             }

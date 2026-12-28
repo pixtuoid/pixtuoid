@@ -575,8 +575,8 @@ pub(crate) struct Detected {
     /// The terminal has no image protocol the cutaway animates with, so
     /// `protocol` is `None`.
     pub(crate) unanimated: bool,
-    /// `protocol` is iTerm2's images, picked by the terminal's name: no
-    /// capability reply shows them.
+    /// `protocol` is iTerm2's images, picked by the terminal's name, since the
+    /// probe asks nothing about them.
     pub(crate) named: bool,
     /// Whether the terminal answered that it reads kitty images from this
     /// host's shared memory.

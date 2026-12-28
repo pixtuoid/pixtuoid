@@ -726,7 +726,7 @@ fn a_cutaway_leaving_its_text_to_the_host_hands_over_the_classics() {
     assert_eq!(handed.signs, classic.signs);
 }
 
-/// A terminal's cell of text hides the image behind it, so each board line's
+/// A terminal painter puts no image under a cell of text, so each board line's
 /// fill is the sign's color as that frame draws it: on a lit sign and on a
 /// starved one catching, in every phase of a strike.
 #[test]

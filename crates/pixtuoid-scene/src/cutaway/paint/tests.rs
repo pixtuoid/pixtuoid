@@ -5,7 +5,7 @@ use crate::display::compose::tests::{
     base_size, cap_rider, empty_frame, kind_name, list_at, lively_office, many_layouts, queued,
     quiet_board, showing, sit_down, sit_down_as, sit_down_in,
 };
-use crate::display::compose::{compose_at, ground_shadow, push_windows};
+use crate::display::compose::{PLATE_PAD, compose_at, ground_shadow, push_windows};
 use crate::display::pen::test_density;
 use crate::display::{Piece, Span, fingerprint};
 use crate::glass_weather::GlassWeather;
@@ -338,6 +338,8 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
     let plate = Rgb { r: 1, g: 1, b: 1 };
     for (align, role, plated) in [
         (Align::Left, TextRole::Board, false),
+        (Align::Left, TextRole::Brand, false),
+        (Align::Left, TextRole::Star, false),
         (Align::Left, TextRole::Indicator, true),
         (Align::Centre, TextRole::Indicator, true),
     ] {
@@ -360,6 +362,8 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
             left(a).expect("the first span"),
             left(b).expect("the second span"),
         );
+        let pad = if plated { PLATE_PAD } else { 0 };
+        assert_eq!(la, run_rect(&run, pen).x.0 + pad, "{align:?} {role:?}");
         assert_eq!(lb - la, advance(first).0, "{align:?}");
         assert_eq!(
             buf.as_slice().contains(&plate),

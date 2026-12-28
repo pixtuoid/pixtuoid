@@ -1020,9 +1020,10 @@ fn the_protocols_cadence_gates_its_transmits() {
     assert!(wire.take().contains(SIXEL));
 }
 
-/// A tile iTerm2 has held for a round of its picture numbers would show
-/// another's, so before one is over every tile is sent again, changed or not,
-/// once; kitty's images keep the ids we give them.
+/// Before iTerm2's picture numbers come round
+/// ([`PICTURES_BEFORE_WHOLE`](crate::tui::cutaway::PICTURES_BEFORE_WHOLE)) every
+/// tile is sent again, changed or not, once; kitty's images keep the ids we
+/// give them.
 #[test]
 fn every_tile_is_sent_again_before_iterm2s_picture_numbers_come_round() {
     for (protocol, intro, again) in [
@@ -1043,7 +1044,7 @@ fn every_tile_is_sent_again_before_iterm2s_picture_numbers_come_round() {
         r.cutaway
             .as_mut()
             .expect("a cutaway")
-            .having_sent(crate::tui::cutaway::PICTURES_BEFORE_WHOLE - 1);
+            .having_sent(crate::tui::cutaway::PICTURES_BEFORE_WHOLE - every);
         r.forget_frame();
         let sends = [sent(&mut r), sent(&mut r), sent(&mut r)];
         let owed = if again { every } else { 0 };

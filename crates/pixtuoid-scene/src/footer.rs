@@ -772,35 +772,12 @@ mod tests {
     fn neither_a_narrow_row_nor_a_warning_hides_a_prompt() {
         let ask = requires_action_slot;
         let run = |path: &str| running_slot(path, "Bash", ToolKind::Bash);
-        // From the smallest floating window's row, on a 1x screen.
-        let narrow = 26..=64u16;
-        let wide = 200..=200;
-        for (slots, warning, widths, (alarm, cue)) in [
-            (vec![ask("/0")], None, narrow.clone(), (true, false)),
-            (
-                vec![ask("/0"), ask("/1")],
-                None,
-                narrow.clone(),
-                (true, true),
-            ),
-            (
-                vec![ask("/0"), ask("/1")],
-                Some("dead"),
-                narrow,
-                (true, true),
-            ),
-            (
-                vec![run("/0"), ask("/1")],
-                None,
-                wide.clone(),
-                (false, true),
-            ),
-            (
-                vec![run("/0"), ask("/1")],
-                Some("dead"),
-                wide,
-                (false, true),
-            ),
+        for (slots, warning, (alarm, cue)) in [
+            (vec![ask("/0")], None, (true, false)),
+            (vec![ask("/0"), ask("/1")], None, (true, true)),
+            (vec![ask("/0"), ask("/1")], Some("dead"), (true, true)),
+            (vec![run("/0"), ask("/1")], None, (false, true)),
+            (vec![run("/0"), ask("/1")], Some("dead"), (false, true)),
         ] {
             let mut office = SceneState::uniform(16);
             for (floor, slot) in slots.into_iter().enumerate() {
@@ -808,7 +785,8 @@ mod tests {
                 (office.agents).insert(slot.agent_id, AgentSlot { desk, ..slot });
             }
             let drawn = crate::floor::project_floor_scene(&office, 0);
-            for w in widths {
+            // From the smallest floating window's row, on a 1x screen.
+            for w in (26..=64).chain([200]) {
                 let ctx = FooterContext::new(&office, false, None, warning, KEYS_STATS, KEYS_ALERT);
                 let line = build_footer(&FooterInputs::new(&drawn, ctx), w);
                 let text = line.text();

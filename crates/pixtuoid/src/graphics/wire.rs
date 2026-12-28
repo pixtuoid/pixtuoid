@@ -53,8 +53,11 @@ impl Load {
         }
     }
 
-    /// The shared-memory object `name`, holding exactly the RGB's `len` bytes
-    /// (`S`: a mapping's size is a whole number of pages).
+    /// The shared-memory object `name`, which holds the RGB's `len` bytes; its own
+    /// size may be more, as macOS rounds it up to a page
+    /// (<https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/posix_shm.c#L607-L643>),
+    /// so `S` says how much to read
+    /// (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#local-client>).
     #[cfg(unix)]
     pub(crate) fn shm(name: &str, len: usize) -> Self {
         Self {
@@ -91,7 +94,7 @@ pub(crate) enum Question<'a> {
     /// and refuses a compressed one
     /// (<https://github.com/contour-terminal/contour/blob/v0.8.0.9335/src/vtbackend/screen/Screen.cpp#L5670-L5673>),
     /// and Zellij refuses the placeholders
-    /// (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/panes/kitty_graphics/parser.rs#L494-L502>).
+    /// (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/panes/kitty_graphics/parser.rs#L495-L502>).
     Kitty { id: u32, shm: Option<&'a str> },
     /// The primary device attributes, which list SIXEL as `4` (`CSI Ps c`,
     /// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
@@ -102,8 +105,10 @@ pub(crate) enum Question<'a> {
 }
 
 /// The bytes asking `questions` inside `passthrough`, then the device-status
-/// request every terminal answers (`CSI 5 n`,
-/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>),
+/// request (`CSI 5 n`,
+/// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>)
+/// every terminal answers
+/// (<https://github.com/ratatui/ratatui-image/blob/v11.1.0/src/picker/cap_parser.rs#L157-L159>),
 /// whose reply ends the answer.
 #[cfg(unix)]
 pub(crate) fn ask(questions: &[Question<'_>], passthrough: Passthrough) -> String {
@@ -276,8 +281,8 @@ impl Reader {
         }
     }
 
-    /// The terminal's name, `DCS > | name ST`, or a kitty reply, APC `G` then
-    /// its keys, `;` and `OK` or an error.
+    /// The reply to [`Question::Name`], `DCS > | name ST`, or to
+    /// [`Question::Kitty`], APC `G` then its keys, `;` and `OK` or an error.
     fn string(&mut self) {
         if let Some(name) = self.seq.strip_prefix(b"P>|") {
             self.answer.name = String::from_utf8(name.to_vec()).ok();

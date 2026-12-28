@@ -16,13 +16,13 @@ mod common;
 /// terminal that keeps synchronized output (DECRQSS, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions>;
 /// DECRQM and DA1, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
 /// The SGR reply's text ends in `m`, the office's mute key. The last is the
-/// graphics probe's inside tmux, which doubles its ESC, by kitty's replies.
+/// end of the graphics probe, which kitty's replies answer.
 const ANSWERS: [(&[u8], &[u8]); 4] = [
     (b"\x1bP$qm\x1b\\", b"\x1bP1$r0;48;2;1;2;3m\x1b\\"),
     (b"\x1b[?2026$p", b"\x1b[?2026;2$y"),
     (b"\x1b[c", b"\x1b[?62;22c"),
     (
-        b"\x1b\x1b[5n",
+        b"\x1b[5n",
         b"\x1bP>|kitty(0.51.1)\x1b\\\x1b_Gi=31;OK\x1b\\\x1b[6;41;17t\x1b[0n",
     ),
 ];
@@ -481,9 +481,9 @@ fn a_hung_connect_leaves_the_office_live_and_a_quit_takes_its_cli() {
     }
 }
 
-/// A quit signal ends the office though its terminal reads no more, as behind
-/// a dropped ssh link: a frame's write blocks for good there, and so would the
-/// restore at its exit.
+/// A quit signal ends the office, its terminal out of raw mode, though the
+/// terminal reads no more, which holds a frame's write, and would the restore's
+/// at its exit (`run_tui`'s `quitting`).
 #[test]
 fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
     let home = tempfile::tempdir().expect("home");
@@ -503,9 +503,16 @@ fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
     wait_for("the terminal to stop reading", || {
         office.closed.load(Ordering::Relaxed)
     });
-    // A repaint of every cell, more than the pty holds.
+    // Every cell is written again, to fill the pty.
     (office.master.resize(PtySize { cols: 100, ..SIZE })).expect("resize");
     std::thread::sleep(RETYPE);
+
+    let out_of_raw = || {
+        let both = libc::ICANON | libc::ECHO;
+        let modes = office.master.get_termios().expect("the pty's modes");
+        modes.local_flags.bits() & both == both
+    };
+    assert!(!out_of_raw(), "premise: the office has its terminal raw");
 
     let pid = std::fs::read_to_string(&pid).expect("its pid");
     let pid = pid.trim().parse().expect("a pid");
@@ -513,6 +520,7 @@ fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
     let signal = |sig| unsafe { libc::kill(pid, sig) };
     signal(libc::SIGTERM);
     wait_for("the office to end on SIGTERM", || signal(0) != 0);
+    assert!(out_of_raw(), "the shell's terminal is left raw");
 }
 
 /// A terminal across a slow link answers the startup queries late, yet within
@@ -616,54 +624,61 @@ fn a_paste_never_reaches_the_office_as_keys() {
     );
 }
 
-/// tmux drops what a hidden pane sends, and a terminal attached to it since
-/// holds none of what was sent before: on the focus tmux then reports, the
-/// office sends every picture again, though paused it changes none.
+/// On the focus tmux reports, the office sends every picture again, though
+/// paused it changes none (`run_tui`'s `Event::FocusGained` says why). Outside
+/// tmux it asks for no such report.
 #[test]
 fn a_focus_regained_inside_tmux_sends_every_picture_again() {
-    let home = tempfile::tempdir().expect("home");
-    seed_config(home.path());
-    let mut run = common::isolated(&["run", "--look", "cutaway"], home.path());
-    run.env("TMUX", "/nowhere,1,0");
-    let mut office = Office::start(run, Duration::ZERO, reply);
-    // Past the discard of what the startup left, so the key is read.
-    wait_for("a frame", || office.seen.lock().expect("seen").painted);
-    let type_in = |office: &Office, bytes: &[u8]| {
-        (office.send)
-            .send((Instant::now(), bytes.to_vec(), false))
-            .expect("type");
-    };
-    type_in(&office, b"p");
-    std::thread::sleep(RETYPE);
+    for tmux in [true, false] {
+        let home = tempfile::tempdir().expect("home");
+        seed_config(home.path());
+        let mut run = common::isolated(&["run", "--look", "cutaway"], home.path());
+        if tmux {
+            run.env("TMUX", "/nowhere,1,0");
+        }
+        let mut office = Office::start(run, Duration::ZERO, reply);
+        // Past the discard of what the startup left, so the key is read.
+        wait_for("a frame", || office.seen.lock().expect("seen").painted);
+        let type_in = |office: &Office, bytes: &[u8]| {
+            (office.send)
+                .send((Instant::now(), bytes.to_vec(), false))
+                .expect("type");
+        };
+        type_in(&office, b"p");
+        std::thread::sleep(RETYPE);
 
-    let pictures = |wrote: &[u8]| -> BTreeSet<String> {
-        let wrote = String::from_utf8_lossy(wrote);
-        let placed = wrote.split("a=T,U=1,i=").skip(1);
-        placed
-            .filter_map(|rest| Some(rest.split_once(',')?.0.to_string()))
-            .collect()
-    };
-    let (every, before) = {
-        let wrote = office.wrote.lock().expect("wrote");
-        (pictures(&wrote), wrote.len())
-    };
-    assert!(
-        !every.is_empty(),
-        "premise: it draws through kitty's images"
-    );
-    type_in(&office, FOCUS_IN);
-    wait_for("every picture again", || {
-        pictures(&office.wrote.lock().expect("wrote")[before..]).is_superset(&every)
-    });
+        let pictures = |wrote: &[u8]| -> BTreeSet<String> {
+            let wrote = String::from_utf8_lossy(wrote);
+            let placed = wrote.split("a=T,U=1,i=").skip(1);
+            placed
+                .filter_map(|rest| Some(rest.split_once(',')?.0.to_string()))
+                .collect()
+        };
+        let (every, before) = {
+            let wrote = office.wrote.lock().expect("wrote");
+            (pictures(&wrote), wrote.len())
+        };
+        assert!(
+            !every.is_empty(),
+            "premise: it draws through kitty's images"
+        );
+        if tmux {
+            type_in(&office, FOCUS_IN);
+            wait_for("every picture again", || {
+                pictures(&office.wrote.lock().expect("wrote")[before..]).is_superset(&every)
+            });
+        }
 
-    office.type_until(b"q", "the office to quit on q", |office| {
-        office.exited().is_some()
-    });
-    let wrote = Arc::clone(&office.wrote);
-    office.finish();
-    let wrote = wrote.lock().expect("wrote");
-    let last = |seq: &ModeSequence| wrote.windows(seq.len()).rposition(|w| w == seq);
-    assert!(last(FOCUS_SET).is_some() && last(FOCUS_SET) < last(FOCUS_RESET));
+        office.type_until(b"q", "the office to quit on q", |office| {
+            office.exited().is_some()
+        });
+        let wrote = Arc::clone(&office.wrote);
+        office.finish();
+        let wrote = wrote.lock().expect("wrote");
+        let last = |seq: &ModeSequence| wrote.windows(seq.len()).rposition(|w| w == seq);
+        assert_eq!(last(FOCUS_SET).is_some(), tmux, "in tmux: {tmux}");
+        assert!(last(FOCUS_SET) < last(FOCUS_RESET), "in tmux: {tmux}");
+    }
 }
 
 /// The office reads its keys from its terminal when its stdin is something
