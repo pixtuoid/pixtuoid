@@ -107,7 +107,8 @@ const version = __PIXTUOID_VERSION__; // the latest release TAG, not Cargo.toml 
       // ends too soon to raise share its last scroll position: there it marks the one the URL
       // names, or else the last.
       window.__pixSpy = function (sections, lineOf, mark) {
-        // scrollY + innerHeight can fall a subpixel short of scrollHeight.
+        // scrollY + innerHeight can fall a subpixel short of scrollHeight
+        // (https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollHeight#determine_if_an_element_has_been_totally_scrolled).
         const END_SLACK_PX = 2;
         let marked;
         function spy() {

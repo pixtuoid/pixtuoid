@@ -72,6 +72,13 @@ async function settleInView(target: Locator): Promise<void> {
   });
 }
 
+/** The page's own paint gate, in ms. */
+const frameMs = async (page: Page) =>
+  Number(await page.locator('[data-frame-ms]').getAttribute('data-frame-ms'));
+
+/** Waits as long as a running office takes to paint a dozen frames. */
+const aDozenFrames = async (page: Page) => page.waitForTimeout(12 * (await frameMs(page)));
+
 /** The observer adds `.in` once, then unobserves — `.in` IS the settled state. */
 async function settleReveals(page: Page): Promise<void> {
   await page.evaluate(() =>
@@ -144,7 +151,8 @@ function atOfficeMoments(
 /**
  * Brightest and darkest office pixel under an element's box, each composited with the live dimmer; `null` on a page with no office.
  * Both extremes, never an average: day's dimmer lightens the composite toward `--paper`, night's darkens it toward `--bg`.
- * The scroll is load-bearing — the canvas is a viewport-fixed backdrop, so an off-screen box indexes past its buffer and `getImageData` hands back ZEROED pixels.
+ * The scroll is load-bearing — the canvas is a viewport-fixed backdrop, so an off-screen box indexes past its buffer and `getImageData` hands back ZEROED pixels
+ * (https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-getimagedata).
  */
 async function officeGrounds(
   page: Page,
@@ -176,7 +184,7 @@ async function officeGrounds(
       const el = document.querySelectorAll(sel)[i as number];
       const r = el.getBoundingClientRect();
       const cr = layer.getBoundingClientRect();
-      // `object-fit: cover`: one scale for both axes, centred.
+      // Where the layer's `object-fit: cover` puts its pixels.
       const scale = Math.max(cr.width / copy.width, cr.height / copy.height);
       const left = cr.left + (cr.width - copy.width * scale) / 2;
       const top = cr.top + (cr.height - copy.height * scale) / 2;
@@ -317,7 +325,8 @@ const RING_PROBE = { ink: [255, 0, 254], slack: 64 };
 
 /**
  * The sides of the focused element's ring that show no part of their line, read off a screenshot: a computed
- * outline is the same whether a box clips it, a bar covers it or the window ends before it.
+ * outline is the same whether a box clips it, a bar covers it or the window ends before it
+ * (https://drafts.csswg.org/css-cascade-5/#computed).
  */
 async function ringSidesMissing(page: Page): Promise<string[]> {
   const bearer = await page.evaluateHandle(() => {
@@ -1011,7 +1020,7 @@ test('the hero pause switch freezes the office and resumes it seamlessly', async
   await btn.click();
   await expect(btn).toHaveAttribute('aria-pressed', 'true');
   const frozen = await settledShot(shot);
-  await page.waitForTimeout(400); // >10 would-be frames at the 33ms cap
+  await aDozenFrames(page);
   expect(await shot()).toBe(frozen);
   await expect(page.locator('[data-sl-onair]')).toHaveText('❚❚ PAUSED');
   // The host draws only when asked and no loop asks while paused, so the resize
@@ -2756,7 +2765,8 @@ test('a page the back/forward cache restores takes the theme saved since it was 
 }) => {
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./how-it-works/');
-  // Playwright turns the cache off, so the restore is its event alone.
+  // Playwright turns the cache off, so the restore is its event alone
+  // (https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/src/server/chromium/chromiumSwitches.ts#L72).
   const restoreWith = (theme: string) =>
     page.evaluate((saved) => {
       localStorage.setItem('pix-theme', saved);
@@ -3007,7 +3017,7 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'true');
   const frozen = await settledShot(vibingShot);
-  await page.waitForTimeout(400); // >12 would-be frames at the 33ms cap
+  await aDozenFrames(page);
   expect(await vibingShot()).toBe(frozen);
   await pauseBtn.click();
   await expect(pauseBtn).toHaveAttribute('aria-pressed', 'false');
@@ -3034,7 +3044,7 @@ for (const still of ['reduced motion', 'a page paused before the demo boots'] as
     const drawsOneStill = async (what: string) => {
       await expect.poll(shot, { message: what, timeout: 15_000 }).not.toBe(last);
       last = await settledShot(shot);
-      await page.waitForTimeout(400); // >10 would-be frames at the 33ms cap
+      await aDozenFrames(page);
       expect(await shot(), `${what}, once drawn`).toBe(last);
     };
     await stage.locator('.osd__chip[data-weather="snow"]').click();
@@ -3090,22 +3100,24 @@ test('VIBING’s clock, thumb and sun or moon tell the hour its office is drawn 
   await page.locator('#studio').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await expect.poll(drawnAt, { timeout: 15_000 }).toBeGreaterThan(0);
 
-  // Carries the slider's first hour, 18:00, just past the engine's sunset at 20:00.
-  const TWO_HOURS_MS = 2 * 60 * 60_000;
-  const before = await drawnAt();
-  await page.clock.setSystemTime(opened + TWO_HOURS_MS + 5 * 60_000);
-  await expect.poll(drawnAt).toBeGreaterThan(before + TWO_HOURS_MS);
   const slider = page.locator('[data-vibing-time]');
-  const office = await page.evaluate(
+  const firstHour = Number(await slider.inputValue());
+  // Carries the slider's first hour just past the engine's sunset.
+  const HOURS_ON = 2;
+  const onMs = HOURS_ON * 60 * 60_000;
+  const before = await drawnAt();
+  await page.clock.setSystemTime(opened + onMs + 5 * 60_000);
+  await expect.poll(drawnAt).toBeGreaterThan(before + onMs);
+  const officeTime = await page.evaluate(
     (ms) => {
       const at = new Date(ms);
       return [at.getHours(), at.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
     },
     await drawnAt()
   );
-  await expect(page.locator('[data-vibing-time-label]')).toHaveText(office);
-  await expect(slider).toHaveAttribute('aria-valuetext', office);
-  await expect(slider).toHaveValue('20');
+  await expect(page.locator('[data-vibing-time-label]')).toHaveText(officeTime);
+  await expect(slider).toHaveAttribute('aria-valuetext', officeTime);
+  await expect(slider).toHaveValue(String(firstHour + HOURS_ON));
   await expect(page.locator('[data-stage="vibing"] .vibing__time')).toHaveAttribute(
     'data-phase',
     'night'
@@ -3129,8 +3141,8 @@ test('VIBING asks for frames no faster than the page’s own office does', async
     .toBeGreaterThan(FRAMES);
   const asked = await frames();
   const perFrame = (asked.at(-1)!.at - asked.at(-FRAMES)!.at) / (FRAMES - 1);
-  // Two of a 60 Hz screen's frames a paint, less the last callback's jitter.
-  expect(perFrame).toBeGreaterThan(30);
+  // Less the jitter of the callbacks at both ends.
+  expect(perFrame).toBeGreaterThan(0.9 * (await frameMs(page)));
 });
 
 for (const theme of VALID_THEMES) {
@@ -3330,7 +3342,8 @@ for (const [device, viewport] of [
       const grade = async () => {
         const stop = await page.evaluate(() => {
           const el = document.activeElement!;
-          // Inside a video's own controls the browser draws its own indicator.
+          // Inside a video's own controls the browser draws its own indicator
+          // (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/modules/media_controls/resources/mediaControls.css#291).
           if (!el.matches(':focus-visible')) return null;
           // Focus never scrolls sideways to a link that shows in part, as in a wide table on a phone
           // (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/dom/element.cc#9221).
@@ -3423,23 +3436,23 @@ test('forced colours keep what is on or picked apart from what is not', async ({
   await page.emulateMedia({ ...SYNC_MOTION, forcedColors: 'active' });
   await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
   await page.goto('./');
-  const lit = await page
+  const [led, ground] = await page
     .locator('.tools__led--on')
     .first()
     .evaluate((el) => [
       getComputedStyle(el).backgroundColor,
       getComputedStyle(document.body).backgroundColor,
     ]);
-  expect(lit[0]).not.toBe(lit[1]);
+  expect(led).not.toBe(ground);
   for (const picked of ['#dial-vibing', '.install__tab.is-active', '.osd__chip.is-active']) {
     await expect(page.locator(picked).first()).toHaveCSS('outline-style', 'solid');
   }
   const focusShowsOnPicked = async (selector: string) => {
     const control = page.locator(selector);
     const ringWidth = () => control.evaluate((el) => getComputedStyle(el).outlineWidth);
-    const picked = await ringWidth();
+    const pickedWidth = await ringWidth();
     await control.press('Shift');
-    expect(await ringWidth(), `${selector}: focus on the picked one`).not.toBe(picked);
+    expect(await ringWidth(), `${selector}: focus on the picked one`).not.toBe(pickedWidth);
   };
   await focusShowsOnPicked('#dial-vibing');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
@@ -3778,10 +3791,10 @@ atOfficeMoments(
     await bareTextAndRingsClear(page, `${theme} ${moment}`);
     // See-through until hovered or focused, so the ground they lie on now counts.
     await page.locator('#tools').scrollIntoViewIfNeeded();
-    const control = await paintedContrast(page, '.office-ctl');
+    const controlRatio = await paintedContrast(page, '.office-ctl');
     expect(
-      control,
-      `${theme} ${moment} office control at rest: WCAG 1.4.11 floor is ${AA_NON_TEXT}:1; measured ${control.toFixed(2)}:1`
+      controlRatio,
+      `${theme} ${moment} office control at rest: WCAG 1.4.11 floor is ${AA_NON_TEXT}:1; measured ${controlRatio.toFixed(2)}:1`
     ).toBeGreaterThanOrEqual(AA_NON_TEXT);
     for (const selector of [...NAV_OVER_OFFICE, '.hero__prompt-default', '.hero__ghost']) {
       const link = page.locator(selector).first();

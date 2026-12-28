@@ -31,7 +31,8 @@ test('quietInstant lands in its own bucket\u2019s strike-free tail', () => {
 });
 
 test('nextHour reads the hour asked for, strike-free, and never goes back', () => {
-  // A day whose clocks skip its first hour, so the 0:00 asked for is the next day's.
+  // A day whose clocks skip its first hour (https://github.com/eggert/tz/blob/2026f/africa#L338), so the
+  // 0:00 asked for is the next day's.
   process.env.TZ = 'Africa/Cairo';
   let reached = Date.parse('2026-04-24T01:00:00Z');
   for (const hour of [0, 18, 9, 8.5, 24, 23.5]) {

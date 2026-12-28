@@ -141,6 +141,7 @@ pub(crate) fn commands_json(tick: &Tick) -> serde_json::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixtuoid_scene::anim::PAINT_FRAME;
     use pixtuoid_scene::audio::bank::{DROP_POOL, KEYSTROKE_POOL};
     use pixtuoid_scene::audio::{Controls, bank, controls_from_wire};
 
@@ -344,13 +345,13 @@ mod tests {
     /// tick as the key fell in the time the tick makes up.
     #[test]
     fn a_hidden_page_types_as_a_shown_one_does() {
-        const FRAME: Duration = Duration::from_millis(33);
+        // A whole number of both ticks.
+        const SPAN: Duration = Duration::from_secs(30);
         let typed_at = |every: Duration| {
             let mut d = WebAudioDriver::new();
             while d.warmup_step() > 0 {}
             let mut at = Vec::new();
-            // A whole number of both ticks.
-            for n in 0..=(FRAME * 1_000).div_duration_f64(every) as u32 {
+            for n in 0..=SPAN.div_duration_f64(every) as u32 {
                 let now = every * n;
                 let tick = d.tick(now.as_secs_f64() * 1000.0, running_rainy());
                 let made_up_from = now.saturating_sub(every).as_secs_f32();
@@ -362,7 +363,7 @@ mod tests {
             }
             at
         };
-        let (hidden, shown) = (typed_at(HIDDEN_TICK), typed_at(FRAME));
+        let (hidden, shown) = (typed_at(HIDDEN_TICK), typed_at(PAINT_FRAME));
         assert!(!shown.is_empty(), "premise: the office types");
         assert_eq!(hidden.len(), shown.len());
         for (hidden, shown) in hidden.iter().zip(&shown) {

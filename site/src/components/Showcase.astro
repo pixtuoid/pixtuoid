@@ -74,7 +74,7 @@ const countWord = COUNT_WORDS[channels.length] ?? String(channels.length);
 
     <div class="studio reveal" id="studio">
       <div class="studio__stages">
-        {/* What each `#showcase-<id>` link lands on: a hidden stage has no box to scroll to. */}
+        {/* What each `#showcase-<id>` link lands on, since its stage may be hidden. */}
         {live.map((c) => (
           <span id={`showcase-${c.id}`} aria-hidden="true"></span>
         ))}

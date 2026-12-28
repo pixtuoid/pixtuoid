@@ -104,8 +104,7 @@
      agree: Nav.astro sizes .nav__inner and the page's scroll padding with it; Hero.astro reserves exactly
      this much top padding so the bottom-anchored hero copy can never rise
      underneath the index's floating (absolute) nav when the copy outgrows the
-     viewport (the mobile eyebrow-under-logo overlap; headless cleared it by
-     only ~10px, real iOS text metrics crossed the line); and Wing.astro
+     viewport (the mobile eyebrow-under-logo overlap); and Wing.astro
      derives its rails' top from it (clearing the sticky nav variant). */
   --nav-h: 60px;
 
@@ -728,8 +727,9 @@ section[data-lit] .section-head .eyebrow {
   mix-blend-mode: multiply;
 }
 
-/* Pixel art shown at its own size or larger. Shrunk, it would lose whole rows and columns of
-   pixels, so a recording goes without. */
+/* Pixel art shown at its own size or larger. Chromium scales it without interpolation
+   (https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.19/third_party/blink/renderer/core/style/computed_style.cc#1338),
+   so a recording, which is shrunk, would lose whole rows and columns of pixels: it goes without. */
 .px {
   image-rendering: pixelated;
 }
@@ -1032,7 +1032,8 @@ code {
   font-family: var(--font-mono);
 }
 @media print {
-  /* The code too: Prism's sheet sets its own. */
+  /* The code too: Prism's sheet sets its own
+     (https://github.com/PrismJS/prism/blob/v1.30.0/themes/prism-tomorrow.css#L14). */
   .prose pre,
   .prose pre code {
     white-space: pre-wrap;

@@ -61,7 +61,7 @@ const WASM_INIT_BACKOFF_MS = 400;
 
 // The page's ONE office host (office-host.js), which every live-office consumer opens its `Office` on, so one wasm
 // instance serves the page. A module worker runs it wherever a canvas can hand its drawing to one, so the wasm's boot
-// and frames never block the page's thread (Lighthouse's TBT); else the page's thread does. A host whose wasm never
+// and frames never block the page's thread; else the page's thread does. A host whose wasm never
 // loaded clears the memo, so a later consumer starts a fresh one (#671). Resolves to
 // `{ offThread, open(seed, canvas, as) }`; `open` resolves to the office's handle, whose `frame`, `call` and
 // `warmAudio` are office-host.js's ops of those names, and whose `journey` (`{ lines, jumpMs }`) a journey office
