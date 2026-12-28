@@ -256,7 +256,7 @@ fn desktop_link(entry: &serde_json::Value) -> Option<String> {
     // `-3p`: the app in its third-party mode
     // (<https://claude.com/docs/third-party/claude-desktop/overview.md>), whose entry
     // is unrecorded. The code of app 20.3155.1 gives such a session this name and an id,
-    // and its link handler has no case of its own for the mode.
+    // and opens an `/epitaxy/` link without testing the mode.
     if !matches!(
         entry.get("entrypoint")?.as_str()?,
         "claude-desktop" | "claude-desktop-3p"
