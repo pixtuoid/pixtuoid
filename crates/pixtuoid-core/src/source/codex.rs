@@ -37,7 +37,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Codex CLI",
     label_prefix: "cx",
-    verified_version: "0.179.0",
+    verified_version: "0.180.0",
     version_probe: Some(&["codex", "--version"]),
     home_env: Some(HOME_ENV),
     kind: SourceKind::Agent {
@@ -523,9 +523,6 @@ pub fn codex_home_inputs() -> Vec<&'static str> {
         .chain(crate::platform::DIRS_HOME_VAR)
         .collect()
 }
-
-/// The directory under [`codex_home`] that holds Codex's rollouts.
-pub const SESSIONS_DIR: &str = "sessions";
 
 /// Why [`codex_home`] names none: each is an error of codex's own.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]

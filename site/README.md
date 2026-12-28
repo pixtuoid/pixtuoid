@@ -51,8 +51,8 @@ first, and `npm run e2e` only previews the `dist/` already there.
   ([config](https://docs.npmjs.com/cli/v12/using-npm/config/#strict-allow-scripts)).
 
 In CI, `.github/workflows/site.yml` runs `verify`'s checks, the e2e and
-Lighthouse. A PR's new dependencies are judged by ci-lint's dependency-review
-job, and
+Lighthouse. A PR's new dependencies are judged by ci-lint's dependency review,
+and
 [Dependabot alerts](https://docs.github.com/en/code-security/concepts/supply-chain-security/dependabot-alerts)
 judge the rest. `.github/workflows/pages.yml` deploys.
 

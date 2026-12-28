@@ -52,7 +52,7 @@
     "id": "copilot",
     "display_name": "Copilot CLI",
     "connected": false,
-    "cli_present": true,
+    "cli_present": false,
     "health": null
   },
   {

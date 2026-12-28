@@ -1,76 +1,89 @@
 //! Per-agent walk state owned by each `FloorCtx` in this crate.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::physics::{
-    LegProgress, WalkIntent, WalkProfile, octile_distance, octile_path_len, walk_arrived,
-    walk_profile,
+    Segment, WalkIntent, WalkProfile, octile_path_len, walk_arrived, walk_profile, walk_progress,
 };
-use crate::walkable::WalkableMask;
 use pixtuoid_core::AgentId;
 use pixtuoid_core::state::AgentSlot;
 
 use crate::anim::Motion;
+use crate::door::DoorWindow;
 use crate::layout::{HomeDesk, Point, SceneLayout, WaypointKind};
 use crate::pathfind::Router;
 use crate::pose::{
-    SpotClaims, WANDER_DWELL_EST_MS, dwell_ms, est_wander_cycle_ms, resolve_wander_target,
-    seated_dwell_ms, stale_resume_gap_ms, takes_trip,
+    Drawn, Pose, SpotClaims, WANDER_DWELL_EST_MS, desk_leg_end, dwell_ms, est_wander_cycle_ms,
+    resolve_wander_target, seated_dwell_ms, stale_resume_gap_ms, takes_trip,
 };
-use crate::pose::{desk_leg_endpoint, route_jittered};
 
 /// Phase the wander cycle is currently in for a given agent.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum WanderPhase {
     /// Sitting at the desk between trips.
     Seated,
-    /// Walking from desk to the chosen waypoint, on this frozen out-leg profile.
-    WalkingOut(WalkProfile),
-    /// Standing/sitting at the waypoint during the dwell beat, holding the
-    /// return-leg profile snapshotted at out-leg arrival.
-    AtWaypoint(WalkProfile),
-    /// Walking from the waypoint back to the desk, on the return-leg profile.
-    WalkingBack(WalkProfile),
+    /// Walking from desk to the chosen waypoint.
+    WalkingOut(WalkLeg),
+    /// Standing/sitting at the waypoint during the dwell beat.
+    AtWaypoint,
+    /// Walking from the waypoint back to the desk.
+    WalkingBack(WalkLeg),
 }
 
-/// The wander frame `advance_wander` resolves, snapshotted off `WalkState` at
-/// return time so the caller never re-reads (or re-borrows) `walks`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct WanderFrame {
-    /// The resolved phase this frame — selects the pose builder's arm.
-    pub phase: WanderPhase,
-    /// Physics walk progress, meaningful ONLY in `WalkingOut`/`WalkingBack`
-    /// ([`LegProgress::ZERO`] otherwise).
-    pub progress: LegProgress,
-    /// The current trip's destination cell (the walk `to` / waypoint `dest`).
-    pub dest: Point,
-    /// The current trip's kind — the seat cell + waypoint identity the walk /
-    /// at-waypoint arms need.
-    pub kind: WanderKind,
-    /// When a dwell's phase ends and its next leg sets off, drawn as begun
-    /// then; `None` while a leg is walked, and under a tier no leg takes time.
-    pub turns_at: Option<SystemTime>,
-}
-
-/// A one-shot walk leg (entry / exit / snap-back / walk home).
-#[derive(Debug, Clone)]
+/// One walk, frozen as it is planned: the way it goes and how long that takes.
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct WalkLeg {
+    /// Times the whole of `path`.
+    pub(crate) profile: WalkProfile,
+    /// Where it turns, both ends included: the seat it rises off, the router's
+    /// way, the seat it settles onto. Two points or more.
+    pub(crate) path: Arc<[Point]>,
+}
+
+impl WalkLeg {
+    /// Whether it is over `elapsed_ms` in, its arrival pause included.
+    pub(crate) fn arrived(&self, elapsed_ms: u64) -> bool {
+        walk_arrived(&self.profile, elapsed_ms)
+    }
+
+    /// The segment it is on `elapsed_ms` in, the end of the last once there.
+    pub(crate) fn segment(&self, elapsed_ms: u64) -> Segment {
+        let progress = walk_progress(&self.profile, elapsed_ms);
+        match self.path[..] {
+            [from, to] => Segment::straight(from, to, progress),
+            _ => Segment::on_route(&self.path, progress),
+        }
+    }
+}
+
+/// A one-shot leg (entry / exit / snap-back / a pointer's walk home), under way.
+#[derive(Debug, Clone)]
+pub(crate) struct OneShotLeg {
     /// Wall-clock instant the leg armed.
     pub(crate) started_at: SystemTime,
-    /// Frozen physics profile for the leg.
-    pub(crate) profile: WalkProfile,
-    /// Frozen leg origin, recorded at arm-time so the leg doesn't drift.
-    pub(crate) from: Point,
+    pub(crate) leg: WalkLeg,
 }
 
 /// A resolved wander destination: the walkable target cell plus WHAT it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct WanderTarget {
-    /// Destination pixel of the current trip (the walkable approach/amble cell).
+    /// Destination pixel of the current trip: an amble cell, a waypoint's approach,
+    /// or a later visitor's place a step aside of a shared machine's.
     pub dest: Point,
     /// Whether `dest` is a named waypoint (with optional seat) or an aimless amble.
     pub kind: WanderKind,
+}
+
+impl WanderTarget {
+    /// The trip's far end, for a leg out to it or back.
+    pub(crate) fn leg_end(self) -> LegEnd {
+        LegEnd {
+            cell: self.dest,
+            seat: self.kind.seat(),
+        }
+    }
 }
 
 /// What KIND of wander destination [`WanderTarget::dest`] is.
@@ -101,21 +114,13 @@ impl WanderKind {
 
     pub(crate) fn at_pose(self, dest: Point) -> crate::pose::Pose {
         match self {
-            WanderKind::Named { wp_idx, kind, .. } => {
-                crate::pose::Pose::AtWaypoint { wp: wp_idx, kind }
-            }
+            WanderKind::Named { wp_idx, kind, .. } => crate::pose::Pose::AtWaypoint {
+                wp: wp_idx,
+                kind,
+                dest,
+            },
             WanderKind::Aimless => crate::pose::Pose::AimlessAt { dest },
         }
-    }
-
-    pub(crate) fn carries_coffee(self) -> bool {
-        matches!(
-            self,
-            WanderKind::Named {
-                kind: WaypointKind::Pantry,
-                ..
-            }
-        )
     }
 }
 
@@ -147,25 +152,33 @@ pub struct WanderState {
 pub struct WalkState {
     /// The arrival walk, snapshotted at door-crossing and again on a new layout
     /// ([`relaid`](Self::relaid)), or a pointer's walk home ([`Lifted::Home`])
-    /// once that arrives. Carries its own `from` because a resurrect that
-    /// cancels an IN-FLIGHT walkout re-enters from wherever the sprite is.
-    pub(crate) entry: Option<WalkLeg>,
+    /// once that arrives. A resurrect that cancels an IN-FLIGHT walkout re-enters
+    /// from wherever the sprite is.
+    pub(crate) entry: Option<OneShotLeg>,
     /// The walkout, snapshotted when `exiting_at` fires and again on a new
-    /// layout. `from` is where a pointer's hold lands it, else where it was last
+    /// layout, from where a pointer's hold lands it, else where it was last
     /// drawn walking or at a waypoint (a new layout forgets that), else the desk
     /// anchor, so the exit doesn't teleport to the desk.
-    pub(crate) exit: Option<WalkLeg>,
-    /// The state-transition snap-back walk. `from` is the FROZEN origin recorded
-    /// when the leg armed, reused every frame so the walk doesn't drift toward
-    /// the desk (mirrors `exit`).
-    pub(crate) snap_back: Option<WalkLeg>,
+    pub(crate) exit: Option<OneShotLeg>,
+    /// The snap-back: the walk to its chair of an agent whose state changed
+    /// while it was out.
+    pub(crate) snap_back: Option<OneShotLeg>,
 
     /// The elastic cyclic-wander timeline state machine. See [`WanderState`].
     pub(crate) wander: WanderState,
 
-    /// The route this frame's walk leg follows, `None` on a frame that isn't
+    /// Where its last frame drew it walking or at a waypoint, `None` for a draw
+    /// elsewhere: a change of state or an exit walks it on from there, however
+    /// long ago that was, instead of teleporting it.
+    pub(crate) drawn_at: Option<Point>,
+
+    /// The path of the leg this frame draws, `None` on a frame that isn't
     /// walking; the walkable debug layer draws it.
-    pub(crate) walk_path: Option<Vec<Point>>,
+    pub(crate) walk_path: Option<Arc<[Point]>>,
+
+    /// A coffee is in its hand: from the counter, or off its desk on its way
+    /// out, until it next sits at its desk.
+    pub(crate) coffee_in_hand: bool,
 
     /// Lifted by a pointer, and walking home after: overrides the wander and
     /// the state's pose until it arrives.
@@ -180,41 +193,40 @@ pub(crate) enum Lifted {
     /// Set down here, until the next derivation arms the walk home from it.
     Dropped(Point),
     /// The walk home.
-    Home(WalkLeg),
+    Home(OneShotLeg),
 }
 
 impl Default for WalkState {
-    /// A fresh `WalkState`. Both wander instants are `UNIX_EPOCH` so
-    /// `advance_wander` detects a bootstrap agent via the sentinel.
     fn default() -> Self {
         Self {
             entry: None,
             exit: None,
             snap_back: None,
-            wander: WanderState {
-                cycle_n: 0,
-                phase: WanderPhase::Seated,
-                phase_started_at: SystemTime::UNIX_EPOCH,
-                // Placeholder — replaced on first WalkingOut transition.
-                target: WanderTarget {
-                    dest: Point { x: 0, y: 0 },
-                    kind: WanderKind::Aimless,
-                },
-                last_advanced_at: SystemTime::UNIX_EPOCH,
-            },
+            wander: WanderState::fresh(),
+            drawn_at: None,
             walk_path: None,
+            coffee_in_hand: false,
             lifted: None,
         }
     }
 }
 
 impl WalkState {
-    /// Whether the leg an agent `exiting` or not passes the elevator on took
-    /// its time: one [`WalkProfile::INSTANT`] walked through no door.
-    pub(crate) fn walks_the_door(&self, exiting: bool) -> bool {
-        let leg = if exiting { &self.exit } else { &self.entry };
-        leg.as_ref()
-            .is_none_or(|leg| leg.profile != WalkProfile::INSTANT)
+    /// While the elevator at `door` is open for the agent's walk through it.
+    pub(crate) fn door_window(&self, door: Point) -> Option<DoorWindow> {
+        match (&self.exit, &self.entry) {
+            (Some(exit), _) => {
+                let walk_ms = exit.leg.profile.total_ms();
+                Some(DoorWindow::way_out(exit.started_at, walk_ms))
+            }
+            (None, Some(entry))
+                if self.lifted.is_none() && entry.leg.path.first() == Some(&door) =>
+            {
+                let walk_ms = entry.leg.profile.total_ms();
+                Some(DoorWindow::way_in(entry.started_at, walk_ms))
+            }
+            _ => None,
+        }
     }
 
     /// The agent's wander timeline.
@@ -228,28 +240,68 @@ impl WalkState {
         matches!(self.lifted, Some(Lifted::Held(_)))
     }
 
-    /// In a pointer's hand, its feet at `at`.
+    /// In a pointer's hand, its feet at `at`, which ends its trip.
     pub(crate) fn carry(&mut self, at: Point) {
         self.lifted = Some(Lifted::Held(at));
+        self.wander = WanderState::fresh();
     }
 
     /// Set down at `at`, to walk home from there.
     pub(crate) fn set_down(&mut self, at: Point) {
         self.lifted = Some(Lifted::Dropped(at));
+        // One lifted and set down between two steps was never carried.
+        self.wander = WanderState::fresh();
+    }
+
+    /// Moves its coffee as `pose` has it: into its hand at the counter, and
+    /// onto its desk as it sits there. `leaves_with_one` where it walks out with
+    /// a coffee to its name. Whether it just fetched one.
+    pub(crate) fn move_coffee(&mut self, pose: &Pose, leaves_with_one: bool) -> bool {
+        let at_counter = matches!(
+            pose,
+            Pose::AtWaypoint {
+                kind: WaypointKind::Pantry,
+                ..
+            }
+        );
+        let fetched = at_counter && !self.coffee_in_hand;
+        self.coffee_in_hand = match pose {
+            Pose::SeatedIdle | Pose::SeatedTyping => false,
+            _ => self.coffee_in_hand || at_counter || leaves_with_one,
+        };
+        fetched
     }
 
     /// On a new layout: fresh, as a floor fitted there directly finds it, but
-    /// for where a pointer holds or set it down, which is the pointer's.
+    /// for where a pointer holds or set it down, which is the pointer's, and the
+    /// coffee in its hand, which nothing else says is off its desk.
     pub(crate) fn relaid(&mut self) {
         let lifted = self.lifted.take().filter(|l| !matches!(l, Lifted::Home(_)));
         *self = Self {
             lifted,
+            coffee_in_hand: self.coffee_in_hand,
             ..Self::default()
         };
     }
 }
 
 impl WanderState {
+    /// Seated, both instants at the sentinel [`advance_wander`] bootstraps from,
+    /// so its clock starts once it next sits idle at its desk.
+    pub(crate) fn fresh() -> Self {
+        Self {
+            cycle_n: 0,
+            phase: WanderPhase::Seated,
+            phase_started_at: SystemTime::UNIX_EPOCH,
+            // Placeholder — replaced on first WalkingOut transition.
+            target: WanderTarget {
+                dest: Point { x: 0, y: 0 },
+                kind: WanderKind::Aimless,
+            },
+            last_advanced_at: SystemTime::UNIX_EPOCH,
+        }
+    }
+
     /// When the current phase began.
     #[doc(hidden)]
     pub fn phase_started_at(&self) -> SystemTime {
@@ -264,6 +316,8 @@ impl WanderState {
 }
 
 /// Advance the wander state machine by one frame for the given idle agent.
+/// Returns its draw, and the instant its dwell ends, from which its next leg is
+/// drawn: `None` while a leg is walked, and under a tier no leg takes time.
 ///
 /// Transitions run ONLY when `now > wander.last_advanced_at`; otherwise the pose
 /// is computed from the existing phase WITHOUT mutating any wander field, so a
@@ -277,9 +331,9 @@ pub(crate) fn advance_wander(
     now: SystemTime,
     layout: &SceneLayout,
     desk: HomeDesk,
-    planner: &mut Planner<'_>,
+    planner: Planner<'_>,
     walks: &mut HashMap<AgentId, WalkState>,
-) -> WanderFrame {
+) -> (Drawn, Option<SystemTime>) {
     let id = slot.agent_id;
     // Claims must be snapshotted BEFORE this agent's `&mut` — the two borrows of
     // `walks` can't overlap.
@@ -289,7 +343,7 @@ pub(crate) fn advance_wander(
     // A fresh WalkState's epoch `phase_started_at` is below any real
     // `state_started_at`; we also re-seed when the slot (re-)entered Idle after a
     // different state.
-    let is_fresh = walk.wander.phase_started_at + Duration::from_millis(1) <= slot.state_started_at;
+    let is_fresh = walk.wander.phase_started_at < slot.state_started_at;
 
     // Stale resume: advanced before, but more than a full wander cycle ago — its
     // floor was off-screen (only the current floor renders) or `now` was frozen
@@ -325,124 +379,90 @@ pub(crate) fn advance_wander(
     let elapsed_phase = crate::anim::elapsed_ms(now, walk.wander.phase_started_at);
 
     let seated_dur = seated_dwell_ms(id);
-    let dwell_dur = match walk.wander.target.kind {
+    let dwell_dur = |target: WanderTarget| match target.kind {
         WanderKind::Named { kind, .. } => dwell_ms(kind, id),
         WanderKind::Aimless => WANDER_DWELL_EST_MS,
     };
 
-    let result = match walk.wander.phase {
-        WanderPhase::Seated => {
-            if may_transition && elapsed_phase >= seated_dur {
+    // At most one transition a frame, and a leg that sets off is drawn at its start.
+    let mut drawn_ms = elapsed_phase;
+    if may_transition {
+        match &walk.wander.phase {
+            WanderPhase::Seated if elapsed_phase >= seated_dur => {
                 // None sets off under Still, its clock still keeping time.
                 if !planner.motion.motions_take_time()
                     || !takes_trip(id, walk.wander.cycle_n)
                     || layout.waypoints.is_empty()
                 {
                     walk.wander.cycle_n += 1;
-                    walk.wander.phase_started_at += Duration::from_millis(seated_dur);
                 } else {
                     let target =
                         resolve_wander_target(id, walk.wander.cycle_n, layout, desk, &claimed);
                     walk.wander.target = target;
-                    let dest = target.dest;
-                    let seat = target.kind.seat();
-
-                    let (from, chair_settle) = desk_leg_endpoint(desk, layout);
-                    walk.wander.phase = WanderPhase::WalkingOut(snapshot_leg_profile(
-                        planner,
-                        &layout.walkable,
+                    walk.wander.phase = WanderPhase::WalkingOut(planner.leg(
+                        layout,
                         id,
                         LegPlan {
-                            from,
-                            to: dest,
-                            settle: Settle::from_pair(chair_settle, seat),
+                            from: desk_leg_end(desk, layout),
+                            to: target.leg_end(),
                             intent: WalkIntent::WanderOut,
                         },
                     ));
-                    walk.wander.phase_started_at += Duration::from_millis(seated_dur);
+                    drawn_ms = 0;
                 }
+                advance_phase_clock(walk, seated_dur);
             }
-            (walk.wander.phase, LegProgress::ZERO)
-        }
-
-        WanderPhase::WalkingOut(profile) => {
-            match poll_walk_leg(&profile, elapsed_phase, may_transition) {
-                WalkLegStatus::InFlight(t) => (WanderPhase::WalkingOut(profile), t),
-                WalkLegStatus::Arrived { walk_total } => {
-                    let back = snapshot_back_profile(slot, walk, layout, desk, planner);
-                    walk.wander.phase = WanderPhase::AtWaypoint(back);
-                    advance_phase_clock(walk, walk_total);
-                    (WanderPhase::AtWaypoint(back), LegProgress::ZERO)
-                }
+            WanderPhase::WalkingOut(leg) if leg.arrived(elapsed_phase) => {
+                let walk_total = leg.profile.total_ms();
+                walk.wander.phase = WanderPhase::AtWaypoint;
+                advance_phase_clock(walk, walk_total);
             }
-        }
-
-        WanderPhase::AtWaypoint(back) => {
-            if may_transition && elapsed_phase >= dwell_dur {
-                walk.wander.phase_started_at += Duration::from_millis(dwell_dur);
-                let back = planner.timed(back);
-                if walk_arrived(&back, 0) {
+            WanderPhase::AtWaypoint if elapsed_phase >= dwell_dur(walk.wander.target) => {
+                let dwell = dwell_dur(walk.wander.target);
+                advance_phase_clock(walk, dwell);
+                let back = planner.leg(
+                    layout,
+                    id,
+                    LegPlan {
+                        from: walk.wander.target.leg_end(),
+                        to: desk_leg_end(desk, layout),
+                        intent: WalkIntent::WanderBack,
+                    },
+                );
+                drawn_ms = 0;
+                if back.arrived(drawn_ms) {
                     sit_down(walk, 0);
                 } else {
                     walk.wander.phase = WanderPhase::WalkingBack(back);
                 }
             }
-            (walk.wander.phase, LegProgress::ZERO)
-        }
-
-        WanderPhase::WalkingBack(profile) => {
-            match poll_walk_leg(&profile, elapsed_phase, may_transition) {
-                WalkLegStatus::InFlight(t) => (WanderPhase::WalkingBack(profile), t),
-                WalkLegStatus::Arrived { walk_total } => {
-                    sit_down(walk, walk_total);
-                    (WanderPhase::Seated, LegProgress::ZERO)
-                }
+            WanderPhase::WalkingBack(leg) if leg.arrived(elapsed_phase) => {
+                let walk_total = leg.profile.total_ms();
+                sit_down(walk, walk_total);
             }
+            _ => {}
         }
-    };
-
-    if may_transition {
         walk.wander.last_advanced_at = now;
     }
 
-    // `result.0` == `walk.wander.phase` in every arm, so the frame's
-    // `dest`/`kind` always describe the returned phase.
-    let (phase, progress) = result;
-    let dwell = match phase {
-        WanderPhase::Seated => Some(seated_dur),
-        WanderPhase::AtWaypoint(_) => Some(dwell_dur),
-        WanderPhase::WalkingOut(_) | WanderPhase::WalkingBack(_) => None,
-    };
-    WanderFrame {
-        phase,
-        progress,
-        dest: walk.wander.target.dest,
-        kind: walk.wander.target.kind,
-        turns_at: dwell
-            .filter(|_| planner.motion.motions_take_time())
-            .map(|ms| walk.wander.phase_started_at + Duration::from_millis(ms)),
-    }
-}
-
-enum WalkLegStatus {
-    /// Still walking: the physics progress.
-    InFlight(LegProgress),
-    /// The walk and its pause have completed; `walk_total` = `duration_ms +
-    /// pause_ms`.
-    Arrived { walk_total: u64 },
-}
-
-/// The progress/arrival check the `WalkingOut` and `WalkingBack` arms share;
-/// each arm runs its OWN divergent on-arrival cleanup.
-fn poll_walk_leg(profile: &WalkProfile, elapsed_phase: u64, may_transition: bool) -> WalkLegStatus {
-    let progress = crate::physics::walk_progress(profile, elapsed_phase);
-    if may_transition && walk_arrived(profile, elapsed_phase) {
-        WalkLegStatus::Arrived {
-            walk_total: profile.duration_ms + profile.pause_ms,
+    let target = walk.wander.target;
+    let (drawn, dwell) = match &walk.wander.phase {
+        WanderPhase::Seated => (Drawn::unrecorded(Pose::SeatedIdle), Some(seated_dur)),
+        WanderPhase::WalkingOut(leg) | WanderPhase::WalkingBack(leg) => {
+            (Drawn::walking(leg, drawn_ms), None)
         }
-    } else {
-        WalkLegStatus::InFlight(progress)
-    }
+        WanderPhase::AtWaypoint => {
+            // The RENDERED position, since a snap-back or an exit sets off from it:
+            // `dest` popped a sitter to its approach cell as it rose.
+            let at = target.kind.seat().unwrap_or(target.dest);
+            let pose = target.kind.at_pose(target.dest);
+            (Drawn::at_waypoint(pose, at), Some(dwell_dur(target)))
+        }
+    };
+    let turns_at = dwell
+        .filter(|_| planner.motion.motions_take_time())
+        .map(|ms| walk.wander.phase_started_at + Duration::from_millis(ms));
+    (drawn, turns_at)
 }
 
 /// Advance the phase clock from its CURRENT anchor — not from `now` — so the
@@ -461,164 +481,117 @@ fn sit_down(walk: &mut WalkState, walk_total: u64) {
     advance_phase_clock(walk, walk_total);
 }
 
-/// The exclusive-spot waypoints every OTHER agent on this floor is out on a trip
-/// to — the exclusion set that keeps a single-occupancy spot to one occupant.
-/// Read from the live wander targets, so it must be built BEFORE the caller
-/// takes its own `&mut WalkState`.
+/// What every OTHER agent on this floor out on a named trip claims. Read from the
+/// live wander targets, so it must be built BEFORE the caller takes its own
+/// `&mut WalkState`.
 ///
 /// Gating on **phase ≠ Seated** (not on the kind) is the honest "is this agent
 /// actually out" signal: the bootstrap / stale-resume path re-seats an agent
-/// WITHOUT touching its target. Gating on **`exclusive`** reuses the one
-/// authority for "single-occupancy destination", so a future exclusive kind
-/// inherits it; shareable waypoints are NOT claimed, since the painter's rank
-/// offset is a genuine step-aside queue there.
+/// WITHOUT touching its target. One leaving the office keeps its target too, for
+/// the seat it rises off, and claims nothing.
 fn spot_claims(walks: &HashMap<AgentId, WalkState>, exclude: AgentId) -> SpotClaims {
     let mut claims = SpotClaims::default();
     for (id, walk) in walks {
-        if *id == exclude || matches!(walk.wander.phase, WanderPhase::Seated) {
+        if *id == exclude || walk.exit.is_some() || matches!(walk.wander.phase, WanderPhase::Seated)
+        {
             continue;
         }
-        if let WanderKind::Named { wp_idx, kind, .. } = walk.wander.target.kind
-            && crate::layout::furniture_def(kind.furniture()).exclusive
-        {
-            claims.claim(wp_idx);
+        let WanderTarget { dest, kind } = walk.wander.target;
+        if let WanderKind::Named { wp_idx, kind, .. } = kind {
+            claims.claim(wp_idx, kind, dest);
         }
     }
     claims
 }
 
-/// How a walk leg extends its polyline onto a seat — a short terminal motion the
-/// A* router never plans (the seat cell may be blocked). `End` = sit down on
-/// arrival (append the seat); `Start` = stand up on departure (prepend it).
-/// The profile snapshot and the render route share it, so walk-end ≡
-/// render-feet and seat arrival/departure don't pop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Settle {
-    None,
-    End(Point),
-    Start(Point),
-    Both { start: Point, end: Point },
+pub(crate) struct LegEnd {
+    /// The cell the router's way ends at.
+    pub(crate) cell: Point,
+    /// The seat beside it the leg rises off or settles onto, a short glide the
+    /// router never plans: a seat's own cell may be blocked.
+    pub(crate) seat: Option<Point>,
 }
 
-impl Settle {
-    /// Argument order encodes direction: `start` = the seat to rise OFF
-    /// (prepended), `end` = the seat to glide ONTO (appended).
-    pub(crate) fn from_pair(start: Option<Point>, end: Option<Point>) -> Self {
-        match (start, end) {
-            (Some(start), Some(end)) => Self::Both { start, end },
-            (Some(start), None) => Self::Start(start),
-            (None, Some(end)) => Self::End(end),
-            (None, None) => Self::None,
-        }
-    }
-
-    fn start(self) -> Option<Point> {
-        match self {
-            Self::Start(start) | Self::Both { start, .. } => Some(start),
-            Self::None | Self::End(_) => None,
-        }
-    }
-
-    fn end(self) -> Option<Point> {
-        match self {
-            Self::End(end) | Self::Both { end, .. } => Some(end),
-            Self::None | Self::Start(_) => None,
-        }
+impl LegEnd {
+    pub(crate) fn standing(cell: Point) -> Self {
+        Self { cell, seat: None }
     }
 }
 
-/// One walk leg to freeze a profile for.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct LegPlan {
-    pub(crate) from: Point,
-    pub(crate) to: Point,
-    pub(crate) settle: Settle,
+    pub(crate) from: LegEnd,
+    pub(crate) to: LegEnd,
     /// Why the agent walks this leg — picks the gait.
     pub(crate) intent: WalkIntent,
 }
 
 /// What a frame plans its walk legs with.
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct Planner<'a> {
-    /// The A* router for this frame.
-    pub(crate) router: &'a mut dyn Router,
-    /// How much of the office moves.
+    pub(crate) router: &'a dyn Router,
     pub(crate) motion: Motion,
 }
 
 impl Planner<'_> {
     /// `profile` for a walk set off now: [`WalkProfile::INSTANT`] where none
     /// takes time ([`Motion::motions_take_time`]).
-    pub(crate) fn timed(&self, profile: WalkProfile) -> WalkProfile {
+    pub(crate) fn timed(self, profile: WalkProfile) -> WalkProfile {
         if self.motion.motions_take_time() {
             profile
         } else {
             WalkProfile::INSTANT
         }
     }
+
+    pub(crate) fn leg(self, layout: &SceneLayout, id: AgentId, plan: LegPlan) -> WalkLeg {
+        let LegPlan { from, to, intent } = plan;
+        let aim = jitter_aim(id, to.cell);
+        let mut path = self.router.route(layout, from.cell, to.cell, aim);
+        if let Some(seat) = from.seat.filter(|seat| path.first() != Some(seat)) {
+            path.insert(0, seat);
+        }
+        path.extend(to.seat.filter(|seat| path.last() != Some(seat)));
+        // Measured with the seats on it: a leg timed short of its path reaches
+        // its end before the figure does, which pops there.
+        let profile = walk_profile(octile_path_len(&path).max(1), intent, id);
+        WalkLeg {
+            profile: self.timed(profile),
+            path: path.into(),
+        }
+    }
+
+    pub(crate) fn one_shot(
+        self,
+        layout: &SceneLayout,
+        id: AgentId,
+        started_at: SystemTime,
+        plan: LegPlan,
+    ) -> OneShotLeg {
+        OneShotLeg {
+            started_at,
+            leg: self.leg(layout, id, plan),
+        }
+    }
 }
 
-/// Freeze the timing profile of a walk leg set off now.
-pub(crate) fn snapshot_leg_profile(
-    planner: &mut Planner<'_>,
-    mask: &WalkableMask,
-    id: AgentId,
-    leg: LegPlan,
-) -> WalkProfile {
-    let profile = routed_profile(planner, mask, id, leg);
-    planner.timed(profile)
-}
+/// Half-range (px) of the per-agent routing aim's jitter — the offset spans
+/// `-JITTER_MAX_PX..=JITTER_MAX_PX`, so the modulus span is `2*MAX+1`.
+const JITTER_MAX_PX: i32 = 4;
+const JITTER_SPAN: u64 = (2 * JITTER_MAX_PX + 1) as u64;
 
-/// `leg`'s profile as a walk that takes time. Measuring the ROUTED (not raw)
-/// polyline is load-bearing: the duration must cover the whole path or `t`
-/// reaches [`LegProgress::DONE`] before the sprite arrives and it pops.
-fn routed_profile(
-    planner: &mut Planner<'_>,
-    mask: &WalkableMask,
-    id: AgentId,
-    leg: LegPlan,
-) -> WalkProfile {
-    let path = route_jittered(planner.router, mask, id, leg.from, leg.to);
-    walk_profile(measured_leg_len(&path, leg.settle), leg.intent, id)
-}
-
-/// Freeze the WanderBack profile, untimed until the walk back sets off. The
-/// endpoint is the desk APPROACH cell
-/// (matching `seated_top_left` via the chair-glide) so there's no jump on arrival.
-fn snapshot_back_profile(
-    slot: &AgentSlot,
-    walk: &WalkState,
-    layout: &SceneLayout,
-    desk: HomeDesk,
-    planner: &mut Planner<'_>,
-) -> WalkProfile {
-    let (snap_to, chair_settle) = desk_leg_endpoint(desk, layout);
-    routed_profile(
-        planner,
-        &layout.walkable,
-        slot.agent_id,
-        LegPlan {
-            from: walk.wander.target.dest,
-            to: snap_to,
-            settle: Settle::from_pair(walk.wander.target.kind.seat(), chair_settle),
-            intent: WalkIntent::WanderBack,
-        },
-    )
-}
-
-/// Octile length of the settle segment `approach → seat`, or 0 when there is no
-/// seat, so a leg's DURATION covers the sit-down/stand-up settle too.
-pub(crate) fn settle_len(approach: Point, seat: Option<Point>) -> u32 {
-    seat.map_or(0, |s| octile_distance(approach, s))
-}
-
-/// Rendered-polyline length of a walk leg: the routed polyline plus its
-/// [`Settle`] segments, floored at 1. The profile's DURATION is derived from
-/// this so it covers the FULL rendered leg.
-pub(crate) fn measured_leg_len(route: &[Point], settle: Settle) -> u32 {
-    let start = route.first().map_or(0, |&p| settle_len(p, settle.start()));
-    let end = route.last().map_or(0, |&p| settle_len(p, settle.end()));
-    (octile_path_len(route) + start + end).max(1)
+/// Per-agent routing aim, hashed from the agent_id, so converging agents take
+/// visibly different polylines (breaks the "ant trail").
+fn jitter_aim(id: AgentId, p: Point) -> Point {
+    const Y_HASH_SHIFT: u32 = 16;
+    let h = id.raw();
+    let jx = ((h % JITTER_SPAN) as i32 - JITTER_MAX_PX) as i16;
+    let jy = (((h >> Y_HASH_SHIFT) % JITTER_SPAN) as i32 - JITTER_MAX_PX) as i16;
+    Point {
+        x: p.x.saturating_add_signed(jx),
+        y: p.y.saturating_add_signed(jy),
+    }
 }
 
 #[cfg(test)]

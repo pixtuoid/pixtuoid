@@ -904,6 +904,42 @@ fn tall_aisles_keep_appliance_art_off_workstations(placed: &mut usize) -> Vec<St
     v
 }
 
+/// Each meeting room's doormat lies in that room's own doorway: a door is
+/// centred on its wall, which a wall above can shorten, not on the room.
+#[test]
+fn a_doormat_lies_in_the_middle_of_its_doorway() {
+    use crate::layout::WALL_THICK_V;
+    let mut second_rooms = 0;
+    for &(w, h) in CENSUS_SIZES {
+        for seed in CENSUS_SEEDS {
+            let Some(l) = SceneLayout::compute(crate::layout::Viewport::full(w, h), None, seed)
+            else {
+                continue;
+            };
+            for f in l.fixtures() {
+                let FixtureKind::Doormat { room } = f.kind else {
+                    continue;
+                };
+                second_rooms += usize::from(room > 0);
+                let mat = f.visual;
+                let mid = mat.y + mat.height / 2;
+                let b = l.meeting_rooms[room].bounds;
+                assert!(
+                    l.doorways.iter().any(|d| {
+                        d.start.x == d.end.x
+                            && (d.start.x..d.start.x + WALL_THICK_V).contains(&mat.x)
+                            && (b.y..b.bottom()).contains(&mid)
+                            && u16::midpoint(d.start.y, d.end.y) == mid
+                    }),
+                    "{w}x{h} seed {seed}: room {room}'s mat {mat:?} is off its doorway in {:?}",
+                    l.doorways
+                );
+            }
+        }
+    }
+    assert!(second_rooms > 0, "the census met a second room's mat");
+}
+
 /// The pantry's entry mat lies inside the pantry's columns: a mat past them
 /// lies under the room's wall. The pantry is narrowest on the narrowest
 /// floors, so one [`CENSUS_GRID_STEP`] of widths from the floor, at every
@@ -949,8 +985,7 @@ fn the_pantry_mat_keeps_to_the_pantrys_columns() {
 /// paints under it.
 #[test]
 fn a_desk_sorts_between_a_walker_behind_it_and_one_in_front() {
-    use crate::layout::{CHARACTER_SPRITE_W, WALKING_Y_OFF};
-    use crate::sim::anchors::walking_top_left;
+    use crate::layout::{CHARACTER_SPRITE_W, UPRIGHT_Y_OFF, upright_top_left};
     let desk_at = Point { x: 40, y: 40 };
     let desk = desk_fixtures([desk_at], u16::MAX)
         .find(|f| matches!(f.kind, FixtureKind::Desk(_)))
@@ -965,7 +1000,7 @@ fn a_desk_sorts_between_a_walker_behind_it_and_one_in_front() {
             y: feet_y,
         };
         (
-            walking_top_left(feet, CHARACTER_SPRITE_W).y + WALKING_Y_OFF,
+            upright_top_left(feet, CHARACTER_SPRITE_W).y + UPRIGHT_Y_OFF,
             Layer::Character,
         )
     };

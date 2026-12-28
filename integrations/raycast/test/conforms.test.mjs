@@ -41,6 +41,8 @@ test("an outcome row's token is one the schema's enum names", () => {
 test("rowsOf returns conforming rows and throws the skew error on anything else", () => {
   const source = { id: "codex", display_name: "Codex", connected: true, cli_present: false };
   assert.deepEqual(rowsOf(JSON.stringify([source]), sourceStatus, "sources --json"), [source]);
+  const change = { id: "codex", outcome: "connected", notes: ["restart it"] };
+  assert.deepEqual(rowsOf(JSON.stringify([change]), outcomeRow, "connect --json"), [change]);
   assert.deepEqual(rowsOf("[]", outcomeRow, "connect --json"), []);
   const skew = /pixtuoid sources --json printed rows this extension can't read/;
   assert.throws(() => rowsOf("{}", sourceStatus, "sources --json"), skew);

@@ -19,8 +19,7 @@ pub fn splitmix64(z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-#[doc(hidden)]
-pub const SPLITMIX64_M1: u64 = 0xbf58_476d_1ce4_e5b9;
+const SPLITMIX64_M1: u64 = 0xbf58_476d_1ce4_e5b9;
 #[doc(hidden)]
 pub const SPLITMIX64_M2: u64 = 0x94d0_49bb_1331_11eb;
 

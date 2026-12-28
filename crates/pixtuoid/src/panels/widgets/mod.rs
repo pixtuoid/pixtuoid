@@ -179,6 +179,33 @@ fn dim_cell(f: &mut ratatui::Frame<'_>, x: u16, y: u16, bounds: Rect, top_half_o
     }
 }
 
+/// Blank the half that `area` leaves of each wide character its edges cut in
+/// two, in the character's own colours, before `area` is written.
+fn blank_cut_halves(buf: &mut ratatui::buffer::Buffer, area: Rect) {
+    let (before, after) = (area.x.wrapping_sub(1), area.right());
+    for y in area.top()..area.bottom() {
+        // Each character that may cross an edge, with the half outside.
+        for (wide, outside) in [
+            // Left whole, it would have ratatui's diff skip its second cell,
+            // the first of `area`
+            // (https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/diff.rs#L150-L173).
+            (before, before),
+            // Its second cell, bare once `area` covers the first, holds no
+            // colour: writing the character reset it
+            // (https://github.com/ratatui/ratatui/blob/ratatui-core-v0.1.2/ratatui-core/src/buffer/buffer.rs#L363-L367).
+            (after.wrapping_sub(1), after),
+        ] {
+            let style = match buf.cell((wide, y)) {
+                Some(c) if pixtuoid_scene::display::text::cells(c.symbol()) > 1 => c.style(),
+                _ => continue,
+            };
+            if let Some(half) = buf.cell_mut((outside, y)) {
+                half.set_symbol(" ").set_style(style);
+            }
+        }
+    }
+}
+
 /// Cast a flat, single-color drop shadow: the card's own silhouette darkened by one
 /// uniform [`CARD_SHADOW`] and offset `SHADOW_OFFSET` cells down-and-right. The
 /// bottom-most row of the silhouette is rendered TOP-HALF only, so the bottom shadow
@@ -202,11 +229,12 @@ fn cast_drop_shadow(f: &mut ratatui::Frame<'_>, area: Rect) {
     }
 }
 
-/// Paint the shared backing for a borderless modal card over `area`: drop shadow, `Clear`,
-/// then a solid `tooltip_bg` fill. Tooltips fill themselves in `Tooltip::card` and cast the
-/// same [`cast_drop_shadow`].
+/// Paint the shared backing for a borderless modal card over `area`: drop shadow,
+/// [`blank_cut_halves`], `Clear`, then a solid `tooltip_bg` fill. Tooltips take the same
+/// first two steps and fill themselves in `Tooltip::card`.
 fn paint_card_backing(f: &mut ratatui::Frame<'_>, area: Rect, theme: &Theme) {
     cast_drop_shadow(f, area);
+    blank_cut_halves(f.buffer_mut(), area);
     f.render_widget(Clear, area);
     f.render_widget(
         Block::default().style(Style::default().bg(to_color(theme.ui.tooltip_bg))),

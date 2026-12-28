@@ -9,7 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use pixtuoid_core::source::hermes::{HermesHomeUnresolved, hermes_home, hermes_home_inputs};
 use saphyr::{MappingOwned, ScalarOwned, YamlOwned};
 
 use crate::install::host_plugin::{self, NAME};
@@ -78,8 +79,16 @@ const PLUGIN: SentinelPlugin = SentinelPlugin {
 };
 
 fn home() -> Result<PathBuf> {
-    use pixtuoid_core::source::hermes::{hermes_home, hermes_home_inputs};
-    hermes_home().ok_or_else(|| io::home_unset("the Hermes home", &hermes_home_inputs().join("/")))
+    hermes_home().map_err(|unresolved| match unresolved {
+        HermesHomeUnresolved::NoHome => {
+            io::home_unset("the Hermes home", &hermes_home_inputs().join("/"))
+        }
+        // With the chosen profile gone, `default` is the only name `hermes profile use` takes
+        // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main_profile_recovery.py#L37-L46).
+        HermesHomeUnresolved::NoProfile(chosen) => anyhow!(
+            "Hermes is set to use the profile {chosen:?}, which does not exist; switch back with `hermes profile use default`"
+        ),
+    })
 }
 
 /// Where hermes discovers a user plugin
@@ -93,10 +102,15 @@ fn config_path() -> Result<PathBuf> {
     Ok(home()?.join("config.yaml"))
 }
 
-/// Probes the home DIR, not config.yaml: Hermes creates the home on first run but may
-/// not write config.yaml until `hermes setup`.
+/// Probes the home DIR, not config.yaml: Hermes reads a missing config.yaml as empty
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/config.py#L1669-L1671>).
 pub(crate) fn detect_installed() -> bool {
-    pixtuoid_core::source::hermes::hermes_home().is_some_and(|d| d.exists())
+    match hermes_home() {
+        Ok(home) => home.exists(),
+        // The choice was read from a home that exists, so Hermes is there.
+        Err(HermesHomeUnresolved::NoProfile(_)) => true,
+        Err(HermesHomeUnresolved::NoHome) => false,
+    }
 }
 
 /// The plugin spawns the shim by embedded path, so `_explicit` changes nothing.
@@ -139,7 +153,7 @@ fn register(config: &Path) -> Result<()> {
     let dir = plugin_dir(config)?;
     let manifest_path = dir.join(MANIFEST);
     let fresh = !manifest_path.exists();
-    let reload_due = is_registered()? || reload_pending()?;
+    let reload_due = is_registered(config)? || reload_pending()?;
     io::write_config_atomic(&manifest_path, &manifest())?;
     let registered = if reload_due {
         reload()
@@ -222,7 +236,7 @@ fn is_ours(plugin: &str) -> bool {
 }
 
 /// Read-only, so a status check starts no CLI.
-fn is_registered() -> Result<bool> {
+fn is_registered(_config: &Path) -> Result<bool> {
     let root = parse_root_mapping(&io::read_config(&config_path()?)?)?;
     let listed = root
         .get(&ystr(PLUGINS))
@@ -353,6 +367,7 @@ mod tests {
     fn is_registered_reads_hermes_own_enabled_list() {
         let home = tempfile::TempDir::new().unwrap();
         temp_env::with_var("HERMES_HOME", Some(home.path()), || {
+            let is_registered = || is_registered(&default_config_path().unwrap());
             let config = home.path().join("config.yaml");
             assert!(!is_registered().unwrap(), "no config.yaml");
             for (content, want) in [

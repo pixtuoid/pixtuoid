@@ -70,6 +70,12 @@ pub(crate) fn layout<'a>(config: &'a Path, file: &[&str]) -> Result<(&'a Path, &
     })
 }
 
+/// Whether a CLI that `recorded` where our files are loads them from a dir other than
+/// `ours`, as after pixtuoid's config dir moved. A dir gone from disk has moved.
+pub(crate) fn moved_from(recorded: &str, ours: &Path) -> Result<bool> {
+    Ok(std::fs::canonicalize(recorded).ok() != Some(std::fs::canonicalize(ours)?))
+}
+
 /// `./<plugin dir name>`, how a marketplace names a plugin dir inside its root.
 pub(crate) fn relative_source(plugin: &Path) -> Result<String> {
     let name = plugin.file_name().context("the plugin dir has no name")?;
@@ -140,7 +146,6 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
     };
     let hooks = doc.pointer(at.hooks).and_then(Value::as_object);
     let mut missing = Vec::new();
-    let mut any = false;
     let mut shim = ShimRef::Unknown;
     for ev in events {
         let entry = hooks
@@ -151,16 +156,11 @@ pub(crate) fn verify_hooks(content: &str, at: HooksAt, events: &[&str]) -> Schem
             missing.push(*ev);
             continue;
         };
-        any = true;
         if shim == ShimRef::Unknown {
             shim = entry.pointer(at.hook).map_or(ShimRef::Unknown, hook_shim);
         }
     }
-    // `assemble`'s own wording names a sentinel no plugin file carries.
-    if !any {
-        return SchemaParse::broken("the plugin file holds no pixtuoid hooks (hand-edited)");
-    }
-    assemble(&missing, any, shim, vec![])
+    assemble(&missing, shim, vec![])
 }
 
 fn hook_shim(hook: &Value) -> ShimRef {
@@ -229,23 +229,6 @@ mod tests {
                 !holds_hooks(&t.removed(), CLAUDE_SHAPE).unwrap(),
                 "{}",
                 t.name
-            );
-        }
-    }
-
-    /// A plugin file carries no sentinel, so one with no hooks must not be reported
-    /// as missing it.
-    #[test]
-    fn a_plugin_file_with_no_hooks_says_so_without_naming_a_sentinel() {
-        for content in [
-            r#"{"hooks":{"Notification":[]}}"#,
-            r#"{"hooks":{"Stop":[]}}"#,
-        ] {
-            let v = verify_hooks(content, CLAUDE_SHAPE, &["Stop"]);
-            assert_eq!(
-                v.issues,
-                ["the plugin file holds no pixtuoid hooks (hand-edited)"],
-                "{content}"
             );
         }
     }

@@ -109,8 +109,7 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
 - A green preflight is not a green PR; CI is the gate. A PR's pushes run only
   the light tier. The full tier runs in the merge queue and, but for
   `site.yml`'s `check`, on `main`
-  ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges), `ci.yml`'s
-  `full`).
+  ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges)).
 - Advisory, never gating: `just mutants`, `just bench`, `just bench-pacing`,
   CodSpeed, and `fuzz.yml`. A fuzz crash's input is its run's
   `crashes-<target>` artifact, and `just fuzz <target> <file>` replays it.
@@ -137,8 +136,8 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
 - **The open-PR cap: at most 6 open PRs across the sessions**, bots' and
   outside contributors' aside. It is the owner's cap: the runners take
   [20 jobs at once](https://docs.github.com/en/actions/reference/limits), and
-  one light-tier push needs more, so each open PR past the first lengthens
-  every push's wait.
+  one light-tier push starts nearly that many, so each open PR past the first
+  lengthens every push's wait.
   - Until a slot frees, the branch stays pushed with no PR.
 - Open a PR once its branch is ready to merge and its local review is done,
   when one is due. Never open it as a draft.

@@ -443,7 +443,8 @@ pub fn grok_home() -> PathBuf {
 /// [`crate::platform::user_home_opt`]'s; none with neither.
 pub fn user_grok_home() -> Option<PathBuf> {
     resolve_user_grok_home(
-        crate::platform::path_env(HOME_ENV),
+        crate::platform::path_env(HOME_ENV)
+            .map(|v| crate::platform::warn_if_relative_override(HOME_ENV, v)),
         crate::platform::user_home_opt(),
     )
 }
@@ -498,6 +499,16 @@ mod tests {
         assert_eq!(resolve_user_grok_home(None, None), None);
         assert_eq!(resolve_grok_home(Some(expected.clone()), cwd), expected);
         assert_eq!(resolve_grok_home(None, cwd), cwd().join(".grok"));
+    }
+
+    #[test]
+    fn a_relative_grok_home_is_warned_about() {
+        let logs = temp_env::with_var(HOME_ENV, Some("rel/grok"), || {
+            crate::test_capture::capture_logs(|| {
+                assert_eq!(user_grok_home(), Some(PathBuf::from("rel/grok")));
+            })
+        });
+        assert!(logs.contains(HOME_ENV), "{logs}");
     }
     use serde_json::json;
 

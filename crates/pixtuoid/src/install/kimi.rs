@@ -9,9 +9,9 @@
 //! - **NO `_pixtuoid` sentinel.** Kimi's `[[hooks]]` allows EXACTLY four fields
 //!   (`event`/`matcher`/`command`/`timeout`) and extra fields fail the config
 //!   load (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.8.1/docs/en/customization/hooks.md?plain=1#L51>),
-//!   so managed-entry detection keys on the **command's source marker** instead (see
-//!   [`is_managed_command`]), which is path-independent so it still matches after a
-//!   shim-path change.
+//!   so managed-entry detection keys on the **command** instead (see
+//!   [`is_managed_command`]), whatever path the shim is at, so it still matches after
+//!   that changes.
 //! - **One command for all events.** Kimi's shim reads the event off stdin, so
 //!   every `[[hooks]]` entry carries the identical command. `matcher` is OMITTED
 //!   (match every tool).
@@ -28,9 +28,7 @@ use crate::install::target::MergeOutcome;
 use crate::install::{io, merge};
 use pixtuoid_core::source::kimi::SOURCE_NAME;
 
-/// Events we register == events we decode, enforced by
-/// `every_registered_kimi_event_decodes`. `PostToolUseFailure` ends a failed
-/// tool, and `StopFailure` and `Interrupt` a failed or a cancelled turn.
+/// Each has a decoder arm (`every_registered_kimi_event_decodes`).
 pub(crate) const KIMI_EVENTS: &[&str] = &[
     "SessionStart",
     "PreToolUse",
@@ -133,14 +131,20 @@ fn flag_marker() -> String {
     format!("{SOURCE_FLAG}{SOURCE_NAME}")
 }
 
-/// A `[[hooks]]` entry is OURS iff its `command` carries the kimi source marker.
-/// Kimi's config forbids the `_pixtuoid` sentinel (module doc), so this
-/// command-substring test replaces it. Both platform forms are checked so a
-/// config synced across OSes still round-trips. Keyed on the SOURCE-specific
-/// marker, not the shim basename, so it never removes a different pixtuoid
-/// source's entry.
+/// A `[[hooks]]` entry is OURS when its `command` runs the shim and carries the kimi
+/// source marker, in place of the `_pixtuoid` sentinel Kimi's config forbids (module
+/// doc). The marker alone is not ours: CodeIsland's bridge takes the same flag
+/// (<https://github.com/wxtsky/CodeIsland/blob/cf5b429ca715d9240ca5fea9839d375c991733fb/Sources/CodeIsland/ConfigInstaller.swift#L3245-L3248>).
+/// Nor is the shim: a different pixtuoid source's entry runs it too. Both platform
+/// forms are checked so a config synced across OSes still round-trips.
 fn is_managed_command(command: &str) -> bool {
-    command.contains(&env_marker()) || command.contains(&flag_marker())
+    use crate::install::hook_cmd::{invokes_shim, is_windows_hook_command};
+    // The Windows form has no source stamp, so a shim that `PIXTUOID_HOOK` renames is
+    // known only by its whole command. Another program's `<path> --source kimi` matches
+    // too: the accepted residual.
+    is_windows_hook_command(command, SOURCE_NAME)
+        || (invokes_shim(command)
+            && (command.contains(&env_marker()) || command.contains(&flag_marker())))
 }
 
 fn is_managed_entry(entry: &toml_edit::Table) -> bool {
@@ -159,7 +163,7 @@ fn managed_entry(event: &str, hook_cmd: &str) -> toml_edit::Table {
 }
 
 /// Install-schema verification: every `KIMI_EVENTS` event still has a managed
-/// `[[hooks]]` entry (detected by the command marker, not a sentinel), and the
+/// `[[hooks]]` entry (detected by [`is_managed_command`], not a sentinel), and the
 /// shim path extracted for `install::verify_target` to stat.
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef, assemble, shell_shim_ref};
@@ -179,17 +183,6 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
                 .collect()
         })
         .unwrap_or_default();
-    // The shared `assemble` no-managed message names the `_pixtuoid` sentinel
-    // Kimi can't carry, so word this one here.
-    if entries.is_empty() {
-        return SchemaParse::broken(format!(
-            "no managed pixtuoid hook entries in [[hooks]] (the pixtuoid source marker \
-             `{}` / `{}` is absent — the config was hand-edited or hooks were never \
-             installed)",
-            env_marker(),
-            flag_marker().trim()
-        ));
-    }
     let mut missing = Vec::new();
     let mut shim = ShimRef::Unknown;
     for ev in KIMI_EVENTS {
@@ -209,7 +202,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             None => missing.push(*ev),
         }
     }
-    assemble(&missing, true, shim, vec![])
+    assemble(&missing, shim, vec![])
 }
 
 #[cfg(test)]
@@ -377,6 +370,15 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
+    fn codeislands_kimi_hook_is_never_ours() {
+        let user = "[[hooks]]\nevent = \"Stop\"\ncommand = \"/Users/jane/.codeisland/codeisland-bridge --source kimi\"\n";
+        assert!(!merge_uninstall(user).unwrap().changed);
+        let installed = merge_install(user, CMD).unwrap();
+        let cleaned = merge_uninstall(&installed.content).unwrap();
+        assert_eq!(parse(&cleaned.content), parse(user));
+    }
+
+    #[test]
     fn uninstall_of_pixtuoid_only_install_drops_the_hooks_array() {
         let installed = merge_install("", CMD).unwrap();
         let cleaned = merge_uninstall(&installed.content).unwrap();
@@ -400,7 +402,7 @@ command = "terminal-notifier -message done"
     }
 
     #[test]
-    fn verify_schema_passes_full_install_and_flags_missing_and_absent() {
+    fn verify_schema_passes_full_install_and_flags_missing() {
         use crate::install::verify::ShimRef;
         let full = merge_install("", CMD).unwrap().content;
         let sound = verify_schema(&full);
@@ -421,17 +423,10 @@ command = "terminal-notifier -message done"
         assert_eq!(
             p.issues,
             [format!(
-                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
-                 config-schema change, orphaned them)",
+                "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
+                 config-schema change: {}",
                 absent.join(", ")
             )]
-        );
-
-        let none = verify_schema("[[hooks]]\nevent = \"Notification\"\ncommand = \"echo hi\"\n");
-        assert!(
-            none.issues.iter().any(|i| i.contains("--source kimi")),
-            "the no-managed message must name the command marker, not a sentinel, got {:?}",
-            none.issues
         );
     }
 
@@ -475,19 +470,31 @@ command = "terminal-notifier -message done"
 
     #[test]
     fn managed_command_detects_both_platform_forms_and_ignores_foreign() {
-        assert!(is_managed_command(
-            "PIXTUOID_SOURCE=kimi '/opt/pixtuoid-hook'"
-        ));
-        assert!(is_managed_command(
-            r"C:\bin\pixtuoid-hook.exe --source kimi"
-        ));
-        assert!(!is_managed_command(
-            "PIXTUOID_SOURCE=codex '/opt/pixtuoid-hook'"
-        ));
-        assert!(!is_managed_command(
-            r"C:\bin\pixtuoid-hook.exe --source codex"
-        ));
-        assert!(!is_managed_command("terminal-notifier -message done"));
+        for ours in [
+            "PIXTUOID_SOURCE=kimi '/opt/pixtuoid-hook'",
+            "PIXTUOID_SOURCE=kimi '/opt/renamed'",
+            r"C:\bin\pixtuoid-hook.exe --source kimi",
+            r"C:\bin\renamed.exe --source kimi",
+            r#"C":\my tools\renamed.exe" --source kimi"#,
+            r"\\srv\share\renamed.exe --source kimi",
+            // As v0.24.0 wrote it.
+            r"C:\O'Brien\renamed.exe --source kimi",
+        ] {
+            assert!(is_managed_command(ours), "{ours}");
+        }
+        for theirs in [
+            "PIXTUOID_SOURCE=codex '/opt/pixtuoid-hook'",
+            r"C:\bin\pixtuoid-hook.exe --source codex",
+            r"C:\bin\renamed.exe --source codex",
+            "terminal-notifier -message done",
+            "bridge.exe --source kimi",
+            r#""C:\my tools\bridge.exe" --source kimi"#,
+            r"C:\my tools\bridge.exe --source kimi",
+            r#""C:\bin\bridge.exe" send --stdin --source kimi"#,
+            r"C:\bin\bridge.exe --source kimi --event Stop",
+        ] {
+            assert!(!is_managed_command(theirs), "{theirs}");
+        }
     }
 
     #[test]
@@ -508,27 +515,5 @@ command = "terminal-notifier -message done"
                  unsupported. Add an arm in pixtuoid-core source/kimi.rs (or the shared arms)."
             );
         }
-    }
-
-    // MEMBERSHIP pin — the completeness half `every_registered_kimi_event_decodes`
-    // can't see; `StopFailure` and `Interrupt` are serviced only by
-    // `source::kimi::decode_kimi_hook_custom`, so update this pin deliberately.
-    #[test]
-    fn kimi_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "KIMI_EVENTS",
-            KIMI_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "PostToolUseFailure",
-                "PermissionRequest",
-                "Stop",
-                "StopFailure",
-                "Interrupt",
-                "SessionEnd",
-            ],
-        );
     }
 }

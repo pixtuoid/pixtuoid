@@ -204,7 +204,6 @@
   file:
     - .github/actions/setup-cargo-just/action.yml
     - .github/workflows/ci-builds.yml
-    - .github/workflows/ci-lint.yml
   expected: ${{ github.ref == 'refs/heads/main' }}
   why: >-
     Every ref restores main's rust-cache, and the cache quota evicts by last
@@ -225,7 +224,6 @@
   file:
     - .github/actions/setup-cargo-just/action.yml
     - .github/workflows/ci-builds.yml
-    - .github/workflows/ci-lint.yml
   against: .github/actions/setup-cargo-just/action.yml
   why: >-
     setup-cargo-just's `prefix-key` names the namespace every Rust job restores

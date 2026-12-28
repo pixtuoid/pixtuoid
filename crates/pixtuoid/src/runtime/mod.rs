@@ -901,7 +901,7 @@ mod tests {
             &mut scene,
             AgentEvent::user_action_request(
                 asking,
-                Some("allow\r\nthis".into()),
+                Some("allow\r\nthis\tone".into()),
                 pixtuoid_core::source::RequestKeys::default(),
             ),
             now,
@@ -910,7 +910,10 @@ mod tests {
 
         let summary = summarize(&scene);
         assert!(summary.contains("running(Bash: cd a b c)"), "{summary}");
-        assert!(summary.contains("requires_action(allow this)"), "{summary}");
+        assert!(
+            summary.contains("requires_action(allow this one)"),
+            "{summary}"
+        );
     }
 
     /// A desk counts on from the floors below it; an unseated agent has none to
