@@ -1238,7 +1238,6 @@ mod recorder {
 
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
-        use pixtuoid_core::harness::plan::Argv;
         use pixtuoid_core::harness::{capture_workspace, jsonl_files_under};
         use std::collections::BTreeMap;
 
