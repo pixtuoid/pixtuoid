@@ -3,9 +3,11 @@
 //! ([`FORWARDED_AT_STAMP`](crate::source::decoder::FORWARDED_AT_STAMP)), and a
 //! transcript line no sooner than it was written and at most the watcher's
 //! `DEFAULT_POLL_INTERVAL` after, behind every line above it, since the
-//! watcher reads a file in order. A line's write stamp dates its write, or
-//! for a line with none, the stamped lines around it do; one ahead of the
-//! transcript's first stamp was written no sooner than the earliest stamp
+//! watcher reads a file in order. A read runs to the file's end, so no order
+//! has a hook between two lines one read took, not even one the listener queues
+//! while that read's events are being sent. A line's write stamp dates its
+//! write, or for a line with none, the stamped lines around it do; one ahead of
+//! the transcript's first stamp was written no sooner than the earliest stamp
 //! either stream records. By the same stamps, [`calls_after_child_end`], a
 //! corpus rule, folds a recorded run's every file to list the calls a child
 //! makes once the reducer ended it, and [`write_windows`] dates a capture's
@@ -83,15 +85,24 @@ struct Written {
 pub struct Merges {
     hooks: Vec<Written>,
     transcript: Vec<Written>,
-    /// For each transcript line, the fewest and the most hooks that can reach
-    /// the reducer before it.
-    bounds: Vec<(usize, usize)>,
+    /// Where each transcript line can land.
+    bounds: Vec<Bounds>,
     /// How many hooks precede each transcript line in the next order.
     next: Option<Vec<usize>>,
     /// What decoding counted, which every order shares.
     decoded: Driven,
     /// The last order folded, kept so the next resumes where they part.
     trail: Trail,
+}
+
+/// How many hooks can reach the reducer before one transcript line.
+#[derive(Debug)]
+struct Bounds {
+    fewest: usize,
+    most: usize,
+    /// The most a read can follow and still miss the line: past them, it was
+    /// written by then, and the read that took the line above it took it too.
+    unwritten: usize,
 }
 
 /// An order's fold, with a [`Mark`] after each of its transcript lines: the
@@ -314,35 +325,43 @@ fn written<S: Borrow<WireLine>>(
 /// For each transcript line, the fewest and the most `hooks` that can precede
 /// it: every hook stamped before it was written does, none stamped past the
 /// poll interval after it can, and neither bound may break the file's order.
-fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<(usize, usize)> {
-    let mut out: Vec<(usize, usize)> = transcript
+fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<Bounds> {
+    let mut out: Vec<Bounds> = transcript
         .iter()
         .map(|t| {
-            let most = t.until.map_or(hooks.len(), |(until, within)| {
-                let latest = until + within + DEFAULT_POLL_INTERVAL;
-                let reachable =
-                    |h: &&Written| h.at < latest || (within.is_zero() && h.at == latest);
-                hooks.iter().filter(reachable).count()
-            });
-            (hooks.iter().filter(|h| h.at < t.at).count(), most)
+            // The hooks stamped no later than `lag` past the line's write.
+            let within_lag = |lag: Duration| {
+                t.until.map_or(hooks.len(), |(until, within)| {
+                    let latest = until + within + lag;
+                    let admits =
+                        |h: &&Written| h.at < latest || (within.is_zero() && h.at == latest);
+                    hooks.iter().filter(admits).count()
+                })
+            };
+            Bounds {
+                fewest: hooks.iter().filter(|h| h.at < t.at).count(),
+                most: within_lag(DEFAULT_POLL_INTERVAL),
+                unwritten: within_lag(Duration::ZERO),
+            }
         })
         .collect();
     for i in 1..out.len() {
-        out[i].0 = out[i].0.max(out[i - 1].0);
+        out[i].fewest = out[i].fewest.max(out[i - 1].fewest);
     }
     for i in (1..out.len()).rev() {
-        out[i - 1].1 = out[i - 1].1.min(out[i].1);
+        out[i - 1].most = out[i - 1].most.min(out[i].most);
+        out[i - 1].unwritten = out[i - 1].unwritten.min(out[i].unwritten);
     }
     out
 }
 
 /// The order with every transcript line as early as `bounds` let it be, `None`
 /// when they admit none.
-fn first_order(bounds: &[(usize, usize)]) -> Option<Vec<usize>> {
+fn first_order(bounds: &[Bounds]) -> Option<Vec<usize>> {
     bounds
         .iter()
-        .all(|(lo, hi)| lo <= hi)
-        .then(|| bounds.iter().map(|&(lo, _)| lo).collect())
+        .all(|b| b.fewest <= b.most)
+        .then(|| bounds.iter().map(|b| b.fewest).collect())
 }
 
 impl Merges {
@@ -351,12 +370,13 @@ impl Merges {
     /// earliest.
     fn after(&self, order: &[usize]) -> Option<Vec<usize>> {
         let mut next = order.to_vec();
-        let k = (0..next.len())
-            .rev()
-            .find(|&k| next[k] < self.bounds[k].1)?;
+        let k = (0..next.len()).rev().find(|&k| {
+            let read_with_the_line_above = k > 0 && next[k - 1] > self.bounds[k].unwritten;
+            next[k] < self.bounds[k].most && !read_with_the_line_above
+        })?;
         next[k] += 1;
         for j in k + 1..next.len() {
-            next[j] = next[j - 1].max(self.bounds[j].0);
+            next[j] = next[j - 1].max(self.bounds[j].fewest);
         }
         Some(next)
     }
@@ -737,7 +757,7 @@ mod tests {
             let deadline = line.at + within + DEFAULT_POLL_INTERVAL;
             let hooks = [deadline - last_in, deadline - last_in + TICK]
                 .map(|at| written(at, Duration::ZERO));
-            assert_eq!(bounds(&hooks, &[line]), [(0, 1)], "{within:?}");
+            assert_eq!(bounds(&hooks, &[line])[0].most, 1, "{within:?}");
         }
     }
 
@@ -855,6 +875,32 @@ mod tests {
                 .map(|(_, l)| *l)
                 .collect();
             assert_eq!(jsonl, [0, 1], "{order:?}");
+        }
+    }
+
+    /// A hook between two lines came before the read that took the later one,
+    /// so the later one wasn't written by the read before it.
+    #[test]
+    fn a_read_takes_every_line_written_by_then() {
+        let hooks = [
+            hook("SessionStart", 1_000),
+            hook("PreToolUse", 3_000),
+            hook("PostToolUse", 5_000),
+        ];
+        let split = vec![(H, 0), (H, 1), (J, 0), (H, 2), (J, 1)];
+        let orders_with = |later: WireLine| {
+            orders(
+                drive()
+                    .merges(&hooks, &[call(2_000), later])
+                    .expect("codex merges"),
+            )
+        };
+        let written = orders_with(output(2_500));
+        assert_eq!(written.len(), 5, "{written:?}");
+        assert!(!written.contains(&split), "{written:?}");
+        // A tie may go either way.
+        for unwritten in [output(3_000), output(4_000), unstamped(&output(0))] {
+            assert!(orders_with(unwritten).contains(&split));
         }
     }
 
