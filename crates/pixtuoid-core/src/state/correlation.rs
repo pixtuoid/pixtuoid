@@ -290,8 +290,9 @@ pub(super) struct Correlation {
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
     last_gc_at: Option<SystemTime>,
-    /// When [`Correlation::gc`] last found that no agent could be heard: none is
-    /// silent from before it.
+    /// When [`Correlation::gc`] last found that the machine had slept, the process
+    /// had been stopped or the clock had been set: no agent's silence counts from
+    /// before it.
     woke_at: Option<SystemTime>,
 }
 

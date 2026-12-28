@@ -47,9 +47,9 @@ mod windows;
 ///   (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
 ///   until an update or a crash ends the iTerm2 that started it.
 pub(crate) const KNOWN_MISSES: &str = "click can no-op for an agent inside tmux, screen or \
-     Zellij, for a Codex session in its shared app-server, for a Claude Code session in the \
-     background unless the claude that moved it there still runs, or in an iTerm2 tab kept across \
-     an iTerm2 update or crash";
+     Zellij, for a Codex session in its shared app-server, or in an iTerm2 tab kept across an \
+     iTerm2 update or crash; for a Claude Code session in the background it brings forward the \
+     terminal of the claude that moved it there, if that one still runs";
 
 /// The process-tree view `ancestor_walk` needs — injected so the walk is a pure
 /// function. Deliberately BUNDLES the kernel reads (`ppid`/`start_time`) with
