@@ -1386,27 +1386,26 @@ mod tests {
     /// stands beside an approval included, and its answer leaves none.
     #[test]
     fn codexs_own_reviewer_answers_no_question() {
-        let line: fn(&mut Office) =
-            |office| office.turn_context(ROOT, "t1", &json!("on-request"), "auto_review");
-        let approval: fn(&mut Office) = |office| office.requests_approval(false, "t1");
         let asked = json!({TURN_ID: "t1", "tool_use_id": "q1",
                            "tool_name": "request_user_input", "tool_input": {}});
-        let question = |office: &mut Office| office.hook("PreToolUse", false, asked.clone());
-        let orders: [(&str, [&dyn Fn(&mut Office); 3]); 3] = [
-            ("line, question, approval", [&line, &question, &approval]),
-            ("question, approval, line", [&question, &approval, &line]),
-            ("approval, question, line", [&approval, &question, &line]),
-        ];
-        for (order, steps) in orders {
+        for order in [
+            ["line", "question", "approval"],
+            ["question", "approval", "line"],
+            ["approval", "question", "line"],
+        ] {
             let mut office = Office::new();
             office.starts_turn(ROOT, "t1");
             office.pre_uses("call-1", "t1");
-            for step in steps {
-                step(&mut office);
+            for step in order {
+                match step {
+                    "line" => office.turn_context(ROOT, "t1", &json!("on-request"), "auto_review"),
+                    "question" => office.hook("PreToolUse", false, asked.clone()),
+                    _ => office.requests_approval(false, "t1"),
+                }
             }
-            assert!(office.asks(ROOT), "{order}");
+            assert!(office.asks(ROOT), "{order:?}");
             office.hook("PostToolUse", false, asked.clone());
-            assert!(!office.asks(ROOT), "answered: {order}");
+            assert!(!office.asks(ROOT), "answered: {order:?}");
         }
     }
 
