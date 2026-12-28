@@ -435,8 +435,11 @@ mod tests {
             "PIXTUOID_SOURCE=jcode '/bin/pixtuoid-hook'".into(),
         ] {
             assert!(managed_path(&other).is_none(), "{other}");
-            let input = format!("[hooks]\nturn_start = {}\n", Value::String(other));
-            assert!(!merge_uninstall(&input).unwrap().changed);
+            let one = Value::String(other);
+            for hook in [one.clone(), Value::Array(vec![one])] {
+                let input = format!("[hooks]\nturn_start = {hook}\n");
+                assert!(!merge_uninstall(&input).unwrap().changed, "{input}");
+            }
         }
         assert!(!cmd.contains("PIXTUOID_SOURCE="));
         assert!(hook_command(std::path::Path::new("relative"), false).is_err());

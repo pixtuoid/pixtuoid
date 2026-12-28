@@ -9,7 +9,10 @@
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::panic,
-        clippy::indexing_slicing
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::print_stdout,
+        clippy::print_stderr
     )
 )]
 
@@ -34,7 +37,7 @@ const STAMP_HEADROOM: u64 = 256;
 /// `STDIN_CAP + STAMP_HEADROOM` is the daemon's pipe `IN_BUFFER_SIZE` (pinned by
 /// `tests/pipe_quota_parity.rs`), so a stamped payload can't stall the sync
 /// write; a pathological body can still exceed it and degrade to
-/// stall→watchdog→drop, never a block of CC.
+/// stall→watchdog→drop, never a block of the agent CLI.
 const STDIN_CAP: u64 = (1 << 20) - STAMP_HEADROOM;
 
 fn now_ms() -> u64 {
@@ -52,10 +55,11 @@ fn main() {
     silence_panics();
     let socket = default_socket_path();
 
-    // `args_os` + lossy, NOT `args()`: `std::env::args()` PANICS on any
-    // non-Unicode argument (legal Unix argv), dropping the event. Lossy
-    // rather than filter_map: dropping a non-UTF-8 arg would shift
-    // `--source <value>` pairing so the NEXT arg gets read as the value.
+    // `args_os` + lossy, NOT `args()`, which panics on any non-Unicode argument
+    // (https://doc.rust-lang.org/std/env/fn.args.html#panics), legal in a Unix
+    // argv, dropping the event. Lossy rather than filter_map: dropping a
+    // non-UTF-8 arg would shift `--source <value>` pairing so the NEXT arg gets
+    // read as the value.
     let args: Vec<String> = std::env::args_os()
         .map(|a| a.to_string_lossy().into_owned())
         .collect();
@@ -94,8 +98,8 @@ fn main() {
         }
     };
 
-    // Everything past here is OUR work on CC's clock — `cli_pid` walks a process
-    // table, off-thread but not free — so the bound is armed first (see
+    // Everything past here is OUR work on the agent CLI's clock — `cli_pid` walks
+    // a process table, off-thread but not free — so the bound is armed first (see
     // `arm_watchdog`).
     let Some(bound) = transport::arm_watchdog() else {
         return;
@@ -105,8 +109,8 @@ fn main() {
         enrich_payload(map, source, now_ms(), cli_pid);
     }
 
-    // Best-effort send, hard-bounded so a stuck daemon can never block CC's
-    // subprocess wait — see transport.rs.
+    // Best-effort send, hard-bounded so a stuck daemon can never block the agent
+    // CLI's wait for the shim — see transport.rs.
     let mut line = serde_json::to_vec(&payload).unwrap_or_default();
     line.push(b'\n');
     transport::send_line(&bound, &socket, &line);

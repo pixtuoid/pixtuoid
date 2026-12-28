@@ -509,7 +509,7 @@ mod tests {
                 "Empty": [],
             },
             "lint": {"Stop": []},
-            "pixtuoid": {"Stop": [{"matcher": "*", "hooks": [ours("PIXTUOID_SOURCE=antigravity '/old/pixtuoid-hook' --event Stop")]}]},
+            "pixtuoid": {"Stop": [{"matcher": "*", "hooks": [ours("PIXTUOID_SOURCE=antigravity '/old/pixtuoid-hook' --hook-event Stop")]}]},
         });
         let after = json!({
             "theme": "dark",

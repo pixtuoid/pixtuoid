@@ -3179,7 +3179,7 @@ fn connect_and_disconnect_take_every_shim_entry_out_of_the_clis_own_config() {
             (
                 &ANTIGRAVITY,
                 None,
-                serde_json::json!({ "lint": { "Stop": [user.clone()] }, "pixtuoid": { "Stop": [cc_group(serde_json::json!({ "command": "PIXTUOID_SOURCE=antigravity '/old/pixtuoid-hook' --event Stop" }))] } }),
+                serde_json::json!({ "lint": { "Stop": [user.clone()] }, "pixtuoid": { "Stop": [cc_group(serde_json::json!({ "command": "PIXTUOID_SOURCE=antigravity '/old/pixtuoid-hook' --hook-event Stop" }))] } }),
                 serde_json::json!({ "lint": { "Stop": [user.clone()] } }),
             ),
         ] {

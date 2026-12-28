@@ -104,8 +104,15 @@ pub(crate) fn windows_program(command: &str) -> String {
         .collect()
 }
 
+/// The DOS 8.3 short form of an existing path, `None` when the call fails. It
+/// can keep a metacharacter: a component with no short name comes back long,
+/// and one that already fits 8.3 is its own short name
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getshortpathnamew#remarks>;
+/// [MS-FSCC] 2.1.5.2.1 bars only space, a second `.`, non-ASCII and length,
+/// <https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/18e63b13-ba43-4f5f-a5b7-11e871b71f14>).
+/// So every consumer re-checks it.
 #[cfg(windows)]
-pub(super) fn short_path_windows(long: &str) -> Option<String> {
+pub(crate) fn short_path_windows(long: &str) -> Option<String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 

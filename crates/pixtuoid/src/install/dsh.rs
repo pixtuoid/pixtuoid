@@ -385,21 +385,23 @@ mod tests {
     /// dsh expands a leading `~` (`expandHomePath`), and a relative home names no
     /// dir the probe can find.
     #[test]
-    fn dsh_home_expands_its_tilde_and_a_relative_one_is_no_install() {
+    fn dsh_home_is_the_env_override_tilde_expanded_else_dot_dsh() {
         let home = tempfile::tempdir().unwrap();
-        temp_env::with_vars(
-            [
-                ("DSH_HOME", Some(std::path::Path::new("~/dsh"))),
-                ("HOME", Some(home.path())),
-                ("USERPROFILE", Some(home.path())),
-            ],
-            || {
-                assert_eq!(
-                    default_config_path().unwrap(),
-                    home.path().join("dsh").join("cordis.patch.yml")
-                );
-            },
-        );
+        for (set, dir) in [(Some("~/dsh"), "dsh"), (None, ".dsh")] {
+            temp_env::with_vars(
+                [
+                    ("DSH_HOME", set.map(std::path::Path::new)),
+                    ("HOME", Some(home.path())),
+                    ("USERPROFILE", Some(home.path())),
+                ],
+                || {
+                    assert_eq!(
+                        default_config_path().unwrap(),
+                        home.path().join(dir).join("cordis.patch.yml")
+                    );
+                },
+            );
+        }
         // `.` exists wherever the probe runs, so only the probe's absolute-path check keeps it out.
         temp_env::with_var("DSH_HOME", Some("."), || assert!(!detect_installed()));
     }

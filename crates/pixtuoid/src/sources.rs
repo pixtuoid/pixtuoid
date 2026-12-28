@@ -1821,7 +1821,7 @@ mod tests {
         assert!(!line.contains("sentinel"), "{line}");
     }
 
-    /// Both install outcomes read as connected: the flag flip is the real action.
+    /// Both install outcomes read as connected: either way the hooks are in place.
     #[test]
     fn a_connects_report_rides_its_line() {
         use crate::install::{InstallOutcome, InstallReport};

@@ -59,8 +59,8 @@ pub(crate) fn owner_only_create(opts: &mut OpenOptions) -> &mut OpenOptions {
 pub(crate) const HOOK_OVERRIDE_ENV: &str = "PIXTUOID_HOOK";
 
 /// The error for "no home resolves", shared by every home-anchored target.
-/// `vars` is what that target's resolver reads, so the remedy always follows
-/// the list it refers to.
+/// `vars` is each variable that alone gives that target's resolver a home, so
+/// setting any one of them is a remedy.
 pub(crate) fn home_unset(what: &str, vars: &str) -> anyhow::Error {
     anyhow!("cannot resolve {what} ({vars} unset); set one")
 }
@@ -88,10 +88,9 @@ pub(crate) fn assert_each_home_input_resolves_alone(
     }
 }
 
-/// The remedy sentence for "the shim isn't where we looked", shared by every site
-/// that offers one. It names [`HOOK_OVERRIDE_ENV`]: the `--hook-path`
-/// flag these messages used to advertise no longer exists, so clap answers it with
-/// `unexpected argument` — an error whose only remedy was itself an error.
+/// The remedy for a shim that isn't where we looked. It names [`HOOK_OVERRIDE_ENV`],
+/// not the `--hook-path` flag it once did: clap refuses that one, so the remedy was
+/// itself an error.
 pub(crate) const SHIM_LOCATE_REMEDY: &str = "install pixtuoid-hook the same way you installed \
      pixtuoid (`cargo install pixtuoid-hook` for cargo; every other channel ships both) or point \
      PIXTUOID_HOOK at an absolute path to the shim";

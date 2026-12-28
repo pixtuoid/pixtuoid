@@ -28,8 +28,9 @@ use target::{BinaryStrategy, Primary, Target};
 
 /// The idempotency sentinel stamped on every hook entry pixtuoid merges into a
 /// shared config — those targets key install/uninstall/detect on this, not the
-/// command shape. A plugin's own file is ours whole and carries none, and a host's
-/// own config is cleaned by command ([`target::HostRegistration::shim_hooks`]).
+/// command shape. Of the files pixtuoid owns whole only grok's carries it, which tells its
+/// hooks from the stub a disconnect leaves, and a host's own config is cleaned by command
+/// ([`target::HostRegistration::shim_hooks`]).
 pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 
 /// A primary [`installed_primary`] found installed, the one [`verify_target`]
@@ -76,9 +77,8 @@ fn config_mentions_us(content: &str) -> bool {
 }
 
 /// Verify that `primary` is structurally SOUND (the silent-dead check) — read-only,
-/// false-positive-free. Returns the primary's per-source verify verdict PLUS what
-/// this (the only I/O) layer adds: the shim-on-disk checks and, for an install
-/// with an issue a connect repairs, whether that connect would run.
+/// false-positive-free. Returns the primary's per-source verify verdict PLUS every
+/// check that takes I/O, which only this layer does.
 pub(crate) fn verify_target(
     t: &'static Target,
     primary: &InstalledPrimary,
@@ -245,7 +245,7 @@ fn connect_preflight(
 }
 
 /// The silent-dead class `verify_schema` is blind to — the config merge reads clean while
-/// the plugin FILES beside it that the gateway loads (the OpenClaw plugin DIR) are missing. INVARIANT
+/// the plugin FILES beside it that the CLI loads are missing. INVARIANT
 /// (#387): a NEW code-shipping path in `install_target` MUST gain a check here, UNLESS the
 /// file IS that target's owned primary — its `verify` covers it instead (the opencode
 /// plugin and the omp bridge extension are that shape).
@@ -873,7 +873,7 @@ fn write_owned_file(
         return Ok(None);
     }
     // Atomic (temp-in-dir → fsync → rename), NOT a plain `fs::write`: a torn write
-    // leaves a half-rendered plugin the gateway then fails to load.
+    // leaves a half-rendered plugin its CLI then fails to load.
     lock.write_atomic(&want)?;
     Ok(Some(replaced))
 }

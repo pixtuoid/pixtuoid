@@ -270,10 +270,8 @@ impl SourceDiagnostics {
     }
 }
 
-/// The install check runs whenever the source's target has managed hooks
-/// installed, NOT gated on the connected flag — the report must surface a stale
-/// broken install even on a disconnected source. `config` overrides the primary's path
-/// (`None` in prod) so an install-broken verdict is exercisable hermetically.
+/// `config` overrides the primary's path (`None` in prod) so an install-broken verdict
+/// is exercisable hermetically.
 pub(crate) fn diagnose(
     source: &str,
     log: &str,
@@ -746,8 +744,7 @@ impl Ink {
     }
 }
 
-/// Each query only on a real tty and a non-dumb `$TERM` (`probe_ok`): the same
-/// `color_preflight` gate `run`'s TUI preflight acts on, so the rows match `run`.
+/// `probe_ok`: stdout is a tty and `$TERM` isn't dumb, so a query can be answered.
 fn probe_terminal_caps(
     probe_ok: bool,
     look: crate::graphics::LookChoice,
