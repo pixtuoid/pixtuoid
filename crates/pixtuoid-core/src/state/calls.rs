@@ -420,7 +420,7 @@ impl PendingCall<'_> {
     }
 
     /// Whether its own turn is `turn`, or, for `None`, it has none.
-    pub(crate) fn is_in(&self, turn: Option<&TurnKey>) -> bool {
+    pub(crate) fn is_own(&self, turn: Option<&TurnKey>) -> bool {
         self.own == turn
     }
 }
@@ -526,13 +526,13 @@ impl CallLedger {
         })
     }
 
-    /// [`Self::pending`], those [in](PendingCall::is_in) `turn`.
+    /// [`Self::pending`], those whose [own](PendingCall::is_own) turn is `turn`.
     pub(crate) fn pending_in<'a>(
         &'a self,
         agent: &AgentId,
         turn: Option<&'a TurnKey>,
     ) -> impl Iterator<Item = PendingCall<'a>> + use<'a> {
-        self.pending(agent).filter(move |p| p.is_in(turn))
+        self.pending(agent).filter(move |p| p.is_own(turn))
     }
 
     /// What `agent`'s `call`'s first start showed, while it has not ended.

@@ -149,8 +149,7 @@ fn codex_requests(run: &Run) -> Vec<Request> {
 }
 
 /// Whether `step`'s line is one the spec resolves `req` by: its call's end
-/// on either channel, its turn's Stop or end, the session's, or another
-/// turn's request, which replaces it.
+/// on either channel, its turn's Stop or end, or the session's.
 fn resolves(run: &Run, req: &Request, step: &Step) -> bool {
     let v = run.line(step);
     let call = req.call.as_str();
@@ -158,7 +157,6 @@ fn resolves(run: &Run, req: &Request, step: &Step) -> bool {
         Transport::Hook => match text(v, "/hook_event_name") {
             Some("PostToolUse") => text(v, "/tool_use_id") == Some(call),
             Some("Stop") => text(v, "/turn_id") == Some(req.turn.as_str()),
-            Some("PermissionRequest") => text(v, "/turn_id") != Some(req.turn.as_str()),
             Some("SessionEnd") => true,
             _ => false,
         },

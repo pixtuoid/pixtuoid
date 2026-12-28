@@ -51,7 +51,7 @@ pub(crate) struct Raise<'a> {
 
 /// The calls a raise holds on, its members, by the strongest key its wire gives.
 #[derive(Debug, Clone)]
-enum Key {
+enum Binding {
     /// The call it names.
     Call {
         call: Arc<str>,
@@ -72,8 +72,8 @@ enum Key {
         name: Arc<str>,
         calls: Vec<Arc<str>>,
     },
-    /// Keyless: the sole pending call, if there is one.
-    Bare {
+    /// The sole pending call, if there is one, by deduction.
+    Deduced {
         call: Option<Arc<str>>,
         raised_on: Transport,
     },
@@ -82,7 +82,7 @@ enum Key {
 /// A raise no event answered yet.
 #[derive(Debug, Clone)]
 struct ActionRequest {
-    key: Key,
+    binding: Binding,
     turns: Option<CallTurns>,
     reviewer_may_decide: bool,
     reason: Option<Arc<str>>,
@@ -90,22 +90,22 @@ struct ActionRequest {
 
 impl ActionRequest {
     fn members(&self) -> &[Arc<str>] {
-        match &self.key {
-            Key::Call { call, .. } => std::slice::from_ref(call),
-            Key::Tool { calls, .. } => calls,
-            Key::Bare { call, .. } => call.as_slice(),
+        match &self.binding {
+            Binding::Call { call, .. } => std::slice::from_ref(call),
+            Binding::Tool { calls, .. } => calls,
+            Binding::Deduced { call, .. } => call.as_slice(),
         }
     }
 
     fn names_its_call(&self) -> bool {
-        matches!(self.key, Key::Call { .. })
+        matches!(self.binding, Binding::Call { .. })
     }
 
     /// Takes the pending call `p` in where the tool it names binds it.
     fn join(&mut self, p: &PendingCall<'_>) {
-        if let Key::Tool { name, calls } = &mut self.key
+        if let Binding::Tool { name, calls } = &mut self.binding
             && p.tool_name == Some(name.as_ref())
-            && p.is_in(self.turns.as_ref().map(|t| &t.own))
+            && p.is_own(self.turns.as_ref().map(|t| &t.own))
         {
             calls.push(Arc::clone(p.call));
         }
@@ -115,17 +115,17 @@ impl ActionRequest {
     /// member's end means the prompt was answered, which a parallel call's does
     /// not.
     fn release(&mut self, call: &str) -> bool {
-        match &mut self.key {
-            Key::Call {
+        match &mut self.binding {
+            Binding::Call {
                 call: named,
                 parent,
             } => **named == *call || parent.as_deref() == Some(call),
-            Key::Tool { calls, .. } => {
+            Binding::Tool { calls, .. } => {
                 let held = calls.len();
                 calls.retain(|c| **c != *call);
                 calls.len() < held && calls.is_empty()
             }
-            Key::Bare { call: held, .. } => held.take_if(|c| **c == *call).is_some(),
+            Binding::Deduced { call: held, .. } => held.take_if(|c| **c == *call).is_some(),
         }
     }
 
@@ -141,7 +141,7 @@ impl ActionRequest {
             // The other transport's copy of a queued call can land while the
             // human still decides (#951).
             Seen::Start(on) => {
-                matches!(self.key, Key::Bare { call: None, raised_on } if raised_on == on)
+                matches!(self.binding, Binding::Deduced { call: None, raised_on } if raised_on == on)
             }
             Seen::End(Some(c)) => self.release(c),
             // A subagent returning leaves its request, but answers no prompt a
@@ -154,7 +154,7 @@ impl ActionRequest {
             Seen::End(None) => !self.names_its_call(),
             Seen::TurnEnd(closing) => closing.closes(self.turns.as_ref()),
             Seen::Resolved(Resolution::Approved(c)) => {
-                matches!(&self.key, Key::Call { call, .. } if **call == **c)
+                matches!(&self.binding, Binding::Call { call, .. } if **call == **c)
             }
             Seen::Resolved(Resolution::Turn(k)) => is_own(k),
             Seen::Resolved(Resolution::Reviewer(k)) => self.reviewer_may_decide && is_own(k),
@@ -196,12 +196,12 @@ impl ActionRequests {
             });
         }
         let reason = raise.reason.map(Arc::from);
-        let key = match (raise.call, raise.tool_name) {
-            (Some(call), _) => Key::Call {
+        let binding = match (raise.call, raise.tool_name) {
+            (Some(call), _) => Binding::Call {
                 call: Arc::from(call),
                 parent: raise.parent.map(Arc::from),
             },
-            (None, Some(name)) => Key::Tool {
+            (None, Some(name)) => Binding::Tool {
                 name: Arc::from(name),
                 calls: Vec::new(),
             },
@@ -214,21 +214,21 @@ impl ActionRequests {
                     newest.reason = reason;
                     return;
                 }
-                // A deduction, not a key, so it draws only from the calls seen on
-                // its transport: the other's copy of a queued call can land while
-                // the human still decides (#951).
+                // Deduced, so it draws only from the calls seen on its transport:
+                // the other's copy of a queued call can land while the human still
+                // decides (#951).
                 let own = raise.turns.map(|t| &t.own);
                 let mut seen_here = calls.pending_in(&id, own).filter(|p| p.seen_on(raise.from));
                 let first = seen_here.next();
                 let sole = first.filter(|_| seen_here.next().is_none());
-                Key::Bare {
+                Binding::Deduced {
                     call: sole.map(|p| Arc::clone(p.call)),
                     raised_on: raise.from,
                 }
             }
         };
         let mut req = ActionRequest {
-            key,
+            binding,
             turns: raise.turns.cloned(),
             reviewer_may_decide: raise.reviewer_may_decide,
             reason,
@@ -509,10 +509,10 @@ mod tests {
     /// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/orchestrator.rs#L445-L503>).
     #[test]
     fn a_second_signal_for_a_waiting_call_adds_no_wait() {
-        let (bare, tool) = (raise(None, None, HOOK), raise(None, Some("Bash"), HOOK));
+        let (keyless, tool) = (raise(None, None, HOOK), raise(None, Some("Bash"), HOOK));
         let named = raise(Some("a"), Some("Bash"), HOOK);
         for (first, second) in [
-            (tool, bare),
+            (tool, keyless),
             (tool, tool),
             (named, named),
             (tool, named),
@@ -710,7 +710,7 @@ mod tests {
                 true,
             ),
             (
-                "a turnless request, a keyed end",
+                "a turnless request, the end of a turn that started",
                 bound(),
                 own.seen(),
                 false,
@@ -771,7 +771,7 @@ mod tests {
                 false,
             ),
             (
-                "a child under a bare prompt",
+                "a child under a keyless prompt",
                 keyless(),
                 Seen::ChildResumed(&none),
                 true,
