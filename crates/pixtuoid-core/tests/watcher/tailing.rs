@@ -265,7 +265,7 @@ async fn a_moved_copilot_session_goes_by_its_new_folder() {
         "data": { "cwd": "/work/new" }
     });
     append(&transcript, &format!("{moved}\n"));
-    live.until("the move", |ev| matches!(ev, AgentEvent::Folder { .. }))
+    live.until("the move", |ev| matches!(ev, AgentEvent::Cwd { .. }))
         .await;
     assert_eq!(goes_by(&live), new, "the move");
 
@@ -329,7 +329,7 @@ async fn a_codex_session_resumed_elsewhere_goes_by_the_folder_it_runs_in() {
         &path,
         &format!("{}\n", codex_settings_line(UUID, "/work/b")),
     );
-    fold.until("the resume", |ev| matches!(ev, AgentEvent::Folder { .. }))
+    fold.until("the resume", |ev| matches!(ev, AgentEvent::Cwd { .. }))
         .await;
     let slot = &fold.scene.agents[&AgentId::from_parts("codex", UUID)];
     let got = (&*slot.cwd, &*slot.label);
@@ -438,7 +438,7 @@ async fn a_claude_code_session_goes_by_the_last_folder_it_moved_to() {
         let folder = Path::new("/work").join(to);
         live.until(
             "a move",
-            |e| matches!(e, AgentEvent::Folder { cwd, .. } if *cwd == folder),
+            |e| matches!(e, AgentEvent::Cwd { cwd, .. } if *cwd == folder),
         )
         .await;
         let want = (folder, format!("cc·{to}"));

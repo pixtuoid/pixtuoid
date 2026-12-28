@@ -247,7 +247,7 @@ pub(crate) fn decode_copilot_line(
             let id = copilot_id_from_path(Path::new(transcript_path));
             let start = root_start(root, source, &id, data);
             // A session moved before it was resumed: its file opens on the old folder.
-            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Folder {
+            let moved = extract_copilot_cwd(&v).map(|cwd| AgentEvent::Cwd {
                 agent_id: root,
                 cwd,
             });
@@ -260,7 +260,7 @@ pub(crate) fn decode_copilot_line(
         SESSION_CONTEXT_CHANGED => required(source, SESSION_CONTEXT_CHANGED, "cwd", |k| {
             non_empty(data?.as_object()?, k)
         })
-        .map(|cwd| AgentEvent::Folder {
+        .map(|cwd| AgentEvent::Cwd {
             agent_id: root,
             cwd: cwd.into(),
         })
@@ -584,7 +584,7 @@ mod tests {
                     parent_id,
                     ..
                 },
-                AgentEvent::Folder { cwd: moved, .. },
+                AgentEvent::Cwd { cwd: moved, .. },
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(session_id, "65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3");
@@ -602,7 +602,7 @@ mod tests {
             r#"{"type":"session.context_changed","data":{"cwd":""}}"#,
             r#"{"type":"session.resume","data":{"context":{"cwd":""}}}"#,
         ] {
-            let moves = |ev: &AgentEvent| matches!(ev, AgentEvent::Folder { .. });
+            let moves = |ev: &AgentEvent| matches!(ev, AgentEvent::Cwd { .. });
             let events = decode(line);
             assert!(!events.iter().any(moves), "{line}: {events:?}");
         }

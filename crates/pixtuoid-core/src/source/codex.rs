@@ -355,7 +355,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
     // are `sub_id` (`codex-rs/core/src/tasks/mod.rs:848-850` at rust-v0.164.0).
     let turn = || payload.and_then(|p| turn_of(p, inner));
     let folder = |of: &Map<String, Value>, line: &str| {
-        required(SOURCE_NAME, line, "cwd", |k| non_empty(of, k)).map(|cwd| AgentEvent::Folder {
+        required(SOURCE_NAME, line, "cwd", |k| non_empty(of, k)).map(|cwd| AgentEvent::Cwd {
             agent_id,
             cwd: cwd.into(),
         })
@@ -467,7 +467,7 @@ pub(crate) fn decode_codex_line(transcript_path: &str, source: &str, v: Value) -
 /// codex's code-mode tool: a JavaScript cell whose nested calls run inside it,
 /// so the cell is the item (`codex-rs/code-mode-protocol/src/lib.rs:54` at
 /// rust-v0.164.0).
-const CODE_MODE_TOOL: &str = "exec";
+pub(crate) const CODE_MODE_TOOL: &str = "exec";
 
 /// Where a code-mode cell finds its nested tools, each named by a JavaScript
 /// identifier (`codex-rs/code-mode-protocol/src/description.rs:25` at

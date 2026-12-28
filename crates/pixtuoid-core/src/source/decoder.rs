@@ -314,7 +314,7 @@ pub(crate) fn cwd_basename_label(prefix: &str, cwd: &Path) -> Option<String> {
 }
 
 /// The registered 2-char display prefix for `source`, or the raw source name
-/// when it has no row — the single authority, so no deriver hardcodes a prefix
+/// when it has no row — the single authority, so no label hardcodes a prefix
 /// that could drift from the registry.
 pub(crate) fn label_prefix_for(source: &str) -> &str {
     crate::source::registry::descriptor_for(source)
@@ -397,8 +397,8 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
         | "pwsh"
         | "shell"
         | "terminal"
-        // Codex's code mode, whose commands run inside it (`codex::CODE_MODE_TOOL`).
-        | "exec"
+        // Codex's code mode, whose commands run inside it.
+        | crate::source::codex::CODE_MODE_TOOL
         | "exec_command"
         | "monitor"
         | "terminal_run"
@@ -981,7 +981,7 @@ pub(crate) fn subagent_start(
 /// worse desk starvation than the gap. A fleet agent registers on its `SubagentStart`
 /// and ends on its run's journal record
 /// ([`classify_path`](crate::source::claude_code::classify_path)).
-const DISPATCH_TOOL: &str = "Agent";
+pub(crate) const DISPATCH_TOOL: &str = "Agent";
 
 /// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
 /// the PRESENCE of a `subagent_type` input field — presence, not value, so a renamed
@@ -1737,7 +1737,7 @@ mod tests {
             ("/", "cx"),
             ("", "cx"),
         ] {
-            let got = crate::state::SlotLabel::from_folder_or_prefix("codex", Path::new(cwd));
+            let got = crate::state::SlotLabel::from_cwd_or_prefix("codex", Path::new(cwd));
             assert_eq!(&*got, want, "{cwd:?}");
         }
     }
@@ -1908,7 +1908,7 @@ mod tests {
             ("search_replace", ToolKind::Edit),
             ("ast_edit", ToolKind::Edit),
             ("delete_range", ToolKind::Edit),
-            ("exec", ToolKind::Bash),
+            (crate::source::codex::CODE_MODE_TOOL, ToolKind::Bash),
             ("str_replace_editor", ToolKind::Edit),
             ("find", ToolKind::Search),
             ("view_image", ToolKind::Other),

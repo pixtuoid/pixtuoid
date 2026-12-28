@@ -1002,13 +1002,13 @@ pub const pixtuoid_core::source::reasonix::SOURCE_NAME: &str
 pub pixtuoid_core::source::AgentEvent::Backlog
 pub pixtuoid_core::source::AgentEvent::Backlog::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Backlog::replaying: bool
+pub pixtuoid_core::source::AgentEvent::Cwd
+pub pixtuoid_core::source::AgentEvent::Cwd::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::source::AgentEvent::Cwd::cwd: std::path::PathBuf
 pub pixtuoid_core::source::AgentEvent::Dispatched
 pub pixtuoid_core::source::AgentEvent::Dispatched::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Dispatched::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Dispatched::tool_use_id: alloc::string::String
-pub pixtuoid_core::source::AgentEvent::Folder
-pub pixtuoid_core::source::AgentEvent::Folder::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::source::AgentEvent::Folder::cwd: std::path::PathBuf
 pub pixtuoid_core::source::AgentEvent::Identity
 pub pixtuoid_core::source::AgentEvent::Identity::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::source::AgentEvent::Identity::cwd: core::option::Option<std::path::PathBuf>
@@ -1672,7 +1672,7 @@ impl<'a> core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::ScopeTre
 pub struct pixtuoid_core::state::SlotLabel
 impl pixtuoid_core::state::SlotLabel
 pub const pixtuoid_core::state::SlotLabel::SEP: char
-pub fn pixtuoid_core::state::SlotLabel::from_folder_or_prefix(&str, &std::path::Path) -> Self
+pub fn pixtuoid_core::state::SlotLabel::from_cwd_or_prefix(&str, &std::path::Path) -> Self
 pub fn pixtuoid_core::state::SlotLabel::text(&self) -> alloc::rcs::arc::Arc<str>
 impl core::clone::Clone for pixtuoid_core::state::SlotLabel
 pub fn pixtuoid_core::state::SlotLabel::clone(&self) -> Self
@@ -1807,13 +1807,13 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::ActivityStat
 pub pixtuoid_core::AgentEvent::Backlog
 pub pixtuoid_core::AgentEvent::Backlog::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Backlog::replaying: bool
+pub pixtuoid_core::AgentEvent::Cwd
+pub pixtuoid_core::AgentEvent::Cwd::agent_id: pixtuoid_core::id::AgentId
+pub pixtuoid_core::AgentEvent::Cwd::cwd: std::path::PathBuf
 pub pixtuoid_core::AgentEvent::Dispatched
 pub pixtuoid_core::AgentEvent::Dispatched::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Dispatched::parent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Dispatched::tool_use_id: alloc::string::String
-pub pixtuoid_core::AgentEvent::Folder
-pub pixtuoid_core::AgentEvent::Folder::agent_id: pixtuoid_core::id::AgentId
-pub pixtuoid_core::AgentEvent::Folder::cwd: std::path::PathBuf
 pub pixtuoid_core::AgentEvent::Identity
 pub pixtuoid_core::AgentEvent::Identity::agent_id: pixtuoid_core::id::AgentId
 pub pixtuoid_core::AgentEvent::Identity::cwd: core::option::Option<std::path::PathBuf>
@@ -2179,7 +2179,7 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_core::state::SceneState
 pub struct pixtuoid_core::SlotLabel
 impl pixtuoid_core::state::SlotLabel
 pub const pixtuoid_core::state::SlotLabel::SEP: char
-pub fn pixtuoid_core::state::SlotLabel::from_folder_or_prefix(&str, &std::path::Path) -> Self
+pub fn pixtuoid_core::state::SlotLabel::from_cwd_or_prefix(&str, &std::path::Path) -> Self
 pub fn pixtuoid_core::state::SlotLabel::text(&self) -> alloc::rcs::arc::Arc<str>
 impl core::clone::Clone for pixtuoid_core::state::SlotLabel
 pub fn pixtuoid_core::state::SlotLabel::clone(&self) -> Self

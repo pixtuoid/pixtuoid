@@ -1018,7 +1018,7 @@ fn a_new_folder_renames_only_a_desk_its_folder_named() {
         let mut r = Reducer::new();
         let id = AgentId::from_parts("claude-code", "sess");
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-        let moved = AgentEvent::Folder {
+        let moved = AgentEvent::Cwd {
             agent_id: id,
             cwd: PathBuf::from(to),
         };
@@ -1067,7 +1067,7 @@ fn a_session_told_the_folder_it_is_in_stays_as_it_registered() {
         parent_id: None,
     };
     r.apply(&mut scene, start, t0, Transport::Jsonl);
-    let folder = AgentEvent::Folder {
+    let folder = AgentEvent::Cwd {
         agent_id: id,
         cwd: root,
     };
@@ -1092,7 +1092,7 @@ fn a_ghost_told_it_is_in_the_root_folder_stays_in_the_early_reap() {
         parent_id: None,
     };
     r.apply(&mut scene, start, t0, Transport::Jsonl);
-    let folder = AgentEvent::Folder {
+    let folder = AgentEvent::Cwd {
         agent_id: id,
         cwd: PathBuf::from("/"),
     };

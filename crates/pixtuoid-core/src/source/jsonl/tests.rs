@@ -2557,9 +2557,7 @@ fn cc_decoders() -> SourceDecoders {
 fn folders(events: &[(Transport, AgentEvent)]) -> Vec<PathBuf> {
     (events.iter())
         .filter_map(|(_, e)| match e {
-            AgentEvent::SessionStart { cwd, .. } | AgentEvent::Folder { cwd, .. } => {
-                Some(cwd.clone())
-            }
+            AgentEvent::SessionStart { cwd, .. } | AgentEvent::Cwd { cwd, .. } => Some(cwd.clone()),
             _ => None,
         })
         .collect()
@@ -2585,6 +2583,30 @@ async fn a_read_that_registers_sends_no_folder_it_left() {
     )
     .await;
     assert_eq!(folders(&events), [Path::new("/"); 2], "{events:?}");
+}
+
+/// A read of sidecar lines alone sends no registration, so the folder one names
+/// goes out by itself: a hook can have made the desk already.
+#[tokio::test]
+async fn a_read_that_sends_no_registration_sends_the_folder_it_names() {
+    let decoders = SourceDecoders {
+        activity_recency: crate::source::claude_code::cc_activity_recency,
+        ..cc_decoders()
+    };
+    let moved =
+        |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to}).to_string() + "\n";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc.jsonl");
+    let (cursors, seen) = Default::default();
+    let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
+    tokio::fs::write(&path, moved("/work/a")).await.unwrap();
+    let gated = walk().await;
+    assert!(gated.is_empty(), "{gated:?}");
+
+    let both = moved("/work/a") + &moved("/work/b");
+    tokio::fs::write(&path, both).await.unwrap();
+    let events = walk().await;
+    assert_eq!(folders(&events), [Path::new("/work/b")], "{events:?}");
 }
 
 /// A move buried in a skip is re-emitted, and the path's every registration
@@ -4862,7 +4884,7 @@ mod backlog {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Sent {
         Start,
-        Folder,
+        Cwd,
         Rename,
         Hint,
         Usage,
@@ -4871,12 +4893,12 @@ mod backlog {
         Opens,
         Closes,
     }
-    use Sent::{Closes, End, Folder, Hint, Opens, Rename, Start, Tool, Usage};
+    use Sent::{Closes, Cwd, End, Hint, Opens, Rename, Start, Tool, Usage};
 
     fn sent(event: &AgentEvent) -> Sent {
         match event {
             AgentEvent::SessionStart { .. } => Start,
-            AgentEvent::Folder { .. } => Folder,
+            AgentEvent::Cwd { .. } => Cwd,
             AgentEvent::Rename { .. } => Rename,
             AgentEvent::LabelHint { .. } => Hint,
             AgentEvent::Usage { .. } => Usage,
@@ -5100,8 +5122,8 @@ mod backlog {
     /// A scan replays any directory but `RootRead::last`.
     #[tokio::test]
     async fn a_scan_replays_a_root_the_last_scan_did_not_list() {
-        const REPLAYED: &[Sent] = &[Start, Folder, Rename, Closes, Usage, Tool, Opens];
-        const LIVE: &[Sent] = &[Start, Folder, Rename, Opens, Usage, Tool];
+        const REPLAYED: &[Sent] = &[Start, Cwd, Rename, Closes, Usage, Tool, Opens];
+        const LIVE: &[Sent] = &[Start, Cwd, Rename, Opens, Usage, Tool];
         let mut root = Root::absent();
         assert_eq!(root.scan().await, [], "absent");
         root.replaced_by("a.jsonl");
@@ -5162,7 +5184,7 @@ mod backlog {
                     (
                         Append(WORK),
                         Walk,
-                        &[Start, Folder, Rename, Opens, Usage, Tool],
+                        &[Start, Cwd, Rename, Opens, Usage, Tool],
                     ),
                     (Append(USAGE), Walk, &[Opens, Usage]),
                     (Rewrite(TOOL_THEN_END), Walk, &[Closes, Tool, End, Opens]),
@@ -5174,9 +5196,9 @@ mod backlog {
                     (
                         Append(WORK),
                         Boot,
-                        &[Start, Folder, Rename, Closes, Usage, Tool, Opens],
+                        &[Start, Cwd, Rename, Closes, Usage, Tool, Opens],
                     ),
-                    (Append(TOOL), Walk, &[Start, Folder, Hint, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Cwd, Hint, Opens, Tool]),
                 ],
             ),
             (
@@ -5184,7 +5206,7 @@ mod backlog {
                 &[(
                     Append(WORK),
                     Walk,
-                    &[Start, Folder, Rename, Opens, Usage, Tool],
+                    &[Start, Cwd, Rename, Opens, Usage, Tool],
                 )],
             ),
             (
@@ -5192,7 +5214,7 @@ mod backlog {
                  set with every transcript on disk, and opens at its first later read",
                 &[
                     (History, Boot, &[]),
-                    (Append(TOOL), Walk, &[Start, Folder, Rename, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Cwd, Rename, Opens, Tool]),
                 ],
             ),
             (
@@ -5201,20 +5223,20 @@ mod backlog {
                     (
                         Append(WORK),
                         Walk,
-                        &[Start, Folder, Rename, Opens, Usage, Tool],
+                        &[Start, Cwd, Rename, Opens, Usage, Tool],
                     ),
                     (
                         Rewrite(TOOL),
                         Walk,
-                        &[Start, Folder, Hint, Closes, Tool, Opens],
+                        &[Start, Cwd, Hint, Closes, Tool, Opens],
                     ),
-                    (Append(TOOL), Walk, &[Start, Folder, Hint, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Cwd, Hint, Opens, Tool]),
                 ],
             ),
             (
                 "a rewrite read after its truncation still replays",
                 &[
-                    (Append(USAGE), Walk, &[Start, Folder, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Cwd, Rename, Opens, Usage]),
                     (Rewrite(""), Walk, &[]),
                     (Rewrite(USAGE), Walk, &[Closes, Usage, Opens]),
                 ],
@@ -5223,25 +5245,25 @@ mod backlog {
                 "a revouch replays between a close and an open",
                 &[
                     (History, Scan, &[]),
-                    (Vouch, Scan, &[Start, Folder, Rename, Closes, Usage, Opens]),
+                    (Vouch, Scan, &[Start, Cwd, Rename, Closes, Usage, Opens]),
                 ],
             ),
             (
                 "an ended session opens again on the append that revives it",
                 &[
-                    (Append(USAGE), Walk, &[Start, Folder, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Cwd, Rename, Opens, Usage]),
                     (Append(END), Walk, &[Opens, End]),
-                    (Append(TOOL), Walk, &[Start, Folder, Rename, Opens, Tool]),
+                    (Append(TOOL), Walk, &[Start, Cwd, Rename, Opens, Tool]),
                 ],
             ),
             (
                 "a life after its own end in one read opens again after it registers again",
                 &[
-                    (Append(USAGE), Walk, &[Start, Folder, Rename, Opens, Usage]),
+                    (Append(USAGE), Walk, &[Start, Cwd, Rename, Opens, Usage]),
                     (
                         Append(END_THEN_TOOL),
                         Walk,
-                        &[Opens, End, Start, Folder, Rename, Opens, Tool],
+                        &[Opens, End, Start, Cwd, Rename, Opens, Tool],
                     ),
                 ],
             ),

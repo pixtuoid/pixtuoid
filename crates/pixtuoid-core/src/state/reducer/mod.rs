@@ -537,7 +537,7 @@ impl Reducer {
                     slot.model = Some(Arc::from(model));
                 }
             }
-            AgentEvent::Folder { agent_id, cwd } => {
+            AgentEvent::Cwd { agent_id, cwd } => {
                 if let Some(slot) = scene.agents.get_mut(&agent_id) {
                     self.move_slot(slot, &cwd);
                 }
@@ -1422,7 +1422,7 @@ impl Reducer {
     /// established one.
     fn backfill_cwd(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
         if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
-            && crate::state::SlotLabel::from_folder(&slot.source, cwd).is_some()
+            && crate::state::SlotLabel::from_cwd(&slot.source, cwd).is_some()
         {
             self.move_slot(slot, cwd);
         }
@@ -1435,7 +1435,7 @@ impl Reducer {
         if *slot.cwd == *cwd {
             return;
         }
-        let named = crate::state::SlotLabel::from_folder(&slot.source, cwd);
+        let named = crate::state::SlotLabel::from_cwd(&slot.source, cwd);
         // `/` names nothing, so it says no more of whether the session is a
         // ghost: the sweep stays as it was.
         slot.unknown_cwd &= named.is_none();
@@ -1484,7 +1484,7 @@ impl Reducer {
             session_id,
             cwd,
         } = ctx;
-        let named = crate::state::SlotLabel::from_folder(source, cwd);
+        let named = crate::state::SlotLabel::from_cwd(source, cwd);
         let has_cwd = named.is_some();
         let label = named.unwrap_or_else(|| self.next_placeholder(source));
         // Same-cwd sessions are disambiguated at render time, not with a `·xxxx`.

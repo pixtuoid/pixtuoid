@@ -465,8 +465,8 @@ fn ag_planner_response_keys_each_call_on_the_step_it_runs_as() {
         "source": "MODEL",
         "type": "PLANNER_RESPONSE",
         "tool_calls": [
-            { "name": "list_dir", "args": { "DirectoryPath": "\"/repo/src\"" } },
-            { "name": "read_file", "args": { "AbsolutePath": "\"/repo/README.md\"" } }
+            { "name": "run_command", "args": { "CommandLine": "\"ls /repo/src\"" } },
+            { "name": "read_file", "args": { "Path": "\"/repo/README.md\"" } }
         ]
     });
     let events = antigravity::decode_ag_line(transcript, "antigravity", v);

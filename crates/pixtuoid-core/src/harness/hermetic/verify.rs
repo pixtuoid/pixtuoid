@@ -973,13 +973,22 @@ fn tool_run(
     reached: &[Reach],
     findings: &mut Vec<(Label, String)>,
 ) {
-    let mut kinds = events.iter().filter_map(|e| match e {
-        AgentEvent::ToolUseStart { detail, .. } => detail.as_ref().map(ToolDetail::kind),
-        _ => None,
-    });
+    let started: Vec<&ToolDetail> = (events.iter())
+        .filter_map(|e| match e {
+            AgentEvent::ToolUseStart { detail, .. } => detail.as_ref(),
+            _ => None,
+        })
+        .collect();
+    // `?` is the decoders' word for a tool its line doesn't name.
+    if (started.iter()).all(|d| d.tool().trim().is_empty() || d.tool() == "?") {
+        findings.push((
+            Label::Fail,
+            "no tool start decoded with a detail naming the tool".into(),
+        ));
+    }
     // Only `tool-run` is sure to run a tool of the CLI's own: grok's
     // `tool-error` calls one no server has.
-    if scenario == "tool-run" && kinds.all(|kind| kind == ToolKind::Other) {
+    if scenario == "tool-run" && started.iter().all(|d| d.kind() == ToolKind::Other) {
         findings.push((
             Label::Fail,
             "no tool start decoded of a kind the desk shows (`decoder::tool_kind`)".into(),
@@ -1833,7 +1842,7 @@ mod tests {
     const GK_ERROR_SCENE: &str =
         "agents=[gk\u{b7}proj@0:running(hermetic__probe)]\nagents=[] daemons=[]\n";
     const AG_SCENE: &str =
-        "agents=[ag\u{b7}proj@0:running(view_file: NOTE.txt)]\nagents=[] daemons=[]\n";
+        "agents=[ag\u{b7}proj@0:running(read_file: NOTE.txt)]\nagents=[] daemons=[]\n";
     const GK_DELEGATE_SCENE: &str = "agents=[gk\u{b7}proj@0:running(Delegating), \
                                      Read the note@1:running(read_file)]\nagents=[] daemons=[]\n";
     const RX_DELEGATE_SCENE: &str = "agents=[rx\u{b7}proj@0:running(Delegating), \
@@ -3221,6 +3230,20 @@ mod tests {
             "{:?}",
             v.findings()
         );
+    }
+
+    #[test]
+    fn a_tool_run_of_any_name_whose_tool_has_no_name_fails() {
+        let agent_id = AgentId::from_parts("grok", "session");
+        for (tool, named) in [("hermetic__probe", true), ("", false), ("?", false)] {
+            let events = [
+                AgentEvent::tool_use_start(agent_id, Some("call_1".into()), Some(tool.into())),
+                AgentEvent::turn_end(agent_id),
+            ];
+            let mut findings = Vec::new();
+            tool_run("tool-error", &events, &[Reach::Running], &mut findings);
+            assert_eq!(findings.is_empty(), named, "{tool:?}: {findings:?}");
+        }
     }
 
     #[test]

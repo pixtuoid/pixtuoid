@@ -541,7 +541,8 @@ pub(super) async fn walk_jsonl(
         // head carries: Codex's `session_meta` cwd and parent, and the title.
         // Without them the revive registers empty-cwd onto the short reap, or a
         // child as a root.
-        let head = (registers && !sidecar_only).then_some(async {
+        let sends = registers && !sidecar_only;
+        let head = sends.then_some(async {
             let extract = cwd_extractor_for(source);
             let parent = parent_extractor_for(source);
             let read = extract_head_fields(new_bytes, extract, None, parent);
@@ -561,7 +562,7 @@ pub(super) async fn walk_jsonl(
             AgentEvent::SessionStart { .. } => registers,
             // The registration said the last folder, and the ones before it
             // would take the desk back through them.
-            AgentEvent::Folder { .. } => !registers,
+            AgentEvent::Cwd { .. } => !sends,
             _ => true,
         });
         let ended = verdict == Some(Life::Ended);
@@ -631,11 +632,11 @@ pub(super) async fn park_if_truncated_below_cursor(path: &Path, ctx: &WatchCtx<'
     }
 }
 
-/// `head` is `Some` when the read registers: send `path`'s registration, the one
-/// its first sight claimed, else one resolved from `head`, awaited only then.
-/// Either way the claim takes in what the read `said`. Shared by the normal
-/// tail-read path and the oversized path so the two emit IDENTICAL events from
-/// one place.
+/// Send `path`'s registration when `head` is `Some`: the one its first sight
+/// claimed, else one resolved from `head`, awaited only then. A read of sidecar
+/// lines alone passes `None` even where it registers. Either way the claim takes
+/// in what the read `said`. Shared by the normal tail-read path and the oversized
+/// path so the two emit IDENTICAL events from one place.
 async fn emit_registration(
     path: &Path,
     decoders: SourceDecoders,
@@ -646,7 +647,7 @@ async fn emit_registration(
     let WatchCtx {
         source, seen, tx, ..
     } = ctx;
-    let registers = head.is_some();
+    let sends = head.is_some();
     let claimed = matches!(seen.lock().await.get(path), Some(Sight::Claimed(_)));
     if let Some(head) = head
         && !claimed
@@ -671,12 +672,12 @@ async fn emit_registration(
     // read ends on, not through its head's.
     let registration = match seen.lock().await.get_mut(path) {
         Some(Sight::Claimed(registration)) => {
-            registration.follow(said);
+            registration.take_in(said);
             registration.clone()
         }
         _ => return,
     };
-    if !registers {
+    if !sends {
         return;
     }
     let agent_id = registration.start.agent_id();
@@ -782,7 +783,7 @@ async fn rescan_skipped_tail(
     let mut pending: Vec<(String, AgentEvent)> = Vec::new();
     let mut last_bracket = None;
     let mut last_ultracode = None;
-    let mut last_folder = None;
+    let mut last_cwd = None;
     let mut child_ends: Vec<AgentId> = Vec::new();
     let mut last_info: BTreeMap<AgentId, (Option<String>, Option<String>)> = BTreeMap::new();
     let parsed = crate::source::admit::lines(&buf)
@@ -821,7 +822,7 @@ async fn rescan_skipped_tail(
                 }
                 // No TTL ends ultracode, so a buried exit would leave it on.
                 AgentEvent::Ultracode { .. } => last_ultracode = Some(ev),
-                AgentEvent::Folder { .. } => last_folder = Some(ev),
+                AgentEvent::Cwd { .. } => last_cwd = Some(ev),
                 // Nothing else restores a buried model or level until the
                 // source names it again, and a line may name only one. Kept per
                 // agent: a copilot child writes into its root's file.
@@ -854,7 +855,7 @@ async fn rescan_skipped_tail(
         .chain(end)
         .chain(ended)
         .chain(last_ultracode)
-        .chain(last_folder)
+        .chain(last_cwd)
         .chain(info);
     start.into_iter().chain(rest).collect()
 }

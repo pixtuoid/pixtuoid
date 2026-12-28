@@ -6,7 +6,7 @@ expression: events
     agent_id: 13395698013768618865
     turn:
       Id: 01a28ea7-e52b-7451-94bd-d6799f72dfff
-- Folder:
+- Cwd:
     agent_id: 13395698013768618865
     cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:

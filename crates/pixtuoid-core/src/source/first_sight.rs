@@ -67,8 +67,8 @@ pub(crate) struct Registration {
 }
 
 impl Registration {
-    /// Take what a read `said` of its session since: a rename or a folder.
-    pub(crate) fn follow(&mut self, said: &[AgentEvent]) {
+    /// Take in what a read `said` of its session since: a rename or a folder.
+    pub(crate) fn take_in(&mut self, said: &[AgentEvent]) {
         let own = self.start.agent_id();
         let AgentEvent::SessionStart { cwd, .. } = &mut self.start else {
             return;
@@ -76,7 +76,7 @@ impl Registration {
         for ev in said.iter().filter(|ev| ev.agent_id() == own) {
             match ev {
                 AgentEvent::Rename { label, .. } => self.label = Some(label.clone()),
-                AgentEvent::Folder { cwd: to, .. } => cwd.clone_from(to),
+                AgentEvent::Cwd { cwd: to, .. } => cwd.clone_from(to),
                 _ => {}
             }
         }
@@ -89,7 +89,7 @@ impl Registration {
     pub(crate) fn into_events(self) -> impl Iterator<Item = AgentEvent> {
         let folder = match &self.start {
             AgentEvent::SessionStart { agent_id, cwd, .. } if !cwd.as_os_str().is_empty() => {
-                Some(AgentEvent::Folder {
+                Some(AgentEvent::Cwd {
                     agent_id: *agent_id,
                     cwd: cwd.clone(),
                 })

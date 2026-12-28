@@ -6,14 +6,14 @@ expression: events
     agent_id: 12234816701836184225
     turn:
       Id: 01a2af9e-3437-7872-bb30-dd263bb19ff5
-- Folder:
+- Cwd:
     agent_id: 12234816701836184225
     cwd: /private/tmp/pixtuoid-capture/proj
 - ModelInfo:
     agent_id: 12234816701836184225
     model: gpt-5.5
     effort: high
-- Folder:
+- Cwd:
     agent_id: 12234816701836184225
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUseStart:

@@ -989,7 +989,7 @@ impl Fold {
             None => first(&read),
         }
         .map(|mut claim| {
-            claim.follow(life);
+            claim.take_in(life);
             claim
         });
         let sent = claim.clone().filter(|_| registers);
@@ -1059,7 +1059,7 @@ impl Fold {
             // The stand-in is no folder its head named, so it moves no desk a
             // hook made.
             let seed = (registration.into_iter().flat_map(Registration::into_events)).filter(
-                |ev| !matches!(ev, AgentEvent::Folder { cwd, .. } if cwd == Path::new(SEED_CWD)),
+                |ev| !matches!(ev, AgentEvent::Cwd { cwd, .. } if cwd == Path::new(SEED_CWD)),
             );
             fed.extend(seed.map(Delivered::Seed));
             fed.extend(life.into_iter().map(Delivered::Wire));

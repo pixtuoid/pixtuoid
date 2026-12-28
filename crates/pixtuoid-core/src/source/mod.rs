@@ -97,12 +97,12 @@ impl ToolDetail {
     }
 }
 
-/// From a row's text, [`ToolDetail::display`]'s, for a scripted scene and a
-/// test: `"Agent"` (CC's dispatch tool) maps to `Task`, as
-/// `decoder::make_tool_detail` maps it.
+/// Parses a `Generic`'s row, [`ToolDetail::display`]'s, for a scripted scene and
+/// a test. The dispatch tool's name gives a `Task`, whose own row, `Delegating`,
+/// doesn't parse back.
 impl From<&str> for ToolDetail {
     fn from(s: &str) -> Self {
-        if s == "Agent" {
+        if s == decoder::DISPATCH_TOOL {
             return ToolDetail::Task;
         }
         let (tool, target) = s
@@ -258,7 +258,7 @@ pub enum AgentEvent {
     /// it named since (a `/cd`, a resume elsewhere). A start that repeats never
     /// replaces a slot's folder; this does, and the name the old folder gave it.
     /// An absent slot stays absent.
-    Folder {
+    Cwd {
         /// The session's agent.
         agent_id: AgentId,
         /// The folder, which can be the one it was in.
@@ -650,7 +650,7 @@ impl AgentEvent {
             AgentEvent::ModelInfo { agent_id, .. } => *agent_id,
             AgentEvent::ModelHint { agent_id, .. } => *agent_id,
             AgentEvent::Ultracode { agent_id, .. } => *agent_id,
-            AgentEvent::Folder { agent_id, .. } => *agent_id,
+            AgentEvent::Cwd { agent_id, .. } => *agent_id,
             AgentEvent::Usage { agent_id, .. } => *agent_id,
             AgentEvent::Backlog { agent_id, .. } => *agent_id,
         }
@@ -681,7 +681,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
-            | AgentEvent::Folder { .. }
+            | AgentEvent::Cwd { .. }
             | AgentEvent::Usage { .. }
             | AgentEvent::Backlog { .. } => false,
         }
@@ -751,7 +751,7 @@ impl AgentEvent {
             | AgentEvent::ModelInfo { .. }
             | AgentEvent::ModelHint { .. }
             | AgentEvent::Ultracode { .. }
-            | AgentEvent::Folder { .. }
+            | AgentEvent::Cwd { .. }
             | AgentEvent::Backlog { .. } => (None, None),
         };
         MergeKeysMut { id, turn, parent }
