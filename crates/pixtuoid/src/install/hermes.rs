@@ -83,8 +83,10 @@ fn home() -> Result<PathBuf> {
         HermesHomeUnresolved::NoHome => {
             io::home_unset("the Hermes home", &hermes_home_inputs().join("/"))
         }
+        // The one choice hermes still takes from a profile that is gone
+        // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main_profile_recovery.py#L37-L46).
         HermesHomeUnresolved::NoProfile(chosen) => anyhow!(
-            "Hermes is set to use the profile {chosen:?}, which does not exist; choose one that does with `hermes profile use`"
+            "Hermes is set to use the profile {chosen:?}, which does not exist; switch back with `hermes profile use default`"
         ),
     })
 }

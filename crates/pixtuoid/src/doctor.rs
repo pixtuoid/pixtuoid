@@ -10,7 +10,7 @@
 
 mod delivery;
 
-use pixtuoid_core::source::{codex, drift, registry};
+use pixtuoid_core::source::{drift, registry};
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct LogScanResult {
@@ -518,14 +518,18 @@ fn probe_version(
     let Some(home) = home else {
         return InstalledVersion::Unknown("no home folder to run it in".into());
     };
-    // On Windows std's own lookup adds no extension but `.exe`
-    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new).
-    let program = which::which(cmd).unwrap_or_else(|_| cmd.into());
-    let mut command = std::process::Command::new(program);
-    // Never the folder doctor is typed in: Bun, which runs an npm-installed omp
+    // Neither it nor its lookup goes by the folder doctor is typed in: Bun, which runs an
+    // npm-installed omp
     // (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
     // runs the `preload` of a `bunfig.toml` there first
-    // (<https://bun.com/docs/runtime/bunfig#preload>).
+    // (<https://bun.com/docs/runtime/bunfig#preload>), and a relative `PATH` entry names
+    // that folder's programs. Looked up here since on Windows std adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new).
+    let program = match which::which_in(cmd, std::env::var_os("PATH"), home) {
+        Ok(program) => program,
+        Err(e) => return InstalledVersion::Unknown(format!("it would not run: {e}")),
+    };
+    let mut command = std::process::Command::new(program);
     command.args(args).current_dir(home);
     let out = match crate::install::io::output_within(command, deadline) {
         Ok(Some(out)) => out,
@@ -660,13 +664,25 @@ mod shown {
 }
 use shown::ShownPath;
 
-/// One resolved transcript root — the data behind a roots-category row.
+/// The data behind a roots-category row.
 struct RootStatus {
     source: &'static str,
-    root: ShownPath,
-    exists: bool,
+    /// The root and whether it is there, or why the CLI's home resolves to none.
+    root: Result<(ShownPath, bool), String>,
     /// `(env var, set)` — the override that may explain a missing root.
     env: Option<(&'static str, bool)>,
+}
+
+impl RootStatus {
+    fn exists(&self) -> bool {
+        matches!(self.root, Ok((_, true)))
+    }
+
+    /// Whether there is something to mend: a home that resolves to none, or a root
+    /// missing WHILE that source's override is set.
+    fn alarms(&self) -> bool {
+        self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
+    }
 }
 
 /// Everything `doctor` probed, separated from rendering, so `render` is
@@ -765,21 +781,19 @@ fn collect_roots() -> Vec<RootStatus> {
                 // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
                 .map(|v| (v, pixtuoid_core::platform::path_env(v).is_some()));
             let root = match pixtuoid_core::source::resolved_source_root(d.name) {
-                Some(root) => root,
-                // Codex's set CODEX_HOME that is no directory keeps its row, so the $CODEX_HOME alarm fires.
-                None if d.name == codex::SOURCE_NAME => match codex::codex_home() {
-                    Err(codex::CodexHomeUnresolved::NotADirectory(set)) => {
-                        set.join(codex::SESSIONS_DIR)
-                    }
-                    _ => return None,
-                },
-                None => return None,
+                Some(root) => {
+                    let exists = root.is_dir();
+                    Ok((ShownPath::new(root), exists))
+                }
+                // Worded by what refuses a connect, so doctor and it give one reason.
+                None => {
+                    let host = crate::install::target::by_source(d.name)?.host()?;
+                    Err(sanitize(&format!("{:#}", (host.home)().err()?)))
+                }
             };
-            let exists = root.is_dir();
             Some(RootStatus {
                 source: d.name,
-                root: ShownPath::new(root),
-                exists,
+                root,
                 env,
             })
         })
@@ -1149,15 +1163,23 @@ fn drift_category(r: &DoctorReport, ink: &Ink) -> Category {
 
 /// One row per source with a PRIMARY on-disk root (omp may watch further
 /// profile roots this row does not list). A FACT row, not an alarm — a missing
-/// root is normal for a CLI the user never runs, so the only alarm is missing
-/// WHILE that source's override is set (#880).
+/// root is normal for a CLI the user never runs, so only what
+/// [`RootStatus::alarms`] names is one (#880).
 fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
+    let source = format!("{DETAIL_INDENT}{:<SOURCE_W$}", r.source);
+    let (root, exists) = match &r.root {
+        Ok((root, exists)) => (root, *exists),
+        Err(why) => {
+            let unresolved = ink.warn("unresolved");
+            return format!("{source} {unresolved}\n{CONT_INDENT}\u{21b3} {why}");
+        }
+    };
     let via = match r.env {
         Some((var, true)) => format!(" (via ${var})"),
         _ => String::new(),
     };
-    let mut line = format!("{DETAIL_INDENT}{:<SOURCE_W$} {}{via}", r.source, r.root);
-    if !r.exists {
+    let mut line = format!("{source} {root}{via}");
+    if !exists {
         match r.env {
             Some((var, true)) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
@@ -1176,10 +1198,7 @@ fn roots_category(roots: &[RootStatus], ink: &Ink) -> Option<Category> {
     if roots.is_empty() {
         return None;
     }
-    let present = roots.iter().filter(|r| r.exists).count();
-    let alarmed = roots
-        .iter()
-        .any(|r| !r.exists && matches!(r.env, Some((_, true))));
+    let present = roots.iter().filter(|r| r.exists()).count();
     let summary = if present == roots.len() {
         format!("{present} resolved, all present")
     } else {
@@ -1189,7 +1208,7 @@ fn roots_category(roots: &[RootStatus], ink: &Ink) -> Option<Category> {
         )
     };
     Some(Category {
-        status: if alarmed {
+        status: if roots.iter().any(RootStatus::alarms) {
             CategoryStatus::Warn
         } else {
             CategoryStatus::Ok
@@ -1749,8 +1768,7 @@ mod tests {
         r.home_split = home_split_advisory(true, Some(&evil()), Some(r"C:\Users\me"));
         r.roots = vec![RootStatus {
             source: "claude-code",
-            root: ShownPath::new(evil()),
-            exists: false,
+            root: Ok((ShownPath::new(evil()), false)),
             env: None,
         }];
         let out = render(&r);
@@ -2077,14 +2095,12 @@ mod tests {
         r.roots = vec![
             RootStatus {
                 source: "claude-code",
-                root: ShownPath::new("/home/u/.claude/projects"),
-                exists: true,
+                root: Ok((ShownPath::new("/home/u/.claude/projects"), true)),
                 env: None,
             },
             RootStatus {
                 source: "hermes",
-                root: ShownPath::new("/home/u/.hermes"),
-                exists: false,
+                root: Ok((ShownPath::new("/home/u/.hermes"), false)),
                 env: Some(("HERMES_HOME", true)),
             },
         ];
@@ -2113,6 +2129,14 @@ mod tests {
             "{out}"
         );
         assert!(!out.contains("↳ $HERMES_HOME"), "{out}");
+
+        r.roots[1].root = Err("why it has none".into());
+        let out = render(&r);
+        assert!(out.contains("[!] roots — 1 of 2 present"), "{out}");
+        assert!(
+            out.contains("      hermes        unresolved\n          ↳ why it has none\n"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -2304,6 +2328,19 @@ mod tests {
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 
+    #[test]
+    fn a_version_probe_finds_a_relative_path_entrys_cli_under_home() {
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let (unix, windows) = ("#!/bin/sh\necho 1.2.3\n", "@echo off\r\necho 1.2.3\r\n");
+        crate::install::tests::fake_on_path(&bin, &[("cli", unix, windows)]);
+        let got = temp_env::with_var("PATH", Some("bin"), || {
+            probe_versions(&[Some(["cli"])], Some(home.path()), CHECK_LIMIT)
+        });
+        assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
+    }
+
     /// Two CLIs that each answer only once the other has started: probed one
     /// after the other, the first waits out the deadline.
     #[cfg(unix)]
@@ -2333,8 +2370,7 @@ mod tests {
         let ink = Ink { on: false };
         let root = |exists, env| RootStatus {
             source: "copilot",
-            root: ShownPath::new("/home/u/.copilot/session-state"),
-            exists,
+            root: Ok((ShownPath::new("/home/u/.copilot/session-state"), exists)),
             env,
         };
 
@@ -2368,6 +2404,14 @@ mod tests {
         assert!(!plain.contains('↳') && !plain.contains("via $"), "{plain}");
     }
 
+    /// The row of `source`, whose home resolves to none.
+    fn unresolved_root(source: &str) -> String {
+        let roots = collect_roots();
+        let row = roots.iter().find(|r| r.source == source).expect("a row");
+        assert!(row.alarms());
+        format_root_row(row, &Ink { on: false })
+    }
+
     #[test]
     fn a_codex_home_that_is_no_directory_keeps_its_root_row_and_alarm() {
         let home = tempfile::tempdir().unwrap();
@@ -2380,20 +2424,30 @@ mod tests {
                 ("HOME", Some(home.path().as_os_str())),
                 ("USERPROFILE", Some(home.path().as_os_str())),
             ];
-            let roots = temp_env::with_vars(vars, collect_roots);
-            let codex = roots
-                .iter()
-                .find(|r| r.source == "codex")
-                .expect("a codex row");
-            assert!(!codex.exists);
-            let row = format_root_row(codex, &Ink { on: false });
-            let root = set.join("sessions");
-            assert!(row.contains(&ShownPath::new(&root).to_string()), "{row}");
-            assert!(
-                row.contains("$CODEX_HOME is set but that root does not exist"),
-                "{row}"
+            let row = temp_env::with_vars(vars, || unresolved_root("codex"));
+            let why = format!(
+                "CODEX_HOME is {}, which is no directory",
+                ShownPath::new(&set)
             );
+            assert!(row.contains(&why), "{row}");
         }
+    }
+
+    #[test]
+    fn a_chosen_hermes_profile_that_does_not_exist_keeps_its_root_row_and_alarm() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("active_profile"), "coder").unwrap();
+        let row = temp_env::with_var("HERMES_HOME", Some(home.path()), || {
+            unresolved_root("hermes")
+        });
+        assert!(
+            row.contains("the profile \"coder\", which does not exist"),
+            "{row}"
+        );
+        assert!(
+            !row.contains("$HERMES_HOME"),
+            "the variable is right: {row}"
+        );
     }
 
     #[test]

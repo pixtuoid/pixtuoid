@@ -3378,7 +3378,8 @@ fn hermes_connect_fails_when_enabling_fails_and_leaves_the_plugin_dir_as_it_foun
     }
 }
 
-/// `hermes` runs under neither, so no connect writes there and no disconnect removes there.
+/// Both make `hermes_home` return `HermesHomeUnresolved::NoProfile`, so no connect writes
+/// there and no disconnect removes there.
 #[test]
 fn a_chosen_hermes_profile_that_does_not_exist_is_refused_before_any_write() {
     for chosen in ["coder", "../other"] {
