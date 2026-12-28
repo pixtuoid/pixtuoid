@@ -61,7 +61,7 @@ A little bit *Black Mirror*, a little bit *The Sims* — and the most glanceable
 Pick one:
 
 <!-- install:start · generated from site/src/install.json by `just gen-readme` — edit the JSON, not this block -->
-**Homebrew** (Linux, macOS, or WSL2):
+**Homebrew** (Linux, macOS, WSL2):
 
 ```bash
 brew install pixtuoid

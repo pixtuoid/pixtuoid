@@ -979,7 +979,7 @@ test('reduced motion shows the hero copy, and motion brings the lights back', as
   // Loaded reduced, a body resize down the page.
   await toInstall();
   const before = await bodyHeight();
-  await page.locator('.install__tab[data-tab="cargo"]').click();
+  await page.locator('.install__tab[data-tab="release"]').click();
   // teeth: a tab of the same height resizes nothing.
   expect(await bodyHeight()).not.toBe(before);
   // Past the frame that delivers the resize: measured after the scroll back up, it would fade nothing.
