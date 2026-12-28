@@ -84,22 +84,21 @@ fn the_skys_light_never_jumps_across() {
     /// Just over the fastest, a moon that rises or sets, eased over
     /// [`HORIZON_FADE`], while [`NIGHTFALL_H`] hands it the light or takes it.
     const MAX_STEP: f32 = 0.05;
-    let light_from = |day, m: u64| {
-        let now = on_day(day, 0) + Duration::from_secs(60 * m);
+    let light_from = |m: u64| {
+        let now = on_day(1, 0) + Duration::from_secs(60 * m);
         Sky::clock(now).body().light_from
     };
-    for day in 1..=30 {
-        let mut prev = light_from(day, 0);
-        for m in 1..24 * 60 {
-            let next = light_from(day, m);
-            assert!(
-                (next - prev).abs() <= MAX_STEP,
-                "day {day} {:02}:{:02}: {prev} -> {next}",
-                m / 60,
-                m % 60
-            );
-            prev = next;
-        }
+    let mut prev = light_from(0);
+    for m in 1..30 * 24 * 60 {
+        let next = light_from(m);
+        assert!(
+            (next - prev).abs() <= MAX_STEP,
+            "day {} {:02}:{:02}: {prev} -> {next}",
+            1 + m / (24 * 60),
+            m / 60 % 24,
+            m % 60
+        );
+        prev = next;
     }
 }
 
