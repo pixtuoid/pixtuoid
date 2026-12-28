@@ -78,7 +78,7 @@ pub(crate) fn put_grid(
 /// painter with no terminal draws the same cells from. A colour the terminal
 /// picks (`Reset`, `Indexed`) reads as the painter's own, a reversed cell as its
 /// two colours swapped, and a cell a wide cluster covers, which ratatui resets
-/// ([`put_grid`]), as [`CellGrid::put`] writes it: empty, in the cluster's
+/// (`put_grid`), as [`CellGrid::put`] writes it: empty, in the cluster's
 /// colours.
 pub fn grid_of(buf: &ratatui::buffer::Buffer, area: Rect) -> CellGrid {
     use pixtuoid_scene::display::cells::GridCell;
