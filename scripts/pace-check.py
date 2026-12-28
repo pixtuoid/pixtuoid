@@ -227,8 +227,8 @@ def main():
         code = run_live(argv, env, args.secs)
     else:
         # A local terminal, whatever this script runs in: ssh and tmux calm the
-        # motion, and ssh or GNU screen leaves a classic run unasked. This
-        # pty never answers the probe, and `--protocol` draws without an answer.
+        # motion. This pty never answers the probe, and `--protocol` draws
+        # without an answer.
         for name in ("TERM_PROGRAM", "TMUX", "STY", "SSH_CONNECTION", "SSH_TTY"):
             env.pop(name, None)
         env["TERM"] = "xterm-256color"

@@ -375,6 +375,9 @@ pub(crate) enum ClassicReason {
     NotQueried,
     /// The terminal was asked and its reply never completed.
     NoAnswer,
+    /// The terminal was asked through tmux and no reply completed: over ssh
+    /// nothing here can read whether `allow-passthrough` let the question by.
+    TmuxNoAnswer,
     /// The terminal answered, and it has no graphics protocol.
     NoProtocol,
     /// Inside tmux with `allow-passthrough` off: no image, and no query for
@@ -383,8 +386,7 @@ pub(crate) enum ClassicReason {
     /// The terminal has no image protocol the cutaway animates with
     /// ([`Detected::unanimated`]).
     NoCutawayProtocol,
-    /// The terminal has a protocol but reports no cell size, so there is no
-    /// scale to fit.
+    /// The terminal reports no cell size, so there is no scale to fit.
     NoCellSize,
     /// Inside tmux, with a protocol other than kitty.
     ///
@@ -394,7 +396,7 @@ pub(crate) enum ClassicReason {
     /// and redraws (<https://sw.kovidgoyal.net/kitty/graphics-protocol/#unicode-placeholders>), and the
     /// event loop sends their images again once the pane has the focus.
     TmuxNeedsKitty(ImageProtocol),
-    /// The terminal has a protocol, but its cell has no [`cutaway_fit`].
+    /// The terminal's cell has no [`cutaway_fit`].
     CellTooSmall {
         /// The terminal's cell.
         cell: CellSize,
@@ -693,6 +695,7 @@ pub(crate) fn resolve(
         Probe::Answered(d) => d,
         Probe::NoAnswer(d) if forced.is_some() => d,
         Probe::NotQueried => return classic(ClassicReason::NotQueried),
+        Probe::NoAnswer(d) if d.tmux => return classic(ClassicReason::TmuxNoAnswer),
         Probe::NoAnswer(_) => return classic(ClassicReason::NoAnswer),
         Probe::TmuxPassthroughOff => return classic(ClassicReason::TmuxPassthroughOff),
         Probe::Unsupported => return classic(ClassicReason::Unsupported),
@@ -730,6 +733,14 @@ pub(crate) fn resolve(
     })
 }
 
+/// The tmux command a [`ClassicReason`] names: `all`, since `on` drops what a
+/// hidden pane sends, and `-p`, this pane alone
+/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>). `all` came
+/// with 3.4 (<https://github.com/tmux/tmux/blob/3.4/CHANGES#L94>); before it the
+/// option is a flag
+/// (<https://github.com/tmux/tmux/blob/3.3a/options-table.c#L804-L807>).
+const ALLOW_PASSTHROUGH: &str = "`tmux set -p allow-passthrough all` (`on` before tmux 3.4)";
+
 impl ClassicReason {
     /// One line for `doctor`, explaining the fallback.
     pub(crate) fn describe(self) -> String {
@@ -752,23 +763,22 @@ impl ClassicReason {
                  terminal to see what it supports"
                 .to_string(),
             Self::NoAnswer => format!(
-                "the terminal did not answer the capability query — `--protocol {}` draws \
-                 without an answer",
+                "the terminal did not answer the capability query — `--protocol {}` forces \
+                 a protocol where the window gives its size in pixels",
                 ImageProtocol::names("|")
+            ),
+            Self::TmuxNoAnswer => format!(
+                "no answer to the capability query came through tmux, which drops it with \
+                 allow-passthrough off — {ALLOW_PASSTHROUGH}, run in that tmux, lets it through"
             ),
             Self::NoProtocol => format!(
                 "terminal reports no graphics protocol ({})",
                 ImageProtocol::names("/")
             ),
-            // `all`, since `on` drops what a hidden pane sends, and `-p`, this
-            // pane alone (https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
-            // `all` came with 3.4 (https://github.com/tmux/tmux/blob/3.4/CHANGES#L94);
-            // before it the option is a flag
-            // (https://github.com/tmux/tmux/blob/3.3a/options-table.c#L804-L807).
-            Self::TmuxPassthroughOff => "inside tmux with allow-passthrough off — \
-                 `tmux set -p allow-passthrough all` (`on` before tmux 3.4) lets this \
+            Self::TmuxPassthroughOff => format!(
+                "inside tmux with allow-passthrough off — {ALLOW_PASSTHROUGH} lets this \
                  pane's kitty graphics through"
-                .to_string(),
+            ),
             Self::NoCutawayProtocol => format!(
                 "this terminal has no image protocol the cutaway animates with — \
                  `--protocol {}` forces one",
@@ -1956,7 +1966,17 @@ mod tests {
                 silent(Some(CELL_8X16), false),
                 BUNDLED,
                 "the terminal did not answer the capability query — \
-                 `--protocol kitty|sixel|iterm2` draws without an answer",
+                 `--protocol kitty|sixel|iterm2` forces a protocol where the window gives its \
+                 size in pixels",
+            ),
+            (
+                LOCAL,
+                look(LookMode::Auto),
+                silent(Some(CELL_8X16), true),
+                BUNDLED,
+                "no answer to the capability query came through tmux, which drops it with \
+                 allow-passthrough off — `tmux set -p allow-passthrough all` (`on` before \
+                 tmux 3.4), run in that tmux, lets it through",
             ),
             (
                 LOCAL,
@@ -2048,12 +2068,13 @@ mod tests {
                 ClassicReason::NoCutawayProtocol => 9,
                 ClassicReason::OverSsh => 10,
                 ClassicReason::InsideScreen => 11,
+                ClassicReason::TmuxNoAnswer => 12,
             });
             let row = row_in(&env, choice, probe, max_density);
             assert_eq!(row, format!("graphics: classic half-blocks — {want}"));
             rows.insert(row);
         }
-        assert_eq!(seen.len(), 11, "every reason has a pinned row");
+        assert_eq!(seen.len(), 12, "every reason has a pinned row");
         assert_eq!(rows.len(), n, "no two reasons print the same row");
     }
 

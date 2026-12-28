@@ -516,7 +516,7 @@ fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
     let mut full = || matches!(pty.write(&[0; 4096]), Err(e) if e.kind() == ErrorKind::WouldBlock);
     // Twice: Linux makes room behind the write, as it moves the bytes to the
     // reader's side
-    // (<https://github.com/torvalds/linux/blob/v6.17/drivers/tty/tty_buffer.c#L551-L566>).
+    // (<https://github.com/torvalds/linux/blob/v6.17/drivers/tty/tty_buffer.c#L462-L505>).
     wait_for("the terminal to fill up", || {
         full() && {
             std::thread::sleep(POLL);
