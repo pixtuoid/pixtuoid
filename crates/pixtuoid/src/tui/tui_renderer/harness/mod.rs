@@ -261,7 +261,7 @@ impl Latency {
 }
 
 /// The terminal's side of a [`FrameOut`](crate::tui::FrameOut); set `fail` to
-/// make its writes fail as a terminal that left does, or `slow` to make a
+/// make its writes and flushes fail as a terminal that left does, or `slow` to make a
 /// flush land late.
 #[derive(Clone, Default)]
 pub(super) struct Wire {
@@ -279,6 +279,9 @@ impl std::io::Write for Wire {
         Ok(buf.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
+        if self.fail.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
         if let Some(latency) = &*self.slow.lock().expect("lock") {
             latency.land();
         }

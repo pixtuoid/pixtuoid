@@ -308,14 +308,28 @@ fn clip_cols(s: &str, budget: usize) -> String {
 /// chosen tier already right-flushed to `budget`, so a painter renders the runs
 /// with zero policy.
 ///
-/// Tiers: **warning** (preempts all; the `▲N need you` alarm stays PINNED through
-/// body truncation) → **full**, with the tools it has room for → **medium** →
-/// **minimal** → **fallback** (only the keybind tail).
+/// Tiers: **warning** (preempts all but a prompt it has no room beside; the
+/// `▲N need you` alarm and the `▲F{n}` cue stay PINNED through body truncation)
+/// → **full**, with the tools it has room for → **medium** → **minimal** →
+/// **fallback** (only the keybind tail). A prompt outranks the key hints: while
+/// one is up, every hint but the quit gives way before its count or its cue does.
 pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
     let ctx = &inputs.context;
     let mut counts = inputs.counts;
     counts.requires_action += ctx.unseated.requires_action;
     counts.total += ctx.unseated.requires_action;
+
+    let of_floors = inputs.place.of_floors();
+    // The cross-floor `▲F{n}` cue: any OTHER floor holding a requires-action agent.
+    let cue = of_floors
+        .and_then(|_| {
+            (0..MAX_FLOORS)
+                .find(|&fl| fl != inputs.place.index() && ctx.per_floor[fl].requires_action > 0)
+        })
+        .map_or_else(String::new, |fl| {
+            format!(" {}F{}", Icon::Alert.terminal(), fl + 1)
+        });
+
     // A warning outranks the stats: it is what the user must act on, a dead
     // source's counts gone stale with it, so it IS the status while it lasts —
     // truncated to fit rather than tiered away.
@@ -325,24 +339,26 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         // alternate screen.
         let quit = clip_cols(ctx.keys_alert, w);
         let avail = w.saturating_sub(cols(&quit));
-        let alarm = if counts.requires_action > 0 {
-            format!(
-                " · {}{} need you",
-                Icon::Alert.terminal(),
-                counts.requires_action
-            )
-        } else {
+        let here = match counts.requires_action {
+            0 => String::new(),
+            n => format!(" {}{n} need you", Icon::Alert.terminal()),
+        };
+        let alarm = if here.is_empty() && cue.is_empty() {
             String::new()
+        } else {
+            format!(" ·{here}{cue}")
         };
         let prefix = " \u{26a0} ";
         let suffix = " ";
-        let full = format!("{prefix}{warn}{alarm}{suffix}");
-        let text = if cols(&full) <= avail {
-            full
-        } else {
-            let chrome = cols(prefix) + cols(suffix) + cols(&alarm);
-            let body_budget = avail.saturating_sub(chrome);
-            if body_budget >= 1 {
+        let chrome = cols(prefix) + cols(suffix) + cols(&alarm);
+        let body_budget = avail.saturating_sub(chrome);
+        // With no room for any of it beside a prompt, the tiers below keep the
+        // prompt, which clipping would cut.
+        if body_budget >= 1 || alarm.is_empty() {
+            let full = format!("{prefix}{warn}{alarm}{suffix}");
+            let text = if cols(&full) <= avail {
+                full
+            } else if body_budget >= 1 {
                 let mut body = clip_cols(warn, body_budget - 1);
                 body.push('\u{2026}');
                 format!("{prefix}{body}{alarm}{suffix}")
@@ -350,40 +366,27 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
                 String::new()
             } else {
                 format!("{}\u{2026}", clip_cols(&full, avail - 1))
+            };
+            let pad = w.saturating_sub(cols(&text) + cols(&quit));
+            let mut out = Vec::new();
+            if !text.is_empty() {
+                out.push(FooterSegment::new(text, FooterTone::Warning));
             }
-        };
-        let pad = w.saturating_sub(cols(&text) + cols(&quit));
-        let mut out = Vec::new();
-        if !text.is_empty() {
-            out.push(FooterSegment::new(text, FooterTone::Warning));
+            if pad > 0 {
+                out.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
+            }
+            out.push(FooterSegment::new(quit, FooterTone::Neutral));
+            return FooterModel { segments: out };
         }
-        if pad > 0 {
-            out.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
-        }
-        out.push(FooterSegment::new(quit, FooterTone::Neutral));
-        return FooterModel { segments: out };
     }
 
-    let of_floors = inputs.place.of_floors();
     let count_str = match of_floors {
         Some(_) => format!("{}/{}", counts.total, ctx.agents),
         None => format!("{}", counts.total),
     };
 
-    // The cross-floor `▲F{n}` cue: any OTHER floor holding a requires-action agent.
-    let cross_floor = of_floors.and_then(|_| {
-        (0..MAX_FLOORS)
-            .find(|&fl| fl != inputs.place.index() && ctx.per_floor[fl].requires_action > 0)
-            .map(|fl| fl + 1)
-    });
     let floor_suffix = match of_floors {
-        Some((floor, floors)) => {
-            let cross = match cross_floor {
-                Some(n) => format!(" {}F{n}", Icon::Alert.terminal()),
-                None => String::new(),
-            };
-            format!(" F{floor}/{floors}{cross} [\u{2191}\u{2193}]")
-        }
+        Some((floor, floors)) => format!(" F{floor}/{floors}{cue} [\u{2191}\u{2193}]"),
         None => String::new(),
     };
     let audio_glyph = match (ctx.audio_audible, ctx.volume_flash) {
@@ -391,19 +394,19 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         (true, None) => " \u{2669}".to_string(),
         (false, _) => String::new(),
     };
-    let quit = format!("{audio_glyph}{floor_suffix}{}", ctx.keys_stats);
+    let tails = [
+        format!("{audio_glyph}{floor_suffix}{}", ctx.keys_stats),
+        format!("{cue}{}", ctx.keys_alert),
+        ctx.keys_alert.to_string(),
+    ];
 
     // The board owns the friendly "— office empty —"; here it's a bare count.
     if counts.total == 0 {
-        return fit_tiers(
-            [vec![FooterSegment::new(
-                format!(" {count_str} "),
-                FooterTone::Neutral,
-            )]],
-            &quit,
-            ctx.keys_alert,
-            budget,
-        );
+        let count = vec![FooterSegment::new(
+            format!(" {count_str} "),
+            FooterTone::Neutral,
+        )];
+        return fit_tiers([count], None, &tails, budget);
     }
 
     let seg_full = {
@@ -433,8 +436,8 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         tail.push(FooterSegment::new(" ".to_string(), FooterTone::Neutral));
         // A tool no room is left for gives way alone: an MCP tool's name can
         // be wider than all the rest.
-        let mut room =
-            usize::from(budget).saturating_sub(segs_cols(&segs) + segs_cols(&tail) + cols(&quit));
+        let mut room = usize::from(budget)
+            .saturating_sub(segs_cols(&segs) + segs_cols(&tail) + cols(&tails[0]));
         let mut lead = " · ";
         for t in &inputs.tools {
             let tally = format!("{}\u{d7}{}", t.tool, t.count);
@@ -490,43 +493,39 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
         )]
     };
 
-    fit_tiers(
-        [seg_full, seg_medium, seg_min],
-        &quit,
-        ctx.keys_alert,
-        budget,
-    )
+    let alarm = (counts.requires_action > 0).then(|| seg_min.clone());
+    fit_tiers([seg_full, seg_medium, seg_min], alarm, &tails, budget)
 }
 
-/// Right-flush the widest tier that fits `budget`, else fall to the keys-only
-/// rung. The fallback degrades the TAIL whole — full hints, then the alert tail,
-/// then a clip — rather than clipping mid-token and losing the quit hint with it.
+/// Right-flush the first that fits `budget`: the widest tier beside the first
+/// of `tails`, the `alarm` beside the second, a tail alone. The last tail is
+/// the quit hint, clipped where even it doesn't fit; the others give way whole
+/// rather than clipped mid-token, which would lose the quit hint with them.
 fn fit_tiers(
     tiers: impl IntoIterator<Item = Vec<FooterSegment>>,
-    quit: &str,
-    keys_alert: &str,
+    alarm: Option<Vec<FooterSegment>>,
+    tails: &[String; 3],
     budget: u16,
 ) -> FooterModel {
-    for tier in tiers {
-        if segs_cols(&tier) + cols(quit) <= budget as usize {
-            return finish_tier(tier, quit, budget);
-        }
+    let [full, short, quit] = tails;
+    let fitting = (tiers.into_iter().map(|tier| (tier, full)))
+        .chain(alarm.map(|alarm| (alarm, short)))
+        .chain(tails.iter().map(|tail| (Vec::new(), tail)))
+        .find(|(tier, tail)| segs_cols(tier) + cols(tail) <= budget as usize);
+    match fitting {
+        Some((tier, tail)) => finish_tier(tier, tail, budget),
+        None => finish_tier(Vec::new(), &clip_cols(quit, budget as usize), budget),
     }
-    let tail = [quit, keys_alert]
-        .into_iter()
-        .find(|t| cols(t) <= budget as usize)
-        .map_or_else(|| clip_cols(keys_alert, budget as usize), str::to_string);
-    finish_tier(Vec::new(), &tail, budget)
 }
 
 /// Right-flush a chosen tier: pad the gap so the keybind suffix sits at the exact
 /// `budget` edge.
-fn finish_tier(mut tier: Vec<FooterSegment>, quit: &str, budget: u16) -> FooterModel {
-    let pad = (budget as usize).saturating_sub(segs_cols(&tier) + cols(quit));
+fn finish_tier(mut tier: Vec<FooterSegment>, tail: &str, budget: u16) -> FooterModel {
+    let pad = (budget as usize).saturating_sub(segs_cols(&tier) + cols(tail));
     if pad > 0 {
         tier.push(FooterSegment::new(" ".repeat(pad), FooterTone::Neutral));
     }
-    tier.push(FooterSegment::new(quit.to_string(), FooterTone::Neutral));
+    tier.push(FooterSegment::new(tail.to_string(), FooterTone::Neutral));
     FooterModel { segments: tier }
 }
 
@@ -774,6 +773,47 @@ mod tests {
             !narrow.contains("[t]"),
             "no dangling half-token: {narrow:?}"
         );
+    }
+
+    /// A prompt outranks the key hints and a warning: a row too narrow for both
+    /// gives up hints, and a warning takes the counts' place, but the alarm and
+    /// the cue to another floor's prompt stay.
+    #[test]
+    fn neither_a_narrow_row_nor_a_warning_hides_a_prompt() {
+        let ask = requires_action_slot;
+        let run = |path: &str| running_slot(path, "Bash", ToolKind::Bash);
+        for (slots, warning, (alarm, cue)) in [
+            (vec![ask("/0")], None, (true, false)),
+            (vec![ask("/0"), ask("/1")], None, (true, true)),
+            (vec![ask("/0"), ask("/1")], Some("dead"), (true, true)),
+            (vec![run("/0"), ask("/1")], None, (false, true)),
+            (vec![run("/0"), ask("/1")], Some("dead"), (false, true)),
+        ] {
+            let mut office = SceneState::uniform(16);
+            for (floor, slot) in slots.into_iter().enumerate() {
+                let desk = Some(FloorDesk::new(floor, 0));
+                (office.agents).insert(slot.agent_id, AgentSlot { desk, ..slot });
+            }
+            let drawn = crate::floor::project_floor_scene(&office, 0);
+            // From the smallest floating window's row, on a 1x screen.
+            for w in (26..=64).chain([200]) {
+                let ctx = FooterContext::new(&office, false, None, warning, KEYS_STATS, KEYS_ALERT);
+                let line = build_footer(&FooterInputs::new(&drawn, ctx), w);
+                let text = line.text();
+                let alarmed = text.contains("\u{25b2}1 need you")
+                    || (line.segments.iter())
+                        .any(|s| s.tone == FooterTone::Rung(RungKind::RequiresAction));
+                assert_eq!(
+                    (
+                        alarmed,
+                        text.contains("\u{25b2}F2"),
+                        text.contains(KEYS_ALERT.trim())
+                    ),
+                    (alarm, cue, true),
+                    "{w} cells: {text}"
+                );
+            }
+        }
     }
 
     /// An unseated agent is on no floor, so no floor's count carries its prompt:

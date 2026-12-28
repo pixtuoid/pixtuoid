@@ -18,8 +18,8 @@ pub(crate) const AMBIENT_MAX_STEPS: u8 = 4;
 /// the night room reads as lamp-lit pools in the dark, not as day with stains.
 const LIFT_STOPS_PER_LEVEL: f32 = 7.0;
 
-/// The most a light lifts the daylit room: one step shows a lamp is on at noon,
-/// and a second would bleach the floor under it.
+/// The most a light lifts the daylit room: a second step would bleach the floor
+/// where the sun falls on it.
 const DAYLIGHT_LIFT: u8 = 1;
 
 /// How dark the room is: the sky's darkness in whole steps, so a frame's tone
@@ -113,6 +113,7 @@ pub(crate) struct LightView {
     lift: Vec<u8>,
     tint: Rgb,
     ambient: Ambient,
+    ground_only: bool,
 }
 
 /// All [`LightView::of`] reads: two equal ones resolve equal views.
@@ -173,6 +174,7 @@ impl LightView {
                     lift,
                     tint,
                     ambient,
+                    ground_only: emitter.ground_only(),
                 },
             )
         })
@@ -203,6 +205,11 @@ impl LightView {
     /// The colour it tints toward.
     pub(crate) fn tint(&self) -> Rgb {
         self.tint
+    }
+
+    /// [`Emitter::ground_only`].
+    pub(crate) fn ground_only(&self) -> bool {
+        self.ground_only
     }
 
     /// Where it lifts most, in art pixels: the middle of its brightest.

@@ -185,6 +185,7 @@ impl core::panic::unwind_safe::UnwindSafe for pixtuoid_scene::floor::CoffeeState
 pub struct pixtuoid_scene::floor::Conditions
 pub pixtuoid_scene::floor::Conditions::motion: pixtuoid_scene::anim::Motion
 pub pixtuoid_scene::floor::Conditions::offline: bool
+pub pixtuoid_scene::floor::Conditions::paused: bool
 pub pixtuoid_scene::floor::Conditions::weather: pixtuoid_scene::sky::WeatherPolicy
 impl pixtuoid_scene::floor::Conditions
 pub fn pixtuoid_scene::floor::Conditions::with_motion(self, pixtuoid_scene::anim::Motion) -> Self
