@@ -327,9 +327,9 @@ fn changed(was: &[(Span, u64)], now: &[(Span, u64)]) -> Vec<Span> {
     }
     // A figure lifted where it stands comes in front of another: their badges
     // swap paint order, and neither moves.
-    let kept = |f: &&(Span, u64)| count[*f] == 0;
-    let reordered: Vec<(Span, u64)> = (was.iter().filter(kept))
-        .zip(now.iter().filter(kept))
+    let shared = |f: &&(Span, u64)| count[*f] == 0;
+    let reordered: Vec<(Span, u64)> = (was.iter().filter(shared))
+        .zip(now.iter().filter(shared))
         .filter(|(a, b)| a != b)
         .map(|(a, _)| *a)
         .collect();

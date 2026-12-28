@@ -129,8 +129,9 @@ pub(crate) struct Piece {
     /// Two pieces with one span and one fingerprint paint the same pixels over
     /// the same pixels under them, so a caller can keep a piece two lists share
     /// without painting it, unless its paint order among the shared ones changed.
-    /// Compare it only within one layout, theme, pack, scale and ambient: it does
-    /// not capture a change to those.
+    /// Compare it only within one pack, and while nothing that
+    /// [`Repaint`](crate::cutaway::canvas::Repaint) names has changed: it captures
+    /// none of that.
     pub(crate) fingerprint: u64,
 }
 
