@@ -253,9 +253,9 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
 /// 20.3155.1, whose own session list gives this link.
 #[cfg(unix)]
 fn desktop_link(entry: &serde_json::Value) -> Option<String> {
-    // `-3p`: the app on another provider
+    // `-3p`: the app in its third-party mode
     // (<https://claude.com/docs/third-party/claude-desktop/overview.md>), whose entry
-    // is unrecorded. The app's own code gives such a session this name and an id.
+    // is unrecorded. The code of app 20.3155.1 gives such a session this name and an id.
     if !matches!(
         entry.get("entrypoint")?.as_str()?,
         "claude-desktop" | "claude-desktop-3p"
