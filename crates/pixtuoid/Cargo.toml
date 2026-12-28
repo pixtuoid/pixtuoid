@@ -185,7 +185,7 @@ x11rb = "0.13"
 # `serve`'s DNS-SD announcement through Avahi (serve/announce/avahi.rs), on the
 # caller's tokio runtime with no thread of its own.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-zbus = { version = "6.2", default-features = false, features = ["tokio", "proxy"], optional = true }
+zbus = { version = "6.9", default-features = false, features = ["tokio", "proxy"], optional = true }
 # `gles` draws the floating window where no Vulkan driver is installed. Windows
 # has a software adapter for that behind `dx12`
 # (https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp),
