@@ -957,8 +957,9 @@ fn verify_target_calls_no_beside_file_missing_that_it_only_cannot_read() {
             };
             let tmp = tempfile::TempDir::new().unwrap();
             let cfg = tmp.path().join("config");
-            install_target_from(t, Some(cfg.clone()), Some(exe.clone())).unwrap();
+            let connect = || install_target_from(t, Some(cfg.clone()), Some(exe.clone()));
             for (p, _) in make(exe.to_str().unwrap()).unwrap() {
+                connect().unwrap();
                 std::fs::remove_file(&p).unwrap();
                 // A symlink to itself fails every stat of it, root's too.
                 std::os::unix::fs::symlink(&p, &p).unwrap();
@@ -975,8 +976,10 @@ fn verify_target_calls_no_beside_file_missing_that_it_only_cannot_read() {
                     "{}: {v:?}",
                     t.name
                 );
-                let again = install_target_from(t, Some(cfg.clone()), Some(exe.clone()));
-                assert!(again.is_err(), "{}: a connect repairs it", t.name);
+                let refused = format!("{:#}", connect().unwrap_err());
+                let named = crate::display_path(&p);
+                assert!(refused.contains(&named), "{}: {refused}", t.name);
+                std::fs::remove_file(&p).unwrap();
             }
         }
     });
