@@ -4139,8 +4139,8 @@ fn a_light_paints_only_inside_its_span() {
 }
 
 /// The sun through the windows lights the ground, a room's glass wall over it
-/// included, and nothing that stands there: a cabinet against the window wall
-/// has no edge across its front where the patch of sunlight starts.
+/// included, and nothing that stands there, a person or a pet no more than a
+/// cabinet, across whose front it would draw the edge of its patch.
 #[test]
 fn the_sun_through_the_windows_lights_only_the_ground() {
     let pack = test_office();
@@ -4155,9 +4155,31 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
         scale,
     };
     let size = (scale.to_buffer(layout.buf_w), scale.to_buffer(layout.buf_h));
-    let mut list = list_at(&empty_frame(&layout), office, 12);
+    let mut frame = empty_frame(&layout);
+    // On the bare floor under the east window.
+    let (_, _, walk, _) = sit_down(crate::layout::Facing::South, 0);
+    let walking = (walk.into_iter())
+        .find(|f| !f.characters.is_empty())
+        .expect("a walk in");
+    (frame.agents, frame.characters) = (walking.agents, walking.characters);
+    frame.characters[0].top_left = Point { x: 140, y: 46 };
+    frame.pet = creatures().1.pet;
+    frame.pet.as_mut().expect("the cat").pos = Point { x: 153, y: 52 };
+    let mut list = list_at(&frame, office, 12);
     list.lights_mut()
         .retain(|l| l.kind == crate::lighting::EmitterKind::WindowSpill);
+    let figures: Vec<Span> = list
+        .pieces()
+        .iter()
+        .filter(|p| {
+            matches!(
+                p.kind,
+                PieceKind::Character { .. } | PieceKind::Creature { .. }
+            )
+        })
+        .map(|p| p.span)
+        .collect();
+    let mut on_figures = vec![0; figures.len()];
     // Without their shadows, the pieces are all that hides the bare ground.
     for piece in list.pieces_mut() {
         piece.shadow = None;
@@ -4170,23 +4192,30 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     let (mut standing, mut ground, mut through_glass) = (0, 0, 0);
     for (x, y) in spills.iter().flat_map(|l| l.view.lit()) {
         let lit = sunlit.get(x, y) != shade.get(x, y);
+        let cell = crate::layout::Bounds {
+            x: scale.logical(x),
+            y: scale.logical(y),
+            width: 1,
+            height: 1,
+        };
         if shade.get(x, y) != unfurnished.get(x, y) {
             standing += 1;
+            for (n, span) in on_figures.iter_mut().zip(&figures) {
+                *n += usize::from(span.meets(cell));
+            }
             assert!(!lit, "the sun lights a standing piece at ({x}, {y})");
         } else if lit {
             ground += 1;
-            let cell = crate::layout::Bounds {
-                x: scale.logical(x),
-                y: scale.logical(y),
-                width: 1,
-                height: 1,
-            };
             through_glass += usize::from(list.pieces().iter().any(|p| p.span.meets(cell)));
         }
     }
     assert!(
         standing > 0 && ground > 0 && through_glass > 0,
         "standing {standing}, ground {ground}, through a wall's glass {through_glass}"
+    );
+    assert!(
+        matches!(on_figures[..], [person, cat] if person > 0 && cat > 0),
+        "a person and a cat stand in the sun: {on_figures:?}"
     );
 }
 

@@ -13,7 +13,7 @@ use crate::theme::Theme;
 pub(crate) struct SkyTones {
     /// The window sky near the horizon.
     pub(crate) glass_horizon: Rgb,
-    /// The window sky near the top of the pane.
+    /// The window sky near the top of the glass.
     pub(crate) glass_zenith: Rgb,
     /// `1 - exterior`: the darkness the artificial lights fight.
     pub(crate) darkness: f32,

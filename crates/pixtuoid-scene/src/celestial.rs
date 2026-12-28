@@ -67,8 +67,8 @@ pub(crate) const MIN_DISC_VIS: f32 = 0.08;
 pub(crate) fn across(bays: &Range<u16>, along: f32) -> f32 {
     // Sweep across [first window, last window] inset by the radius. NOT the
     // windows' CENTERS (their mullions, so the sweep bisected the disc at its
-    // most visible low-altitude moment and froze it there on a single-window
-    // buffer) and NOT a linear `buf_w - WINDOW_W` bound (that only
+    // most visible low-altitude moment and froze it there on a one-window
+    // wall) and NOT a linear `buf_w - WINDOW_W` bound (that only
     // coincidentally lands inside a window).
     let left = f32::from(bays.start) + DISC_RADIUS_PX;
     let right = (f32::from(bays.end) - DISC_RADIUS_PX).max(left);

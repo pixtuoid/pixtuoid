@@ -475,7 +475,7 @@ fn a_waning_moon_lights_its_left_limb() {
     );
 }
 
-/// Mean channel value over every PAINTED window pane's glass interior. The
+/// Mean channel value over every PAINTED window's glass interior. The
 /// day-over-night invariant is asserted on THIS, not on
 /// [`SkyTones::darkness`](crate::atmosphere::SkyTones::darkness): the weather
 /// veils are painted onto the glass AFTER the light model resolved the sky, so
@@ -511,9 +511,9 @@ fn fullest_moon_day() -> u32 {
         .expect("the range has days")
 }
 
-/// The pane-luminance rig every weather/time invariant below shares: the glass
-/// mean for one theme × hour × weather, on [`fullest_moon_day`].
-fn pane(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
+/// The luminance rig every weather/time invariant below shares: the mean of all
+/// the windows' glass for one theme × hour × weather, on [`fullest_moon_day`].
+fn glass_mean(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
     const BUF_W: u16 = 120;
     const TOP_WALL_H: u16 = 26;
     glass_mean_luminance(
@@ -522,10 +522,10 @@ fn pane(theme: &'static crate::theme::Theme, hour: u32, w: Weather) -> f32 {
     )
 }
 
-/// Local midnight: one of [`night_hours`], whose panes the moon's height tells
+/// Local midnight: one of [`night_hours`], whose glass the moon's height tells
 /// apart, so the two ordering pins below sweep those instead.
 const NIGHT_HOUR: u32 = 0;
-/// Solar noon — the daytime reference the pane orderings measure against.
+/// Solar noon — the daytime reference the glass orderings measure against.
 const NOON_HOUR: u32 = 12;
 
 /// Every whole hour night has wholly fallen by, the twilight's colours gone
@@ -534,13 +534,13 @@ fn night_hours() -> impl Iterator<Item = u32> {
     (0..24u32).filter(|&h| Sky::clock(crate::localclock::at_hour(h)).nightfall() >= 1.0)
 }
 
-/// The most of its OWN solar-noon brightness a pane may still show at any night
+/// The most of its OWN solar-noon brightness the glass may still show at any night
 /// hour. A bare `night < noon` has NO teeth against the veil defect: an
-/// absolute-grey veil leaves each weather's night pane just barely under its own
-/// noon pane, so the ordering holds while the rendered day/night cycle has
+/// absolute-grey veil leaves each weather's night glass just barely under its own
+/// noon glass, so the ordering holds while the rendered day/night cycle has
 /// collapsed to a few percent. This floor sits in the gap between the veiled and
 /// unveiled weather populations.
-const MAX_NIGHT_PANE_FRACTION: f32 = 0.75;
+const MAX_NIGHT_GLASS_FRACTION: f32 = 0.75;
 
 // The day/night CONTRAST the light model produces has to survive the weather
 // VEIL the painter lays over the glass afterwards — the veils were absolute
@@ -550,13 +550,13 @@ const MAX_NIGHT_PANE_FRACTION: f32 = 0.75;
 fn no_weather_flattens_the_glass_day_night_contrast() {
     for theme in crate::theme::ALL_THEMES {
         for w in Weather::ALL {
-            let noon = pane(theme, NOON_HOUR, w);
+            let noon = glass_mean(theme, NOON_HOUR, w);
             for hour in night_hours() {
-                let night = pane(theme, hour, w);
+                let night = glass_mean(theme, hour, w);
                 assert!(
-                    night <= noon * MAX_NIGHT_PANE_FRACTION,
-                    "{}/{:?}: the {hour:02}:00 pane must stay under {MAX_NIGHT_PANE_FRACTION} \
-                     of its own solar-noon pane (night={night:.1} noon={noon:.1} ratio={:.3})",
+                    night <= noon * MAX_NIGHT_GLASS_FRACTION,
+                    "{}/{:?}: the {hour:02}:00 glass must stay under {MAX_NIGHT_GLASS_FRACTION} \
+                     of its own solar-noon glass (night={night:.1} noon={noon:.1} ratio={:.3})",
                     theme.name,
                     w,
                     night / noon
@@ -567,20 +567,20 @@ fn no_weather_flattens_the_glass_day_night_contrast() {
 }
 
 // The cross-weather half of the same defect. The reference is CLEAR noon, not
-// the dimmest noon: how bright a snowy/stormy noon pane renders is a
+// the dimmest noon: how bright snowy/stormy noon glass renders is a
 // theme-palette choice, so "the dimmest noon of any weather" is not a property
 // of the light model and is deliberately not asserted.
 #[test]
-fn no_night_pane_outshines_the_clear_solar_noon_pane() {
+fn no_night_glass_outshines_the_clear_solar_noon_glass() {
     for theme in crate::theme::ALL_THEMES {
-        let clear_noon = pane(theme, NOON_HOUR, Weather::Clear);
+        let clear_noon = glass_mean(theme, NOON_HOUR, Weather::Clear);
         for w in Weather::ALL {
             for hour in night_hours() {
-                let night = pane(theme, hour, w);
+                let night = glass_mean(theme, hour, w);
                 assert!(
                     night < clear_noon,
-                    "{}/{:?}: the {hour:02}:00 pane ({night:.1}) must stay below the \
-                     clear solar-noon pane ({clear_noon:.1})",
+                    "{}/{:?}: the {hour:02}:00 glass ({night:.1}) must stay below the \
+                     clear solar-noon glass ({clear_noon:.1})",
                     theme.name,
                     w
                 );
@@ -595,15 +595,15 @@ fn no_night_pane_outshines_the_clear_solar_noon_pane() {
 fn fog_still_glows_over_the_midnight_sky() {
     const FOG_NIGHT_GLOW_MIN: f32 = 1.25;
     for theme in crate::theme::ALL_THEMES {
-        let clear = pane(theme, NIGHT_HOUR, Weather::Clear);
-        let fog = pane(theme, NIGHT_HOUR, Weather::Fog);
+        let clear = glass_mean(theme, NIGHT_HOUR, Weather::Clear);
+        let fog = glass_mean(theme, NIGHT_HOUR, Weather::Fog);
         assert!(
             fog > clear * FOG_NIGHT_GLOW_MIN,
             "{}: fog must still read as a lit murk at midnight (fog={fog:.1} \
              vs clear={clear:.1})",
             theme.name
         );
-        let smog = pane(theme, NIGHT_HOUR, Weather::Smog);
+        let smog = glass_mean(theme, NIGHT_HOUR, Weather::Smog);
         assert!(
             smog > clear,
             "{}: smog must still veil the midnight sky (smog={smog:.1} vs clear={clear:.1})",
