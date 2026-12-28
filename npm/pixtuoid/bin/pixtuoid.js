@@ -5,7 +5,7 @@
 // platform package and execs it transparently. An interactive TUI has no
 // latency/exit-0 contract, so this may report an error and exit non-zero.
 
-const { binaryPath, isShipped, packageName } = require("./resolve");
+const { become, binaryPath, isShipped, packageName } = require("./resolve");
 
 const bin = binaryPath("pixtuoid");
 if (!bin) {
@@ -24,7 +24,9 @@ if (!bin) {
   process.exit(1);
 }
 
-const result = require("child_process").spawnSync(bin, process.argv.slice(2), {
+const args = process.argv.slice(2);
+become(bin, args);
+const result = require("child_process").spawnSync(bin, args, {
   stdio: "inherit",
   shell: false,
 });

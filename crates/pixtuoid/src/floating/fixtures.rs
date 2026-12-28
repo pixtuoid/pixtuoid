@@ -4,10 +4,17 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_scene::layout::Size;
 use pixtuoid_scene::render_scale::PixelFit;
 use pixtuoid_scene::sprite::format::Density;
+use winit::dpi::LogicalSize;
+
+use super::geometry::ScaledWindow;
 
 /// The bundled pack's densest art, which the window draws at.
 pub(super) fn density() -> Density {
     crate::test_flash::pack().max_density_variant()
+}
+
+pub(super) fn window_1x(w: u32, h: u32) -> ScaledWindow {
+    ScaledWindow::on_screen(LogicalSize::new(w, h), 1.0)
 }
 
 /// The window's geometry for an office `size` units big, at the test

@@ -1,6 +1,7 @@
 import { devices, expect, test, type Locator, type Page } from '@playwright/test';
 import docs from '../../src/docs.json' with { type: 'json' };
 import sourcesData from '../../src/sources.json' with { type: 'json' };
+import officeThemes from '../../src/themes.json' with { type: 'json' };
 import { readFileSync } from 'node:fs';
 import { BLOG_ROUTE, markdownPages, readingRoutes } from '../../config/blog.mjs';
 import { E2E_STAR_COUNT, REPO } from '../../config/github.mjs';
@@ -842,6 +843,54 @@ test('the dimmer tracks live geometry across a Showcase channel swap', async ({ 
   }
 });
 
+test('reduced motion shows the hero copy, and motion brings the lights back', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./');
+  const hero = page.locator('.hero__copy');
+  const toInstall = () =>
+    page.evaluate(() =>
+      document.getElementById('install')!.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
+  const bodyHeight = () => page.evaluate(() => document.body.offsetHeight);
+  const dimmer = page.locator('#dimmer');
+  const dimmerLevel = () => dimmer.evaluate((el) => getComputedStyle(el).opacity);
+  const expectReadout = async (level: string) =>
+    expect(page.locator('[data-sl-lights]')).toHaveText(
+      `lights ${Math.round((1 - Number(level)) * 100)}%`
+    );
+
+  // Loaded reduced, a body resize down the page.
+  await toInstall();
+  const before = await bodyHeight();
+  await page.locator('.install__tab[data-tab="cargo"]').click();
+  // teeth: a tab of the same height resizes nothing.
+  expect(await bodyHeight()).not.toBe(before);
+  // Past the frame that delivers the resize: measured after the scroll back up, it would fade nothing.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  );
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await expect(hero).toHaveCSS('opacity', '1');
+
+  // Motion comes back, so the lights follow the scroll again.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(hero).toHaveCSS('opacity', '1');
+  await toInstall();
+  await expect(hero).toHaveCSS('opacity', '0.001');
+  const lit = await dimmerLevel();
+  await expectReadout(lit);
+
+  // Reduced while the copy is faded, then motion again at the same scroll position.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(hero).toHaveCSS('opacity', '1');
+  await expect(hero).toHaveCSS('transform', 'none');
+  await expect(dimmer).not.toHaveCSS('opacity', lit);
+  await expectReadout(await dimmerLevel());
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(dimmer).toHaveCSS('opacity', lit);
+});
+
 test('the hero pause switch freezes the office and resumes it seamlessly', async ({ page }) => {
   const errors = watchErrors(page);
   await gotoLive(page);
@@ -1368,7 +1417,7 @@ test('WCAG 2.1.4: a page without the keyboard-shortcuts switch takes no characte
 
 test('crisp AA captions overlay the live office (name badges + neon board)', async ({ page }) => {
   const errors = watchErrors(page);
-  // Lighthouse's color-contrast (axe-core 4.14.0, axe.js:29626-29633, calculateBlendedForegroundColor)
+  // Lighthouse's color-contrast (axe-core 4.14.1, axe.js:29732-29739, calculateBlendedForegroundColor)
   // multiplies the text's alpha by its stacking contexts' opacity, so the captions never show at a partial one.
   await page.addInitScript(() => {
     const w = window as unknown as { __captionsOnAt?: string };
@@ -2352,7 +2401,7 @@ test('un-reducing motion mid-session rolls the office in again, it does not snap
   page,
 }) => {
   // Frame-accumulated progress that SURVIVES the de-live leaves rt >= 1, so the
-  // office blits its settled frame and SNAPS. Nothing else here un-reduces.
+  // office blits its settled frame and SNAPS.
   const errors = watchErrors(page);
   const captionsOn = () =>
     page.evaluate(() => !!document.getElementById('office-overlay')?.classList.contains('is-on'));
@@ -2699,6 +2748,42 @@ test('VIBING channel: live office paints, is pause-gated, chips drive it', async
   expect(errors()).toEqual([]);
 });
 
+for (const theme of VALID_THEMES) {
+  test(`every office-theme chip clears WCAG AA at rest and pressed, and retints the page: ${theme}`, async ({
+    page,
+  }) => {
+    await page.addInitScript((t) => {
+      sessionStorage.setItem('pix-booted', '1');
+      localStorage.setItem('pix-theme', t);
+    }, theme);
+    await page.goto('./');
+    await settleReveals(page);
+    const chipOf = (id: string) => `[data-stage="vibing"] .osd__chip[data-theme="${id}"]`;
+    const grade = async (id: string, state: string) => {
+      // The pointer still lies on the chip it clicked, whose hover ink is not the state graded here.
+      await page.mouse.move(0, 0);
+      await settleAnimations(page);
+      const ratio = await paintedContrast(page, chipOf(id));
+      expect(
+        ratio,
+        `${theme}: the ${state} ${id} chip: WCAG 1.4.3 floor is ${AA_TEXT}:1; measured ${ratio.toFixed(2)}:1`
+      ).toBeGreaterThanOrEqual(AA_TEXT);
+    };
+    for (const [i, { id, accent }] of officeThemes.entries()) {
+      // Another chip takes the press, so this one is graded at rest first.
+      await page.locator(chipOf(officeThemes.at(i - 1)!.id)).click();
+      await expect(page.locator(chipOf(id))).toHaveAttribute('aria-pressed', 'false');
+      await grade(id, 'resting');
+      await page.locator(chipOf(id)).click();
+      await expect(page.locator(chipOf(id))).toHaveAttribute('aria-pressed', 'true');
+      await grade(id, 'pressed');
+      expect(
+        await page.evaluate(() => document.documentElement.style.getPropertyValue('--coral'))
+      ).toBe(accent);
+    }
+  });
+}
+
 test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ page, browser }) => {
   const errors = watchErrors(page);
   await page.goto('./config/#themes'); // arrival-by-hash: the rail lights unscrolled
@@ -2776,7 +2861,14 @@ test('nav menus + docs: dropdown, TOC scrollspy, 404, mobile burger', async ({ p
 });
 
 test('landing chrome: floating nav, statusline readouts, floor popover', async ({ page }) => {
-  await page.addInitScript(() => sessionStorage.setItem('pix-booted', '1'));
+  await page.addInitScript(() => {
+    sessionStorage.setItem('pix-booted', '1');
+    // The lights readout as parsing leaves it, ahead of its interval.
+    document.addEventListener('DOMContentLoaded', () => {
+      const lights = document.querySelector('[data-sl-lights]')!.textContent!;
+      document.documentElement.dataset.firstLights = lights;
+    });
+  });
   await page.goto('./'); // no live-office wait — everything here is wasm-independent
   // The load-bearing half of the floating variant: no live blur filter over a
   // 30fps canvas (the compositor-flicker class).
@@ -2784,7 +2876,7 @@ test('landing chrome: floating nav, statusline readouts, floor popover', async (
   expect(
     await page.evaluate(() => getComputedStyle(document.querySelector('.nav')!).backdropFilter)
   ).toBe('none');
-  await expect(page.locator('[data-sl-lights]')).toHaveText(/lights \d+%/);
+  await expect(page.locator('html')).toHaveAttribute('data-first-lights', /^lights \d+%$/);
   await expect(page.locator('[data-sl-clock]')).toHaveText(/^\d{2}:\d{2} (day|night)$/);
   const toggle = page.locator('[data-floor-toggle]');
   await toggle.click();
@@ -3198,9 +3290,9 @@ test('every doc and post diagram: its SVG text clears WCAG AA, its boxes have a 
   page,
 }) => {
   // The diagram's ink is SVG `fill`, which axe's color-contrast, Lighthouse's
-  // too (https://github.com/GoogleChrome/lighthouse/blob/v13.6.0/core/audits/accessibility/color-contrast.js#L29),
+  // too (https://github.com/GoogleChrome/lighthouse/blob/v13.8.0/core/audits/accessibility/color-contrast.js#L29),
   // never reads (axe-core reads `-webkit-text-fill-color` or `color`:
-  // https://github.com/dequelabs/axe-core/blob/v4.14.0/lib/commons/color/get-foreground-color.js#L76-L81),
+  // https://github.com/dequelabs/axe-core/blob/v4.14.1/lib/commons/color/get-foreground-color.js#L76-L81),
   // and its plate is the last <rect> before the <text> in its own <g>
   // (node fill, subgraph header, edge-label backing) — never a CSS background.
   // A <path> shape (diamond, stadium) would fall back to the frame and grade vacuously.
@@ -4229,8 +4321,10 @@ test("the home page's title carries Cargo.toml's tagline", async ({ page }) => {
   await expect(page).toHaveTitle(`pixtuoid — ${tagline.replace(/\.$/, '')}`);
 });
 
-// Nothing scrolls a printed page into view, so the reveal observer never fires there.
-test('a printed page shows what waits to be revealed', async ({ page }) => {
+// Nothing scrolls a printed page into view, so neither the reveal observer nor the light switch acts there.
+test('a printed page shows what waits to be revealed, and the hero copy the lights faded', async ({
+  page,
+}) => {
   await page.emulateMedia({ media: 'print' });
   await page.goto('./');
   const hidden = await page
@@ -4238,6 +4332,15 @@ test('a printed page shows what waits to be revealed', async ({ page }) => {
     .evaluateAll((els) => els.filter((el) => getComputedStyle(el).opacity !== '1').length);
   expect(await page.locator('.reveal:not(.in)').count()).toBeGreaterThan(0);
   expect(hidden).toBe(0);
+
+  const hero = page.locator('.hero__copy');
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() =>
+    document.getElementById('install')!.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
+  await expect(hero).toHaveCSS('opacity', '0.001');
+  await page.emulateMedia({ media: 'print' });
+  await expect(hero).toHaveCSS('opacity', '1');
 });
 
 test("at phone width the floating nav's buttons end as far from the right edge as its logo starts from the left, and the footer keeps its own padding", async ({

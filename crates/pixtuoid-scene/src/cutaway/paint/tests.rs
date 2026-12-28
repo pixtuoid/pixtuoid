@@ -5,7 +5,7 @@ use crate::display::compose::tests::{
     base_size, cap_rider, empty_frame, kind_name, list_at, lively_office, many_layouts, queued,
     quiet_board, showing, sit_down, sit_down_as, sit_down_in,
 };
-use crate::display::compose::{compose_at, ground_shadow, push_windows};
+use crate::display::compose::{PLATE_PAD, compose_at, ground_shadow, push_windows};
 use crate::display::pen::test_density;
 use crate::display::{Piece, Span, fingerprint};
 use crate::glass_weather::GlassWeather;
@@ -324,7 +324,7 @@ fn both_profiles_seat_an_occupant_on_the_side_the_layout_chose() {
 }
 
 /// A run's spans step on one grid, wide characters included, on a plate
-/// or off one: the span after `text` starts
+/// or off one, as a wall board's line is: the span after `text` starts
 /// [`advance`](crate::display::text::advance)`(text)` on.
 #[test]
 fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
@@ -335,16 +335,17 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
         Pen::new(RenderScale::new(4).expect("nonzero"), test_density(4)).expect("4 divides 4");
     let (first, second) = ("I日b", "I");
     let (a, b) = (Rgb { r: 255, g: 0, b: 0 }, Rgb { r: 0, g: 255, b: 0 });
-    for (align, plate, role) in [
-        (Align::Left, None, TextRole::Board),
-        (
-            Align::Centre,
-            Some(Rgb { r: 1, g: 1, b: 1 }),
-            TextRole::Indicator,
-        ),
+    let plate = Rgb { r: 1, g: 1, b: 1 };
+    for (align, role, plated) in [
+        (Align::Left, TextRole::Board, false),
+        (Align::Left, TextRole::Brand, false),
+        (Align::Left, TextRole::Star, false),
+        (Align::Left, TextRole::Indicator, true),
+        (Align::Centre, TextRole::Indicator, true),
     ] {
         let run = TextRun {
             at: Point { x: 8, y: 0 },
+            below: 0,
             align,
             within: crate::layout::BARE_OFFICE,
             spans: vec![TextSpan::new(first, a), TextSpan::new(second, b)],
@@ -361,7 +362,14 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
             left(a).expect("the first span"),
             left(b).expect("the second span"),
         );
+        let pad = if plated { PLATE_PAD } else { 0 };
+        assert_eq!(la, run_rect(&run, pen).x.0 + pad, "{align:?} {role:?}");
         assert_eq!(lb - la, advance(first).0, "{align:?}");
+        assert_eq!(
+            buf.as_slice().contains(&plate),
+            plated,
+            "{align:?} {role:?}"
+        );
     }
 }
 
@@ -866,7 +874,7 @@ fn the_dense_looks_keep_their_places() {
 }
 
 /// [`the_dense_looks_keep_their_places`] on the base art, which draws its own
-/// z and mark beside the head.
+/// z beside the head.
 #[test]
 fn the_base_looks_keep_their_places() {
     looks_keep_their_places(1);
@@ -910,7 +918,7 @@ fn looks_keep_their_places(s: u16) {
             .expect("the rider")
     };
     let clear = |s: Span| s.x1 < badge.x0 || badge.x1 < s.x0 || s.y1 < badge.y0 || badge.y1 < s.y0;
-    for (what, kind) in [("mark", K::RequiresActionMark), ("cap", cap.kind)] {
+    for (what, kind) in [("mark", EVERY_MARK), ("cap", cap.kind)] {
         let (_, span) = rider(kind);
         assert!(
             clear(span),
@@ -1095,10 +1103,10 @@ fn a_strike_lifts_the_room_and_its_glass_most() {
     }
 }
 
-/// A rider's head, which the z and the requires-action mark float beside, is
-/// its figure's top painted row over its head mark's column, turned with the
-/// figure, at the density the art is drawn at and at the base art's, for a
-/// sitter whose hair rises off their frame's top.
+/// A rider's head, which the z floats beside, is its figure's top painted row
+/// over its head mark's column, turned with the figure, at the density the art
+/// is drawn at and at the base art's, for a sitter whose hair rises off their
+/// frame's top.
 #[test]
 fn a_riders_head_is_its_figures_top_row() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
@@ -1125,7 +1133,7 @@ fn a_riders_head_is_its_figures_top_row() {
         .flat_map(|s| [(s, false), (s, true)])
     {
         for c in &mut frame.characters {
-            c.effects = vec![crate::effects::requires_action_mark(c.top_left)];
+            c.effects = vec![crate::effects::subagent_cap(c.top_left, EVERY_CAP)];
             c.flip_x = flip;
         }
         let office = Office {
@@ -1333,6 +1341,59 @@ fn a_base_caps_top_row_is_its_ring() {
     }
 }
 
+/// At the art's density the requires-action mark is ringed in the pack's
+/// `[characters] outline`, as a cap is, and its ink holds the non-text bar
+/// against that ring in every theme, so it reads whatever stands behind it.
+#[test]
+fn a_dense_mark_reads_against_its_ring_in_every_theme() {
+    use crate::effects::EffectKind as K;
+    use palette::color_difference::Wcag21RelativeContrast as _;
+    let (layout, pack, frames, _) = sit_down(crate::layout::Facing::South, 2);
+    let line = pack.inner().character_outline();
+    let mut frame = frames.last().expect("a seated frame").clone();
+    let c = &mut frame.characters[0];
+    c.effects = vec![crate::effects::requires_action_mark(c.top_left, line)];
+    for theme in crate::theme::ALL_THEMES {
+        let office = Office {
+            layout: &layout,
+            pack: &pack,
+            theme,
+            scale: RenderScale::from(pack.max_density_variant()),
+        };
+        let list = list_at(&frame, office, 12);
+        let mark = list
+            .pieces()
+            .iter()
+            .find_map(|p| match p.kind {
+                PieceKind::Effect(r) if matches!(r.effect.kind, K::RequiresActionMark { .. }) => {
+                    Some(r)
+                }
+                _ => None,
+            })
+            .expect("the mark");
+        let ink = theme.effects.requires_action_mark;
+        let glyph = painted_by(&mark, |c| c == ink);
+        let beside = glyph
+            .iter()
+            .flat_map(|&(x, y)| [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        let edge: std::collections::BTreeSet<_> =
+            crate::character::outline(beside, |x, y| glyph.contains(&(x, y))).collect();
+        assert_eq!(
+            painted_by(&mark, |c| c == line),
+            edge,
+            "{}: the mark is not the theme's ink in its ring",
+            theme.name
+        );
+        let (ink, ring) = (ink.srgb(), line.srgb());
+        assert!(
+            ink.has_min_contrast_graphics(ring),
+            "{}: {:.2}:1",
+            theme.name,
+            ink.relative_contrast(ring)
+        );
+    }
+}
+
 /// The first and last columns of `row` in `px`.
 fn row_span(px: &std::collections::BTreeSet<(i32, i32)>, row: i32) -> Option<(i32, i32)> {
     let xs = px.iter().filter(|&&(_, y)| y == row).map(|&(x, _)| x);
@@ -1513,7 +1574,7 @@ fn the_night_room_is_its_daylight_stepped_down_once() {
     let (mut unlit, mut under_walls) = (0, 0);
     for y in 0..day.height() {
         for x in 0..day.width() {
-            if emission.get(x, y) != Glow::Lit {
+            if !matches!(emission.get(x, y), Glow::Lit | Glow::Backdrop) {
                 continue;
             }
             let lift = lights
@@ -1536,7 +1597,7 @@ fn the_night_room_is_its_daylight_stepped_down_once() {
                 );
             }
             assert!(
-                f32::from(lift) <= list.ambient().darkness() * 4.0,
+                lift <= list.ambient().steps(),
                 "({x}, {y}) is lifted {lift} steps past the night"
             );
         }
@@ -3783,7 +3844,7 @@ fn riders_paint_beside_their_figure() {
                 None,
                 Some(K::SubagentCap(EVERY_CAP)),
                 Some(K::SleepZ),
-                Some(K::RequiresActionMark)
+                Some(EVERY_MARK)
             ]
         );
     }
@@ -4085,6 +4146,87 @@ fn a_light_paints_only_inside_its_span() {
     assert!(lit > 0, "no light lifted a pixel, so this pins nothing");
 }
 
+/// The sun through the windows lights the ground, a room's glass wall over it
+/// included, and nothing that stands there, a person or a pet no more than a
+/// cabinet, across whose front it would draw the edge of its patch.
+#[test]
+fn the_sun_through_the_windows_lights_only_the_ground() {
+    let pack = test_office();
+    let layout =
+        SceneLayout::compute(crate::layout::Viewport::full(192, 160), None, 0).expect("lays out");
+    // Where an art pixel is a buffer pixel.
+    let scale = RenderScale::from(pack.max_density_variant());
+    let office = Office {
+        layout: &layout,
+        pack: &pack,
+        theme: &crate::theme::NORMAL,
+        scale,
+    };
+    let size = (scale.to_buffer(layout.buf_w), scale.to_buffer(layout.buf_h));
+    let mut frame = empty_frame(&layout);
+    // On the bare floor under the east window.
+    let (_, _, walk, _) = sit_down(crate::layout::Facing::South, 0);
+    let walking = (walk.into_iter())
+        .find(|f| !f.characters.is_empty())
+        .expect("a walk in");
+    (frame.agents, frame.characters) = (walking.agents, walking.characters);
+    frame.characters[0].top_left = Point { x: 140, y: 46 };
+    frame.pet = creatures().1.pet;
+    frame.pet.as_mut().expect("the cat").pos = Point { x: 153, y: 52 };
+    let mut list = list_at(&frame, office, 12);
+    list.lights_mut()
+        .retain(|l| l.kind == crate::lighting::EmitterKind::WindowSpill);
+    let figures: Vec<Span> = list
+        .pieces()
+        .iter()
+        .filter(|p| {
+            matches!(
+                p.kind,
+                PieceKind::Character { .. } | PieceKind::Creature { .. }
+            )
+        })
+        .map(|p| p.span)
+        .collect();
+    let mut on_figures = vec![0; figures.len()];
+    // Without their shadows, the pieces are all that hides the bare ground.
+    for piece in list.pieces_mut() {
+        piece.shadow = None;
+    }
+    let sunlit = painted(&list, size);
+    let spills = std::mem::take(list.lights_mut());
+    let shade = painted(&list, size);
+    list.pieces_mut().retain(|p| p.kind.reads_under());
+    let unfurnished = painted(&list, size);
+    let (mut standing, mut ground, mut through_glass) = (0, 0, 0);
+    for (x, y) in spills.iter().flat_map(|l| l.view.lit()) {
+        let lit = sunlit.get(x, y) != shade.get(x, y);
+        let cell = crate::layout::Bounds {
+            x: scale.logical(x),
+            y: scale.logical(y),
+            width: 1,
+            height: 1,
+        };
+        if shade.get(x, y) != unfurnished.get(x, y) {
+            standing += 1;
+            for (n, span) in on_figures.iter_mut().zip(&figures) {
+                *n += usize::from(span.meets(cell));
+            }
+            assert!(!lit, "the sun lights a standing piece at ({x}, {y})");
+        } else if lit {
+            ground += 1;
+            through_glass += usize::from(list.pieces().iter().any(|p| p.span.meets(cell)));
+        }
+    }
+    assert!(
+        standing > 0 && ground > 0 && through_glass > 0,
+        "standing {standing}, ground {ground}, through a wall's glass {through_glass}"
+    );
+    assert!(
+        matches!(on_figures[..], [person, cat] if person > 0 && cat > 0),
+        "a person and a cat stand in the sun: {on_figures:?}"
+    );
+}
+
 /// The cutaway's sign glows only where the sign is drawn, and its lamps
 /// light the night room.
 #[test]
@@ -4107,8 +4249,8 @@ fn the_cutaway_glows_only_around_its_sign() {
             .filter(|p| matches!(p.kind, PieceKind::Neon { .. }))
             .count();
         for light in list.lights() {
-            lamps += usize::from(light.view.is(crate::lighting::EmitterKind::DeskLamp));
-            let glow = light.view.is(crate::lighting::EmitterKind::NeonGlow);
+            lamps += usize::from(light.kind == crate::lighting::EmitterKind::DeskLamp);
+            let glow = light.kind == crate::lighting::EmitterKind::NeonGlow;
             assert!(!glow || signs == 1, "{hour}:00 glows with no sign");
             glows += usize::from(glow);
         }
@@ -4145,14 +4287,18 @@ fn the_neon_glow_takes_its_tubes_hue() {
             ..empty_frame(&layout)
         };
         let list = list_at(&frame, office, 23);
-        let hue = list.pieces().iter().find_map(|p| match p.kind {
-            PieceKind::Neon { hue, .. } => Some(hue),
-            _ => None,
-        });
+        let hue = list
+            .pieces()
+            .iter()
+            .find_map(|p| match p.kind {
+                PieceKind::Neon { hue, .. } => Some(hue),
+                _ => None,
+            })
+            .expect("the sign is drawn");
         let glow = list
             .lights()
             .iter()
-            .find(|l| l.view.is(crate::lighting::EmitterKind::NeonGlow))
+            .find(|l| l.kind == crate::lighting::EmitterKind::NeonGlow)
             .map(|l| l.view.tint());
         assert_eq!(glow, Some(hue), "{neon:?}");
     }
@@ -4214,7 +4360,7 @@ fn a_desk_lamp_pools_under_its_painted_bulb() {
         let lamps: Vec<(f32, f32)> = list
             .lights()
             .iter()
-            .filter(|l| l.view.is(crate::lighting::EmitterKind::DeskLamp))
+            .filter(|l| l.kind == crate::lighting::EmitterKind::DeskLamp)
             .map(|l| l.view.peak())
             .collect();
         assert_eq!(lamps.len(), bulbs.len(), "one pool a bulb");
@@ -4540,6 +4686,11 @@ const EVERY_CAP: crate::effects::Cap = crate::effects::Cap {
     flip: false,
 };
 
+/// [`every_effect`]'s mark.
+const EVERY_MARK: crate::effects::EffectKind = crate::effects::EffectKind::RequiresActionMark {
+    line: EVERY_CAP.line,
+};
+
 /// One of each effect a figure carries, riding on its `top_left`, each at a
 /// step it shows at, in the order the sim puts them on.
 fn every_effect(top_left: crate::layout::Point) -> Vec<crate::effects::Effect> {
@@ -4549,7 +4700,7 @@ fn every_effect(top_left: crate::layout::Point) -> Vec<crate::effects::Effect> {
         crate::effects::subagent_cap(top_left, EVERY_CAP),
         crate::effects::sleep_z(top_left, 0, Motion::Full.beat(at(500)))
             .expect("a z rising at 500 ms"),
-        crate::effects::requires_action_mark(top_left),
+        crate::effects::requires_action_mark(top_left, EVERY_CAP.line),
     ]
 }
 
@@ -4664,42 +4815,21 @@ fn a_sitter_over_a_screen_takes_the_rooms_light() {
             if with.get(x, y) == without.get(x, y) {
                 continue;
             }
-            assert_eq!(glow.get(x, y), Glow::Lit, "({x}, {y}) of a sitter glows");
-            over += usize::from(glow_without.get(x, y) != Glow::Lit);
+            // its shadow is the ground's
+            assert!(
+                matches!(glow.get(x, y), Glow::Lit | Glow::Backdrop),
+                "({x}, {y}) of a sitter glows"
+            );
+            over += usize::from(matches!(
+                glow_without.get(x, y),
+                Glow::Emissive | Glow::Shaded
+            ));
         }
     }
     assert!(
         over > 0,
         "no sitter covers a screen, so nothing was compared"
     );
-}
-
-/// A full office on `viewport`: every desk seated at work, its room lit to
-/// the full.
-fn full_office(viewport: crate::layout::Viewport) -> (SceneLayout, SimFrame) {
-    let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
-    let mut frame = empty_frame(&layout);
-    let running = pixtuoid_core::state::ActivityState::Running {
-        item: Some(pixtuoid_core::state::ToolUse {
-            tool_use_id: None,
-            detail: None,
-            kind: pixtuoid_core::state::ToolKind::Edit,
-        }),
-    };
-    frame.agents = (0..layout.home_desks.len())
-        .map(|i| {
-            let id = pixtuoid_core::AgentId::from_transcript_path(&format!("/lit/{i}.jsonl"));
-            pixtuoid_core::AgentSlot {
-                desk: Some(pixtuoid_core::state::FloorDesk::new(0, i)),
-                ..crate::character::test_support::make_slot(id, running.clone())
-            }
-        })
-        .collect();
-    frame.seated_agents = (0..layout.home_desks.len())
-        .map(|i| (pixtuoid_core::state::FloorLocalDeskIndex(i), true))
-        .collect();
-    frame.neon = crate::floor::NeonLevels::RUNNING;
-    (layout, frame)
 }
 
 /// `list` painted whole on a fresh canvas.
@@ -4711,10 +4841,10 @@ fn painted(list: &DisplayList<'_>, size: (u16, u16)) -> crate::sprite::RgbBuffer
 }
 
 /// Light carries across an inset's edge with no seam: under every inset of the
-/// sweep, wherever a light of a full office lifts the margin past the area
+/// sweep, wherever a light of the office lifts the margin past the area
 /// inside the insets, the frame lit by it differs there from the frame without
-/// it — every light by night, and the sun's spills slanting low. No desk lamp,
-/// monitor or floor lamp stands near enough an edge to reach past it.
+/// it — every light by night, and the sun's spills slanting low. No desk lamp
+/// or floor lamp stands near enough an edge to reach past it.
 #[test]
 fn every_light_crossing_an_inset_edge_lifts_the_margin() {
     use crate::lighting::EmitterKind;
@@ -4722,7 +4852,11 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
     let mut crossed: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
     for insets in crate::layout::SWEEP_INSETS {
         let viewport = crate::layout::inset_viewport(192, 160, insets);
-        let (layout, frame) = full_office(viewport);
+        let layout = SceneLayout::compute(viewport, None, 0).expect("lays out");
+        let frame = SimFrame {
+            neon: crate::floor::NeonLevels::RUNNING,
+            ..empty_frame(&layout)
+        };
         let inner = layout.inner;
         let outside = |(x, y): (u16, u16)| {
             x < inner.x || y < inner.y || x >= inner.right() || y >= inner.bottom()
@@ -4758,19 +4892,12 @@ fn every_light_crossing_an_inset_edge_lifts_the_margin() {
                 if margin.is_empty() {
                     continue;
                 }
-                let kind = [
-                    (EmitterKind::NeonGlow, "neon"),
-                    (EmitterKind::WindowSpill, "spill"),
-                    (EmitterKind::FloorLamp, "floor lamp"),
-                    (EmitterKind::DeskLamp, "desk lamp"),
-                    (
-                        EmitterKind::MonitorHalo(crate::lighting::ScreenWork::Turn),
-                        "monitor halo",
-                    ),
-                ]
-                .into_iter()
-                .find_map(|(kind, name)| list.lights()[k].view.is(kind).then_some(name))
-                .expect("every light has a kind");
+                let kind = match list.lights()[k].kind {
+                    EmitterKind::NeonGlow => "neon",
+                    EmitterKind::WindowSpill => "spill",
+                    EmitterKind::FloorLamp => "floor lamp",
+                    EmitterKind::DeskLamp => "desk lamp",
+                };
                 crossed.insert(kind);
                 let light = list.lights_mut().remove(k);
                 let unlit = painted(&list, size);

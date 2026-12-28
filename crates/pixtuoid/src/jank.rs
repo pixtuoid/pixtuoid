@@ -65,7 +65,8 @@ pub(crate) struct FrameSend {
     /// Sent whole for a floor or slide the terminal had not shown, whatever
     /// the scene repainted.
     pub(crate) fresh: bool,
-    /// The tiles whose pixels changed.
+    /// The tiles [`Tiles::changed`](crate::graphics::tiles::Tiles::changed)
+    /// found.
     pub(crate) changed: usize,
     /// The tiles written.
     pub(crate) sent: usize,
@@ -135,7 +136,8 @@ pub(crate) struct Painter {
     pub(crate) scale: u16,
     /// Inside tmux.
     pub(crate) tmux: bool,
-    /// `$TERM_PROGRAM`, the terminal's own name for itself.
+    /// `$TERM_PROGRAM`, which may name another terminal (`graphics::probe`'s
+    /// `Terminal::of` says when).
     pub(crate) terminal: Option<String>,
     /// Each frame goes out inside a synchronized update.
     pub(crate) sync: bool,
@@ -171,7 +173,8 @@ impl Jank {
     }
 
     /// Spend a due that [`Self::record`] did not take, when the redraw ended
-    /// without one (nothing to show, or nothing changed).
+    /// without one (nothing to show, or nothing changed) or hasn't come (a
+    /// window nobody sees).
     pub(crate) fn spend_due(&mut self) {
         self.due = None;
     }

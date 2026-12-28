@@ -43,63 +43,6 @@ fn frame_layout_memo_matches_fresh_compute_across_hits_resizes_and_none() {
     );
 }
 
-/// A new layout drops the router's cached paths, a height-only resize's and
-/// an inset change's that keeps the corridor too: `route` never revalidates a
-/// cached path against the mask, so a stale one would walk through the new
-/// layout's walls.
-#[test]
-fn a_new_layout_drops_the_routers_cached_paths() {
-    use crate::layout::Insets;
-    use crate::pathfind::Router;
-    let now = t0();
-    let cache_a_route = |ctx: &mut FloorCtx, l: &crate::layout::SceneLayout| {
-        let mut walkable = (0..l.buf_h)
-            .flat_map(|y| (0..l.buf_w).map(move |x| crate::layout::Point { x, y }))
-            .filter(|p| l.is_walkable(p.x, p.y));
-        let from = walkable.next().expect("a walkable cell");
-        let to = walkable.next_back().expect("another walkable cell");
-        ctx.router.route(&l.walkable, from, to, to);
-        assert!(!ctx.router.is_empty(), "the route was cached");
-    };
-    let mut ctx = FloorCtx::new();
-    let l = ctx.frame_layout(Viewport::full(192, 156), 0, now).unwrap();
-    cache_a_route(&mut ctx, &l);
-    ctx.frame_layout(Viewport::full(192, 156), 0, now).unwrap();
-    assert!(!ctx.router.is_empty(), "the same layout keeps its paths");
-    ctx.frame_layout(Viewport::full(120, 100), 0, now).unwrap();
-    assert!(ctx.router.is_empty(), "a new layout drops its paths");
-    for h in 40..=240 {
-        let Some(l) = ctx.frame_layout(Viewport::full(192, h), 0, now) else {
-            continue;
-        };
-        cache_a_route(&mut ctx, &l);
-        if ctx
-            .frame_layout(Viewport::full(192, h + 1), 0, now)
-            .is_some()
-        {
-            assert!(
-                ctx.router.is_empty(),
-                "192x{h} to 192x{} kept its paths",
-                h + 1
-            );
-        }
-    }
-    let bare = Viewport::full(150, 163);
-    let l = ctx.frame_layout(bare, 0, now).expect("lays out");
-    cache_a_route(&mut ctx, &l);
-    let inset = Viewport {
-        insets: Insets {
-            top: 1,
-            ..Insets::default()
-        },
-        ..bare
-    };
-    let moved = ctx.frame_layout(inset, 0, now).expect("lays out");
-    assert_eq!(moved.corridor, l.corridor, "setup: the corridor holds");
-    assert_ne!(moved.walkable, l.walkable, "setup: the mask moves");
-    assert!(ctx.router.is_empty(), "an inset change kept its paths");
-}
-
 #[test]
 fn daemons_projects_onto_the_ground_floor_only() {
     use pixtuoid_core::state::{DaemonInstanceId, DaemonLiveness, DaemonPresence};
@@ -162,52 +105,6 @@ fn a_floor_past_the_building_projects_empty() {
     assert!(floor_agents(&scene, MAX_FLOORS).next().is_none());
     let floor_scene = project_floor_scene(&scene, MAX_FLOORS);
     assert!(floor_scene.scene().agents.is_empty());
-}
-
-#[test]
-fn door_anim_excludes_arrived_entry_profiles() {
-    use crate::walk::WalkState;
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let id = AgentId::from_transcript_path("/p/door.jsonl");
-    let mut fctx = FloorCtx::new();
-    let mut walk = WalkState::default();
-    let profile = WalkProfile {
-        duration_ms: 2000,
-        pause_ms: 300,
-        path_len_octile: 500,
-        v_cruise: 0.36,
-        accel: 6.5e-4,
-    };
-    let window = profile.duration_ms + profile.pause_ms;
-    walk.entry = Some(crate::walk::WalkLeg {
-        started_at: t0,
-        profile,
-        from: crate::layout::Point { x: 0, y: 0 },
-    });
-    fctx.walks.insert(id, walk);
-
-    fctx.recompute_door_anim_max_ms(t0 + Duration::from_millis(window - 1));
-    assert_eq!(
-        fctx.door_anim_max_ms, window,
-        "in-flight entry walk should drive the door cosmetic window"
-    );
-
-    // Past arrival, even though WalkState.entry is never cleared for this agent.
-    fctx.recompute_door_anim_max_ms(t0 + Duration::from_millis(window));
-    assert_eq!(
-        fctx.door_anim_max_ms, 0,
-        "an arrived entry profile must not hold the door open for the agent's lifetime"
-    );
-}
-
-#[test]
-fn floor_ctx_default_equals_new() {
-    let d = FloorCtx::default();
-    assert_eq!(
-        d.door_anim_max_ms, 0,
-        "FloorCtx::default() must match new() (door_anim_max_ms == 0)"
-    );
-    assert!(d.walks.is_empty(), "default FloorCtx has no walks");
 }
 
 fn make_scene(n: usize, max_desks: usize) -> SceneState {
@@ -738,11 +635,16 @@ fn an_offline_office_slides_to_another_floor_dimmed() {
             let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
             let conditions = Conditions {
                 offline,
+                // Still never slides.
+                motion: Motion::Full,
                 ..still_clear()
             };
             let draw = |office: &mut OfficeSession, now| {
                 render_office_with(office, look, &scene, conditions, now, &[]);
-                office.picture().expect("lays out").pixels().clone()
+                let picture = office.picture().expect("lays out");
+                let slides = matches!(picture, crate::look::Picture::Slide(_));
+                assert_eq!(slides, now == sliding, "premise: only {sliding:?} slides");
+                picture.pixels().clone()
             };
             draw(&mut office, t0);
             draw(&mut office, settled);
@@ -912,64 +814,6 @@ fn light_snap_to_vacant_forces_min_level() {
     let mut dim = VacancyDim::new();
     dim.snap_to_vacant();
     assert!((dim.level() - VacancyDim::MIN_LEVEL).abs() < f32::EPSILON);
-}
-
-#[test]
-fn coffee_record_stamps_only_new_carriers_and_evict_follows_the_scene() {
-    let id = AgentId::from_parts("claude-code", "coffee-test");
-    let t0 = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
-    let t1 = t0 + std::time::Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS / 2);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    assert_eq!(coffee.map().get(&id), Some(&t0), "a new carrier is stamped");
-    coffee.record([id], t1);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "an already-recorded carrier keeps its original fetch stamp"
-    );
-    let empty = SceneState::new([8; MAX_FLOORS]);
-    coffee.evict_missing(&empty);
-    assert!(coffee.map().is_empty());
-}
-
-#[test]
-fn coffee_second_trip_after_steam_window_restamps() {
-    let id = AgentId::from_parts("claude-code", "coffee-refetch");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    let within = t0 + Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS - 1);
-    coffee.record([id], within);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "a re-report within the steam window keeps the original stamp"
-    );
-    let refetch = t0 + Duration::from_secs(CoffeeState::STEAM_WINDOW_SECS);
-    coffee.record([id], refetch);
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&refetch),
-        "a fetch after the steam window expired must restamp"
-    );
-}
-
-#[test]
-fn coffee_record_keeps_stamp_on_a_backward_clock_step() {
-    // An NTP/suspend step makes `duration_since` err, which must read as
-    // not-expired: the two forward tests can't catch a treat-error-as-expired
-    // regression because their `duration_since` never errs.
-    let id = AgentId::from_parts("claude-code", "coffee-backclock");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let mut coffee = CoffeeState::default();
-    coffee.record([id], t0);
-    coffee.record([id], t0 - Duration::from_secs(10));
-    assert_eq!(
-        coffee.map().get(&id),
-        Some(&t0),
-        "a backward clock step must keep the original stamp, not rewind it"
-    );
 }
 
 #[test]
@@ -1357,10 +1201,7 @@ fn floor_session_step_advances_the_world_without_a_pixel_buffer() {
         session.floor().ctx.walks.contains_key(&id),
         "the sim advanced: the entry leg was snapshotted into walks"
     );
-    assert!(
-        session.floor().ctx.door_anim_max_ms > 0,
-        "the epilogue ran headlessly: the in-flight entry drives the door clamp"
-    );
+    assert!(frame.door_frame > 0, "the door is open for the walk in");
     assert!(
         session.floor().raster.pixels().is_none(),
         "no pixel buffer was bought"
@@ -2366,7 +2207,7 @@ fn a_frame_holds_for_the_wait_its_office_names() {
             );
             let walks = &scout.floor().ctx.walks;
             let standing = (walks.get(&idle))
-                .is_some_and(|w| matches!(w.wander.phase, crate::walk::WanderPhase::AtWaypoint(_)));
+                .is_some_and(|w| matches!(w.wander.phase, crate::walk::WanderPhase::AtWaypoint));
             arrived = standing.then(|| arrived.unwrap_or(now));
             if let Some(at) = arrived
                 && now >= at + gap_of(idle) + 2 * beat
@@ -2903,15 +2744,125 @@ fn an_office_mid_slide_paints_every_frame() {
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + 3_600);
     let look = crate::look::Look::HALF_BLOCKS;
-    let mut office = office_drawn_at(look, &scene, Motion::Still, t0);
+    let mut office = office_drawn_at(look, &scene, Motion::Full, t0);
     assert!(office.navigate(1, t0), "a second floor to slide to");
     let mid = t0 + Duration::from_millis(TRANSITION_DURATION_MS / 2);
-    render_office(&mut office, look, &scene, Motion::Still, mid);
+    render_office(&mut office, look, &scene, Motion::Full, mid);
     assert!(
         !office.moves_off_beat(),
         "nothing moves on the floor it leaves"
     );
     assert_eq!(office.until_next_paint(mid), None);
+}
+
+/// Where no motion takes time, under Still or on a held clock, the frame after
+/// a floor key shows the floor it asked for, and one a slide was under way to
+/// lands there.
+#[test]
+fn a_floor_change_lands_at_once_where_no_motion_takes_time() {
+    let scene = make_scene(3, 2);
+    let t0 = crate::localclock::at_hour(12);
+    let mid = t0 + Duration::from_millis(TRANSITION_DURATION_MS / 2);
+    let look = crate::look::Look::HALF_BLOCKS;
+    let still = Conditions::default().with_motion(Motion::Still);
+    let paused = Conditions {
+        paused: true,
+        ..Conditions::default()
+    };
+    // Whether the frame at `now` still slides, and the floor it shows.
+    let after = |first: Conditions, then: Conditions, now| {
+        let mut office = office_drawn_at(look, &scene, Motion::Full, t0);
+        assert!(office.navigate(1, t0), "a second floor to slide to");
+        render_office_with(&mut office, look, &scene, first, t0, &[]);
+        render_office_with(&mut office, look, &scene, then, now, &[]);
+        let slides = matches!(office.picture(), Some(crate::look::Picture::Slide(_)));
+        (slides, office.nav().current())
+    };
+    let full = Conditions::default();
+    assert_eq!(after(full, full, mid), (true, 0), "premise: Full slides");
+    for (what, rests) in [("Still", still), ("a pause", paused)] {
+        assert_eq!(after(rests, rests, t0), (false, 1), "under {what}");
+        assert_eq!(after(full, rests, mid), (false, 1), "{what} mid-slide");
+    }
+}
+
+/// On a held clock nothing moves between beats, so a walk, a token sheet or a
+/// petting under way as the pause falls holds its frame until the next beat.
+#[test]
+fn a_held_clock_paints_per_beat_whatever_was_under_way() {
+    let t0 = crate::localclock::at_hour(12) + Duration::from_millis(37);
+    let settled = settled_typists(t0);
+    let mut walking = settled.clone();
+    if let Some(slot) = walking.agents.values_mut().next() {
+        (slot.created_at, slot.state_started_at, slot.arrived_at) = (t0, t0, Some(t0));
+    }
+    let mut reading = settled.clone();
+    if let Some(slot) = reading.agents.values_mut().next() {
+        // a tower for the sheet to fall onto
+        slot.tokens_used = 1_000_000;
+        slot.last_usage = Some(pixtuoid_core::state::UsageObservation::new(
+            crate::token_meter::SHEET_MIN_DELTA_TOKENS,
+            t0,
+        ));
+    }
+    let cat = Pet {
+        kind: crate::pet::PetKind::Cat,
+        name: "cat".into(),
+    };
+    let now = t0 + FRAME;
+    for (what, scene, petted) in [
+        ("a walk", &walking, false),
+        ("a token sheet", &reading, false),
+        ("a petting", &settled, true),
+    ] {
+        let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
+        if petted {
+            assert!(office.pet(cat.kind, t0));
+        }
+        let mut wait = |paused| {
+            let conditions = Conditions {
+                paused,
+                ..Conditions::default()
+            };
+            let pets: &[Pet] = if petted {
+                std::slice::from_ref(&cat)
+            } else {
+                &[]
+            };
+            let look = crate::look::Look::HALF_BLOCKS;
+            render_office_with(&mut office, look, scene, conditions, now, pets);
+            office.until_next_paint(now)
+        };
+        assert_eq!(wait(false), None, "premise: {what} moves off the beat");
+        assert!(wait(true).is_some(), "{what}");
+    }
+}
+
+/// On a held clock the wall sign reads its counts, as under Still, not the roll
+/// the pause fell on: letters half turned, for as long as it lasts.
+#[test]
+fn a_held_clock_leaves_the_wall_sign_no_half_turned_roll() {
+    let t0 = crate::localclock::at_hour(12);
+    let scene = settled_typists(t0);
+    let mid_roll = t0 + Duration::from_millis(3_900);
+    let sign = |conditions| {
+        let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
+        let look = crate::look::Look::HALF_BLOCKS;
+        render_office_with(&mut office, look, &scene, conditions, mid_roll, &[]);
+        let Some(crate::look::Picture::Floor(floor)) = office.picture() else {
+            panic!("premise: a floor is drawn");
+        };
+        let signs = floor.text.expect("the host's text").signs;
+        let line = (signs.iter()).find(|run| run.role == crate::display::TextRole::Board);
+        line.expect("the sign hangs").spans.clone()
+    };
+    let paused = Conditions {
+        paused: true,
+        ..Conditions::default()
+    };
+    let rest = sign(Conditions::default().with_motion(Motion::Still));
+    assert_ne!(sign(Conditions::default()), rest, "premise: mid-roll");
+    assert_eq!(sign(paused), rest);
 }
 
 /// A room nothing moves in between beats paints just past the next turn of
@@ -2967,8 +2918,9 @@ fn the_wait_follows_the_last_renders_tier_though_its_picture_held() {
     );
 }
 
-/// A slide never begins during one; it lands on its destination when it
-/// finishes, is dropped when its floor goes, and a cancel lands it at once.
+/// A slide never begins during one; it lands when it finishes or a floor of it
+/// goes, on its destination where that still stands, else on the last floor
+/// left, and a cancel lands it at once.
 #[test]
 fn floor_nav_slides_lands_and_clamps() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -2985,13 +2937,19 @@ fn floor_nav_slides_lands_and_clamps() {
     );
     nav.settle(3, done);
     assert_eq!((nav.current(), nav.transition().is_none()), (1, true));
-    assert!(nav.navigate(2, done));
-    nav.settle(2, done);
-    assert_eq!(
-        (nav.current(), nav.transition().is_none()),
-        (1, true),
-        "a slide to a floor gone is dropped"
-    );
+    // The top floor goes mid-slide.
+    for (from, to, lands) in [(2, 0, 0), (0, 2, 1)] {
+        let mut nav = FloorNav::default();
+        nav.navigate(from, t0);
+        nav.cancel(3);
+        assert!(nav.navigate(to, t0));
+        nav.settle(2, t0);
+        assert_eq!(
+            (nav.current(), nav.transition().is_none()),
+            (lands, true),
+            "{from} to {to}"
+        );
+    }
     assert!(nav.navigate(0, done));
     nav.cancel(3);
     assert_eq!((nav.current(), nav.transition().is_none()), (0, true));
@@ -3404,17 +3362,17 @@ fn a_cutaway_slide_bakes_its_floors_text() {
     };
     let baked = frame(WorldText::Baked, None);
     assert_ne!(
-        frame(WorldText::Host, None),
+        frame(WorldText::HALF_BLOCKS, None),
         baked,
         "a floor showing leaves its text to the host"
     );
     assert_eq!(
-        frame(WorldText::Host, Some(0)),
+        frame(WorldText::HALF_BLOCKS, Some(0)),
         baked,
         "a slide starts on it"
     );
     assert_eq!(
-        frame(WorldText::Host, Some(TRANSITION_DURATION_MS / 2)),
+        frame(WorldText::HALF_BLOCKS, Some(TRANSITION_DURATION_MS / 2)),
         frame(WorldText::Baked, Some(TRANSITION_DURATION_MS / 2)),
         "a slide bakes it"
     );
@@ -3697,7 +3655,7 @@ fn a_lifted_agent_hangs_from_the_pointer_and_walks_home_when_set_down() {
         .layout
         .home_desk_of(&scene.agents[&id])
         .expect("a desk");
-    let home = crate::pose::desk_leg_endpoint(desk, &landed.layout).0;
+    let home = crate::pose::desk_leg_end(desk, &landed.layout).cell;
     match landed.frame.poses[&id] {
         Some(Pose::Walking { segment, .. }) => {
             assert_eq!(segment.from(), home, "it walks from home");
@@ -3759,6 +3717,77 @@ fn the_elevator_opens_for_a_walk_through_it_across_a_tier_change() {
         0,
         "a walk Still ended opens nothing"
     );
+}
+
+/// The elevator shuts behind an agent once, and stays shut after its walk in.
+#[test]
+fn the_elevator_stays_shut_once_an_arrival_is_seated() {
+    use crate::pose::Pose;
+    let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
+    let scene = make_scene(1, 4);
+    let id = *scene.agents.keys().next().expect("an agent");
+    let mut opened = false;
+    let mut seated = 0;
+    for i in 0..frames_in(Duration::from_secs(6)) {
+        let f = frame_at(&mut session, &scene, Motion::Full, t0() + FRAME * i);
+        if matches!(f.poses[&id], Some(Pose::Walking { .. })) {
+            opened |= f.door_frame == 2;
+        } else {
+            seated += 1;
+            assert_eq!(f.door_frame, 0, "frame {i}: open for nobody");
+        }
+    }
+    assert!(opened && seated > 0, "premise: it walks in and sits down");
+}
+
+/// The elevator opens for an agent that walks out and shuts behind it. One whose
+/// session comes back after that, before its slot is dropped, walks in again, and
+/// the elevator opens for that walk too.
+#[test]
+fn the_elevator_opens_for_a_walk_out_and_for_the_way_back_in() {
+    use crate::pose::Pose;
+    use pixtuoid_core::state::reducer::EXIT_GRACE_WINDOW;
+    let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
+    let mut scene = make_scene(1, 4);
+    let id = *scene.agents.keys().next().expect("an agent");
+    let left = t0() + Duration::from_secs(60);
+    frame_at(&mut session, &scene, Motion::Full, left);
+    scene.agents.get_mut(&id).expect("seated").exiting_at = Some(left);
+    let mut last_door = 0;
+    let shut = (1..)
+        .map(|i| left + FRAME * i)
+        .take_while(|&now| now < left + EXIT_GRACE_WINDOW)
+        .find(|&now| {
+            let f = frame_at(&mut session, &scene, Motion::Full, now);
+            if f.poses[&id].is_some() {
+                last_door = f.door_frame;
+                return false;
+            }
+            assert!(
+                f.door_frame == 0 || session.moves_off_beat(),
+                "a swing the painter sleeps through"
+            );
+            f.door_frame == 0
+        })
+        .expect("the elevator shuts behind it before its slot is dropped");
+    assert_eq!(last_door, 2, "open as it goes through");
+
+    // What `fsm::resurrect_in_place` leaves of an idle slot.
+    let back = shut + FRAME;
+    let slot = scene.agents.get_mut(&id).expect("not yet dropped");
+    slot.exiting_at = None;
+    slot.state_started_at = back;
+    for i in 0..15 {
+        let f = frame_at(&mut session, &scene, Motion::Full, back + FRAME * i);
+        assert!(
+            matches!(f.poses[&id], Some(Pose::Walking { .. })),
+            "premise: it walks in again"
+        );
+        assert_ne!(
+            f.door_frame, 0,
+            "frame {i} of its way in, the elevator is shut"
+        );
+    }
 }
 
 /// Under Still the pairing swap takes one frame: the frame the device's office
@@ -4067,23 +4096,23 @@ mod figure_box {
         holds_its_outfit_every_frame_in_half_blocks: |_| Look::HALF_BLOCKS,
         holds_its_outfit_every_frame_in_the_classic_at_its_densest_art: |densest| Look::Classic {
             scale: densest,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_classic_past_its_densest_art: |densest| Look::Classic {
             scale: past(densest),
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_at_one: |_| Look::Cutaway {
             scale: RenderScale::ONE,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_at_its_densest_art: |densest| Look::Cutaway {
             scale: densest,
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
         holds_its_outfit_every_frame_in_the_cutaway_past_its_densest_art: |densest| Look::Cutaway {
             scale: past(densest),
-            text: WorldText::Host,
+            text: WorldText::HALF_BLOCKS,
         },
     }
 
@@ -4119,16 +4148,15 @@ mod figure_box {
         let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
         let viewport = Viewport::full(160, 96);
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        // Long idle, their trips walk one to the canvas's west edge and one to its
-        // east; the third is held at its top.
-        let [west, east, held] = ["/edge/9.jsonl", "/edge/22.jsonl", "/edge/held5.jsonl"]
+        // Two long idle, on their trips; the third is carried along the canvas's edges.
+        let [stays, leaves, held] = ["/edge/9.jsonl", "/edge/22.jsonl", "/edge/held5.jsonl"]
             .map(AgentId::from_transcript_path);
         // Twins but for their cwd, so for their outfit: where their pictures
         // differ, a sprite drew.
         let mut twins = ["/alpha", "/omega"].map(|cwd| {
             let mut scene = SceneState::uniform(16);
             let idle = t0 - Duration::from_secs(900);
-            for (desk, id) in [(1, west), (6, east), (0, held)] {
+            for (desk, id) in [(1, stays), (6, leaves), (0, held)] {
                 scene.agents.insert(
                     id,
                     AgentSlot {
@@ -4261,17 +4289,19 @@ mod figure_box {
                 }
             }
             // Lifted mid-room, where its hair rises over its frame, then carried
-            // to the top, where the canvas cuts it.
-            let x = viewport.size.w / 2;
+            // to each edge, where the canvas cuts it.
+            let (x, y) = (viewport.size.w / 2, viewport.size.h / 2);
             let grip = match step {
                 0 => Gesture::Lift {
                     figure: Figure::Agent(held),
-                    at: Point {
-                        x,
-                        y: viewport.size.h / 2,
-                    },
+                    at: Point { x, y },
                 },
-                1 => Gesture::Carry(Point { x, y: 0 }),
+                1 => Gesture::Carry(Point { x: 0, y }),
+                2 => Gesture::Carry(Point {
+                    x: viewport.size.w - 1,
+                    y,
+                }),
+                3 => Gesture::Carry(Point { x, y: 0 }),
                 _ => continue,
             };
             for office in offices.iter_mut().flatten() {
@@ -4288,9 +4318,9 @@ mod figure_box {
         assert_eq!(showed.len(), 3, "premise: every outfit shows");
         let now = t0 + Duration::from_secs(60);
         for twin in &mut twins {
-            let slot = twin.agents.get_mut(&west).expect("west");
+            let slot = twin.agents.get_mut(&stays).expect("stays");
             slot.desk = Some(FloorDesk::new(1, 0));
-            twin.agents.remove(&east);
+            twin.agents.remove(&leaves);
         }
         for (look, offices) in looks.iter().zip(&mut offices) {
             let (boxes, _) = frame(offices, &twins, *look, now);
@@ -4494,6 +4524,9 @@ fn a_lifted_pet_rests_where_it_is_set_down() {
         set_down.x.abs_diff(held.x) <= 8 && set_down.y.abs_diff(held.y) <= 8,
         "on the floor near the drop: {set_down:?} vs held {held:?}"
     );
+    let unseen = Duration::from_millis(2 * crate::pose::STALE_RESUME_GAP_BASE_MS);
+    let back = pet_at(&mut session, t0 + Duration::from_millis(1_200) + unseen);
+    assert_eq!(back, later, "and a while undrawn leaves it there");
 }
 
 /// The App's office on a phone, `top_px` of its device pixels under the
@@ -4826,11 +4859,11 @@ fn a_frame_hiding_its_text_shows_the_room_with_no_board() {
                 "{:?}: the board hangs: {same:?}",
                 look(scale, WorldText::Hidden)
             );
-            let host = office_frames(&scene, look(scale, WorldText::Host), false);
+            let host = office_frames(&scene, look(scale, WorldText::HALF_BLOCKS), false);
             for (at, same) in pairs(&hidden, &host) {
                 assert!(same || at == "slide", "{at}: text drawn");
             }
-            for text in [WorldText::Baked, WorldText::Host] {
+            for text in [WorldText::Baked, WorldText::HALF_BLOCKS] {
                 let hung = office_frames(&scene, look(scale, text), true);
                 let bare = office_frames(&scene, look(scale, text), false);
                 for (at, same) in pairs(&hung, &bare) {
@@ -4856,8 +4889,8 @@ fn who_sets_the_world_text_moves_nothing() {
         |scale, text| Look::Cutaway { scale, text },
     ];
     for look in looks {
-        let [baked, host, hidden] =
-            [WorldText::Baked, WorldText::Host, WorldText::Hidden].map(|text| {
+        let [baked, host, hidden] = [WorldText::Baked, WorldText::HALF_BLOCKS, WorldText::Hidden]
+            .map(|text| {
                 let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
                 (0..40u64)
                     .map(|step| {
@@ -4890,7 +4923,7 @@ fn who_sets_the_world_text_moves_nothing() {
                     .collect::<Vec<_>>()
             });
         assert!(!baked[0].2.is_empty(), "premise: figures stand");
-        assert!(host == baked, "{:?}", look(scale, WorldText::Host));
+        assert!(host == baked, "{:?}", look(scale, WorldText::HALF_BLOCKS));
         assert!(hidden == baked, "{:?}", look(scale, WorldText::Hidden));
     }
 }

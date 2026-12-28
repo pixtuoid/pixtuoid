@@ -11,5 +11,5 @@ test("install scripts fail closed", () => {
 });
 
 test("install-script permissions stay at least privilege", () => {
-  assert.deepEqual(manifest.allowScripts, { "esbuild@0.28.1": true });
+  assert.deepEqual(manifest.allowScripts, { "esbuild@0.28.2": true });
 });

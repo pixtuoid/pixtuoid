@@ -71,6 +71,9 @@ pub(crate) fn run(
             // Accessory: no Dock icon, doesn't steal focus — an ambient companion.
             use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
             builder.with_activation_policy(ActivationPolicy::Accessory);
+            // Its Cmd+H (winit-0.30.13 `macos/menu.rs:34-41`) would hide an app
+            // that has nothing left to click.
+            builder.with_default_menu(false);
         }
         let event_loop = builder
             .build()
@@ -130,9 +133,9 @@ pub(crate) fn run(
 ///
 /// `run` genuinely cannot do better: winit 0.30 exposes `primary_monitor` only
 /// on `ActiveEventLoop`, which does not exist until `run_app` is already
-/// driving, and `office_scale` ROUNDS, so no conservative logical-side seed is
-/// sound either — the buffer for one logical size is NOT monotone in the scale
-/// factor.
+/// driving, and the scale SNAPS to the art's density, so no conservative
+/// logical-side seed is sound either — the buffer for one logical size is NOT
+/// monotone in the scale factor.
 ///
 /// The accepted cost: the hook socket binds AFTER window + surface creation
 /// rather than before the event loop. A hook landing inside that window fails to
@@ -153,14 +156,9 @@ pub(crate) struct PipelineBoot {
 pub(crate) struct LivePipeline {
     pub(crate) scene_rx: tokio::sync::watch::Receiver<std::sync::Arc<pixtuoid_core::SceneState>>,
     pub(crate) floor_caps: tokio::sync::watch::Sender<[usize; pixtuoid_core::state::MAX_FLOORS]>,
-    deaths_rx: tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
-}
-
-impl LivePipeline {
     /// The sources that died, for the Sources panel and the footer.
-    pub(crate) fn deaths(&self) -> Vec<pixtuoid_core::source::manager::SourceDeath> {
-        self.deaths_rx.borrow().clone()
-    }
+    pub(crate) deaths_rx:
+        tokio::sync::watch::Receiver<Vec<pixtuoid_core::source::manager::SourceDeath>>,
 }
 
 impl PipelineBoot {
@@ -168,14 +166,14 @@ impl PipelineBoot {
     /// two background consumers that need the event-loop proxy.
     pub(crate) fn spawn(
         self,
-        window_size: winit::dpi::PhysicalSize<u32>,
+        window: geometry::ScaledWindow,
         density: pixtuoid_scene::sprite::format::Density,
         zoom: geometry::Zoom,
     ) -> LivePipeline {
         let _guard = self.rt.enter(); // spawn_pipeline's internal spawns need it
-        let boot_caps = geometry::boot_capacities_for_window(window_size, density, zoom);
+        let boot_caps = geometry::boot_capacities_for_window(window, density, zoom);
         tracing::debug!(
-            ?window_size,
+            ?window,
             floor0_desks = boot_caps[0],
             "pixtuoid floating: seeding desk capacity from the real window"
         );

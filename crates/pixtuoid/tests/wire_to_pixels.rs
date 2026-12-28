@@ -374,15 +374,16 @@ fn lobster_px(r: &mut TuiRenderer<TestBackend>, scene: &SceneState, times: &[Sys
 
 /// Drives one openclaw capture through the presence seam and hands back the
 /// office it leaves. `attach_after` starts the stream just past the first
-/// payload of a type, where a listener that attached late picks it up;
-/// `stop_at` ends it before a type, as the lobster test does to stay inside the
-/// live window.
+/// payload of a name (a turn event's phase, any other's type), where a listener
+/// that attached late picks it up; `stop_at` ends it before a name, as the
+/// lobster test does to stay inside the live window.
 fn openclaw_scene(scenario: &str, attach_after: Option<&str>, stop_at: &[&str]) -> SceneState {
     let hooks = sources_root().join(format!("openclaw/fixtures/{scenario}/hook-payloads.jsonl"));
     let lines = WireLine::read_recorded(&hooks).unwrap_or_else(|e| panic!("{e}"));
-    let type_of = |line: &WireLine| {
+    let name_of = |line: &WireLine| {
         let v: serde_json::Value = serde_json::from_str(line.as_str()).expect("openclaw hook json");
-        v.get("type")
+        v.get("phase")
+            .or_else(|| v.get("type"))
             .and_then(|t| t.as_str())
             .unwrap_or("")
             .to_owned()
@@ -390,12 +391,12 @@ fn openclaw_scene(scenario: &str, attach_after: Option<&str>, stop_at: &[&str]) 
     let from = attach_after.map_or(0, |after| {
         1 + lines
             .iter()
-            .position(|l| type_of(l) == after)
+            .position(|l| name_of(l) == after)
             .unwrap_or_else(|| panic!("{scenario} has no {after}"))
     });
     let fed = lines[from..]
         .iter()
-        .take_while(|l| !stop_at.contains(&type_of(l).as_str()));
+        .take_while(|l| !stop_at.contains(&name_of(l).as_str()));
     let mut fold = Fold::default();
     fold.feed(&Drive::hooks(), fed, t0());
     let driven = fold.finish();
@@ -428,7 +429,7 @@ fn openclaw_state(
 fn a_gateway_we_never_saw_start_still_materializes_from_its_session_wire() {
     use pixtuoid_core::state::DaemonState;
     assert_eq!(
-        openclaw_state("tool-run-hermetic", Some("gateway_start"), &["agent_end"]),
+        openclaw_state("tool-run-hermetic", Some("gateway_start"), &["end"]),
         DaemonState::Running,
         "a mid-attach stream carries no gateway_start, so the session payloads must \
          materialize the instance themselves and put the turn in flight on it"
@@ -440,12 +441,11 @@ fn a_gateway_we_never_saw_start_still_materializes_from_its_session_wire() {
             &["gateway_stop"]
         ),
         DaemonState::Idle,
-        "and agent_end must retire that turn"
+        "and the turn's end must retire it"
     );
 }
 
-/// A model that errs, from real bytes: `agent_end` carries no `error`, and only
-/// the plugin's `errored` tells the failure apart.
+/// A model that errs, from real bytes.
 #[test]
 fn a_failed_provider_degrades_the_gateway_rather_than_downing_it() {
     use pixtuoid_core::state::DaemonState;

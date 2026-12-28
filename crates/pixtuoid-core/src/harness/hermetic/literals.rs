@@ -201,9 +201,10 @@ fn walk() -> std::io::Result<BTreeSet<Literal>> {
     Ok(out)
 }
 
-/// Whether `ty` is a source's registry row. Its id, label and pin are ours, a
-/// profiled row's version probe is one the hermetic run calls, and its home
-/// variable is a resolver axis ([`PATH_AXIS`]).
+/// Whether `ty` is a source's registry row, whose `asking_tools` alone is read
+/// off the wire. Its id, label and pin are ours, a profiled row's version probe
+/// is one the hermetic run calls, and its home variable is a resolver axis
+/// ([`PATH_AXIS`]).
 fn is_roster_row(ty: &syn::Type) -> bool {
     matches!(ty, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "SourceDescriptor"))
 }
@@ -397,6 +398,21 @@ impl Collect {
         }
         All(self).visit_expr(e);
     }
+
+    /// The asking tools `row`, a registry row's value, lists.
+    fn asking_tools_in(&mut self, row: &syn::Expr) {
+        struct Rows<'b>(&'b mut Collect);
+        impl<'ast> Visit<'ast> for Rows<'_> {
+            fn visit_field_value(&mut self, f: &'ast syn::FieldValue) {
+                if matches!(&f.member, syn::Member::Named(n) if n == "asking_tools") {
+                    self.0.lits_in(&f.expr);
+                } else {
+                    syn::visit::visit_field_value(self, f);
+                }
+            }
+        }
+        Rows(self).visit_expr(row);
+    }
 }
 
 impl<'ast> Visit<'ast> for Collect {
@@ -427,9 +443,13 @@ impl<'ast> Visit<'ast> for Collect {
     }
 
     fn visit_item_const(&mut self, c: &'ast syn::ItemConst) {
-        if !is_roster_row(&c.ty) {
-            self.within(c.ident.to_string(), |v| v.lits_in(&c.expr));
-        }
+        self.within(c.ident.to_string(), |v| {
+            if is_roster_row(&c.ty) {
+                v.asking_tools_in(&c.expr);
+            } else {
+                v.lits_in(&c.expr);
+            }
+        });
     }
 
     fn visit_item_static(&mut self, s: &'ast syn::ItemStatic) {
@@ -883,6 +903,9 @@ mod tests {
     /// also known by its name, so only one upstream renamed needs the field.
     const RENAMED_DISPATCH: &str =
         "the semantic dispatch detector, which a named dispatch never needs";
+    /// Why the head of codex's reviewer needs no fixture: a renamed one is
+    /// admitted, and `auto-review`'s live run then decodes to a second agent.
+    const REFUSED_HEAD: &str = "the head of a rollout the walk refuses, so no capture holds it";
     const GROK_SESSION_RECORD: &str = "grok's session record, which no capture records";
 
     const fn item(module: &'static str, name: &'static str, why: &'static str) -> Exempt {
@@ -943,6 +966,14 @@ mod tests {
             "a cross-fired payload's key (`claude_code::cross_fired`), whose senders no \
              profile drives",
         ),
+        literal("claude_code.rs", "auth_success", IGNORE_ARM),
+        literal("claude_code.rs", "auth_storage_failure", IGNORE_ARM),
+        literal("claude_code.rs", "elicitation_complete", IGNORE_ARM),
+        literal("claude_code.rs", "elicitation_response", IGNORE_ARM),
+        literal("claude_code.rs", "agent_completed", IGNORE_ARM),
+        literal("claude_code.rs", "quota_auto_resume_fired", IGNORE_ARM),
+        literal("claude_code.rs", "quota_auto_resume_disabled", IGNORE_ARM),
+        literal("claude_code.rs", "plugin_notification", IGNORE_ARM),
         item("codewhale.rs", "KEYS", LABEL_DETAIL),
         item(
             "codewhale.rs",
@@ -963,9 +994,16 @@ mod tests {
         item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
         literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
-        item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex.rs", "HOME_ENV", PATH_AXIS),
+        item("codex/native.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex/native.rs", "is_rollout_filename", PATH_AXIS),
+        item("codex.rs", "REVIEWER", REFUSED_HEAD),
+        item("codex.rs", "codex_head", REFUSED_HEAD),
+        item(
+            "codex/native.rs",
+            "shared_app_servers",
+            "Codex's record of its shared app-server, which no capture records",
+        ),
         item("grok.rs", "classify_path", PATH_AXIS),
         item("grok.rs", "AGENT_HOST_DIR", PATH_AXIS),
         item("grok.rs", "PROJECTS_DIR", PATH_AXIS),
@@ -978,6 +1016,8 @@ mod tests {
         literal("grok.rs", "task_complete", IGNORE_ARM),
         item("hermes.rs", "KEYS", LABEL_DETAIL),
         item("hermes.rs", "resolve_hermes_home", PATH_AXIS),
+        item("hermes.rs", "active_profile_home", PATH_AXIS),
+        item("hermes.rs", "PROFILES_DIR", PATH_AXIS),
         item("hermes.rs", "HOME_ENV", PATH_AXIS),
         item("hermes.rs", "LOCAL_APP_DATA", PATH_AXIS),
         item("omp.rs", "classify_path", PATH_AXIS),
@@ -1184,6 +1224,10 @@ mod tests {
         const ROLES: &[&str] = &[":planner"];
         const MARK: &str = ":sub:";
         const BOTH: &str = "both_ends";
+        const ROW: SourceDescriptor = SourceDescriptor {
+            name: "ours",
+            kind: SourceKind::Agent { asking_tools: &["asks"], focus: "ours_too" },
+        };
         fn decode(v: &Value, s: &str, field: impl Fn(&str) -> Option<&str>) {
             let _ = v["indexed"] == *"compared" || s == "rhs" || Some("some") == v.as_str();
             let _ = v.get("got").and_then(|x| x.pointer("/a/b"));
@@ -1223,6 +1267,7 @@ mod tests {
         let got: BTreeMap<String, Match> = all.into_iter().map(|l| (l.text, l.how)).collect();
         for exact in [
             "kind_const",
+            "asks",
             "indexed",
             "compared",
             "rhs",
@@ -1245,7 +1290,13 @@ mod tests {
         assert_eq!(got.get(":sub:"), Some(&Match::Within));
         assert_eq!(got.get(":planner"), Some(&Match::Suffix));
         assert_eq!(got.get(":inline_tail"), Some(&Match::Suffix));
-        for absent in ["breadcrumb", "test_only", "unix_test_only"] {
+        for absent in [
+            "breadcrumb",
+            "test_only",
+            "unix_test_only",
+            "ours",
+            "ours_too",
+        ] {
             assert!(!got.contains_key(absent), "{absent}: {got:?}");
         }
     }

@@ -5,7 +5,7 @@
 //! (#880/#343/#342/#195), and every path doctor checks, in the `Native` column.
 
 use crate::source::decoder::DecodeResult as Result;
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", feature = "harness"))]
 use crate::source::decoder::TailActivity;
 #[cfg(feature = "native")]
 use crate::source::first_sight::HeadLabel;
@@ -155,6 +155,10 @@ pub(crate) struct SourceCaps {
     /// end would hold Running until the stale sweep. The hermetic profile
     /// names the scenario recording each exit.
     pub(crate) brackets_turns: bool,
+    /// Does no other call start while a call of its `asking_tools` is open, bar
+    /// the cases its row names, and can that call end unreported? Then its
+    /// agent's next pre-use ends it, which in those cases can be too early.
+    pub(crate) asking_calls_run_alone: bool,
 }
 
 /// What a subagent dispatch's end says about its child; where it says the
@@ -208,6 +212,7 @@ impl SourceCaps {
         child_end_inference: ChildEndInference::None,
         child_hooks_unnamed: false,
         brackets_turns: false,
+        asking_calls_run_alone: false,
     };
 
     /// The short-idle-reaper policy, derived: it pays off only where the sweep
@@ -278,8 +283,8 @@ pub(crate) struct Transcript {
         expect(dead_code, reason = "only a tree walk reads it")
     )]
     pub(crate) classifier: PathClassifier,
-    /// Which of the files `classifier` takes as sessions are transcripts by what they hold,
-    /// for a source whose own loader decides that by content; `None` takes every
+    /// Which of the files `classifier` takes as sessions hold one to show
+    /// ([`HeadVerdict`](crate::source::decoder::HeadVerdict)); `None` takes every
     /// one. Read by the same walkers, for the same reason.
     #[cfg_attr(
         not(any(feature = "native", feature = "harness")),
@@ -317,9 +322,8 @@ pub(crate) struct Transcript {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusChannel {
     /// The shim RESOLVES the CLI's pid into `_pid` by walking past the runner's
-    /// interposed shell (`pixtuoid-hook`'s `cli_pid`) — a `cmd /C` on Windows, a
-    /// `$SHELL -c` wrapper on Unix, which need NOT exec-replace itself with the
-    /// shim (#896). How far to trust the resolved pid is the [`Corroboration`].
+    /// interposed shell (`pixtuoid-hook`'s `cli_pid`), which need NOT exec-replace itself
+    /// with the shim (#896). How far to trust the resolved pid is the [`Corroboration`].
     ShimStamp(Corroboration),
     /// The source's own runtime stamps `_pid` — cross-platform, and survives
     /// even where the shim sends nothing.
@@ -390,8 +394,7 @@ pub(crate) struct NativeTranscript {
 
 /// A source's click-time pid lookup: a point query against the CLI's live
 /// state, never a transcript scan, riding the recycle-guarded probe, which is
-/// why a transcript family's pid is never taken from the shim parent. A
-/// non-unix build resolves nothing (focus silently no-ops).
+/// why a transcript family's pid is never taken from the shim parent.
 #[cfg(feature = "native")]
 #[derive(Debug, Clone, Copy)]
 pub struct FocusProbe {
@@ -420,6 +423,10 @@ pub(crate) enum SourceKind {
         /// transcript OR a hook — both `None` would decode nothing.
         hook: Option<HookDecoding>,
         caps: SourceCaps,
+        /// The tools whose call holds until a person answers, where no event
+        /// the decoder reads reports that wait: it raises the wait through
+        /// [`asked`](crate::source::decoder::asked).
+        asking_tools: &'static [&'static str],
         /// The focus-jump pid channel. Lives INSIDE `Agent` so a daemon can't
         /// carry one — a mascot isn't clickable.
         focus: FocusChannel,
@@ -497,10 +504,18 @@ impl SourceDescriptor {
         }
     }
 
-    /// Its click-time pid lookup.
+    /// Its click-time pid lookup, `None` in a non-unix build, whose every
+    /// `pid_for_session` finds nothing.
     #[cfg(feature = "native")]
     pub fn focus_probe(&self) -> Option<&FocusProbe> {
-        self.native.focus_probe.as_ref()
+        self.native.focus_probe.as_ref().filter(|_| cfg!(unix))
+    }
+
+    /// Whether this source has a root, so that a `None` from
+    /// [`crate::source::resolved_source_root`] means its home didn't resolve.
+    #[cfg(feature = "native")]
+    pub fn has_root(&self) -> bool {
+        self.native.root.is_some()
     }
 
     /// The hook-decoding spec (`None` for a daemon and for a transcript-only
@@ -509,6 +524,13 @@ impl SourceDescriptor {
         match &self.kind {
             SourceKind::Agent { hook, .. } => hook.as_ref(),
             SourceKind::Daemon { .. } => None,
+        }
+    }
+
+    pub(crate) fn asks(&self, tool: &str) -> bool {
+        match &self.kind {
+            SourceKind::Agent { asking_tools, .. } => asking_tools.contains(&tool),
+            SourceKind::Daemon { .. } => false,
         }
     }
 
@@ -634,8 +656,9 @@ pub(crate) fn transcript_for(source: &str) -> Option<&'static Transcript> {
 }
 
 /// What `source`'s own recency reader makes of a transcript `tail`; `Unknown` for
-/// a source with none.
-#[cfg(feature = "native")]
+/// a source with none. Only under `harness`, so in a shipped build the watcher is the
+/// field's one reader, and dropping it there is an unread-field warning.
+#[cfg(all(feature = "native", feature = "harness"))]
 pub fn tail_activity(source: &str, tail: &[u8]) -> TailActivity {
     transcript_for(source)
         .and_then(|row| row.native.activity_recency)
@@ -750,8 +773,8 @@ mod tests {
         let daemons: Vec<&'static str> = daemon_sources()
             .map(|(name, ttl)| {
                 assert_eq!(
-                    ttl.presence_ttl_ms,
-                    crate::source::daemon::PresenceTtl::DEFAULT.presence_ttl_ms,
+                    ttl.silence_ms,
+                    crate::source::daemon::PresenceTtl::DEFAULT.silence_ms,
                     "{name} must carry the default decay profile"
                 );
                 name
@@ -784,7 +807,7 @@ mod tests {
 
     /// The binary's focus dispatch reads no channel, so a `TranscriptProbe`
     /// source without a probe would silently never focus.
-    #[cfg(feature = "native")]
+    #[cfg(all(feature = "native", unix))]
     #[test]
     fn every_transcript_probe_source_has_a_focus_probe() {
         for d in REGISTRY {

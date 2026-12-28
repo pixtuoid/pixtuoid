@@ -199,7 +199,7 @@ impl Show {
     /// ([`Office::overlay_json`]), and the journey's frame carries its own.
     const fn world_text(&self) -> WorldText {
         match self {
-            Show::Hero(_) => WorldText::Host,
+            Show::Hero(_) => WorldText::HALF_BLOCKS,
             Show::Journey => WorldText::Baked,
         }
     }
@@ -356,8 +356,8 @@ impl Office {
             w: px(px_w),
             h: px(px_h),
         };
-        let natural = px(px_h.saturating_add(FRAMING_UNITS_H / 2) / FRAMING_UNITS_H)
-            .max(MIN_UPSCALE.saturating_mul(d));
+        let natural = (f64::from(px_h) / f64::from(FRAMING_UNITS_H))
+            .max(f64::from(MIN_UPSCALE.saturating_mul(d)));
         let natural = PixelFit::at_least_density(natural, density, surface)
             .scale()
             .get();
@@ -764,10 +764,6 @@ fn expand_rgba(rgba: &mut Vec<u8>, buf: &pixtuoid_scene::sprite::RgbBuffer) {
     }
 }
 
-fn hex(c: pixtuoid_scene::sprite::Rgb) -> String {
-    format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b)
-}
-
 /// What [`Office::send_hook`] reports of one line.
 #[derive(Serialize)]
 struct Landed<'a> {
@@ -830,9 +826,9 @@ impl<'a> Label<'a> {
             x: badge.at.x,
             y: badge.at.y,
             text: badge.name.text(),
-            ring: hex(badge.marker),
-            ink: hex(badge.name.ink),
-            plate: hex(badge.plate),
+            ring: badge.marker.to_string(),
+            ink: badge.name.ink.to_string(),
+            plate: badge.plate.to_string(),
         }
     }
 }
@@ -868,7 +864,7 @@ impl Segment {
         Self {
             text: seg.text().to_owned(),
             lamp: matches!(&seg.content, pixtuoid_scene::display::Content::Icon(i) if i.is_lamp()),
-            color: hex(seg.tone.rgb(theme)),
+            color: seg.tone.rgb(theme).to_string(),
         }
     }
 
@@ -881,7 +877,7 @@ impl Segment {
         Self {
             text: segs.iter().map(|s| s.text()).collect(),
             lamp: false,
-            color: hex(tone.rgb(theme)),
+            color: tone.rgb(theme).to_string(),
         }
     }
 }
@@ -989,15 +985,27 @@ mod tests {
 
     #[test]
     fn a_laptop_frames_the_office_near_its_target_height() {
+        assert_eq!(fit_of(&office(), (1440, 900)), (180, 113, 8));
+    }
+
+    #[test]
+    fn every_height_takes_the_nearest_whole_upscale() {
         let o = office();
-        assert_eq!(fit_of(&o, (1440, 900)), (180, 113, 8));
-        // The nearest whole upscale keeps the framing within the √2 `PixelFit`'s
-        // ratio rule allows, wherever neither floor binds.
-        for &(pw, ph) in SURFACES {
-            let (_, uh, s) = fit_of(&o, (pw, ph));
-            if s > u32::from(MIN_UPSCALE) * u32::from(o.fit.density().get()) {
-                let (lo, hi) = (uh.min(FRAMING_UNITS_H), uh.max(FRAMING_UNITS_H));
-                assert!(hi * hi <= 2 * lo * lo, "{pw}x{ph}: {uh} units tall");
+        let d = u32::from(o.fit.density().get());
+        // Up to an 8K screen's height.
+        for ph in 1..=4320u32 {
+            // Wide enough that only the height can keep the office from laying out.
+            let pw = 2 * ph;
+            let exact = f64::from(ph) / f64::from(FRAMING_UNITS_H);
+            let asked = exact.max(f64::from(u32::from(MIN_UPSCALE) * d));
+            let off = |s: u32| (f64::from(s) / asked).max(asked / f64::from(s));
+            let nearest = (1..=16)
+                .map(|upscale| upscale * d)
+                .min_by(|&a, &b| off(a).total_cmp(&off(b)))
+                .expect("sixteen upscales");
+            if lays_out((pw.div_ceil(nearest), ph.div_ceil(nearest))) {
+                let (_, _, s) = fit_of(&o, (pw, ph));
+                assert_eq!(s, nearest, "{pw}x{ph} asks for {asked} px a unit");
             }
         }
     }
@@ -1037,7 +1045,7 @@ mod tests {
                 .expect("overlay_json is valid JSON");
         let labels = v["labels"].as_array().expect("labels");
         assert!(!labels.is_empty(), "the seated cast produced labels");
-        let cc = hex(NORMAL.source.claude_code);
+        let cc = NORMAL.source.claude_code.to_string();
         assert!(
             labels.iter().any(|l| l["ring"] == cc.as_str()),
             "the markers carry the cc badge hue: {v}"
@@ -1477,9 +1485,9 @@ mod tests {
                     "x": b.at.x,
                     "y": b.at.y,
                     "text": b.name.text(),
-                    "ring": hex(b.marker),
-                    "ink": hex(b.name.ink),
-                    "plate": hex(b.plate),
+                    "ring": b.marker.to_string(),
+                    "ink": b.name.ink.to_string(),
+                    "plate": b.plate.to_string(),
                 })
             })
             .collect();
@@ -1492,16 +1500,6 @@ mod tests {
             serde_json::json!({ "rim": rim, "ring_w": ring_w, "gap": gap }),
             "the site frames each label as the office does"
         );
-    }
-
-    #[test]
-    fn hex_writes_each_channel_as_two_lowercase_digits() {
-        let c = pixtuoid_scene::sprite::Rgb {
-            r: 1,
-            g: 0xab,
-            b: 0xff,
-        };
-        assert_eq!(hex(c), "#01abff");
     }
 
     #[test]

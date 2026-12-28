@@ -9,7 +9,9 @@ Before you start, read [`AGENTS.md`](../AGENTS.md) at the repo root, and the
 nested `AGENTS.md` of each directory you touch. They hold the load-bearing
 architecture invariants and conventions. Many things that look like bugs are
 documented, intentional design, and AGENTS.md says what to read before
-changing one.
+changing one. Its rules about reviews, forks, the merge queue and the Roadmap
+are ours to follow. If you use a coding agent, tell it to read `AGENTS.md` and
+this file first.
 
 ## Build & test
 
@@ -422,6 +424,8 @@ that fails without it.
      a source its tool ids.
    - Truthful capability flags. Lifecycle policy derives from them, so don't
      edit the reducer.
+   - `asking_tools`: each tool that waits on a person, unless the decoder reads
+     an event of that wait's own.
    - `verified_version` and `version_probe`.
 5. **The descriptor's `name` is the roster**: `registered_source_names()`
    projects `REGISTRY`. `just test` then requires:
@@ -469,9 +473,11 @@ that fails without it.
      (`just test`).
    - The `bug-form-lists-every-supported-cli` contract pins the dropdown to
      the rows (`just ci-observability`).
-10. **Add the per-source badge hue**: a `SourceColors` field, its value in
-    every theme file, and `badge_color` in the manifest row. The coverage,
-    legibility and site-bridge tests fail until it exists.
+10. **Add the per-source badge hue**: a brand const in `pixtuoid-scene`'s
+    `theme/mod.rs` with its `by_prefix` arm, and `badge_color` in the manifest
+    row. A hue that can't stay legible in every theme is a `SourceColors` field
+    instead, set in each theme file. The legibility and site-bridge tests fail
+    until it exists.
 11. **Add the roster literal in a second test binary**: a case row in
     `crates/pixtuoid/tests/wire_to_pixels.rs`'s `agent_cases()`. `just test`
     fails without it, but a scoped run misses it.

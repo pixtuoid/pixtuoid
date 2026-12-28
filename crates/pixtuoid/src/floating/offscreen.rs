@@ -190,7 +190,7 @@ impl OfficeRenderer {
         let Some(at) = self.shown_fit() else {
             return Press::Drag;
         };
-        let Under::Office(hit) = under(&self.screen, cursor, window) else {
+        let Under::Office(hit) = under(&self.screen, cursor, window, pressing.scale_factor) else {
             // As any press does: a carry whose release never came ends here.
             self.cancel_pointer();
             return Press::Resize;
@@ -212,24 +212,25 @@ impl OfficeRenderer {
         }
     }
 
-    /// The pointer's shape at `cursor` in a `window`-sized window at `now`,
-    /// under the panels `modal`: a closed hand while it carries a figure, else
-    /// the arrow under a panel, which takes every press, else what a press
-    /// there does ([`cursor_for`]).
+    /// The pointer's shape at `cursor` in a `window`-sized window under the
+    /// panels `modal`: a closed hand while it carries a figure, else the arrow
+    /// under a panel, which takes every press, else what a press there does
+    /// ([`cursor_for`]).
     pub(crate) fn cursor_icon(
         &self,
         cursor: (f64, f64),
         window: (u32, u32),
         modal: &crate::panels::ModalState,
-        now: std::time::SystemTime,
+        pressing: Pressing,
     ) -> winit::window::CursorIcon {
         if self.carrying() {
             winit::window::CursorIcon::Grabbing
         } else if modal.any_open() {
             winit::window::CursorIcon::Default
         } else {
-            let petting = self.showing_pets(now).petting;
-            cursor_for(under(&self.screen, cursor, window), petting)
+            let petting = self.showing_pets(pressing.now).petting;
+            let under = under(&self.screen, cursor, window, pressing.scale_factor);
+            cursor_for(under, petting)
         }
     }
 
@@ -342,8 +343,13 @@ fn under<'a>(
     screen: &'a Screen<(u32, u32), PixelFit>,
     cursor: (f64, f64),
     window: (u32, u32),
+    scale_factor: f64,
 ) -> Under<'a> {
-    if super::geometry::near_resize_corner(cursor, window, RESIZE_CORNER_PX) {
+    let corner_px = RESIZE_CORNER_DIP * scale_factor;
+    // winit starts no resize on macOS (winit-0.30.13
+    // `macos/window_delegate.rs:1179-1181`).
+    if !cfg!(target_os = "macos") && super::geometry::near_resize_corner(cursor, window, corner_px)
+    {
         Under::Corner
     } else {
         Under::Office(hit_in(screen, cursor))
@@ -428,8 +434,8 @@ fn unit_bounds(unit: pixtuoid_scene::layout::Point) -> pixtuoid_scene::layout::B
     }
 }
 
-/// Window pixels from the bottom-right corner within which a press resizes.
-const RESIZE_CORNER_PX: f64 = 18.0;
+/// How far, in logical px, from the bottom-right corner a press resizes.
+const RESIZE_CORNER_DIP: f64 = 18.0;
 
 /// One floor's frame for the window: a [`RenderInputs`] whose office extent
 /// the window's [`window_geometry`](super::geometry::window_geometry) owns.
@@ -445,14 +451,13 @@ pub struct WindowFrame<'a> {
 mod tests {
     use std::time::SystemTime;
 
-    use super::super::fixtures::{cutaway, density, frame, running_on, scene_with};
+    use super::super::fixtures::{cutaway, density, frame, running_on, scene_with, window_1x};
     use super::super::geometry::{Zoom, window_geometry};
     use super::super::overlays::footer_budget;
     use super::*;
     use pixtuoid_scene::cutaway::glyph_cell;
     use pixtuoid_scene::floor::PetInputs;
     use pixtuoid_scene::sprite::Rgb;
-    use winit::dpi::PhysicalSize;
 
     use pixtuoid_scene::layout::Size;
     use std::time::Duration;
@@ -985,7 +990,11 @@ mod tests {
                     now
                 }
             ),
-            Press::Resize
+            if cfg!(target_os = "macos") {
+                Press::Drag
+            } else {
+                Press::Resize
+            }
         );
         // A press on the agent that moves lifts it, carries it, and sets it
         // down on release, which clicks nothing.
@@ -1192,7 +1201,7 @@ mod tests {
         let mut scene = SceneState::new([8; pixtuoid_core::state::MAX_FLOORS]);
         let slot = running_on("/p/a.jsonl", 0, 0);
         scene.agents.insert(slot.agent_id, slot);
-        let warning = crate::panels::ui_state::footer_warning(&[], &[], &["cc"]);
+        let warning = crate::panels::ui_state::footer_warning(&[], &[], false, &["cc"]);
         let budget = footer_budget(960, glyph_cell(2));
         let calm = renderer.footer(&scene, budget, true, None, None).text();
         let warned = renderer
@@ -1485,8 +1494,9 @@ mod tests {
     }
 
     /// Over the office drawn, the cursor reads what the frame shows: the hand
-    /// on its agent, the resize arrow in the corner, a closed hand while a
-    /// figure is carried, even under a panel, and the arrow under a panel.
+    /// on its agent, the resize arrow in the corner, as large on every screen,
+    /// where a press can resize, a closed hand while a figure is carried, even
+    /// under a panel, and the arrow under a panel.
     #[test]
     fn the_cursor_reads_the_frame_on_screen() {
         use winit::window::CursorIcon;
@@ -1497,13 +1507,19 @@ mod tests {
             ..crate::panels::ModalState::closed()
         };
         let icon = |r: &OfficeRenderer, cursor, modal: &crate::panels::ModalState| {
-            r.cursor_icon(cursor, size, modal, now)
+            let pressing = Pressing {
+                scale_factor: 2.0,
+                now,
+            };
+            r.cursor_icon(cursor, size, modal, pressing)
         };
         let on_agent = agent_point(&renderer, at);
         assert_eq!(icon(&renderer, on_agent, &closed), CursorIcon::Pointer);
         assert_eq!(icon(&renderer, on_agent, &open), CursorIcon::Default);
-        let corner = (f64::from(size.0) - 1.0, f64::from(size.1) - 1.0);
-        assert_eq!(icon(&renderer, corner, &closed), CursorIcon::NwseResize);
+        let inset = 2.0 * RESIZE_CORNER_DIP;
+        let corner = (f64::from(size.0) - inset, f64::from(size.1) - inset);
+        let resizes = icon(&renderer, corner, &closed) == CursorIcon::NwseResize;
+        assert_eq!(resizes, cfg!(not(target_os = "macos")));
         renderer.press_at(
             on_agent,
             size,
@@ -1535,9 +1551,9 @@ mod tests {
             cap,
         );
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
-        let window = PhysicalSize::new(960u32, 640u32);
+        let window = window_1x(960, 640);
         let at = window_geometry(window, pack.max_density_variant(), Zoom::default());
-        let size = (window.width, window.height);
+        let size = window.physical.into();
         let mut renderer = OfficeRenderer::new(pack);
         renderer.set_pets(vec![Pet::defaulted(PetKind::Cat)]);
         let show = |renderer: &mut OfficeRenderer, now| {
@@ -1570,8 +1586,13 @@ mod tests {
                 _ => None,
             })
             .expect("the window shows the cat downstairs");
+        let pressing = Pressing {
+            scale_factor: 1.0,
+            now: t1,
+        };
+        let closed = crate::panels::ModalState::closed();
         assert_eq!(
-            renderer.cursor_icon(on_cat, size, &crate::panels::ModalState::closed(), t1),
+            renderer.cursor_icon(on_cat, size, &closed, pressing),
             winit::window::CursorIcon::Pointer,
             "the cursor offers a click"
         );
@@ -1586,10 +1607,6 @@ mod tests {
             )),
             "the tooltip shows no cooldown"
         );
-        let pressing = Pressing {
-            scale_factor: 1.0,
-            now: t1,
-        };
         assert_eq!(renderer.press_at(on_cat, size, pressing), Press::Pointer);
         assert_eq!(
             renderer.release(on_cat),
@@ -1615,10 +1632,10 @@ mod tests {
         let scene = scene_with(vec![agent], 16);
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
         let now = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        let window = PhysicalSize::new(960u32, 640u32);
+        let window = window_1x(960, 640);
         let at = window_geometry(window, pack.max_density_variant(), Zoom::default());
         let mut renderer = OfficeRenderer::new(std::sync::Arc::clone(&pack));
-        let size = (window.width, window.height);
+        let size = window.physical.into();
         let live = renderer.render_live(
             at,
             WindowFrame {

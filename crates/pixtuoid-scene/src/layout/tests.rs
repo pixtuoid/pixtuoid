@@ -198,19 +198,11 @@ fn island_bartenders_approach_from_behind_never_through_the_front() {
                 .iter()
                 .filter(|w| matches!(w.kind, WaypointKind::Island) && w.facing == Facing::South)
             {
-                let a = approach_point(
-                    wp.kind.furniture(),
-                    wp.pos,
-                    wp.facing,
-                    l.pantry_counter_size(),
-                    &l.walkable,
-                    origin,
-                    &l.reachable,
-                );
-                assert_ne!(
-                    a, wp.pos,
-                    "{bw}x{bh} seed {seed}: bartender slot has no approach"
-                );
+                let a = l
+                    .approach_point(wp.kind.furniture(), wp.pos, origin, wp.facing)
+                    .unwrap_or_else(|| {
+                        panic!("{bw}x{bh} seed {seed}: bartender slot has no approach")
+                    });
                 assert!(
                     a.y <= island.y,
                     "{bw}x{bh} seed {seed}: approach {a:?} is south of the island \
@@ -443,12 +435,10 @@ fn desk_is_walk_behind_the_monitor() {
 }
 
 #[test]
-fn partial_bottom_row_caps_mid_fill_when_agents_run_out() {
-    // Sizes chosen empirically: each has a 2-desk partial bottom row whose first
-    // desk appears at num_agents = cap-1 and second at cap, so cap-1 breaks the
-    // `'partial_y` loop MID-ROW. A smaller num_agents caps in the earlier full-pod
-    // phase instead and never reaches it.
-    for (w, h, cap) in [(88u16, 100u16, 6usize), (88, 125, 8), (88, 160, 10)] {
+fn a_last_pod_row_cut_short_caps_mid_fill_when_agents_run_out() {
+    // Sizes chosen empirically: each has one pod to a row, its last cut to a desk
+    // row of two, so cap-1 ends the fill between them.
+    for (w, h, cap) in [(88u16, 100u16, 6usize), (88, 160, 10)] {
         let full =
             SceneLayout::compute(Viewport::full(w, h), Some(TEST_DEFAULT_DESKS), 0).expect("fits");
         assert_eq!(
@@ -457,7 +447,12 @@ fn partial_bottom_row_caps_mid_fill_when_agents_run_out() {
             "{w}x{h}: expected total desk capacity {cap}"
         );
         let max_y = full.home_desks.iter().map(|d| d.at.y).max().unwrap();
-        let band_at = |n: usize| {
+        let mut bottom = full.home_desks.iter().filter(|d| d.at.y == max_y);
+        assert!(
+            bottom.all(|d| d.facing == Facing::South),
+            "{w}x{h}: the bottom row is its pod's first"
+        );
+        let bottom_row_at = |n: usize| {
             SceneLayout::compute(Viewport::full(w, h), Some(n), 0)
                 .expect("fits")
                 .home_desks
@@ -476,14 +471,14 @@ fn partial_bottom_row_caps_mid_fill_when_agents_run_out() {
             );
         }
         assert_eq!(
-            band_at(cap),
+            bottom_row_at(cap),
             2,
-            "{w}x{h}: partial bottom row seats 2 at cap"
+            "{w}x{h}: the bottom row seats 2 at cap"
         );
         assert_eq!(
-            band_at(cap - 1),
+            bottom_row_at(cap - 1),
             1,
-            "{w}x{h}: cap-1 leaves the partial row half-filled (break mid-row)"
+            "{w}x{h}: cap-1 leaves the bottom row half filled"
         );
     }
 }
@@ -735,7 +730,7 @@ fn every_home_desk_has_a_reachable_approach_on_its_own_far_side() {
     // A pod's back row faces the front row across the thin INTRA_POD_GAP_Y, whose
     // edge cell sits in a ReachSet-rejected coarse cell straddling the desk — only
     // the deeper reachable-aware scan finds it, and only a far-side probe prefers it.
-    use crate::layout::{Facing, Furniture, approach_point, desk_walk_anchor_facing};
+    use crate::layout::{Facing, Furniture, desk_walk_anchor_facing};
     for (w, h) in [(192u16, 158u16), (160, 120), (240, 160)] {
         let l = SceneLayout::compute(Viewport::full(w, h), Some(64), 0).expect("fits");
         // Without this the loop is vacuous: chair, probe and assertion agree under
@@ -758,19 +753,9 @@ fn every_home_desk_has_a_reachable_approach_on_its_own_far_side() {
                     y: chair.y.saturating_sub(PROBE_DIST),
                 },
             };
-            let a = approach_point(
-                Furniture::Desk,
-                chair,
-                facing,
-                l.pantry_counter_size(),
-                &l.walkable,
-                origin,
-                &l.reachable,
-            );
-            assert_ne!(
-                a, chair,
-                "desk {desk:?} ({facing:?}): no reachable approach"
-            );
+            let a = l
+                .approach_point(Furniture::Desk, chair, origin, facing)
+                .unwrap_or_else(|| panic!("desk {desk:?} ({facing:?}): no reachable approach"));
             // The contract is the ROTATED approach set: an E/W cell at the chair's row is legitimate.
             match facing {
                 Facing::North => assert!(
@@ -1086,44 +1071,8 @@ fn meeting_table_ends_are_chair_seats_not_stands() {
 }
 
 #[test]
-fn coat_rack_yields_to_the_east_chair_in_narrow_fitted_rooms() {
-    // On fitted rooms ≲40 wide the rack's coats would overprint the east chair body
-    // and its sitter; bare rooms and roomy floors keep it.
-    let narrow =
-        SceneLayout::compute(Viewport::full(120, 160), Some(TEST_DEFAULT_DESKS), 0).expect("fits");
-    let r = &narrow.meeting_rooms[0];
-    assert!(r.trio.is_some(), "120x160 hosts a fitted room");
-    assert_eq!(
-        r.coat_rack_pos(),
-        None,
-        "narrow fitted room drops the rack instead of interpenetrating the chair"
-    );
-    let roomy =
-        SceneLayout::compute(Viewport::full(192, 160), Some(TEST_DEFAULT_DESKS), 0).expect("fits");
-    assert!(
-        roomy.meeting_rooms[0].coat_rack_pos().is_some(),
-        "roomy fitted room keeps the rack"
-    );
-}
-
-#[test]
-fn a_room_too_short_for_the_rack_drops_it() {
-    let room = MeetingRoom {
-        bounds: Bounds {
-            x: 0,
-            y: 0,
-            width: 30,
-            height: 4,
-        },
-        trio: None,
-    };
-    assert_eq!(room.coat_rack_pos(), None);
-}
-
-#[test]
 fn pod_grid_fills_every_desk_row_that_fits() {
-    // #552: a phantom trailing aisle below the last pod row starved residual_h, so
-    // a bottom row that physically fits never fired.
+    // #552: an aisle counted below the last pod row left out a desk row that fits.
     for w in [140u16, 160, 192, 215, 240] {
         for h in (100..=240u16).step_by(10) {
             let Some(l) = SceneLayout::compute(Viewport::full(w, h), Some(64), 0) else {
@@ -1221,9 +1170,9 @@ fn ficus_greets_at_the_elevator_and_fills_the_lounge_west_flank() {
 }
 
 #[test]
-fn pantry_and_meeting_procedural_rects_match_the_painted_geometry() {
+fn pantry_procedural_rects_match_the_painted_geometry() {
     // These expected boxes ARE the pixels
-    // paint_water_cooler/paint_trash_bin/paint_doormat draw, so the hover hit-test
+    // paint_water_cooler/paint_trash_bin draw, so the hover hit-test
     // in the binary can't strand itself across the crate boundary.
     let pantry = PantryRoom {
         bounds: Bounds {
@@ -1253,24 +1202,6 @@ fn pantry_and_meeting_procedural_rects_match_the_painted_geometry() {
             height: 5,
         }),
     );
-    let meeting = MeetingRoom {
-        bounds: Bounds {
-            x: 100,
-            y: 30,
-            width: 44,
-            height: 40,
-        },
-        trio: None,
-    };
-    assert_eq!(
-        meeting.doormat_rect(),
-        Some(Bounds {
-            x: 100 + 44 + 1,
-            y: 30 + 40 / 2 - 2,
-            width: 4,
-            height: 5,
-        }),
-    );
 
     // A too-small room yields None (the painters no-op there), so the hit-test's
     // box vanishes in lockstep with the sprite.
@@ -1286,16 +1217,6 @@ fn pantry_and_meeting_procedural_rects_match_the_painted_geometry() {
     };
     assert_eq!(tiny_pantry.water_cooler_rect(), None);
     assert_eq!(tiny_pantry.trash_bin_rect(), None);
-    let tiny_meeting = MeetingRoom {
-        bounds: Bounds {
-            x: 0,
-            y: 0,
-            width: 10,
-            height: 40,
-        },
-        trio: None,
-    };
-    assert_eq!(tiny_meeting.doormat_rect(), None);
 }
 
 #[test]

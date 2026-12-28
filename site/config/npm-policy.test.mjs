@@ -17,7 +17,6 @@ test('the install-script policy runs on the pinned npm generation', () => {
 
 test('install-script permissions stay at least privilege', () => {
   assert.deepEqual(manifest.allowScripts, {
-    'esbuild@0.28.1': true,
     fsevents: false,
   });
 });

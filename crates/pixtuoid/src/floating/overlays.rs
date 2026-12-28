@@ -214,7 +214,7 @@ pub fn panel_preview(
     );
     open(&mut ui, scene);
     panels_grid(
-        &ui.build_frames(now, scene, &[]),
+        &ui.build_frames(now, scene, &[], false),
         panel_cells(window, cell),
         now,
         theme,
@@ -446,23 +446,18 @@ impl OverlayLayers {
 #[cfg(test)]
 mod tests {
     use super::super::compose::{XrgbSurface, pack_xrgb};
-    use super::super::fixtures::{density, running_on, scene_with};
+    use super::super::fixtures::{density, running_on, scene_with, window_1x};
     use super::super::geometry::{Zoom, window_geometry};
     use super::*;
     use pixtuoid_scene::cutaway::glyph_cell;
     use pixtuoid_scene::footer::{FooterInputs, build_footer};
-    use winit::dpi::PhysicalSize;
 
     #[test]
     fn every_listed_panel_opens_and_no_other_name_does() {
         let theme = pixtuoid_scene::theme::ALL_THEMES[0];
         let scene = scene_with(vec![running_on("/p/a.jsonl", 0, 0)], 8);
         let window = (960, 640);
-        let at = window_geometry(
-            PhysicalSize::new(window.0, window.1),
-            density(),
-            Zoom::default(),
-        );
+        let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
         let preview = |name| {
             panel_preview(
                 name,
@@ -560,10 +555,10 @@ mod tests {
         );
         let now = std::time::SystemTime::UNIX_EPOCH;
         let size = (100, 40);
-        let shut = ui.build_frames(now, &scene, &[]);
+        let shut = ui.build_frames(now, &scene, &[], false);
         assert_eq!(panels_grid(&shut, size, now, theme), None);
         ui.toggle_help();
-        let help = ui.build_frames(now, &scene, &[]);
+        let help = ui.build_frames(now, &scene, &[], false);
         let grid = panels_grid(&help, size, now, theme).expect("help is open");
         let text: String = (0..grid.height())
             .flat_map(|y| (0..grid.width()).map(move |x| (x, y)))
@@ -586,11 +581,7 @@ mod tests {
             crate::panels::widgets::footer_context(&scene, true, None, None),
         );
         let (w, h) = (640usize, 400usize);
-        let at = window_geometry(
-            PhysicalSize::new(w as u32, h as u32),
-            density(),
-            Zoom::default(),
-        );
+        let at = window_geometry(window_1x(w as u32, h as u32), density(), Zoom::default());
         let model = build_footer(&inputs, footer_budget(w, chrome_cell(at)));
         let pack = pixtuoid_scene::pack::load_bundled_pack().expect("bundled pack loads");
         // The office as the window draws it, then the footer over it.
@@ -636,7 +627,7 @@ mod tests {
         use crate::panels::{ModalMouse, NotedOffice, PointerEvent};
         let window = (960, 640);
         let shown = Some(window_geometry(
-            PhysicalSize::new(window.0, window.1),
+            window_1x(window.0, window.1),
             density(),
             Zoom::default(),
         ));
@@ -664,7 +655,7 @@ mod tests {
                 &mut office,
                 crate::panels::ClickCtx {
                     scene: None,
-                    focus: |_| panic!("a press focuses nothing"),
+                    focus: |_, _| panic!("a press focuses nothing"),
                     open: |url| panic!("a press off the link opened {url}"),
                 },
             )
@@ -692,11 +683,7 @@ mod tests {
         let theme = pixtuoid_scene::theme::theme_by_name("normal").expect("normal theme exists");
         let pack = pixtuoid_scene::pack::load_bundled_pack().expect("bundled pack loads");
         let window = (640u32, 400u32);
-        let at = window_geometry(
-            PhysicalSize::new(window.0, window.1),
-            density(),
-            Zoom::default(),
-        );
+        let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
         let cell = chrome_cell(at);
         let tip = pixtuoid_scene::tooltip::coffee();
         for cursor in [(100.0, 4.0), (630.0, 390.0), (0.0, 200.0)] {
@@ -741,11 +728,7 @@ mod tests {
             .expect("a second theme");
         let pack = pixtuoid_scene::pack::load_bundled_pack().expect("bundled pack loads");
         let window = (640u32, 400u32);
-        let at = window_geometry(
-            PhysicalSize::new(window.0, window.1),
-            density(),
-            Zoom::default(),
-        );
+        let at = window_geometry(window_1x(window.0, window.1), density(), Zoom::default());
         let next = Overlays {
             window,
             footer: FooterModel {

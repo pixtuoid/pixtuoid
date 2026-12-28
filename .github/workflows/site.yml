@@ -88,13 +88,13 @@ jobs:
       - run: npm run check:docs
       # Only e2e needs Playwright's Chromium (lighthouse rides chrome-launcher's
       # system Chrome,
-      # https://github.com/GoogleChrome/chrome-launcher/blob/v0.13.4/README.md?plain=1#L111)
+      # https://github.com/GoogleChrome/chrome-launcher/blob/v1.2.3/README.md?plain=1#L134)
       # and the diagram renders in-process, so Chromium lands here,
       # not in the composite pages.yml also runs.
       # --with-deps would run its own apt-get update and install, outside
       # apt-install's bound and mirror rotation; its dry run only names what is
       # missing, which apt-install then fetches
-      # (https://github.com/microsoft/playwright/blob/v1.65.1/packages/playwright-core/src/server/registry/dependencies.ts#L106-L115).
+      # (https://github.com/microsoft/playwright/blob/v1.66.0/packages/playwright-core/src/server/registry/dependencies.ts#L106-L115).
       - name: Find Chromium's missing system packages
         id: pw-deps
         run: |

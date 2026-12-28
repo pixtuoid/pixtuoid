@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
-use pixtuoid::dev::{Protocol, frame_clock, renderer};
+use pixtuoid::dev::{Protocol, frame_clock, render, renderer};
 use pixtuoid_core::state::{ActivityState, SceneState, ToolKind, ToolUse};
 use pixtuoid_core::{AgentId, AgentSlot, FloorDesk};
 use pixtuoid_scene::anim::{Motion, PAINT_FRAME, frames_in};
@@ -259,7 +259,7 @@ fn run(
         wire.take();
         clock.take();
         let begun = Instant::now();
-        r.render(&scene, now)?;
+        render(&mut r, &scene, now)?;
         let total = begun.elapsed();
         let (bytes, write_ns) = wire.take();
         let spans = clock.take();
@@ -310,7 +310,7 @@ fn real_clock(
         if let Some(prev) = last.replace(begun) {
             intervals.push(begun - prev);
         }
-        r.render(&scene, start + clock.elapsed())?;
+        render(&mut r, &scene, start + clock.elapsed())?;
         renders.push(begun.elapsed());
     }
     Ok((renders, intervals))
@@ -771,7 +771,7 @@ fn hitch(path: &Path) -> Result<()> {
             wire.take();
             probe.take();
             let begun = Instant::now();
-            r.render(&scene, now)?;
+            render(&mut r, &scene, now)?;
             let total = begun.elapsed();
             let (bytes, write_ns) = wire.take();
             let seen = probe.take();

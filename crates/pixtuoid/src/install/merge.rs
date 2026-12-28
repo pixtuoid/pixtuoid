@@ -70,8 +70,19 @@ pub(crate) fn hook_path_str(p: &std::path::Path) -> anyhow::Result<&str> {
     })
 }
 
-fn parse_toml(content: &str) -> anyhow::Result<toml::Table> {
-    toml::from_str(content).with_context(|| refusal("not valid TOML"))
+/// A TOML parse error as its first line, the place. The rest quotes the faulty line,
+/// and its reason can quote a value; in another CLI's config, either can be an API key.
+fn toml_place(e: impl std::fmt::Display) -> anyhow::Error {
+    anyhow::Error::msg(crate::strip_first_line(&e.to_string()))
+}
+
+/// Another CLI's TOML config, an error naming only its [place](toml_place).
+pub(crate) fn parse_toml(content: &str) -> anyhow::Result<toml::Table> {
+    toml::from_str(content).map_err(toml_place)
+}
+
+fn parse_toml_for_merge(content: &str) -> anyhow::Result<toml::Table> {
+    parse_toml(content).with_context(|| refusal("not valid TOML"))
 }
 
 /// The one YAML document `content` holds, `None` when it holds none; `file` names
@@ -165,11 +176,11 @@ pub(crate) fn toml_merge_outcome(
     content: &str,
     mutate: impl FnOnce(&mut toml_edit::DocumentMut) -> anyhow::Result<()>,
 ) -> anyhow::Result<MergeOutcome> {
-    let before = parse_toml(content)?;
-    let mut doc: toml_edit::DocumentMut = content.parse()?;
+    let before = parse_toml_for_merge(content)?;
+    let mut doc: toml_edit::DocumentMut = content.parse().map_err(toml_place)?;
     mutate(&mut doc)?;
     let out = doc.to_string();
-    let changed = parse_toml(&out)? != before;
+    let changed = parse_toml_for_merge(&out)? != before;
     Ok(MergeOutcome {
         content: end_lines_like(content, out),
         changed,
@@ -185,8 +196,8 @@ pub(crate) fn emit_json(content: &str, value: &Value) -> anyhow::Result<String> 
 }
 
 /// `content` with every hook entry whose command runs pixtuoid's shim removed, whatever
-/// shape the release that wrote it used: one with an `args` array, Claude Code's exec
-/// form, by [`is_shim`](crate::install::hook_cmd::is_shim) over its whole `command`, any
+/// shape the release that wrote it used: an [exec-form](crate::install::hook_cmd::is_exec_form)
+/// one by [`is_shim`](crate::install::hook_cmd::is_shim) over its whole `command`, any
 /// other by [`invokes_shim`](crate::install::hook_cmd::invokes_shim). A list item, member
 /// or map the removal empties goes with it, and so does a list item once it empties one
 /// of the item's members, as Claude Code's `{matcher, hooks}` group does when its `hooks`
@@ -234,9 +245,7 @@ fn json_shim_entry(v: &Value) -> bool {
     let Some(command) = v.get("command").and_then(Value::as_str) else {
         return false;
     };
-    // `args` makes it Claude Code's exec form, whose `command` is the program itself,
-    // spawned with no shell (`claude::hook_entry`).
-    if v.get("args").is_some_and(Value::is_array) {
+    if crate::install::hook_cmd::is_exec_form(v) {
         crate::install::hook_cmd::is_shim(command)
     } else {
         crate::install::hook_cmd::invokes_shim(command)
@@ -430,8 +439,9 @@ fn strip_shim_toml_value(v: &mut toml_edit::Value) -> Stripped {
 /// (<https://github.com/jelmer/yaml-edit/blob/v0.3.6/README.md?plain=1#L9>, "Error recovery").
 pub(crate) fn yaml_file(content: &str, file: &str) -> anyhow::Result<yaml_edit::YamlFile> {
     single_yaml_doc(content, file)?;
+    // yaml-edit's reason can quote a value.
     <yaml_edit::YamlFile as std::str::FromStr>::from_str(content)
-        .map_err(|e| anyhow::anyhow!("{file} does not parse as YAML: {e}"))
+        .map_err(|_| anyhow::anyhow!("{file} does not parse as YAML"))
 }
 
 /// `out` in `content`'s line ending, CRLF when `content` broke every line with one,

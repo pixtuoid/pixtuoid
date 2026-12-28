@@ -210,6 +210,12 @@ impl<S: Copy + PartialEq, G> Screen<S, G> {
         }
     }
 
+    /// Its clock's time, for a painter's own wait between writes: a pause
+    /// stops the frame's.
+    pub fn now(&self) -> Duration {
+        (self.hold.clock)()
+    }
+
     /// Whether `picture` is written to the screen, shaped `shape`, now. A
     /// written one is staged, mapped by `geometry`, its board's star at
     /// `host_star` where the painter set the text itself.

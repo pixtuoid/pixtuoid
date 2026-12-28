@@ -341,9 +341,9 @@ fn a_member_end_while_requires_action_resolves_to_idle() {
 }
 
 /// CC's recorded prompt fires PermissionRequest (naming its tool) and then, if
-/// the prompt sits, the idle Notification (naming nothing): a second raise with
-/// no key keeps the calls the first bound, or the approved tool's PostToolUse
-/// resolves nothing and the slot never leaves RequiresAction.
+/// the prompt sits, a `permission_prompt` Notification (naming no call): a
+/// second raise with no key keeps the calls the first bound, or the approved
+/// tool's PostToolUse resolves nothing and the slot never leaves RequiresAction.
 #[test]
 fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
     let mut scene = SceneState::uniform(4);
@@ -386,7 +386,7 @@ fn a_keyless_second_raise_keeps_the_calls_the_first_bound() {
         &mut r,
         &mut scene,
         id,
-        "Claude is waiting for your input",
+        "Claude needs your permission",
         t0 + Duration::from_millis(900),
         Transport::Hook,
     );
@@ -551,34 +551,6 @@ fn a_calls_copy_after_its_turns_end_stays_ended() {
     call(&mut r, &mut scene, "d", 4, Transport::Hook);
     tool_use_end(&mut r, &mut scene, id, Some("d"), at(5), Transport::Hook);
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
-}
-
-// A transcript line can race in just after a fresh hook PermissionRequest, so
-// only a HOOK end naming no call may resolve a RequiresAction.
-#[test]
-fn jsonl_none_id_end_while_requires_action_keeps_requires_action() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_parts("claude-code", "sess-1");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    start_as_at(&mut r, &mut scene, id, "claude-code", t0);
-    user_action_request(&mut r, &mut scene, id, "permission", t0, Transport::Hook);
-    tool_use_end(
-        &mut r,
-        &mut scene,
-        id,
-        None,
-        t0 + Duration::from_millis(200),
-        Transport::Jsonl,
-    );
-    assert!(
-        matches!(
-            scene.agents.get(&id).unwrap().state,
-            ActivityState::RequiresAction { .. }
-        ),
-        "a racing transcript tool end naming no call must keep the permission prompt up"
-    );
 }
 
 // Line shapes follow the recorded ask round (`omp/fixtures/ask-hermetic`), sanitized.
@@ -1279,6 +1251,163 @@ fn codex(r: &mut Reducer, scene: &mut SceneState, at: SystemTime) -> AgentId {
     let id = AgentId::from_parts("codex", CODEX_SESSION);
     start_as_at(r, scene, id, "codex", at);
     id
+}
+
+/// `id`'s wait on the question `call` asks in turn `t1`.
+fn question(id: AgentId, call: &str) -> AgentEvent {
+    let mut keys = RequestKeys::default();
+    keys.tool_use_id = Some(call.into());
+    keys.turn = Some(turn("t1"));
+    AgentEvent::user_action_request(id, Some("request_user_input".into()), keys)
+}
+
+/// A codex agent in turn `t1`, which its rollout opened, asking each of
+/// `calls` one after another.
+fn asking(calls: &[&str], at: SystemTime) -> (Reducer, SceneState, AgentId) {
+    let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
+    let id = codex(&mut r, &mut scene, at);
+    let opened = turn_start_event(id, "t1");
+    apply(&mut r, &mut scene, opened, at, Transport::Jsonl);
+    for call in calls {
+        let asks = pending(id, call, "request_user_input", "t1");
+        for ev in [asks, question(id, call)] {
+            apply(&mut r, &mut scene, ev, at, Transport::Hook);
+        }
+        assert!(requires_action(&scene, id), "{call} asked");
+    }
+    (r, scene, id)
+}
+
+/// The rollout names a question the model asked directly, in a line read before
+/// or after the next call's hook.
+#[test]
+fn a_question_codex_refused_ends_at_its_agents_next_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    for named_first in [true, false] {
+        let (mut r, mut scene, id) = asking(&["q1"], t0);
+        let (q1, tool) = ("q1".into(), "request_user_input".into());
+        let named = AgentEvent::tool_use_start(id, Some(q1), Some(tool));
+        let next = pending(id, "c1", "Bash", "t1");
+        let mut events = [(named, Transport::Jsonl), (next, Transport::Hook)];
+        if !named_first {
+            events.reverse();
+        }
+        for (ev, from) in events {
+            apply(&mut r, &mut scene, ev, t0, from);
+        }
+        let between_items = ActivityState::Running { item: None };
+        assert_eq!(
+            scene.agents[&id].state, between_items,
+            "named first: {named_first}"
+        );
+    }
+}
+
+/// A direct call waits for the cell before it (codex's `asking_calls_run_alone`),
+/// so the rollout can name it before that cell asks.
+#[test]
+fn a_question_codex_refused_ends_at_a_call_the_rollout_named_before_it() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&[], t0);
+    let (c1, tool) = (Some("c1"), Some("Bash"));
+    tool_use_start(&mut r, &mut scene, id, c1, tool, t0, Transport::Jsonl);
+    for ev in [
+        pending(id, "q1", "request_user_input", "t1"),
+        question(id, "q1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "q1 asked");
+    let next = pending(id, "c1", "Bash", "t1");
+    apply(&mut r, &mut scene, next, t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "q1 was refused");
+}
+
+#[test]
+fn a_question_codex_refused_and_asked_again_ends_with_its_answer() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&["q1", "q2"], t0);
+    tool_use_end(&mut r, &mut scene, id, Some("q2"), t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "the user answered q2");
+}
+
+/// A cell outlives its turn, and what it asks then still names that turn.
+#[test]
+fn a_question_codex_refused_after_its_turn_ends_at_the_next_turns_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&[], t0);
+    for ev in [keyed_turn_end_event(id, "t1"), turn_start_event(id, "t2")] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Jsonl);
+    }
+    for ev in [
+        pending(id, "q1", "request_user_input", "t1"),
+        question(id, "q1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "q1 asked");
+    let next = pending(id, "c1", "Bash", "t2");
+    apply(&mut r, &mut scene, next, t0, Transport::Hook);
+    assert!(!requires_action(&scene, id), "q1 was refused");
+}
+
+/// Its cell's yield, another agent's call, its own replay and the late pre-use
+/// of a call already over each leave the answer outstanding.
+#[test]
+fn a_codex_question_waits_through_what_its_agent_did_not_call_next() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&["q1"], t0);
+    tool_use_end(&mut r, &mut scene, id, Some("c0"), t0, Transport::Hook);
+    let cell = Some("cell");
+    tool_use_start(&mut r, &mut scene, id, cell, cell, t0, Transport::Jsonl);
+    tool_use_end(&mut r, &mut scene, id, cell, t0, Transport::Jsonl);
+    assert!(requires_action(&scene, id), "its cell yielded");
+    let child = AgentId::from_parts("codex", "child");
+    start_as_at(&mut r, &mut scene, child, "codex", t0);
+    for (agent, call, tool) in [
+        (child, "c1", "Bash"),
+        (id, "q1", "request_user_input"),
+        (id, "c0", "Bash"),
+    ] {
+        let ev = pending(agent, call, tool, "t1");
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+        assert!(requires_action(&scene, id), "{call} of {agent:?}");
+    }
+}
+
+#[test]
+fn a_question_whose_refusal_would_report_its_end_waits_through_the_next_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));
+    let id = AgentId::from_parts("kimi", "s1");
+    start_as_at(&mut r, &mut scene, id, "kimi", t0);
+    let mut keys = RequestKeys::default();
+    keys.tool_use_id = Some("q1".into());
+    for ev in [
+        pending(id, "q1", "AskUserQuestion", "t1"),
+        AgentEvent::user_action_request(id, Some("AskUserQuestion".into()), keys),
+        pending(id, "c1", "Bash", "t1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "q1 still waits");
+}
+
+/// Two commands run side by side
+/// (`codex-rs/core/src/tools/handlers/unified_exec/exec_command.rs:172-174` at
+/// rust-v0.180.0), so one's start answers no approval.
+#[test]
+fn a_codex_approval_waits_through_its_agents_next_call() {
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (mut r, mut scene, id) = asking(&[], t0);
+    for ev in [
+        pending(id, "c1", "Bash", "t1"),
+        asked(id, "Bash", "t1"),
+        pending(id, "c2", "apply_patch", "t1"),
+    ] {
+        apply(&mut r, &mut scene, ev, t0, Transport::Hook);
+    }
+    assert!(requires_action(&scene, id), "c1 still waits for approval");
 }
 
 #[test]
@@ -2079,6 +2208,76 @@ fn feed(r: &mut Reducer, scene: &mut SceneState, evs: Vec<AgentEvent>, at: Syste
     }
 }
 
+#[test]
+fn a_cc_notification_waits_only_where_somebody_must_act() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    for (kind, waits) in [
+        ("permission_prompt", true),
+        ("elicitation_dialog", true),
+        ("elicitation_url_dialog", true),
+        ("agent_needs_input", true),
+        ("quota_auto_resume_stale", true),
+        ("idle_prompt", false),
+    ] {
+        let mut scene = SceneState::uniform(4);
+        let mut r = Reducer::new();
+        let id = AgentId::from_parts("claude-code", "sess-cc");
+        feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+        let notice = json!({"notification_type": kind, "message": "m"});
+        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+    }
+}
+
+#[test]
+fn a_cc_agent_needs_input_registers_no_session() {
+    use serde_json::json;
+    let mut scene = SceneState::uniform(4);
+    let notice = json!({"notification_type": "agent_needs_input", "message": "m"});
+    feed(
+        &mut Reducer::new(),
+        &mut scene,
+        cc_hook("Notification", notice),
+        SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000),
+    );
+    assert!(scene.agents.is_empty(), "{:?}", scene.agents);
+}
+
+#[test]
+fn a_cc_idle_prompt_ends_the_wait_its_turn_left() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    feed(&mut r, &mut scene, cc_hook("SessionStart", json!({})), t0);
+    for (kind, waits) in [("elicitation_dialog", true), ("idle_prompt", false)] {
+        let notice = json!({"notification_type": kind, "message": "m"});
+        feed(&mut r, &mut scene, cc_hook("Notification", notice), t0);
+        assert_eq!(requires_action(&scene, id), waits, "{kind}");
+    }
+}
+
+/// An idle session's slot is swept, and a text reply's line brings none back.
+#[test]
+fn a_cc_idle_prompt_brings_a_swept_session_back() {
+    use serde_json::json;
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let mut scene = SceneState::uniform(4);
+    let notice = json!({"notification_type": "idle_prompt", "message": "m"});
+    feed(
+        &mut Reducer::new(),
+        &mut scene,
+        cc_hook("Notification", notice),
+        t0,
+    );
+    let slot = scene
+        .agents
+        .get(&AgentId::from_parts("claude-code", "sess-cc"));
+    assert_eq!(slot.map(|s| &s.state), Some(&ActivityState::Idle));
+}
+
 /// CC's prompt names its tool but no call: it holds the call pending under that
 /// name, so the approved call's PostToolUse answers it.
 #[test]
@@ -2107,6 +2306,44 @@ fn a_cc_prompt_holds_its_tools_pending_call() {
     );
     feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), t0);
     assert_eq!(scene.agents[&id].state, ActivityState::Idle);
+}
+
+/// An MCP server's form names no call, so another call's prompt and end leave
+/// its wait, until the agent works again. The slot says what the newest one
+/// asks, in Claude Code's own words once its `Notification` brings them.
+#[test]
+fn a_cc_form_outlasts_another_calls_prompt() {
+    use serde_json::json;
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("claude-code", "sess-cc");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    start_at(&mut r, &mut scene, id, t0);
+    let bash = json!({"tool_use_id": "t1"});
+    let notice = |kind: &str, message: &str| json!({"notification_type": kind, "message": message});
+    let asking = |text: &str| ActivityState::RequiresAction {
+        reason: Some(text.into()),
+    };
+    for (event, extra) in [
+        ("PreToolUse", bash.clone()),
+        (
+            "PreToolUse",
+            json!({"tool_name": "mcp__forms__ask", "tool_use_id": "m1"}),
+        ),
+        ("Notification", notice("elicitation_dialog", "the form")),
+        ("PermissionRequest", json!({})),
+        ("Notification", notice("permission_prompt", "the command")),
+    ] {
+        feed(&mut r, &mut scene, cc_hook(event, extra), t0);
+    }
+    assert_eq!(scene.agents[&id].state, asking("the command"));
+    let later = t0 + Duration::from_secs(1);
+    feed(&mut r, &mut scene, cc_hook("PostToolUse", bash), later);
+    assert_eq!(scene.agents[&id].state, asking("the form"));
+    assert_eq!(scene.agents[&id].state_started_at, t0, "it waits on");
+    let next = json!({"tool_use_id": "t2"});
+    feed(&mut r, &mut scene, cc_hook("PreToolUse", next), later);
+    assert!(!requires_action(&scene, id));
 }
 
 /// #242: hook deliveries ride per-connection tasks, so CC's PermissionRequest
@@ -2289,17 +2526,12 @@ fn kimi_hook(event: &str, tool: &str, call: &str) -> Vec<AgentEvent> {
 }
 
 /// kimi's subagent fires its hooks under its parent's key: its pre-use is the
-/// child's, so it must not become a call the parent's prompt binds, whether
-/// the prompt names its tool with no call or names nothing.
+/// child's, so it must not become a call the parent's prompt binds when the
+/// prompt names its tool with no call.
 #[test]
 fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    for (child_call, prompt) in [
-        (true, "PermissionRequest"),
-        (true, "Notification"),
-        (false, "PermissionRequest"),
-        (false, "Notification"),
-    ] {
+    for child_call in [true, false] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
         let id = AgentId::from_parts(UNNAMED_CHILD_HOOKS, "sess-k");
@@ -2326,8 +2558,13 @@ fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
             t0,
         );
         feed(&mut r, &mut scene, kimi_hook("PreToolUse", "Bash", "D"), t0);
-        feed(&mut r, &mut scene, kimi_hook(prompt, "Bash", ""), t0);
-        assert!(requires_action(&scene, id), "{prompt}");
+        feed(
+            &mut r,
+            &mut scene,
+            kimi_hook("PermissionRequest", "Bash", ""),
+            t0,
+        );
+        assert!(requires_action(&scene, id), "child call {child_call}");
         feed(
             &mut r,
             &mut scene,
@@ -2336,7 +2573,7 @@ fn an_unnamed_childs_pre_use_stays_out_of_its_parents_request() {
         );
         assert!(
             !requires_action(&scene, id),
-            "child call {child_call}, {prompt}: the parent's own call ended, got {:?}",
+            "child call {child_call}: the parent's own call ended, got {:?}",
             scene.agents[&id].state
         );
     }

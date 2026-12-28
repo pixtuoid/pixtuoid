@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
 use super::proc_start::{StartPins, pid_start};
+use crate::source::decoder::checked_pid;
 use crate::source::jsonl::ProbeSnapshot;
 
 /// One set for every reader of this host's registry, the probe and the focus
@@ -37,9 +38,8 @@ pub fn live_cc_session_ids(sessions_dir: &Path) -> Option<ProbeSnapshot> {
     }
     #[cfg(not(unix))]
     {
-        // Windows has no kill(0); pid liveness needs OpenProcess + exit-code
-        // semantics unvalidated against CC-on-Windows. Explicit failure keeps
-        // today's pure-mtime admission and never arms the negative vouch.
+        // Unvalidated against CC-on-Windows. Explicit failure keeps today's
+        // pure-mtime admission and never arms the negative vouch.
         let _ = sessions_dir;
         None
     }
@@ -158,7 +158,7 @@ fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
         let pid = consumed(&v, "pid", serde_json::Value::as_i64)?;
         // The strictly-positive narrowing every JSON pid ingress shares (rationale
         // on `checked_pid`): a corrupt entry must not probe our own group as alive.
-        let pid = crate::source::decoder::checked_pid(pid).ok_or(RegistryParse::Skip)?;
+        let pid = checked_pid(pid).ok_or(RegistryParse::Skip)?;
         let session_id = consumed(&v, "sessionId", serde_json::Value::as_str)?;
         if session_id.is_empty() {
             return Err(RegistryParse::Skip);
@@ -200,8 +200,8 @@ pub(crate) const PID_START_TOLERANCE_SECS: u64 = 10;
 /// `kill(pid, 0)` liveness: Ok = alive and signalable; EPERM = alive but owned
 /// by another user; anything else = no such process.
 #[cfg(unix)]
-pub(crate) fn pid_alive(pid: i32) -> bool {
-    let Some(pid) = rustix::process::Pid::from_raw(pid) else {
+pub fn pid_alive(pid: i32) -> bool {
+    let Some(pid) = checked_pid(pid.into()).and_then(rustix::process::Pid::from_raw) else {
         return false;
     };
     match rustix::process::test_kill_process(pid) {
@@ -210,27 +210,22 @@ pub(crate) fn pid_alive(pid: i32) -> bool {
     }
 }
 
-/// Liveness by a handle that a zero-timeout wait finds unsignalled; a pid no
-/// handle opens for reads as gone.
-#[cfg(all(windows, feature = "harness"))]
-pub(crate) fn pid_alive(pid: i32) -> bool {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::Foundation::{FALSE, WAIT_TIMEOUT};
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
-    };
-    let Ok(id) = u32::try_from(pid) else {
-        return false;
-    };
-    // SAFETY: by-value arguments; the null check screens the handle.
-    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, FALSE, id) };
-    if handle.is_null() {
-        return false;
-    }
-    // SAFETY: a fresh handle nothing else owns.
-    let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
-    // SAFETY: the handle is open with SYNCHRONIZE, and a zero timeout only polls.
-    unsafe { WaitForSingleObject(handle.as_raw_handle(), 0) == WAIT_TIMEOUT }
+/// Liveness by a handle that a zero-timeout wait finds unsignalled; a process that
+/// refuses one, as another user's may, is alive.
+#[cfg(windows)]
+pub fn pid_alive(pid: i32) -> bool {
+    use crate::source::exit_watch::{Opened, open_process};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::WAIT_TIMEOUT;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    checked_pid(pid.into()).is_some_and(|pid| match open_process(pid) {
+        // SAFETY: the handle is open with SYNCHRONIZE, and a zero timeout only polls.
+        Opened::Handle(handle) => unsafe {
+            WaitForSingleObject(handle.as_raw_handle(), 0) == WAIT_TIMEOUT
+        },
+        Opened::AlreadyDead => false,
+        Opened::Failed(_) => true,
+    })
 }
 
 /// The sessions registry is a SIBLING of the projects root. Derived only when
@@ -275,6 +270,20 @@ mod liveness_tests {
             .to_string(),
         )
         .unwrap();
+    }
+
+    #[test]
+    fn a_process_this_user_may_not_open_reads_as_alive() {
+        // init, or Windows's System: each runs as long as its host does.
+        assert!(pid_alive(if cfg!(windows) { 4 } else { 1 }));
+    }
+
+    #[test]
+    fn a_nonpositive_pid_names_no_process() {
+        // A negative one names a process GROUP, and 0 this process's own.
+        let own = i32::try_from(std::process::id()).expect("a pid");
+        assert!(pid_alive(own));
+        assert!(!pid_alive(0) && !pid_alive(-own));
     }
 
     #[cfg(unix)]

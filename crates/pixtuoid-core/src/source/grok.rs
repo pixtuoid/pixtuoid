@@ -89,7 +89,13 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (`hook/unix.rs`'s accept loop), and a cancelled turn's report can
             // arrive after the next turn's start (`10-hooks.md:684`).
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        // A question fires `elicitation_dialog`, and a plan's review
+        // `permission_prompt`
+        // (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-shell/src/session/acp_session_impl/spawn.rs#L2336-L2343>,
+        // `tool_calls.rs#L2191` beside it).
+        asking_tools: &[],
         // `active_sessions.json` maps session_id → pid with an `opened_at` recycle
         // guard (<https://github.com/xai-org/grok-build/blob/2bdd1d6a6369de0e8c68132ea4539e9abd9e14a8/crates/codegen/xai-grok-active-sessions/src/lib.rs#L15-L21>);
         // a shim stamp would shadow it with a walk carrying no guard (#527).
@@ -437,7 +443,8 @@ pub fn grok_home() -> PathBuf {
 /// [`crate::platform::user_home_opt`]'s; none with neither.
 pub fn user_grok_home() -> Option<PathBuf> {
     resolve_user_grok_home(
-        crate::platform::path_env(HOME_ENV),
+        crate::platform::path_env(HOME_ENV)
+            .map(|v| crate::platform::warn_if_relative_override(HOME_ENV, v)),
         crate::platform::user_home_opt(),
     )
 }
@@ -492,6 +499,16 @@ mod tests {
         assert_eq!(resolve_user_grok_home(None, None), None);
         assert_eq!(resolve_grok_home(Some(expected.clone()), cwd), expected);
         assert_eq!(resolve_grok_home(None, cwd), cwd().join(".grok"));
+    }
+
+    #[test]
+    fn a_relative_grok_home_is_warned_about() {
+        let logs = temp_env::with_var(HOME_ENV, Some("rel/grok"), || {
+            crate::test_capture::capture_logs(|| {
+                assert_eq!(user_grok_home(), Some(PathBuf::from("rel/grok")));
+            })
+        });
+        assert!(logs.contains(HOME_ENV), "{logs}");
     }
     use serde_json::json;
 

@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::id::normalize_path_key;
 use crate::source::registry::{Envelope, HookDecoding, SessionField};
-use crate::source::{AgentEvent, RequestKeys, ToolDetail};
+use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail};
 
 /// The JSONL line-decoder fn pointer: `(transcript_path, source, raw_line) ->
 /// events`. Defined HERE, NOT in the `native`-gated `jsonl` module, so the
@@ -207,7 +207,7 @@ pub(crate) fn default_id_from_path(p: &Path) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PathKind {
     /// A session's transcript, whose first sight registers its session; a
-    /// source whose own loader decides by content adds a `HeadFilter`.
+    /// source where only its content tells adds a `HeadFilter`.
     Session,
     /// Records its CLI writes of other sessions' work (CC's Workflow journal):
     /// tailed and decoded, with no registration of its own.
@@ -225,14 +225,14 @@ pub(crate) fn every_path_a_session(_p: &Path) -> PathKind {
     PathKind::Session
 }
 
-/// What a `.jsonl` file's opening bytes say of whether it is a transcript, for a
-/// source whose own loader decides that by content: a sibling with a
-/// transcript's path shape but a foreign schema is refused by what it holds.
+/// Whether a `.jsonl` file's opening bytes hold a session to show. A sibling
+/// with a transcript's path shape but a foreign schema (omp's change journal)
+/// holds none, nor does a session the CLI runs for itself (codex's reviewer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeadVerdict {
     /// It opens the way the source's transcripts do.
     Admits,
-    /// Its first deciding record proves it no transcript; nothing appended
+    /// Its first deciding record proves it holds none; nothing appended
     /// changes that.
     Refuses,
     /// No deciding record yet (a transcript being born, or a head that could not
@@ -591,8 +591,8 @@ pub(crate) fn hook_identity(
 
 /// Decode one hook payload into the event sequence the reducer applies.
 ///
-/// The shared tool/permission arms (PreToolUse / PostToolUse / Notification /
-/// PermissionRequest) lead with an [`AgentEvent::Identity`] carrying
+/// The shared tool/permission arms (PreToolUse / PostToolUse / PermissionRequest)
+/// lead with an [`AgentEvent::Identity`] carrying
 /// source/session_id/cwd (#221), the claim an unknown id registers from; the
 /// shared lifecycle arms do NOT: SessionStart carries identity, an end for an
 /// unknown id proves nothing, and on `Stop` an `Identity` would re-create a CC
@@ -760,18 +760,18 @@ pub(crate) fn shared_hook_arms(
                 tool_name: tool_name.clone(),
                 turn: None,
             });
+            let tool = tool_name.as_deref().unwrap_or("?");
+            let keys = RequestKeys::ended_by(tool_use_id.as_deref());
+            let wait = asked(source, agent_id, tool, keys, None);
             let mut evs = vec![hook_identity(agent_id, source, session_id, obj)];
             evs.extend(pending);
             evs.push(AgentEvent::ToolUseStart {
                 agent_id,
                 tool_use_id,
-                detail: Some(make_tool_detail(
-                    source,
-                    tool_name.as_deref().unwrap_or("?"),
-                    obj.get("tool_input"),
-                )),
+                detail: Some(make_tool_detail(source, tool, obj.get("tool_input"))),
                 copy_id: None,
             });
+            evs.extend(wait);
             evs
         }
         // A failed call fires PostToolUseFailure in PostToolUse's place
@@ -788,17 +788,6 @@ pub(crate) fn shared_hook_arms(
                     agent_id,
                     tool_use_id,
                 },
-            ]
-        }
-        "Notification" => {
-            let msg = obj.get("message").and_then(|s| s.as_str());
-            vec![
-                hook_identity(agent_id, source, session_id, obj),
-                AgentEvent::user_action_request(
-                    agent_id,
-                    msg.map(|m| ellipsize(m, MAX_DECODED_FIELD_CHARS)),
-                    RequestKeys::default(),
-                ),
             ]
         }
         // The prompt names its tool, and kimi's its call too
@@ -924,6 +913,42 @@ pub(crate) fn make_tool_detail(source: &str, tool_name: &str, input: Option<&Val
     } else {
         generic_tool_display(tool_name, describe_tool_target(tool_name, input))
     }
+}
+
+/// The wait a call of `tool` opens, where the source's row lists the tool. The
+/// call's end answers it, so `keys` names the call.
+pub(crate) fn asked(
+    source: &str,
+    agent_id: AgentId,
+    tool: &str,
+    keys: RequestKeys,
+    why: Option<&str>,
+) -> Option<AgentEvent> {
+    crate::source::registry::descriptor_for(source)?
+        .asks(tool)
+        .then(|| {
+            AgentEvent::user_action_request(
+                agent_id,
+                Some(ellipsize(why.unwrap_or(tool), MAX_DECODED_FIELD_CHARS)),
+                keys,
+            )
+        })
+}
+
+/// The resume an approval of `call` brings: none where the source's row lists
+/// `tool`, since that call only now asks, and its wait lasts until its end.
+pub(crate) fn approved(
+    source: &str,
+    agent_id: AgentId,
+    tool: Option<&str>,
+    call: String,
+) -> Option<AgentEvent> {
+    let row = crate::source::registry::descriptor_for(source);
+    let asks = row.zip(tool).is_some_and(|(row, tool)| row.asks(tool));
+    (!asks).then_some(AgentEvent::UserActionResolved {
+        agent_id,
+        by: Resolution::Approved(call),
+    })
 }
 
 /// The format-agnostic Generic-tool fallback display, shared by every source's
@@ -1433,27 +1458,6 @@ mod tests {
         assert!(matches!(evs[1], AgentEvent::UserActionRequest { .. }));
     }
 
-    #[test]
-    fn a_shared_notification_without_a_message_carries_no_reason() {
-        let evs = decode_hook_payload(json!({
-            "hook_event_name": "Notification",
-            "session_id": "s",
-            "cwd": "/r",
-            "_pixtuoid_source": "kimi"
-        }))
-        .expect("decodes");
-        assert!(
-            matches!(
-                evs.as_slice(),
-                [
-                    AgentEvent::Identity { .. },
-                    AgentEvent::UserActionRequest { reason: None, .. }
-                ]
-            ),
-            "{evs:?}"
-        );
-    }
-
     /// A failed or denied call's hook ends it as a successful one's does, under
     /// the call-id key each source spells.
     #[test]
@@ -1515,6 +1519,7 @@ mod tests {
         let evs = decode_hook_payload(json!({
             "_pixtuoid_source": "claude-code",
             "hook_event_name": "Notification",
+            "notification_type": "permission_prompt",
             "session_id": "ses-abc",
             "transcript_path": "/p/ses-abc.jsonl",
             "cwd": "",
@@ -2076,7 +2081,7 @@ mod tests {
                         claude_code::SOURCE_NAME,
                         &json!({
                         "hook_event_name":"Notification","session_id":"s","cwd":"/r",
-                        "message":raw}),
+                        "notification_type":"permission_prompt","message":raw}),
                     )
                     .expect("cc decodes")
                 }),
@@ -2222,14 +2227,13 @@ mod tests {
                 }),
             ),
             (
-                // kimi's `extend` arms decline Notification, so the shared arm's cap applies.
                 kimi::SOURCE_NAME,
-                ReasonKind::Wire,
+                ReasonKind::Fixed,
                 Box::new(|| {
                     test_decode(
                         kimi::SOURCE_NAME,
                         &json!({
-                        "hook_event_name":"Notification","session_id":"s","cwd":"/r",
+                        "hook_event_name":"PermissionRequest","session_id":"s","cwd":"/r",
                         "message":raw}),
                     )
                     .expect("kimi decodes")

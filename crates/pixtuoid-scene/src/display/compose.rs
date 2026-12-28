@@ -12,7 +12,8 @@ use super::{
 };
 use crate::atmosphere::Moment;
 use crate::display::pen::{ArtPx, ArtRect, Pen};
-use crate::display::text::{Align, LABEL_GAP, LINE_H, TextRun, advance, width};
+use crate::display::text::{Align, LABEL_GAP, LINE_H, TextRole, TextRun, advance, width};
+use crate::effects::EffectKind;
 use crate::glass_weather::GlassWeather;
 use crate::layout::{
     Bounds, DESK_H, Depth, Fixture, FixtureKind, Point, SceneLayout, StationArt, Tie,
@@ -102,6 +103,13 @@ pub(crate) fn ring_insets(run: &TextRun) -> Option<PlateInsets> {
     (run.align == Align::Over && run.ring.is_some()).then_some(BADGE_INSETS)
 }
 
+/// Whether a pixel painter fills `run`'s plate. A wall board's line lies on the
+/// sign's own pixels: on the base art's grid its lines stand closer than a glyph
+/// is tall, so a fill would cover the line above.
+pub(crate) fn on_plate(run: &TextRun) -> bool {
+    !matches!(run.role, TextRole::Brand | TextRole::Star | TextRole::Board)
+}
+
 /// A `w`×`h` rect on the art grid, centred on column `centre`, its top at row `top`.
 fn centred(centre: ArtPx, top: ArtPx, (w, h): (u16, u16)) -> ArtRect {
     ArtRect {
@@ -158,7 +166,7 @@ pub(crate) fn kept_art(
 /// A badge `run`'s plate on the art grid: centred over its anchor, its bottom
 /// [`LABEL_GAP`] rows up, so a ring grows it up and out, never onto the head.
 pub(crate) fn badge_plate(run: &TextRun, pen: Pen) -> ArtRect {
-    let bottom = pen.art(run.at.y.saturating_sub(LABEL_GAP));
+    let bottom = pen.art(run.point().y.saturating_sub(LABEL_GAP));
     let plate = centred(pen.art(run.at.x), ArtPx(0), plate_size(run, &run.text()));
     let plate = ArtRect {
         y: ArtPx(bottom.0.saturating_sub(plate.h.0)),
@@ -174,22 +182,23 @@ pub(crate) fn badge_plate(run: &TextRun, pen: Pen) -> ArtRect {
 /// shorter than a line, and the plate keeps the line.
 pub(crate) fn run_rect(run: &TextRun, pen: Pen) -> ArtRect {
     let text = run.text();
+    let at = run.point();
     let cell = pen.art(crate::layout::CELL_ROWS).0;
     let rect = match run.align {
         Align::Over => return badge_plate(run, pen),
         Align::Centre => ArtRect {
             h: ArtPx(cell.max(LINE_H)),
-            ..centred(pen.art(run.at.x), pen.art(run.at.y), plate_size(run, &text))
+            ..centred(pen.art(at.x), pen.art(at.y), plate_size(run, &text))
         },
         Align::Left | Align::Right => {
-            let x = pen.art(run.at.x).0;
+            let x = pen.art(at.x).0;
             let x = match run.align {
                 Align::Right => x.saturating_sub(advance(&text).0),
                 _ => x,
             };
             ArtRect {
                 x: ArtPx(x),
-                y: ArtPx(pen.art(run.at.y).0 + cell.saturating_sub(LINE_H) / 2),
+                y: ArtPx(pen.art(at.y).0 + cell.saturating_sub(LINE_H) / 2),
                 w: ArtPx(width(&text).0.max(1)),
                 h: ArtPx(LINE_H),
             }
@@ -199,12 +208,12 @@ pub(crate) fn run_rect(run: &TextRun, pen: Pen) -> ArtRect {
 }
 
 /// Where `run`'s line starts in `rect`, its [`run_rect`]: inside its ring and
-/// gap, else a plate's pad in.
+/// gap, a plate's pad in where it is [on one](on_plate), else at its corner.
 pub(crate) fn line_start(run: &TextRun, rect: ArtRect) -> (ArtPx, ArtPx) {
-    let (dx, dy) = match (ring_insets(run), run.align) {
-        (Some(insets), _) => (insets.line(), insets.line()),
-        (None, Align::Over | Align::Centre) => (PLATE_PAD, 0),
-        (None, Align::Left | Align::Right) => (0, 0),
+    let (dx, dy) = match ring_insets(run) {
+        Some(insets) => (insets.line(), insets.line()),
+        None if on_plate(run) => (PLATE_PAD, 0),
+        None => (0, 0),
     };
     (ArtPx(rect.x.0 + dx), ArtPx(rect.y.0 + dy))
 }
@@ -288,7 +297,14 @@ pub(crate) fn compose_at<'a>(
         text,
     };
     let (mut collected, mut host_text) = collect_pieces(inputs, outside);
-    host_text.signs = TextRun::signs(board, office.layout, frame.floor_place, theme);
+    let flash = crate::display::light::Flash::of(&moment.sky);
+    let sign = crate::floor::neon_look(frame.neon, theme).interior;
+    host_text.signs = TextRun::signs(
+        board,
+        (office.layout, text.grid()),
+        (frame.floor_place, flash.on(sign)),
+        theme,
+    );
     collected.extend(signs(office, &host_text.signs));
     let sorted = depth_sort(
         collected
@@ -309,7 +325,7 @@ pub(crate) fn compose_at<'a>(
         lights: lights(inputs, ambient, lights_cache),
         ambient,
         carpet: moment.look.carpet(theme),
-        flash: crate::display::light::Flash::of(&moment.sky),
+        flash,
         // [`compose`] sets it from its `Showing`.
         dim: crate::look::Dim::NONE,
         flash_phase: crate::screen::FlashPhase::of(&moment.sky, frame),
@@ -440,8 +456,6 @@ fn lights(
         layout,
         &moment.look,
         &crate::lighting::LightInputs {
-            agents: &frame.agents,
-            seated: &frame.seated_agents,
             indoor_scale: frame.indoor_scale,
             neon: frame.neon,
             beat: moment.timing.beat,
@@ -466,7 +480,6 @@ fn lights(
         .iter()
         .chain(&lights.floor_lamp)
         .chain(&lamps)
-        .chain(&lights.monitor_halos)
         .chain(std::iter::once(&lights.neon))
         .map(|&emitter| crate::display::light::ViewInputs {
             emitter,
@@ -521,6 +534,8 @@ fn light_piece(inputs: &crate::display::light::ViewInputs) -> Option<LightPiece>
         span,
         fingerprint: h.finish(),
         view: std::sync::Arc::new(view),
+        #[cfg(test)]
+        kind: inputs.emitter.kind,
     })
 }
 
@@ -615,7 +630,7 @@ pub(crate) fn set_signs(runs: &[TextRun], pen: Pen) -> Vec<(&TextRun, ArtRect)> 
     // On the base art's grid the pixel font is too wide for the sign.
     TextRun::set_first(
         runs,
-        |run| (run.at.y, run_rect(run, pen)),
+        |run| (run.point().y, run_rect(run, pen)),
         |&(y, r), &(line, rect)| y == line && meets(r, rect),
     )
     .into_iter()
@@ -1328,13 +1343,24 @@ fn push_characters(
             c.sort_row,
             chair.map(|(span, _)| span),
         );
-        let riders = riders(
+        let anchor = crate::sim::anchors::badge_anchor(
+            top,
+            crate::layout::Size { w, h: h + hair },
+            badge_ceiling,
+        );
+        let mut riders = riders(
             c,
             &key,
             crate::display::effects::Head::of(&key, &base, at),
             scale,
             crate::effects::look::Inks::of(theme),
         );
+        // The sim hung it from the classic's badge; hair and breath move this one.
+        for r in &mut riders {
+            if matches!(r.effect.kind, EffectKind::RequiresActionMark { .. }) {
+                r.effect.at = crate::sim::anchors::mark_top_left(anchor, layout);
+            }
+        }
         // Dust lies on the ground under its walker; the rest ride over them.
         let ride = |order: &mut Vec<(Span, PieceKind)>, beneath: bool| {
             for r in riders.iter().filter(|r| r.effect.kind.beneath() == beneath) {
@@ -1353,11 +1379,6 @@ fn push_characters(
             },
         ));
         ride(order, false);
-        let anchor = crate::sim::anchors::badge_anchor(
-            top,
-            crate::layout::Size { w, h: h + hair },
-            badge_ceiling,
-        );
         let badge =
             crate::display::Badge::new((anchor, layout.text_area()), agent, &namesakes, theme);
         let run = badge.run();

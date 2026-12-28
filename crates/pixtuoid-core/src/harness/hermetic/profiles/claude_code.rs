@@ -268,9 +268,18 @@ pub(crate) const PROFILE: Profile = Profile {
     not_yet: &[],
     event_name: hook_event_name,
     not_yet_fields: &[],
-    // A Workflow agent that fails, and a subagent's own dispatch, which no
-    // script reaches.
-    not_yet_literals: &["failed", "parentAgentId"],
+    // A Workflow agent that fails, a subagent's own dispatch, and the
+    // `Notification` types that change a slot but the recorded prompt's, which
+    // no script reaches.
+    not_yet_literals: &[
+        "failed",
+        "parentAgentId",
+        "elicitation_dialog",
+        "elicitation_url_dialog",
+        "agent_needs_input",
+        "quota_auto_resume_stale",
+        "idle_prompt",
+    ],
     children_inherit_cwd: false,
     result_unseen: false,
     live: None,

@@ -29,10 +29,6 @@ before changing the site:
 - Fonts are WOFF2 with `font-display: optional`, loaded before use: a preload,
   or for the captions' face OfficeBackdrop's boot. Never `swap`: Ubuntu cold
   visits reflow past the CLS budget, which `font-layout.spec.ts` reproduces.
-- Nothing gates a stale `overrides` entry, and `npm audit` cannot clear one
-  (the retired `chrome-launcher` pin guarded a chain no advisory covered). To
-  retire an entry, fresh-resolve `--package-lock-only` in a scratch dir with
-  and without it and diff the `packages` maps.
 
 ## Build inputs outside `site/`
 
@@ -66,7 +62,7 @@ fails the build:
 - `npm run build` passes `--force` because Astro's content store outlives an
   edit to a rehype plugin: it clears the store only on a config or version
   change
-  ([`content-layer.ts`](https://github.com/withastro/astro/blob/astro@7.4.12/packages/astro/src/content/content-layer.ts#L251-L270)).
+  ([`content-layer.ts`](https://github.com/withastro/astro/blob/astro@7.5.2/packages/astro/src/content/content-layer.ts#L336-L355)).
 - `config/assert-docs-rendered.mjs` (`check:docs`) gates the empty-render
   class; its header owns the mechanism, and `pages.yml`'s pins carry their
   own.

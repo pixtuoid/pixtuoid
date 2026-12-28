@@ -71,7 +71,6 @@ export interface ThemeShot {
   name: string;
   accent: string;
   accent2: string; // gradient end hue
-  featured?: boolean; // shown first in the switcher
 }
 
 // A chip's `data-theme` is guaranteed to resolve in-canvas by the Rust-side
@@ -87,12 +86,19 @@ interface WeatherShot {
 // `weather_gallery_manifest_matches_the_weather_enum` set-equality test.
 const WEATHERS: WeatherShot[] = weatherData as WeatherShot[];
 
-export interface ShowcaseVariant {
+// A chip of the live office, which draws it: it names no asset.
+export interface LiveVariant {
+  id: string;
+  name: string;
+  accent?: string;
+  accent2?: string;
+}
+
+// A chip of a variant-set channel: the still it swaps in.
+export interface StillVariant {
   id: string;
   name: string;
   src: string; // public/demos/-relative filename
-  accent?: string;
-  accent2?: string;
   featured?: boolean; // default chip for its channel
 }
 
@@ -115,7 +121,7 @@ export interface ShowcaseChannel {
   // or the static poster and the live canvas reframe on the crossfade.
   w?: number;
   h?: number;
-  variants?: ShowcaseVariant[];
+  variants?: StillVariant[];
   variantGroups?: VariantGroup[]; // live channel only
   timeSlider?: boolean; // live channel: exposes a time-of-day scrub control
   poster?: string; // live channel: public/demos/-relative static fallback image
@@ -161,38 +167,22 @@ export interface EnrichedVariantGroup {
   key: string;
   label: string;
   retint: boolean;
-  variants: ShowcaseVariant[];
+  variants: LiveVariant[];
 }
 
 export interface EnrichedShowcaseChannel extends ShowcaseChannel {
   ch: string; // zero-padded channel number, from manifest order
-  variants: ShowcaseVariant[];
+  variants: StillVariant[];
   groups: EnrichedVariantGroup[];
   featureDesc: string; // joined features.json row's desc — dial accordion body + caption fallback
 }
 
-// `src` is dead weight: ChannelStage's live-chip branch renders only
-// id/name/accent and never reads it — set only so ShowcaseVariant stays uniform.
-function variantsForRef(ref: 'themes' | 'weather'): ShowcaseVariant[] {
-  if (ref === 'themes')
-    return THEMES.map((t) => ({
-      id: t.id,
-      name: t.name,
-      src: `theme_${t.id}.png`,
-      accent: t.accent,
-      accent2: t.accent2,
-      featured: t.featured,
-    }));
-  return WEATHERS.map((w) => ({
-    id: w.id,
-    name: w.name,
-    src: `weather_${w.id}.png`,
-    // storm is the most striking opener for the weather channel
-    featured: w.id === 'storm',
-  }));
-}
+const LIVE_VARIANTS: Record<VariantGroup['variantsRef'], LiveVariant[]> = {
+  themes: THEMES,
+  weather: WEATHERS,
+};
 
-export function showcaseVariants(c: ShowcaseChannel): ShowcaseVariant[] {
+export function showcaseVariants(c: ShowcaseChannel): StillVariant[] {
   return c.variants ?? [];
 }
 
@@ -201,6 +191,6 @@ export function showcaseGroups(c: ShowcaseChannel): EnrichedVariantGroup[] {
     key: g.key,
     label: g.label,
     retint: g.retint ?? false,
-    variants: variantsForRef(g.variantsRef),
+    variants: LIVE_VARIANTS[g.variantsRef],
   }));
 }

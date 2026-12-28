@@ -3,65 +3,65 @@ source: crates/pixtuoid-core/tests/sources/conformance.rs
 expression: events
 ---
 - ModelInfo:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     model: claude-opus-5-5
     effort: medium
 - Usage:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     fresh_tokens: 19
-    reading_id: msg_o0LQLMA7D1VLBeVb
-    copy_id: msg_o0LQLMA7D1VLBeVb
+    reading_id: msg_Cl6B-6s5qGWVtfdM
+    copy_id: msg_Cl6B-6s5qGWVtfdM
 - ToolUseStart:
-    agent_id: 2918370265318807651
-    tool_use_id: toolu_Bc4FpUORcZesLbea
+    agent_id: 12576223906390596905
+    tool_use_id: toolu_hVjA8DtiKpRo56fP
     detail:
       Generic:
         display: "Bash: rm NOTE.txt"
-    copy_id: toolu_Bc4FpUORcZesLbea
+    copy_id: toolu_hVjA8DtiKpRo56fP
 - ToolUseEnd:
-    agent_id: 2918370265318807651
-    tool_use_id: toolu_Bc4FpUORcZesLbea
+    agent_id: 12576223906390596905
+    tool_use_id: toolu_hVjA8DtiKpRo56fP
 - SessionStart:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     source: claude-code
-    session_id: 384ea7a7-9f54-4b91-b4fc-70c7b24e8996
+    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
     cwd: /private/tmp/pixtuoid-capture/proj
     parent_id: ~
 - ModelHint:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     model: claude-opus-5-5
 - Identity:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     source: claude-code
-    session_id: 384ea7a7-9f54-4b91-b4fc-70c7b24e8996
+    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
     cwd: /private/tmp/pixtuoid-capture/proj
 - ToolUsePending:
-    agent_id: 2918370265318807651
-    tool_use_id: toolu_Bc4FpUORcZesLbea
+    agent_id: 12576223906390596905
+    tool_use_id: toolu_hVjA8DtiKpRo56fP
     tool_name: Bash
 - ToolUseStart:
-    agent_id: 2918370265318807651
-    tool_use_id: toolu_Bc4FpUORcZesLbea
+    agent_id: 12576223906390596905
+    tool_use_id: toolu_hVjA8DtiKpRo56fP
     detail:
       Generic:
         display: "Bash: rm NOTE.txt"
 - Identity:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     source: claude-code
-    session_id: 384ea7a7-9f54-4b91-b4fc-70c7b24e8996
+    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     reason: permission
     tool_name: Bash
 - Identity:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     source: claude-code
-    session_id: 384ea7a7-9f54-4b91-b4fc-70c7b24e8996
+    session_id: 38d95927-7a53-43e2-894e-4b7c329110e7
     cwd: /private/tmp/pixtuoid-capture/proj
 - UserActionRequest:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     reason: Claude needs your permission
 - SessionEnd:
-    agent_id: 2918370265318807651
+    agent_id: 12576223906390596905
     as_child: false

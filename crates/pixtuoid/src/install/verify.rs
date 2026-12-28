@@ -6,6 +6,8 @@
 
 use std::path::PathBuf;
 
+use crate::install::hook_cmd::{SOURCE_FLAG, windows_program};
+
 /// How a managed hook command references the shim binary — extracted PURELY from
 /// the config content; the filesystem check is layered on by
 /// `install::verify_target`, the only part with I/O.
@@ -152,23 +154,14 @@ impl SchemaVerifyResult {
 
 /// Assemble a `SchemaParse` from a per-target scan, centralizing the issue
 /// wording so every target reports consistently.
-pub(crate) fn assemble(
-    missing_events: &[&str],
-    any_managed: bool,
-    shim: ShimRef,
-    extra: Vec<String>,
-) -> SchemaParse {
+pub(crate) fn assemble(missing_events: &[&str], shim: ShimRef, extra: Vec<String>) -> SchemaParse {
     let mut issues = extra;
-    if !any_managed {
-        issues.push(
-            "no managed pixtuoid hook entries (the `_pixtuoid` sentinel is absent — the config \
-             was hand-edited or hooks were never installed)"
-                .into(),
-        );
-    } else if !missing_events.is_empty() {
+    if !missing_events.is_empty() {
+        // The reason comes first: the Sources panel gives an issue one row, and a long list
+        // would fill it.
         issues.push(format!(
-            "missing hook entries for: {} (an older pixtuoid install, or an upstream config-schema \
-             change, orphaned them)",
+            "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
+             config-schema change: {}",
             missing_events.join(", ")
         ));
     }
@@ -181,14 +174,15 @@ pub(crate) fn assemble(
 
 /// The shim a shell-form managed command names, a path or the bare name. The
 /// form `hook_cmd::shell_hook_command` writes: Unix `PIXTUOID_SOURCE=<source> '<path>'`
-/// (single-quoted) and Windows `<path> --source <source>` (bare), either followed
-/// by the shim's own arguments (CodeWhale's ` --event <name>`).
+/// (single-quoted) and Windows [`windows_program`]'s two, each followed by the shim's
+/// own arguments, if any (CodeWhale's ` --event <name>`).
 pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
     // The Unix form's shim is the shell word its first quote opens, split as
     // `/bin/sh` splits it, so what follows that word is an argument, whatever it
-    // spells. A Windows bare path's apostrophe (`C:\O'Brien\…`) opens no word,
-    // since `hook_cmd::shell_hook_command` writes that path free of ASCII whitespace.
+    // spells. An apostrophe in a Windows path opens none: the unquoted form holds no
+    // ASCII whitespace, and in the quoted one the apostrophe is inside an open `"`.
     if let Some(start) = command.find('\'')
+        && command[..start].matches('"').count().is_multiple_of(2)
         && command[..start]
             .chars()
             .next_back()
@@ -198,8 +192,8 @@ pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
     {
         return named_shim(shim);
     }
-    if let Some((path, _)) = command.split_once(crate::install::hook_cmd::SOURCE_FLAG) {
-        return named_shim(path.trim_ascii());
+    if command.contains(SOURCE_FLAG) {
+        return named_shim(&windows_program(command));
     }
     // Unquoted fallback (hand-edited configs): the last whitespace token —
     // `split_ascii_whitespace` never yields an empty one, so no emptiness guard.
@@ -211,7 +205,7 @@ pub(crate) fn shell_shim_ref(command: &str) -> ShimRef {
 
 /// `shim` as a command names it: the installer writes the bare name where PATH is
 /// to resolve it, which no stat of a path can check.
-fn named_shim(shim: &str) -> ShimRef {
+pub(crate) fn named_shim(shim: &str) -> ShimRef {
     match shim {
         "" => ShimRef::Unknown,
         crate::install::io::HOOK_BIN => ShimRef::BareName,
@@ -266,8 +260,8 @@ mod tests {
     #[test]
     fn shell_shim_ref_windows_bare_path_with_apostrophes_is_not_mis_quoted() {
         assert_eq!(
-            shell_shim_ref(r"C:\Bob's O'Brien\pixtuoid-hook.exe --source reasonix"),
-            ShimRef::Absolute(PathBuf::from(r"C:\Bob's O'Brien\pixtuoid-hook.exe"))
+            shell_shim_ref(r"C:\Bob's\O'Brien\pixtuoid-hook.exe --source reasonix"),
+            ShimRef::Absolute(PathBuf::from(r"C:\Bob's\O'Brien\pixtuoid-hook.exe"))
         );
         assert_eq!(
             shell_shim_ref(r"C:\O'Brien\hook.exe --source codewhale --event session_start"),
@@ -276,11 +270,13 @@ mod tests {
     }
 
     #[test]
-    fn shell_shim_ref_lone_trailing_quote_is_not_a_quoted_span() {
-        assert_eq!(
-            shell_shim_ref("/opt/hook'"),
-            ShimRef::Absolute(PathBuf::from("/opt/hook'"))
-        );
+    fn shell_shim_ref_lone_quote_is_not_a_quoted_span() {
+        for command in ["/opt/hook'", "'/opt/hook"] {
+            assert_eq!(
+                shell_shim_ref(command),
+                ShimRef::Absolute(PathBuf::from(command))
+            );
+        }
     }
 
     #[test]
@@ -326,6 +322,16 @@ mod tests {
         assert_eq!(
             shell_shim_ref(r#"PIXTUOID_SOURCE=codex '/U/O'\''B/hook'"#),
             ShimRef::Absolute(PathBuf::from("/U/O'B/hook"))
+        );
+    }
+
+    #[test]
+    fn shell_shim_ref_unix_recovers_the_path_behind_a_double_quoted_assignment() {
+        assert_eq!(
+            shell_shim_ref(
+                r#"PIXTUOID_SOCKET="/run/px.sock" PIXTUOID_SOURCE=kimi '/U/Jane Doe/hook'"#
+            ),
+            ShimRef::Absolute(PathBuf::from("/U/Jane Doe/hook"))
         );
     }
 

@@ -420,10 +420,11 @@ pub(crate) enum BodyKind {
     Moon,
 }
 
-/// The sky body — sun by day, moon by night (at its rim, lighting
-/// nothing, while it is below the horizon). Luminance + warmth follow altitude
-/// (low body = longer air path = dimmer + warmer). The ONE source the interior
-/// light, the disc and the spill derive from.
+/// The sky body — sun by day, moon by night (at its rim while it is below the
+/// horizon, with no luminance, though the clouds still take their light's side
+/// from it). Luminance follows altitude (low body = longer air path = dimmer).
+/// The ONE source the interior light, the disc, the clouds' light and the spill
+/// derive from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SkyBody {
     pub(crate) kind: BodyKind,
@@ -431,23 +432,29 @@ pub(crate) struct SkyBody {
     pub(crate) altitude: f32,
     /// Progress along this body's arc: 0 as it rises .. 1 as it sets.
     pub(crate) azimuth: f32,
-    /// 0 neutral (apex) .. 1 warm/red (horizon).
-    pub(crate) warmth: f32,
+    /// Where its light comes from, on `azimuth`'s scale. The moon's eases over
+    /// from the set sun's as night falls, to the rising sun's before dawn, and from
+    /// overhead as it rises and back as it sets, so the light never jumps across.
+    pub(crate) light_from: f32,
     /// 0..1 luminance reaching the atmosphere.
     pub(crate) lum: f32,
 }
 
+/// The altitude over which a rising body's disc fades in and the moon's light
+/// eases from overhead to its disc, and over which each goes back as it sets.
+pub(crate) const HORIZON_FADE: f32 = 0.1;
+
 // The sun rides the arc over its up-span; the moon's span moves with its age
 // (`moon_arc`), and a full moon's is the night.
-const SUN_RISE_H: f32 = 5.0;
-const SUN_SET_H: f32 = 20.0;
+pub(crate) const SUN_RISE_H: f32 = 5.0;
+pub(crate) const SUN_SET_H: f32 = 20.0;
 /// How long a moon stays up: the night's length, so a full moon rises at dusk
 /// and sets at dawn.
 const MOON_UP_H: f32 = SUN_RISE_H + 24.0 - SUN_SET_H;
 /// How long, after dusk and before dawn, the night takes to come in and to go:
 /// the moon's light, the city's glow and the stars ride [`nightfall`] up and
 /// down across it rather than switching with the body.
-const NIGHTFALL_H: f32 = 0.75;
+pub(crate) const NIGHTFALL_H: f32 = 0.75;
 /// Moon luminance at a full phase — low enough that a full-moon midnight (plus
 /// the `city_bounce` floor) still stays dimmer than a stormy solar noon; see
 /// `solar_noon_outshines_the_brightest_night`.
@@ -565,17 +572,19 @@ fn body_at(h: f32, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
             kind: BodyKind::Sun,
             altitude,
             azimuth: t,
-            warmth: (1.0 - altitude).clamp(0.0, 1.0),
+            light_from: t,
             lum: altitude,
         };
     }
     let t = moon_arc(h, moon_age).unwrap_or(0.0);
     let altitude = libm::sinf(std::f32::consts::PI * t);
+    let sun = if h >= SUN_SET_H { 1.0 } else { 0.0 };
+    let moon = 0.5 + (t - 0.5) * (altitude / HORIZON_FADE).min(1.0);
     SkyBody {
         kind: BodyKind::Moon,
         altitude,
         azimuth: t,
-        warmth: (1.0 - altitude).clamp(0.0, 1.0),
+        light_from: sun + (moon - sun) * nightfall,
         lum: MOON_PEAK_LUM * altitude * moon_phase * nightfall,
     }
 }
@@ -873,6 +882,18 @@ impl Sky {
     /// [`nightfall`] at this instant.
     pub(crate) fn nightfall(&self) -> f32 {
         self.nightfall
+    }
+
+    /// How much of dawn's or dusk's colour the sky holds, 0..=1, as far as the
+    /// weather lets the disc through: all of it with the sun on the horizon, fading
+    /// by noon on one side and through [`nightfall`] on the other.
+    pub(crate) fn twilight(&self) -> f32 {
+        let clear_sky = match self.body.kind {
+            BodyKind::Sun => 1.0 - self.body.altitude,
+            // Not by its altitude, which is 0 whenever the moon is down.
+            BodyKind::Moon => 1.0 - self.nightfall,
+        };
+        clear_sky * self.transmission().disc
     }
 
     /// The lightning envelope at this instant: its strike's level, or 0.

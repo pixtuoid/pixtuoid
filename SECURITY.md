@@ -18,7 +18,9 @@ pixtuoid is **telemetry-free and local by default**:
 - **No outbound connections.** The binary makes none: no analytics, no
   crash-report upload, no update check, no "phone home". A crash writes its
   backtrace to a *local* file and only offers a pre-filled GitHub URL for you to
-  open yourself. The dependencies are audited for advisories daily with
+  open yourself. That URL holds only the version, the system, where in the code
+  it crashed and the names of the functions it was in: no panic message and no
+  path of yours. The dependencies are audited for advisories daily with
   `cargo-deny` (`.github/workflows/audit.yml`).
 - **No listener unless you start one.** Only `pixtuoid serve` listens on a
   network. It announces this machine's name and its key's SPKI hash there
@@ -56,7 +58,7 @@ office over local IPC, never a network.
   "Its Unix access mode MUST be 0700"), and a `PIXTUOID_SOCKET` endpoint is
   yours to trust, so neither gets the peer check.
 - **On Windows** it writes to a named pipe, `\\.\pipe\pixtuoid-<user>`,
-  with an owner-only DACL. On that default pipe the shim checks that the pipe
+  with a DACL for your user alone. On that default pipe the shim checks that the pipe
   server's token user SID matches its own (`GetNamedPipeServerProcessId`, then
   a token compare) before writing, which closes the same squat-and-read attack in Windows'
   machine-wide pipe namespace (#495).

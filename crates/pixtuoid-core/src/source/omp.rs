@@ -27,14 +27,14 @@ use crate::AgentId;
 use crate::platform::bun_dotenv::{self, EnvNameCase};
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, extract_top_level_cwd,
-    first_non_blank_str, generic_tool_display, non_empty, required,
+    HeadVerdict, MAX_DECODED_FIELD_CHARS, PathKind, approved, asked, ellipsize,
+    extract_top_level_cwd, first_non_blank_str, generic_tool_display, non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
     SourceDescriptor, SourceKind, Transcript,
 };
-use crate::source::{AgentEvent, CopyId, RequestKeys, Resolution, ToolDetail};
+use crate::source::{AgentEvent, CopyId, RequestKeys, ToolDetail};
 
 #[cfg(feature = "native")]
 mod native;
@@ -48,7 +48,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     name: SOURCE_NAME,
     display_name: "Oh My Pi",
     label_prefix: "om",
-    verified_version: "19.8.6",
+    verified_version: "19.8.14",
     version_probe: Some(&["omp", "--version"]),
     home_env: Some("PI_CODING_AGENT_DIR"),
     kind: SourceKind::Agent {
@@ -96,7 +96,10 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        // `ask`'s call holds until its form is answered (`omp/fixtures/ask-hermetic`).
+        asking_tools: &["ask"],
         // The bridge extension runs IN-PROCESS (`docs/extension-loading.md:356`
         // at `v19.2.1`), so its stamped `process.pid` IS omp's own —
         // PluginStamp trust. The router stamps the kernel start marker; the
@@ -139,12 +142,7 @@ pub(crate) fn classify_path(path: &Path) -> PathKind {
 /// rule. A prefix with no parseable record decides nothing: the record that does
 /// may lie past it.
 pub(crate) fn omp_head(head: &[u8]) -> HeadVerdict {
-    use crate::source::admit::{lines, whole};
-    let parse = |line: std::result::Result<&str, std::str::Utf8Error>| {
-        line.ok()
-            .and_then(|l| serde_json::from_str::<Value>(l).ok())
-    };
-    let mut records = lines(whole(head)).map(parse).peekable();
+    let mut records = crate::source::admit::records(head).peekable();
     if records
         .peek()
         .is_some_and(|first| first.as_ref().is_some_and(|v| v["type"] == TITLE))
@@ -343,23 +341,18 @@ fn omp_config_root(env: &OmpEnv, profile: Option<&str>) -> Option<PathBuf> {
 fn resolve_omp_agent_dir_parts(env: &OmpEnv) -> Option<(PathBuf, bool, Option<String>)> {
     let profile = resolve_profile(env);
     let default_agent = omp_config_root(env, profile.as_deref())?.join(AGENT_SUBDIR);
-    if profile.is_some() {
-        return Some((default_agent, true, profile));
-    }
     let override_dir = env.agent_dir.clone().filter(|v| {
         let derived = normalize_profile_name(env.pi_profile_live.as_deref())
             .and_then(|p| omp_config_root(env, Some(&p)))
             .map(|r| r.join(AGENT_SUBDIR));
-        derived.is_none_or(|d| *v != d)
+        profile.is_none() && derived.is_none_or(|d| *v != d)
     });
-    match override_dir {
-        Some(v) => Some((
-            crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
-            false,
-            profile,
-        )),
-        None => Some((default_agent, true, profile)),
-    }
+    let agent_dir = override_dir.map_or_else(
+        || default_agent.clone(),
+        |v| crate::platform::warn_if_relative_override("PI_CODING_AGENT_DIR", v),
+    );
+    let is_default = agent_dir == default_agent;
+    Some((agent_dir, is_default, profile))
 }
 
 fn resolve_omp_agent_dir(env: &OmpEnv) -> Option<PathBuf> {
@@ -551,9 +544,9 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 /// Upstream [`parseEnvFile`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L262-L287):
 /// `node:util`'s `parseEnv`, which under the Bun its
 /// [`engines`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/package.json#L57-L59)
-/// requires is [`bun_dotenv::parse`], then only names [`is_valid_env_name`]
-/// admits and NUL-free values
+/// requires is [`bun_dotenv::parse`], then only NUL-free values
 /// ([`isSafeEnvValue`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L34-L36)).
+/// Its filter of names is left out, since it drops none that the overlay reads.
 /// The `OMP_<X>` → `PI_<X>` aliasing runs AFTER the whole file is read because
 /// upstream lets it OVERRIDE an explicit `PI_` key. The pairs keep the object's
 /// order: on Windows two of its keys can name one var, and the overlay's first
@@ -561,7 +554,7 @@ fn fill_path(slot: &mut Option<PathBuf>, value: String) {
 fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = bun_dotenv::parse(text, name_case)
         .into_iter()
-        .filter(|(k, v)| is_valid_env_name(k) && !v.contains('\0'))
+        .filter(|(_, v)| !v.contains('\0'))
         .collect();
     let aliases: Vec<_> = out
         .iter()
@@ -575,17 +568,6 @@ fn parse_omp_env_file(text: &str, name_case: EnvNameCase) -> Vec<(String, String
         }
     }
     out
-}
-
-/// Upstream [`isValidEnvName`](https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/utils/src/env.ts#L11-L20):
-/// the strict POSIX shell-identifier shape, so a dotenv key that no shell could
-/// export never reaches the resolver.
-fn is_valid_env_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars
-        .next()
-        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// Does a path component look like a ROOT session file stem
@@ -712,13 +694,10 @@ const TITLE_FIELD: &str = "title";
 
 /// The `customType` marking a clean teardown — the ONLY structural end omp writes.
 /// The guard falls through to `_ => vec![]`: rename it upstream and no omp
-/// TRANSCRIPT ever ends cleanly, with no breadcrumb. Appended on every clean
-/// teardown, SIGINT/SIGTERM included; its reason/kind is
-/// ignored, because every kind ("normal"|"signal"|"fatal"|"process_exit") IS an
-/// end. Skipped when the session never produced an assistant message (the
-/// bridge's `session_shutdown` ends that one outright), and SIGKILL writes
-/// nothing — with the bridge `HookPidWatch` catches it; without, the
-/// stale-sweep.
+/// TRANSCRIPT ever ends cleanly, with no breadcrumb. Its reason/kind is ignored,
+/// because every kind IS an end, a signal's included. A session with no assistant
+/// message gets none (the bridge's `session_shutdown` ends that one outright):
+/// <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/agent-session.ts#L5456-L5486>.
 const SESSION_EXIT: &str = "session_exit";
 
 /// The `customType`s of an approval wait and its outcome, flushed to the file
@@ -743,13 +722,6 @@ const ROLE_TOOL_RESULT: &str = "toolResult";
 /// a line we ignore — breadcrumb, then drop. An unkeyable `toolResult` is the same
 /// case: it could never close its Start, leaking Running forever.
 const BLOCK_TOOL_CALL: &str = "toolCall";
-
-/// The tool that BLOCKS on human input: its `ToolUseStart` makes the ask's own
-/// tool_use_id a member of the reducer's action request, so the answer's
-/// `toolResult` resolves the Wait. The request takes as its member the call
-/// shown when it is raised, so ask pairs are appended LAST: each ask's [`AgentEvent::UserActionRequest`]
-/// directly follows its own start, never a sibling's.
-const TOOL_ASK: &str = "ask";
 
 /// The tool-call block's intent as omp resolved it: the model's `i` trimmed of
 /// trailing dots, none for a tool whose own schema owns `i`, else the one its
@@ -908,16 +880,11 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
                             // need not be unique.
                             copy_id: entry_copy(obj, &format!("#{index}")).map(CopyId::new),
                         });
-                        if name == TOOL_ASK {
-                            out.push(AgentEvent::user_action_request(
-                                acting,
-                                Some(omp_ask_reason(omp_intent(b))),
-                                RequestKeys {
-                                    tool_use_id: Some(id.to_string()),
-                                    ..RequestKeys::default()
-                                },
-                            ));
-                        }
+                        let keys = RequestKeys::ended_by(Some(id));
+                        // An `ask`'s question sits in one HTML form
+                        // (`packages/coding-agent/src/tools/ask.ts:61-63` at
+                        // `v18.18.8`), which the intent paraphrases.
+                        out.extend(asked(source, acting, name, keys, omp_intent(b)));
                     }
                     out
                 }
@@ -990,17 +957,6 @@ fn omp_tool_detail(tool: &str, args: Option<&Value>, intent: Option<&str>) -> To
     generic_tool_display(tool, target.or(intent))
 }
 
-/// The [`AgentEvent::UserActionRequest`] reason for an `ask` round: the call's
-/// intent, else the bare tool name. The question itself sits in one HTML form
-/// (`packages/coding-agent/src/tools/ask.ts:61-63` at `v18.18.8`), which the
-/// intent paraphrases.
-fn omp_ask_reason(intent: Option<&str>) -> String {
-    intent.map_or_else(
-        || TOOL_ASK.to_owned(),
-        |i| ellipsize(i, MAX_DECODED_FIELD_CHARS),
-    )
-}
-
 /// The event an approval `record` `entry` carries for the call its `data`
 /// names: the wait, then its resume or its end (`data`'s shape:
 /// `session/tool-approval-records.ts:9-26` at v19.1.0). The call id, the tool
@@ -1038,18 +994,9 @@ fn omp_approval(
         match required(source, record, "approved", |k| data.get(k)?.as_bool()) {
             // The resume. copilot's approve-emits-nothing shape doesn't fit omp:
             // the call's block precedes the request, so only this can lift the
-            // wait.
-            Some(true) => {
-                // An ask's form opens only once approved, so the wait its block
-                // raised lasts until its toolResult; this resume would lift it.
-                if tool() == TOOL_ASK {
-                    return None;
-                }
-                AgentEvent::UserActionResolved {
-                    agent_id: acting,
-                    by: Resolution::Approved(call.to_owned()),
-                }
-            }
+            // wait. The gate comes before the tool runs
+            // (`extensibility/extensions/wrapper.ts:442`, `:686` at v19.8.6).
+            Some(true) => return approved(source, acting, Some(tool()), call.to_owned()),
             // A denial lifts the wait now; the isError toolResult that follows
             // ends nothing more.
             Some(false) => end(),
@@ -1208,6 +1155,7 @@ fn omp_hook_session_key(hook: &Hook<'_>) -> Result<(String, Option<String>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::Resolution;
 
     /// A fork copies each entry whole, and an 8-hex entry id is unique only in
     /// its own session (`docs/session-operations-export-share-fork-resume.md:396`,
@@ -1627,11 +1575,11 @@ mod tests {
             )
             .len()
         };
-        let good = turn(ROLE_ASSISTANT, BLOCK_TOOL_CALL, TOOL_ASK);
+        let good = turn(ROLE_ASSISTANT, BLOCK_TOOL_CALL, "ask");
         assert!(good > 0, "the message vocabulary decodes a turn");
         for (role, block, tool, what) in [
-            ("pxd", BLOCK_TOOL_CALL, TOOL_ASK, "role"),
-            (ROLE_ASSISTANT, "pxd", TOOL_ASK, "block type"),
+            ("pxd", BLOCK_TOOL_CALL, "ask", "role"),
+            (ROLE_ASSISTANT, "pxd", "ask", "block type"),
         ] {
             assert!(
                 turn(role, block, tool) < good,
@@ -1653,7 +1601,7 @@ mod tests {
             .iter()
             .any(|e| matches!(e, AgentEvent::UserActionRequest { .. }))
         };
-        assert!(waits(TOOL_ASK), "an ask call must gate a UserActionRequest");
+        assert!(waits("ask"), "an ask call must gate a UserActionRequest");
         assert!(
             !waits("pxd_renamed_ask"),
             "a renamed ask must not gate a UserActionRequest"
@@ -2185,7 +2133,7 @@ mod tests {
     fn an_approved_ask_keeps_its_own_wait_and_a_denied_one_ends() {
         let ask = |line: String| {
             with_data(&line, |d| {
-                d.insert("toolName".into(), json!(TOOL_ASK));
+                d.insert("toolName".into(), json!("ask"));
             })
         };
         assert!(
@@ -2537,7 +2485,16 @@ mod tests {
                 &exists("/xdg/omp")
             ),
             Some(PathBuf::from("/custom/agent/sessions")),
-            "an agent-dir override makes isDefault false, which disables XDG"
+            "an agent dir other than the default makes isDefault false, which disables XDG"
+        );
+        assert_eq!(
+            resolve_omp_sessions_dir(
+                &env(Some("/xdg"), None, Some("/home/u/.omp/agent")),
+                true,
+                &exists("/xdg/omp")
+            ),
+            Some(PathBuf::from("/xdg/omp/sessions")),
+            "an override that names the default dir is the default"
         );
         assert_eq!(
             resolve_omp_sessions_dir(
@@ -2893,16 +2850,12 @@ mod tests {
     fn a_pair_omp_refuses_is_dropped_after_the_whole_file_parses() {
         let got = |text: &str| parse_omp_env_file(text, EnvNameCase::Exact);
         let none: Vec<(String, String)> = Vec::new();
-        // Bun admits `1BAD`, `A-B` and `A.B` as keys, which `isValidEnvName`
-        // drops, and a NUL, which `isSafeEnvValue` drops: it would corrupt the C
-        // string of a real spawn.
-        for dropped in ["1BAD=x", "A-B=x", "A.B=x", "A=a\0b"] {
-            assert_eq!(got(dropped), none, "{dropped:?} sets nothing");
-        }
+        // A NUL passes Bun's parser and not `isSafeEnvValue`; `parse_omp_env_file` cites both.
+        assert_eq!(got("A=a\0b"), none);
         assert_eq!(
-            got("A-B=\"\nC=1\n\"\nD=2"),
+            got("A=\"\0\nC=1\n\"\nD=2"),
             [("D".to_owned(), "2".to_owned())],
-            "a dropped key's quoted value still swallows the lines it spans"
+            "a dropped quoted value still swallows the lines it spans"
         );
     }
 

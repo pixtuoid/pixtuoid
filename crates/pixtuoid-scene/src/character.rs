@@ -234,7 +234,7 @@ mod tests {
         let palette: Vec<String> = keys
             .iter()
             .zip(KEYS.chars())
-            .map(|(c, k)| format!("{k}=#{:02x}{:02x}{:02x}", c.r, c.g, c.b))
+            .map(|(c, k)| format!("{k}={c}"))
             .collect();
         format!("@palette {}\n{frames}", palette.join(" "))
     }

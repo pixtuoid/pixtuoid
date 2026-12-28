@@ -48,7 +48,7 @@ The owner's bar: every change is best practice, the best architecture design and
 - **Review findings.** A finding's premise is checked against the item it names before it is accepted. A refuted finding produces a mechanism (a test, a compile-time constraint, a CI gate) or nothing. A fix lengthens prose only when its disposition names a reader who would act wrongly without the added words.
 - **Local review.** A session runs `/pixtuoid-dev:local-review` on its own work before a PR from the repo's own branches opens for review, and before a push to it, once open for review, carrying a change that neither answers a review thread, the owner's included, nor merges the base branch. The PR body names the head that review ended on, its last fold included, and such a change after that head is a finding; the rest is left to the [CI review](https://github.com/pixtuoid/.github/blob/main/.github/workflows/claude-review.yml).
 - **Docs** change in the same commit as what they describe, and no new doc lands unless the owner asks.
-- **Git.** Never force-push and never skip hooks. A change reaches `main` only through a pull request and the org's Mergify queue, a release PR aside, which merges by hand. The session that opened a PR queues it (`@mergifyio queue`) once every finding has its disposition and the repo's must-run results are in the body; whoever queues a bot's PR reads it first. A PR is called queued only once Mergify's merge queue status comment says so.
+- **Git.** Never force-push and never skip hooks. A fork's code is only read, on the web or with `gh pr diff`; no session checks it out, applies it or runs it on the owner's machine unless the owner asks, in chat, for that PR by number, once its whole diff has been read, and then at the head that was read. A change reaches `main` only through a pull request and the org's Mergify queue, a release PR aside, which merges by hand. The session that opened a PR queues it (`@mergifyio queue`) once every finding has its disposition and the repo's must-run results are in the body; whoever queues a bot's PR reads it first. A PR is called queued only once Mergify's merge queue status comment says so.
 - **The [Roadmap](https://github.com/orgs/pixtuoid/projects/1) is the plan of record**, the owner's rule: every step (an item started or finished, a PR opened, merged or closed, a reorder) updates its item, the draft or the issue it tracks, in the same turn. Agents add Roadmap draft items, never issues.
 <!-- org-rules:end -->
 
@@ -108,8 +108,7 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
   `.claude/skills/beautify-decoration/SKILL.md`.
 - A green preflight is not a green PR; CI is the gate. A PR's pushes run only
   the light tier. The full tier runs on `main` and in the merge queue
-  ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges), `ci.yml`'s
-  `tier` job).
+  ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges)).
 - Advisory, never gating: `just mutants`, `just bench`, `just bench-pacing`,
   CodSpeed, and `fuzz.yml`. A fuzz crash's input is its run's
   `crashes-<target>` artifact, and `just fuzz <target> <file>` replays it.
@@ -136,8 +135,8 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
 - **The open-PR cap: at most 6 open PRs across the sessions**, bots' and
   outside contributors' aside. It is the owner's cap: the runners take
   [20 jobs at once](https://docs.github.com/en/actions/reference/limits), and
-  one light-tier push needs more, so each open PR past the first lengthens
-  every push's wait.
+  one light-tier push starts nearly that many, so each open PR past the first
+  lengthens every push's wait.
   - Until a slot frees, the branch stays pushed with no PR.
 - Open a PR once its branch is ready to merge and its local review is done,
   when one is due. Never open it as a draft.

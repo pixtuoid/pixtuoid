@@ -128,9 +128,11 @@ fn usage_records(scenario: &str) -> (PathBuf, Vec<WireLine>, BTreeMap<Option<Str
         }
         let usage = &v["data"]["usage"];
         let count = |k: &str| usage[k].as_u64().expect("a recorded count");
+        // 1.0.129 leaves it out of a call whose response reports no cached tokens.
+        let cached = usage["cacheReadTokens"].as_u64().unwrap_or(0);
         let agent = v["agentId"].as_str().map(str::to_owned);
         *by_agent.entry(agent).or_default() +=
-            count("inputTokens") - count("cacheReadTokens") + count("outputTokens");
+            count("inputTokens") - cached + count("outputTokens");
     }
     (t, lines, by_agent)
 }

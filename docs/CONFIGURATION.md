@@ -62,8 +62,8 @@ New Year's fireworks.
 - **`full`** moves all of it.
 - **`calm`** plays it slower, with fewer repaints, but walks as `full`
   does.
-- **`still`** holds it still, for reduced motion: a walk ends where it's going
-  at once, and the elevator stays shut.
+- **`still`** holds it still, for reduced motion: a walk or a floor change ends
+  where it's going at once, and the elevator stays shut.
 - **`auto`** is `full`, except `calm` over SIXEL or iTerm2 graphics, inside
   tmux or over ssh. The floating window's `auto` is `full`.
 
@@ -87,22 +87,25 @@ Don't edit these: pixtuoid rewrites them.
 
 | Key | What it holds |
 |-----|---------------|
-| `last-seen-version` | The last version whose upgrade popup you've seen, so the popup shows once per upgrade. pixtuoid rewrites it when the popup shows, on first launch, or to repair a value it can't parse, not on every launch. |
+| `last-seen-version` | The last version whose upgrade popup you've seen, so the popup shows at most once per upgrade. pixtuoid rewrites it when the popup shows, on first launch, or to repair a value it can't parse, not on every launch. |
 | `[sources]` | Which hookless CLI, Copilot CLI, is connected (`source-id = true`). Every other CLI is connected when pixtuoid's hooks are in its own config, so it never appears here. |
 | `[floating]` | The `pixtuoid floating` window's size, place and zoom: see [The floating window](#the-floating-window). |
 | `[audio]` | Whether the office's sound is muted, and its volume: see [Sound](#sound). |
 
-Connecting or disconnecting a source rewrites `[sources]`, whether in the
-**Sources panel** (`s`) or with `pixtuoid connect`, `disconnect`,
-`sources set` or `setup --yes`. While nothing is connected, the onboarding
-wizard offers the CLIs it detects. A disconnected source's characters stay
-hidden even while its transcripts are still on disk.
+Connect or disconnect a CLI in the **Sources panel** (`s`), or with `pixtuoid
+connect`, `disconnect`, `sources set` or `setup --yes`. While nothing is
+connected, the onboarding wizard offers the CLIs it detects. A disconnected
+source's characters stay hidden even while its transcripts are still on disk.
+An office that is already open, `pixtuoid serve` included, follows a change made
+anywhere but in itself only after a restart.
 
 ### The floating window
 
 `[floating]` holds the window's `width`, `height`, `x` and `y`, rewritten when
 the window closes.
 
+- At the default size, 720×500, pixtuoid leaves `width` and `height` out of the
+  file.
 - A size too small for the office to lay out opens at the smallest one that
   does.
 - `x` and `y` are dropped when the OS can't report the window's position; the
@@ -119,14 +122,15 @@ The office starts muted (`muted = true`): a terminal app never speaks
 uninvited.
 
 - **Turning it on.** Press `m` in the TUI or the floating window. The toggle
-  is saved in `[audio]`, so the office starts as you left it, and the sound system
-  only starts on the first unmute, so muted costs nothing. A ♩ in the TUI's
-  footer means you'd hear sound right now.
+  is saved in `[audio]`, so the office starts as you left it, and the sound
+  output is open only while the office can be heard, so muted costs nothing. A ♩
+  in the TUI's footer means you'd hear sound right now.
 - **Volume.** `volume` runs from 0.0 to 1.0, clamped, and defaults to 1.0. It
-  scales everything on a perceptual curve, so low percents are really quiet,
-  and the whole mix sits under your work audio by design. `+`/`-` nudge it live
-  and save it; a `♩ N%` readout flashes in the TUI's footer, or in the floating
-  window's bottom-right corner. `+` from muted also unmutes.
+  counts in whole percents, and scales everything on a perceptual curve, so low
+  percents are really quiet, and the whole mix sits under your work audio by
+  design. `+`/`-` nudge it live and save it; a `♩ N%` readout flashes in the
+  TUI's footer, or in the floating window's bottom-right corner. `+` from muted
+  also unmutes.
 - **What plays.** An endless run of lofi songs. Once the office's night is half
   in (it follows the same sundown as the lights), they turn to night songs. Each
   song darkens in rain and plays as busy as **the floor you're viewing**:
@@ -205,10 +209,10 @@ sets `$COLORTERM` in its panes only from 3.6
 pane in an older tmux can get the warning too. Silence it with `$PIXTUOID_NO_TRUECOLOR_WARN=1` (any
 of `1`, `true`, `yes` or `on`).
 
-### When color is disabled (`$NO_COLOR`, `$TERM=dumb`)
+### When `pixtuoid run` can't draw the office
 
-The office has no legible black-and-white form, so rather than draw blocks
-you can't read, `pixtuoid run` refuses to start the office and says why:
+The office needs a terminal, and has no legible black-and-white form. Without
+a terminal or color, `pixtuoid run` refuses to start the office and says why:
 
 - **`$NO_COLOR`** set to any non-empty value (the
   [no-color.org](https://no-color.org) convention) turns color off. Unset it
@@ -218,8 +222,11 @@ you can't read, `pixtuoid run` refuses to start the office and says why:
 - **`$TERM=dumb`** means the terminal can't show escape sequences or color at
   all: ncurses' `dumb` entry has no such capability
   ([terminfo.src](https://invisible-island.net/ncurses/terminfo.src.html#tic-dumb)).
+- **Output to a file or a pipe** isn't a terminal. Nor is that of a plain
+  `ssh host pixtuoid`, which needs [`-t`](https://man.openbsd.org/ssh.1#t) to
+  get one.
 
 Use a graphical terminal, or `pixtuoid run --headless` for a plain-text
-summary, which works without color. `pixtuoid doctor` shows the color status.
+summary, which needs neither. `pixtuoid doctor` shows the color status.
 Only the `run` TUI checks this: `run --headless`, `doctor`, `sources` and the
 `floating` window are unaffected.

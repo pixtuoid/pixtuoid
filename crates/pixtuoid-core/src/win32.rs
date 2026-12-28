@@ -1,6 +1,6 @@
 //! What the crate's Windows code shares: wide strings, known folders, and a
 //! security descriptor built from SDDL for each object created under it (the
-//! hook's pipe, the capture rig's private directory).
+//! hook's pipe, the capture rig's private directory and lifeline).
 
 use std::ffi::OsStr;
 

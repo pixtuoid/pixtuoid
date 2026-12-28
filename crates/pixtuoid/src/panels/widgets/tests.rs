@@ -446,16 +446,12 @@ fn footer_line(scene: &SceneState, width: u16, floor: usize, warning: Option<&st
 }
 
 const QUIT_SUFFIX: &str = " [?]help [p]ause [t]heme [q]uit ";
+const DEAD_SOURCE: &str = "claude-code source died — see the log, then restart pixtuoid";
 
 #[test]
 fn footer_source_warning_replaces_stats_and_keeps_quit() {
     let s = scene_of(vec![idle("myproject")]);
-    let line = footer_line(
-        &s,
-        100,
-        0,
-        Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)"),
-    );
+    let line = footer_line(&s, 100, 0, Some(DEAD_SOURCE));
     assert!(line.contains('⚠'), "warning marker present: {line}");
     assert!(line.contains("claude-code source died"), "got: {line}");
     assert!(line.ends_with(" [q]uit "), "quit hint survives: {line}");
@@ -470,12 +466,7 @@ fn footer_source_warning_replaces_stats_and_keeps_quit() {
 fn footer_source_warning_survives_every_width() {
     let s = scene_of(vec![idle("myproject")]);
     for w in [20u16, 30, 40, 60, 80] {
-        let line = footer_line(
-            &s,
-            w,
-            0,
-            Some("claude-code source died — its agents are frozen; restart pixtuoid (see log)"),
-        );
+        let line = footer_line(&s, w, 0, Some(DEAD_SOURCE));
         assert!(
             line.contains('⚠') || line.contains('…'),
             "warning must never be tiered away (w={w}): {line}"
@@ -869,5 +860,36 @@ fn wrap_options_wrap_first_fit_at_spaces_in_any_build() {
     assert_eq!(
         wrap(&format!("x {ideographs}")),
         ["x".to_string(), ideographs]
+    );
+}
+
+/// `a_badge_cuts_no_wide_character_in_two`, for a card, on its first row, where
+/// it casts no shadow.
+#[test]
+fn a_card_cuts_no_wide_character_in_two() {
+    use ratatui::{Terminal, backend::TestBackend};
+    let theme = &pixtuoid_scene::theme::NORMAL;
+    let card = Rect::new(5, 2, 6, 3);
+    let under = Color::Rgb(1, 2, 3);
+    let mut term = Terminal::new(TestBackend::new(20, 10)).unwrap();
+    term.draw(|f| {
+        for x in [card.x - 1, card.right() - 1] {
+            f.buffer_mut()
+                .set_string(x, card.y, "\u{5ba2}", Style::default().bg(under));
+        }
+        paint_card_backing(f, card, theme);
+    })
+    .unwrap();
+    let buf = term.backend().buffer();
+    let shown = |x| (buf[(x, card.y)].symbol(), buf[(x, card.y)].bg);
+    assert_eq!(
+        [card.x - 1, card.x, card.right() - 1, card.right()].map(shown),
+        [
+            under,
+            to_color(theme.ui.tooltip_bg),
+            to_color(theme.ui.tooltip_bg),
+            under
+        ]
+        .map(|bg| (" ", bg))
     );
 }

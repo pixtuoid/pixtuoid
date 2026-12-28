@@ -22,8 +22,7 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
-use super::cadence::Due;
-use super::geometry::{DESKTOP_UNIT, Monitor};
+use super::geometry::{DESKTOP_UNIT, Monitor, ScaledWindow};
 use super::offscreen::{OfficeRenderer, WindowFrame};
 use crate::config::{self, FloatingConfig};
 use pixtuoid_scene::cutaway::chrome_cell;
@@ -103,29 +102,7 @@ pub(crate) struct FloatingApp {
     /// app. `boot` is taken by `resumed`; the proxy outlives it.
     proxy: winit::event_loop::EventLoopProxy<FloatingEvent>,
     /// Why the window stopped, for [`super::run`] to return.
-    failure: Stop,
-}
-
-/// Why the window stopped: its first failure. wgpu reports each error as it
-/// happens and `exit` stops the loop only after the event, so a follow-on
-/// error (an invalid command buffer after the encoder error that caused it)
-/// arrives too.
-#[derive(Debug, Default)]
-struct Stop(Option<anyhow::Error>);
-
-impl Stop {
-    /// Hold `e` unless a failure is held already; whether it is the first.
-    fn fail(&mut self, e: anyhow::Error) -> bool {
-        if self.0.is_some() {
-            return false;
-        }
-        self.0 = Some(e);
-        true
-    }
-
-    fn into_inner(self) -> Option<anyhow::Error> {
-        self.0
-    }
+    failure: super::lifecycle::Stop,
 }
 
 /// What the run keeps beside the office: the config it persists to, its
@@ -145,6 +122,15 @@ pub(crate) struct Settings {
 pub(crate) struct Appearance {
     pub(crate) theme: &'static Theme,
     pub(crate) motion: pixtuoid_scene::anim::Motion,
+}
+
+impl From<&Window> for ScaledWindow {
+    fn from(window: &Window) -> Self {
+        Self {
+            physical: window.inner_size(),
+            scale_factor: window.scale_factor(),
+        }
+    }
 }
 
 /// Move the window, or resize it from `corner`. A platform may refuse either
@@ -277,7 +263,7 @@ impl FloatingApp {
             window: None,
             gpu: None,
             proxy,
-            failure: Stop::default(),
+            failure: super::lifecycle::Stop::default(),
         })
     }
 
@@ -307,7 +293,10 @@ impl FloatingApp {
             (self.cursor.x, self.cursor.y),
             (size.width, size.height),
             &self.ui.modal(),
-            self.ui.now(),
+            super::offscreen::Pressing {
+                scale_factor: window.scale_factor(),
+                now: self.ui.now(),
+            },
         );
         if self.cursor_icon != Some(icon) {
             self.cursor_icon = Some(icon);
@@ -416,18 +405,13 @@ impl FloatingApp {
         )
     }
 
-    /// The office's weather and motion, which every floor shares.
+    /// The office's weather, motion and pause, which every floor shares.
     fn conditions(&self) -> Conditions {
-        Conditions::default().with_motion(self.motion)
-    }
-
-    /// Feed the audio what the office sounds like now, painting nothing.
-    fn hear(&mut self) {
-        let Some(scene) = self.live.as_ref().map(|l| l.scene_rx.borrow().clone()) else {
-            return;
-        };
-        self.audio_ctl.tick(Instant::now());
-        self.renderer.hear(&scene, self.conditions(), self.ui.now());
+        Conditions {
+            motion: self.motion,
+            paused: self.ui.paused(),
+            ..Conditions::default()
+        }
     }
 
     fn paint(&mut self) {
@@ -435,8 +419,8 @@ impl FloatingApp {
         let Some(window) = self.window.as_ref() else {
             return;
         };
-        let size = window.inner_size();
-        let (win_w, win_h) = (size.width, size.height);
+        let size = ScaledWindow::from(&**window);
+        let (win_w, win_h) = size.physical.into();
         if win_w == 0 || win_h == 0 {
             return; // a 0-area window: nothing to draw
         }
@@ -448,7 +432,8 @@ impl FloatingApp {
         else {
             return;
         };
-        let volume_flash = self.audio_ctl.tick(Instant::now());
+        let volume_flash = self.audio_ctl.tick(started);
+        let no_output = self.audio_ctl.no_output(started);
         let audio_audible = self.audio_ctl.handle().is_audible();
         let at = super::geometry::window_geometry(size, self.pack.max_density_variant(), self.zoom);
         super::geometry::sync_floor_caps(
@@ -468,9 +453,9 @@ impl FloatingApp {
         let deaths = self
             .live
             .as_ref()
-            .map(super::LivePipeline::deaths)
+            .map(|l| l.deaths_rx.borrow().clone())
             .unwrap_or_default();
-        let frames = self.ui.build_frames(now, &scene, &deaths);
+        let frames = self.ui.build_frames(now, &scene, &deaths, no_output);
         let live = self.renderer.render_live(
             at,
             WindowFrame {
@@ -569,8 +554,20 @@ impl super::lifecycle::Redraw for FloatingApp {
         &mut self.jank
     }
 
-    fn occluded(&self) -> bool {
-        self.clock.occluded()
+    fn clock(&mut self) -> &mut super::cadence::FrameClock {
+        &mut self.clock
+    }
+
+    fn request_redraw(&mut self) {
+        FloatingApp::request_redraw(self);
+    }
+
+    fn hear(&mut self) {
+        let Some(scene) = self.live.as_ref().map(|l| l.scene_rx.borrow().clone()) else {
+            return;
+        };
+        self.audio_ctl.tick(Instant::now());
+        self.renderer.hear(&scene, self.conditions(), self.ui.now());
     }
 
     fn paint(&mut self) {
@@ -702,7 +699,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         // Pinned by `the_boot_seed_tracks_the_physical_window_not_the_logical_config`.
         if let Some(boot) = self.boot.take() {
             self.live = Some(boot.spawn(
-                window.inner_size(),
+                ScaledWindow::from(&*window),
                 self.pack.max_density_variant(),
                 self.zoom,
             ));
@@ -725,7 +722,9 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         match event {
             FloatingEvent::SceneChanged => self.request_redraw(),
             FloatingEvent::GpuFailed(message) => {
-                let failure = anyhow::anyhow!(message).context("the floating window's GPU failed");
+                let failure = anyhow::anyhow!(message).context(
+                    "the floating window's GPU failed (start it again, or `pixtuoid run` shows the office in the terminal)",
+                );
                 if self.failure.fail(failure) {
                     event_loop.exit();
                 }
@@ -760,7 +759,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
                         &event.logical_key,
                         self.modifiers,
                         self.zoom,
-                        window.inner_size(),
+                        ScaledWindow::from(&**window),
                         self.pack.max_density_variant(),
                     )
                 {
@@ -777,7 +776,20 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
             WindowEvent::Occluded(occluded) => self.clock.set_occluded(occluded, Instant::now()),
             WindowEvent::RedrawRequested => super::lifecycle::redraw(self),
-            WindowEvent::Resized(_) => self.request_redraw(),
+            // Windows gives a maximized window a new factor and no new size
+            // (winit-0.30.13 `windows/event_loop.rs:2237-2280`).
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                // winit sends no `Occluded` on Windows (winit-0.30.13
+                // `event.rs:421`), and an office painted at a minimized window's
+                // size could lose every desk.
+                if cfg!(windows)
+                    && let Some(window) = &self.window
+                {
+                    let minimized = window.is_minimized();
+                    self.clock.set_minimized(minimized, Instant::now());
+                }
+                self.request_redraw();
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = position;
                 self.cursor_in = true;
@@ -812,8 +824,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
     }
 
     /// The loop is ending, by a quit or by AppKit's terminate, which exits the
-    /// process once this returns (winit-0.30.13 `macos/menu.rs:66-72` binds
-    /// Cmd-Q to it, `macos/app_state.rs:166-171`).
+    /// process once this returns (winit-0.30.13 `macos/app_state.rs:166-171`).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         super::lifecycle::tear_down(self);
     }
@@ -831,33 +842,8 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         // sleeps and both cadences collapse to max-rate (see `super::cadence`).
         let (due, deadline) = self.clock.poll(Instant::now(), until);
         event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
-        match due {
-            Some(Due::Paint(at)) => {
-                self.jank.due_at(at);
-                self.request_redraw();
-            }
-            Some(Due::Hear) => self.hear(),
-            None => {}
+        if let Some(due) = due {
+            super::lifecycle::wake(self, due);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A follow-on failure, as an invalid command buffer after the encoder
-    /// error that caused it, never replaces the first, and only the first
-    /// stops the window.
-    #[test]
-    fn a_follow_on_failure_keeps_the_first() {
-        let mut stop = Stop::default();
-        assert!(stop.fail(anyhow::anyhow!("root cause")), "the first stops");
-        assert!(
-            !stop.fail(anyhow::anyhow!("follow-on")),
-            "a second does not"
-        );
-        let kept = stop.into_inner().expect("a failure");
-        assert_eq!(kept.to_string(), "root cause");
     }
 }

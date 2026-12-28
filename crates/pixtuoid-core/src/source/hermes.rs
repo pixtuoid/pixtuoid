@@ -24,14 +24,14 @@
 //! `HookDecoding::ClaimsAll`: it claims EVERY event.
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use crate::AgentId;
 use crate::platform::python;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_keyed_detail, non_empty,
-    required, required_or_err,
+    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, asked, ellipsize, generic_keyed_detail,
+    non_empty, required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -79,41 +79,142 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_end_inference: ChildEndInference::None,
             child_hooks_unnamed: false,
             brackets_turns: false,
+            asking_calls_run_alone: false,
         },
+        // The wait's own event, `on_human_input_request`, names no call and may name no
+        // session (`approval/human_input_hooks.py:38-49`, `:79` at v1.1.1).
+        asking_tools: &["clarify"],
         // The plugin stamps the gateway's pid, which every session shares and no
         // window owns (`install/hermes_plugin.py`).
         focus: FocusChannel::ServerStamp,
     },
     #[cfg(feature = "native")]
     native: crate::source::registry::Native {
-        root: Some(hermes_home),
+        root: Some(|| hermes_home().ok()),
         focus_probe: None,
     },
 };
 
 /// The Hermes home dir (`config.yaml` lives directly in it), mirroring hermes's
-/// own `get_process_hermes_home` (`hermes_constants.py:237-246`, `:46-58` at
-/// v0.22.5): `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
+/// own `get_process_hermes_home`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L299-L308>):
+/// `HERMES_HOME` STRIPPED and, when what's left is non-empty, expanded
 /// by Python's `expanduser(expandvars(..))` — even for a dir that does not
 /// exist, unlike Codex's exists-check — else the PLATFORM-NATIVE default, which is
 /// `%LOCALAPPDATA%\hermes` on Windows and only elsewhere `<user_home>/.hermes`,
 /// with `HERMES_DATA_DIR_SUFFIX` appended literally
-/// (`website/docs/reference/environment-variables.md:894`).
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L74-L82>).
 ///
-/// Hermes PROFILES are applied out-of-band and are deliberately not mirrored:
-/// each CLI's resolver is mirrored on its OWN axes, never a generic union.
-pub fn hermes_home() -> Option<PathBuf> {
+/// Then the profile a bare `hermes` command would run in: a connect both writes
+/// files here and runs such commands.
+///
+/// # Errors
+///
+/// As [`HermesHomeUnresolved`] says.
+pub fn hermes_home() -> std::result::Result<PathBuf, HermesHomeUnresolved> {
     let raw = crate::platform::path_env_trimmed(HOME_ENV);
     let from_env = raw.is_some();
-    let dir = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
+    let resolve =
+        |home| resolve_hermes_home(home, cfg!(windows), &|name: &str| std::env::var_os(name));
+    let root = resolve(raw).ok_or(HermesHomeUnresolved::NoHome)?;
+    let names_a_profile = from_env
+        && apply_parent_dirs(&root)
+            .parent()
+            .is_some_and(|p| p.ends_with(PROFILES_DIR));
+    let dir = if names_a_profile {
+        root
+    } else {
+        active_profile_home(root, resolve(None))?
+    };
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
     // from another of `hermes_home_inputs`, and naming an unset var as the cause
     // sends the reader chasing the wrong one (#881 review).
-    Some(if from_env {
+    Ok(if from_env {
         crate::platform::warn_if_relative_override(HOME_ENV, dir)
     } else {
         dir
     })
+}
+
+/// Why [`hermes_home`] resolves to no home.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum HermesHomeUnresolved {
+    /// None of [`hermes_home_inputs`] is set.
+    #[error("{}", crate::platform::NO_HOME)]
+    NoHome,
+    /// The name `hermes profile use` last chose, which no profile has: `hermes` refuses it
+    /// too, but for the few commands that recover from it
+    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L406-L434>).
+    #[error("the chosen profile {0:?} does not exist")]
+    NoProfile(String),
+}
+
+/// The home a bare `hermes` command started with `root` runs in: that of the
+/// profile `hermes profile use` last chose, or `root` with none chosen
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L380-L400>,
+/// <https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L388-L393>).
+fn active_profile_home(
+    root: PathBuf,
+    default_home: Option<PathBuf>,
+) -> std::result::Result<PathBuf, HermesHomeUnresolved> {
+    // A `root` inside the default home follows the choice saved in the default home
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L135-L143),
+    // but the profile of that name is looked for in `root`
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L2308-L2332).
+    let holds_root = |home: &PathBuf| {
+        let real = (root.canonicalize(), home.canonicalize());
+        matches!(real, (Ok(root), Ok(home)) if root.starts_with(&home))
+    };
+    let saved_in = default_home.filter(holds_root);
+    let saved_in = saved_in.as_ref().unwrap_or(&root);
+    let chosen = std::fs::read_to_string(saved_in.join("active_profile")).unwrap_or_default();
+    let name = chosen.strip_prefix('\u{feff}').unwrap_or(&chosen);
+    let name = name.trim().to_lowercase();
+    if name.is_empty() || name == "default" {
+        return Ok(root);
+    }
+    let home = root.join(PROFILES_DIR).join(&name);
+    // Two of the checks upstream refuses a profile by. They keep every write inside a profile
+    // that exists
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L444-L450,
+    // https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L521-L526).
+    // The `hermes` command that a connect runs makes upstream's other checks.
+    let is_id_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    if name.bytes().all(is_id_char) && home.is_dir() {
+        Ok(home)
+    } else {
+        Err(HermesHomeUnresolved::NoProfile(name))
+    }
+}
+
+const PROFILES_DIR: &str = "profiles";
+
+/// `path` with each `..` applied as upstream's `_apply_pardir` does
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L116-L132>):
+/// by name, except that a `..` right after a symlink climbs from the link's target.
+/// Upstream skips this for a path with no `..`
+/// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L159-L163>),
+/// so such a path comes back as it is.
+fn apply_parent_dirs(path: &Path) -> PathBuf {
+    if !path.components().any(|part| part == Component::ParentDir) {
+        return path.to_path_buf();
+    }
+    // On Windows `absolute` applies each `..` itself, by name as upstream does there, unless
+    // the path starts with `\\?\`
+    // (https://doc.rust-lang.org/1.100.1/std/path/fn.absolute.html).
+    let absolute = std::path::absolute(path).unwrap_or_default();
+    let mut applied = PathBuf::new();
+    for part in absolute.components() {
+        if part != Component::ParentDir {
+            applied.push(part);
+            continue;
+        }
+        if applied.is_symlink() {
+            applied = applied.canonicalize().unwrap_or(applied);
+        }
+        applied.pop();
+    }
+    applied
 }
 
 /// Pure precedence core, separated so the Windows arm is unit-testable on any
@@ -283,11 +384,14 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
         ON_SESSION_START => vec![start(None)],
         PRE_TOOL_CALL => {
             let tool = required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or("?");
-            vec![
+            let call = tool_use_id();
+            let keys = RequestKeys::ended_by(call.as_deref());
+            let wait = asked(SOURCE_NAME, agent_id, tool, keys, None);
+            let mut evs = vec![
                 identity(),
                 AgentEvent::ToolUseStart {
                     agent_id,
-                    tool_use_id: tool_use_id(),
+                    tool_use_id: call,
                     detail: Some(if tool == DISPATCH_TOOL {
                         ToolDetail::Task
                     } else {
@@ -295,7 +399,9 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                     }),
                     copy_id: None,
                 },
-            ]
+            ];
+            evs.extend(wait);
+            evs
         }
         POST_TOOL_CALL => vec![
             identity(),
@@ -315,10 +421,7 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
                 AgentEvent::user_action_request(
                     agent_id,
                     Some(reason),
-                    RequestKeys {
-                        tool_use_id: tool_use_id(),
-                        ..RequestKeys::default()
-                    },
+                    RequestKeys::ended_by(tool_use_id().as_deref()),
                 ),
             ]
         }
@@ -651,11 +754,11 @@ mod tests {
         temp_env::with_vars(relative_home, || {
             let (quiet, got) = temp_env::with_var_unset("HERMES_HOME", || {
                 let mut got = None;
-                let logs = crate::test_capture::capture_logs(|| got = hermes_home());
+                let logs = crate::test_capture::capture_logs(|| got = Some(hermes_home()));
                 (logs, got)
             });
             assert!(
-                got.as_deref().is_some_and(std::path::Path::is_relative),
+                matches!(&got, Some(Ok(home)) if home.is_relative()),
                 "the fixture must reach a relative derived default, else this proves nothing: {got:?}"
             );
             assert!(
@@ -677,14 +780,15 @@ mod tests {
     }
 
     /// `hermes_home` must read through the TRIMMING twin: upstream applies
-    /// `os.environ.get(K, "").strip()` (`hermes_constants.py:245` at v0.22.5), so
-    /// a padded override IS the stripped path. Nothing else pins that binding — swap `path_env_trimmed` for
-    /// `path_env` in `hermes_home()` and every other test still passes.
+    /// `os.environ.get(K, "").strip()`
+    /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L307>),
+    /// so a padded override IS the stripped path. Nothing else pins that binding: swap
+    /// `path_env_trimmed` for `path_env` in `hermes_home()` and every other test still passes.
     #[test]
     fn hermes_home_strips_a_padded_env_override_like_upstream() {
         let got = temp_env::with_var("HERMES_HOME", Some("  /custom/hm  "), hermes_home);
 
-        assert_eq!(got, Some(PathBuf::from("/custom/hm")));
+        assert_eq!(got, Ok(PathBuf::from("/custom/hm")));
     }
 
     fn home(raw: Option<&str>, windows: bool, pairs: &[(&str, &str)]) -> Option<PathBuf> {
@@ -693,6 +797,84 @@ mod tests {
             windows,
             &crate::platform::python::test_env(pairs),
         )
+    }
+
+    #[test]
+    fn hermes_home_is_the_active_profiles_as_a_hermes_command_resolves_it() {
+        let root = tempfile::tempdir().unwrap();
+        let coder = root.path().join("profiles").join("coder");
+        std::fs::create_dir_all(&coder).unwrap();
+        std::fs::create_dir(root.path().join("other")).unwrap();
+        let resolved =
+            |home: &std::path::Path| temp_env::with_var("HERMES_HOME", Some(home), hermes_home);
+        let at = |home: &std::path::Path| resolved(home).unwrap();
+        assert_eq!(at(root.path()), root.path(), "no profile was ever chosen");
+        for (active, home) in [
+            ("coder\n", coder.as_path()),
+            ("\u{feff} Coder ", &coder),
+            ("", root.path()),
+            ("Default", root.path()),
+        ] {
+            std::fs::write(root.path().join("active_profile"), active).unwrap();
+            assert_eq!(at(root.path()), home, "{active:?}");
+        }
+        for missing in ["gone", "../other"] {
+            std::fs::write(root.path().join("active_profile"), missing).unwrap();
+            let refused = Err(HermesHomeUnresolved::NoProfile(missing.to_owned()));
+            assert_eq!(resolved(root.path()), refused);
+        }
+        std::fs::write(root.path().join("active_profile"), "coder").unwrap();
+        let work = root.path().join("profiles").join("work");
+        std::fs::create_dir_all(work.join("sub")).unwrap();
+        // `hermes profile create --clone-all --clone-from default` copies the default's:
+        // none of its exclude lists names the file
+        // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L56-L103).
+        std::fs::write(work.join("active_profile"), "coder").unwrap();
+        for home in [work.clone(), coder.join("../work"), work.join("sub/..")] {
+            assert_eq!(at(&home), home, "a home that is a profile's stands");
+        }
+        #[cfg(unix)]
+        {
+            let other = root.path().join("other");
+            std::fs::create_dir_all(other.join("work")).unwrap();
+            std::fs::write(other.join("work").join("active_profile"), "gone").unwrap();
+            std::fs::create_dir(other.join("deep")).unwrap();
+            let link = root.path().join("profiles").join("link");
+            std::os::unix::fs::symlink(other.join("deep"), &link).unwrap();
+            assert_eq!(
+                resolved(&link.join("../work")),
+                Err(HermesHomeUnresolved::NoProfile("gone".to_owned())),
+                "`..` climbs the link's target, which is no profiles dir"
+            );
+        }
+        let relative = Path::new("work");
+        assert_eq!(apply_parent_dirs(relative), relative, "no `..`, no change");
+    }
+
+    #[test]
+    fn a_home_inside_the_default_one_takes_the_choice_saved_there_and_its_own_profiles() {
+        let user = tempfile::tempdir().unwrap();
+        let default = user
+            .path()
+            .join(if cfg!(windows) { "hermes" } else { ".hermes" });
+        let inside = default.join("inside");
+        let coder = inside.join("profiles").join("coder");
+        std::fs::create_dir_all(&coder).unwrap();
+        std::fs::write(inside.join("active_profile"), "unread").unwrap();
+        let vars = [
+            ("HOME", Some(user.path())),
+            ("LOCALAPPDATA", Some(user.path())),
+            ("HERMES_DATA_DIR_SUFFIX", None),
+            ("HERMES_HOME", Some(&inside)),
+        ];
+        let resolved = || temp_env::with_vars(vars, hermes_home);
+        assert_eq!(resolved(), Ok(inside.clone()), "none was chosen");
+        std::fs::write(default.join("active_profile"), "coder").unwrap();
+        assert_eq!(resolved(), Ok(coder.clone()));
+        std::fs::remove_dir(&coder).unwrap();
+        std::fs::create_dir_all(default.join("profiles").join("coder")).unwrap();
+        let refused = Err(HermesHomeUnresolved::NoProfile("coder".to_owned()));
+        assert_eq!(resolved(), refused, "the default home's isn't looked for");
     }
 
     /// hermes's `expanduser(expandvars(raw))`, in either flavour, so a

@@ -84,6 +84,8 @@ Then:
 
 **More ways to install** are on the **[install guide ↗](https://pixtuoid.dev/#install)**.
 
+**Uninstalling?** First disconnect each agent CLI, in the Sources panel (<kbd>s</kbd>) or with `pixtuoid disconnect <ids>` (`pixtuoid sources` lists them), so none keeps calling the removed binary.
+
 ## Features
 
 <!-- features:start · generated from site/src/features.json by `just gen-readme` — edit the JSON, not this table -->

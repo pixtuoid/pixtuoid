@@ -68,8 +68,8 @@ flowchart TB
   `HookRouter` decodes its payloads with the source's own `presence_decoder`
   and pushes `PresenceMsg { key: DaemonInstanceKey, delta }` onto a sibling
   channel, never the agent channel, which `apply_presence` merges into
-  `SceneState::daemons`. A daemon has no per-session pid, so silence (a
-  decayed TTL) is how it goes down abruptly.
+  `SceneState::daemons`. Its state follows its process: a killed gateway goes
+  down as its pid exits, and a silent one unless its known process still runs.
 - **Off the machine.** `pixtuoid serve` is this pipeline with no painter, the
   one listener on a network: paired devices on the LAN read the scene over
   pinned TLS as `pixtuoid_core::remote` lines, and may list the agent CLIs here

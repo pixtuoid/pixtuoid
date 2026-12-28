@@ -15,8 +15,8 @@ pub(crate) enum EffectKind {
     /// A "z" rising off a sleeper's head; ms into its rise of
     /// [`SLEEP_Z_RISE_MS`].
     SleepZ,
-    /// The requires-action mark over a figure; still.
-    RequiresActionMark,
+    /// The requires-action mark beside a figure, its ring in `line`; still.
+    RequiresActionMark { line: Rgb },
     /// The puff a walker's stride kicks up; the foot it rises under
     /// ([`planted_foot`]).
     WalkingDust,
@@ -75,10 +75,11 @@ pub(crate) fn sleep_z(at: Point, seed: u64, beat: Beat) -> Option<Effect> {
     })
 }
 
-/// The requires-action mark over the figure at `at`.
-pub(crate) fn requires_action_mark(at: Point) -> Effect {
+/// The requires-action mark, its top-left at `at`
+/// ([`mark_top_left`](crate::sim::anchors::mark_top_left)), its ring in `line`.
+pub(crate) fn requires_action_mark(at: Point, line: Rgb) -> Effect {
     Effect {
-        kind: EffectKind::RequiresActionMark,
+        kind: EffectKind::RequiresActionMark { line },
         at,
         phase: 0,
     }

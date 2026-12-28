@@ -27,48 +27,45 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@astrojs/sitemap": "^3.7.7",
-    "@fontsource/jersey-10": "^5.3.0",
-    "@fontsource/lora": "^5.3.0",
-    "@fontsource/monaspace-neon": "^5.3.0"
+    "@astrojs/sitemap": "^3.7.8",
+    "@fontsource/jersey-10": "^5.3.1",
+    "@fontsource/lora": "^5.3.1",
+    "@fontsource/monaspace-neon": "^5.3.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
-    "@astrojs/markdown-remark": "^7.3.10",
+    "@astrojs/markdown-remark": "^7.4.0",
     "@astrojs/rss": "4.0.20",
     "@eslint/js": "^10.0.1",
-    "@lhci/cli": "0.16.1",
+    "@lhci/cli": "0.17.0",
     "@playwright/test": "^1.66.0",
-    "@types/node": "^26.6.11",
-    "astro": "^7.4.14",
+    "@types/node": "^26.6.12",
+    "astro": "^7.5.2",
     "beautiful-mermaid": "^1.1.3",
-    "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.9",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-astro": "^3.2.3",
     "github-slugger": "^2.0.0",
     "globals": "^17.15.0",
     "hast-util-from-html": "^2.1.0",
     "hast-util-to-text": "^4.0.5",
     "hastscript": "^9.0.3",
-    "knip": "^6.50.0",
+    "knip": "^6.56.2",
     "mdast-util-from-markdown": "^2.1.0",
     "playwright": "^1.62.1",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.3",
     "prettier-plugin-astro": "^1.1.1",
     "prismjs": "1.30.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0",
+    "typescript-eslint": "^8.76.0",
     "unist-util-visit": "^5.1.0",
     "web-vitals": "6.2.3"
   },
   "overrides": {
-    "esbuild": "0.28.1",
-    "glob": "^14.0.2",
-    "minimatch": "^11.0.1",
+    "css-select": "^7.0.0",
     "css-what": "^8.1.0"
   },
   "allowScripts": {
-    "esbuild@0.28.1": true,
     "fsevents": false
   }
 }

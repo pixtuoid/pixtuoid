@@ -340,8 +340,8 @@ deny:
     cargo deny check bans licenses sources
 
 # Advisories judge the whole graph, so they run where their policy changes
-# (ci-lint's deny job) and on audit.yml's schedule; a PR's new crates are
-# ci-lint's dependency-review job's.
+# (in ci-lint) and on audit.yml's schedule; a PR's new crates are ci-lint's
+# dependency review's.
 [doc('RustSec advisory gate over the whole dependency graph')]
 [group('rust')]
 deny-advisories:
@@ -368,7 +368,7 @@ arch:
     fi
     echo "arch: pixtuoid-core + pixtuoid-scene depend only on deny-arch.toml's crates"
 
-# Fast, independent lint checks in parallel.
+# Fast, independent checks in parallel, for the pre-push hook and for ci-lint.
 [group('rust')]
 lint: (_npm ".")
     #!/usr/bin/env bash
@@ -436,7 +436,8 @@ pace-check *args:
 
 # Catches code that silently only builds, or is only used, with `native` or
 # `audio` on. `--no-dev-deps` builds no test, so scene's no-default tests
-# lint and run on their own.
+# lint and run on their own. This is also CI's only run of the layout sweeps
+# that coverage skips.
 [doc('Feature-powerset clippy — every feature subset compiles warning-free; scene no-default tests pass')]
 [group('rust')]
 hack:
@@ -1033,12 +1034,13 @@ stage-notices dir:
         cp "$notice" "$dest"
     done
 
-# The npm packages' tests, their only run before a tag-push, and every JS
-# plugin's selftest, which executes it against `plugin-contract.json`; a
-# selftest is found by its name, the one the census pairs with its plugin.
-[doc('Node tests: the npm generator and launcher, and every JS plugin selftest (CI)')]
+# The npm packages' tests, their only run before a tag-push, the check on each
+# manifest's `overrides`, and every JS plugin's selftest, which executes it
+# against `plugin-contract.json`; a selftest is found by its name, the one the
+# census pairs with its plugin.
+[doc('Node tests: the npm generator and launcher, npm `overrides`, and every JS plugin selftest (CI)')]
 [group('release')]
-npm-check:
+npm-check: (_npm ".")
     node --test 'npm/*.test.mjs' 'scripts/*.test.mjs'
 
 # ── meta ──────────────────────────────────────────────────────────
@@ -1046,8 +1048,7 @@ npm-check:
 # The local gate `.githooks/pre-push` runs: lint + clippy, fast over warm build
 # caches. Tests are CI's: in the hook, every worktree's push re-ran the whole
 # suite on one shared machine. `full` adds the feature powerset and the tests,
-# built with linux-test's features — the Rust recipes CI's lint/clippy/hack/test
-# jobs run; what it still can't see are ci.yml's other jobs.
+# built with linux-test's features; CI runs more recipes than these.
 [doc('Local gate: lint → clippy; `full` = lint → clippy → hack → test')]
 [group('meta')]
 preflight mode="":

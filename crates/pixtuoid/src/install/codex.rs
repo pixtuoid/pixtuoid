@@ -99,10 +99,10 @@ pub(crate) fn detect_installed() -> bool {
     config_toml().is_ok_and(|p| crate::install::target::config_present(&p))
 }
 
-/// The Codex hook `command`. Codex runs it under a shell (`/bin/sh -lc` on Unix,
-/// `cmd.exe /C` on Windows) and reads the plain `command` field on every OS, so the
-/// OS-correct form is written here rather than a `commandWindows` override. The
-/// forms themselves are [`crate::install::hook_cmd::shell_hook_command`]'s (#195).
+/// The Codex hook `command`, which Codex runs on Windows too unless the entry sets a
+/// `commandWindows`
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L735-L739>).
+/// The forms themselves are [`crate::install::hook_cmd::shell_hook_command`]'s.
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     // `_explicit` is Claude's bare-name-vs-absolute switch — Codex always
     // embeds the absolute path, so the flag changes nothing here.
@@ -110,15 +110,19 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     crate::install::hook_cmd::shell_hook_command(p, pixtuoid_core::source::codex::SOURCE_NAME)
 }
 
+/// SECONDS, one value for every event: Codex lowers a `SessionEnd` that asks for more,
+/// and warns
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L1082-L1094>).
+const HOOK_TIMEOUT_SECS: u64 = 3;
+
 pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
-    // No `matcher`: an omitted matcher means "match all" in Codex. Do NOT write
-    // `"*"` — codex rejects a bare `*` as an invalid regex and silently
-    // drops the ENTIRE group, so SessionStart/PreToolUse never fire.
+    // No `matcher`: without one a group matches every occurrence
+    // (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/common.rs#L179-L184>).
     let group = json!({
         "hooks": [{
             "type": "command",
             "command": hook_cmd,
-            "timeout": 5,
+            "timeout": HOOK_TIMEOUT_SECS,
             "statusMessage": "pixtuoid visualizer",
         }]
     });
@@ -126,12 +130,7 @@ pub(crate) fn render_hooks(hook_cmd: &str) -> Result<String> {
 }
 
 pub(crate) fn verify_schema(content: &str) -> SchemaParse {
-    host_plugin::verify_hooks(
-        content,
-        host_plugin::CLAUDE_SHAPE,
-        CODEX_EVENTS,
-        crate::install::verify::shell_shim_ref,
-    )
+    host_plugin::verify_hooks(content, host_plugin::CLAUDE_SHAPE, CODEX_EVENTS)
 }
 
 pub(crate) fn installed_shim(content: &str) -> ShimRef {
@@ -182,9 +181,8 @@ fn register(config: &Path) -> Result<()> {
     add_plugin()
 }
 
-/// Whether Codex records our marketplace from a dir other than `root`, as after
-/// pixtuoid's config dir moved. `codex plugin marketplace add` records a local
-/// source as `[marketplaces.<name>] source`, canonicalized
+/// Whether Codex records our marketplace from a dir other than `root`. `codex plugin
+/// marketplace add` records a local source as `[marketplaces.<name>] source`, canonicalized
 /// (`codex-rs/core-plugins/src/marketplace_add.rs:336-358` and
 /// `marketplace_add/source.rs:149-163` @ rust-v0.162.1).
 fn marketplace_moved_from(root: &Path) -> Result<bool> {
@@ -197,8 +195,7 @@ fn marketplace_moved_from(root: &Path) -> Result<bool> {
     else {
         return Ok(false);
     };
-    // A source gone from disk has moved.
-    Ok(std::fs::canonicalize(source).ok() != Some(std::fs::canonicalize(root)?))
+    host_plugin::moved_from(source, root)
 }
 
 fn remove_marketplace() -> Result<()> {
@@ -265,7 +262,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     Ok(Unregistered::Removed)
 }
 
-fn is_registered() -> Result<bool> {
+fn is_registered(_config: &Path) -> Result<bool> {
     let doc = read_codex_config()?;
     Ok(plugin_entry(&doc)
         .and_then(|e| e.get(ENABLED))
@@ -275,15 +272,15 @@ fn is_registered() -> Result<bool> {
 
 /// Where `codex plugin add` records the plugin and whether it is enabled
 /// (<https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/config/src/plugin_edit.rs#L90-L103>).
-fn plugin_entry(doc: &toml::Value) -> Option<&toml::Value> {
+fn plugin_entry(doc: &toml::Table) -> Option<&toml::Value> {
     doc.get(PLUGINS)?.get(host_plugin::plugin_id().as_str())
 }
 
 /// An empty table for a missing or empty file.
-fn read_codex_config() -> Result<toml::Value> {
+fn read_codex_config() -> Result<toml::Table> {
     let path = config_toml()?;
     let content = io::read_config(&path)?;
-    toml::from_str(&content).with_context(|| format!("parsing {}", path.display()))
+    merge::parse_toml(&content).with_context(|| format!("parsing {}", path.display()))
 }
 
 #[cfg(test)]
@@ -391,6 +388,18 @@ _pixtuoid = true
     }
 
     #[test]
+    fn session_end_asks_for_no_more_time_than_codex_allows() {
+        // <https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/events/session_end.rs#L23>
+        const SESSION_END_MAX_TIMEOUT_SEC: u64 = 3;
+        let doc: serde_json::Value =
+            serde_json::from_str(&render_hooks("/opt/bin/pixtuoid-hook").unwrap()).unwrap();
+        let timeout = doc["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"]
+            .as_u64()
+            .unwrap();
+        assert!(timeout <= SESSION_END_MAX_TIMEOUT_SEC, "{timeout} s");
+    }
+
+    #[test]
     fn uninstall_no_pixtuoid_hooks_reports_unchanged() {
         let cfg = "model = \"o1\"\n\n[[hooks.PreToolUse]]\nmatcher = \"*\"\n\n[[hooks.PreToolUse.hooks]]\ntype = \"command\"\ncommand = \"/usr/bin/mytool\"\n";
         let out = merge::strip_shim_toml(cfg).unwrap();
@@ -454,45 +463,9 @@ command = "/hand/written/pixtuoid-hook"
 
     #[test]
     #[cfg(windows)]
-    fn hook_command_emits_bare_exec_form_with_source_flag_on_windows() {
+    fn hook_command_emits_bare_form_with_source_flag_on_windows() {
         let cmd = hook_command(std::path::Path::new(r"C:\tools\pixtuoid-hook.exe"), false).unwrap();
         assert_eq!(cmd, r"C:\tools\pixtuoid-hook.exe --source codex");
-    }
-
-    // These paths don't exist on the runner, so GetShortPathNameW fails and the
-    // 8.3 substitution falls through to the reject arm (the 8.3-success path is
-    // covered in hook_cmd/windows.rs).
-    #[test]
-    #[cfg(windows)]
-    fn hook_command_rejects_cmd_unsafe_path_on_windows() {
-        assert!(
-            hook_command(
-                std::path::Path::new(r"C:\Program Files\pixtuoid-hook.exe"),
-                false
-            )
-            .is_err()
-        );
-        let err = hook_command(
-            std::path::Path::new(r"C:\Users\a&b\pixtuoid-hook.exe"),
-            false,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(
-            err.contains("cmd.exe") && err.contains("ordinary characters"),
-            "must explain the cmd-unsafe path + workaround: {err}"
-        );
-        for bad in [
-            r"C:\p|x\h.exe",
-            r"C:\p>x\h.exe",
-            r"C:\p(x)\h.exe",
-            r"C:\p%x\h.exe",
-        ] {
-            assert!(
-                hook_command(std::path::Path::new(bad), false).is_err(),
-                "must reject cmd-unsafe path {bad}"
-            );
-        }
     }
 
     #[test]
@@ -561,24 +534,5 @@ command = "/hand/written/pixtuoid-hook"
                  as unsupported. Add an arm in pixtuoid-core source/decoder.rs."
             );
         }
-    }
-
-    #[test]
-    fn codex_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "CODEX_EVENTS",
-            CODEX_EVENTS,
-            &[
-                "SessionStart",
-                "PreToolUse",
-                "PostToolUse",
-                "UserPromptSubmit",
-                "SubagentStart",
-                "SubagentStop",
-                "Stop",
-                "PermissionRequest",
-                "SessionEnd",
-            ],
-        );
     }
 }

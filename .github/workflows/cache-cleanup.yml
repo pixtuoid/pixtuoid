@@ -1,49 +1,24 @@
 name: cache cleanup
 
-# Two prunes under one grant shape: closed-PR caches (run in the base
-# context, so fork PRs clean up too) and superseded main-ref rust
-# generations. Never checkout or execute pull-request content here.
+# Each new rust cache generation strands its predecessor on the main ref;
+# deleting it deterministically beats the LRU lottery at the cache quota
+# (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits).
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout or PR-code execution; policy pins the cache-only job
-    types: [closed]
-  # Each new rust cache generation strands its predecessor on the main ref;
-  # deleting it deterministically beats the LRU lottery at the cache quota
-  # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#default-limits).
   # Every push, not a path filter, which would copy the files rust-cache
   # hashes into a generation
   # (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L154-L260).
   push:
     branches: [main]
 
-# Per-job grants: with more than one job, a workflow-level write is
-# zizmor's excessive-permissions class.
 permissions: {}
 
 concurrency:
-  group: cache-cleanup-${{ github.event.pull_request.number || github.ref }}
+  group: cache-cleanup
   cancel-in-progress: false
 
 jobs:
-  closed-pr:
-    name: closed PR
-    if: github.event_name == 'pull_request_target'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
-    steps:
-      - name: Delete closed PR caches
-        run: |
-          gh cache delete --all --ref "$PR_REF" --succeed-on-no-caches
-          echo "Cache cleanup completed for \`$PR_REF\` (no caches is a successful no-op)." >> "$GITHUB_STEP_SUMMARY"
-
   stale-generations:
     name: stale rust generations
-    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

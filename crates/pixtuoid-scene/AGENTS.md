@@ -102,9 +102,9 @@ The rules the bundled pack (`sprites/default/`) is drawn to.
 - Its frames, and its `@Nx` variants', then step by the ground covered, not by
   `frame_ms`.
 - A walk without a stride does not load.
-- A pet's walk is drawn facing east: the renderer
-  mirrors it when the pet heads west, so a walk drawn facing west walks
-  backwards.
+- A pet's walk is drawn facing east and its rests facing west: the sim
+  mirrors each to face where the pet last headed, so art drawn the other way
+  faces backwards.
 
 ### Marks
 

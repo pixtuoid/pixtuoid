@@ -57,7 +57,7 @@ pub const CHILD_END_RELINK_TTL: Duration = Duration::from_secs(300);
 /// staleness sweeps (#220). The probe is ground truth that the OWNING PROCESS
 /// is alive, while every `stale_threshold` window only models event silence — so a
 /// vouched slot must not be swept on silence alone: two missed polls plus
-/// slack.
+/// slack, not aged across a gap [`Correlation::gc`] takes for a sleep.
 #[doc(hidden)]
 pub const PROOF_OF_LIFE_TTL: Duration = DEFAULT_POLL_INTERVAL
     .saturating_mul(2)
@@ -253,9 +253,9 @@ pub(super) struct Correlation {
     /// One record per id, outliving its slot, read by
     /// [`Reducer::authorizes`](super::reducer::Reducer::authorizes).
     pub(super) lifecycles: HashMap<AgentId, Lifecycle>,
-    /// Sweep-exemption timestamps from [`AgentEvent::ProofOfLife`](crate::AgentEvent::ProofOfLife) (#220):
-    /// a slot vouched for within [`PROOF_OF_LIFE_TTL`] is skipped by
-    /// `sweep_stale`'s candidate collection.
+    /// Sweep-exemption timestamps from [`AgentEvent::ProofOfLife`](crate::AgentEvent::ProofOfLife) (#220)
+    /// or [`Correlation::gc`]'s restamp: a slot vouched for within
+    /// [`PROOF_OF_LIFE_TTL`] is skipped by `sweep_stale`'s candidate collection.
     pub(super) recent_proof_of_life: HashMap<AgentId, SystemTime>,
     pub(super) action_requests: ActionRequests,
     pub(super) turns: TurnLedger,
@@ -289,6 +289,7 @@ pub(super) struct Correlation {
     /// ends the child. Kept by id, since the call's start, and its end, can
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
+    last_gc_at: Option<SystemTime>,
 }
 
 #[cfg(test)]
@@ -309,6 +310,7 @@ impl Correlation {
             model_set_by_info,
             background,
             dispatched,
+            last_gc_at: _,
         } = self;
         [
             ("lifecycles", lifecycles.len()),
@@ -470,6 +472,18 @@ impl Correlation {
     /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
     /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
     pub(super) fn gc(&mut self, now: SystemTime) {
+        // The machine slept, the process was stopped or the clock was set, so no
+        // poll was missed. Judged on `now`, since the reducer reads no clock of
+        // its own: `Instant::now` panics on wasm32.
+        if self
+            .last_gc_at
+            .replace(now)
+            .is_some_and(|last| !is_fresh(now, last, DEFAULT_POLL_INTERVAL))
+        {
+            for vouched_at in self.recent_proof_of_life.values_mut() {
+                *vouched_at = now;
+            }
+        }
         self.recent_proof_of_life
             .retain(|_, ts| is_fresh(now, *ts, PROOF_OF_LIFE_TTL));
         self.call_holders.expire(now);
@@ -594,6 +608,23 @@ mod tests {
             !corr.vouch_fresh(&id, t0() + PROOF_OF_LIFE_TTL),
             "freshness is strict: elapsed == TTL is expired"
         );
+    }
+
+    #[test]
+    fn a_vouch_ages_only_across_a_gc_gap_under_a_poll() {
+        let id = AgentId::from_parts("claude-code", "s1");
+        let step = Duration::from_millis(1);
+        for (now, stamp) in [
+            (t0() + DEFAULT_POLL_INTERVAL - step, t0()),
+            (t0() + DEFAULT_POLL_INTERVAL, t0() + DEFAULT_POLL_INTERVAL),
+            (t0() - step, t0() - step),
+        ] {
+            let mut corr = Correlation::default();
+            corr.gc(t0());
+            corr.recent_proof_of_life.insert(id, t0());
+            corr.gc(now);
+            assert_eq!(corr.recent_proof_of_life.get(&id), Some(&stamp));
+        }
     }
 
     #[test]

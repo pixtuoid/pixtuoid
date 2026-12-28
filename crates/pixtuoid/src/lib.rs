@@ -41,12 +41,14 @@ pub mod dev {
     pub use crate::cli::desk_cap_parser;
     pub use crate::config::{FLOATING_DEFAULT_H, FLOATING_DEFAULT_W};
     pub use crate::floating::compose::{Change, XrgbSurface, composite, composition};
-    pub use crate::floating::geometry::{Zoom, floor_caps_for_buffer, window_geometry};
+    pub use crate::floating::geometry::{
+        ScaledWindow, Zoom, floor_caps_for_buffer, window_geometry,
+    };
     pub use crate::floating::offscreen::{OfficeRenderer, Pressing, WindowFrame};
     pub use crate::floating::overlays::{
         OverlayLayers, Overlays, footer_budget, panel_names, panel_preview,
     };
-    pub use crate::pacing::{Protocol, cutaway_office, forget_frame, renderer, warm};
+    pub use crate::pacing::{Protocol, cutaway_office, forget_frame, render, renderer, warm};
     pub use crate::panels::OverlayFrame;
     pub use crate::panels::connection::{ConnectionFrame, DaemonRollup, LiveFacet, LiveInfo};
     pub use crate::panels::dashboard::{DashboardFolds, DashboardFrame, build_dashboard_rows};
@@ -69,25 +71,23 @@ pub mod dev {
 /// Strip control characters (Cc) and bidi controls from an untrusted string
 /// before it reaches a terminal: such a value can carry control bytes that
 /// reposition the cursor or inject escapes, or reorder the text shown. One
-/// chokepoint, so the policy can't drift across its call sites.
+/// chokepoint, so the policy can't drift across its call sites. A line break
+/// between two lines becomes a space, so an error of several still reads as
+/// words, and a last one is dropped.
 pub(crate) fn strip_control_chars(s: &str) -> String {
-    s.chars()
-        .filter(|c| !pixtuoid_core::source::decoder::is_terminal_unsafe(*c))
-        .collect()
+    strip_lines(s, " ")
 }
 
-/// `s` stripped line by line, the lines rejoined with `sep`, so a multi-line
-/// message keeps its shape.
+/// `s` stripped line by line, the lines rejoined with `sep`.
 pub(crate) fn strip_lines(s: &str, sep: &str) -> String {
     s.lines()
-        .map(strip_control_chars)
+        .map(|line| line.replace(pixtuoid_core::source::decoder::is_terminal_unsafe, ""))
         .collect::<Vec<_>>()
         .join(sep)
 }
 
 /// `s`'s first line, stripped, for a one-line summary. The cut comes first
-/// because [`strip_control_chars`] deletes a newline rather than breaking the
-/// line, so stripping first would glue the rest on.
+/// because [`strip_control_chars`] joins the lines.
 pub(crate) fn strip_first_line(s: &str) -> String {
     strip_control_chars(s.lines().next().unwrap_or_default())
 }
@@ -656,6 +656,11 @@ mod tests {
     }
 
     #[test]
+    fn a_line_break_becomes_one_space() {
+        assert_eq!(strip_control_chars("a\nb\r\nc\n"), "a b c");
+    }
+
+    #[test]
     fn strips_trojan_source_bidi_controls() {
         assert_eq!(strip_control_chars("safe\u{202E}gpj.exe"), "safegpj.exe");
         for c in [
@@ -678,14 +683,9 @@ mod tests {
     }
 
     #[test]
-    fn a_first_line_drops_the_rest_instead_of_gluing_it_on() {
+    fn a_first_line_drops_the_rest() {
         let report = "parse error at line 1, column 7\n  |\n1 | not = =\n  |       ^";
         assert_eq!(strip_first_line(report), "parse error at line 1, column 7");
-        // What stripping before the cut would leave in its place.
-        assert_eq!(
-            strip_control_chars(report),
-            "parse error at line 1, column 7  |1 | not = =  |       ^"
-        );
         assert_eq!(strip_first_line("one line\u{202e}"), "one line");
         assert_eq!(strip_first_line(""), "");
     }

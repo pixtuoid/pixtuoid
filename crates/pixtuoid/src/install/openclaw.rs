@@ -8,10 +8,8 @@
 //! while `plugins install --link` creates a managed install record that requires
 //! capability consent
 //! (<https://github.com/openclaw/openclaw/blob/v2026.11.3/docs/plugins/manage-plugins.md?plain=1#L217-L219>).
-//! The
-//! `allowConversationAccess` grant un-gates `before_agent_run`/`agent_end` (the running
-//! tell) and UNINSTALL REVOKES it; the plugin FILES are left in place (the config
-//! un-merge stops the gateway loading them).
+//! Uninstall leaves the plugin FILES in place (the config un-merge stops the
+//! gateway loading them).
 
 use std::path::{Path, PathBuf};
 
@@ -31,54 +29,71 @@ const CONFIG_FILE: &str = "openclaw.json";
 const SENTINEL: &str = "@pixtuoid-openclaw-plugin";
 pub(crate) const PLUGIN_TEMPLATE: &str = include_str!("openclaw_plugin.js");
 
-/// The OpenClaw gateway hook events the plugin FORWARDS, pinned to what it
-/// registers by its selftest and to `decode_openclaw_hook_payload`'s arms by the
-/// test below.
+/// The OpenClaw gateway hooks and agent-event stream the plugin forwards, pinned
+/// to what it registers by its selftest and to `decode_openclaw_hook_payload`'s
+/// arms by the test below.
 #[cfg(test)]
 pub(crate) const OPENCLAW_EVENTS: &[&str] = &[
     "gateway_start",
     "gateway_stop",
     "session_start",
     "session_end",
-    "before_agent_run",
-    "agent_end",
+    "lifecycle",
 ];
 
-/// The hooks the plugin registers only to stamp `agent_end`'s verdict.
-#[cfg(test)]
-pub(crate) const OPENCLAW_VERDICT_EVENTS: &[&str] = &["model_call_ended"];
-
 /// OpenClaw's state dir (holds `openclaw.json` + `plugins/`), mirroring its own
-/// `resolveStateDir` (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/state-dir.ts#L19-L29>):
-/// the `OPENCLAW_STATE_DIR` override wins; else `<effective-home>/.openclaw`.
+/// `resolveStateDir` (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/state-dir.ts#L27-L55>):
+/// the `OPENCLAW_STATE_DIR` override wins; else `<effective-home>/.openclaw`, suffixed
+/// with `-<profile>` under a [`named_profile`].
 fn openclaw_state_dir() -> Result<PathBuf> {
     let home = effective_home();
+    let profile = pixtuoid_core::platform::text_env(PROFILE_ENV);
     resolve_openclaw_state_dir(
         pixtuoid_core::platform::path_env(STATE_DIR_ENV)
             .map(|v| io::expand_tilde(&v, home.as_deref())),
+        profile.as_deref().and_then(named_profile),
         home,
     )
 }
 
+/// Upstream's `normalizeProfileName`
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/cli/profile-utils.ts#L5-L23>):
+/// `default` and a name it finds invalid are no profile.
+fn named_profile(raw: &str) -> Option<&str> {
+    const LONGEST: usize = 64;
+    let name = js_trim(raw);
+    let valid = name.len() <= LONGEST
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    (valid && !name.eq_ignore_ascii_case("default")).then_some(name)
+}
+
 const STATE_DIR_ENV: &str = "OPENCLAW_STATE_DIR";
+const PROFILE_ENV: &str = "OPENCLAW_PROFILE";
 const HOME_ENV: &str = "OPENCLAW_HOME";
 const OS_HOME_ENV: &str = "HOME";
-const PROFILE_ENV: &str = "USERPROFILE";
+const OS_PROFILE_ENV: &str = "USERPROFILE";
 
 /// Pure core for [`openclaw_state_dir`] — inputs injected so the precedence is
 /// unit-testable without env mutation.
 fn resolve_openclaw_state_dir(
     state_dir_env: Option<PathBuf>,
+    profile: Option<&str>,
     effective_home: Option<PathBuf>,
 ) -> Result<PathBuf> {
     if let Some(d) = state_dir_env {
         return Ok(d);
     }
     let home = effective_home.ok_or_else(|| {
-        let inputs = [STATE_DIR_ENV, HOME_ENV, OS_HOME_ENV, PROFILE_ENV];
+        let inputs = [STATE_DIR_ENV, HOME_ENV, OS_HOME_ENV, OS_PROFILE_ENV];
         io::home_unset("OpenClaw's home", &inputs.join("/"))
     })?;
-    Ok(home.join(STATE_DIR))
+    Ok(home.join(match profile {
+        Some(name) => format!("{STATE_DIR}-{name}"),
+        None => STATE_DIR.to_string(),
+    }))
 }
 
 /// OpenClaw's effective home, its `resolveEffectiveHomeDir`
@@ -114,7 +129,7 @@ fn os_home() -> Option<PathBuf> {
     use pixtuoid_core::platform::{path_env_trimmed, user_home_opt};
     resolve_os_home(
         path_env_trimmed(OS_HOME_ENV),
-        path_env_trimmed(PROFILE_ENV),
+        path_env_trimmed(OS_PROFILE_ENV),
         user_home_opt,
     )
 }
@@ -198,13 +213,9 @@ fn render_plugin(hook_path: &str) -> Result<String> {
     crate::install::merge::bake_hook_path(PLUGIN_TEMPLATE, hook_path, "openclaw")
 }
 
-/// The advice the JSON5 refusal and the schema notes point at.
-const OWNER_CLI_ADVICE: &str = "register it with OpenClaw's own CLI instead: \
-     `openclaw plugins install --link <dir>` + `openclaw plugins enable pixtuoid`, \
-     then set plugins.entries.pixtuoid.hooks.allowConversationAccess = true";
-
-/// OpenClaw's config-include key — its presence means the EFFECTIVE `plugins`
-/// block may not be the one in this document.
+/// OpenClaw's config-include key
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/includes.ts#L16>): its
+/// presence means the EFFECTIVE `plugins` block may not be the one in this document.
 const INCLUDE_KEY: &str = "$include";
 
 /// The key upstream compares every `allow`, `deny` and `entries` id by
@@ -304,16 +315,16 @@ fn contains_include(v: &Value) -> bool {
 /// Our read→merge→write round-trip re-serializes through
 /// `serde_json`, which cannot represent any of that: parsing it would mean silently
 /// DELETING the user's comments on their next `connect`. So a non-strict document
-/// is refused with the owner-CLI path instead of being rewritten. Upstream's own
-/// `openclaw config patch` re-serializes strict and loses them too — measured, so
-/// don't re-propose it as the fix without re-measuring. Pinned by
-/// `merge_refuses_a_json5_document_instead_of_dropping_its_comments`.
+/// is refused instead of being rewritten, and the refusal names no OpenClaw command:
+/// each one drops the comments too
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/docs/cli/config.md?plain=1#L698>).
+/// Pinned by `merge_refuses_a_json5_document_instead_of_dropping_its_comments`.
 fn parse_for_merge(content: &str) -> Result<Value> {
     parse_json_or_empty(content).map_err(|e| {
         anyhow!(
             "openclaw.json is not strict JSON ({}). OpenClaw parses it as JSON5, so \
              comments/trailing commas/single quotes are legal there and pixtuoid will not \
-             rewrite the file rather than drop them — {OWNER_CLI_ADVICE}",
+             rewrite the file rather than drop them — make it strict JSON, then try again",
             e.root_cause()
         )
     })
@@ -366,7 +377,7 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
         // `plugins enable` does, keeping each setting: the other spellings first (it
         // sorts those by `localeCompare`, file order here), ours last
         // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/toggle-config.ts#L18-L35),
-        // then the fields we write.
+        // then the field we write.
         let mut entry = json!({});
         let spellings = entries
             .iter()
@@ -374,10 +385,15 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
         for (_, v) in spellings.chain(entries.get_key_value(PLUGIN_ID)) {
             merge_deep(&mut entry, v.clone());
         }
-        merge_deep(
-            &mut entry,
-            json!({ "enabled": true, "hooks": { "allowConversationAccess": true } }),
-        );
+        merge_deep(&mut entry, json!({ "enabled": true }));
+        // An older pixtuoid granted its plugin the user's conversations, which no event
+        // it registers now needs.
+        if let Some(entry) = entry.as_object_mut()
+            && let Some(hooks) = entry.get_mut("hooks").and_then(Value::as_object_mut)
+            && hooks.shift_remove("allowConversationAccess").is_some()
+        {
+            prune_empty(entry, "hooks");
+        }
         entries.retain(|k, _| k == PLUGIN_ID || !is_plugin_id(k));
         entries.insert(PLUGIN_ID.to_string(), entry);
 
@@ -398,8 +414,7 @@ pub(crate) fn merge_install(content: &str, _hook_cmd: &str) -> Result<MergeOutco
     })
 }
 
-/// Remove our registration, revoking the conversation-access grant with it. A
-/// foreign plugin's entries/paths survive.
+/// Remove our registration. A foreign plugin's entries/paths survive.
 pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
     let dir = plugin_dir()?;
     let mut root = parse_for_merge(content)?;
@@ -421,7 +436,7 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
         }
         if let Some(entries) = plugins.get_mut("entries").and_then(Value::as_object_mut) {
             let was = entries.len();
-            // Every spelling, as each is our entry upstream and may hold the grant.
+            // Every spelling, as each is our entry upstream.
             entries.retain(|k, _| !is_plugin_id(k));
             removed |= entries.len() != was;
         }
@@ -485,10 +500,8 @@ fn restart_step(root: &Value) -> Option<&'static str> {
     // and reads every `gateway.reload.mode` but `off` as `hybrid`
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/gateway/config-reload-settings.ts#L8),
     // so only `off` leaves a RUNNING gateway without pixtuoid's config changes.
-    (root["gateway"]["reload"]["mode"] == "off").then_some(
-        "openclaw.json `gateway.reload.mode = \"off\"`: a RUNNING gateway applies pixtuoid's \
-         changes only when restarted (`openclaw gateway restart`)",
-    )
+    (root["gateway"]["reload"]["mode"] == "off")
+        .then_some("`gateway.reload.mode = \"off\"`: changes wait for `openclaw gateway restart`")
 }
 
 /// Install-schema check — the "silent-dead source" detector. The shim path lives
@@ -499,13 +512,14 @@ fn restart_step(root: &Value) -> Option<&'static str> {
 pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaParse {
     use crate::install::verify::{SchemaParse, ShimRef};
     let Ok(root) = serde_json::from_str::<Value>(content) else {
-        // NOT "broken": OpenClaw reads this as JSON5, so a document our strict parser
-        // rejects may be loading fine.
+        // NOT "broken": OpenClaw may load a document our strict parser rejects, as
+        // `parse_for_merge`'s doc cites.
         return SchemaParse {
-            notes: vec![format!(
+            notes: vec![
                 "openclaw.json is not strict JSON (OpenClaw reads it as JSON5), so pixtuoid \
-                 cannot verify the plugin registration — {OWNER_CLI_ADVICE}"
-            )],
+                 cannot verify the plugin registration"
+                    .into(),
+            ],
             ..Default::default()
         };
     };
@@ -534,13 +548,6 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
     let mut notes = Vec::new();
     if entry["enabled"] != json!(true) {
         issues.push("the pixtuoid openclaw plugin is installed but disabled".into());
-    }
-    if entry["hooks"]["allowConversationAccess"] != json!(true) {
-        issues.push(
-            "openclaw.json `plugins.entries.pixtuoid.hooks.allowConversationAccess` is not true \
-             — the gateway fires no run hooks, so the lobster never shows running"
-                .into(),
-        );
     }
     // Gates the WHOLE plugin system upstream
     // (https://github.com/openclaw/openclaw/blob/v2026.11.3/src/plugins/config-activation-shared.ts#L92-L94),
@@ -655,10 +662,45 @@ mod tests {
 
     #[test]
     fn openclaw_state_dir_override_wins_outright() {
-        let p =
-            resolve_openclaw_state_dir(Some("/custom/state".into()), Some("/ignored/home".into()))
-                .unwrap();
+        let p = resolve_openclaw_state_dir(
+            Some("/custom/state".into()),
+            None,
+            Some("/ignored/home".into()),
+        )
+        .unwrap();
         assert_eq!(p, PathBuf::from("/custom/state"));
+    }
+
+    #[test]
+    fn a_named_profile_has_a_state_dir_of_its_own() {
+        let home = Path::new("/home/u");
+        let longest = "a".repeat(64);
+        let suffixed = format!(".openclaw-{longest}");
+        for (profile, dir) in [
+            ("work", ".openclaw-work"),
+            (" Work_2 ", ".openclaw-Work_2"),
+            (&longest, &suffixed),
+            (&"a".repeat(65), ".openclaw"),
+            ("", ".openclaw"),
+            ("Default", ".openclaw"),
+            ("-work", ".openclaw"),
+            ("../work", ".openclaw"),
+        ] {
+            let state = temp_env::with_vars(
+                [
+                    ("HOME", Some(home.as_os_str())),
+                    ("OPENCLAW_HOME", None),
+                    ("OPENCLAW_STATE_DIR", None),
+                    ("OPENCLAW_PROFILE", Some(std::ffi::OsStr::new(profile))),
+                ],
+                openclaw_state_dir,
+            );
+            assert_eq!(state.unwrap(), home.join(dir), "{profile:?}");
+        }
+        let state = temp_env::with_var("OPENCLAW_PROFILE", Some("work"), || {
+            in_state_dir(openclaw_state_dir)
+        });
+        assert_eq!(state.unwrap(), Path::new(STATE));
     }
 
     #[test]
@@ -747,6 +789,7 @@ mod tests {
                     ("USERPROFILE", None),
                     ("OPENCLAW_HOME", openclaw_home),
                     ("OPENCLAW_STATE_DIR", None),
+                    ("OPENCLAW_PROFILE", None),
                     ("OPENCLAW_CONFIG_PATH", None),
                 ],
                 || {
@@ -788,7 +831,7 @@ mod tests {
         let home = tempfile::tempdir().expect("temp home");
         std::fs::create_dir(home.path().join(".clawdbot")).expect("a leftover pre-rename dir");
         assert_eq!(
-            resolve_openclaw_state_dir(None, Some(home.path().to_path_buf())).unwrap(),
+            resolve_openclaw_state_dir(None, None, Some(home.path().to_path_buf())).unwrap(),
             home.path().join(".openclaw"),
             "upstream's resolveStateDir never falls back to .clawdbot"
         );
@@ -809,6 +852,7 @@ mod tests {
                 ("USERPROFILE", None),
                 ("OPENCLAW_HOME", None),
                 ("OPENCLAW_STATE_DIR", None),
+                ("OPENCLAW_PROFILE", None),
                 ("OPENCLAW_CONFIG_PATH", Some(custom)),
             ],
             || assert_eq!(default_config_path().unwrap(), PathBuf::from(custom)),
@@ -819,6 +863,7 @@ mod tests {
                 ("USERPROFILE", None),
                 ("OPENCLAW_HOME", None),
                 ("OPENCLAW_STATE_DIR", None),
+                ("OPENCLAW_PROFILE", None),
                 ("OPENCLAW_CONFIG_PATH", None),
             ],
             || assert_eq!(default_config_path().unwrap(), state.join("openclaw.json")),
@@ -848,7 +893,7 @@ mod tests {
     fn an_unresolved_home_names_exactly_what_this_platform_reads() {
         let read = ["OPENCLAW_STATE_DIR", "OPENCLAW_HOME", "HOME", "USERPROFILE"];
         assert_eq!(
-            resolve_openclaw_state_dir(None, None)
+            resolve_openclaw_state_dir(None, None, None)
                 .unwrap_err()
                 .to_string(),
             io::home_unset("OpenClaw's home", &read.join("/")).to_string()
@@ -862,7 +907,8 @@ mod tests {
     fn every_registered_openclaw_event_decodes_to_its_gateway() {
         use pixtuoid_core::source::openclaw::decode_openclaw_hook_payload;
         for ev in OPENCLAW_EVENTS {
-            let payload = json!({ "type": ev, "gatewayPort": 18789 });
+            let payload =
+                json!({ "type": ev, "gatewayPort": 18789, "runId": "r", "phase": "start" });
             let decoded = decode_openclaw_hook_payload(payload.as_object().unwrap()).unwrap();
             assert!(
                 !decoded.updates.is_empty(),
@@ -928,17 +974,14 @@ mod tests {
     }
 
     #[test]
-    fn merge_install_adds_load_path_enabled_and_the_grant() {
+    fn merge_install_registers_the_plugin_dir_and_enables_it() {
         in_state_dir(|| {
             let out = merge_install("{}", "/opt/bin/pixtuoid-hook").unwrap();
             assert!(out.changed);
             let v: Value = serde_json::from_str(&out.content).unwrap();
-            let entry = &v["plugins"]["entries"]["pixtuoid"];
-            assert_eq!(entry["enabled"], json!(true));
             assert_eq!(
-                entry["hooks"]["allowConversationAccess"],
-                json!(true),
-                "the running-tell grant"
+                v["plugins"]["entries"],
+                json!({ PLUGIN_ID: { "enabled": true } })
             );
             let ours = Path::new(STATE).join("plugins").join(PLUGIN_ID);
             assert_eq!(
@@ -1159,7 +1202,7 @@ mod tests {
                 v["plugins"]["entries"],
                 json!({
                     "anthropic": { "enabled": true },
-                    PLUGIN_ID: { "enabled": true, "hooks": { "allowConversationAccess": true } },
+                    PLUGIN_ID: { "enabled": true },
                 }),
                 "install leaves ONE entry upstream reads as ours, so none overrides it"
             );
@@ -1188,7 +1231,7 @@ mod tests {
             assert_eq!(
                 v["plugins"]["entries"],
                 json!({ "anthropic": { "enabled": true } }),
-                "every spelling of our entry goes, and its grant with it"
+                "every spelling of our entry goes"
             );
         });
     }
@@ -1199,7 +1242,7 @@ mod tests {
             let input = json!({ "plugins": { "entries": {
                 "pixtuoid": { "enabled": false, "config": { "mode": "ours" } },
                 "Pixtuoid": {
-                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": false },
+                    "hooks": { "timeoutMs": 5000 },
                     "config": { "mode": "alias", "extra": 1 },
                 },
             } } });
@@ -1209,18 +1252,41 @@ mod tests {
                 v["plugins"]["entries"],
                 json!({ PLUGIN_ID: {
                     "enabled": true,
-                    "hooks": { "timeoutMs": 5000, "allowConversationAccess": true },
+                    "hooks": { "timeoutMs": 5000 },
                     "config": { "mode": "ours", "extra": 1 },
                 } }),
-                "every spelling's settings survive, ours winning, then our own fields"
+                "every spelling's settings survive, ours winning, then our own field"
             );
+        });
+    }
+
+    #[test]
+    fn connect_takes_back_the_grant_an_older_pixtuoid_wrote() {
+        in_state_dir(|| {
+            for (hooks, kept) in [
+                (
+                    json!({ "allowConversationAccess": true }),
+                    json!({ "enabled": true }),
+                ),
+                (
+                    json!({ "timeoutMs": 5000, "allowConversationAccess": true }),
+                    json!({ "enabled": true, "hooks": { "timeoutMs": 5000 } }),
+                ),
+            ] {
+                let connected = merge_install("{}", "").unwrap();
+                let mut older: Value = serde_json::from_str(&connected.content).unwrap();
+                older["plugins"]["entries"][PLUGIN_ID]["hooks"] = hooks;
+                let out = merge_install(&older.to_string(), "").unwrap();
+                let v: Value = serde_json::from_str(&out.content).unwrap();
+                assert_eq!(v["plugins"]["entries"][PLUGIN_ID], kept);
+            }
         });
     }
 
     /// A JSON5 config is no break alone, but a connect can't repair the rest of a
     /// broken install in it.
     #[test]
-    fn a_broken_install_in_a_json5_config_is_repaired_through_openclaw() {
+    fn a_broken_install_in_a_json5_config_is_repaired_by_hand() {
         in_state_dir(|| {
             let shim = std::env::current_exe().unwrap();
             let tmp = tempfile::TempDir::new().unwrap();
@@ -1244,7 +1310,6 @@ mod tests {
             );
             let refusal = merge_install(json5, "").unwrap_err();
             assert_eq!(v.by_hand, [format!("a connect fails: {refusal}")]);
-            assert!(v.by_hand[0].ends_with(OWNER_CLI_ADVICE), "{v:?}");
             assert_eq!(v.repair(), crate::install::verify::Repair::ByHand);
         });
     }
@@ -1283,16 +1348,6 @@ mod tests {
             assert_eq!(
                 with(&|v| v["plugins"]["entries"] = json!({})).issues,
                 ["the pixtuoid plugin entry is missing from openclaw.json"]
-            );
-
-            let verdict = with(&|v| v["plugins"]["entries"]["pixtuoid"]["hooks"] = json!({}));
-            assert!(
-                verdict
-                    .issues
-                    .iter()
-                    .any(|i| i.contains("allowConversationAccess")),
-                "the grant we write must be verified: {:?}",
-                verdict.issues
             );
 
             let verdict = with(&|v| v["plugins"]["enabled"] = json!(false));
@@ -1432,7 +1487,7 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_revokes_the_grant_but_keeps_foreign_entries() {
+    fn uninstall_removes_our_entry_but_keeps_foreign_ones() {
         in_state_dir(|| {
             let installed = merge_install(
                 r#"{"plugins":{"entries":{"anthropic":{"enabled":true}}}}"#,
@@ -1444,12 +1499,12 @@ mod tests {
             let v: Value = serde_json::from_str(&removed.content).unwrap();
             assert!(
                 v["plugins"]["entries"].get("pixtuoid").is_none(),
-                "our entry (incl. the conversation-access grant) is revoked"
+                "our entry is gone"
             );
             assert_eq!(
                 v["plugins"]["entries"]["anthropic"]["enabled"],
                 json!(true),
-                "a foreign plugin's grant survives"
+                "a foreign plugin's entry survives"
             );
             // `load.paths` held ONLY ours, so the uninstall prunes the emptied array
             // (and its `load` container) — either shape satisfies "our path removed".
@@ -1635,8 +1690,9 @@ mod tests {
             ] {
                 let msg = err.to_string();
                 assert!(
-                    msg.contains("not strict JSON") && msg.contains("openclaw plugins install"),
-                    "the refusal must name the reason AND the owner CLI: {msg}"
+                    msg.contains("not strict JSON")
+                        && msg.ends_with("make it strict JSON, then try again"),
+                    "the refusal must name the reason AND the step that works: {msg}"
                 );
             }
         });

@@ -1,8 +1,7 @@
 //! The connection-gate functional core — the pure heart of `reducer_task`'s
 //! event/presence/sweep loop. `driver.rs::reducer_task` is the thin imperative
 //! shell that wires the tokio channels to these functions; nothing here touches
-//! IO, tokio, or the clock (`now` is a parameter), so the gate decision itself
-//! is measured and mutation-checked rather than living in the excluded shell.
+//! IO, tokio, or the clock (`now` is a parameter), so a test needs no runtime.
 
 use std::collections::HashSet;
 use std::time::SystemTime;
@@ -60,12 +59,13 @@ pub(crate) fn reconcile_sweep_tick(
     reducer: &mut Reducer,
     scene: &mut SceneState,
     connected: &ConnectedSources,
+    alive: impl Fn(i32) -> bool,
     now: SystemTime,
 ) {
     let cur = connected.snapshot();
     reducer.reconcile_connected(scene, &cur, now);
     reducer.tick(scene, now);
-    daemon::sweep_registered(scene, now, |source| connected.is_connected(source));
+    daemon::sweep_registered(scene, now, |source| connected.is_connected(source), alive);
 }
 
 /// `Applied` carries the gateway pid the shell should arm the abrupt-down exit
@@ -162,7 +162,13 @@ mod tests {
             );
         }
         let gated = scene.agents.len();
-        reconcile_sweep_tick(&mut reducer, &mut scene, &sources(connected_at_sweep), now);
+        reconcile_sweep_tick(
+            &mut reducer,
+            &mut scene,
+            &sources(connected_at_sweep),
+            |_| true,
+            now,
+        );
         let live = scene
             .agents
             .values()
@@ -312,7 +318,7 @@ mod tests {
         let now = SystemTime::now();
         let yesterday = utc_day(now).yesterday().expect("a date");
         scene.today = Some(pixtuoid_core::state::Today::new(yesterday, 1, 1));
-        reconcile_sweep_tick(&mut reducer, &mut scene, &cs, now);
+        reconcile_sweep_tick(&mut reducer, &mut scene, &cs, |_| true, now);
         assert_eq!(scene.today, None);
     }
 
@@ -522,6 +528,26 @@ mod tests {
         assert_eq!(run.gateway(), &stopped);
     }
 
+    /// Between turns a gateway can go hours without sending anything.
+    #[test]
+    fn an_hour_of_silence_takes_down_only_a_gateway_whose_process_is_gone() {
+        use pixtuoid_core::state::DaemonState;
+
+        let (start, pid) = recorded(&openclaw_clean_stop(), "gateway_start");
+        let mut run = PresenceRun::new();
+        run.line(&start, at_ms(0));
+        for (runs, shown) in [(true, DaemonState::Idle), (false, DaemonState::Down)] {
+            reconcile_sweep_tick(
+                &mut Reducer::new(),
+                &mut run.scene,
+                &run.connected,
+                |asked| runs && asked == pid,
+                at_ms(60 * 60 * 1_000),
+            );
+            assert_eq!(run.gateway().display_state(), shown, "runs: {runs}");
+        }
+    }
+
     /// The Sources panel walked the gateway out while it kept serving; its next
     /// session brings it back with its pid adopted, so its death takes it down.
     #[test]
@@ -535,7 +561,7 @@ mod tests {
         run.line(&start, at_ms(0));
         let mut reducer = Reducer::new();
         let off = ConnectedSources::new(HashSet::new());
-        reconcile_sweep_tick(&mut reducer, &mut run.scene, &off, at_ms(1_000));
+        reconcile_sweep_tick(&mut reducer, &mut run.scene, &off, |_| true, at_ms(1_000));
         assert_eq!(run.gateway().display_state(), DaemonState::Down);
         run.line(&session, at_ms(2_000));
         assert_eq!(

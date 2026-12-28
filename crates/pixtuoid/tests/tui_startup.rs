@@ -1,9 +1,11 @@
-//! The TUI's startup on a real pty, with this test playing the terminal: what
-//! only a terminal answering the startup queries shows.
+//! The TUI on a real pty, with this test playing the terminal: it answers the
+//! startup queries, types and pastes.
 #![cfg(unix)]
 
-use std::io::{Read, Write};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::BTreeSet;
+use std::io::{ErrorKind, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -14,11 +16,16 @@ mod common;
 /// Each startup query the terminal answers, with the reply of a truecolor
 /// terminal that keeps synchronized output (DECRQSS, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Device-Control-functions>;
 /// DECRQM and DA1, <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_>).
-/// The SGR reply's text ends in `m`, the office's mute key.
-const ANSWERS: [(&[u8], &[u8]); 3] = [
+/// The SGR reply's text ends in `m`, the office's mute key. The last is the
+/// end of the graphics probe, which kitty's replies answer.
+const ANSWERS: [(&[u8], &[u8]); 4] = [
     (b"\x1bP$qm\x1b\\", b"\x1bP1$r0;48;2;1;2;3m\x1b\\"),
     (b"\x1b[?2026$p", b"\x1b[?2026;2$y"),
     (b"\x1b[c", b"\x1b[?62;22c"),
+    (
+        b"\x1b[5n",
+        b"\x1bP>|kitty(0.51.1)\x1b\\\x1b_Gi=31;OK\x1b\\\x1b[6;41;17t\x1b[0n",
+    ),
 ];
 /// [`ANSWERS`]' rows.
 const DECRQSS: usize = 0;
@@ -27,10 +34,28 @@ const DA1: usize = 2;
 /// How far the terminal is: each reply lands this long after its query. Slower
 /// than a terrestrial round trip, the slow link the query budget is sized for.
 const LINK_RTT: Duration = Duration::from_millis(500);
-/// crossterm's `EnterAlternateScreen`: the startup is past its queries.
+/// Of one length, so that the reader's `tail` holds any that a read cuts.
+type ModeSequence = [u8; 8];
+/// crossterm's `EnterAlternateScreen` and `LeaveAlternateScreen`, around each
+/// query and around the office.
 const ALT_SCREEN: &[u8] = b"\x1b[?1049h";
-/// crossterm's `LeaveAlternateScreen`, which only the office's teardown writes.
-const LEFT_ALT_SCREEN: &[u8] = b"\x1b[?1049l";
+const LEFT_ALT_SCREEN: &ModeSequence = b"\x1b[?1049l";
+/// The first of crossterm's `EnableMouseCapture`, which only the office's setup
+/// writes: the startup is past its queries.
+const MOUSE_SET: &[u8] = b"\x1b[?1000h";
+/// `tui`'s `BEGIN_SYNC` and `END_SYNC`, which the office writes only around a
+/// frame until it quits.
+const FRAME: &ModeSequence = b"\x1b[?2026h";
+const FRAME_END: &ModeSequence = b"\x1b[?2026l";
+// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Bracketed-Paste-Mode>
+const PASTE_SET: &ModeSequence = b"\x1b[?2004h";
+const PASTE_RESET: &ModeSequence = b"\x1b[?2004l";
+const PASTE_START: &[u8] = b"\x1b[200~";
+const PASTE_END: &[u8] = b"\x1b[201~";
+// <https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-FocusIn_FocusOut>
+const FOCUS_SET: &ModeSequence = b"\x1b[?1004h";
+const FOCUS_RESET: &ModeSequence = b"\x1b[?1004l";
+const FOCUS_IN: &[u8] = b"\x1b[I";
 /// A size the office lays out in.
 const SIZE: PtySize = PtySize {
     rows: 40,
@@ -38,7 +63,8 @@ const SIZE: PtySize = PtySize {
     pixel_width: 0,
     pixel_height: 0,
 };
-/// How long the office may take to start, and to exit once told to.
+/// How long the office may take to start and to exit once told to, and `doctor`
+/// to report.
 const BUDGET: Duration = Duration::from_secs(20);
 /// How long a typed `q` gets to quit the office before it is typed again: one
 /// typed before the office reads input is discarded with what the startup left.
@@ -56,6 +82,8 @@ struct Seen {
     /// Replies not yet sent.
     pending: usize,
     started: bool,
+    painted: bool,
+    bracketed_paste: bool,
 }
 
 /// What a run of the office showed.
@@ -110,16 +138,50 @@ fn seed_config(home: &std::path::Path) -> (std::path::PathBuf, String) {
     (config, seeded)
 }
 
+/// `run`, for a pty to start.
+fn on_pty(run: &std::process::Command) -> CommandBuilder {
+    let mut on_pty = CommandBuilder::new(run.get_program());
+    on_pty.args(run.get_args());
+    on_pty.env_clear();
+    for (key, value) in run.get_envs() {
+        if let Some(value) = value {
+            on_pty.env(key, value);
+        }
+    }
+    on_pty
+}
+
+/// What `out` writes to the terminal's normal screen: all but what stands
+/// between [`ALT_SCREEN`] and [`LEFT_ALT_SCREEN`].
+fn on_the_normal_screen(mut out: &[u8]) -> Vec<u8> {
+    let at = |bytes: &[u8], mark: &[u8]| bytes.windows(mark.len()).position(|w| w == mark);
+    let mut normal = Vec::new();
+    while let Some(entered) = at(out, ALT_SCREEN) {
+        normal.extend_from_slice(&out[..entered]);
+        out = &out[entered..];
+        out = at(out, LEFT_ALT_SCREEN).map_or(&[], |left| &out[left + LEFT_ALT_SCREEN.len()..]);
+    }
+    normal.extend_from_slice(out);
+    normal
+}
+
 /// The office running on a pty, this test its terminal.
 struct Office {
-    child: Reaped,
-    master: Box<dyn portable_pty::MasterPty + Send>,
     /// What the terminal types: when, the bytes, and whether they answer a query.
     send: mpsc::Sender<(Instant, Vec<u8>, bool)>,
+    master: Box<dyn portable_pty::MasterPty + Send>,
+    /// After the terminal, so it drops after it: it leads its session, and on
+    /// macOS such a process can't end before the terminal reads what it wrote
+    /// or closes
+    /// (<https://github.com/apple-oss-distributions/xnu/blob/f6217f891ac0bb64f3d375211650a4c1ff8ca1ea/bsd/kern/kern_exit.c#L2296-L2330>).
+    child: Reaped,
     seen: Arc<Mutex<Seen>>,
+    /// Whether the terminal reads no more: its pty closed, or it `stalled`.
     closed: Arc<AtomicBool>,
+    /// Set, the terminal stops reading at its next read, its pty still open.
+    stalled: Arc<AtomicBool>,
     /// Every byte the office has written.
-    wrote: Arc<AtomicUsize>,
+    wrote: Arc<Mutex<Vec<u8>>>,
     /// Whether it has left the alternate screen.
     left: Arc<AtomicBool>,
     scanner: std::thread::JoinHandle<()>,
@@ -130,21 +192,17 @@ impl Office {
     /// Start `run` (an [`common::isolated`] `run`) on a pty whose terminal
     /// replies with `answer`, each reply `link_rtt` after its query, in order,
     /// and wait until the office is past its queries and every reply is in.
-    /// Over ssh, where the graphics probe isn't asked: the truecolor and sync
-    /// queries are the whole startup.
+    /// Over ssh, where a `run` that names no look doesn't ask for graphics: the
+    /// truecolor and sync queries are its whole startup.
     fn start(mut run: std::process::Command, link_rtt: Duration, answer: Answer) -> Self {
         run.env("TERM", "xterm-256color")
             .env("SSH_CONNECTION", "10.0.0.2 51234 10.0.0.1 22");
-        let mut on_pty = CommandBuilder::new(run.get_program());
-        on_pty.args(run.get_args());
-        on_pty.env_clear();
-        for (key, value) in run.get_envs() {
-            if let Some(value) = value {
-                on_pty.env(key, value);
-            }
-        }
         let pty = NativePtySystem::default().openpty(SIZE).expect("openpty");
-        let child = Reaped(pty.slave.spawn_command(on_pty).expect("spawn pixtuoid run"));
+        let child = Reaped(
+            pty.slave
+                .spawn_command(on_pty(&run))
+                .expect("spawn pixtuoid run"),
+        );
         drop(pty.slave);
 
         let seen = Arc::new(Mutex::new(Seen::default()));
@@ -170,13 +228,15 @@ impl Office {
         };
         let mut reader = pty.master.try_clone_reader().expect("pty reader");
         let closed = Arc::new(AtomicBool::new(false));
-        let wrote = Arc::new(AtomicUsize::new(0));
+        let stalled = Arc::new(AtomicBool::new(false));
+        let wrote = Arc::new(Mutex::new(Vec::new()));
         let left = Arc::new(AtomicBool::new(false));
         let scanner = {
-            let (seen, send, closed, wrote, left) = (
+            let (seen, send, closed, stalled, wrote, left) = (
                 Arc::clone(&seen),
                 send.clone(),
                 Arc::clone(&closed),
+                Arc::clone(&stalled),
                 Arc::clone(&wrote),
                 Arc::clone(&left),
             );
@@ -185,17 +245,25 @@ impl Office {
                 // The last bytes of the read before, so a sequence a read cuts is
                 // still seen.
                 let mut tail = Vec::new();
-                while let Ok(n @ 1..) = reader.read(&mut chunk) {
-                    wrote.fetch_add(n, Ordering::Relaxed);
+                while !stalled.load(Ordering::Relaxed)
+                    && let Ok(n @ 1..) = reader.read(&mut chunk)
+                {
+                    wrote.lock().expect("wrote").extend_from_slice(&chunk[..n]);
                     tail.extend_from_slice(&chunk[..n]);
-                    if tail
-                        .windows(LEFT_ALT_SCREEN.len())
-                        .any(|w| w == LEFT_ALT_SCREEN)
-                    {
-                        left.store(true, Ordering::Relaxed);
-                    }
-                    tail.drain(..tail.len().saturating_sub(LEFT_ALT_SCREEN.len()));
-                    if seen.lock().expect("seen").started {
+                    let last = |seq: &ModeSequence| tail.windows(seq.len()).rposition(|w| w == seq);
+                    let left_alt = last(LEFT_ALT_SCREEN).is_some();
+                    let (set, reset) = (last(PASTE_SET), last(PASTE_RESET));
+                    let started = {
+                        let mut s = seen.lock().expect("seen");
+                        s.painted |= last(FRAME).is_some();
+                        if set != reset {
+                            s.bracketed_paste = set > reset;
+                        }
+                        s.started
+                    };
+                    tail.drain(..tail.len().saturating_sub(size_of::<ModeSequence>()));
+                    if started {
+                        left.fetch_or(left_alt, Ordering::Relaxed);
                         continue;
                     }
                     out.extend_from_slice(&chunk[..n]);
@@ -206,7 +274,7 @@ impl Office {
                         let _ = send.send((Instant::now() + link_rtt, answer(row), true));
                         scanned += end;
                     }
-                    if out.windows(ALT_SCREEN.len()).any(|w| w == ALT_SCREEN) {
+                    if out.windows(MOUSE_SET.len()).any(|w| w == MOUSE_SET) {
                         seen.lock().expect("seen").started = true;
                     }
                 }
@@ -224,6 +292,7 @@ impl Office {
             send,
             seen,
             closed,
+            stalled,
             wrote,
             left,
             scanner,
@@ -248,6 +317,18 @@ impl Office {
             }
             assert!(Instant::now() < deadline, "timed out waiting for {what}");
         }
+    }
+
+    /// A terminal brackets a paste only while the office asks.
+    fn paste(&self, text: &[u8]) {
+        let bytes = if self.seen.lock().expect("seen").bracketed_paste {
+            [PASTE_START, text, PASTE_END].concat()
+        } else {
+            text.to_vec()
+        };
+        self.send
+            .send((Instant::now(), bytes, false))
+            .expect("paste");
     }
 
     /// How the office ended, once it has.
@@ -346,13 +427,13 @@ fn a_hung_connect_leaves_the_office_live_and_a_quit_takes_its_cli() {
             "its hooks, written first"
         );
 
-        let painted = office.wrote.load(Ordering::Relaxed);
+        let painted = office.wrote.lock().expect("wrote").len();
         office
             .master
             .resize(PtySize { cols: 100, ..SIZE })
             .expect("resize");
         wait_for("a repaint while the CLI hangs", || {
-            office.wrote.load(Ordering::Relaxed) > painted
+            office.wrote.lock().expect("wrote").len() > painted
         });
 
         let quit_at = Instant::now();
@@ -402,6 +483,61 @@ fn a_hung_connect_leaves_the_office_live_and_a_quit_takes_its_cli() {
             "the office ended on its alternate screen"
         );
     }
+}
+
+/// A quit signal ends the office, its terminal out of raw mode, though the
+/// terminal reads no more, which holds a frame's write, and would the restore's
+/// at its exit (`run_tui`'s `quitting`).
+#[test]
+fn a_signal_ends_the_office_on_a_terminal_that_reads_no_more() {
+    let home = tempfile::tempdir().expect("home");
+    seed_config(home.path());
+    let office = common::isolated(&["run"], home.path());
+    let pid = home.path().join("office.pid");
+    // Under a shell, as from a prompt: leading the session itself, it couldn't
+    // end here on macOS ([`Office::child`]).
+    let mut run = std::process::Command::new("/bin/sh");
+    run.args(["-c", r#"sh -c 'echo $$ > "$0"; exec "$@"' "$@"; :"#, "sh"])
+        .arg(&pid)
+        .arg(office.get_program())
+        .args(office.get_args())
+        .envs((office.get_envs()).filter_map(|(key, value)| Some((key, value?))));
+    let office = Office::start(run, Duration::ZERO, reply);
+    office.stalled.store(true, Ordering::Relaxed);
+    wait_for("the terminal to stop reading", || {
+        office.closed.load(Ordering::Relaxed)
+    });
+    // Full, it holds the office's next write, a frame's or the restore's.
+    let mut pty = std::fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open(office.master.tty_name().expect("the pty's name"))
+        .expect("the office's side of the pty");
+    let mut full = || matches!(pty.write(&[0; 4096]), Err(e) if e.kind() == ErrorKind::WouldBlock);
+    // Twice: Linux makes room behind the write, as it moves the bytes to the
+    // reader's side
+    // (<https://github.com/torvalds/linux/blob/v6.17/drivers/tty/tty_buffer.c#L462-L505>).
+    wait_for("the terminal to fill up", || {
+        full() && {
+            std::thread::sleep(POLL);
+            full()
+        }
+    });
+
+    let out_of_raw = || {
+        let both = libc::ICANON | libc::ECHO;
+        let modes = office.master.get_termios().expect("the pty's modes");
+        modes.local_flags.bits() & both == both
+    };
+    assert!(!out_of_raw(), "premise: the office has its terminal raw");
+
+    let pid = std::fs::read_to_string(&pid).expect("its pid");
+    let pid = pid.trim().parse().expect("a pid");
+    // SAFETY: signals the office this test spawned, which its shell reaps.
+    let signal = |sig| unsafe { libc::kill(pid, sig) };
+    signal(libc::SIGTERM);
+    wait_for("the office to end on SIGTERM", || signal(0) != 0);
+    assert!(out_of_raw(), "the shell's terminal is left raw");
 }
 
 /// A terminal across a slow link answers the startup queries late, yet within
@@ -469,4 +605,186 @@ fn a_reply_that_outlives_its_probe_is_read_by_the_next_one() {
         [DECRQSS, DA1, DECRQM, DA1],
         "the sync query, asked after the truecolor one went unanswered"
     );
+}
+
+#[test]
+fn a_paste_never_reaches_the_office_as_keys() {
+    let home = tempfile::tempdir().expect("home");
+    let (config, seeded) = seed_config(home.path());
+    let run = common::isolated(&["run"], home.path());
+    let mut office = Office::start(run, Duration::ZERO, reply);
+    // Past the discard of what the startup left, so the paste is read.
+    wait_for("a frame", || office.seen.lock().expect("seen").painted);
+
+    office.paste(b"quit\r");
+    // Volume down: a key that unmutes would open the machine's sound device.
+    office
+        .send
+        .send((Instant::now(), b"-".to_vec(), false))
+        .expect("type");
+    wait_for("the volume typed after the paste to be saved", || {
+        assert!(
+            office.exited().is_none(),
+            "a pasted `q` reached the office as a key"
+        );
+        std::fs::read_to_string(&config).expect("config") != seeded
+    });
+
+    office.type_until(b"q", "the office to quit on q", |office| {
+        office.exited().is_some()
+    });
+    let seen = Arc::clone(&office.seen);
+    office.finish();
+    assert!(
+        !seen.lock().expect("seen").bracketed_paste,
+        "the office left bracketed paste set"
+    );
+}
+
+/// On the focus tmux reports, the office sends every picture again, though
+/// paused it changes none (`run_tui`'s `Event::FocusGained` says why). Outside
+/// tmux it asks for no such report.
+#[test]
+fn a_focus_regained_inside_tmux_sends_every_picture_again() {
+    for tmux in [true, false] {
+        let home = tempfile::tempdir().expect("home");
+        seed_config(home.path());
+        let mut run = common::isolated(&["run", "--look", "cutaway"], home.path());
+        if tmux {
+            run.env("TMUX", "/nowhere,1,0");
+        }
+        let mut office = Office::start(run, Duration::ZERO, reply);
+        // Whole, it has sent every picture, and what is typed is past the discard
+        // of what the startup left.
+        wait_for("a whole frame", || {
+            let wrote = office.wrote.lock().expect("wrote");
+            wrote.windows(FRAME_END.len()).any(|w| w == FRAME_END)
+        });
+        let pictures = |wrote: &[u8]| -> BTreeSet<String> {
+            let wrote = String::from_utf8_lossy(wrote);
+            let placed = wrote.split("a=T,U=1,i=").skip(1);
+            placed
+                .filter_map(|rest| Some(rest.split_once(',')?.0.to_string()))
+                .collect()
+        };
+        let (every, before) = {
+            let wrote = office.wrote.lock().expect("wrote");
+            (pictures(&wrote), wrote.len())
+        };
+        assert!(
+            !every.is_empty(),
+            "premise: it draws through kitty's images"
+        );
+        if tmux {
+            // Paused by the time the focus is read, so no picture comes of a
+            // change.
+            let typed = [b"p", FOCUS_IN].concat();
+            (office.send)
+                .send((Instant::now(), typed, false))
+                .expect("type");
+            wait_for("every picture again", || {
+                pictures(&office.wrote.lock().expect("wrote")[before..]).is_superset(&every)
+            });
+        }
+
+        office.type_until(b"q", "the office to quit on q", |office| {
+            office.exited().is_some()
+        });
+        let wrote = Arc::clone(&office.wrote);
+        office.finish();
+        let wrote = wrote.lock().expect("wrote");
+        let last = |seq: &ModeSequence| wrote.windows(seq.len()).rposition(|w| w == seq);
+        assert_eq!(last(FOCUS_SET).is_some(), tmux, "in tmux: {tmux}");
+        assert!(last(FOCUS_SET) < last(FOCUS_RESET), "in tmux: {tmux}");
+    }
+}
+
+/// The office reads its keys from its terminal when its stdin is something
+/// else, and when it is the terminal by the name macOS's kqueue can't watch.
+#[test]
+fn a_redirected_stdin_leaves_the_office_its_keys() {
+    for stdin in ["/dev/null", "/dev/tty"] {
+        let home = tempfile::tempdir().expect("home");
+        seed_config(home.path());
+        let run = common::isolated(&["run"], home.path());
+        let mut shell = std::process::Command::new("/bin/sh");
+        shell
+            .args(["-c", &format!("exec \"$0\" \"$@\" < {stdin}")])
+            .arg(run.get_program())
+            .args(run.get_args());
+        shell.envs(
+            run.get_envs()
+                .filter_map(|(key, value)| Some((key, value?))),
+        );
+        let mut office = Office::start(shell, Duration::ZERO, reply);
+        let mut status = None;
+        office.type_until(b"q", "the office to quit on q", |office| {
+            status = office.exited();
+            status.is_some()
+        });
+        office.finish();
+        let status = status.expect("the office quit");
+        assert!(status.success(), "stdin from {stdin}: {status:?}");
+    }
+}
+
+/// Apple's Terminal prints the text of a question it doesn't parse
+/// (<https://garrett.damore.org/2025/12/macos-terminal-still-missing-mark-apple.html>).
+/// This terminal answers nothing, so each question runs out its budget.
+#[test]
+fn a_question_the_terminal_prints_never_stays_on_the_normal_screen() {
+    let out = doctor_on_a_silent_terminal(&["doctor"], SIZE);
+    let normal = on_the_normal_screen(&out);
+    for question in [ANSWERS[DECRQSS].0, b"\x1b_Ga=q,"] {
+        let asked = question.escape_ascii();
+        let holds = |bytes: &[u8]| bytes.windows(question.len()).any(|w| w == question);
+        assert!(holds(&out), "doctor never asked {asked}");
+        assert!(!holds(&normal), "asked on the user's own screen: {asked}");
+    }
+    let normal = String::from_utf8_lossy(&normal);
+    assert!(
+        normal.contains("focus-jump"),
+        "the report stayed on the alternate screen: {normal}"
+    );
+}
+
+/// `--protocol` draws on a terminal that answers nothing, its cell read from
+/// the window's size.
+#[test]
+fn a_named_protocol_draws_on_a_terminal_that_answers_nothing() {
+    let size = PtySize {
+        pixel_width: SIZE.cols * 10,
+        pixel_height: SIZE.rows * 20,
+        ..SIZE
+    };
+    let out = doctor_on_a_silent_terminal(&["doctor", "--protocol", "kitty"], size);
+    let report = String::from_utf8_lossy(&out);
+    assert!(
+        report.contains("graphics: kitty (forced by --protocol) on a 10x20 cell"),
+        "{report}"
+    );
+}
+
+/// What `args`' doctor writes to a `size`d terminal that answers nothing.
+fn doctor_on_a_silent_terminal(args: &[&str], size: PtySize) -> Vec<u8> {
+    let home = tempfile::tempdir().expect("home");
+    let mut doctor = common::isolated(args, home.path());
+    doctor.env("TERM", "xterm-256color");
+    let pty = NativePtySystem::default().openpty(size).expect("openpty");
+    let mut reader = pty.master.try_clone_reader().expect("pty reader");
+    let (sent, received) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut out = Vec::new();
+        // A pty whose last writer left may end in an error, `out` kept.
+        let _ = reader.read_to_end(&mut out);
+        let _ = sent.send(out);
+    });
+    let _doctor = Reaped(
+        pty.slave
+            .spawn_command(on_pty(&doctor))
+            .expect("spawn pixtuoid doctor"),
+    );
+    drop(pty.slave);
+
+    received.recv_timeout(BUDGET).expect("doctor's output")
 }

@@ -149,8 +149,7 @@ fn codex_requests(run: &Run) -> Vec<Request> {
 }
 
 /// Whether `step`'s line is one the spec resolves `req` by: its call's end
-/// on either channel, its turn's Stop or end, the session's, or another
-/// turn's request, which replaces it.
+/// on either channel, its turn's Stop or end, or the session's.
 fn resolves(run: &Run, req: &Request, step: &Step) -> bool {
     let v = run.line(step);
     let call = req.call.as_str();
@@ -158,7 +157,6 @@ fn resolves(run: &Run, req: &Request, step: &Step) -> bool {
         Transport::Hook => match text(v, "/hook_event_name") {
             Some("PostToolUse") => text(v, "/tool_use_id") == Some(call),
             Some("Stop") => text(v, "/turn_id") == Some(req.turn.as_str()),
-            Some("PermissionRequest") => text(v, "/turn_id") != Some(req.turn.as_str()),
             Some("SessionEnd") => true,
             _ => false,
         },
@@ -211,7 +209,8 @@ fn a_request_stands_until_its_resolution(run: &Run, requests: &[Request], m: &Me
 }
 
 /// A top-level request is resolved once its call's rollout output applied in
-/// `m`'s order, unless a later request already stands in its place.
+/// `m`'s order. One with a later request raised by then is skipped, since the
+/// later one may stand in its place or beside it.
 fn a_top_level_request_resolves_by_its_calls_output(run: &Run, requests: &[Request], m: &Merged) {
     let raised = |line: usize| {
         m.steps.iter().position(|s| {
@@ -235,12 +234,12 @@ fn a_top_level_request_resolves_by_its_calls_output(run: &Run, requests: &[Reque
             .iter()
             .rposition(output)
             .unwrap_or_else(|| panic!("{}: no rollout output of {call}", run.name));
-        let replaced = requests
+        let followed = requests
             .iter()
             .filter(|later| later.line > req.line)
             .filter_map(|later| raised(later.line))
             .any(|at| at < last);
-        if replaced {
+        if followed {
             continue;
         }
         assert!(
@@ -373,6 +372,28 @@ fn a_code_mode_cell_s_gated_call_stands_until_its_resolution() {
         let requests = codex_requests(&run);
         run.each(|m| a_request_stands_until_its_resolution(&run, &requests, m));
     }
+}
+
+/// The default mode refuses a cell's question, and no line says so: the cell's
+/// next call shows its agent working.
+#[test]
+fn a_question_codex_refuses_in_a_cell_falls_at_the_cells_next_call() {
+    let run = Run::of("codex", "ask-refused-hermetic");
+    let calls: Vec<usize> = (run.hook_values.iter().enumerate())
+        .filter(|(_, v)| text(v, "/hook_event_name") == Some("PreToolUse"))
+        .map(|(line, _)| line)
+        .collect();
+    let [question, next] = calls[..] else {
+        panic!("{}: a question, then one call: {calls:?}", run.name);
+    };
+    run.each(|m| {
+        let after = |line: usize| {
+            let decoded = |s: &&Step| s.transport == Transport::Hook && s.line == line;
+            m.steps.iter().rfind(decoded).expect("its line decoded")
+        };
+        assert!(requires_action(after(question)), "{}: asked", run.name);
+        assert!(!requires_action(after(next)), "{}: refused", run.name);
+    });
 }
 
 /// Short of its root's end, nothing but its own turn's end walks a codex child
@@ -573,7 +594,7 @@ fn unkeyed(event: &AgentEvent) -> Vec<Unkeyed> {
         | AgentEvent::TurnNamed { .. }
         | AgentEvent::UserActionRequest { .. }
         | AgentEvent::UserActionResolved {
-            by: Resolution::Approved(_) | Resolution::Turn(_),
+            by: Resolution::Approved(_) | Resolution::Turn(_) | Resolution::Reviewer(_),
             ..
         }
         | AgentEvent::Usage { .. }

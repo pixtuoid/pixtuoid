@@ -26,11 +26,11 @@ use sink::AudioSink;
 use pixtuoid_scene::audio::bank::Synthesis;
 
 /// The volume keys' increment ([`VOLUME_UP`](crate::panels::keys::VOLUME_UP),
-/// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN)).
-pub(crate) const VOLUME_STEP: f32 = 0.05;
-/// How long the transient volume readout stays up after a nudge — also the
-/// volume-persist debounce window on both painters.
-pub(crate) const VOLUME_FLASH_MS: u128 = 1000;
+/// [`VOLUME_DOWN`](crate::panels::keys::VOLUME_DOWN)), in percent.
+pub(crate) const VOLUME_STEP: u8 = 5;
+/// How long the volume readout stays up after a nudge, and the warning of a
+/// missing output — also the volume-persist debounce window on both painters.
+pub(crate) const FLASH_MS: u128 = 1000;
 
 /// The two gestures both painters drive, decoded by the one
 /// [`dispatch_key`](crate::panels::dispatch_key) and applied by [`apply_audio_action`].
@@ -44,7 +44,8 @@ pub(crate) enum AudioAction {
 pub(crate) struct AudioUi {
     pub(crate) handle: AudioHandle,
     pub(crate) muted: bool,
-    pub(crate) volume: f32,
+    /// In percent: an f32 fraction would drift as it steps, and end above 0.
+    pub(crate) volume: u8,
 }
 
 /// What the caller persists after [`apply_audio_action`] — the side effects stay
@@ -69,7 +70,7 @@ pub(crate) fn apply_audio_action(
     st: &mut AudioUi,
     action: AudioAction,
     paused: bool,
-    respawn: impl FnOnce(&AudioHandle, f32),
+    respawn: impl FnOnce(&AudioHandle, u8),
 ) -> Persist {
     let mut persist = Persist {
         muted: false,
@@ -81,8 +82,11 @@ pub(crate) fn apply_audio_action(
             persist.muted = true;
         }
         AudioAction::Volume(up) => {
-            let delta = if up { VOLUME_STEP } else { -VOLUME_STEP };
-            st.volume = (st.volume + delta).clamp(0.0, 1.0);
+            st.volume = if up {
+                (st.volume + VOLUME_STEP).min(100)
+            } else {
+                st.volume.saturating_sub(VOLUME_STEP)
+            };
             if up && st.muted {
                 st.muted = false;
                 persist.muted = true;
@@ -109,6 +113,14 @@ pub(crate) struct AudioController {
     /// When the `♩ N%` readout was armed. Doubles as the debounce clock: the
     /// volume save is queued once this window elapses.
     flash_at: Option<std::time::Instant>,
+    /// When a frame first told of the audio thread's last end for want of an
+    /// output.
+    no_output_at: Option<std::time::Instant>,
+}
+
+/// Whether `at` is within [`FLASH_MS`] of `now`.
+fn flashing(at: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    at.is_some_and(|t| now.duration_since(t).as_millis() < FLASH_MS)
 }
 
 impl AudioController {
@@ -127,7 +139,7 @@ impl AudioController {
     pub(crate) fn new_with(
         cfg: crate::config::AudioConfig,
         saves: crate::panels::Saves,
-        respawn: impl FnOnce(&AudioHandle, f32),
+        respawn: impl FnOnce(&AudioHandle, u8),
     ) -> Self {
         let crate::config::AudioConfig { muted, volume } = cfg;
         let handle = AudioHandle::disabled();
@@ -143,6 +155,7 @@ impl AudioController {
             saves,
             volume_dirty: false,
             flash_at: None,
+            no_output_at: None,
         }
     }
 
@@ -153,7 +166,7 @@ impl AudioController {
         action: AudioAction,
         paused: bool,
         now: std::time::Instant,
-        respawn: impl FnOnce(&AudioHandle, f32),
+        respawn: impl FnOnce(&AudioHandle, u8),
     ) {
         let persist = apply_audio_action(&mut self.ui, action, paused, respawn);
         if persist.volume_nudged {
@@ -169,21 +182,25 @@ impl AudioController {
         }
     }
 
-    fn flashing(&self, now: std::time::Instant) -> bool {
-        self.flash_at
-            .is_some_and(|t| now.duration_since(t).as_millis() < VOLUME_FLASH_MS)
-    }
-
     /// The `♩ N%` volume readout, `Some` iff the flash window is still fresh.
     pub(crate) fn volume_flash(&self, now: std::time::Instant) -> Option<u8> {
-        self.flashing(now)
-            .then(|| (self.ui.volume * 100.0).round() as u8)
+        flashing(self.flash_at, now).then_some(self.ui.volume)
+    }
+
+    /// Whether to warn that sound was wanted and no output played it. Only a
+    /// frame about to be drawn asks: that starts the warning's time, which a
+    /// hidden window would use up unseen.
+    pub(crate) fn no_output(&mut self, now: std::time::Instant) -> bool {
+        if self.ui.handle.take_no_output() {
+            self.no_output_at = Some(now);
+        }
+        flashing(self.no_output_at, now)
     }
 
     /// Per frame: flush the debounced volume save once its window has elapsed,
     /// and return the `♩ N%` readout to draw.
     pub(crate) fn tick(&mut self, now: std::time::Instant) -> Option<u8> {
-        if self.volume_dirty && !self.flashing(now) {
+        if self.volume_dirty && !flashing(self.flash_at, now) {
             self.save_volume();
         }
         self.volume_flash(now)
@@ -241,6 +258,7 @@ mod controller_tests {
     use super::*;
     use crate::config::AudioConfig;
     use crate::panels::{Landed, Saves};
+    use std::sync::atomic::Ordering;
     use std::time::{Duration, Instant};
 
     /// A controller over a config of its own, and where its saves land.
@@ -253,12 +271,12 @@ mod controller_tests {
     }
 
     impl Ctl {
-        fn new(muted: bool, volume: f32) -> Self {
+        fn new(muted: bool, volume: u8) -> Self {
             Self::with(AudioConfig { muted, volume }, |_, _| {})
         }
 
         /// A controller booted with `respawn`, which must never open a real device.
-        fn with(cfg: AudioConfig, respawn: impl FnOnce(&AudioHandle, f32)) -> Self {
+        fn with(cfg: AudioConfig, respawn: impl FnOnce(&AudioHandle, u8)) -> Self {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("config.toml");
             std::fs::write(&path, "theme = \"normal\"\n").unwrap();
@@ -292,13 +310,11 @@ mod controller_tests {
 
     #[test]
     fn new_boot_spawns_only_when_unmuted_and_drop_joins_the_device_thread() {
-        use std::sync::atomic::Ordering;
-
         let muted_spawned = std::cell::Cell::new(false);
         let k = Ctl::with(
             AudioConfig {
                 muted: true,
-                volume: 0.4,
+                volume: 40,
             },
             |_, _| muted_spawned.set(true),
         );
@@ -307,11 +323,11 @@ mod controller_tests {
         drop(k);
 
         let done = std::cell::OnceCell::new();
-        let got_vol = std::cell::Cell::new(0.0f32);
+        let got_vol = std::cell::Cell::new(0);
         let k = Ctl::with(
             AudioConfig {
                 muted: false,
-                volume: 0.6,
+                volume: 60,
             },
             |h, v| {
                 got_vol.set(v);
@@ -320,7 +336,7 @@ mod controller_tests {
         );
         assert_eq!(
             got_vol.get(),
-            0.6,
+            60,
             "an unmuted boot spawns at the kept volume"
         );
         assert!(k.c.handle().is_enabled());
@@ -337,8 +353,6 @@ mod controller_tests {
     /// at every floating quit, does nothing more and does not panic.
     #[test]
     fn stop_then_drop_queues_and_joins_once() {
-        use std::sync::atomic::Ordering;
-
         let done = std::cell::OnceCell::new();
         let Ctl {
             mut c,
@@ -349,7 +363,7 @@ mod controller_tests {
         } = Ctl::with(
             AudioConfig {
                 muted: false,
-                volume: 0.5,
+                volume: 50,
             },
             |h, _| {
                 let _ = done.set(install_slow_fake_device(h));
@@ -370,7 +384,7 @@ mod controller_tests {
 
     #[test]
     fn mute_saves_immediately_and_does_not_arm_the_volume_flash() {
-        let mut k = Ctl::new(false, 0.4);
+        let mut k = Ctl::new(false, 40);
         let t0 = Instant::now();
         k.c.apply(AudioAction::ToggleMute, false, t0, |_, _| {});
         assert_eq!(k.saved(), [saved_ok(Setting::Mute)]);
@@ -383,7 +397,7 @@ mod controller_tests {
 
     #[test]
     fn volume_flashes_now_and_debounces_the_save_until_the_window_elapses() {
-        let mut k = Ctl::new(false, 0.50);
+        let mut k = Ctl::new(false, 50);
         let t0 = Instant::now();
         k.c.apply(AudioAction::Volume(true), false, t0, |_, _| {});
         assert_eq!(k.c.volume_flash(t0), Some(55), "readout armed immediately");
@@ -393,11 +407,11 @@ mod controller_tests {
             "volume save NOT queued mid-flash (debounced, not per-repeat)"
         );
         assert_eq!(
-            k.c.tick(t0 + Duration::from_millis(VOLUME_FLASH_MS as u64 / 2)),
+            k.c.tick(t0 + Duration::from_millis(FLASH_MS as u64 / 2)),
             Some(55)
         );
         assert_eq!(k.saved(), [], "still within the window → no flush");
-        let after = t0 + Duration::from_millis(VOLUME_FLASH_MS as u64 + 50);
+        let after = t0 + Duration::from_millis(FLASH_MS as u64 + 50);
         assert_eq!(k.c.tick(after), None, "readout expired");
         assert_eq!(k.saved(), [saved_ok(Setting::Volume)]);
         assert!(
@@ -406,10 +420,32 @@ mod controller_tests {
         );
     }
 
+    #[test]
+    fn a_missing_output_is_warned_of_for_as_long_as_the_volume_readout() {
+        let mut k = Ctl::new(false, 50);
+        let t0 = Instant::now();
+        assert!(!k.c.no_output(t0));
+        k.c.handle().no_output.store(true, Ordering::Relaxed);
+        k.c.tick(t0);
+        let flash = Duration::from_millis(FLASH_MS as u64);
+        let ms = Duration::from_millis(1);
+        let shown = t0 + flash;
+        assert!(k.c.no_output(shown), "a hidden window's tick keeps it");
+        // A retry fails too, with the first warning still up.
+        k.c.handle().no_output.store(true, Ordering::Relaxed);
+        let again = shown + flash - ms;
+        assert!(k.c.no_output(again));
+        assert!(
+            k.c.no_output(again + flash - ms),
+            "it gets a second of its own"
+        );
+        assert!(!k.c.no_output(again + flash));
+    }
+
     /// A config the save refuses to rewrite fails each save, which says so.
     #[test]
     fn a_refused_save_says_it_was_not_written() {
-        let mut k = Ctl::new(false, 0.50);
+        let mut k = Ctl::new(false, 50);
         std::fs::write(&k.path, "not = [valid").unwrap();
         let failed = |setting| SaveOutcome {
             setting,
@@ -417,7 +453,7 @@ mod controller_tests {
         };
         let t0 = Instant::now();
         k.c.apply(AudioAction::Volume(false), false, t0, |_, _| {});
-        let after = t0 + Duration::from_millis(VOLUME_FLASH_MS as u64 + 50);
+        let after = t0 + Duration::from_millis(FLASH_MS as u64 + 50);
         k.c.tick(after);
         assert_eq!(k.saved(), [failed(Setting::Volume)]);
         k.c.apply(AudioAction::ToggleMute, false, after, |_, _| {});
@@ -426,7 +462,7 @@ mod controller_tests {
 
     #[test]
     fn flush_on_exit_queues_a_pending_nudge() {
-        let mut k = Ctl::new(false, 0.50);
+        let mut k = Ctl::new(false, 50);
         k.c.apply(AudioAction::Volume(false), false, Instant::now(), |_, _| {});
         k.c.flush_on_exit();
         assert_eq!(k.saved(), [saved_ok(Setting::Volume)]);
@@ -444,7 +480,7 @@ mod controller_tests {
             mut landed,
             path,
             _dir,
-        } = Ctl::new(false, 0.50);
+        } = Ctl::new(false, 50);
         c.apply(AudioAction::Volume(false), false, Instant::now(), |_, _| {});
         assert_eq!(
             crate::panels::noted::saved(&saves, &mut landed),
@@ -467,7 +503,7 @@ mod controller_tests {
             saves,
             mut landed,
             ..
-        } = Ctl::new(false, 0.50);
+        } = Ctl::new(false, 50);
         drop(c);
         assert_eq!(
             crate::panels::noted::saved(&saves, &mut landed),
@@ -484,7 +520,7 @@ mod controller_tests {
     fn the_quit_join_waits_for_the_queued_saves() {
         let Ctl {
             mut c, path, _dir, ..
-        } = Ctl::new(false, 0.50);
+        } = Ctl::new(false, 50);
         let stall = crate::panels::noted::stall(&path);
         c.apply(AudioAction::Volume(false), false, Instant::now(), |_, _| {});
         drop(c);
@@ -539,7 +575,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: AudioHandle::disabled(),
             muted: true,
-            volume: 0.4,
+            volume: 40,
         };
         let mut spawned_at = None;
         let p = apply_audio_action(&mut st, AudioAction::ToggleMute, false, |h, v| {
@@ -549,7 +585,7 @@ mod controls_tests {
         assert!(!st.muted);
         assert_eq!(
             spawned_at,
-            Some(0.4),
+            Some(40),
             "first unmute spawns at the kept volume"
         );
         assert!(st.handle.is_enabled() && !st.handle.is_muted());
@@ -578,7 +614,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: AudioHandle::disabled(),
             muted: true,
-            volume: 0.5,
+            volume: 50,
         };
         let mut spawns = 0;
         let p = apply_audio_action(&mut st, AudioAction::Volume(true), false, |h, _| {
@@ -594,8 +630,8 @@ mod controls_tests {
                 volume_nudged: true
             }
         );
-        assert!((st.volume - (0.5 + VOLUME_STEP)).abs() < 1e-6);
-        assert!((st.handle.volume() - st.volume).abs() < 1e-6);
+        assert_eq!(st.volume, 50 + VOLUME_STEP);
+        assert_eq!(st.handle.master(), 0.55);
         let p = apply_audio_action(&mut st, AudioAction::Volume(false), false, |_, _| {
             panic!("live system must not respawn")
         });
@@ -606,7 +642,7 @@ mod controls_tests {
                 volume_nudged: true
             }
         );
-        assert!((st.volume - 0.5).abs() < 1e-6);
+        assert_eq!(st.volume, 50);
     }
 
     #[test]
@@ -615,7 +651,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: live,
             muted: false,
-            volume: 1.0,
+            volume: 100,
         };
         apply_audio_action(
             &mut st,
@@ -623,15 +659,14 @@ mod controls_tests {
             false,
             |_, _| unreachable!(),
         );
-        assert_eq!(st.volume, 1.0, "top rail");
-        st.volume = 0.0;
-        apply_audio_action(
-            &mut st,
-            AudioAction::Volume(false),
-            false,
-            |_, _| unreachable!(),
-        );
-        assert_eq!(st.volume, 0.0, "bottom rail");
+        assert_eq!(st.volume, 100, "top rail");
+        let down = |st: &mut AudioUi| {
+            apply_audio_action(st, AudioAction::Volume(false), false, |_, _| unreachable!());
+        };
+        st.volume = 3;
+        down(&mut st);
+        assert_eq!(st.volume, 0, "bottom rail");
+        assert!(!st.handle.wants_output(), "0% is silence");
     }
 
     #[test]
@@ -640,7 +675,7 @@ mod controls_tests {
         let mut st = AudioUi {
             handle: live,
             muted: false,
-            volume: 0.5,
+            volume: 50,
         };
         apply_audio_action(
             &mut st,
@@ -685,15 +720,21 @@ mod controls_tests {
 pub(crate) struct AudioHandle {
     /// The live device sender, swappable IN PLACE behind a shared cell: every
     /// clone shares this `Arc`, so a consumer's cached clone survives a lazy
-    /// respawn. `None` = disabled (no device, or sound not requested yet).
+    /// respawn. `None` = disabled: sound not requested yet, or the audio thread
+    /// ended, for want of an output or once it had closed a lost one.
     tx: std::sync::Arc<std::sync::Mutex<Option<mpsc::SyncSender<AudioFrame>>>>,
     /// Mute is STATE, not an event: it rides this atomic instead of the
     /// droppable frame channel, so a [`MUTE`](crate::panels::keys::MUTE) or
     /// [`PAUSE`](crate::panels::keys::PAUSE) keypress lands even when a
     /// `try_send` drops.
     muted: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// Master volume (f32 bits) — same state-not-event rationale as `muted`.
-    volume: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    /// Master volume in percent — same state-not-event rationale as `muted`.
+    volume: std::sync::Arc<std::sync::atomic::AtomicU8>,
+    /// Whether the audio thread holds an open output.
+    open: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Set when the audio thread ends for want of an output, until
+    /// [`AudioController::no_output`] takes it.
+    no_output: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The device thread's join handle, so [`shutdown`](Self::shutdown) can WAIT
     /// for `run_loop` to drop its `RodioSink` (the OS device close) before the
     /// process exits: detached, its teardown races exit, and on macOS CoreAudio a
@@ -707,11 +748,14 @@ impl AudioHandle {
         Self {
             tx: std::sync::Arc::new(std::sync::Mutex::new(None)),
             muted: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            volume: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits())),
+            volume: std::sync::Arc::new(std::sync::atomic::AtomicU8::new(100)),
+            open: std::sync::Arc::default(),
+            no_output: std::sync::Arc::default(),
             join: std::sync::Arc::new(std::sync::Mutex::new(None)),
         }
     }
 
+    /// Whether an audio thread runs, its output open or not.
     pub(crate) fn is_enabled(&self) -> bool {
         self.tx.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
@@ -730,13 +774,14 @@ impl AudioHandle {
             .store(muted, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(crate) fn set_volume(&self, volume: f32) {
+    pub(crate) fn set_volume(&self, percent: u8) {
         self.volume
-            .store(volume.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            .store(percent, std::sync::atomic::Ordering::Relaxed);
     }
 
-    pub(crate) fn volume(&self) -> f32 {
-        f32::from_bits(self.volume.load(std::sync::atomic::Ordering::Relaxed))
+    /// The volume as the mixer takes it, 0..=1.
+    pub(crate) fn master(&self) -> f32 {
+        f32::from(self.volume.load(std::sync::atomic::Ordering::Relaxed)) / 100.0
     }
 
     /// The EFFECTIVE silence state — the [`MUTE`](crate::panels::keys::MUTE)
@@ -745,58 +790,70 @@ impl AudioHandle {
         self.muted.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// The ONE audibility predicate both painters' footer ♩ indicators read.
-    pub(crate) fn is_audible(&self) -> bool {
-        self.is_enabled() && !self.is_muted() && self.volume() > 0.0
+    /// Whether the user would hear an open output.
+    fn wants_output(&self) -> bool {
+        !self.is_muted() && self.master() > 0.0
     }
 
-    /// (Re)open the output device + audio thread and swap the live sender INTO
-    /// this handle in place, so every consumer that cached a clone keeps
-    /// working. A no-device / feature-off system leaves the handle disabled.
-    pub(crate) fn respawn_in_place(&self, volume: f32) {
+    /// The ONE audibility predicate both painters' footer ♩ indicators read.
+    pub(crate) fn is_audible(&self) -> bool {
+        self.open.load(std::sync::atomic::Ordering::Relaxed) && self.wants_output()
+    }
+
+    #[cfg(feature = "audio")]
+    fn set_open(&self, open: bool) {
+        self.open.store(open, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn take_no_output(&self) -> bool {
+        self.no_output
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn set_tx(&self, tx: Option<mpsc::SyncSender<AudioFrame>>) {
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = tx;
+    }
+
+    /// (Re)start the audio thread and swap the live sender INTO this handle in
+    /// place, so every consumer that cached a clone keeps working. A
+    /// feature-off build leaves the handle disabled.
+    pub(crate) fn respawn_in_place(&self, volume: u8) {
         self.set_volume(volume);
         #[cfg(feature = "audio")]
-        {
-            let Some(device) = sink::rodio_sink::RodioSink::open() else {
-                return;
-            };
-            let (tx, rx) = mpsc::sync_channel(64);
-            let muted_for_loop = std::sync::Arc::clone(&self.muted);
-            let vol_for_loop = std::sync::Arc::clone(&self.volume);
-            let started = std::time::SystemTime::now();
-            match std::thread::Builder::new()
-                .name("pixtuoid-audio".into())
-                .spawn(move || {
-                    // It feeds the music, which drops out once a render runs
-                    // `MUSIC_AHEAD` late, while agents load the machine. Our
-                    // inference from Apple's QoS table: user-initiated, "Work
-                    // that the user has initiated and requires immediate
-                    // results", not utility, "Work that may take some time to
-                    // complete and doesn't require an immediate result"
-                    // (<https://developer.apple.com/library/archive/documentation/Performance/Conceptual/EnergyGuide-iOS/PrioritizeWorkWithQoS.html>).
-                    // The device plays on its output callback's own thread.
-                    #[cfg(target_os = "macos")]
-                    promote_to_user_initiated();
-                    run_loop(rx, Box::new(device), muted_for_loop, vol_for_loop, started)
-                }) {
-                Ok(join) => {
-                    // Replacing the sole sender CLOSES a prior thread's channel — retire that
-                    // thread rather than leak one still holding the output.
-                    *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
-                    let prior = self
-                        .join
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .replace(join);
-                    // Both locks are dropped before the join: the keypress path must never
-                    // block holding one.
-                    if let Some(prior) = prior {
-                        crate::within("audio-join", SHUTDOWN_JOIN_TIMEOUT, move || {
-                            let _ = prior.join();
-                        });
-                    }
-                }
-                Err(e) => tracing::warn!(error = %e, "audio: thread spawn failed, running silent"),
+        self.spawn(sink::rodio_sink::RodioSink::open);
+    }
+
+    /// Start the audio thread, which opens its output through `open`: that can
+    /// take long, or never return, and the caller draws the office and reads
+    /// the keys.
+    #[cfg(feature = "audio")]
+    fn spawn<S: AudioSink>(&self, open: impl FnMut() -> Option<S> + Send + 'static) {
+        let (tx, rx) = mpsc::sync_channel(64);
+        // Before the thread, which clears it on ending.
+        self.set_tx(Some(tx));
+        let handle = self.clone();
+        let started = std::time::SystemTime::now();
+        match std::thread::Builder::new()
+            .name("pixtuoid-audio".into())
+            .spawn(move || {
+                // It feeds the music, which drops out once a render runs
+                // `MUSIC_AHEAD` late, while agents load the machine. Our
+                // inference from Apple's QoS table: user-initiated, "Work
+                // that the user has initiated and requires immediate
+                // results", not utility, "Work that may take some time to
+                // complete and doesn't require an immediate result"
+                // (<https://developer.apple.com/library/archive/documentation/Performance/Conceptual/EnergyGuide-iOS/PrioritizeWorkWithQoS.html>).
+                // The device plays on its output callback's own thread.
+                #[cfg(target_os = "macos")]
+                promote_to_user_initiated();
+                run_loop(rx, open, &handle, started);
+                // Only now, its output closed, may the next press start another.
+                handle.set_tx(None);
+            }) {
+            Ok(join) => *self.join.lock().unwrap_or_else(|e| e.into_inner()) = Some(join),
+            Err(e) => {
+                self.set_tx(None);
+                tracing::warn!(error = %e, "audio: thread spawn failed, running silent");
             }
         }
     }
@@ -804,9 +861,9 @@ impl AudioHandle {
     /// Stop the device thread SYNCHRONOUSLY: dropping the sole sender makes `run_loop` return
     /// and drop its `RodioSink` (the OS device close); the JOIN makes that Drop finish before
     /// the process exits (see `join`). INVARIANT: only from `AudioController::stop`, after the
-    /// painter's loop ended — nothing races `tx`/`join`.
+    /// painter's loop ended, so no press starts another thread meanwhile.
     pub(crate) fn shutdown(&self) {
-        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.set_tx(None);
         let handle = self.join.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(handle) = handle {
             // A hung device close must not hold the exit for good.
@@ -816,27 +873,23 @@ impl AudioHandle {
         }
     }
 
-    /// Test seam: a live handle whose receiver the test drains, to see what the
-    /// render path feeds the audio thread.
+    /// Test seam: a live handle, its output open, whose receiver the test drains,
+    /// to see what the render path feeds the audio thread.
     #[cfg(test)]
     pub(crate) fn test_pair() -> (Self, mpsc::Receiver<AudioFrame>) {
-        let (tx, rx) = mpsc::sync_channel(256);
-        (
-            Self {
-                tx: std::sync::Arc::new(std::sync::Mutex::new(Some(tx))),
-                muted: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-                volume: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits())),
-                join: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            },
-            rx,
-        )
+        let handle = Self::disabled();
+        let rx = handle.install_test_channel();
+        handle
+            .open
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        (handle, rx)
     }
 
     /// Test seam: fill the shared sender in place, as a lazy respawn would.
     #[cfg(test)]
     pub(crate) fn install_test_channel(&self) -> mpsc::Receiver<AudioFrame> {
         let (tx, rx) = mpsc::sync_channel(256);
-        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        self.set_tx(Some(tx));
         rx
     }
 }
@@ -879,11 +932,12 @@ const TICK_MS: u64 = 50;
 /// common case returns within one [`TICK_MS`], but `run_loop` is BLIND to the closed channel
 /// while it synthesizes the one-shots and rain at spawn, so a quit landing there must wait
 /// that build out: a ceiling under its worst case times the join out and leaves the thread
-/// DETACHED, the very failure the join exists to prevent.
+/// DETACHED, the very failure the join exists to prevent. An output can take longer to open,
+/// or hang, and the quit gives up on it.
 const SHUTDOWN_JOIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The production spawn every caller injects — a named fn so they can't drift.
-pub(crate) fn respawn(handle: &AudioHandle, volume: f32) {
+pub(crate) fn respawn(handle: &AudioHandle, volume: u8) {
     handle.respawn_in_place(volume);
 }
 
@@ -959,13 +1013,14 @@ fn clamped_dt(prev: Instant, now: Instant) -> f32 {
 }
 
 /// The audio thread body — the DEVICE shell over the shared [`AudioEngine`],
-/// which owns all mixing/scheduling. `started` picks the run of songs.
+/// which owns all mixing/scheduling. `started` picks the run of songs. Returns
+/// once every sender is gone, or once no output opens or the open one is lost,
+/// its own output closed.
 #[cfg(feature = "audio")]
-fn run_loop(
+fn run_loop<S: AudioSink>(
     rx: mpsc::Receiver<AudioFrame>,
-    mut device: Box<dyn AudioSink>,
-    muted: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    volume: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    mut open: impl FnMut() -> Option<S>,
+    handle: &AudioHandle,
     started: std::time::SystemTime,
 ) {
     use std::sync::atomic::Ordering::Relaxed;
@@ -973,21 +1028,37 @@ fn run_loop(
     let built_at = Instant::now();
     let mut synthesis = Synthesis::new();
     let bank = synthesis.assets();
-    device.start_loop(LoopStem::Rain, synthesis.rain());
-    let (mut music, reader) = music::stream(started);
-    device.start_music(reader);
+    let rain = synthesis.rain();
+    let mut music = music::MusicProducer::new(started);
     tracing::debug!(
         ms = built_at.elapsed().as_millis(),
         "audio: one-shots + rain synthesized"
     );
 
-    let mut engine = AudioEngine::new(f32::from_bits(volume.load(Relaxed)));
+    let mut engine = AudioEngine::new(handle.master());
     let mut last_step = Instant::now();
+    // Open only while the office can be heard: macOS won't idle-sleep over an
+    // open output, silent or not (CoreAudio's AudioHardware.h,
+    // `kAudioHardwarePropertySleepingIsAllowed`).
+    let mut device: Option<S> = None;
 
     loop {
+        if device.is_none() && handle.wants_output() {
+            let Some(mut opened) = open() else {
+                handle.no_output.store(true, Relaxed);
+                break;
+            };
+            // The door chimes of the frames queued meanwhile would ring at once.
+            while rx.try_recv().is_ok() {}
+            opened.start_loop(LoopStem::Rain, std::sync::Arc::clone(&rain));
+            opened.start_music(music.reader());
+            device = Some(opened);
+            handle.set_open(true);
+        }
+
         let msg = rx.recv_timeout(std::time::Duration::from_millis(TICK_MS));
-        engine.set_muted(muted.load(Relaxed));
-        engine.set_master(f32::from_bits(volume.load(Relaxed)));
+        engine.set_muted(handle.is_muted());
+        engine.set_master(handle.master());
 
         let now = Instant::now();
         let dt = clamped_dt(last_step, now);
@@ -996,14 +1067,32 @@ fn run_loop(
         let frame = match msg {
             Ok(frame) => Some(frame),
             Err(mpsc::RecvTimeoutError::Timeout) => None,
-            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
         };
 
-        let heard = play(engine.tick(dt, frame), &mut *device, &mut music, &bank);
+        let cmds = engine.tick(dt, frame);
+        let Some(sink) = &mut device else { continue };
+        // Not reopened: another output could be the speakers, right after a
+        // headset came off. A Mac, Windows and PipeWire move there by themselves
+        // (<https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/coreaudio/macos/mod.rs#L255-L259>,
+        // <https://github.com/RustAudio/cpal/blob/v0.18.2/src/host/wasapi/device.rs#L346-L350>,
+        // <https://github.com/PipeWire/wireplumber/blob/0.5.21/docs/rst/policies/linking.rst?plain=1#L94-L101>).
+        if sink.lost() {
+            handle.no_output.store(true, Relaxed);
+            break;
+        }
+        let faded =
+            cmds.gains.iter().all(|&g| g == 0.0) && cmds.music.is_none_or(|m| m.gain == 0.0);
+        let heard = play(cmds, sink, &mut music, &bank);
         if heard > 0 {
             tracing::debug!(frames = heard, "audio: the music underran");
         }
+        if faded && !handle.wants_output() {
+            device = None;
+            handle.set_open(false);
+        }
     }
+    handle.set_open(false);
 }
 
 /// Flush one tick's commands to `device` and the `music`; returns the music
@@ -1011,7 +1100,7 @@ fn run_loop(
 #[cfg(feature = "audio")]
 fn play(
     cmds: pixtuoid_scene::audio::TickCommands,
-    device: &mut dyn AudioSink,
+    device: &mut impl AudioSink,
     music: &mut music::MusicProducer,
     bank: &pixtuoid_scene::audio::bank::AssetBank,
 ) -> u64 {
@@ -1030,103 +1119,212 @@ mod tests {
     use pixtuoid_scene::audio::StemLevels;
     use std::sync::Arc;
 
+    /// The outputs an audio thread opened, and what it did to them.
+    #[derive(Default)]
+    struct Outputs {
+        seen: std::sync::Mutex<Seen>,
+        progress: std::sync::Condvar,
+    }
+
+    #[derive(Default)]
+    struct Seen {
+        opened: usize,
+        closed: usize,
+        /// Whether the open output says it was lost.
+        lost: bool,
+        sink: sink::NullSink,
+    }
+
+    impl Outputs {
+        fn note(&self, f: impl FnOnce(&mut Seen)) {
+            f(&mut self.seen.lock().unwrap());
+            self.progress.notify_all();
+        }
+
+        /// Block until `done`. UNBOUNDED on purpose: nextest's `terminate-after`
+        /// names a stuck loop, and an in-test deadline is the one flakiness knob
+        /// it cannot reach.
+        fn wait(&self, done: impl Fn(&Seen) -> bool) {
+            let mut seen = self.seen.lock().unwrap();
+            while !done(&seen) {
+                seen = self.progress.wait(seen).unwrap();
+            }
+        }
+
+        /// The open an audio thread is handed.
+        fn opener(self: &Arc<Self>) -> impl FnMut() -> Option<Output> + Send + 'static {
+            let outputs = Arc::clone(self);
+            move || {
+                outputs.note(|s| s.opened += 1);
+                Some(Output(Arc::clone(&outputs)))
+            }
+        }
+    }
+
+    struct Output(Arc<Outputs>);
+
+    impl AudioSink for Output {
+        fn start_loop(&mut self, stem: LoopStem, samples: Arc<Vec<f32>>) {
+            self.0.note(|s| s.sink.start_loop(stem, samples));
+        }
+        fn start_music(&mut self, reader: music::MusicReader) {
+            self.0.note(|s| s.sink.start_music(reader));
+        }
+        fn set_loop_gain(&mut self, stem: LoopStem, gain: f32) {
+            self.0.note(|s| s.sink.set_loop_gain(stem, gain));
+        }
+        fn play_once(&mut self, samples: Arc<Vec<f32>>, gain: f32) {
+            self.0.note(|s| s.sink.play_once(samples, gain));
+        }
+        fn lost(&self) -> bool {
+            self.0.seen.lock().unwrap().lost
+        }
+    }
+
+    impl Drop for Output {
+        fn drop(&mut self) {
+            self.0.note(|s| s.closed += 1);
+        }
+    }
+
+    /// Wait for the audio thread to end by itself.
+    fn ended(handle: &AudioHandle) {
+        let thread = handle.join.lock().unwrap().take();
+        thread.expect("an audio thread").join().unwrap();
+    }
+
+    /// [`AudioHandle::shutdown`] without its time limit, which a busy machine
+    /// can outlast.
+    fn quit(handle: &AudioHandle) {
+        handle.set_tx(None);
+        ended(handle);
+    }
+
     #[test]
     fn run_loop_starts_rain_and_music_plays_events_and_exits_on_disconnect() {
-        let (tx, rx) = mpsc::sync_channel(8);
-        // A `(Mutex, Condvar)` pair so the frame-1 barrier below BLOCKS on the sink's own
-        // progress: an in-test deadline is the one flakiness knob nextest cannot reach.
-        let recorder = Arc::new((
-            std::sync::Mutex::new(sink::NullSink::default()),
-            std::sync::Condvar::new(),
-        ));
-        // `.1` flips on the device's Drop, which the outliving recorder cannot observe.
-        struct Probe(
-            Arc<(std::sync::Mutex<sink::NullSink>, std::sync::Condvar)>,
-            Arc<std::sync::atomic::AtomicBool>,
-        );
-        impl Probe {
-            fn record(&self, f: impl FnOnce(&mut sink::NullSink)) {
-                let (lock, progress) = &*self.0;
-                f(&mut lock.lock().unwrap());
-                progress.notify_all();
-            }
-        }
-        impl AudioSink for Probe {
-            fn start_loop(&mut self, stem: LoopStem, s: Arc<Vec<f32>>) {
-                self.record(|r| r.start_loop(stem, s));
-            }
-            fn start_music(&mut self, reader: music::MusicReader) {
-                self.record(|r| r.start_music(reader));
-            }
-            fn set_loop_gain(&mut self, stem: LoopStem, g: f32) {
-                self.record(|r| r.set_loop_gain(stem, g));
-            }
-            fn play_once(&mut self, s: Arc<Vec<f32>>, g: f32) {
-                self.record(|r| r.play_once(s, g));
-            }
-        }
-        impl Drop for Probe {
-            fn drop(&mut self) {
-                self.1.store(true, std::sync::atomic::Ordering::SeqCst);
-            }
-        }
-        let device_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let probe = Probe(Arc::clone(&recorder), Arc::clone(&device_dropped));
-        let muted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let muted_ctl = std::sync::Arc::clone(&muted);
-        let vol = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits()));
-        let join = std::thread::spawn(move || {
-            run_loop(rx, Box::new(probe), muted, vol, std::time::UNIX_EPOCH)
-        });
+        let outputs = Arc::new(Outputs::default());
+        let handle = AudioHandle::disabled();
+        handle.spawn(outputs.opener());
+        // Frames queued before the output opened are dropped.
+        outputs.wait(|s| s.sink.music.is_some());
 
         // Rain stays 0 so no scheduler one-shot can race the count — only the
         // two frame events are audible.
-        tx.send(AudioFrame {
-            stems: StemLevels::default(),
-            events: vec![OneShot::DoorChime, OneShot::PrinterWhir],
-            music: Default::default(),
-        })
-        .unwrap();
-        // Wait out frame 1 (the spawn-time bank build delays it) so the mute lands BETWEEN
-        // the frames. UNBOUNDED on purpose: nextest's `terminate-after` names a stuck loop.
-        {
-            let (lock, progress) = &*recorder;
-            let mut rec = lock.lock().unwrap();
-            while rec.one_shots < 2 {
-                rec = progress.wait(rec).unwrap();
-            }
-        }
-        muted_ctl.store(true, std::sync::atomic::Ordering::Relaxed);
-        tx.send(AudioFrame {
-            stems: StemLevels::default(),
-            events: vec![OneShot::DoorChime, OneShot::VendingDrop],
-            music: Default::default(),
-        })
-        .unwrap();
-        drop(tx);
-        join.join().unwrap();
+        let ring = |events| {
+            handle.frame(AudioFrame {
+                stems: StemLevels::default(),
+                events,
+                music: Default::default(),
+            });
+        };
+        ring(vec![OneShot::DoorChime, OneShot::PrinterWhir]);
+        // The mute lands BETWEEN the frames.
+        outputs.wait(|s| s.sink.one_shots == 2);
+        assert!(handle.is_audible());
+        handle.set_muted(true);
+        ring(vec![OneShot::DoorChime, OneShot::VendingDrop]);
+        quit(&handle);
 
-        assert!(
-            device_dropped.load(std::sync::atomic::Ordering::SeqCst),
+        let seen = outputs.seen.lock().unwrap();
+        assert_eq!(
+            seen.closed, 1,
             "run_loop must DROP its device when the channel closes — that Drop is \
              the RodioSink closing the OS output; a refactor that leaked it would \
              re-strand audio on quit (the bug shutdown()'s join exists to force)"
         );
-
-        let rec = recorder.0.lock().unwrap();
-        assert_eq!(
-            rec.loops_started,
-            [LoopStem::Rain],
-            "rain registers at spawn"
-        );
+        assert_eq!(seen.sink.loops_started, [LoopStem::Rain]);
         assert!(
-            rec.music.as_ref().is_some_and(|m| m.queued() > 0),
-            "the music starts at spawn and renders once a frame asks for it"
+            seen.sink.music.as_ref().is_some_and(|m| m.queued() > 0),
+            "the music renders once a frame asks for it"
         );
         assert_eq!(
-            rec.one_shots, 2,
+            seen.sink.one_shots, 2,
             "the unmuted frame's 2 events played; the post-mute frame's 2 did not"
         );
+    }
+
+    #[test]
+    fn the_output_is_open_only_while_the_office_can_be_heard() {
+        let outputs = Arc::new(Outputs::default());
+        let mut open = outputs.opener();
+        let handle = AudioHandle::disabled();
+        let (tell, audible_at_open) = mpsc::channel();
+        let asked = handle.clone();
+        handle.spawn(move || {
+            tell.send(asked.is_audible()).unwrap();
+            open()
+        });
+        outputs.wait(|s| s.sink.music.is_some());
+        handle.frame(AudioFrame::default());
+        handle.set_muted(true);
+        outputs.wait(|s| s.closed == 1);
+        assert!(handle.is_enabled(), "the thread keeps the song");
+
+        handle.set_muted(false);
+        outputs.wait(|s| s.sink.loops_started.len() == 2);
+        handle.set_volume(0);
+        outputs.wait(|s| s.closed == 2);
+        quit(&handle);
+        assert_eq!(outputs.seen.lock().unwrap().opened, 2);
+        assert_eq!(audible_at_open.iter().collect::<Vec<_>>(), [false, false]);
+    }
+
+    #[test]
+    fn a_chime_sent_while_the_output_opens_never_rings() {
+        let outputs = Arc::new(Outputs::default());
+        let mut open = outputs.opener();
+        let (answer, answered) = mpsc::channel::<()>();
+        let handle = AudioHandle::disabled();
+        handle.spawn(move || {
+            answered.recv().expect("the output's answer");
+            open()
+        });
+        let chime = || {
+            handle.frame(AudioFrame {
+                events: vec![OneShot::DoorChime],
+                ..Default::default()
+            });
+        };
+        chime();
+        answer.send(()).unwrap();
+        outputs.wait(|s| s.sink.music.is_some());
+        chime();
+        outputs.wait(|s| s.sink.one_shots >= 1);
+        quit(&handle);
+        assert_eq!(outputs.seen.lock().unwrap().sink.one_shots, 1);
+    }
+
+    /// The caller draws the office and reads the keys, and an output can take
+    /// long to open, or never answer.
+    #[test]
+    fn the_output_opens_off_the_callers_thread() {
+        let (tell, opened_on) = mpsc::channel();
+        let handle = AudioHandle::disabled();
+        handle.spawn(move || {
+            tell.send(std::thread::current().id()).unwrap();
+            None::<sink::NullSink>
+        });
+        let opened_on = opened_on.recv().expect("the output was asked for");
+        assert_ne!(opened_on, std::thread::current().id());
+        ended(&handle);
+        assert!(!handle.is_enabled(), "the next press tries again");
+        assert!(handle.take_no_output());
+    }
+
+    #[test]
+    fn a_lost_output_is_closed_and_leaves_the_next_press_to_open_another() {
+        let outputs = Arc::new(Outputs::default());
+        let handle = AudioHandle::disabled();
+        handle.spawn(outputs.opener());
+        outputs.wait(|s| s.sink.music.is_some());
+        assert!(!handle.take_no_output());
+        outputs.note(|s| s.lost = true);
+        ended(&handle);
+        assert!(!handle.is_audible(), "no ♩ over silence");
+        assert!(!handle.is_enabled());
+        assert!(handle.take_no_output());
+        let seen = outputs.seen.lock().unwrap();
+        assert_eq!((seen.opened, seen.closed), (1, 1));
     }
 
     #[test]

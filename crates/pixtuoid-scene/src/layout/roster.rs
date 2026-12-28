@@ -74,8 +74,8 @@ impl Fixture {
 /// [`Depth::Backdrop`] fixture paints under every [`Depth::Sorted`] one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Depth {
-    /// Painted flat under the sorted scene, in roster order: the mats, the
-    /// runner, and wall fixtures nothing stands behind.
+    /// Painted flat under the sorted scene, in roster order: the rugs, the
+    /// mats, the runner, and wall fixtures nothing stands behind.
     Backdrop,
     /// Painted in the y-sort at `row`, a [`sort_row_at`] value. At an equal row,
     /// `tie` orders it against a figure and against a fixture of the other tie;
@@ -211,7 +211,7 @@ pub enum FixtureKind {
         /// Its room.
         room: usize,
     },
-    /// The doormat outside a meeting room.
+    /// The doormat in a meeting room's doorway.
     Doormat {
         /// Its room.
         room: usize,
@@ -394,7 +394,8 @@ pub(crate) const NEON_PANEL_BORDER: u16 = 1;
 /// tighter stride read as bathroom tiling rather than a woven runner at
 /// half-block scale.
 pub(crate) const RUNNER_LATTICE_STRIDE: i32 = 10;
-/// The dark interior's cell WIDTH — the board's usable text width.
+/// The dark interior's WIDTH, and the cells a half-block or the pixel font
+/// writes across it.
 pub const NEON_PANEL_INNER_W: u16 = NEON_PANEL_W - 2 * NEON_PANEL_BORDER;
 /// The dark interior's pixel HEIGHT.
 pub const NEON_PANEL_INNER_H: u16 = NEON_PANEL_H - 2 * NEON_PANEL_BORDER;
@@ -418,10 +419,6 @@ const NOTICE_BOARD: Size = Size { w: 8, h: 5 };
 const NOTICE_BOARD_SILL: u16 = 2;
 /// Clear columns the board keeps from its neighbours.
 const NOTICE_BOARD_GAP: u16 = 1;
-
-/// How far north of the couch centre the lounge rug sorts: under the couch,
-/// which then sits on it.
-const LOUNGE_RUG_Z_LEAD: u16 = 2;
 
 fn top_left(b: Bounds) -> Point {
     Point { x: b.x, y: b.y }
@@ -546,9 +543,10 @@ impl SceneLayout {
             // A walkable point, not a thing.
             door_threshold: _,
             meeting_rooms,
+            coat_racks,
             pantry,
             // Architecture, which the painters draw from `wall_pieces`; the
-            // pantry mat reads `doorways` through `pantry_entry_mat`.
+            // mats read `doorways` through `doormat` and `pantry_entry_mat`.
             room_walls: _,
             doorways: _,
             wall_pieces: _,
@@ -626,17 +624,17 @@ impl SceneLayout {
                 self.island_bar_mat()
                     .map(|b| backdrop(FixtureKind::IslandMat, b)),
             )
-            .chain(desk_fixtures(home_desks.iter().map(|d| d.at), floor_end))
             .chain(rooms.clone().filter_map(move |(room, _, trio)| {
                 // Off the corridor runner a south room's floor runs into.
                 let rug = trio?.0.rug(corridor.y);
-                Some(Fixture {
-                    kind: FixtureKind::MeetingRug { room },
-                    at: top_left(rug),
-                    visual: rug,
-                    depth: Depth::sorted(rug.y),
-                })
+                Some(backdrop(FixtureKind::MeetingRug { room }, rug))
             }))
+            .chain(lounge.as_ref().map(|l| {
+                let first_desk_row = home_desks.iter().map(|d| d.at.y).min();
+                let rug = l.rug(first_desk_row.unwrap_or(floor_end));
+                backdrop(FixtureKind::LoungeRug, rug)
+            }))
+            .chain(desk_fixtures(home_desks.iter().map(|d| d.at), floor_end))
             .chain(rooms.clone().flat_map(|(room, _, trio)| {
                 trio.into_iter().flat_map(move |(_, sofas, table)| {
                     sofas.into_iter().enumerate().map(move |(seat, sofa)| {
@@ -661,7 +659,7 @@ impl SceneLayout {
                     })
                 })
             }))
-            .chain(rooms.clone().filter_map(|(room, _, trio)| {
+            .chain(rooms.filter_map(|(room, _, trio)| {
                 let (_, _, table) = trio?;
                 Some(centred_row(
                     FixtureKind::MeetingTable { room },
@@ -682,16 +680,6 @@ impl SceneLayout {
                         p.trash_bin_rect()
                             .map(|b| upright(FixtureKind::TrashBin, top_left(b), b)),
                     )
-            }))
-            .chain(lounge.as_ref().map(|l| {
-                let first_desk_row = home_desks.iter().map(|d| d.at.y).min();
-                let rug = l.rug(first_desk_row.unwrap_or(floor_end));
-                Fixture {
-                    kind: FixtureKind::LoungeRug,
-                    at: top_left(rug),
-                    visual: rug,
-                    depth: Depth::sorted(l.couch_center.y.saturating_sub(LOUNGE_RUG_Z_LEAD)),
-                }
             }))
             .chain(
                 couch.map(|at| {
@@ -760,14 +748,19 @@ impl SceneLayout {
                     }),
             )
             .chain(tank.map(|at| centred_row(FixtureKind::FishTank, at, Furniture::FishTank)))
-            .chain(rooms.filter_map(move |(room, r, _)| {
-                let pole = r.coat_rack_pos()?;
-                Some(upright(
-                    FixtureKind::CoatRack { room },
-                    pole,
-                    coat_rack_rect_at(pole),
-                ))
-            }))
+            .chain(
+                coat_racks
+                    .iter()
+                    .enumerate()
+                    .filter_map(move |(room, pole)| {
+                        let pole = (*pole)?;
+                        Some(upright(
+                            FixtureKind::CoatRack { room },
+                            pole,
+                            coat_rack_rect_at(pole),
+                        ))
+                    }),
+            )
             .chain(std::iter::once(self.door_rect()).map(|visual| Fixture {
                 kind: FixtureKind::Door,
                 at: top_left(visual),
@@ -828,6 +821,12 @@ impl SceneLayout {
             )
             .chain([self.door_rect(), self.board_panel()])
             .chain(self.clock_pos().map(|at| boxed(at, CLOCK)))
+            .chain(
+                self.coat_racks
+                    .iter()
+                    .flatten()
+                    .map(|&at| coat_rack_rect_at(at)),
+            )
             .collect();
         let clear = |board: Bounds| {
             let spaced = board.widened(NOTICE_BOARD_GAP);
@@ -894,10 +893,18 @@ impl SceneLayout {
         }
     }
 
-    /// The mat outside meeting room `r`'s door, or `None` when the lounge's
-    /// side table or a plant stands over it: half hidden, it reads as a stain.
+    /// The mat in the doorway of meeting room `r`'s east wall, one column in
+    /// from the room, or `None` when the lounge's side table or a plant stands
+    /// over it: half hidden, it reads as a stain.
     fn doormat(&self, r: &MeetingRoom) -> Option<Bounds> {
-        let mat = r.doormat_rect()?;
+        const DOORMAT: Size = Size { w: 4, h: 5 };
+        let dw = r.corridor_door(&self.doorways)?;
+        let mat = Bounds {
+            x: dw.start.x + 1,
+            y: u16::midpoint(dw.start.y, dw.end.y) - DOORMAT.h / 2,
+            width: DOORMAT.w,
+            height: DOORMAT.h,
+        };
         let side_table = self.lounge.as_ref().map(|l| {
             centred(
                 l.side_table,
