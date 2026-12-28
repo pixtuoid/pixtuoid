@@ -599,8 +599,9 @@ mod tests {
         }
     }
 
-    /// No one character is an old syllable, though the font has the one its first
-    /// two letters make.
+    /// No one character is an old syllable
+    /// (<https://www.unicode.org/versions/Unicode18.0.0/core-spec/chapter-18/#G11861>),
+    /// though the font has the one its first two letters make.
     #[cfg(feature = "pixel-font")]
     #[test]
     fn an_old_korean_syllable_is_a_box() {

@@ -585,8 +585,8 @@ pub struct DaemonPresence {
     /// The stored liveness axes; the 4-way render state is PROJECTED via
     /// [`display_state`](Self::display_state), never stored.
     pub liveness: DaemonLiveness,
-    /// `session_start`s minus `session_end`s heard since the gateway started, not
-    /// the sessions it holds: only the wire reads it.
+    /// `session_start`s minus `session_end`s heard since the gateway started: only
+    /// the wire reads it.
     pub active_sessions: u32,
     /// Last time a proof-of-life presence event arrived — the clock the silence
     /// check reads; under `Down`, when it went Down or the latest such
