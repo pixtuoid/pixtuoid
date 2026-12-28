@@ -364,9 +364,8 @@ impl JsonlWatcher {
         }
     }
 
-    /// Consume the watcher and drive the watch loop — initial seed, the
-    /// `DEFAULT_POLL_INTERVAL` poll backstop, root-attach nudges, and notify
-    /// events — feeding each decoded event to `tx`.
+    /// Consume the watcher: read what the root already holds, then watch it,
+    /// feeding each decoded event to `tx`.
     ///
     /// # Errors
     ///

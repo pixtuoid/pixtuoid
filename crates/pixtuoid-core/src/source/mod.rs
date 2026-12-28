@@ -5,10 +5,10 @@ use serde::{Deserialize, Serialize};
 use crate::id::AgentId;
 use crate::state::TurnKey;
 
-/// The transcript watcher's poll backstop — also the cadence profile rescans
-/// ride, so "how often we look at the filesystem" has one authority. Ungated,
-/// because it also bounds how far a transcript lags its write for the state
-/// layer.
+/// The transcript watcher's poll backstop, and the cadence profile rescans
+/// ride. On Windows, a transcript its writer holds open is looked at sooner,
+/// every `jsonl::HELD_OPEN_INTERVAL`. Ungated, because it also bounds how far a
+/// transcript lags its write for the state layer.
 #[doc(hidden)]
 pub const DEFAULT_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
