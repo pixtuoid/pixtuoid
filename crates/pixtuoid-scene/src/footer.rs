@@ -20,6 +20,12 @@ use crate::neon_sign::gateway_label;
 use crate::tally::StateCounts;
 use crate::theme::Theme;
 
+/// What `agent` is doing, `None` once it is on its way out: its slot keeps the
+/// last state, which no surface may show as what it does.
+pub fn activity(agent: &AgentSlot) -> Option<&ActivityState> {
+    agent.exiting_at.is_none().then_some(&agent.state)
+}
+
 /// The four agent activity buckets as a shared vocabulary — each carries
 /// redundant glyph/letter/word channels so hue is never the sole carrier
 /// (survives colour removal, colour-blindness, a tofu'd glyph).
@@ -41,15 +47,8 @@ impl RungKind {
     ];
 
     /// The bucket `agent` is in: an exiting one is exiting whatever it last did.
-    pub fn of(agent: &AgentSlot) -> Self {
-        if agent.exiting_at.is_some() {
-            return Self::Exiting;
-        }
-        match agent.state {
-            ActivityState::Running { .. } => Self::Running,
-            ActivityState::RequiresAction { .. } => Self::RequiresAction,
-            ActivityState::Idle => Self::Idle,
-        }
+    pub(crate) fn of(agent: &AgentSlot) -> Self {
+        activity(agent).into()
     }
 
     /// A distinct geometric glyph per state — all East-Asian *ambiguous* width
@@ -93,6 +92,18 @@ impl RungKind {
             RungKind::RequiresAction => counts.requires_action,
             RungKind::Idle => counts.idle,
             RungKind::Exiting => counts.exiting,
+        }
+    }
+}
+
+impl From<Option<&ActivityState>> for RungKind {
+    /// The bucket of an agent whose [`activity`] this is.
+    fn from(activity: Option<&ActivityState>) -> Self {
+        match activity {
+            Some(ActivityState::Running { .. }) => Self::Running,
+            Some(ActivityState::RequiresAction { .. }) => Self::RequiresAction,
+            Some(ActivityState::Idle) => Self::Idle,
+            None => Self::Exiting,
         }
     }
 }
@@ -196,10 +207,9 @@ pub(crate) struct ToolTally {
 pub(crate) fn footer_tool_tally(scene: &SceneState) -> Vec<ToolTally> {
     let mut tool_counts: HashMap<String, (ToolKind, usize)> = HashMap::new();
     for slot in scene.agents.values() {
-        if RungKind::of(slot) == RungKind::Running
-            && let ActivityState::Running {
-                item: Some(ToolUse { detail, kind, .. }),
-            } = &slot.state
+        if let Some(ActivityState::Running {
+            item: Some(ToolUse { detail, kind, .. }),
+        }) = activity(slot)
             && let Some(token) = detail
                 .as_deref()
                 .and_then(|d| d.split(|c: char| !c.is_alphanumeric()).next())

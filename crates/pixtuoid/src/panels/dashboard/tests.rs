@@ -506,15 +506,9 @@ fn build_rows_carries_requires_action_and_running_state() {
         ),
     );
     let rows = build_dashboard_rows(&scene, &DashboardFolds::default());
-    let read = |row: &DashboardRow| (row.state, row.doing.clone());
-    assert_eq!(
-        read(&rows[0]),
-        (RungKind::RequiresAction, Some(Arc::from("permission")))
-    );
-    assert_eq!(
-        read(&rows[1]),
-        (RungKind::Running, Some(Arc::from("Edit x")))
-    );
+    for (row, agent) in rows.iter().zip([w, a]) {
+        assert_eq!(row.activity.as_ref(), Some(&scene.agents[&agent].state));
+    }
 }
 
 /// A row reads its agent's name as that floor's badges do: two namesakes on a

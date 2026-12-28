@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::state::{ActivityState, AgentSlot, FloorDesk, SceneState, ScopeTree};
-use pixtuoid_scene::footer::RungKind;
+use pixtuoid_scene::footer::activity;
 use pixtuoid_scene::nameplate::{FloorNamesakes, Nameplate};
 
 /// Roots with more than this many direct subagents render collapsed by default,
@@ -36,9 +36,8 @@ pub struct DashboardRow {
     pub(crate) source: Arc<str>,
     /// `None` while the agent is unseated.
     pub(crate) floor: Option<usize>,
-    pub(crate) state: RungKind,
-    /// What it is running or waiting on, where its source says.
-    pub(crate) doing: Option<Arc<str>>,
+    /// Its [`activity`]: `None` for an agent on its way out.
+    pub(crate) activity: Option<ActivityState>,
     pub(crate) child_count: usize,
     pub(crate) collapsed: bool,
 }
@@ -129,21 +128,13 @@ fn row_for(
     child_count: usize,
     collapsed: bool,
 ) -> DashboardRow {
-    let state = RungKind::of(slot);
-    let doing = match (state, &slot.state) {
-        (RungKind::Exiting, _) => None,
-        (_, ActivityState::Running { item }) => item.as_ref().and_then(|tool| tool.detail.clone()),
-        (_, ActivityState::RequiresAction { reason }) => reason.clone(),
-        (_, ActivityState::Idle) => None,
-    };
     DashboardRow {
         agent_id: slot.agent_id,
         depth,
         name: namesakes.nameplate(slot),
         source: slot.source.clone(),
         floor: slot.desk.map(|desk| desk.floor),
-        state,
-        doing,
+        activity: activity(slot).cloned(),
         child_count,
         collapsed,
     }

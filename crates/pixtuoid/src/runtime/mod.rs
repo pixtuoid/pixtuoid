@@ -152,35 +152,34 @@ pub(crate) fn resolve_boot_caps(
 // in its cell buffer).
 use crate::strip_control_chars as sanitize_line;
 use pixtuoid_scene::display::text::one_line;
-use pixtuoid_scene::footer::RungKind;
+use pixtuoid_scene::footer::activity;
 
 fn summarize(scene: &SceneState) -> String {
     let agents: Vec<String> = scene
         .agents
         .values()
         .map(|a| {
-            let state = match &a.state {
-                _ if RungKind::of(a) == RungKind::Exiting => "exiting".to_string(),
-                ActivityState::Idle => "idle".to_string(),
-                ActivityState::Running {
+            let state = match activity(a) {
+                None => "exiting".to_string(),
+                Some(ActivityState::Idle) => "idle".to_string(),
+                Some(ActivityState::Running {
                     item:
                         Some(ToolUse {
                             detail: Some(detail),
                             ..
                         }),
-                } => {
+                }) => {
                     format!("running({})", sanitize_line(&one_line(detail)))
                 }
-                ActivityState::Running {
-                    item: Some(ToolUse { detail: None, .. }),
-                }
-                | ActivityState::Running { item: None } => "running".to_string(),
-                ActivityState::RequiresAction {
+                Some(ActivityState::Running { .. }) => "running".to_string(),
+                Some(ActivityState::RequiresAction {
                     reason: Some(reason),
-                } => {
+                }) => {
                     format!("requires_action({})", sanitize_line(&one_line(reason)))
                 }
-                ActivityState::RequiresAction { reason: None } => "requires_action".to_string(),
+                Some(ActivityState::RequiresAction { reason: None }) => {
+                    "requires_action".to_string()
+                }
             };
             let desk = a.desk.map_or_else(
                 || "-".to_owned(),

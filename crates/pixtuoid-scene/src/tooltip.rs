@@ -13,7 +13,7 @@ use crate::display::cells::{CellGrid, CellRect};
 use crate::display::text::{cells, one_line};
 use crate::display::{BADGE_MARKER, GatewayCard};
 use crate::floor::PetInputs;
-use crate::footer::{FooterTone, RungKind};
+use crate::footer::{FooterTone, RungKind, activity};
 use crate::hit::SceneHit;
 use crate::hit::{HoverTarget, PetHover};
 use crate::nameplate::{FloorNamesakes, Suffix};
@@ -248,12 +248,9 @@ pub fn for_hit(
 
 /// An agent's card: its source's tag, label and suffix, then its state and
 /// tool, what it works on, under whom, where, on which model, and its
-/// session's stats. An exiting agent shows none of the live affordances: the
-/// walking-out slot keeps its Running/RequiresAction payload, so the exiting-first
-/// kind gates them, not the raw state. `office` is the whole office, not a
-/// floor's projection: a lead may work on another floor, and is named as
-/// that floor's badges name it, its namesakes counted on its own floor
-/// ([`FloorNamesakes`]).
+/// session's stats. `office` is the whole office, not a floor's projection: a
+/// lead may work on another floor, and is named as that floor's badges name it,
+/// its namesakes counted on its own floor ([`FloorNamesakes`]).
 pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Tooltip> {
     let agent = office.agents.get(&id)?;
     let kind = RungKind::of(agent);
@@ -262,17 +259,15 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
         TipTone::Rung(kind),
     )];
     let mut detail: Option<String> = None;
-    if kind != RungKind::Exiting {
-        if let ActivityState::Running {
+    match activity(agent) {
+        Some(ActivityState::Running {
             item:
                 Some(ToolUse {
                     detail: Some(d),
                     kind: tool_kind,
                     ..
                 }),
-        } = &agent.state
-            && !d.is_empty()
-        {
+        }) if !d.is_empty() => {
             let (tool, rest) = d
                 .split_once(char::is_whitespace)
                 .map(|(t, r)| (t.trim_end_matches(':'), r.trim()))
@@ -285,12 +280,11 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
             if !rest.is_empty() {
                 detail = Some(detail_line(rest));
             }
-        } else if let ActivityState::RequiresAction {
-            reason: Some(reason),
-        } = &agent.state
-        {
-            detail = Some(format!("?{}", detail_line(reason)));
         }
+        Some(ActivityState::RequiresAction {
+            reason: Some(reason),
+        }) => detail = Some(format!("?{}", detail_line(reason))),
+        _ => {}
     }
     let dim = |text: String| TipRow::Spans(vec![TipSpan::new(text, TipTone::Dim)]);
     let prefix = descriptor_for(agent.source.as_ref()).map_or("??", |d| d.label_prefix);
