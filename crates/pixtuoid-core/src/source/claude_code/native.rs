@@ -197,38 +197,6 @@ mod tests {
         });
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn pid_for_session_hits_misses_and_tolerates_garbage() {
-        let home = tempfile::tempdir().unwrap();
-        let sessions = home.path().join("sessions");
-        std::fs::create_dir_all(&sessions).unwrap();
-        // Our own pid is alive by construction.
-        std::fs::write(
-            sessions.join("self.json"),
-            serde_json::json!({
-                "pid": std::process::id(),
-                "sessionId": "focus-sess",
-                "startedAt": crate::source::proc_start::pid_start(std::process::id() as i32).map_or(0, |start| start.secs) * 1000,
-                "status": "idle"
-            })
-            .to_string(),
-        )
-        .unwrap();
-        std::fs::write(sessions.join("junk.json"), "not json {{{").unwrap();
-
-        assert_eq!(
-            pid_for_session(&sessions, "focus-sess"),
-            Some(std::process::id() as i32),
-            "hit: the session's live registry pid"
-        );
-        assert_eq!(
-            pid_for_session(&sessions, "unknown-sess"),
-            None,
-            "miss: unknown session resolves nothing"
-        );
-    }
-
     #[test]
     fn registry_dir_derives_the_sibling_only_for_the_standard_layout() {
         let home = tempfile::tempdir().unwrap();

@@ -44,11 +44,10 @@ pub fn live_cc_session_ids(sessions_dir: &Path) -> Option<ProbeSnapshot> {
     }
 }
 
-/// The process whose terminal a click on `session_id` brings forward.
 pub(crate) fn pid_for_session(sessions_dir: &Path, session_id: &str) -> Option<i32> {
     #[cfg(unix)]
     {
-        scan(sessions_dir, &PINS)?.terminals().focus_pid(session_id)
+        scan(sessions_dir, &PINS)?.focus_pid(session_id)
     }
     #[cfg(not(unix))]
     {
@@ -65,42 +64,41 @@ struct Registry(Vec<RegistryEntry>);
 impl Registry {
     /// Each session somebody works in, under the process that runs it.
     fn hosts(&self) -> ProbeSnapshot {
-        self.bind(|entry| {
-            let hosts = entry.parked_job_id.is_none() && !entry.spare;
-            hosts.then_some(entry.pid)
-        })
-    }
-
-    /// Each session under the process whose terminal shows it. A background one
-    /// runs below a supervisor
-    /// (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>),
-    /// recorded from 2.1.353 as the child of whichever `claude` started it, so
-    /// its terminal is the one that moved it there, if any did.
-    fn terminals(&self) -> ProbeSnapshot {
-        self.bind(|entry| {
-            let Some(job) = &entry.job_id else {
-                return Some(entry.pid);
-            };
-            let mut others = self.0.iter();
-            let moved_it = others.find(|other| other.parked_job_id.as_ref() == Some(job))?;
-            Some(moved_it.pid)
-        })
-    }
-
-    fn bind(&self, pid_of: impl Fn(&RegistryEntry) -> Option<i32>) -> ProbeSnapshot {
-        let mut bound = ProbeSnapshot::default();
+        let mut live = ProbeSnapshot::default();
         for entry in &self.0 {
-            if let Some(pid) = pid_of(entry) {
+            if entry.parked_job_id.is_none() && !entry.spare {
                 // Two live entries share a sessionId when one session is resumed
                 // in a second terminal without forking, both writing to one
                 // transcript
                 // (https://code.claude.com/docs/en/sessions#branch-a-session): each
                 // CC registers its own pid under it, and both bind, so neither
                 // pid's death alone ends it.
-                bound.bind_pid(entry.session_id.clone(), pid);
+                live.bind_pid(entry.session_id.clone(), entry.pid);
             }
         }
-        bound
+        live
+    }
+
+    /// The process a click on `session_id` walks up from, the largest pid as
+    /// [`ProbeSnapshot::focus_pid`] picks. A background session runs below a
+    /// supervisor
+    /// (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>),
+    /// recorded from 2.1.353 as the child of the `claude` that started it until
+    /// that one ends, so a click takes the process that moved the session there,
+    /// if one did. No recorded key names the terminal it is attached in.
+    fn focus_pid(&self, session_id: &str) -> Option<i32> {
+        let entries = || self.0.iter();
+        let walks_from = |entry: &RegistryEntry| match &entry.job_id {
+            None => Some(entry.pid),
+            job => entries()
+                .filter(|other| other.parked_job_id == *job)
+                .map(|other| other.pid)
+                .max(),
+        };
+        entries()
+            .filter(|entry| entry.session_id == session_id)
+            .filter_map(walks_from)
+            .max()
     }
 }
 
@@ -130,10 +128,9 @@ fn scan(sessions_dir: &Path, pins: &StartPins) -> Option<Registry> {
             RegistryParse::Skip => continue,
             RegistryParse::ShapeDrift(key) => {
                 // Warn ONCE per process run, never per scan pass:
-                // the registry is the one undocumented upstream surface
-                // with no fetchable text to drift-diff (#247), so a silent
-                // key rename would degrade the probe to mtime-only gating
-                // with zero signal.
+                // no upstream text documents the registry's keys, so none can be
+                // drift-diffed for them (#247), and a silent key rename would
+                // degrade the probe to mtime-only gating with zero signal.
                 static SHAPE_DRIFT_WARNED: std::sync::Once = std::sync::Once::new();
                 SHAPE_DRIFT_WARNED.call_once(|| {
                     crate::source::drift::shape_drift(
@@ -193,8 +190,8 @@ struct RegistryEntry {
 
 /// One registry-file parse outcome — the seam the #247 drift warn keys on.
 /// Routing rule for future keys: a REQUIRED consumed key goes to
-/// `ShapeDrift("<key>")`; an additive key stays `Option` on the entry and its
-/// absence is never a parse fail nor drift.
+/// `ShapeDrift("<key>")`; an additive key's absence is never a parse fail nor
+/// drift.
 #[cfg(unix)]
 #[derive(Debug)]
 enum RegistryParse {
@@ -212,7 +209,7 @@ enum RegistryParse {
 
 /// Extract a [`RegistryEntry`] from one registry file.
 /// `serde_json::Value` on purpose — the format is undocumented, so we read
-/// only the fields the join needs and tolerate everything else changing.
+/// only the fields the probe and the click need and tolerate everything else changing.
 #[cfg(unix)]
 fn parse_registry_entry(bytes: &[u8]) -> RegistryParse {
     let parse = || -> Result<RegistryEntry, RegistryParse> {
@@ -564,7 +561,7 @@ mod liveness_tests {
         }
     }
 
-    /// The keys the probe requires, typed as CC 2.1.318 writes them, beside
+    /// The keys the probe requires, typed as recorded from CC 2.1.353, beside
     /// one it doesn't: `procStart`, a date string despite its name. The format
     /// is undocumented, so no upstream text pins the rest.
     #[cfg(unix)]
@@ -705,11 +702,11 @@ mod liveness_tests {
     }
 
     /// The entries recorded from Claude Code 2.1.353 after `←` moved a
-    /// conversation to the background, the terminal's process apart from the
-    /// supervisor's, and a session that agent view started.
+    /// conversation to the background, and of a session agent view started: this
+    /// process stands for the terminal's, a child for each background one's.
     #[cfg(unix)]
     #[test]
-    fn a_moved_session_is_vouched_where_it_runs_and_clicked_where_it_shows() {
+    fn a_moved_session_is_vouched_where_it_runs_and_clicked_where_it_came_from() {
         let mut worker = crate::test_child::sleeper();
         let (terminal, job) = (std::process::id() as i32, worker.id() as i32);
         let dir = tempfile::tempdir().unwrap();
@@ -742,6 +739,7 @@ mod liveness_tests {
             "moved",
             "dispatched",
             "unclaimed",
+            "unknown",
         ];
         let clicked = sessions.map(|id| pid_for_session(dir.path(), id));
         let _ = worker.kill();
@@ -749,11 +747,18 @@ mod liveness_tests {
         let hosts = hosts.expect("a healthy probe");
         assert_eq!(
             sessions.map(|id| hosts.pids(id)),
-            [vec![terminal], vec![], vec![job], vec![job], vec![]]
+            [vec![terminal], vec![], vec![job], vec![job], vec![], vec![]]
         );
         assert_eq!(
             clicked,
-            [Some(terminal), Some(terminal), Some(terminal), None, None],
+            [
+                Some(terminal),
+                Some(terminal),
+                Some(terminal),
+                None,
+                None,
+                None
+            ],
             "a background session's own process leads to the terminal that started the supervisor"
         );
     }

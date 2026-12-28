@@ -24,9 +24,9 @@ mod windows;
 
 /// The clicks that can miss (#538), told to the user because nothing here can
 /// tell one from a click that works: the agent runs under a session SERVER that
-/// is no child of the app showing it. The walk from there dead-ends at pid 1, or,
-/// for Codex's and Claude Code's, finds another terminal, so neither source names
-/// a pid there.
+/// is no child of the app showing it. The walk from there dead-ends at pid 1, or
+/// finds the terminal that started the server, so Codex's and Claude Code's
+/// sources name no pid below theirs.
 /// - tmux's is daemonized
 ///   (<https://github.com/tmux/tmux/blob/3.8a/proc.c#L374-L396>), and so is Zellij's on Unix
 ///   (<https://github.com/zellij-org/zellij/blob/v0.46.2/zellij-server/src/lib.rs#L3429-L3440>).
@@ -36,15 +36,16 @@ mod windows;
 ///   (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-daemon/src/backend/pid_start.rs#L185-L194>),
 ///   whichever terminal shows the session.
 /// - Claude Code's supervisor
-///   (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>) belongs to
-///   the `claude` that started it, so a background session names the terminal that
-///   moved it there, if one did.
+///   (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>) runs every
+///   background session, so a click takes the process that moved the session
+///   there, if one did.
 /// - iTerm2's own is iTerm2's child
 ///   (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
 ///   until an update or a crash ends the iTerm2 that started it.
 pub(crate) const KNOWN_MISSES: &str = "click can no-op for an agent inside tmux, screen or \
-     Zellij, for a Codex session in its shared app-server, for a Claude Code background session \
-     that no open terminal moved there, or in an iTerm2 tab kept across an iTerm2 update or crash";
+     Zellij, for a Codex session in its shared app-server, for a Claude Code session in the \
+     background that no open terminal moved there, or in an iTerm2 tab kept across an iTerm2 \
+     update or crash";
 
 /// The process-tree view `ancestor_walk` needs — injected so the walk is a pure
 /// function. Deliberately BUNDLES the kernel reads (`ppid`/`start_time`) with
@@ -105,14 +106,15 @@ impl FocusPaths {
     }
 }
 
-/// Resolve the agent's OS pid. Precedence: the slot's cached pid (hook-family
+/// The pid a click walks up from. Precedence: the slot's cached pid (hook-family
 /// sources) → the transcript-family point queries (CC registry / Codex fd probe)
 /// → None. Two click-time recycle guards on the cached path: an EXITING slot
 /// refuses outright (its process is going or gone), and a cached start marker
 /// must match the kernel's CURRENT marker for that pid — a mismatch means the
 /// pid was recycled after an abrupt death (a missing read means gone on unix;
-/// a Windows marker outlives the process while a handle is open). A cache
-/// stamped WITHOUT a marker skips the check — an unguarded pid.
+/// a Windows marker outlives the process while a handle is open,
+/// <https://learn.microsoft.com/en-us/windows/win32/procthread/terminating-a-process>).
+/// A cache stamped WITHOUT a marker skips the check — an unguarded pid.
 pub(crate) fn resolve_pid(
     slot: &AgentSlot,
     paths: &FocusPaths,

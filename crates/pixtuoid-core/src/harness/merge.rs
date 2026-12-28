@@ -729,9 +729,8 @@ mod tests {
     #[test]
     fn an_unstamped_line_may_follow_a_hook_stamped_before_the_next_stamp() {
         let poll = u64::try_from(DEFAULT_POLL_INTERVAL.as_millis()).expect("ms");
-        // The first hook floors the line's earliest write; the second, past a
-        // poll after it, can precede the line only through the next line's
-        // stamp.
+        // Past a poll after the line's earliest write, the second hook can precede
+        // it only through the next line's stamp.
         let hooks = [
             hook("SessionStart", poll),
             hook("PreToolUse", 2 * poll + 500),
