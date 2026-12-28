@@ -518,18 +518,19 @@ fn probe_version(
     let Some(home) = home else {
         return InstalledVersion::Unknown("no home folder to run it in".into());
     };
-    // Neither it nor its lookup goes by the folder doctor is typed in: Bun, which runs an
-    // npm-installed omp
-    // (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
-    // runs the `preload` of a `bunfig.toml` there first
-    // (<https://bun.com/docs/runtime/bunfig#preload>), and a relative `PATH` entry names
-    // that folder's programs. Looked up here since on Windows std adds no extension but `.exe`
-    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new).
+    // Looked up here since on Windows std adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new), and from
+    // the folder it runs in, by which this resolves a relative `PATH` entry
+    // (https://docs.rs/which/8.0.7/which/fn.which_in.html).
     let program = match which::which_in(cmd, std::env::var_os("PATH"), home) {
         Ok(program) => program,
         Err(e) => return InstalledVersion::Unknown(format!("it would not run: {e}")),
     };
     let mut command = std::process::Command::new(program);
+    // Never the folder doctor is typed in: Bun, which runs an npm-installed omp
+    // (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
+    // runs the `preload` of a `bunfig.toml` there first
+    // (<https://bun.com/docs/runtime/bunfig#preload>).
     command.args(args).current_dir(home);
     let out = match crate::install::io::output_within(command, deadline) {
         Ok(Some(out)) => out,
@@ -2090,7 +2091,7 @@ mod tests {
     }
 
     #[test]
-    fn report_roots_list_every_row_and_alarm_only_on_env_set_missing() {
+    fn report_roots_list_every_row_and_alarm_only_on_a_wrong_one() {
         let mut r = summary_report(vec![summary_row("claude-code")]);
         r.roots = vec![
             RootStatus {
@@ -2330,14 +2331,20 @@ mod tests {
 
     #[test]
     fn a_version_probe_finds_a_relative_path_entrys_cli_under_home() {
-        let home = tempfile::tempdir().unwrap();
-        let bin = home.path().join("bin");
-        std::fs::create_dir(&bin).unwrap();
-        let (unix, windows) = ("#!/bin/sh\necho 1.2.3\n", "@echo off\r\necho 1.2.3\r\n");
-        crate::install::tests::fake_on_path(&bin, &[("cli", unix, windows)]);
+        let (home, typed_in) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (dir, version) in [(&home, "1.2.3"), (&typed_in, "9.9.9")] {
+            let bin = dir.path().join("bin");
+            std::fs::create_dir(&bin).unwrap();
+            let unix = format!("#!/bin/sh\necho {version}\n");
+            let windows = format!("@echo off\r\necho {version}\r\n");
+            crate::install::tests::fake_on_path(&bin, &[("cli", &unix, &windows)]);
+        }
+        let was = std::env::current_dir().unwrap();
+        std::env::set_current_dir(typed_in.path()).unwrap();
         let got = temp_env::with_var("PATH", Some("bin"), || {
             probe_versions(&[Some(["cli"])], Some(home.path()), CHECK_LIMIT)
         });
+        std::env::set_current_dir(was).unwrap();
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 
@@ -2391,8 +2398,7 @@ mod tests {
             "an unset var is not a 'via': {quiet}"
         );
 
-        // Missing WHILE overridden is the #880 shape, and the only one worth an
-        // alarm line.
+        // Missing WHILE overridden is the #880 shape.
         let loud = format_root_row(&root(false, Some(("COPILOT_HOME", true))), &ink);
         assert!(
             loud.contains('↳') && loud.contains("COPILOT_HOME"),

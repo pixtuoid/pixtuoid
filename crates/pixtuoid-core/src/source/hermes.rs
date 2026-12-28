@@ -137,8 +137,8 @@ pub enum HermesHomeUnresolved {
     /// None of [`hermes_home_inputs`] is set.
     #[error("{}", crate::platform::NO_HOME)]
     NoHome,
-    /// The name `hermes profile use` last chose, which no profile has: a `hermes` command
-    /// fails on it too, unless it undoes the choice
+    /// The name `hermes profile use` last chose, which no profile has: `hermes` refuses it
+    /// too, but for the few commands that recover from it
     /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L406-L434>).
     #[error("the chosen profile {0:?} does not exist")]
     NoProfile(String),

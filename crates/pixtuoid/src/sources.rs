@@ -72,10 +72,10 @@ impl std::fmt::Display for WireOutcome {
 /// `connect`/`disconnect`/`sources set` print.
 ///
 /// Treat this wire as PUBLISHED: installed Raycast store copies parse it
-/// independently of the binary's version. They ignore a field they don't know, so
-/// one can be added if it is optional; any other shape change needs a version
-/// handshake, never another flag-day edit. The token spelling is pinned
-/// by `wire_outcome_tokens_are_stable_and_round_trip`.
+/// independently of the binary's version. They ignore a field they don't know
+/// (`integrations/raycast/src/conforms.ts`), so one can be added if it is optional; any
+/// other shape change needs a version handshake, never another flag-day edit. The token
+/// spelling is pinned by `wire_outcome_tokens_are_stable_and_round_trip`.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 // `deny_unknown_fields` ⇒ `additionalProperties: false` (rationale on `SourceStatus`).
 #[cfg_attr(test, derive(schemars::JsonSchema), schemars(deny_unknown_fields))]

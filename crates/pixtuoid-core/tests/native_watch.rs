@@ -486,8 +486,9 @@ mod held_open {
     }
 }
 
-/// omp publishes a new transcript by renaming it into place, then appends to it
-/// through one handle it keeps
+/// omp publishes a new transcript by renaming it into place
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-storage.ts#L755-L792>),
+/// then appends to it through one handle it keeps
 /// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-storage.ts#L387-L391>),
 /// and NTFS reports such an append only once some handle on the file closes
 /// (<https://devblogs.microsoft.com/oldnewthing/20111226-00/?p=8813>).

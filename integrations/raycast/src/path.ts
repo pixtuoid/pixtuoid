@@ -24,12 +24,14 @@ const MARK = "_PIXTUOID_PATH_";
 
 /** The `PATH` that `shell` gives a terminal. Interactive as well as login, as VS Code asks
  *  (https://github.com/microsoft/vscode/blob/1.151.1/src/vs/platform/shell/node/shellEnv.ts#L150-L156):
- *  a version manager adds its dir in an rc file that no other shell reads, as nvm does in
- *  `.zshrc` (https://github.com/nvm-sh/nvm/blob/v0.42.0/README.md?plain=1#L238). */
+ *  a version manager adds its dir in a file that only an interactive shell reads, as nvm does
+ *  (https://github.com/nvm-sh/nvm/blob/v0.42.0/README.md?plain=1#L238) in `.zshrc`
+ *  (https://zsh.sourceforge.io/Doc/Release/Files.html). */
 async function shellPath(shell: string, deadlineMs: number): Promise<string | undefined> {
   // One command prints the mark and the value on a line of their own: an rc file can leave a
   // line unfinished, or print before every command. The mark is no part of the format, whose
-  // `\n` a trap's `echo -e` turns into a line break when it prints the command.
+  // `\n` a trap's `echo -e` turns into a line break when it prints the command. The test
+  // "nothing an rc file prints hides the shell's PATH" has a real bash do both.
   const tell = `/bin/sh -c 'printf "\\n%s%s\\n" ${MARK} "$PATH"'`;
   const asked = pExecFile(shell, ["-ilc", tell], {
     env: { ...process.env, PATH: INHERITED },
@@ -74,7 +76,7 @@ export function isExecutable(p: string): boolean {
   }
 }
 
-/** The program a shell would run for `name` on this process's `PATH`. */
+/** The first program called `name` on this process's `PATH`. */
 export function onPath(name: string): string | undefined {
   return (process.env.PATH ?? "")
     .split(":")
