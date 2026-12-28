@@ -691,8 +691,8 @@
 - id: npm-launcher-waits-for-its-platform-packages
   file: .github/workflows/release.yml
   why: >-
-    Who installs a launcher that went live first gets no program, for the reason
-    on the step's wait, and the release stays green.
+    A launcher installed before its platform package is live gets no program, and
+    the release stays green.
   assert: |
     [.jobs.npm.steps[] | select((.name // "") | startswith("Publish")) | .run
      | index("until npm pack --dry-run \"${name}@${VERSION}\"", "publish_one ./npm/pixtuoid")]

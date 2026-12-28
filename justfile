@@ -604,12 +604,13 @@ _toolchain-covers version name:
 
 # Doc-rendering gate: (1) rustdoc's lints, which rustc doesn't run
 # (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html), each warning an error.
-# A dead link still goes unseen on an item that itself carries `#[doc(hidden)]`
-# and all it holds, unless it is a module, a field or a variant
-# (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/strip_hidden.rs#L155-L180),
-# and in an `impl` of a type or trait hidden by itself or by its module, as those
-# in pixtuoid-core's `harness` are
-# (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/stripper.rs#L238-L250).
+# A dead link still goes unseen on:
+# - an item that itself carries `#[doc(hidden)]`, with all it holds, unless it is
+#   a module, a field or a variant; and a `use` of an item that carries it
+#   (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/strip_hidden.rs#L88-L180)
+# - an `impl` whose type, trait or trait argument is hidden, by itself or by its
+#   module, as in pixtuoid-core's `harness`
+#   (https://github.com/rust-lang/rust/blob/1.100.1/src/librustdoc/passes/stripper.rs#L238-L260)
 # By default rustdoc documents only what is publicly reachable
 # (https://doc.rust-lang.org/1.100.0/rustdoc/command-line-arguments.html#--document-private-items-show-items-that-are-not-public),
 # so a private item's dead link would go unseen; a public doc's link to a
