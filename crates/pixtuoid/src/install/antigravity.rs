@@ -122,7 +122,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     if !plugin.join(MANIFEST).exists() {
         return Ok(Unregistered::Absent);
     }
-    if CLI.locate().is_none() {
+    if CLI.require().is_err() {
         tracing::warn!("agy not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }

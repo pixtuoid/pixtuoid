@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use pixtuoid_core::AgentId;
 use pixtuoid_core::source::jsonl::JsonlWatcher;
-use pixtuoid_core::source::{AgentEvent, DEFAULT_POLL_INTERVAL, Transport};
+use pixtuoid_core::source::{AgentEvent, DEFAULT_POLL_INTERVAL, Source, Transport};
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 
@@ -17,10 +17,6 @@ use wait::{collect_for, collect_until};
 
 /// Past any native watch setup, short of hanging CI: every wait's hang guard.
 const DEADLINE: Duration = Duration::from_secs(30);
-
-// The sources' own poll brings a held-open test's event too, so one wait must be shorter
-// than that poll's interval.
-const _: () = assert!(DEADLINE.as_secs() < DEFAULT_POLL_INTERVAL.as_secs());
 
 /// How long a check listens past its positive event: the same read's events
 /// are queued behind it.
@@ -33,6 +29,32 @@ const POLL: Duration = Duration::from_secs(3600);
 /// The first-sight recency window: a transcript a test just wrote is inside it.
 const INITIAL_WINDOW: Duration = Duration::from_secs(60);
 
+/// A source's run on its own poll, which brings a held-open append's event too.
+struct SourceRun {
+    handle: tokio::task::JoinHandle<anyhow::Result<()>>,
+    /// The watcher starts after this is read, so it polls no sooner.
+    first_poll: tokio::time::Instant,
+}
+
+impl SourceRun {
+    fn start<S: Source>(source: S, tx: mpsc::Sender<(Transport, AgentEvent)>) -> Self {
+        let first_poll = tokio::time::Instant::now() + DEFAULT_POLL_INTERVAL;
+        let handle = tokio::spawn(Box::new(source).run(tx));
+        Self { handle, first_poll }
+    }
+
+    /// Ends the run, whose events all came with the watcher alive and before its poll.
+    fn end_before_the_poll(self) {
+        let Self { handle, first_poll } = self;
+        assert!(
+            tokio::time::Instant::now() < first_poll,
+            "the poll may have brought an event"
+        );
+        assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
+        handle.abort();
+    }
+}
+
 fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
     JsonlWatcher::new(root, "codex".to_string())
         .expect("a transcript source")
@@ -43,7 +65,6 @@ fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
 #[cfg(unix)]
 #[tokio::test]
 async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
-    use pixtuoid_core::source::Source;
     use pixtuoid_core::source::omp::OmpSource;
     use std::os::unix::fs::PermissionsExt;
 
@@ -320,7 +341,6 @@ mod held_open {
     use std::io::Write;
     use std::path::Path;
 
-    use pixtuoid_core::source::Source;
     use pixtuoid_core::source::codex::CodexSource;
     use pixtuoid_core::source::omp::OmpSource;
 
@@ -419,7 +439,7 @@ mod held_open {
 
     async fn an_append_decodes_while_held_open<S: Source>(source: S, root: &Path, wire: Wire) {
         let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-        let handle = tokio::spawn(Box::new(source).run(tx));
+        let run = SourceRun::start(source, tx);
         live_canary(root, &wire, &mut rx).await;
 
         let mut file = held(&root.join(wire.path));
@@ -434,8 +454,7 @@ mod held_open {
         let is_activity = |e: &AgentEvent| matches!(e, AgentEvent::ToolUseStart { agent_id, .. } if *agent_id == id);
         let what = format!("{}: an append to the still-open transcript", wire.source);
         collect_until(&mut rx, &what, is_activity).await;
-        assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
-        handle.abort();
+        run.end_before_the_poll();
     }
 
     #[tokio::test]
@@ -468,7 +487,7 @@ mod held_open {
         let source = CodexSource {
             sessions_root: root.clone(),
         };
-        let handle = tokio::spawn(Box::new(source).run(tx));
+        let run = SourceRun::start(source, tx);
         live_canary(&root, &wire, &mut rx).await;
 
         let mut file = held(&root.join(wire.path));
@@ -484,8 +503,7 @@ mod held_open {
             |e| is_start(e, &id),
         )
         .await;
-        assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
-        handle.abort();
+        run.end_before_the_poll();
     }
 }
 
@@ -499,7 +517,6 @@ mod held_open {
 async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
     use std::io::Write;
 
-    use pixtuoid_core::source::Source;
     use pixtuoid_core::source::omp::OmpSource;
 
     let dir = TempDir::new().unwrap();
@@ -518,9 +535,7 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
         (path, AgentId::from_parts("omp", stem))
     };
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
-    // The watcher starts later than this line, so it polls no sooner than `first_poll`.
-    let first_poll = tokio::time::Instant::now() + DEFAULT_POLL_INTERVAL;
-    let handle = tokio::spawn(Box::new(OmpSource::single_root(root)).run(tx));
+    let run = SourceRun::start(OmpSource::single_root(root), tx);
 
     // Lower-case stems, which the Windows id fold leaves alone.
     let (_, canary) = publish("01a1cafe-0000-7000-8000-0000000000b2");
@@ -554,13 +569,8 @@ async fn an_append_to_a_published_omp_transcript_decodes_before_the_poll() {
         is_activity,
     )
     .await;
-    assert!(
-        tokio::time::Instant::now() < first_poll,
-        "too slow a run to tell the append from the poll"
-    );
+    run.end_before_the_poll();
     drop(held);
-    assert!(!handle.is_finished(), "the watcher stopped: {handle:?}");
-    handle.abort();
 }
 
 fn is_start(event: &AgentEvent, id: &AgentId) -> bool {

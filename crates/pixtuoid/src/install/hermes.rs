@@ -139,7 +139,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
 fn plugin_dir(config: &Path) -> Result<&Path> {
     config
         .parent()
-        .with_context(|| format!("{} has no plugin dir", config.display()))
+        .with_context(|| format!("{} has no plugin dir", crate::display_path(config)))
 }
 
 /// No `version`: none is required, and the manifest is rewritten on every connect.
@@ -221,7 +221,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
         host_plugin::remove_if_ours(dir, config, is_ours)?;
         return Ok(Unregistered::Absent);
     }
-    if CLI.locate().is_none() {
+    if CLI.require().is_err() {
         tracing::warn!("hermes not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }

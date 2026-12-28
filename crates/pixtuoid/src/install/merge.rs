@@ -1,8 +1,6 @@
-//! Install-WRITE shared helpers — the config parse/merge core every JSON/TOML/YAML
-//! target's `merge_install`/`merge_uninstall` rides. These fns MUTATE;
-//! `verify.rs` next door is the READ-only soundness detector. Per-target FORMAT
-//! knowledge stays in each `install/<target>.rs` (invariant #3); only the
-//! shape-shared machinery lives here.
+//! The JSON, TOML and YAML code the targets share: parsing another CLI's config, and
+//! the edits `merge_install`/`merge_uninstall` make to it. Per-target FORMAT
+//! knowledge stays in each `install/<target>.rs` (invariant #3).
 
 use crate::install::target::MergeOutcome;
 use anyhow::Context;
@@ -73,7 +71,8 @@ pub(crate) fn hook_path_str(p: &std::path::Path) -> anyhow::Result<&str> {
 /// A TOML parse error as its first line, the place. The rest quotes the faulty line,
 /// and its reason can quote a value; in another CLI's config, either can be an API key.
 fn toml_place(e: impl std::fmt::Display) -> anyhow::Error {
-    anyhow::Error::msg(crate::strip_first_line(&e.to_string()))
+    let said = e.to_string();
+    anyhow::Error::msg(said.lines().next().unwrap_or_default().to_owned())
 }
 
 /// Another CLI's TOML config, an error naming only its [place](toml_place).

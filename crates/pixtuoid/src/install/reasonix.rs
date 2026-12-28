@@ -292,7 +292,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     let (_, root) = host_plugin::layout(config, &[MANIFEST])?;
     let installed = plugin_entry()?.is_some();
     if installed {
-        if CLI.locate().is_none() {
+        if CLI.require().is_err() {
             tracing::warn!("reasonix not on PATH; leaving the pixtuoid plugin registered");
             return Ok(Unregistered::Unreachable);
         }
@@ -329,8 +329,8 @@ fn plugin_entry() -> Result<Option<Value>> {
     if content.trim().is_empty() {
         return Ok(None);
     }
-    let state: Value =
-        serde_json::from_str(&content).with_context(|| format!("parsing {}", path.display()))?;
+    let state: Value = serde_json::from_str(&content)
+        .with_context(|| format!("parsing {}", crate::display_path(&path)))?;
     Ok(state["plugins"]
         .as_array()
         .and_then(|rows| rows.iter().find(|r| r["name"].as_str() == Some(NAME)))

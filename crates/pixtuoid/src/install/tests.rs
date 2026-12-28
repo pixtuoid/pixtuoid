@@ -946,6 +946,36 @@ fn verify_target_hard_flags_a_missing_beside_file_for_every_beside_target() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn verify_target_calls_no_beside_file_missing_that_it_only_cannot_read() {
+    with_owned_homes(|| {
+        let exe = std::env::current_exe().unwrap();
+        for &t in target::TARGETS {
+            let Some(make) = beside_of(t) else {
+                continue;
+            };
+            let tmp = tempfile::TempDir::new().unwrap();
+            let cfg = tmp.path().join("config");
+            install_target_from(t, Some(cfg.clone()), Some(exe.clone())).unwrap();
+            for (p, _) in make(exe.to_str().unwrap()).unwrap() {
+                std::fs::remove_file(&p).unwrap();
+                // A symlink to itself fails every stat of it, root's too.
+                std::os::unix::fs::symlink(&p, &p).unwrap();
+                let v = verify_installed(t, &cfg);
+                assert!(
+                    !v.issues.iter().any(|i| i.contains("missing")),
+                    "{}: {:?}",
+                    t.name,
+                    v.issues
+                );
+                let unread = format!("could not read {}", crate::display_path(&p));
+                assert!(v.notes.contains(&unread), "{}: {:?}", t.name, v.notes);
+            }
+        }
+    });
+}
+
 #[test]
 fn verify_target_notes_an_unread_shim_only_when_no_command_names_one() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -1665,6 +1695,40 @@ fn a_config_no_edit_can_parse_is_never_quoted() {
             }
         }
     });
+}
+
+/// A home override's control characters stay out of what a failure says.
+#[cfg(unix)]
+#[test]
+fn an_error_naming_a_path_strips_it() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let home = tmp.path().join("\u{1b}[31mhome");
+    std::fs::create_dir(&home).unwrap();
+    let at = Some(home.as_os_str());
+    let homes = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "REASONIX_HOME"].map(|var| (var, at));
+    let errors = temp_env::with_vars(homes, || {
+        let broken = [cc_settings(), codex_config(), reasonix_packages()];
+        for config in &broken {
+            std::fs::write(config, "{ broken").unwrap();
+        }
+        let mut errors = vec![
+            refuse_relative("\u{1b}[31mhome".as_ref()).unwrap_err(),
+            io::read_config(&home).unwrap_err(),
+            io::lock_config(&broken[0].join("config")).unwrap_err(),
+        ];
+        errors.extend(
+            [&CLAUDE, &CODEX, &REASONIX]
+                .map(|t| (t.host().unwrap().is_registered)(&home.join("config")).unwrap_err()),
+        );
+        errors
+    });
+    for e in errors {
+        let said = format!("{e:#}");
+        assert!(
+            said.contains("[31mhome") && !said.contains('\u{1b}'),
+            "{said:?}"
+        );
+    }
 }
 
 /// [`verify_installed`] over `content` written to a fresh config.

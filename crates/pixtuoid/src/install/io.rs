@@ -211,7 +211,7 @@ pub(crate) fn read_config(path: &Path) -> Result<String> {
 fn read_resolved(target: &Path) -> Result<String> {
     let text = match std::fs::read_to_string(target) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        read => read.with_context(|| format!("reading {}", target.display()))?,
+        read => read.with_context(|| format!("reading {}", crate::display_path(target)))?,
     };
     // An editor's byte order mark, no start of a value to serde_json
     // (https://github.com/serde-rs/json/blob/v1.0.157/src/de.rs#L1573).
@@ -304,12 +304,12 @@ pub(crate) fn lock_config(path: &Path) -> Result<ConfigLock> {
     create_parent(&target)?;
     let lock_path = target.with_added_extension("lock");
     let file = open_lock_sidecar(&lock_path)
-        .with_context(|| format!("opening {}", lock_path.display()))?;
+        .with_context(|| format!("opening {}", crate::display_path(&lock_path)))?;
     match file.try_lock() {
         Ok(()) => Ok(ConfigLock { target, file }),
         Err(std::fs::TryLockError::WouldBlock) => Err(ConfigBusy(target).into()),
         Err(std::fs::TryLockError::Error(e)) => {
-            Err(e).with_context(|| format!("could not lock {}", lock_path.display()))
+            Err(e).with_context(|| format!("could not lock {}", crate::display_path(&lock_path)))
         }
     }
 }
@@ -320,7 +320,11 @@ pub(crate) struct ConfigBusy(PathBuf);
 
 impl std::fmt::Display for ConfigBusy {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "another pixtuoid is changing {}", self.0.display())
+        write!(
+            f,
+            "another pixtuoid is changing {}",
+            crate::display_path(&self.0)
+        )
     }
 }
 
@@ -341,9 +345,8 @@ pub(crate) fn failure_reason(e: &anyhow::Error) -> String {
 
 fn create_parent(target: &Path) -> Result<()> {
     match target.parent() {
-        Some(dir) => {
-            std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))
-        }
+        Some(dir) => std::fs::create_dir_all(dir)
+            .with_context(|| format!("creating {}", crate::display_path(dir))),
         None => Ok(()),
     }
 }
@@ -393,7 +396,7 @@ impl ConfigLock {
     /// file defaults tight rather than umask-default.
     pub(crate) fn write_atomic(&self, contents: &str) -> Result<()> {
         let tmp = self.target.with_added_extension("tmp");
-        let at_tmp = || format!("writing {}", tmp.display());
+        let at_tmp = || format!("writing {}", crate::display_path(&tmp));
         {
             let mut f = create_hardened_tmp(&tmp).with_context(at_tmp)?;
             #[cfg(unix)]
@@ -408,7 +411,7 @@ impl ConfigLock {
             f.sync_all().with_context(at_tmp)?;
         }
         rename_with_retry(&tmp, &self.target)
-            .with_context(|| format!("replacing {}", self.target.display()))?;
+            .with_context(|| format!("replacing {}", crate::display_path(&self.target)))?;
         sync_parent_after_rename(&self.target);
         Ok(())
     }
@@ -422,9 +425,8 @@ impl ConfigLock {
                 self.write_atomic(content)
             }
             None => match std::fs::remove_file(&self.target) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    Err(e).with_context(|| format!("removing {}", self.target.display()))
-                }
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e)
+                    .with_context(|| format!("removing {}", crate::display_path(&self.target))),
                 _ => Ok(()),
             },
         }
@@ -444,6 +446,24 @@ pub(crate) fn write_config_atomic(path: &Path, contents: &str) -> Result<()> {
     lock_config(path)?.write_atomic(contents)
 }
 
+/// The agent CLI `name`, to run in `home` and never in the folder pixtuoid is typed
+/// in, whose files a CLI can load: Bun, which runs an npm-installed omp
+/// (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
+/// runs the `preload` of a `bunfig.toml` there first
+/// (<https://bun.com/docs/runtime/bunfig#preload>).
+pub(crate) fn agent_cli(name: &str, home: &Path) -> which::Result<std::process::Command> {
+    // Looked up here, since on Windows std adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new), and
+    // npm installs a CLI as a `.cmd`
+    // (https://github.com/npm/cmd-shim/blob/v9.0.2/lib/index.js#L1-L9). `which_in`
+    // resolves a relative `PATH` entry from the folder it is given
+    // (https://docs.rs/which/8.0.7/which/fn.which_in.html), so it gets the one the CLI runs in.
+    let program = which::which_in(name, std::env::var_os("PATH"), home)?;
+    let mut command = std::process::Command::new(program);
+    command.current_dir(home);
+    Ok(command)
+}
+
 /// A plugin host's own CLI, through which pixtuoid registers and removes its plugin.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct HostCli {
@@ -451,16 +471,12 @@ pub(crate) struct HostCli {
 }
 
 impl HostCli {
-    /// `which` applies PATHEXT, so an npm install's `<command>.cmd` resolves on
-    /// Windows. `None` when it is not on PATH: an uninstall then can't deregister.
-    pub(crate) fn locate(self) -> Option<PathBuf> {
-        which::which(self.command).ok()
-    }
-
-    /// [`Self::locate`], or the error that names what to do about it.
-    pub(crate) fn require(self) -> Result<PathBuf> {
+    /// The CLI to run ([`agent_cli`]), or the error that names what to do about it.
+    pub(crate) fn require(self) -> Result<std::process::Command> {
         let Self { command } = self;
-        self.locate().with_context(|| {
+        let home = pixtuoid_core::platform::user_home_opt()
+            .with_context(|| format!("no home folder to run `{command}` in"))?;
+        agent_cli(command, &home).ok().with_context(|| {
             format!(
                 "`{command}` is not on PATH; pixtuoid installs its hooks as a plugin \
                  through it — put it on PATH"
@@ -477,7 +493,8 @@ impl HostCli {
     /// [`Self::run`] under `limit`.
     pub(crate) fn run_within(self, args: &[&std::ffi::OsStr], limit: Duration) -> Result<String> {
         let Self { command, .. } = self;
-        let cli = self.require()?;
+        let mut invocation = self.require()?;
+        let cli = PathBuf::from(invocation.get_program());
         // The real CLI would register and remove plugins in the developer's own
         // CLI — a test run once did.
         #[cfg(test)]
@@ -491,10 +508,9 @@ impl HostCli {
             .map(|a| a.to_string_lossy())
             .collect::<Vec<_>>()
             .join(" ");
-        let mut invocation = std::process::Command::new(&cli);
         invocation.args(args);
         let out = output_within(invocation, limit)
-            .with_context(|| format!("running {}", cli.display()))?
+            .with_context(|| format!("running {}", crate::display_path(&cli)))?
             .with_context(|| format!("`{command} {shown}` did not finish within {limit:?}"))?;
         if !out.status.success() {
             return Err(anyhow!(
@@ -1597,7 +1613,7 @@ mod tests {
                         Ok(running().handles.len() == 1)
                     })
                     .expect("the hung run is listed");
-                    let out = FAKE.run_within(&none, LIMIT).unwrap();
+                    let out = FAKE.run(&none).unwrap();
                     assert!(out.contains("done"), "{out}");
                     assert_eq!(
                         running().handles.len(),
@@ -1695,11 +1711,25 @@ mod tests {
         let out = with_fake(
             &format!("yes {line} | head -n {LINES}"),
             &format!("for /l %%i in (1,1,{LINES}) do @echo {line}"),
-            || FAKE.run_within(&[], LIMIT + SLACK),
+            || FAKE.run(&[]),
         )
         .unwrap();
         assert_eq!(out.lines().count(), LINES);
         assert!(out.lines().all(|l| l.trim_end() == line));
+    }
+
+    #[test]
+    fn a_cli_runs_in_the_home_folder() {
+        let home = TempDir::new().unwrap();
+        let at = Some(home.path().as_os_str());
+        let out = temp_env::with_vars([("HOME", at), ("USERPROFILE", at)], || {
+            with_fake("pwd -P", "cd", || FAKE.run(&[]))
+        })
+        .unwrap();
+        assert_eq!(
+            std::fs::canonicalize(out.trim()).unwrap(),
+            std::fs::canonicalize(home.path()).unwrap()
+        );
     }
 
     #[test]
@@ -1708,7 +1738,7 @@ mod tests {
         let err = with_fake(
             "echo boom >&2\nexit 3",
             "echo boom 1>&2\r\nexit /b 3",
-            || FAKE.run_within(&[arg], HOST_CLI_LIMIT),
+            || FAKE.run(&[arg]),
         )
         .unwrap_err();
         assert_eq!(format!("{err:#}"), "`pixtuoid-fake-cli fail` failed: boom");

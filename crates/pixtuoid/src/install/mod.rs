@@ -171,7 +171,7 @@ pub(crate) fn verify_target(
         if let Some(e) = refused {
             by_hand.push(format!(
                 "a connect fails: {}",
-                crate::strip_first_line(&format!("{e:#}"))
+                crate::strip_control_chars(&format!("{e:#}"))
             ));
         }
     }
@@ -189,7 +189,7 @@ fn unreadable(path: &std::path::Path, e: &anyhow::Error) -> String {
     format!(
         "config unreadable: {} ({}); fix it by hand",
         crate::display_path(path),
-        crate::strip_first_line(&e.root_cause().to_string())
+        crate::strip_control_chars(&e.root_cause().to_string())
     )
 }
 
@@ -267,7 +267,7 @@ fn verify_beside(
     let mut missing: Vec<PathBuf> = Vec::new();
     // Pinned by `verify_target_hard_flags_a_missing_beside_file_for_every_beside_target`.
     for (p, intended) in arts {
-        if !p.exists() {
+        if !target::config_present(&p) {
             missing.push(p);
             continue;
         }
@@ -655,7 +655,7 @@ fn refuse_relative(path: &std::path::Path) -> Result<()> {
         "{} is relative, which the agent CLI refuses or resolves against the \
          directory it starts in, unknown to pixtuoid: set its home override to an \
          absolute path",
-        path.display()
+        crate::display_path(path)
     );
     Ok(())
 }
@@ -695,10 +695,10 @@ fn install_target_from(
         // filesystem — else the owned files land on disk as orphans registered
         // nowhere (partial install).
         Primary::Config { merge_install, .. } => merge_install(&content, &hook_cmd)
-            .with_context(|| format!("processing {}", path.display()))?,
+            .with_context(|| format!("processing {}", crate::display_path(&path)))?,
         Primary::Owned { render, .. } => {
-            let rendered =
-                render(&hook_cmd).with_context(|| format!("processing {}", path.display()))?;
+            let rendered = render(&hook_cmd)
+                .with_context(|| format!("processing {}", crate::display_path(&path)))?;
             target::MergeOutcome {
                 changed: content != rendered,
                 content: rendered,
