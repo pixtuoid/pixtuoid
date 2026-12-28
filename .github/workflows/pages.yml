@@ -5,9 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# Least-privilege: the build job runs third-party code (npm postinstall
-# scripts) and must not hold a token that can publish the site, so only the
-# deploy job carries the Pages-publish + OIDC scopes.
+# Least-privilege: the build job runs third-party code (the site's npm packages)
+# and must not hold a token that can publish the site, so only the deploy job
+# carries the Pages-publish + OIDC scopes.
 permissions:
   contents: read
 
@@ -53,8 +53,10 @@ jobs:
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: site/dist
-          # Else it leaves out a `.well-known/`, which the site needs before a pairing
-          # link can open the App (`remote.rs`'s `PAIR_LINK_PREFIX`).
+          # Else it leaves out a `.well-known/`
+          # (https://github.com/actions/upload-pages-artifact/blob/v5.0.1/action.yml#L17-L20),
+          # which the site needs before a pairing link can open the App
+          # (`remote.rs`'s `PAIR_LINK_PREFIX`).
           include-hidden-files: true
   deploy:
     needs: build

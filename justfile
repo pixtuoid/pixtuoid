@@ -602,19 +602,17 @@ _toolchain-covers version name:
     awk -v pin="$pin" -v have="{{ version }}" 'BEGIN { split(pin, p, "."); split(have, h, "."); n = have ~ /-nightly/; exit !(p[1] + 0 < h[1] + 0 || (p[1] + 0 == h[1] + 0 && (n ? p[2] + 0 < h[2] + 0 : p[2] + 0 <= h[2] + 0))) }' \
         || { echo "error: rust-toolchain.toml pins $pin, a newer Rust minor than {{ name }}'s rustc {{ version }} covers: move {{ name }} with it" >&2; exit 1; }
 
-# Doc-rendering gate. Two things `cargo build`/`clippy`/`nextest` can't see:
-# (1) build every item's docs, private ones included, with EVERY rustdoc
-# warning as an error — rustdoc resolves links only on the items it renders, so
-# a public-only build lets a private item's links rot unseen, while
-# `private_intra_doc_links` still fires on a public doc naming a private item
-# (the link docs.rs would render broken). The broken/private intra-doc-link
-# classes are already `deny` in `[workspace.lints.rustdoc]`; `-D warnings` adds
-# bare URLs, invalid HTML, redundant links, and any future rustdoc lint. "Every
-# item" spans every unit rustdoc renders: the `pixtuoid` bin, the examples,
-# pixtuoid-core's `harness`, which no default feature turns on, and
-# each `DOC_TARGETS` triple, whose `cfg` arms the host pass compiles out
-# (`cfg(target_os = "linux")` arms render only in CI); (2) RUN the doctests —
-# nextest does not.
+# Doc-rendering gate: (1) rustdoc's lints, which rustc doesn't run
+# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html), each warning an error,
+# over every item. By default rustdoc documents only what is publicly reachable
+# (https://doc.rust-lang.org/1.100.0/rustdoc/command-line-arguments.html#--document-private-items-show-items-that-are-not-public),
+# so a private item's dead link would go unseen; a public doc's link to a
+# private item still fails here
+# (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html#private_intra_doc_links).
+# "Every item" spans the `pixtuoid` bin, the examples, pixtuoid-core's `harness`,
+# which no default feature turns on, and each `DOC_TARGETS` triple, whose `cfg`
+# arms the host pass compiles out (`cfg(target_os = "linux")` arms render only in
+# CI); (2) the doctests, which nextest doesn't run (https://nexte.st/docs/running/).
 [doc('Doc gate: cargo doc (private items, bin, examples, core harness, DOC_TARGETS) with -D warnings + the doctests nextest skips (CI-only)')]
 [group('rust')]
 doc-check: (_targets DOC_TARGETS)

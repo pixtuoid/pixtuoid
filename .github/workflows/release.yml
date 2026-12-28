@@ -238,8 +238,9 @@ jobs:
     # Publisher records name it, so no other job can publish.
     environment: release
     runs-on: ubuntu-latest
-    # Mostly npm's scan of the platform packages. Past it the launcher stays
-    # unpublished, so `latest` is still the release before, and a re-run finishes.
+    # Room for npm's scan of the platform packages, whose length npm doesn't promise
+    # (https://github.blog/changelog/2026-07-28-npm-publish-time-malware-scanning-and-dual-use-metadata/).
+    # Past it the launcher stays unpublished, and a re-run finishes.
     timeout-minutes: 45
     permissions:
       contents: read

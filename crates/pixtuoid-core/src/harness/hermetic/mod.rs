@@ -80,7 +80,8 @@ pub const TURN_BUDGET: PerOs<Duration> = PerOs {
 };
 
 /// How long a daemon gets to serve: its cold boot and a cold-starting probe
-/// after it, which on Windows outlast the rig's [`BOOT`].
+/// after it, which on Windows outlast the rig's [`BOOT`], as openclaw's did in
+/// run 39375957206 (#1821).
 pub const DAEMON_BOOT: PerOs<Duration> = PerOs {
     unix: BOOT,
     windows: Duration::from_secs(120),

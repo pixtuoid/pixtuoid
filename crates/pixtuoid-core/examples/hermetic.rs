@@ -2133,7 +2133,8 @@ mod run {
             scenario,
         )?;
         let plan_file = plan.write_to(dir)?;
-        // Asked again after each sleep: the wall clock may trail the one it ends by.
+        // Asked again after each sleep, as the system clock isn't monotonic
+        // (https://doc.rust-lang.org/1.100.0/std/time/struct.SystemTime.html).
         while let Some(hold) = midnight_hold(SystemTime::now(), reach(&plan)) {
             println!("   holding for {hold:.0?}, until UTC midnight has passed");
             std::thread::sleep(hold);
