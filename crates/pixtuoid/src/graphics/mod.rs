@@ -376,8 +376,8 @@ pub(crate) enum ClassicReason {
     /// The terminal was asked and its reply never completed.
     NoAnswer,
     /// The terminal was asked through tmux and no reply completed.
-    /// [`Self::TmuxPassthroughOff`] may be why, which over ssh nothing here can
-    /// read.
+    /// [`Self::TmuxPassthroughOff`] may be why, which nothing here can read of a
+    /// tmux that ssh was started in.
     TmuxNoAnswer,
     /// The terminal answered, and it has no graphics protocol.
     NoProtocol,
@@ -776,7 +776,7 @@ impl ClassicReason {
             Self::TmuxNoAnswer => format!(
                 "no answer to the capability query came through tmux — if its \
                  allow-passthrough is off, {}, run in that tmux, lets it through",
-                // Over ssh the user types it in another pane, since ssh holds this one.
+                // An ssh started in that tmux holds this pane, so it is typed in another.
                 allow_passthrough("-g")
             ),
             Self::NoProtocol => format!(
