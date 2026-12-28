@@ -51,11 +51,10 @@ An unknown `look` value is ignored with a warning. `run --look <value>`
 overrides the setting for one run. `run --protocol <value>` draws the cutaway
 in that protocol whatever protocol the terminal reports; `pixtuoid run --help`
 lists the protocols. Inside tmux only the `kitty` protocol draws it, in a
-terminal that speaks kitty graphics and with
-[`set -g allow-passthrough all`](https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough)
-(`on` before tmux 3.4). Terminal graphics need macOS or Linux, so on Windows
-`run` and `doctor` stay classic. `pixtuoid doctor` shows what your terminal
-supports, and why a run is classic.
+terminal that speaks kitty graphics, and only through tmux's passthrough, which
+`pixtuoid doctor` gives the command for. Terminal graphics need macOS or Linux,
+so on Windows `run` and `doctor` stay classic. `pixtuoid doctor` shows what your
+terminal supports, and why a run is classic.
 
 ### Motion
 
