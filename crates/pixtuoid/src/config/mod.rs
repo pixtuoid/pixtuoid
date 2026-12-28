@@ -367,7 +367,7 @@ where
         let doc = contents.parse::<toml_edit::DocumentMut>().map_err(|e| {
             anyhow::anyhow!(
                 "refusing to rewrite {}: it exists but is not valid TOML; fix or delete it: {e}",
-                crate::display_path(&real_path)
+                crate::display_path(real_path)
             )
         })?;
         // Syntax alone isn't enough: a type-invalid value (`max-desks = "oops"`)
@@ -377,7 +377,7 @@ where
         toml::from_str::<AppConfig>(&contents).map_err(|e| {
             anyhow::anyhow!(
                 "refusing to rewrite {}: it exists but has invalid values; fix or delete it: {e}",
-                crate::display_path(&real_path)
+                crate::display_path(real_path)
             )
         })?;
         doc

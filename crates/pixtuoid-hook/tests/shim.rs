@@ -1,6 +1,6 @@
 #![cfg(unix)]
 //! Integration tests for the hook shim BINARY's I/O contract (invariant #5:
-//! "always exit 0, never block CC"). `shim_pipe.rs` is the Windows twin —
+//! "always exit 0, never block the agent CLI"). `shim_pipe.rs` is the Windows twin —
 //! mirror there any behavior pinned here.
 
 use std::io::{Read, Write};

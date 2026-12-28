@@ -470,12 +470,18 @@ pub(crate) struct HostCli {
 }
 
 impl HostCli {
-    /// The CLI to run ([`agent_cli`]), or the error that names what to do about it.
-    pub(crate) fn require(self) -> Result<std::process::Command> {
+    /// The CLI to run ([`agent_cli`]), `None` when it is not on PATH.
+    pub(crate) fn find(self) -> Result<Option<std::process::Command>> {
         let Self { command } = self;
         let home = pixtuoid_core::platform::user_home_opt()
             .with_context(|| format!("no home folder to run `{command}` in"))?;
-        agent_cli(command, &home).ok().with_context(|| {
+        Ok(agent_cli(command, &home).ok())
+    }
+
+    /// [`Self::find`], or the error that names what to do about it.
+    pub(crate) fn require(self) -> Result<std::process::Command> {
+        let Self { command } = self;
+        self.find()?.with_context(|| {
             format!(
                 "`{command}` is not on PATH; pixtuoid installs its hooks as a plugin \
                  through it — put it on PATH"
@@ -502,24 +508,21 @@ impl HostCli {
             "a test is about to run the real {} — put a fake `{command}` first on PATH",
             cli.display()
         );
-        let shown = args
-            .iter()
-            .map(|a| a.to_string_lossy())
-            .collect::<Vec<_>>()
-            .join(" ");
+        let args_text: Vec<_> = args.iter().map(|a| a.to_string_lossy()).collect();
+        let shown = crate::strip_control_chars(&args_text.join(" "));
         invocation.args(args);
         let out = output_within(invocation, limit)
             .with_context(|| format!("running {}", crate::display_path(&cli)))?
             .with_context(|| format!("`{command} {shown}` did not finish within {limit:?}"))?;
         if !out.status.success() {
+            let said = String::from_utf8_lossy(if out.stderr.is_empty() {
+                &out.stdout
+            } else {
+                &out.stderr
+            });
             return Err(anyhow!(
                 "`{command} {shown}` failed: {}",
-                String::from_utf8_lossy(if out.stderr.is_empty() {
-                    &out.stdout
-                } else {
-                    &out.stderr
-                })
-                .trim()
+                crate::strip_lines(said.trim(), "\n")
             ));
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -1741,5 +1744,16 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(format!("{err:#}"), "`pixtuoid-fake-cli fail` failed: boom");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_clis_error_strips_what_it_quotes() {
+        let arg: &std::ffi::OsStr = "\u{1b}[31mfail".as_ref();
+        let err = with_fake("echo \"boom $1\" >&2\nexit 3", "", || FAKE.run(&[arg])).unwrap_err();
+        assert_eq!(
+            format!("{err:#}"),
+            "`pixtuoid-fake-cli [31mfail` failed: boom [31mfail"
+        );
     }
 }

@@ -324,7 +324,7 @@ fn version_cmp(installed: &semver::Version, verified: &str) -> Option<std::cmp::
 }
 
 /// A broken install outranks drift (✗ vs !); the two quiet
-/// states (– no install target, ○ not connected) are dimmed, not alarmed.
+/// states (– no install target, ○ disconnected or no CLI) are dimmed, not alarmed.
 fn verdict_glyph(row: &DoctorSourceRow, ink: &Ink) -> String {
     if row.diag.is_broken() {
         ink.bad("✗")

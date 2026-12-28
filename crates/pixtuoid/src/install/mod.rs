@@ -26,11 +26,9 @@ use anyhow::{Context, Result, bail};
 
 use target::{BinaryStrategy, Primary, Target};
 
-/// The idempotency sentinel stamped on every hook entry pixtuoid merges into a
-/// shared config — those targets key install/uninstall/detect on this, not the
-/// command shape. Of the files pixtuoid owns whole only grok's carries it, which tells its
-/// hooks from the stub a disconnect leaves, and a host's own config is cleaned by command
-/// ([`target::HostRegistration::shim_hooks`]).
+/// The key that marks a hook entry as pixtuoid's in CodeWhale's config, whose install,
+/// uninstall and detection read it. Of the files pixtuoid owns whole only grok's carries
+/// it, which tells its hooks from the stub a disconnect leaves.
 pub(crate) const SENTINEL_KEY: &str = "_pixtuoid";
 
 /// A primary [`installed_primary`] found installed, the one [`verify_target`]

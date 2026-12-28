@@ -221,7 +221,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
         host_plugin::remove_if_ours(dir, config, is_ours)?;
         return Ok(Unregistered::Absent);
     }
-    if CLI.require().is_err() {
+    if CLI.find()?.is_none() {
         tracing::warn!("hermes not on PATH; leaving the pixtuoid plugin registered");
         return Ok(Unregistered::Unreachable);
     }

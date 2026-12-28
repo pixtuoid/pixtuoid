@@ -291,7 +291,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     let (_, root) = host_plugin::layout(config, &[MANIFEST])?;
     let installed = plugin_entry()?.is_some();
     if installed {
-        if CLI.require().is_err() {
+        if CLI.find()?.is_none() {
             tracing::warn!("reasonix not on PATH; leaving the pixtuoid plugin registered");
             return Ok(Unregistered::Unreachable);
         }

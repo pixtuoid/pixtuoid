@@ -1,4 +1,4 @@
-// Invariant #5 (non-negotiable): the shim must never block CC — it always exits 0
+// Invariant #5 (non-negotiable): the shim must never block the agent CLI — it always exits 0
 // silently (`silence_panics` makes even a panic do so). A panic still drops the
 // event, so `unwrap()`/`expect()`/`panic!` and indexing are compiler-denied here
 // (tests unwrap freely); the parsers fed untrusted process rows are where an
