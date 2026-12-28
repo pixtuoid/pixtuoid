@@ -9,7 +9,7 @@ use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
 use crate::state::fsm::SettleCtx;
-use crate::state::requests::{Ended, Raise};
+use crate::state::requests::{Raise, Seen};
 use crate::state::turns::{Brackets, End, Start};
 use crate::state::{
     ActivityState, AgentSlot, SceneState, Today, ToolKind, ToolUse, TurnKey, fsm, scope,
@@ -412,6 +412,21 @@ impl Reducer {
         from: Transport,
     ) {
         let id = event.agent_id();
+        self.fold(scene, event, now, from);
+        // The event can answer the newest request and leave an older one.
+        if let Some(slot) = scene.agents.get_mut(&id) {
+            fsm::reword_wait(slot, self.corr.action_requests.reason(&id));
+        }
+    }
+
+    fn fold(
+        &mut self,
+        scene: &mut SceneState,
+        event: AgentEvent,
+        now: SystemTime,
+        from: Transport,
+    ) {
+        let id = event.agent_id();
         let Preprocessed::Dispatch {
             observed,
             delegated,
@@ -473,8 +488,7 @@ impl Reducer {
                 agent_id,
                 tool_use_id,
             } => {
-                let ended = tool_use_id.as_deref().map_or(Ended::Unnamed, Ended::Call);
-                self.apply_tool_use_end(scene, agent_id, ended, from, now);
+                self.apply_tool_use_end(scene, agent_id, tool_use_id.as_deref(), now);
             }
             // Its call's record took its name and turn in the pre-pass, which
             // is all the pre-use of a call already over says.
@@ -488,7 +502,7 @@ impl Reducer {
                 self.apply_turn_start(scene, agent_id, turn, from, now);
             }
             AgentEvent::TurnEnd { agent_id, turn } => {
-                self.apply_turn_end(scene, agent_id, turn, from, now);
+                self.apply_turn_end(scene, agent_id, turn, now);
             }
             AgentEvent::TurnNamed { agent_id, turn } => {
                 if scene.agents.contains_key(&agent_id) {
@@ -504,17 +518,20 @@ impl Reducer {
                 turn,
                 request_id: _,
                 parent_tool_use_id,
+                reviewer_may_decide,
             } => {
+                let turns = self.corr.turns.place(&agent_id, turn.as_ref());
                 self.apply_user_action_request(
                     scene,
                     agent_id,
-                    reason.as_deref(),
                     Raise {
                         call: tool_use_id.as_deref(),
                         tool_name: tool_name.as_deref(),
-                        turn: turn.as_ref(),
+                        turns: turns.as_ref(),
                         from,
                         parent: parent_tool_use_id.as_deref(),
+                        reviewer_may_decide,
+                        reason: reason.as_deref(),
                     },
                     now,
                 );
@@ -682,8 +699,12 @@ impl Reducer {
                 if !scene.agents.contains_key(&id) {
                     return Preprocessed::Drop;
                 }
-                let open = self.corr.turns.open(&id);
-                let observed = self.corr.calls.observe(id, call, fact, from, open);
+                let wire = match event {
+                    AgentEvent::ToolUsePending { turn, .. } => turn.as_ref(),
+                    _ => None,
+                };
+                let turns = self.corr.turns.place(&id, wire);
+                let observed = self.corr.calls.observe(id, call, fact, from, turns);
                 if observed.registered {
                     self.corr.action_requests.join(id, call, &self.corr.calls);
                 }
@@ -710,11 +731,10 @@ impl Reducer {
 
     /// The `ToolUseStart` arm, for a Start delegation left to it.
     /// Only a start that raises its call's record ([`Observed::rose`]), or one
-    /// naming no call, runs the call, and one the agent's action request holds
-    /// back
+    /// naming no call, runs the call, and one the agent's requests hold back
     /// ([`ActionRequests::start`](crate::state::requests::ActionRequests::start))
-    /// only counts: a RequiresAction slot shows no call. A start that answers
-    /// that request shows its call's own item, whether or not it raised it.
+    /// only counts: a RequiresAction slot shows no call. A start that answers the
+    /// last of them shows its call's own item, whether or not it raised it.
     fn apply_tool_use_start(
         &mut self,
         scene: &mut SceneState,
@@ -734,7 +754,7 @@ impl Reducer {
         }
         let rose = observed.is_none_or(|o| o.rose);
         let first_here = observed.is_some_and(|o| o.first_here);
-        if !self.start_shows(scene, agent_id, rose, first_here, from) {
+        if !self.start_shows(agent_id, rose, first_here, from) {
             return;
         }
         let shown = ids
@@ -752,18 +772,13 @@ impl Reducer {
     /// first start on its transport, `on` (`first_here`).
     fn start_shows(
         &mut self,
-        scene: &SceneState,
         agent_id: AgentId,
         rose: bool,
         first_here: bool,
         on: Transport,
     ) -> bool {
-        let requires_action = is_requires_action(scene, agent_id);
-        (rose || (first_here && requires_action))
-            && self
-                .corr
-                .action_requests
-                .start(agent_id, requires_action, on)
+        let requests = &mut self.corr.action_requests;
+        (rose || (first_here && requests.contains(&agent_id))) && requests.start(agent_id, on)
     }
 
     /// Count a tool call at its record's first start (`counts`), a start after
@@ -838,56 +853,35 @@ impl Reducer {
             .collect();
         for asked in over {
             self.corr.calls.end(&agent_id, &asked);
-            let ended = Ended::Call(&asked);
-            self.apply_tool_use_end(scene, agent_id, ended, Transport::Hook, now);
+            self.apply_tool_use_end(scene, agent_id, Some(&asked), now);
         }
     }
 
-    /// The `ToolUseEnd` arm, for an End delegation left to it. It
-    /// settles the slot when it answers its request, or ends the call the slot
+    /// The `ToolUseEnd` arm, for an End delegation left to it. It settles the
+    /// slot when it answers the last of its requests, or ends the call the slot
     /// shows: the one it names, or any when the slot's names none. An end naming
     /// no call never ends a named one.
     fn apply_tool_use_end(
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
-        ended: Ended<'_>,
-        from: Transport,
+        call: Option<&str>,
         now: SystemTime,
     ) {
-        let resolved = self.corr.action_requests.end(
-            agent_id,
-            ended,
-            from,
-            is_requires_action(scene, agent_id),
-        );
-        let ends_item =
-            scene
-                .agents
-                .get(&agent_id)
-                .is_some_and(|slot| match (&slot.state, ended) {
-                    (
-                        ActivityState::Running {
-                            item:
-                                Some(ToolUse {
-                                    tool_use_id: Some(shown),
-                                    ..
-                                }),
-                        },
-                        Ended::Call(call),
-                    ) => **shown == *call,
-                    (
-                        ActivityState::Running {
-                            item:
-                                Some(ToolUse {
-                                    tool_use_id: Some(_),
-                                    ..
-                                }),
-                        },
-                        _,
-                    ) => false,
-                    _ => true,
-                });
+        let resolved = (self.corr.action_requests).answer(agent_id, Seen::End(call));
+        let ends_item = scene
+            .agents
+            .get(&agent_id)
+            .is_some_and(|slot| match &slot.state {
+                ActivityState::Running {
+                    item:
+                        Some(ToolUse {
+                            tool_use_id: Some(shown),
+                            ..
+                        }),
+                } => call == Some(&**shown),
+                _ => true,
+            });
         self.end_item(scene, agent_id, resolved, ends_item, now);
     }
 
@@ -928,12 +922,7 @@ impl Reducer {
             return;
         };
         if let Some(open) = superseded {
-            let ended = Ended::Turn {
-                turn: Some(&open),
-                implied: None,
-                turnless: false,
-            };
-            let resolved = self.close_turn(scene, agent_id, ended, from);
+            let resolved = self.close_turn(agent_id, Some(&open), End::Applied);
             self.end_item(scene, agent_id, resolved, true, now);
         }
         if brackets && let Some(slot) = scene.agents.get_mut(&agent_id) {
@@ -949,7 +938,6 @@ impl Reducer {
         scene: &mut SceneState,
         agent_id: AgentId,
         turn: Option<TurnKey>,
-        from: Transport,
         now: SystemTime,
     ) {
         let Some(brackets) = scene.agents.get(&agent_id).map(|slot| {
@@ -961,18 +949,9 @@ impl Reducer {
         }) else {
             return;
         };
-        let (applies, implied, turnless) =
-            match self.corr.turns.end(agent_id, turn.as_ref(), brackets) {
-                End::Applied { implied } => (true, implied, turn.is_none()),
-                End::StartUnseen => (true, None, true),
-                End::Stale => (false, None, false),
-            };
-        let ended = Ended::Turn {
-            turn: turn.as_ref(),
-            implied: implied.as_ref(),
-            turnless,
-        };
-        let resolved = self.close_turn(scene, agent_id, ended, from);
+        let end = self.corr.turns.end(agent_id, turn.as_ref(), brackets);
+        let resolved = self.close_turn(agent_id, turn.as_ref(), end);
+        let applies = end != End::Stale;
         self.end_item(scene, agent_id, resolved, applies, now);
         let no_turn_named_ahead = applies && self.corr.turns.named(&agent_id).is_none();
         if no_turn_named_ahead
@@ -985,27 +964,19 @@ impl Reducer {
         }
     }
 
-    /// A turn's `ended`, on `from`: it ends the calls of the turns it closes,
-    /// and returns whether it answers the standing request.
-    fn close_turn(
-        &mut self,
-        scene: &SceneState,
-        agent_id: AgentId,
-        ended: Ended<'_>,
-        from: Transport,
-    ) -> bool {
+    /// The `end` of `turn`: it ends the calls of the turns it closes, and returns
+    /// whether it answers the last standing request.
+    fn close_turn(&mut self, agent_id: AgentId, turn: Option<&TurnKey>, end: End) -> bool {
+        let closing = self.corr.turns.closing(&agent_id, turn, end);
         self.corr
             .calls
-            .end_turn(&agent_id, |turn| ended.closes(turn));
-        let requires_action = is_requires_action(scene, agent_id);
-        self.corr
-            .action_requests
-            .end(agent_id, ended, from, requires_action)
+            .end_turn(&agent_id, |turns| closing.closes(turns));
+        (self.corr.action_requests).answer(agent_id, Seen::TurnEnd(closing))
     }
 
-    /// Settle the slot when its request was answered or the call it shows
-    /// ended; a dispatch naming no call, which the call ledger never tracked,
-    /// ends its subtree with it.
+    /// Settle the slot when the last of its requests was answered or the call it
+    /// shows ended; a dispatch naming no call, which the call ledger never
+    /// tracked, ends its subtree with it.
     fn end_item(
         &mut self,
         scene: &mut SceneState,
@@ -1051,23 +1022,18 @@ impl Reducer {
         &mut self,
         scene: &mut SceneState,
         agent_id: AgentId,
-        reason: Option<&str>,
         raise: Raise<'_>,
         now: SystemTime,
     ) {
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            let open = self.corr.turns.open(&agent_id).cloned();
-            let requires_action = matches!(slot.state, ActivityState::RequiresAction { .. });
-            self.corr.action_requests.raise(
-                agent_id,
-                Raise {
-                    turn: raise.turn.or(open.as_ref()),
-                    ..raise
-                },
-                requires_action,
-                &self.corr.calls,
-            );
-            fsm::enter_requires_action(slot, reason.map(Arc::<str>::from), now);
+            let turns = &self.corr.turns;
+            let reviewed = (raise.turns).is_some_and(|t| turns.is_reviewed(&agent_id, &t.own));
+            if raise.reviewer_may_decide && reviewed {
+                return;
+            }
+            let requests = &mut self.corr.action_requests;
+            requests.raise(agent_id, raise, &self.corr.calls);
+            fsm::enter_requires_action(slot, requests.reason(&agent_id), now);
         }
     }
 
@@ -1080,11 +1046,10 @@ impl Reducer {
         by: &Resolution,
         now: SystemTime,
     ) {
-        let resolved =
-            self.corr
-                .action_requests
-                .resolved(agent_id, by, is_requires_action(scene, agent_id));
-        if !resolved {
+        if let Resolution::Reviewer(turn) = by {
+            self.corr.turns.review(agent_id, turn.clone());
+        }
+        if !(self.corr.action_requests).answer(agent_id, Seen::Resolved(by)) {
             return;
         }
         // omp writes a gated call's block before its approval request (the
@@ -1598,16 +1563,11 @@ impl Reducer {
                 ..
             } = event
         {
-            self.corr.action_requests.retire(&id, call);
             self.corr.calls.end(&id, call);
         }
         if suppress
+            && (self.corr.action_requests).answer(id, Seen::ChildResumed(&self.corr.calls))
             && let Some(slot) = scene.agents.get_mut(&id)
-            && self.corr.action_requests.child_resumed(
-                id,
-                &self.corr.calls,
-                matches!(slot.state, ActivityState::RequiresAction { .. }),
-            )
         {
             let ctx = self.settle_ctx(slot);
             fsm::settle(slot, ctx, now);
@@ -1640,7 +1600,7 @@ impl Reducer {
             } if d.is_task() => {
                 let rose = observed.is_some_and(|o| o.rose);
                 let first_here = observed.is_some_and(|o| o.first_here);
-                if self.start_shows(scene, *agent_id, rose, first_here, from)
+                if self.start_shows(*agent_id, rose, first_here, from)
                     && let Some(slot) = scene.agents.get_mut(agent_id)
                 {
                     fsm::enter_delegating(slot, Some(Arc::<str>::from(tuid.as_str())), now);
@@ -1654,12 +1614,7 @@ impl Reducer {
                 // The drain skips the main arm, so it retires this member
                 // itself, and answers the request a denied dispatch's End
                 // is the outcome of.
-                let answered = self.corr.action_requests.drained(
-                    *agent_id,
-                    tuid,
-                    from,
-                    is_requires_action(scene, *agent_id),
-                );
+                let answered = (self.corr.action_requests).answer(*agent_id, Seen::Drained(tuid));
                 let none_left = !self.corr.calls.any_task_in_flight(agent_id);
                 if let Some(slot) = scene.agents.get_mut(agent_id) {
                     slot.last_event_at = now;
@@ -1834,13 +1789,6 @@ impl Reducer {
 struct WireIds<'a> {
     own: Option<&'a str>,
     copy: Option<&'a CopyId>,
-}
-
-fn is_requires_action(scene: &SceneState, id: AgentId) -> bool {
-    scene
-        .agents
-        .get(&id)
-        .is_some_and(|s| matches!(s.state, ActivityState::RequiresAction { .. }))
 }
 
 #[cfg(test)]

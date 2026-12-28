@@ -2,11 +2,11 @@
   "origin": "recorded",
   "cli": "codex",
   "version": "codex-cli 0.180.0",
-  "captured": "2026-12-26",
+  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 98
+    "blanked": 97
   },
   "seed": "tests/sources/codex/hermetic/policy-deny",
   "aimock": "1.59.2",
@@ -30,7 +30,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-26T15-10-13-01a2b2e7-023c-7212-8c15-fb49fec6e4d4.jsonl": [
+    "rollout-2026-12-28T06-11-06-01a2bcfd-9c41-7110-aff2-7ce4bdc3d659.jsonl": [
       "6:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens"
     ]

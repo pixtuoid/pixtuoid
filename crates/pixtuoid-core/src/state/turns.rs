@@ -1,8 +1,9 @@
-//! The agents' turns: the one turn each has open, the turns its slot has closed
-//! and the turn its hooks last named, and the rules a [`AgentEvent::TurnStart`],
-//! [`AgentEvent::TurnEnd`] or [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a start of another turn proves
-//! the open one ended, and so does another turn's end where one ordered stream
-//! carries both brackets ([`Brackets::OneStream`]).
+//! The agents' turns: the one turn each has open, the turns its slot has closed,
+//! those its CLI's own reviewer decides and the turn its hooks last named, and
+//! the rules a [`AgentEvent::TurnStart`], [`AgentEvent::TurnEnd`] or
+//! [`AgentEvent::TurnNamed`] follows. A thread runs one turn at a time, so a
+//! start of another turn proves the open one ended, and so does another turn's
+//! end where one ordered stream carries both brackets ([`Brackets::OneStream`]).
 //!
 //! [`AgentEvent::TurnStart`]: crate::AgentEvent::TurnStart
 //! [`AgentEvent::TurnEnd`]: crate::AgentEvent::TurnEnd
@@ -32,22 +33,71 @@ pub(crate) enum Start {
     Stale,
 }
 
-/// What a [`TurnLedger::end`] did.
-#[derive(Debug, PartialEq, Eq)]
+/// What a turn's end did, which [`TurnLedger::end`] returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum End {
-    /// The agent's work ends; `implied` is the open turn this end proves
-    /// ended, when it is not the turn named.
-    Applied { implied: Option<TurnKey> },
+    /// The agent's work ends, and the turn it had open is over, whichever
+    /// turn the end names.
+    Applied,
     /// The agent's work ends, and the turn's start went unseen (an oversized
     /// skip, a late attach) while no turn of its slot was open, so it was the
     /// current turn and what no turn scoped was its.
     StartUnseen,
     /// The turn is over, a replay or an older turn's end, or another turn is
-    /// open on [`Brackets::Split`]: it ends nothing.
+    /// open on [`Brackets::Split`]: it ends only what runs in the turn it names.
     Stale,
 }
 
-/// Every agent's open turn, closed turns and hook-named turn.
+/// What a turn's end closes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Closing<'a> {
+    /// The turn the end names.
+    turn: Option<&'a TurnKey>,
+    /// The agent's closed turns, where it ends the one running.
+    closed: Option<&'a HashSet<TurnKey>>,
+    /// It also closes what no turn scoped: it names none, or its start went
+    /// unseen.
+    turnless: bool,
+}
+
+impl Closing<'_> {
+    /// Whether it closes what belongs to `turns`, or, for `None`, what no turn
+    /// scoped.
+    pub(crate) fn closes(&self, turns: Option<&CallTurns>) -> bool {
+        let over = |t| self.closed.is_some_and(|closed| closed.contains(t));
+        match turns {
+            None => self.turnless,
+            Some(CallTurns { runs: Some(t), .. }) => Some(t) == self.turn || over(t),
+            Some(CallTurns { own, runs: None }) => over(own),
+        }
+    }
+}
+
+/// The turns a call or a request belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CallTurns {
+    /// The one its wire names, else the open one: a request binds the calls of
+    /// the same one.
+    pub(crate) own: TurnKey,
+    /// The one seen to run it, whose end ends it. `None` once its own turn is
+    /// over with no sign of the next, and whichever ends next ends it: codex
+    /// starts one on another agent's message, which fires no prompt hook
+    /// (`codex-rs/core/src/tasks/mod.rs:489-496`,
+    /// `codex-rs/core/src/hook_runtime.rs:824-826` at rust-v0.180.0).
+    pub(crate) runs: Option<TurnKey>,
+}
+
+impl CallTurns {
+    /// Of what belongs to `turn` and runs in it.
+    pub(crate) fn of(turn: &TurnKey) -> Self {
+        Self {
+            own: turn.clone(),
+            runs: Some(turn.clone()),
+        }
+    }
+}
+
+/// Every agent's turns.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
@@ -60,6 +110,13 @@ pub(crate) struct TurnLedger {
     ///
     /// [`AgentEvent::TurnNamed`]: crate::AgentEvent::TurnNamed
     named: HashMap<AgentId, TurnKey>,
+    /// The turns whose approvals each agent's CLI decides itself
+    /// ([`Resolution::Reviewer`]): several, since a codex cell can ask under
+    /// the turn that started it after that turn is over
+    /// (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51` at rust-v0.180.0).
+    ///
+    /// [`Resolution::Reviewer`]: crate::source::Resolution::Reviewer
+    reviewed: HashMap<AgentId, HashSet<TurnKey>>,
 }
 
 impl TurnLedger {
@@ -71,8 +128,10 @@ impl TurnLedger {
             closed,
             newest,
             named,
+            reviewed,
         } = self;
-        open.len() + closed.values().map(HashSet::len).sum::<usize>() + newest.len() + named.len()
+        let sets = closed.values().chain(reviewed.values());
+        open.len() + sets.map(HashSet::len).sum::<usize>() + newest.len() + named.len()
     }
 
     /// Whether a start of `id`'s turn `key` opens it, not [`Start::Stale`].
@@ -102,11 +161,10 @@ impl TurnLedger {
     /// an end naming no turn, which ends whatever is open.
     pub(crate) fn end(&mut self, id: AgentId, key: Option<&TurnKey>, brackets: Brackets) -> End {
         let Some(key) = key else {
-            let implied = self.open.remove(&id);
-            if let Some(open) = &implied {
-                self.close(id, open.clone());
+            if let Some(open) = self.open.remove(&id) {
+                self.close(id, open);
             }
-            return End::Applied { implied };
+            return End::Applied;
         };
         if self.is_closed(id, key) {
             return End::Stale;
@@ -115,7 +173,7 @@ impl TurnLedger {
         let older = self.is_older_than_newest(id, key);
         self.note_newest(id, key);
         match self.open.remove(&id) {
-            Some(open) if open == *key => End::Applied { implied: None },
+            Some(open) if open == *key => End::Applied,
             // A position before the open turn's is a turn already over.
             Some(open) if key.newer_than(&open) == Some(false) => {
                 self.open.insert(id, open);
@@ -124,10 +182,8 @@ impl TurnLedger {
             // The stream is in order, so another turn's end proves the open
             // one ended.
             Some(open) if brackets == Brackets::OneStream => {
-                self.close(id, open.clone());
-                End::Applied {
-                    implied: Some(open),
-                }
+                self.close(id, open);
+                End::Applied
             }
             // This end may lag the open turn's start, which rode the other
             // transport.
@@ -137,6 +193,26 @@ impl TurnLedger {
             }
             None if older => End::Stale,
             None => End::StartUnseen,
+        }
+    }
+
+    /// What the end of `id`'s `turn` closes: `end` is what [`Self::end`] did, or
+    /// [`End::Applied`] for a turn another's start superseded.
+    pub(crate) fn closing<'a>(
+        &'a self,
+        id: &AgentId,
+        turn: Option<&'a TurnKey>,
+        end: End,
+    ) -> Closing<'a> {
+        let (closed, turnless) = match end {
+            End::Applied => (self.closed.get(id), turn.is_none()),
+            End::StartUnseen => (self.closed.get(id), true),
+            End::Stale => (None, false),
+        };
+        Closing {
+            turn,
+            closed,
+            turnless,
         }
     }
 
@@ -160,11 +236,47 @@ impl TurnLedger {
         self.named.get(id).filter(|key| self.opens(*id, key))
     }
 
+    /// The turns of what `id`'s wire puts in its turn `wire`, or in none.
+    pub(crate) fn place(&self, id: &AgentId, wire: Option<&TurnKey>) -> Option<CallTurns> {
+        let open = self.open(id);
+        let Some(wire) = wire else {
+            return open.map(CallTurns::of);
+        };
+        // A codex cell's call names the turn that started the cell
+        // (`codex-rs/core/src/tools/code_mode/delegate.rs:47-51`), but is
+        // dispatched only while a turn samples
+        // (`codex-rs/core/src/session/turn.rs:2112-2116`), which holds its
+        // approval (`codex-rs/core/src/session/mod.rs:3861-3888`) and drops it
+        // at its end (`codex-rs/core/src/session/input_queue.rs:486-492`), all
+        // at rust-v0.180.0. So one that began runs in the turn the hooks named
+        // or the transcript opened since.
+        let began = open == Some(wire) || self.is_closed(*id, wire);
+        let runs = if began {
+            self.named(id).or(open)
+        } else {
+            Some(wire)
+        };
+        Some(CallTurns {
+            own: wire.clone(),
+            runs: runs.cloned(),
+        })
+    }
+
+    /// `id`'s CLI decides the approvals of its turn `key` itself.
+    pub(crate) fn review(&mut self, id: AgentId, key: TurnKey) {
+        self.reviewed.entry(id).or_default().insert(key);
+    }
+
+    /// Whether `id`'s CLI decides the approvals of its turn `key` itself.
+    pub(crate) fn is_reviewed(&self, id: &AgentId, key: &TurnKey) -> bool {
+        self.reviewed.get(id).is_some_and(|keys| keys.contains(key))
+    }
+
     /// The slot went, or revived: the life's turns are over, so its open turn
-    /// closes. Closed turns, the newest position and a named turn still to
-    /// open stay until [`Self::retain`] drops the slot, so a revived slot
-    /// refuses the dead life's late brackets and keeps a turn its hooks named
-    /// ahead of its transcript.
+    /// closes. Closed turns, reviewed ones, the newest position and a named turn
+    /// still to open stay until [`Self::retain`] drops the slot, so a revived
+    /// slot refuses the dead life's late brackets and keeps what its hooks or
+    /// its transcript said of a turn first.
     pub(crate) fn end_life(&mut self, id: AgentId) {
         if let Some(open) = self.open.remove(&id) {
             self.close(id, open);
@@ -177,6 +289,7 @@ impl TurnLedger {
         self.closed.retain(|id, _| keep(id));
         self.newest.retain(|id, _| keep(id));
         self.named.retain(|id, _| keep(id));
+        self.reviewed.retain(|id, _| keep(id));
     }
 
     fn close(&mut self, id: AgentId, key: TurnKey) {
@@ -265,7 +378,7 @@ mod tests {
         assert_eq!(turns.open(&id()), Some(&key("a")));
         assert_eq!(
             turns.end(id(), Some(&key("a")), Brackets::OneStream),
-            End::Applied { implied: None }
+            End::Applied
         );
         assert_eq!(turns.open(&id()), None);
     }
@@ -298,9 +411,7 @@ mod tests {
         turns.start(id(), key("a"));
         assert_eq!(
             turns.end(id(), Some(&key("b")), Brackets::OneStream),
-            End::Applied {
-                implied: Some(key("a"))
-            }
+            End::Applied
         );
         assert_eq!(turns.open(&id()), None);
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
@@ -353,17 +464,9 @@ mod tests {
     #[test]
     fn an_end_naming_no_turn_ends_the_open_one() {
         let mut turns = TurnLedger::default();
-        assert_eq!(
-            turns.end(id(), None, Brackets::OneStream),
-            End::Applied { implied: None }
-        );
+        assert_eq!(turns.end(id(), None, Brackets::OneStream), End::Applied);
         turns.start(id(), key("a"));
-        assert_eq!(
-            turns.end(id(), None, Brackets::OneStream),
-            End::Applied {
-                implied: Some(key("a"))
-            }
-        );
+        assert_eq!(turns.end(id(), None, Brackets::OneStream), End::Applied);
         assert_eq!(turns.start(id(), key("a")), Start::Stale);
     }
 
@@ -435,9 +538,7 @@ mod tests {
         turns.start(id(), TurnKey::Seq(5));
         assert_eq!(
             turns.end(id(), Some(&TurnKey::Seq(7)), Brackets::OneStream),
-            End::Applied {
-                implied: Some(TurnKey::Seq(5))
-            }
+            End::Applied
         );
         assert_eq!(turns.start(id(), TurnKey::Seq(6)), Start::Stale);
         assert_eq!(turns.open(&id()), None);
@@ -485,7 +586,7 @@ mod tests {
         assert_eq!(turns.open(&id()), Some(&key("a")), "the open turn closed");
         assert_eq!(
             turns.end(id(), Some(&key("a")), Brackets::OneStream),
-            End::Applied { implied: None },
+            End::Applied,
             "the open turn's own end no longer applies"
         );
         turns.name(id(), key("a"));
@@ -504,6 +605,39 @@ mod tests {
         turns.name(id(), key("c"));
         turns.retain(|_| false);
         assert_eq!(turns.named(&id()), None, "the named turn outlived its slot");
+    }
+
+    /// The transcript alone opens a turn that fires no prompt hook.
+    #[test]
+    fn a_cells_call_runs_in_the_turn_the_transcript_opened_since() {
+        let mut turns = TurnLedger::default();
+        turns.start(id(), key("a"));
+        turns.end(id(), Some(&key("a")), Brackets::Split);
+        turns.start(id(), key("b"));
+        let call = CallTurns {
+            own: key("a"),
+            runs: Some(key("b")),
+        };
+        assert_eq!(turns.place(&id(), Some(&key("a"))), Some(call));
+    }
+
+    /// A hook can land before its turn's start is read.
+    #[test]
+    fn a_call_ahead_of_its_turns_start_runs_in_that_turn() {
+        let mut turns = TurnLedger::default();
+        turns.start(id(), key("a"));
+        let b = key("b");
+        assert_eq!(turns.place(&id(), Some(&b)), Some(CallTurns::of(&b)));
+    }
+
+    #[test]
+    fn a_reviewed_turn_outlives_a_revive_and_goes_with_the_slot() {
+        let mut turns = TurnLedger::default();
+        turns.review(id(), key("a"));
+        turns.end_life(id());
+        assert!(turns.is_reviewed(&id(), &key("a")), "a revive keeps it");
+        turns.retain(|_| false);
+        assert!(!turns.is_reviewed(&id(), &key("a")), "it outlived its slot");
     }
 
     #[derive(Clone, Debug)]
