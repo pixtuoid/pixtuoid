@@ -771,10 +771,10 @@ fn omp_label(source: &str, text: &str) -> String {
     crate::state::SlotLabel::join(prefix, &ellipsize(text, MAX_DECODED_FIELD_CHARS))
 }
 
-/// omp label: a NESTED transcript is a subagent, and its file STEM is the
-/// human-authored `tasks[].name` the parent dispatched it under (`Alpha`,
-/// `OmpWireFormat`). omp subagents run IN-PROCESS, so a child's `session` header
-/// repeats the parent's `cwd` verbatim: `prefix·<cwd-basename>` renders a whole
+/// omp label: a NESTED transcript is a subagent, its file STEM is the
+/// `tasks[].name` the parent dispatched it under (`omp/hermetic/subagent.json`'s
+/// `Reader`), and its `session` header repeats the parent's `cwd`
+/// (`omp/fixtures/subagent-hermetic`): `prefix·<cwd-basename>` renders a whole
 /// delegation fan-out as N identical labels, separated only by the
 /// disambiguation suffix. A ROOT's folder is its FLOOR — superseded by the
 /// session title, which reaches first sight through [`omp_head_title`] and the
@@ -786,16 +786,16 @@ pub(crate) fn omp_path_label(path: &Path) -> Option<String> {
     Some(omp_label(SOURCE_NAME, stem))
 }
 
-/// The session title off ONE head line, for the first-sight label. omp writes
-/// the title into a fixed-width line-1 slot precisely so it is readable without
-/// the transcript — which is what makes it the right carrier here: when the
+/// The session title off ONE head line, for the first-sight label. omp keeps
+/// the title in a [fixed-width line-1 slot](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/session/session-entries.ts#L48),
+/// readable without the transcript, which makes it the right carrier here: when the
 /// backlog is skipped (an oversized root, a revival's tail-only read) the
 /// decoder's `title` arm never runs, and the label would fall back to the cwd
 /// basename every concurrent session in a repo shares.
 ///
 /// EMPTY is not a title: omp writes the slot at birth and fills it later, and
-/// leaves SUBAGENT titles empty forever — `None` keeps the stem's or the
-/// folder's name.
+/// [titles no subagent's session itself](https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/sdk.ts#L6453)
+/// — `None` keeps the stem's or the folder's name.
 // Same gate as `omp_path_label`: the only non-test caller is the `native`
 // watcher wiring.
 #[cfg(any(feature = "native", test))]
@@ -1449,8 +1449,7 @@ mod tests {
             [AgentEvent::Rename { label, .. }] => assert_eq!(label, "om·Implement auto-refresh"),
             other => panic!("expected one Rename, got {other:?}"),
         }
-        // The slot exists from birth and omp leaves SUBAGENT titles empty
-        // forever — renaming to a blank would wipe the name its path gave it.
+        // Renaming to a blank would wipe the name the path or the folder gave.
         for blank in [
             r#"{"type":"title","v":1,"title":"","source":null,"updatedAt":"t","pad":"   "}"#,
             r#"{"type":"title","v":1,"source":"auto","updatedAt":"t","pad":"   "}"#,
@@ -1486,8 +1485,8 @@ mod tests {
             Some("om·Raise PR for working branch".to_string())
         );
         // Empty/missing slot, and the OTHER entry types that carry a `title`
-        // key: only the line-1 slot is the head carrier, and a subagent's slot
-        // stays empty forever — either would clobber a better label.
+        // key: only the line-1 slot is the head carrier, and either would
+        // clobber a better label.
         for none in [
             r#"{"type":"title","v":1,"title":"","pad":"   "}"#,
             r#"{"type":"title","v":1,"pad":"   "}"#,

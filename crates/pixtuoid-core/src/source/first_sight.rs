@@ -235,8 +235,9 @@ pub(crate) struct HeadFields {
 impl HeadFields {
     /// Whether a read that need not start the file misses the head's cwd, or its
     /// parent where the source extracts one, so the head is read instead: a
-    /// revive's tail may lack Codex's `session_meta` cwd and parent, which would
-    /// register it empty-cwd onto the short reap, or a child as a root.
+    /// revive's tail may lack the cwd and parent of Codex's `session_meta`
+    /// (`codex/fixtures/subagent-hermetic`), which would register it empty-cwd
+    /// onto the short reap, or a child as a root.
     pub(crate) fn lack_the_head(&self, parent: Option<ParentExtractor>) -> bool {
         self.cwd.is_none() || (parent.is_some() && self.parent.is_none())
     }
@@ -434,8 +435,8 @@ mod tests {
         assert_eq!(head.cwd.as_deref(), Some(Path::new("/repo/head")));
         assert_eq!(head.label.as_deref(), Some("t·Ship it"));
 
-        // The title slot exists but is EMPTY (omp's subagents, forever): the head
-        // read must leave the name to the path or the folder, not name it "".
+        // The title slot exists but is EMPTY: the head read must leave the name
+        // to the path or the folder, not name it "".
         let empty =
             "{\"type\":\"title\",\"title\":\"\"}\n{\"type\":\"session\",\"cwd\":\"/repo/head\"}\n";
         let head = extract_head_fields(

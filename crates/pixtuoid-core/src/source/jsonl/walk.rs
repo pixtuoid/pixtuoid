@@ -537,10 +537,6 @@ pub(super) async fn walk_jsonl(
             verdict,
             replays,
         );
-        // A revived GATED file reads only the tail, which may lack what only a
-        // head carries: Codex's `session_meta` cwd and parent, and the title.
-        // Without them the revive registers empty-cwd onto the short reap, or a
-        // child as a root.
         let sends = registers && !sidecar_only;
         let head = sends.then_some(async {
             let extract = cwd_extractor_for(source);
@@ -557,7 +553,7 @@ pub(super) async fn walk_jsonl(
         life.retain(|event| match event {
             _ if event.agent_id() != own => true,
             // A read that registers nothing sends no start of its own, one a
-            // decoder bears (copilot's `session.resume`) refused as the
+            // decoder bears (`copilot/fixtures/resume-hermetic`) refused as the
             // watcher's is. Where it registers, the decoder's start alone names
             // an omp child's parent.
             AgentEvent::SessionStart { .. } => registers,

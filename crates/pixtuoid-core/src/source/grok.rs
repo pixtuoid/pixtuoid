@@ -29,7 +29,8 @@ use std::path::{Path, PathBuf};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, PathKind, ellipsize, non_empty, required, required_or_err,
+    MAX_DECODED_FIELD_CHARS, PathKind, UNNAMED_TOOL, ellipsize, non_empty, required,
+    required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, HookObject, SessionField, SourceCaps,
@@ -187,8 +188,8 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         }
         "pre_tool_use" => {
             let (agent_id, key) = session()?;
-            let tool =
-                required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str()).unwrap_or("?");
+            let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
+                .unwrap_or(UNNAMED_TOOL);
             vec![
                 identity(agent_id, key),
                 AgentEvent::ToolUseStart {

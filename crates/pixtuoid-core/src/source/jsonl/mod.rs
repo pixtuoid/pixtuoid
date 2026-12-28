@@ -38,8 +38,9 @@ use crate::source::decoder::PathClassifier;
 use crate::source::decoder::{HeadFilter, MetaFile};
 pub use crate::source::decoder::{IdDeriver, TailActivity};
 
-/// The name a transcript's path gives its agent, as **CC**'s and **omp**'s do a
-/// subagent's: one its folder can't, since it shares its parent's.
+/// The name a transcript's path gives its agent: a subagent's, whose folder is
+/// its parent's (`claude_code/fixtures/subagent-hermetic`,
+/// `omp/fixtures/subagent-hermetic`).
 pub(crate) type PathLabel = fn(&Path) -> Option<String>;
 
 /// Reads a transcript tail into a [`TailActivity`] verdict. Only **CC**

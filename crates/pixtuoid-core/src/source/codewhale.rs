@@ -35,7 +35,8 @@
 //!   outlives it.
 
 use crate::source::decoder::{
-    DecodeResult as Result, TARGET_KEYS, generic_keyed_detail, non_empty, required, required_or_err,
+    DecodeResult as Result, TARGET_KEYS, UNNAMED_TOOL, generic_keyed_detail, non_empty, required,
+    required_or_err,
 };
 use serde_json::Value;
 
@@ -175,8 +176,8 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             parent_id: None,
         }],
         "tool_call_before" => {
-            let tool =
-                required(SOURCE_NAME, event, "tool", |k| obj.get(k)?.as_str()).unwrap_or("?");
+            let tool = required(SOURCE_NAME, event, "tool", |k| obj.get(k)?.as_str())
+                .unwrap_or(UNNAMED_TOOL);
             vec![
                 identity(),
                 AgentEvent::ToolUseStart {

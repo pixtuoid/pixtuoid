@@ -28,6 +28,7 @@ use crate::harness::{
     captures, read_json,
 };
 use crate::source::ToolDetail;
+use crate::source::decoder::UNNAMED_TOOL;
 use crate::source::registry::ChildEndInference;
 use crate::state::ToolKind;
 use crate::{AgentEvent, AgentId};
@@ -979,15 +980,14 @@ fn tool_run(
             _ => None,
         })
         .collect();
-    // `?` is the decoders' word for a tool its line doesn't name.
-    if (started.iter()).all(|d| d.tool().trim().is_empty() || d.tool() == "?") {
+    if (started.iter()).all(|d| d.tool().trim().is_empty() || d.tool() == UNNAMED_TOOL) {
         findings.push((
             Label::Fail,
             "no tool start decoded with a detail naming the tool".into(),
         ));
     }
     // Only `tool-run` is sure to run a tool of the CLI's own: grok's
-    // `tool-error` calls one no server has.
+    // `tool-error` calls one no server has (`grok/hermetic/tool-error.json`).
     if scenario == "tool-run" && started.iter().all(|d| d.kind() == ToolKind::Other) {
         findings.push((
             Label::Fail,

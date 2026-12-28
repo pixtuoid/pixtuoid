@@ -397,7 +397,7 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
         | "pwsh"
         | "shell"
         | "terminal"
-        // Codex's code mode, whose commands run inside it.
+        // Codex's commands run inside it (`codex/fixtures/code-mode-gate-hermetic`).
         | crate::source::codex::CODE_MODE_TOOL
         | "exec_command"
         | "monitor"
@@ -847,7 +847,7 @@ pub(crate) fn shared_hook_arms(
                 tool_name: tool_name.clone(),
                 turn: None,
             });
-            let tool = tool_name.as_deref().unwrap_or("?");
+            let tool = tool_name.as_deref().unwrap_or(UNNAMED_TOOL);
             let keys = RequestKeys::ended_by(tool_use_id.as_deref());
             let wait = asked(source, agent_id, tool, keys, None);
             let mut evs = vec![hook_identity(agent_id, source, session_id, obj)];
@@ -982,6 +982,9 @@ pub(crate) fn subagent_start(
 /// and ends on its run's journal record
 /// ([`classify_path`](crate::source::claude_code::classify_path)).
 pub(crate) const DISPATCH_TOOL: &str = "Agent";
+
+/// The name of a tool its line doesn't name.
+pub(crate) const UNNAMED_TOOL: &str = "?";
 
 /// The detail for one tool call. The subagent dispatch is detected SEMANTICALLY, by
 /// the PRESENCE of a `subagent_type` input field — presence, not value, so a renamed

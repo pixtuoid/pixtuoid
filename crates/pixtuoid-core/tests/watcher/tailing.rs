@@ -298,7 +298,8 @@ fn seat_by_hook(fold: &mut Watched, id: AgentId, cwd: &str) {
     assert_eq!(&*fold.scene.agents[&id].cwd, Path::new(cwd));
 }
 
-/// The line a Codex thread's settings are saved on.
+/// The line a Codex thread's settings are saved on
+/// (`codex/fixtures/tool-run-hermetic`).
 fn codex_settings_line(thread: &str, cwd: &str) -> serde_json::Value {
     serde_json::json!({"type": "event_msg", "payload": {
         "type": "thread_settings_applied", "thread_id": thread,

@@ -10,8 +10,8 @@ use serde_json::Value;
 #[cfg(any(feature = "native", test))]
 use crate::source::decoder::TailActivity;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, ellipsize, extract_top_level_cwd,
-    hook_identity, make_tool_detail, non_empty, required,
+    MAX_DECODED_FIELD_CHARS, MetaFile, PathKind, SUBAGENT_ID, UNNAMED_TOOL, ellipsize,
+    extract_top_level_cwd, hook_identity, make_tool_detail, non_empty, required,
 };
 
 use crate::AgentId;
@@ -441,8 +441,8 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                     continue;
                 }
                 let id = bobj.get("id").and_then(|s| s.as_str()).map(String::from);
-                let name =
-                    required(SOURCE_NAME, btype, "name", |k| bobj.get(k)?.as_str()).unwrap_or("?");
+                let name = required(SOURCE_NAME, btype, "name", |k| bobj.get(k)?.as_str())
+                    .unwrap_or(UNNAMED_TOOL);
                 out.push(AgentEvent::ToolUseStart {
                     agent_id,
                     copy_id: (id.as_deref())

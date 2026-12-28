@@ -1521,8 +1521,7 @@ mod tests {
         );
     }
 
-    /// A hook that made the desk first names the folder a `cd` took Claude Code
-    /// to; the transcript's own replaces it, as the watcher's registration does.
+    /// As the watcher's registration does.
     #[test]
     fn a_seeds_folder_replaces_the_one_a_hook_named() {
         let path = "/h/.claude/projects/-repo/0b1e.jsonl";

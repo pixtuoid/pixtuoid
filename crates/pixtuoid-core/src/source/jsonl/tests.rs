@@ -2565,7 +2565,8 @@ fn folders(events: &[(Transport, AgentEvent)]) -> Vec<PathBuf> {
 
 /// A read that registers says its last folder there alone: sent again after it,
 /// the ones before would walk the desk back through them. The start Copilot's
-/// transcript opens with names the first of them, and moves no desk.
+/// transcript opens with (`copilot/fixtures/tool-run-hermetic`) names the first
+/// of them, and moves no desk.
 #[tokio::test]
 async fn a_read_that_registers_sends_no_folder_it_left() {
     let relocated = |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to});

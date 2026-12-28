@@ -26,8 +26,8 @@ use serde_json::Value;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    MAX_DECODED_FIELD_CHARS, TARGET_KEYS, ellipsize, generic_keyed_detail, non_empty, required,
-    required_or_err,
+    MAX_DECODED_FIELD_CHARS, TARGET_KEYS, UNNAMED_TOOL, ellipsize, generic_keyed_detail, non_empty,
+    required, required_or_err,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, SessionField,
@@ -175,8 +175,8 @@ pub(crate) fn decode_rx_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
         // next prompt.
         "SessionStart" | "UserPromptSubmit" => vec![start()],
         "PreToolUse" => {
-            let tool =
-                required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str()).unwrap_or("?");
+            let tool = required(SOURCE_NAME, event, "toolName", |k| obj.get(k)?.as_str())
+                .unwrap_or(UNNAMED_TOOL);
             vec![
                 register(),
                 AgentEvent::ToolUseStart {

@@ -990,6 +990,11 @@ mod tests {
         item("decoder.rs", "TARGET_KEYS", LABEL_DETAIL),
         item("decoder.rs", "tool_kind", KIND_HUE),
         literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
+        item(
+            "decoder.rs",
+            "UNNAMED_TOOL",
+            "our name for a tool its line doesn't name, which no wire holds",
+        ),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
         item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex.rs", "HOME_ENV", PATH_AXIS),
