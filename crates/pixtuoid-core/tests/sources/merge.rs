@@ -209,7 +209,8 @@ fn a_request_stands_until_its_resolution(run: &Run, requests: &[Request], m: &Me
 }
 
 /// A top-level request is resolved once its call's rollout output applied in
-/// `m`'s order, unless a later request already stands in its place.
+/// `m`'s order. One with a later request raised by then is skipped, since the
+/// later one may stand in its place or beside it.
 fn a_top_level_request_resolves_by_its_calls_output(run: &Run, requests: &[Request], m: &Merged) {
     let raised = |line: usize| {
         m.steps.iter().position(|s| {
@@ -233,12 +234,12 @@ fn a_top_level_request_resolves_by_its_calls_output(run: &Run, requests: &[Reque
             .iter()
             .rposition(output)
             .unwrap_or_else(|| panic!("{}: no rollout output of {call}", run.name));
-        let replaced = requests
+        let followed = requests
             .iter()
             .filter(|later| later.line > req.line)
             .filter_map(|later| raised(later.line))
             .any(|at| at < last);
-        if replaced {
+        if followed {
             continue;
         }
         assert!(
