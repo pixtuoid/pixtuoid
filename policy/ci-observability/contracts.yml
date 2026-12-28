@@ -688,6 +688,23 @@
       |= sub("just stage-notices \"\\$DIR\""; "cp LICENSE \"$DIR/\"")
     - .jobs.build.steps |= map(select(.name != "Package (Unix)"))
 
+- id: npm-launcher-waits-for-its-platform-packages
+  file: .github/workflows/release.yml
+  why: >-
+    Who installs a launcher that went live first gets no program, for the reason
+    on the step's wait, and the release stays green.
+  assert: |
+    [.jobs.npm.steps[] | select((.name // "") | startswith("Publish")) | .run
+     | index("until npm pack --dry-run \"${name}@${VERSION}\"", "publish_one ./npm/pixtuoid")]
+    | all(. != null) and .[0] < .[1]
+  break:
+    - |
+      (.jobs.npm.steps[] | select((.name // "") | startswith("Publish")) | .run)
+      |= sub("until npm pack --dry-run"; "until npm view")
+    - |
+      (.jobs.npm.steps[] | select((.name // "") | startswith("Publish")) | .run)
+      |= "publish_one ./npm/pixtuoid\n" + .
+
 # ── Copies of the source registry
 
 - id: bug-form-lists-every-supported-cli
