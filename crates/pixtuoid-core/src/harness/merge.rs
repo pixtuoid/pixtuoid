@@ -35,7 +35,7 @@ pub struct Step {
     /// The stream its line rode.
     pub transport: Transport,
     /// Its line's index among its stream's non-blank lines, from 0. A
-    /// transcript line is a read of its own, and its seed rides in with it.
+    /// transcript line folds as a read of its own, and its seed rides in with it.
     pub line: usize,
     /// When it reached the reducer.
     #[cfg(test)]
@@ -143,7 +143,8 @@ impl Drive {
         };
         let stamp = Stamp::of(source, FileKind::Session)?;
         let mut decoded = Driven::empty();
-        // Each line arrives alone, so it is a read of its own.
+        // Orders part between lines, so each folds as a read of its own, one a
+        // read took with the line above it too.
         let (own, mut fold) = (self.own_agent(), Fold::default());
         fold.hold_read(self, hooks.iter().chain(lines).map(|l| &l.borrow().vouch));
         let read =
@@ -322,9 +323,9 @@ fn written<S: Borrow<WireLine>>(
     out
 }
 
-/// For each transcript line, the fewest and the most `hooks` that can precede
-/// it: every hook stamped before it was written does, none stamped past the
-/// poll interval after it can, and neither bound may break the file's order.
+/// Each transcript line's [`Bounds`] among `hooks`: every hook stamped before it
+/// was written precedes it, none stamped past the poll interval after it can, and
+/// no bound may break the file's order.
 fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<Bounds> {
     let mut out: Vec<Bounds> = transcript
         .iter()
@@ -347,10 +348,10 @@ fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<Bounds> {
         .collect();
     for i in 1..out.len() {
         out[i].fewest = out[i].fewest.max(out[i - 1].fewest);
+        out[i].unwritten = out[i].unwritten.max(out[i - 1].unwritten);
     }
     for i in (1..out.len()).rev() {
         out[i - 1].most = out[i - 1].most.min(out[i].most);
-        out[i - 1].unwritten = out[i - 1].unwritten.min(out[i].unwritten);
     }
     out
 }
@@ -888,20 +889,17 @@ mod tests {
             hook("PostToolUse", 5_000),
         ];
         let split = vec![(H, 0), (H, 1), (J, 0), (H, 2), (J, 1)];
-        let orders_with = |later: WireLine| {
-            orders(
-                drive()
-                    .merges(&hooks, &[call(2_000), later])
-                    .expect("codex merges"),
-            )
-        };
-        let written = orders_with(output(2_500));
+        let orders_of =
+            |lines: [WireLine; 2]| orders(drive().merges(&hooks, &lines).expect("codex merges"));
+        let written = orders_of([call(2_000), output(2_500)]);
         assert_eq!(written.len(), 5, "{written:?}");
         assert!(!written.contains(&split), "{written:?}");
         // A tie may go either way.
         for unwritten in [output(3_000), output(4_000), unstamped(&output(0))] {
-            assert!(orders_with(unwritten).contains(&split));
+            assert!(orders_of([call(2_000), unwritten]).contains(&split));
         }
+        // A line is written after the one above it, even one stamped before it.
+        assert!(orders_of([call(4_000), output(2_000)]).contains(&split));
     }
 
     #[test]
@@ -950,7 +948,7 @@ mod tests {
     }
 
     /// A seeded drive leads each transcript line that shows life with the
-    /// watcher's registration: each line arrives alone, a read of its own.
+    /// watcher's registration, since each folds as a read of its own.
     #[test]
     fn a_seeded_drive_registers_ahead_of_each_line_that_lives() {
         let (hooks, lines) = ([hook("SessionStart", 1_000)], [call(2_000), output(3_000)]);
