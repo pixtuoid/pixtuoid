@@ -1,6 +1,6 @@
 //! The pose layer's stateless half: functions of the snapshot inputs only — no
 //! routing, no per-frame history. The routed `derive_with_routing` in the sibling
-//! `pose/mod.rs` composes them against a `Router` and a `PoseHistory` cache.
+//! `pose/mod.rs` composes them against each agent's `WalkState`.
 
 use std::num::NonZeroU16;
 use std::time::SystemTime;
@@ -8,9 +8,9 @@ use std::time::SystemTime;
 use crate::layout::{
     Bounds, CHARACTER_SPRITE_H, CHARACTER_SPRITE_W, DwellWindow, HomeDesk, Pivot, Point,
     SceneLayout, Size, WaypointKind, desk_furniture_def, desk_walk_anchor_facing, furniture_def,
+    upright_top_left,
 };
-use crate::physics::LegProgress;
-use crate::sim::anchors::{inside_insets, waypoint_top_left};
+use crate::sim::anchors::inside_insets;
 use crate::sprite::Sprite;
 use crate::walk::{WanderKind, WanderTarget};
 use pixtuoid_core::AgentId;
@@ -51,9 +51,9 @@ pub(crate) fn walk_frame(travelled: u32, anim: &Sprite, stride: NonZeroU16) -> u
 }
 
 /// The entry window: the *upper bound* on how long after its arrival the
-/// routed walk layer (`pose::derive_with_routing`) will attempt an entry walk
-/// and (via `FloorCtx::door_anim_max_ms`) drive door-open cosmetics. NOT the
-/// walk duration — the walk completes when `physics::walk_arrived` returns true.
+/// routed walk layer (`pose::derive_with_routing`) will attempt an entry walk.
+/// NOT the walk duration — the walk completes when `physics::walk_arrived`
+/// returns true.
 pub(crate) const ENTRY_ANIMATION_MS: u64 = 4000;
 
 /// `slot`'s arrival, while `now` is inside its entry window.
@@ -191,14 +191,6 @@ pub(crate) enum Pose {
     },
 }
 
-/// A walk stated on its whole leg, before it is drawn.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct LegPose {
-    pub(crate) from: Point,
-    pub(crate) to: Point,
-    pub(crate) progress: LegProgress,
-}
-
 /// Per-(agent, cycle) seed for `pick_aimless_dest`.
 pub(crate) fn aimless_wander_seed(agent_id: AgentId, cycle_n: u64) -> u64 {
     agent_id.raw() ^ cycle_n.wrapping_mul(PHI3_GAMMA)
@@ -309,7 +301,7 @@ impl SpotClaims {
             w: CHARACTER_SPRITE_W,
             h: CHARACTER_SPRITE_H,
         };
-        let drawn = |p| inside_insets(layout, Pivot::TopLeft, waypoint_top_left(p, size.w), size);
+        let drawn = |p| inside_insets(layout, Pivot::TopLeft, upright_top_left(p, size.w), size);
         let at = drawn(p);
         self.places
             .iter()

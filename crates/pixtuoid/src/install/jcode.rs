@@ -211,15 +211,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             None => missing.push(*event),
         }
     }
-    // The shared `assemble` no-managed message names a sentinel a command can't
-    // carry here.
-    if shim == ShimRef::Unknown {
-        return SchemaParse::broken(format!(
-            "no managed pixtuoid hook entries in [hooks] (no `{SOURCE_FLAG}{SOURCE_NAME}` command \
-             — the config was hand-edited or hooks were never installed)"
-        ));
-    }
-    assemble(&missing, true, shim, vec![])
+    assemble(&missing, shim, vec![])
 }
 
 #[cfg(test)]
@@ -256,21 +248,6 @@ mod tests {
                 "{event}"
             );
         }
-    }
-
-    #[test]
-    fn jcode_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "JCODE_EVENTS",
-            JCODE_EVENTS,
-            &[
-                "session_end",
-                "turn_start",
-                "turn_end",
-                "pre_tool",
-                "post_tool",
-            ],
-        );
     }
 
     #[test]
@@ -544,7 +521,5 @@ mod tests {
             );
         }
         assert!(!merge_uninstall("").unwrap().changed);
-        let unmanaged = &verify_schema("").issues;
-        assert!(unmanaged[0].contains("--source jcode"), "{unmanaged:?}");
     }
 }

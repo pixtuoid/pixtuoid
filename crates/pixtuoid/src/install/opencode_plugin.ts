@@ -87,7 +87,6 @@ const allowlistedForm = (form: Form) => ({
 const send = (payload: string) =>
   new Promise<void>((resolve) => {
     try {
-      // No `detached`: on Windows it gives each shim its own console window.
       const child = spawn(HOOK_PATH, ["--source", "opencode"], {
         stdio: ["pipe", "ignore", "ignore"],
         windowsHide: true,

@@ -59,7 +59,13 @@ impl ProbeSnapshot {
     /// The holder a click on `id` focuses: its largest pid, so the choice never
     /// follows enumeration order (#252).
     pub(crate) fn focus_pid(&self, id: &str) -> Option<i32> {
-        self.pids_of.get(id)?.last().copied()
+        self.focus_pid_but(id, &[])
+    }
+
+    /// [`Self::focus_pid`] among the holders that are none of `shared`.
+    pub(crate) fn focus_pid_but(&self, id: &str, shared: &[i32]) -> Option<i32> {
+        let mut holders = self.pids_of.get(id)?.iter().rev();
+        holders.find(|pid| !shared.contains(pid)).copied()
     }
 
     /// Build a snapshot from the regular files that live `comm_names`-named

@@ -9,8 +9,8 @@
 //! SGR back — a truecolor terminal echoes the RGB triple, a 256-color one
 //! downsamples it, and one that can't even parse the query stays silent.
 //! `$COLORTERM=truecolor` (the terminal declaring itself) is honored purely to
-//! skip the round-trip, and `$PIXTUOID_NO_TRUECOLOR_WARN` is an explicit user
-//! override; neither is a heuristic.
+//! skip the round-trip, and [`NO_WARN_ENV`] is an explicit user override;
+//! neither is a heuristic.
 
 /// How long [`query_tty`] waits for a reply. Each query ends on a request the
 /// terminal answers last ([`DA1`], or the graphics probe's device status), so
@@ -28,13 +28,16 @@ fn colorterm_is_truecolor(colorterm: Option<&str>) -> bool {
     matches!(colorterm, Some(v) if v.contains("truecolor") || v.contains("24bit"))
 }
 
-/// The values of `$PIXTUOID_NO_TRUECOLOR_WARN` that suppress the warning,
+/// The variable that silences the truecolor warning.
+pub(crate) const NO_WARN_ENV: &str = "PIXTUOID_NO_TRUECOLOR_WARN";
+
+/// The values of [`NO_WARN_ENV`] that suppress the warning,
 /// case-insensitive and trimmed.
 const SUPPRESS_TOKENS: [&str; 4] = ["1", "true", "yes", "on"];
 
-/// True iff `$PIXTUOID_NO_TRUECOLOR_WARN` is set to one of [`SUPPRESS_TOKENS`].
+/// True iff [`NO_WARN_ENV`] is set to one of [`SUPPRESS_TOKENS`].
 /// Everything else — including an empty value — is NOT suppressed, so a
-/// leftover `PIXTUOID_NO_TRUECOLOR_WARN=` doesn't silently kill the warning.
+/// variable left empty doesn't silently kill the warning.
 fn truecolor_warn_suppressed(suppress_env: Option<&str>) -> bool {
     suppress_env
         .map(str::trim)
@@ -44,7 +47,7 @@ fn truecolor_warn_suppressed(suppress_env: Option<&str>) -> bool {
 /// Whether we're in the zone where the warning *might* fire and so the terminal
 /// query is worth running: a TUI `run` (not headless), attached to a tty, where
 /// `$COLORTERM` didn't already declare truecolor and the escape hatch isn't set.
-/// The final decision is: warn unless the query returns `Some(true)`.
+/// The answer decides ([`Truecolor::warrants_warning`]).
 pub(crate) fn warn_zone(
     cmd_is_run_tui: bool,
     is_tty: bool,
@@ -368,7 +371,15 @@ pub(crate) fn query_tty(
         return None;
     }
 
-    tty.write_all(query).ok()?;
+    // On the alternate screen, which takes away what a terminal prints of a
+    // question it can't parse, as fish does
+    // (<https://github.com/fish-shell/fish-shell/blob/4.10.0/doc_src/terminal-compatibility.rst#dcs-commands-and-gnu-screen>).
+    // One write: a signal between two would leave the user there.
+    let mut asked = Vec::new();
+    crossterm::queue!(asked, crossterm::terminal::EnterAlternateScreen).ok()?;
+    asked.extend_from_slice(query);
+    crossterm::queue!(asked, crossterm::terminal::LeaveAlternateScreen).ok()?;
+    tty.write_all(&asked).ok()?;
     tty.flush().ok()?;
 
     Some(read_reply(&mut tty, fd, cap, on_reply))

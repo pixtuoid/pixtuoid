@@ -307,9 +307,9 @@ fn codex_settings_line(thread: &str, cwd: &str) -> serde_json::Value {
 }
 
 /// A resume elsewhere saves its changed settings before any prompt
-/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/mod.rs#L2065-L2083>)
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/mod.rs#L2075-L2093>)
 /// and writes no second head
-/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/recorder.rs#L1001-L1015>).
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/rollout/src/recorder.rs#L1043-L1064>).
 #[tokio::test]
 async fn a_codex_session_resumed_elsewhere_goes_by_the_folder_it_runs_in() {
     use crate::{codex_meta_line, codex_watcher, codex_work_line};
@@ -340,7 +340,7 @@ async fn a_codex_session_resumed_elsewhere_goes_by_the_folder_it_runs_in() {
 
 /// A fork's own head comes first, then its parent's lines, then its own
 /// settings
-/// (<https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/session/mod.rs#L2130-L2139>).
+/// (<https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/mod.rs#L2140-L2149>).
 #[tokio::test]
 async fn a_codex_fork_goes_by_its_own_folder_and_not_its_parents() {
     use crate::{codex_meta_line, codex_watcher, codex_work_line};

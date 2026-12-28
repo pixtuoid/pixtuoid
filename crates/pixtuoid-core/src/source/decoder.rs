@@ -208,7 +208,7 @@ pub(crate) fn default_id_from_path(p: &Path) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PathKind {
     /// A session's transcript, whose first sight registers its session; a
-    /// source whose own loader decides by content adds a `HeadFilter`.
+    /// source where only its content tells adds a `HeadFilter`.
     Session,
     /// Records its CLI writes of other sessions' work (CC's Workflow journal):
     /// tailed and decoded, with no registration of its own.
@@ -226,14 +226,14 @@ pub(crate) fn every_path_a_session(_p: &Path) -> PathKind {
     PathKind::Session
 }
 
-/// What a `.jsonl` file's opening bytes say of whether it is a transcript, for a
-/// source whose own loader decides that by content: a sibling with a
-/// transcript's path shape but a foreign schema is refused by what it holds.
+/// Whether a `.jsonl` file's opening bytes hold a session to show. A sibling
+/// with a transcript's path shape but a foreign schema (omp's change journal)
+/// holds none, nor does a session the CLI runs for itself (codex's reviewer).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HeadVerdict {
     /// It opens the way the source's transcripts do.
     Admits,
-    /// Its first deciding record proves it no transcript; nothing appended
+    /// Its first deciding record proves it holds none; nothing appended
     /// changes that.
     Refuses,
     /// No deciding record yet (a transcript being born, or a head that could not
@@ -380,8 +380,8 @@ pub(crate) fn tool_kind(tool: &str) -> ToolKind {
     // <https://github.com/codewhale-hq/Codewhale/blob/v0.10.5/crates/engine/src/tools/registry.rs>,
     // <https://github.com/NousResearch/hermes-agent/tree/v1.0.8/tools>,
     // <https://github.com/anomalyco/opencode/tree/v2.6.6/packages/core/src/tool/plugin>,
-    // <https://github.com/openai/codex/tree/rust-v0.179.0/codex-rs/core/src/tools/handlers>,
-    // <https://github.com/can1357/oh-my-pi/blob/v19.8.6/packages/coding-agent/src/tools/builtin-names.ts>,
+    // <https://github.com/openai/codex/tree/rust-v0.180.0/codex-rs/core/src/tools/handlers>,
+    // <https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/tools/builtin-names.ts>,
     // <https://github.com/MoonshotAI/kimi-code/blob/%40moonshot-ai/kimi-code%402.10.1/docs/en/reference/tools.md>,
     // <https://github.com/1jehuang/jcode/blob/v1.11.7/crates/jcode-app-core/src/tool/mod.rs>,
     // <https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/docs/tool-catalog.md>.

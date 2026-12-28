@@ -1,14 +1,14 @@
 {
   "origin": "recorded",
   "cli": "omp",
-  "version": "omp/19.8.6",
-  "captured": "2026-12-20",
+  "version": "omp/19.8.14",
+  "captured": "2026-12-26",
   "command": "just hermetic --record omp",
   "deidentified": {
     "method": "decoder-allowlist",
     "blanked": 15
   },
-  "aimock": "1.50.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/omp/hermetic/new-session.json",
   "dropped": {
     "os": "macos",
@@ -20,7 +20,7 @@
     }
   },
   "sentinel_reads": {
-    "2026-12-20T14-10-20-647Z_01a293ca-0767-77c2-9c57-364f9ecefa04.jsonl": [
+    "2026-12-26T15-06-16-361Z_01a2b2e3-63a9-741d-be3d-821dcee39a57.jsonl": [
       "1:/title"
     ]
   }

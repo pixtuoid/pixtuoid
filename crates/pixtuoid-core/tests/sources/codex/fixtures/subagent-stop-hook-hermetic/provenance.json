@@ -1,15 +1,15 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.179.0",
-  "captured": "2026-12-19",
+  "version": "codex-cli 0.180.0",
+  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 281
+    "blanked": 303
   },
   "seed": "tests/sources/codex/hermetic/subagent-stop-hook",
-  "aimock": "1.50.0",
+  "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/subagent-stop-hook.json",
   "dropped": {
     "os": "macos",
@@ -17,8 +17,7 @@
       "/payload/type": [
         "item_completed",
         "message",
-        "reasoning",
-        "thread_settings_applied"
+        "reasoning"
       ],
       "/type": [
         "event_msg",
@@ -30,16 +29,16 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-19T14-16-33-01a28ea9-5cde-72d3-8a6b-6b2c61f7c0d4.jsonl": [
-      "6:/payload/info/last_token_usage/cached_input_tokens",
+    "rollout-2026-12-28T08-32-44-01a2bd7f-44e1-7e93-8925-c1a7b8f1346c.jsonl": [
+      "7:/payload/info/last_token_usage/cached_input_tokens",
+      "8:/payload/info/last_token_usage/cached_input_tokens",
+      "9:/payload/info/last_token_usage/cached_input_tokens"
+    ],
+    "rollout-2026-12-28T08-32-47-01a2bd7f-50ec-7bc2-b6ae-fc95fbb43b74.jsonl": [
+      "11:/payload/info/last_token_usage/cached_input_tokens",
+      "12:/payload/info/last_token_usage/cached_input_tokens",
       "7:/payload/info/last_token_usage/cached_input_tokens",
       "8:/payload/info/last_token_usage/cached_input_tokens"
-    ],
-    "rollout-2026-12-19T14-16-37-01a28ea9-69af-72f3-a7d5-0566ad922e6f.jsonl": [
-      "10:/payload/info/last_token_usage/cached_input_tokens",
-      "11:/payload/info/last_token_usage/cached_input_tokens",
-      "6:/payload/info/last_token_usage/cached_input_tokens",
-      "7:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

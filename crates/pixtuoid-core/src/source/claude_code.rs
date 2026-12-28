@@ -469,14 +469,11 @@ pub fn decode_cc_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                 if btype != "tool_result" {
                     continue;
                 }
-                let id = bobj
-                    .get("tool_use_id")
-                    .and_then(|s| s.as_str())
-                    .map(String::from);
-                out.push(AgentEvent::ToolUseEnd {
+                let call = required(source, btype, "tool_use_id", |k| non_empty(bobj, k));
+                out.extend(call.map(|call| AgentEvent::ToolUseEnd {
                     agent_id,
-                    tool_use_id: id,
-                });
+                    tool_use_id: Some(call.to_owned()),
+                }));
             }
         }
         _ => {}
@@ -1891,26 +1888,41 @@ mod tests {
     }
 
     #[test]
-    fn user_content_skips_non_object_and_non_tool_result_blocks() {
-        let out = decode_cc_line(
-            "/x/.claude/projects/p/s.jsonl",
-            "claude-code",
-            json!({"type":"user","message":{"content":[
-                "str",
-                {"type":"text","text":"hi"},
-                {"type":"tool_result","tool_use_id":"tu"}
-            ]}}),
-        );
-        assert_eq!(
-            out.len(),
-            1,
-            "only the real tool_result block decodes; the string + text block are skipped: {out:?}"
-        );
+    fn user_content_skips_every_block_but_a_tool_result_naming_its_call() {
+        let ends = |content| {
+            let line = json!({"type":"user","message":{"content":content}});
+            decode_cc_line("/x/.claude/projects/p/s.jsonl", "claude-code", line)
+        };
+        let out = ends(json!([
+            "str",
+            {"type":"text","text":"hi"},
+            {"type":"tool_result","tool_use_id":"tu"}
+        ]));
+        assert_eq!(out.len(), 1, "{out:?}");
         match &out[0] {
             AgentEvent::ToolUseEnd { tool_use_id, .. } => {
                 assert_eq!(tool_use_id.as_deref(), Some("tu"));
             }
             other => panic!("expected ToolUseEnd, got {other:?}"),
+        }
+        for unnamed in [
+            json!({"type":"tool_result"}),
+            json!({"type":"tool_result","tool_use_id":""}),
+        ] {
+            let logs = crate::test_capture::capture_logs(|| {
+                let out = ends(json!([unnamed]));
+                assert!(out.is_empty(), "{unnamed}: {out:?}");
+            });
+            let fields = [("event", "tool_result"), ("field", "tool_use_id")];
+            assert!(
+                crate::source::drift::breadcrumbed(
+                    &logs,
+                    SOURCE_NAME,
+                    crate::source::drift::DriftKind::MissingField,
+                    &fields
+                ),
+                "{unnamed}: {logs}"
+            );
         }
     }
 }

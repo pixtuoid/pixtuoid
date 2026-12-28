@@ -809,8 +809,7 @@ pub enum SourceState {
     Disconnected,
     /// Its CLI isn't on this machine.
     NoCli {
-        /// Whether its hooks are in all the same: they live in a config, so a
-        /// disconnect needs no CLI.
+        /// Whether it is connected all the same: a disconnect needs no CLI.
         connected: bool,
     },
     /// A state from a newer server.

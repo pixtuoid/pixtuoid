@@ -330,8 +330,10 @@ pub(crate) struct HostRegistration {
     /// Deregister the plugin and delete its files, `config` included; an
     /// unreachable CLI leaves both in place.
     pub unregister: fn(config: &Path) -> Result<Unregistered>,
-    /// Whether the CLI reports the plugin installed and enabled.
-    pub is_registered: fn() -> Result<bool>,
+    /// Whether the CLI reports the plugin installed and enabled, and, where it records
+    /// the folder it loads the plugin from, that this is the one around the owned primary
+    /// `config`.
+    pub is_registered: fn(config: &Path) -> Result<bool>,
     /// The dir the CLI keeps the state its own commands write.
     pub home: fn() -> Result<PathBuf>,
     /// What brings a rewrite of the plugin's files to the CLI.
@@ -450,7 +452,7 @@ pub(crate) const CODEX: Target = Target {
     // (https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L928-L935,
     // https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/hooks/src/engine/discovery.rs#L1022-L1025).
     own_step: Some(OwnStep::Always(
-        "running sessions must restart, then trust pixtuoid's hooks at the \"Hooks need review\" prompt",
+        "restart running sessions, then trust pixtuoid's hooks at \"Hooks need review\"",
     )),
     pickup: Pickup::Plugin(&crate::install::codex::HOST),
     #[cfg(test)]
@@ -489,7 +491,7 @@ pub(crate) const CODEWHALE: Target = Target {
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "`codewhale install` leaves a plugin disabled and untrusted until `/plugin trust` and `/plugin enable` run in a session (`docs/PLUGINS.md:79-81,151-152` @ v0.10.2)",
+        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (`docs/PLUGINS.md:319-320,351-352`, `docs/HOOKS.md:36`, `docs/INSTALL.md:42-44` @ v0.10.6)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
@@ -649,10 +651,10 @@ pub(crate) const KIMI: Target = Target {
     // data root rather than the file we write.
     presence_probe: crate::install::kimi::detect_installed,
     own_step: None,
-    // Its hooks runner indexes `[[hooks]]` once, and again only on a plugin reload, never
-    // when config.toml reloads (`externalHooksRunnerService.ts:42-46` under
-    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.8.1).
-    pickup: Pickup::NextStart,
+    // Its hooks runner re-indexes `[[hooks]]` when a saved config.toml changes them
+    // (`externalHooksRunnerService.ts:53-60` under
+    // `packages/agent-core-v2/src/features/externalHooks/app/` @ 2.11.0).
+    pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::kimi::KIMI_EVENTS.to_vec(),
 };
@@ -673,11 +675,12 @@ pub(crate) const DSH: Target = Target {
     // The plugin spawns the shim under Node by embedded path — no PATH.
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::dsh::detect_installed,
-    // Of the official profiles only `web` keeps `hmr`, which watches both user patch files
-    // (`packages/boot/hmr/src/index.ts:385,406`); `acp-app`, `headless` and `sdk-app` disable
-    // it in their `cordis.patch.yml`, and `sdk-minimal` lacks `base` (@ dsh-v0.2.2-rc.5).
+    // `hmr`, which `web`, Desktop and `sdk-preset` keep, loads the row a first connect adds
+    // to the home patch file, one of those it watches, and compares only modules under the
+    // profile, so never a rewritten plugin file
+    // (`packages/boot/hmr/src/index.ts:387,955,1111-1120` @ dsh-v0.3.0-rc.4).
     own_step: Some(OwnStep::Always(
-        "running sessions must restart to load the plugin, except under the web profile",
+        "running sessions must restart, except web and Desktop ones on a first connect",
     )),
     pickup: Pickup::NextStart,
     #[cfg(test)]
@@ -765,9 +768,11 @@ pub(crate) fn by_source(source_id: &str) -> Option<&'static Target> {
 }
 
 /// Detection = the config FILE exists, not merely its parent dir: an empty
-/// ~/.codex must NOT count as present.
+/// ~/.codex must NOT count as present, and one we can't look into must.
 pub(crate) fn config_present(path: &Path) -> bool {
-    crate::install::io::resolve_symlink(path).exists()
+    crate::install::io::resolve_symlink(path)
+        .try_exists()
+        .unwrap_or(true)
 }
 
 #[cfg(test)]

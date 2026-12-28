@@ -1,6 +1,12 @@
 # Pixtuoid Changelog
 
-## [Failures Say Why] - {PR_MERGE_DATE}
+## [Your Terminal's PATH] - {PR_MERGE_DATE}
+
+- **Manage Sources** — a connect finds the agent CLIs your terminal finds.
+- **Manage Sources** — with a pixtuoid later than 0.24.0, a connect says what is still yours to do, such as trusting Codex's hooks.
+- **Manage Sources** — "Pixtuoid not found" can try again.
+
+## [Failures Say Why] - 2026-11-15
 
 - **Manage Sources** — a failed connect or disconnect shows its reason, not a bare "failed".
 - **Manage Sources** — output this version can't read is an error, never a wrong list.

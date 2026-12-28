@@ -279,7 +279,7 @@ mod tests {
             "an agent with no walk_path, or no walk at all, draws nothing"
         );
         let with_route = WalkState {
-            walk_path: Some(vec![Point { x: 5, y: 5 }, Point { x: 80, y: 80 }]),
+            walk_path: Some([Point { x: 5, y: 5 }, Point { x: 80, y: 80 }].into()),
             ..WalkState::default()
         };
         walks.insert(id_path, with_route);

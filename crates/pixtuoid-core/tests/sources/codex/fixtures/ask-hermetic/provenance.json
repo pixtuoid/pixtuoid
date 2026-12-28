@@ -1,12 +1,12 @@
 {
   "origin": "recorded",
   "cli": "codex",
-  "version": "codex-cli 0.179.0",
-  "captured": "2026-12-25",
+  "version": "codex-cli 0.180.0",
+  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 102
+    "blanked": 113
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/ask.json",
@@ -18,7 +18,6 @@
         "item_completed",
         "message",
         "reasoning",
-        "thread_settings_applied",
         "verified_answer"
       ],
       "/type": [
@@ -32,9 +31,9 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-24T20-08-58-01a2ab63-4335-78c2-9465-cab833703376.jsonl": [
-      "6:/payload/info/last_token_usage/cached_input_tokens",
-      "7:/payload/info/last_token_usage/cached_input_tokens"
+    "rollout-2026-12-28T08-30-24-01a2bd7d-245f-7a23-8276-c037ca034f3d.jsonl": [
+      "7:/payload/info/last_token_usage/cached_input_tokens",
+      "8:/payload/info/last_token_usage/cached_input_tokens"
     ]
   }
 }

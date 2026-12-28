@@ -22,7 +22,6 @@ use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{ResizeDirection, Window, WindowId, WindowLevel};
 
-use super::cadence::Due;
 use super::geometry::{DESKTOP_UNIT, Monitor, ScaledWindow};
 use super::offscreen::{OfficeRenderer, WindowFrame};
 use crate::config::{self, FloatingConfig};
@@ -294,7 +293,10 @@ impl FloatingApp {
             (self.cursor.x, self.cursor.y),
             (size.width, size.height),
             &self.ui.modal(),
-            self.ui.now(),
+            super::offscreen::Pressing {
+                scale_factor: window.scale_factor(),
+                now: self.ui.now(),
+            },
         );
         if self.cursor_icon != Some(icon) {
             self.cursor_icon = Some(icon);
@@ -408,15 +410,6 @@ impl FloatingApp {
         Conditions::default().with_motion(self.motion)
     }
 
-    /// Feed the audio what the office sounds like now, painting nothing.
-    fn hear(&mut self) {
-        let Some(scene) = self.live.as_ref().map(|l| l.scene_rx.borrow().clone()) else {
-            return;
-        };
-        self.audio_ctl.tick(Instant::now());
-        self.renderer.hear(&scene, self.conditions(), self.ui.now());
-    }
-
     fn paint(&mut self) {
         let started = Instant::now();
         let Some(window) = self.window.as_ref() else {
@@ -435,7 +428,8 @@ impl FloatingApp {
         else {
             return;
         };
-        let volume_flash = self.audio_ctl.tick(Instant::now());
+        let volume_flash = self.audio_ctl.tick(started);
+        let no_output = self.audio_ctl.no_output(started);
         let audio_audible = self.audio_ctl.handle().is_audible();
         let at = super::geometry::window_geometry(size, self.pack.max_density_variant(), self.zoom);
         super::geometry::sync_floor_caps(
@@ -457,7 +451,7 @@ impl FloatingApp {
             .as_ref()
             .map(|l| l.deaths_rx.borrow().clone())
             .unwrap_or_default();
-        let frames = self.ui.build_frames(now, &scene, &deaths);
+        let frames = self.ui.build_frames(now, &scene, &deaths, no_output);
         let live = self.renderer.render_live(
             at,
             WindowFrame {
@@ -556,8 +550,20 @@ impl super::lifecycle::Redraw for FloatingApp {
         &mut self.jank
     }
 
-    fn occluded(&self) -> bool {
-        self.clock.occluded()
+    fn clock(&mut self) -> &mut super::cadence::FrameClock {
+        &mut self.clock
+    }
+
+    fn request_redraw(&mut self) {
+        FloatingApp::request_redraw(self);
+    }
+
+    fn hear(&mut self) {
+        let Some(scene) = self.live.as_ref().map(|l| l.scene_rx.borrow().clone()) else {
+            return;
+        };
+        self.audio_ctl.tick(Instant::now());
+        self.renderer.hear(&scene, self.conditions(), self.ui.now());
     }
 
     fn paint(&mut self) {
@@ -712,7 +718,9 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         match event {
             FloatingEvent::SceneChanged => self.request_redraw(),
             FloatingEvent::GpuFailed(message) => {
-                let failure = anyhow::anyhow!(message).context("the floating window's GPU failed");
+                let failure = anyhow::anyhow!(message).context(
+                    "the floating window's GPU failed (start it again, or `pixtuoid run` shows the office in the terminal)",
+                );
                 if self.failure.fail(failure) {
                     event_loop.exit();
                 }
@@ -767,6 +775,15 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
             // Windows gives a maximized window a new factor and no new size
             // (winit-0.30.13 `windows/event_loop.rs:2237-2280`).
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                // winit sends no `Occluded` on Windows (winit-0.30.13
+                // `event.rs:421`), and an office painted at a minimized window's
+                // size could lose every desk.
+                if cfg!(windows)
+                    && let Some(window) = &self.window
+                {
+                    let minimized = window.is_minimized();
+                    self.clock.set_minimized(minimized, Instant::now());
+                }
                 self.request_redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
@@ -803,8 +820,7 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
     }
 
     /// The loop is ending, by a quit or by AppKit's terminate, which exits the
-    /// process once this returns (winit-0.30.13 `macos/menu.rs:66-72` binds
-    /// Cmd-Q to it, `macos/app_state.rs:166-171`).
+    /// process once this returns (winit-0.30.13 `macos/app_state.rs:166-171`).
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         super::lifecycle::tear_down(self);
     }
@@ -822,13 +838,8 @@ impl ApplicationHandler<FloatingEvent> for FloatingApp {
         // sleeps and both cadences collapse to max-rate (see `super::cadence`).
         let (due, deadline) = self.clock.poll(Instant::now(), until);
         event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
-        match due {
-            Some(Due::Paint(at)) => {
-                self.jank.due_at(at);
-                self.request_redraw();
-            }
-            Some(Due::Hear) => self.hear(),
-            None => {}
+        if let Some(due) = due {
+            super::lifecycle::wake(self, due);
         }
     }
 }

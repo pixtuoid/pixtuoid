@@ -54,7 +54,7 @@ function send(fields) {
         new Promise((/** @type {(value?: undefined) => void} */ settled) => {
           const proc = spawn(HOOK_PATH, ["--source", "openclaw"], {
             stdio: ["pipe", "ignore", "ignore"],
-            detached: true,
+            windowsHide: true,
           });
           proc.on("error", () => settled());
           proc.on("close", () => settled());
@@ -62,7 +62,6 @@ function send(fields) {
           // (https://nodejs.org/docs/v26.14.0/api/events.html#error-events).
           proc.stdin.on("error", () => {});
           proc.stdin.end(line);
-          proc.unref();
         }),
     )
     // A `spawn` that throws must neither stop the later events nor go unhandled in
