@@ -4,39 +4,14 @@
 //! tool's, or the sole one by deduction), and `answered_by`, which event answers
 //! it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::AgentId;
 use crate::source::{Resolution, Transport};
 use crate::state::TurnKey;
 use crate::state::calls::{CallLedger, PendingCall};
-use crate::state::turns::CallTurns;
-
-/// A turn's end.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct TurnEnd<'a> {
-    /// The turn it names.
-    pub(crate) turn: Option<&'a TurnKey>,
-    /// The agent's closed turns, where it ends the one running.
-    pub(crate) closed: Option<&'a HashSet<TurnKey>>,
-    /// It also ends what no turn scoped: it names none, or its start went
-    /// unseen.
-    pub(crate) turnless: bool,
-}
-
-impl TurnEnd<'_> {
-    /// Whether it ends what belongs to `turns`, or, for `None`, what no turn
-    /// scoped.
-    pub(crate) fn closes(&self, turns: Option<&CallTurns>) -> bool {
-        let over = |t| self.closed.is_some_and(|closed| closed.contains(t));
-        match turns {
-            None => self.turnless,
-            Some(CallTurns { runs: Some(t), .. }) => Some(t) == self.turn || over(t),
-            Some(CallTurns { own, runs: None }) => over(own),
-        }
-    }
-}
+use crate::state::turns::{CallTurns, Closing};
 
 /// An event as a request's resolution reads it.
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +21,7 @@ pub(crate) enum Seen<'a> {
     /// A tool or a form (opencode) ended: the call or form it names, or `None`
     /// where its wire names none (Reasonix's PostToolUse).
     End(Option<&'a str>),
-    TurnEnd(TurnEnd<'a>),
+    TurnEnd(Closing<'a>),
     /// A Task's end that drained it.
     Drained(&'a str),
     /// An answer that ends no item.
@@ -177,7 +152,7 @@ impl ActionRequest {
             }
             // Reasonix: its prompt and its tool's end both name no call.
             Seen::End(None) => !self.names_its_call(),
-            Seen::TurnEnd(end) => end.closes(self.turns.as_ref()),
+            Seen::TurnEnd(closing) => closing.closes(self.turns.as_ref()),
             Seen::Resolved(Resolution::Approved(c)) => {
                 matches!(&self.key, Key::Call { call, .. } if **call == **c)
             }
@@ -316,6 +291,7 @@ mod tests {
     use super::*;
     use crate::source::ToolDetail;
     use crate::state::calls::Fact;
+    use crate::state::turns::{Brackets, End, TurnLedger};
 
     const HOOK: Transport = Transport::Hook;
     const JSONL: Transport = Transport::Jsonl;
@@ -555,11 +531,27 @@ mod tests {
         }
     }
 
-    fn turn_end(k: Option<&TurnKey>) -> TurnEnd<'_> {
-        TurnEnd {
-            turn: k,
-            closed: None,
-            turnless: k.is_none(),
+    /// The end of `turn`, on the ledger it reached.
+    struct Ended {
+        turns: TurnLedger,
+        turn: Option<TurnKey>,
+        end: End,
+    }
+
+    /// `turn` ends once each of `starts` started, in order.
+    fn ended(starts: &[&TurnKey], turn: Option<&TurnKey>) -> Ended {
+        let mut turns = TurnLedger::default();
+        for start in starts {
+            turns.start(id(), TurnKey::clone(start));
+        }
+        let end = turns.end(id(), turn, Brackets::OneStream);
+        let turn = turn.cloned();
+        Ended { turns, turn, end }
+    }
+
+    impl Ended {
+        fn seen(&self) -> Seen<'_> {
+            Seen::TurnEnd(self.turns.closing(&id(), self.turn.as_ref(), self.end))
         }
     }
 
@@ -582,7 +574,11 @@ mod tests {
         };
         let approved = Resolution::Approved("x".into());
         let stopped = Resolution::Turn(t1.clone());
-        let closed = HashSet::from([t1.clone(), t2.clone()]);
+        let own = ended(&[&t1], Some(&t1));
+        let other = ended(&[&t2], Some(&t2));
+        let next = ended(&[&t1, &t2], Some(&t2));
+        let unseen = ended(&[], Some(&t1));
+        let unnamed = ended(&[&t1], None);
         for (what, agent, seen, want) in [
             (
                 "a named member's approval",
@@ -675,50 +671,27 @@ mod tests {
                 Seen::End(None),
                 false,
             ),
-            (
-                "its turn's end",
-                scoped(),
-                Seen::TurnEnd(turn_end(Some(&t1))),
-                true,
-            ),
-            (
-                "another turn's end",
-                scoped(),
-                Seen::TurnEnd(turn_end(Some(&t2))),
-                false,
-            ),
+            ("its turn's end", scoped(), own.seen(), true),
+            ("another turn's end", scoped(), other.seen(), false),
             (
                 "the end of the turn running once its turn is over",
                 scoped(),
-                Seen::TurnEnd(TurnEnd {
-                    turn: Some(&t2),
-                    closed: Some(&closed),
-                    turnless: false,
-                }),
+                next.seen(),
                 true,
             ),
             (
                 "a turnless request, a keyed end",
                 bound(),
-                Seen::TurnEnd(turn_end(Some(&t1))),
+                own.seen(),
                 false,
             ),
             (
                 "a turnless request, the end of a turn whose start went unseen",
                 bound(),
-                Seen::TurnEnd(TurnEnd {
-                    turn: Some(&t1),
-                    closed: None,
-                    turnless: true,
-                }),
+                unseen.seen(),
                 true,
             ),
-            (
-                "an end naming no turn",
-                named(),
-                Seen::TurnEnd(turn_end(None)),
-                true,
-            ),
+            ("an end naming no turn", named(), unnamed.seen(), true),
             (
                 "a child under its Task's prompt",
                 raised_over_a_task(raise(None, None, HOOK)),
@@ -741,7 +714,7 @@ mod tests {
             assert_eq!(agent.resolves(seen), want, "{what}");
         }
         assert!(
-            !ActionRequests::default().answer(id(), Seen::TurnEnd(turn_end(None))),
+            !ActionRequests::default().answer(id(), unnamed.seen()),
             "no request, nothing to answer"
         );
     }
@@ -764,8 +737,8 @@ mod tests {
         );
         agent.raise(scoped("xm", &in_m));
         assert_eq!(agent.members(), ["xm"]);
-        assert!(!agent.resolves(Seen::TurnEnd(turn_end(Some(&n)))));
-        assert!(agent.resolves(Seen::TurnEnd(turn_end(Some(&m)))));
+        assert!(!agent.resolves(ended(&[&n], Some(&n)).seen()));
+        assert!(agent.resolves(ended(&[&m], Some(&m)).seen()));
     }
 
     #[test]

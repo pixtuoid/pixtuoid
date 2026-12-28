@@ -48,6 +48,31 @@ pub(crate) enum End {
     Stale,
 }
 
+/// What a turn's end closes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Closing<'a> {
+    /// The turn the end names.
+    turn: Option<&'a TurnKey>,
+    /// The agent's closed turns, where it ends the one running.
+    closed: Option<&'a HashSet<TurnKey>>,
+    /// It also closes what no turn scoped: it names none, or its start went
+    /// unseen.
+    turnless: bool,
+}
+
+impl Closing<'_> {
+    /// Whether it closes what belongs to `turns`, or, for `None`, what no turn
+    /// scoped.
+    pub(crate) fn closes(&self, turns: Option<&CallTurns>) -> bool {
+        let over = |t| self.closed.is_some_and(|closed| closed.contains(t));
+        match turns {
+            None => self.turnless,
+            Some(CallTurns { runs: Some(t), .. }) => Some(t) == self.turn || over(t),
+            Some(CallTurns { own, runs: None }) => over(own),
+        }
+    }
+}
+
 /// The turns a call or a request belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CallTurns {
@@ -171,14 +196,28 @@ impl TurnLedger {
         }
     }
 
+    /// What the end of `id`'s `turn` closes, where [`Self::end`] did `end`.
+    pub(crate) fn closing<'a>(
+        &'a self,
+        id: &AgentId,
+        turn: Option<&'a TurnKey>,
+        end: End,
+    ) -> Closing<'a> {
+        let (closed, turnless) = match end {
+            End::Applied => (self.closed.get(id), turn.is_none()),
+            End::StartUnseen => (self.closed.get(id), true),
+            End::Stale => (None, false),
+        };
+        Closing {
+            turn,
+            closed,
+            turnless,
+        }
+    }
+
     /// `id`'s open turn.
     pub(crate) fn open(&self, id: &AgentId) -> Option<&TurnKey> {
         self.open.get(id)
-    }
-
-    /// `id`'s turns that are over.
-    pub(crate) fn closed(&self, id: &AgentId) -> Option<&HashSet<TurnKey>> {
-        self.closed.get(id)
     }
 
     /// `id`'s hooks named its turn `key`, kept only if a start of it
@@ -257,7 +296,7 @@ impl TurnLedger {
     }
 
     fn is_closed(&self, id: AgentId, key: &TurnKey) -> bool {
-        self.closed(&id).is_some_and(|keys| keys.contains(key))
+        self.closed.get(&id).is_some_and(|keys| keys.contains(key))
     }
 
     fn is_older_than_newest(&self, id: AgentId, key: &TurnKey) -> bool {

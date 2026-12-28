@@ -9,7 +9,7 @@ use crate::source::{AgentEvent, CopyId, Resolution, ToolDetail, Transport};
 use crate::state::calls::{Fact, Observed};
 use crate::state::correlation::{Correlation, LinkedLife, elapsed_at_least};
 use crate::state::fsm::SettleCtx;
-use crate::state::requests::{Raise, Seen, TurnEnd};
+use crate::state::requests::{Raise, Seen};
 use crate::state::turns::{Brackets, End, Start};
 use crate::state::{
     ActivityState, AgentSlot, SceneState, Today, ToolKind, ToolUse, TurnKey, fsm, scope,
@@ -952,22 +952,11 @@ impl Reducer {
     /// The `end` of `turn`: it ends the calls of the turns it closes, and returns
     /// whether it answers the last standing request.
     fn close_turn(&mut self, agent_id: AgentId, turn: Option<&TurnKey>, end: End) -> bool {
-        let end = TurnEnd {
-            turn,
-            closed: match end {
-                End::Applied | End::StartUnseen => self.corr.turns.closed(&agent_id),
-                End::Stale => None,
-            },
-            turnless: match end {
-                End::Applied => turn.is_none(),
-                End::StartUnseen => true,
-                End::Stale => false,
-            },
-        };
+        let closing = self.corr.turns.closing(&agent_id, turn, end);
         self.corr
             .calls
-            .end_turn(&agent_id, |turns| end.closes(turns));
-        (self.corr.action_requests).answer(agent_id, Seen::TurnEnd(end))
+            .end_turn(&agent_id, |turns| closing.closes(turns));
+        (self.corr.action_requests).answer(agent_id, Seen::TurnEnd(closing))
     }
 
     /// Settle the slot when the last of its requests was answered or the call it
