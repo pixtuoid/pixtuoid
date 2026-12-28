@@ -607,7 +607,7 @@ mod tests {
     fn each_terminal_draws_through_what_its_own_name_says() {
         use ImageProtocol::{Iterm2, Kitty, Sixel};
         let rows = [
-            // Its SIXEL alone keeps up with a 16x frame.
+            // Its SIXEL alone keeps up with a 16x frame ([`Terminal::animates`]).
             ("iTerm2 3.7.10", BOTH, Some(Sixel), false),
             ("iTerm2 3.7.10", KITTY, Some(Kitty), false),
             ("iTerm2 3.7.10", NOTHING, Some(Iterm2), true),
@@ -622,7 +622,9 @@ mod tests {
             ("xterm.js(6.1.0-beta.337)", KITTY, None, false),
             ("mintty 3.8.4", NOTHING, Some(Iterm2), true),
             ("Rio 0.5.32", BOTH, Some(Kitty), false),
+            ("Rio 0.5.32", NOTHING, Some(Iterm2), true),
             ("Bobcat 0.9.9", SIXEL, Some(Sixel), false),
+            ("Bobcat 0.9.9", NOTHING, Some(Iterm2), true),
             ("XTerm(415)", SIXEL, None, false),
             ("ghostty 1.4.0", KITTY, Some(Kitty), false),
             ("contour 0.8.0.9335", SIXEL, Some(Sixel), false),
@@ -661,7 +663,8 @@ mod tests {
             ("Tabby", NOTHING, None),
             ("foot", SIXEL, Some(Sixel)),
             ("", BOTH, Some(Kitty)),
-            // Each draws something else, or nothing, where its name is trusted.
+            // Each draws something else, or nothing, were the environment trusted
+            // to name it.
             ("iTerm.app", BOTH, Some(Kitty)),
             ("WarpTerminal", KITTY, Some(Kitty)),
             ("WezTerm", BOTH, Some(Kitty)),
