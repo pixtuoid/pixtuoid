@@ -716,8 +716,8 @@ mod tests {
             .map(|h| crate::localclock::on_day(0, 0) + Duration::from_secs(3600 * h))
             .map(|now| view_over(&wall, now, Weather::Clear))
             .filter_map(|view| {
-                let shown = |d: &Disc| d.body == BodyKind::Moon && d.vis >= 1.0;
-                Some((view.disc.filter(shown)?.lit_frac, halo(&view)))
+                let wholly_visible_moon = |d: &Disc| d.body == BodyKind::Moon && d.vis >= 1.0;
+                Some((view.disc.filter(wholly_visible_moon)?.lit_frac, halo(&view)))
             })
             .collect();
         moons.sort_by(|a, b| a.0.total_cmp(&b.0));
