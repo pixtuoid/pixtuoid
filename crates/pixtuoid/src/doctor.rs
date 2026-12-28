@@ -2282,7 +2282,8 @@ mod tests {
 
     /// A CLI that leaves a helper running has answered when it exits: the
     /// helper is not the probe's to wait out. Asked by its bare name, as the registry
-    /// asks: on Windows the fake is a `.cmd`, which npm installs a CLI as.
+    /// asks: on Windows the fake is a `.cmd`, which npm installs a CLI as
+    /// (<https://github.com/npm/cmd-shim/blob/v9.0.2/lib/index.js#L1-L9>).
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
         use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
