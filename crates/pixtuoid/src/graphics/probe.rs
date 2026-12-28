@@ -650,7 +650,8 @@ mod tests {
 
     /// Tabby and Hyper give no name, so the environment does: they draw
     /// iTerm2's images, once their image addon lists SIXEL. Any other terminal
-    /// that gives none draws what it answers, kitty's before SIXEL.
+    /// that gives none draws what it answers, kitty's before SIXEL, whatever
+    /// the environment names ([`Terminal::of`]).
     #[test]
     fn without_a_name_only_tabby_and_hyper_are_named_by_the_environment() {
         use ImageProtocol::{Iterm2, Kitty, Sixel};
@@ -660,6 +661,14 @@ mod tests {
             ("Tabby", NOTHING, None),
             ("foot", SIXEL, Some(Sixel)),
             ("", BOTH, Some(Kitty)),
+            // Each draws something else, or nothing, where its name is trusted.
+            ("iTerm.app", BOTH, Some(Kitty)),
+            ("WarpTerminal", KITTY, Some(Kitty)),
+            ("WezTerm", BOTH, Some(Kitty)),
+            ("vscode", SIXEL, Some(Sixel)),
+            ("mintty", NOTHING, None),
+            ("rio", NOTHING, None),
+            ("Bobcat", NOTHING, None),
         ] {
             let d = detected(&answer("", answers), &env("xterm-256color", program), None);
             assert_eq!(d.protocol, want, "{program}");
