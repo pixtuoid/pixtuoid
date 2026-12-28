@@ -460,11 +460,11 @@ fn a_panels_source_tag_spells_its_letters_in_the_text_ink() {
         let mut term = ratatui::Terminal::new(backend).expect("test backend");
         term.draw(|f| paint(f)).expect("a frame");
         let cells = &term.backend().buffer().content;
-        let tag = cells
+        let letters = cells
             .windows(2)
             .position(|w| w[0].symbol() == "c" && w[1].symbol() == "c")
-            .unwrap_or_else(|| panic!("{panel}: no tag"));
-        let inks = [tag - 1, tag, tag + 1].map(|i| cells[i].fg);
+            .unwrap_or_else(|| panic!("{panel}: no letters"));
+        let inks = [letters - 1, letters, letters + 1].map(|i| cells[i].fg);
         let text = to_color(theme.ui.tooltip_text);
         assert_eq!(
             inks,

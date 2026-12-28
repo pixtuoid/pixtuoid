@@ -139,10 +139,10 @@ fn dashboard_line(
 
     let label_prefix = descriptor_for(row.source.as_ref()).map_or("??", |d| d.label_prefix);
 
-    let [marker, tag] = source_tag(label_prefix, theme);
+    let [marker, letters] = source_tag(label_prefix, theme);
     Line::from(vec![
         marker,
-        tag,
+        letters,
         Span::raw(" "),
         Span::styled(label_cell, base.fg(to_color(color))),
         Span::styled(
@@ -312,8 +312,8 @@ mod tests {
     fn dashboard_line_unknown_source_falls_back_without_panic() {
         let row = make_row("not-a-source", (RungKind::Idle, None), "mystery");
         let line = dashboard_line(&row, false, SystemTime::UNIX_EPOCH, POPUP_W, &NORMAL);
-        let (marker, tag) = (&line.spans[0], &line.spans[1]);
-        assert_eq!(tag.content, "??", "an unknown source's tag");
+        let (marker, letters) = (&line.spans[0], &line.spans[1]);
+        assert_eq!(letters.content, "??", "an unknown source's letters");
         assert_eq!(
             marker.style.fg,
             Some(to_color(NORMAL.ui.label_idle)),

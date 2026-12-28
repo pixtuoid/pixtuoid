@@ -81,11 +81,11 @@ pub(crate) fn paint_welcome(
             if is_sel {
                 name_style = name_style.add_modifier(Modifier::REVERSED | Modifier::BOLD);
             }
-            let [marker, tag] = source_tag(row.label_prefix, theme);
+            let [marker, letters] = source_tag(row.label_prefix, theme);
             Line::from(vec![
                 Span::raw(if is_sel { "  \u{25b8} " } else { "    " }),
                 marker,
-                tag,
+                letters,
                 Span::raw(" "),
                 Span::styled(check.to_string(), if row.checked { bright } else { dim }),
                 Span::raw(" "),

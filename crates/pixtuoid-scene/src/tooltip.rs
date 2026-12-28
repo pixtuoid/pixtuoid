@@ -51,7 +51,7 @@ impl TipTone {
             Self::Plain => return None,
             Self::Rung(kind) => FooterTone::Rung(kind).rgb(theme),
             Self::Tool(kind) => theme.tool_glow.for_kind(kind),
-            Self::Source(tag) => theme.source_hue(tag),
+            Self::Source(prefix) => theme.source_hue(prefix),
         })
     }
 }

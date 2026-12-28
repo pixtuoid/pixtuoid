@@ -271,11 +271,11 @@ fn connection_line(
         ("  ", c_color)
     };
 
-    let [marker, tag] = source_tag(row.label_prefix, theme);
+    let [marker, letters] = source_tag(row.label_prefix, theme);
     Line::from(vec![
         Span::raw(prefix),
         marker,
-        tag,
+        letters,
         Span::raw(GAP),
         Span::styled(name_cell, base.fg(to_color(theme.ui.tooltip_text))),
         Span::styled(conn_cell, base.fg(to_color(c_color))),
