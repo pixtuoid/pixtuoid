@@ -33,7 +33,8 @@ use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef};
 
-/// Each decodes, as `every_registered_reasonix_event_decodes` holds. PostToolUseFailure /
+/// The events pixtuoid registers with Reasonix, each of which decodes
+/// (`every_registered_reasonix_event_decodes`). PostToolUseFailure /
 /// StopFailure are deliberately ABSENT: the runner re-fires failures to NATIVE
 /// hooks registered under PostToolUse / Stop with the event re-labeled, and ours
 /// are native-format — registering both spellings would double-fire every failed

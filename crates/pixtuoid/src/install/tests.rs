@@ -969,8 +969,14 @@ fn verify_target_calls_no_beside_file_missing_that_it_only_cannot_read() {
                     t.name,
                     v.issues
                 );
-                let unread = format!("could not read {}", crate::display_path(&p));
-                assert!(v.notes.contains(&unread), "{}: {:?}", t.name, v.notes);
+                let unread = format!("config unreadable: {} (", crate::display_path(&p));
+                assert!(
+                    v.by_hand.iter().any(|b| b.starts_with(&unread)),
+                    "{}: {v:?}",
+                    t.name
+                );
+                let again = install_target_from(t, Some(cfg.clone()), Some(exe.clone()));
+                assert!(again.is_err(), "{}: a connect repairs it", t.name);
             }
         }
     });
@@ -1701,32 +1707,86 @@ fn a_config_no_edit_can_parse_is_never_quoted() {
 #[cfg(unix)]
 #[test]
 fn an_error_naming_a_path_strips_it() {
+    use std::os::unix::ffi::OsStrExt;
     let tmp = tempfile::TempDir::new().unwrap();
     let home = tmp.path().join("\u{1b}[31mhome");
     std::fs::create_dir(&home).unwrap();
-    let at = Some(home.as_os_str());
-    let homes = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "REASONIX_HOME"].map(|var| (var, at));
-    let errors = temp_env::with_vars(homes, || {
-        let broken = [cc_settings(), codex_config(), reasonix_packages()];
-        for config in &broken {
+    let not_utf8 = tmp
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"\x1b[31mhome\xff"));
+    let path = fake_on_path(&home, &[("fake-cli", "#!/no/such/interpreter\n", "")]);
+    let vars = [
+        ("CLAUDE_CONFIG_DIR", home.as_os_str()),
+        ("CODEX_HOME", home.as_os_str()),
+        ("REASONIX_HOME", home.as_os_str()),
+        ("OPENCLAW_STATE_DIR", not_utf8.as_os_str()),
+        ("HOME", tmp.path().as_os_str()),
+        ("PATH", path.as_os_str()),
+    ];
+    let errors = temp_env::with_vars(vars.map(|(var, at)| (var, Some(at))), || {
+        let registered = |t: &Target| (t.host().unwrap().is_registered)(&home.join("config"));
+        for config in [cc_settings(), codex_config(), reasonix_packages()] {
             std::fs::write(config, "{ broken").unwrap();
         }
-        let mut errors = vec![
-            refuse_relative("\u{1b}[31mhome".as_ref()).unwrap_err(),
-            io::read_config(&home).unwrap_err(),
-            io::lock_config(&broken[0].join("config")).unwrap_err(),
-        ];
-        errors.extend(
-            [&CLAUDE, &CODEX, &REASONIX]
-                .map(|t| (t.host().unwrap().is_registered)(&home.join("config")).unwrap_err()),
-        );
-        errors
+        let kimi = home.join("kimi.toml");
+        std::fs::write(&kimi, "not = = toml").unwrap();
+        for dir in ["unopened.lock", "held.tmp", "dir"] {
+            std::fs::create_dir(home.join(dir)).unwrap();
+        }
+        let held = io::lock_config(&home.join("held")).unwrap();
+        let dir = io::lock_config(&home.join("dir")).unwrap();
+        let fake = io::HostCli {
+            command: "fake-cli",
+        };
+        let exe = std::env::current_exe().unwrap();
+        [
+            (
+                "is relative",
+                refuse_relative("\u{1b}[31mhome".as_ref()).unwrap_err(),
+            ),
+            ("reading", io::read_config(&home).unwrap_err()),
+            (
+                "creating",
+                io::lock_config(&kimi.join("config")).unwrap_err(),
+            ),
+            (
+                "opening",
+                io::lock_config(&home.join("unopened")).unwrap_err(),
+            ),
+            (
+                "another pixtuoid is changing",
+                io::lock_config(held.target()).unwrap_err(),
+            ),
+            ("writing", held.write_atomic("").unwrap_err()),
+            ("replacing", dir.write_atomic("").unwrap_err()),
+            ("removing", dir.restore(None).unwrap_err()),
+            ("running", fake.run(&[]).unwrap_err()),
+            ("parsing", registered(&CLAUDE).unwrap_err()),
+            ("parsing", registered(&CODEX).unwrap_err()),
+            ("parsing", registered(&REASONIX).unwrap_err()),
+            (
+                "is not <root>/<plugin>/",
+                host_plugin::layout("\u{1b}[31mhome".as_ref(), &["file"]).unwrap_err(),
+            ),
+            (
+                "removing",
+                host_plugin::remove_if_ours(&home.join("gone"), &kimi, |_| true).unwrap_err(),
+            ),
+            (
+                "non-UTF-8",
+                openclaw::merge_install("", "/unused").unwrap_err(),
+            ),
+            (
+                "processing",
+                install_target_from(&target::KIMI, Some(kimi.clone()), Some(exe)).unwrap_err(),
+            ),
+        ]
     });
-    for e in errors {
+    for (site, e) in errors {
         let said = format!("{e:#}");
         assert!(
-            said.contains("[31mhome") && !said.contains('\u{1b}'),
-            "{said:?}"
+            said.contains(site) && said.contains("[31mhome") && !said.contains('\u{1b}'),
+            "{site}: {said:?}"
         );
     }
 }

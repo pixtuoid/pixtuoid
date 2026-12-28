@@ -473,8 +473,12 @@ impl HostCli {
     /// The CLI to run ([`agent_cli`]), `None` when it is not on PATH.
     pub(crate) fn find(self) -> Result<Option<std::process::Command>> {
         let Self { command } = self;
-        let home = pixtuoid_core::platform::user_home_opt()
-            .with_context(|| format!("no home folder to run `{command}` in"))?;
+        let home = pixtuoid_core::platform::user_home_opt().ok_or_else(|| {
+            home_unset(
+                &format!("the home folder to run `{command}` in"),
+                pixtuoid_core::platform::USER_HOME_VAR,
+            )
+        })?;
         Ok(agent_cli(command, &home).ok())
     }
 
@@ -1435,14 +1439,23 @@ mod tests {
         command: "pixtuoid-fake-cli",
     };
 
-    /// [`FAKE`] first on PATH, as `unix` under `sh` or `windows` under `cmd`.
+    /// [`FAKE`] first on PATH, as `unix` under `sh` or `windows` under `cmd`, run in
+    /// a home of its own.
     fn with_fake<R>(unix: &str, windows: &str, f: impl FnOnce() -> R) -> R {
         let dir = TempDir::new().unwrap();
         let unix = format!("#!/bin/sh\n{unix}\n");
         let windows = format!("@echo off\r\n{windows}\r\n");
         let fake = [(FAKE.command, unix.as_str(), windows.as_str())];
         let path = crate::install::tests::fake_on_path(dir.path(), &fake);
-        temp_env::with_var("PATH", Some(path), f)
+        let home = dir.path().as_os_str();
+        temp_env::with_vars(
+            [
+                ("PATH", Some(path.as_os_str())),
+                ("HOME", Some(home)),
+                ("USERPROFILE", Some(home)),
+            ],
+            f,
+        )
     }
 
     /// Past the limit's own wait, room for a loaded machine to spawn and kill.

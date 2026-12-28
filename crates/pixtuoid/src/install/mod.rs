@@ -120,7 +120,7 @@ pub(crate) fn verify_target(
         ..
     } = t.primary
     {
-        verify_beside(render, &mut issues, &mut notes, &mut shims);
+        verify_beside(render, &mut issues, &mut by_hand, &mut notes, &mut shims);
     }
     // SOFT, not hard: a novel-but-valid command shape lands here, and the genuine
     // no-hooks case is already a HARD issue from the primary's verify. A beside
@@ -243,13 +243,14 @@ fn connect_preflight(
 }
 
 /// The silent-dead class `verify_schema` is blind to — the config merge reads clean while
-/// the plugin FILES beside it that the CLI loads are missing. INVARIANT
+/// the plugin FILES beside it that the CLI loads are missing or can't be read. INVARIANT
 /// (#387): a NEW code-shipping path in `install_target` MUST gain a check here, UNLESS the
 /// file IS that target's owned primary — its `verify` covers it instead (the opencode
 /// plugin and the omp bridge extension are that shape).
 fn verify_beside(
     render: target::RenderBeside,
     issues: &mut Vec<String>,
+    by_hand: &mut Vec<String>,
     notes: &mut Vec<String>,
     shims: &mut Vec<verify::ShimRef>,
 ) {
@@ -269,9 +270,13 @@ fn verify_beside(
             missing.push(p);
             continue;
         }
-        let Ok(installed) = io::read_config(&p) else {
-            notes.push(format!("could not read {}", crate::display_path(&p)));
-            continue;
+        let installed = match io::read_config(&p) {
+            Ok(installed) => installed,
+            // A connect reads it before it writes it, and fails the same way.
+            Err(e) => {
+                by_hand.push(unreadable(&p, &e));
+                continue;
+            }
         };
         shims.extend(check_beside_shim(&p, &installed, &intended, issues));
     }

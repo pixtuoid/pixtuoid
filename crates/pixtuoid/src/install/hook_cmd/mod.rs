@@ -7,7 +7,7 @@ use serde_json::Value;
 mod windows;
 pub(crate) use windows::{is_windows_hook_command, windows_program};
 #[cfg(windows)]
-pub(crate) use windows::{short_path_windows, windows_word};
+pub(crate) use windows::{windows_short_path, windows_word};
 
 /// The shim's source/event flag tokens — the ONE spelling shared by the WRITERS
 /// and, for `--source`, the READERS. Both surrounding spaces are part of the token,

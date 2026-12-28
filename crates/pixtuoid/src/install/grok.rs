@@ -124,7 +124,7 @@ pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     {
         // A short form free of the route's metacharacters drops the command back
         // to the direct-exec path — immune to grok's shell cascade.
-        if let Some(short) = crate::install::hook_cmd::short_path_windows(path)
+        if let Some(short) = crate::install::hook_cmd::windows_short_path(path)
             && !needs_shell_route(&short)
         {
             return Ok(short);

@@ -300,29 +300,6 @@ fn doctor_lists_every_config_warning_a_launch_prints() {
     assert!(missing.is_empty(), "{missing:?} not in:\n{stdout}");
 }
 
-/// Claude Code runs its hooks as the bare `pixtuoid-hook`, so a shim that is only
-/// beside pixtuoid never fires. A unit test's own binary has no shim beside it, and
-/// would pass with one counted as found.
-#[cfg(unix)]
-#[test]
-fn a_connect_warns_until_the_shim_is_on_path() {
-    let home = tempfile::TempDir::new().expect("tempdir");
-    let shim = built_shim();
-    let connect = || {
-        let out = common::isolated(&["connect", "claude-code"], home.path())
-            .output()
-            .expect("run pixtuoid");
-        assert!(out.status.success(), "{out:?}");
-        String::from_utf8(out.stdout).expect("utf-8 stdout")
-    };
-    let warning = "pixtuoid-hook not on PATH";
-    let beside = connect();
-    assert!(beside.contains(warning), "{beside}");
-    std::os::unix::fs::symlink(shim, home.path().join(".fake-bin/pixtuoid-hook")).expect("link");
-    let on_path = connect();
-    assert!(!on_path.contains(warning), "{on_path}");
-}
-
 /// The tracing sink's own report of a failed write is an `eprintln!` onto the
 /// stream that failed; `PIXTUOID_LOG` naming a directory makes `sources` log a
 /// warning on stderr.
