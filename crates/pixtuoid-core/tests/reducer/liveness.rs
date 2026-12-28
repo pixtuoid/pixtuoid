@@ -7,8 +7,8 @@ use pixtuoid_core::state::SceneState;
 use pixtuoid_core::state::reducer::Reducer;
 
 use crate::{
-    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, identity, proof_of_life, sess_end,
-    tool_use_start, turn_end, user_action_request,
+    DRAIN_INFERRED, HOOK_AND_TRANSCRIPT, delegating_pair, delegating_pair_on, identity,
+    proof_of_life, sess_end, tool_use_start, turn_end, user_action_request,
 };
 
 #[test]
@@ -677,6 +677,36 @@ fn vouched_idle_parent_without_tasks_does_not_shield_idle_child() {
     );
 }
 
+/// A Workflow's agents run with no Agent call open in their session, so its
+/// vouch covers none of them, and Claude Code answers a command only once it
+/// ends or reaches its ceiling
+/// (<https://code.claude.com/docs/en/tools-reference#timeout-and-output-limits>).
+#[test]
+fn a_workflow_agents_command_may_run_to_claude_codes_ceiling() {
+    let mut scene = SceneState::uniform(8);
+    let mut r = Reducer::new();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let (_, child) = delegating_pair_on(&mut r, &mut scene, "wf", t0, "claude-code");
+    let started = t0 + Duration::from_secs(1);
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        child,
+        Some("c1"),
+        Some("Bash: just test"),
+        started,
+        Transport::Hook,
+    );
+    let ceiling = Duration::from_secs(10 * 60);
+    // The latest answer measured came 12 s past it.
+    let answered = started + ceiling + Duration::from_secs(12);
+    sweep_through(&mut r, &mut scene, started, answered);
+    assert!(
+        scene.agents[&child].exiting_at.is_none(),
+        "an agent whose command ran to its CLI's own limit is at work, not dead"
+    );
+}
+
 #[test]
 fn fresh_event_resets_stale_timer() {
     use pixtuoid_core::state::reducer::STALE_IDLE_TIMEOUT;
@@ -1124,86 +1154,22 @@ fn stale_sweep_cascade_skips_unrelated_fresh_agents() {
     );
 }
 
+/// What a subagent sends, on either transport, is its parents' sign of life too.
 #[test]
-fn long_delegation_keeps_parent_and_live_subagent_alive() {
-    use pixtuoid_core::state::reducer::STALE_TOOL_TIMEOUT;
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let parent = AgentId::from_transcript_path("/p/deleg.jsonl");
-    let child = AgentId::from_parts("claude-code", "/p/deleg/subagents/agent-1.jsonl");
+fn a_childs_events_refresh_its_parents_lineage() {
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: parent,
-            source: "claude-code".into(),
-            session_id: "p".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: None,
-        },
-        t0,
-        Transport::Hook,
-    );
-    r.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: child,
-            source: "claude-code".into(),
-            session_id: "c".into(),
-            cwd: PathBuf::from("/repo"),
-            parent_id: Some(parent),
-        },
-        t0 + Duration::from_millis(100),
-        Transport::Hook,
-    );
-
-    // The Task-start arm does NOT bump last_event_at: the parent's liveness
-    // stays frozen at t0.
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-
-    // The subagent's own tool calls refresh its parent's lineage.
-    for (mins, tuid) in [(5u64, "sub-R1"), (9u64, "sub-R2")] {
-        tool_use_start(
-            &mut r,
-            &mut scene,
-            child,
-            Some(tuid),
-            Some("Read: /x"),
-            t0 + Duration::from_secs(mins * 60),
-            Transport::Hook,
-        );
+    for from in [Transport::Hook, Transport::Jsonl] {
+        let mut scene = SceneState::uniform(8);
+        let mut r = Reducer::new();
+        let (parent, child) = delegating_pair(&mut r, &mut scene, "lineage", t0);
+        let called = t0 + Duration::from_secs(60);
+        let read = Some("Read: /x");
+        tool_use_start(&mut r, &mut scene, child, Some("c"), read, called, from);
+        assert_eq!(scene.agents[&parent].last_event_at, called, "{from:?}");
+        let ended = called + Duration::from_secs(60);
+        turn_end(&mut r, &mut scene, child, ended, from);
+        assert_eq!(scene.agents[&parent].last_event_at, ended, "{from:?}");
     }
-
-    r.tick(&mut scene, t0 + STALE_TOOL_TIMEOUT + Duration::from_secs(1));
-
-    assert!(
-        scene.agents.get(&parent).unwrap().exiting_at.is_none(),
-        "a delegating parent must stay alive while its subagent emits events"
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the live subagent must NOT be cascaded out by a falsely-stale parent"
-    );
-}
-
-#[test]
-fn a_childs_turn_end_refreshes_its_parents_lineage() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "lineage-turn-end", t0);
-    let end = t0 + Duration::from_secs(60);
-    turn_end(&mut r, &mut scene, child, end, Transport::Hook);
-    assert_eq!(scene.agents[&parent].last_event_at, end);
 }
 
 #[test]
@@ -1266,7 +1232,7 @@ fn stale_sweep_spares_subagent_blocked_under_a_requires_action_parent() {
 
     assert!(
         scene.agents.get(&parent).unwrap().exiting_at.is_none(),
-        "RequiresAction parent (60-min threshold) must survive a 10-min wait"
+        "a RequiresAction parent must survive the tool timeout"
     );
     assert!(
         scene.agents.get(&child).unwrap().exiting_at.is_none(),
@@ -1356,50 +1322,6 @@ fn stale_sweep_spares_grandchild_under_a_requires_action_ancestor() {
 }
 
 #[test]
-fn running_subagent_keeps_parent_alive_via_jsonl_events() {
-    let mut scene = SceneState::uniform(8);
-    let mut r = Reducer::new();
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let (parent, child) = delegating_pair(&mut r, &mut scene, "deleg2", t0);
-    // The parent's OWN last event is frozen at t0+1s from here on.
-    tool_use_start(
-        &mut r,
-        &mut scene,
-        parent,
-        Some("task-T"),
-        Some("Agent"),
-        t0 + Duration::from_secs(1),
-        Transport::Hook,
-    );
-    // The subagent emits ONLY JSONL — no hook event reaches the parent.
-    for mins in [4u64, 8, 12] {
-        tool_use_start(
-            &mut r,
-            &mut scene,
-            child,
-            Some("c"),
-            Some("Read: /x"),
-            t0 + Duration::from_secs(mins * 60),
-            Transport::Jsonl,
-        );
-    }
-    // Shortly after the last child event, but ~12 min past the parent's own.
-    r.tick(
-        &mut scene,
-        t0 + Duration::from_secs(12 * 60) + Duration::from_secs(30),
-    );
-
-    assert!(
-        scene.agents.get(&parent).unwrap().exiting_at.is_none(),
-        "a delegating parent must stay alive while its subagent emits JSONL events"
-    );
-    assert!(
-        scene.agents.get(&child).unwrap().exiting_at.is_none(),
-        "the live subagent must not be cascaded out by a falsely-stale parent"
-    );
-}
-
-#[test]
 fn reasonix_delegating_slot_survives_the_tool_timeout() {
     use pixtuoid_core::source::ToolDetail;
     use pixtuoid_core::state::reducer::{STALE_BLOCKED_TIMEOUT, STALE_TOOL_TIMEOUT};
@@ -1437,7 +1359,7 @@ fn reasonix_delegating_slot_survives_the_tool_timeout() {
             .agents
             .get(&id)
             .is_some_and(|s| s.exiting_at.is_none()),
-        "a hook-silent Delegating rx slot must not be swept on the 10-min tool timeout"
+        "a hook-silent Delegating rx slot must not be swept on the tool timeout"
     );
     r.tick(
         &mut scene,

@@ -49,7 +49,7 @@ fn stale_timeout_constants_have_their_intended_durations() {
         STALE_TOOL_TIMEOUT, STALE_UNKNOWN_CWD_TIMEOUT,
     };
     use std::time::Duration;
-    assert_eq!(STALE_TOOL_TIMEOUT, Duration::from_secs(600));
+    assert_eq!(STALE_TOOL_TIMEOUT, Duration::from_secs(900));
     assert_eq!(STALE_IDLE_TIMEOUT, Duration::from_secs(1800));
     assert_eq!(STALE_BLOCKED_TIMEOUT, Duration::from_secs(3600));
     assert_eq!(STALE_UNKNOWN_CWD_TIMEOUT, Duration::from_secs(180));
