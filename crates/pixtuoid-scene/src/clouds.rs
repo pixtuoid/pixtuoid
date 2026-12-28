@@ -1778,9 +1778,9 @@ mod tests {
     const SPAN: u16 = 160;
     const GLASS_H: u16 = 20;
     /// One pane the run's width: a strike may fall anywhere over it.
-    const WHOLE_RUN: Range<u16> = 0..SPAN;
-    const RUN: &[Range<u16>] = std::slice::from_ref(&WHOLE_RUN);
-    const GLASS: WindowRun = WindowRun {
+    const WHOLE_PANE: Range<u16> = 0..SPAN;
+    const PANES: &[Range<u16>] = std::slice::from_ref(&WHOLE_PANE);
+    const RUN: WindowRun = WindowRun {
         span: SPAN,
         glass_h: GLASS_H,
         // The door's slot, east of the last window, is run without a bay.
@@ -1800,9 +1800,9 @@ mod tests {
         let moment = Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
         Clouds::of(
             &moment.outlook(&crate::theme::NORMAL),
-            &GLASS,
+            &RUN,
             test_density(1),
-            RUN,
+            PANES,
             &mut CloudCache::default(),
         )
     }
@@ -1854,15 +1854,15 @@ mod tests {
         cache.warm();
         Clouds::of(
             &moment_at(0).outlook(theme),
-            &GLASS,
+            &RUN,
             test_density(4),
-            RUN,
+            PANES,
             &mut cache,
         );
-        Clouds::draw_ahead(&moment_at(0), &GLASS, test_density(4), &mut cache);
+        Clouds::draw_ahead(&moment_at(0), &RUN, test_density(4), &mut cache);
         let planned = |moment: &Moment| -> Vec<RasterKey> {
             let secs = secs(moment.timing.beat);
-            let (_, planned) = Clouds::plan(&moment.sky, secs, &GLASS, test_density(4));
+            let (_, planned) = Clouds::plan(&moment.sky, secs, &RUN, test_density(4));
             planned.into_iter().map(|(_, key)| key).collect()
         };
         for n in 1..AHEAD_FRAMES {
@@ -1875,12 +1875,12 @@ mod tests {
             );
             Clouds::of(
                 &moment.outlook(theme),
-                &GLASS,
+                &RUN,
                 test_density(4),
-                RUN,
+                PANES,
                 &mut cache,
             );
-            Clouds::draw_ahead(&moment, &GLASS, test_density(4), &mut cache);
+            Clouds::draw_ahead(&moment, &RUN, test_density(4), &mut cache);
         }
     }
 
@@ -1888,8 +1888,8 @@ mod tests {
     fn a_drift_changes_only_where_a_mass_is_lit_from() {
         for weather in Weather::ALL {
             let sky = Sky::at_with(crate::localclock::at_hour(12), weather);
-            let (clouds, still) = Clouds::plan(&sky, 0.0, &GLASS, test_density(4));
-            let (_, drifted) = Clouds::plan(&sky, 4321.5, &GLASS, test_density(4));
+            let (clouds, still) = Clouds::plan(&sky, 0.0, &RUN, test_density(4));
+            let (_, drifted) = Clouds::plan(&sky, 4321.5, &RUN, test_density(4));
             assert_eq!(still.len(), drifted.len(), "{weather:?}");
             for ((a, key_a), (b, key_b)) in still.iter().zip(drifted) {
                 let lit_from = key_a.lit_from;
@@ -1898,8 +1898,12 @@ mod tests {
                     lit_from: a.lit_from,
                     ..b
                 };
-                let glass = f32::from(GLASS_H);
-                assert_eq!(clouds.draw(a, glass), clouds.draw(&b, glass), "{weather:?}");
+                let glass_h = f32::from(GLASS_H);
+                assert_eq!(
+                    clouds.draw(a, glass_h),
+                    clouds.draw(&b, glass_h),
+                    "{weather:?}"
+                );
             }
         }
     }
@@ -2036,9 +2040,9 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 let c = Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    &GLASS,
+                    &RUN,
                     test_density(d),
-                    RUN,
+                    PANES,
                     &mut CloudCache::default(),
                 );
                 let drift = c.cell_drifts();
@@ -2068,9 +2072,9 @@ mod tests {
             let moment = Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
             Clouds::of(
                 &moment.outlook(&crate::theme::NORMAL),
-                &GLASS,
+                &RUN,
                 test_density(1),
-                RUN,
+                PANES,
                 &mut CloudCache::default(),
             )
             .masses
@@ -2213,9 +2217,9 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 let c = Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    &GLASS,
+                    &RUN,
                     test_density(d),
-                    RUN,
+                    PANES,
                     &mut cache,
                 );
                 let Some(&(x, y)) = c
@@ -2263,9 +2267,9 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    &GLASS,
+                    &RUN,
                     test_density(1),
-                    RUN,
+                    PANES,
                     &mut CloudCache::default(),
                 )
                 .strike
@@ -2286,10 +2290,10 @@ mod tests {
     fn a_strike_falls_in_a_pane() {
         let c = clouds(Weather::Storm, 12, Some(StrikePhase::Primary));
         let panes = [3..12, 14..23, 40..50];
-        let run = (f32::from(SPAN), f32::from(GLASS_H));
+        let size = (f32::from(SPAN), f32::from(GLASS_H));
         let mut seen = std::collections::HashSet::new();
         for bucket in 0..200 {
-            let Some(s) = c.strike_at(bucket, StrikePhase::Primary, run, 0.0, &panes) else {
+            let Some(s) = c.strike_at(bucket, StrikePhase::Primary, size, 0.0, &panes) else {
                 continue;
             };
             let pane = panes
@@ -2419,44 +2423,68 @@ mod tests {
     }
 
     #[test]
-    fn each_cloud_is_lit_on_the_edges_facing_the_sun() {
-        let (mut west_of, mut east_of) = (0, 0);
-        for minute in (5 * 60..8 * 60).chain(17 * 60..20 * 60).step_by(5) {
-            let now = crate::localclock::at_hour_min(minute / 60, minute % 60);
-            let sky = Sky::at_with(now, Weather::Clear);
-            let Some(sun) = crate::celestial::Disc::of(&sky, GLASS.bays, 40) else {
-                continue;
-            };
-            let clouds = clouds_at(now, Weather::Clear, None);
-            for (m, raster) in clouds.masses.iter().zip(&clouds.rasters) {
-                let (west, east) = m.extent();
-                let mid = f32::midpoint(west, east);
-                let to_sun = sun.cx - (mid + m.off);
-                if to_sun.abs() < east - west {
+    fn each_cloud_is_lit_on_the_edges_facing_the_sun_or_the_moon() {
+        use crate::sky::{BodyKind, HORIZON_FADE};
+        let low_sun = (5 * 60..8 * 60).chain(17 * 60..20 * 60).step_by(5);
+        let nights = (0..30 * 24 * 60)
+            .step_by(20)
+            .filter(|m| m / (24 * 60) % 5 == 0);
+        for (kind, minutes) in [
+            (BodyKind::Sun, low_sun.collect::<Vec<u64>>()),
+            (BodyKind::Moon, nights.collect()),
+        ] {
+            let (mut west_of, mut east_of) = (0, 0);
+            for minute in minutes {
+                let now = crate::localclock::on_day(0, 0) + Duration::from_secs(60 * minute);
+                let sky = Sky::at_with(now, Weather::Clear);
+                let Some(disc) = crate::celestial::Disc::of(&sky, RUN.bays, 40) else {
+                    continue;
+                };
+                let body = sky.body();
+                // Till then a moon shares the clouds with the sun, or lights them from overhead.
+                let alone = sky.nightfall() >= 1.0 && body.altitude >= HORIZON_FADE;
+                if body.kind != kind || (kind == BodyKind::Moon && !alone) {
                     continue;
                 }
-                let lit: f32 = (raster.bands.iter().enumerate())
-                    .filter(|&(_, &band)| band == Some(Band::Lit))
-                    .map(|(i, _)| (raster.x0 + (i % raster.w) as i32) as f32 + 0.5 - mid)
-                    .sum();
-                assert!(
-                    lit * to_sun > 0.0,
-                    "{:02}:{:02} mass {}: the sun {to_sun} away, its light {lit}",
-                    minute / 60,
-                    minute % 60,
-                    m.id
-                );
-                *(if to_sun > 0.0 {
-                    &mut west_of
-                } else {
-                    &mut east_of
-                }) += 1;
+                let clouds = clouds_at(now, Weather::Clear, None);
+                for (m, raster) in clouds.masses.iter().zip(&clouds.rasters) {
+                    let (west, east) = m.extent();
+                    let mid = f32::midpoint(west, east);
+                    let to_disc = disc.cx - (mid + m.off);
+                    if to_disc.abs() < east - west {
+                        continue;
+                    }
+                    let east_lit = |raster: &MassRaster| -> f32 {
+                        (raster.bands.iter().enumerate())
+                            .filter(|&(_, &band)| band == Some(Band::Lit))
+                            .map(|(i, _)| (raster.x0 + (i % raster.w) as i32) as f32 + 0.5 - mid)
+                            .sum()
+                    };
+                    // A moon lights mostly from above, so a lopsided mass is lit more on
+                    // its taller side: only the same mass lit the other way tells the side.
+                    let turned = Mass {
+                        lit_from: 1.0 - m.lit_from,
+                        ..m.clone()
+                    };
+                    let turned = clouds.draw(&turned, f32::from(GLASS_H));
+                    let lean = east_lit(raster) - east_lit(&turned);
+                    assert!(
+                        lean * to_disc > 0.0,
+                        "minute {minute} mass {}: the {kind:?} {to_disc} away, its light leans {lean}",
+                        m.id
+                    );
+                    *(if to_disc > 0.0 {
+                        &mut west_of
+                    } else {
+                        &mut east_of
+                    }) += 1;
+                }
             }
+            assert!(
+                west_of > 0 && east_of > 0,
+                "clouds on both sides of the {kind:?}: {west_of} west, {east_of} east"
+            );
         }
-        assert!(
-            west_of > 0 && east_of > 0,
-            "clouds on both sides of the sun"
-        );
     }
 
     /// A rim lights only the edge its light falls on: no lit cell has its mass
@@ -2541,9 +2569,9 @@ mod tests {
                     Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Full.timing(now));
                 let c = Clouds::of(
                     &moment.outlook(&crate::theme::NORMAL),
-                    &GLASS,
+                    &RUN,
                     test_density(1),
-                    RUN,
+                    PANES,
                     &mut cache,
                 );
                 let lifts: Vec<Option<u32>> = (0..SPAN * 4)
@@ -2600,9 +2628,9 @@ mod tests {
                 Moment::resolve(sky, &crate::theme::NORMAL, 0.0, Motion::Still.timing(now));
             Clouds::of(
                 &moment.outlook(&crate::theme::NORMAL),
-                &GLASS,
+                &RUN,
                 test_density(1),
-                RUN,
+                PANES,
                 &mut CloudCache::default(),
             )
             .cell_drifts()

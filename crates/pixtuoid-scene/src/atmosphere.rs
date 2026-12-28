@@ -484,17 +484,23 @@ mod tests {
         horizon(0xff_ffff) - horizon(0)
     }
 
-    /// The twilight colours show most with the sun on the horizon, and not at
-    /// all in the dead of night.
+    /// The twilight colours show most with the sun on the horizon, less of them
+    /// where cloud hides it, and not at all in the dead of night.
     #[test]
     fn the_twilight_colours_show_most_at_sunrise_and_sunset() {
-        let share = |(h, m)| twilight_share(&Sky::at_with(at_hour_min(h, m), Weather::Clear));
+        let under = |w, (h, m)| twilight_share(&Sky::at_with(at_hour_min(h, m), w));
+        let share = |at| under(Weather::Clear, at);
         assert!(share((0, 0)) < 0.01, "twilight colours at midnight");
         for (horizon, high) in [((5, 0), (7, 30)), ((20, 0), (17, 30))] {
             let (low, up) = (share(horizon), share(high));
             assert!(
                 low > up,
                 "{low} with the sun on the horizon at {horizon:?}, {up} at {high:?}"
+            );
+            let hidden = under(Weather::Overcast, horizon);
+            assert!(
+                hidden < low,
+                "{hidden} under cloud at {horizon:?}, {low} under a clear sky"
             );
         }
     }
