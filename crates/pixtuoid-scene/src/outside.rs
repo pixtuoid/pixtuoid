@@ -734,7 +734,7 @@ pub(crate) mod tests {
             (Weather::Overcast, Weather::Storm),
             (Weather::Storm, Weather::Clear),
         ];
-        let skies =
+        let mixes =
             Weather::ALL
                 .map(WeatherMix::pure)
                 .into_iter()
@@ -743,7 +743,7 @@ pub(crate) mod tests {
                 }));
         let mut cache = OutsideCache::default();
         let evening = crate::localclock::at_hours(SUN_SET_H - 3.0);
-        for weather in skies {
+        for weather in mixes {
             for minutes in [0, 1, 120, 300] {
                 let now = evening + std::time::Duration::from_secs(minutes * 60);
                 for d in [Density::ONE, pack.max_density_variant()] {
@@ -761,7 +761,7 @@ pub(crate) mod tests {
         // key that drops it serves the first frame's to the second.
         let noon = crate::localclock::at_hour(12);
         let at = |mix, secs: u64| moment(mix, noon + std::time::Duration::from_secs(secs), 0.0);
-        let dusk = (3600.0 * (SUN_SET_H - 12.0)) as u64;
+        let noon_to_dusk = (3600.0 * (SUN_SET_H - 12.0)) as u64;
         // a grid of its own whatever variants the pack draws
         let (one, dense) = (Density::ONE, test_density(4));
         let overcast = WeatherMix::pure(Weather::Overcast);
@@ -788,7 +788,11 @@ pub(crate) mod tests {
                 frame(at(fogging(0.3), 0), wall, one),
                 frame(at(fogging(0.6), 0), wall, one),
             ),
-            ("light", base(), frame(at(overcast, dusk), wall, one)),
+            (
+                "light",
+                base(),
+                frame(at(overcast, noon_to_dusk), wall, one),
+            ),
             // noon's sky and glass, the clouds a minute on
             (
                 "beat",
@@ -809,7 +813,7 @@ pub(crate) mod tests {
                 base(),
                 Frame {
                     moment: Moment::resolve(
-                        at(overcast, dusk).sky,
+                        at(overcast, noon_to_dusk).sky,
                         &crate::theme::NORMAL,
                         0.0,
                         crate::anim::Motion::Full.timing(noon),

@@ -1846,10 +1846,9 @@ mod tests {
             let timing = Motion::Full.timing(start + PAINT_FRAME * n);
             Moment::resolve(Sky::at(timing, WeatherPolicy::Clock), theme, 0.0, timing)
         };
-        let steps = (1..AHEAD_FRAMES)
-            .filter(|&n| Clouds::keyed(&moment_at(n).sky) != Clouds::keyed(&moment_at(0).sky))
-            .count();
-        assert!(steps > 0, "a step lands within the first second");
+        let stepped = (1..AHEAD_FRAMES)
+            .any(|n| Clouds::keyed(&moment_at(n).sky) != Clouds::keyed(&moment_at(0).sky));
+        assert!(stepped, "a step lands within the first second");
         let mut cache = CloudCache::default();
         cache.warm();
         Clouds::of(
@@ -1997,7 +1996,7 @@ mod tests {
                     let timing = timing(n);
                     let moment = Moment::resolve(Sky::at(timing, policy), theme, 0.0, timing);
                     let before = planned(n.saturating_sub(1));
-                    let (stepped, missing): (Vec<_>, Vec<_>) = planned(n)
+                    let (relit, overdue): (Vec<_>, Vec<_>) = planned(n)
                         .into_iter()
                         .filter(|&key| !cache.clouds.holds(key))
                         .partition(|&key| key.relit_from(&before));
@@ -2013,14 +2012,14 @@ mod tests {
                     });
                     if n > from + lead {
                         assert!(
-                            missing.is_empty(),
+                            overdue.is_empty(),
                             "{motion:?} {policy:?} frame {n} drew on demand"
                         );
                         assert!(
-                            drawn <= DRAWS_AHEAD + stepped.len(),
+                            drawn <= DRAWS_AHEAD + relit.len(),
                             "{motion:?} {policy:?} frame {n}: {drawn}"
                         );
-                        ahead_drawn += drawn;
+                        ahead_drawn += drawn - relit.len();
                     }
                 }
                 assert!(ahead_drawn > 0, "{policy:?}: the window crossed no step");
@@ -2427,12 +2426,12 @@ mod tests {
         use crate::sky::{BodyKind, HORIZON_FADE, SUN_RISE_H, SUN_SET_H};
         let [rise, set] = [SUN_RISE_H, SUN_SET_H].map(|h| (h * 60.0) as u64);
         let low_sun = (rise..rise + 3 * 60).chain(set - 3 * 60..set).step_by(5);
-        let nights = (0..30 * 24 * 60)
+        let every_fifth_day = (0..30 * 24 * 60)
             .step_by(20)
             .filter(|m| m / (24 * 60) % 5 == 0);
         for (kind, minutes) in [
             (BodyKind::Sun, low_sun.collect::<Vec<u64>>()),
-            (BodyKind::Moon, nights.collect()),
+            (BodyKind::Moon, every_fifth_day.collect()),
         ] {
             let (mut west_of, mut east_of) = (0, 0);
             for minute in minutes {
@@ -2442,9 +2441,12 @@ mod tests {
                     continue;
                 };
                 let body = sky.body();
-                // Else a moon shares the clouds with the sun, or lights them from overhead.
-                let from_its_disc = sky.nightfall() >= 1.0 && body.altitude >= HORIZON_FADE;
-                if body.kind != kind || (kind == BodyKind::Moon && !from_its_disc) {
+                let lights_from_its_disc = match body.kind {
+                    BodyKind::Sun => true,
+                    // Else it shares the clouds with the sun, or lights them from overhead.
+                    BodyKind::Moon => sky.nightfall() >= 1.0 && body.altitude >= HORIZON_FADE,
+                };
+                if body.kind != kind || !lights_from_its_disc {
                     continue;
                 }
                 let clouds = clouds_at(now, Weather::Clear, None);
@@ -2455,7 +2457,7 @@ mod tests {
                     if to_disc.abs() < east - west {
                         continue;
                     }
-                    let east_lit = |raster: &MassRaster| -> f32 {
+                    let eastward = |raster: &MassRaster| -> f32 {
                         (raster.bands.iter().enumerate())
                             .filter(|&(_, &band)| band == Some(Band::Lit))
                             .map(|(i, _)| (raster.x0 + (i % raster.w) as i32) as f32 + 0.5 - mid)
@@ -2467,8 +2469,8 @@ mod tests {
                         lit_from: 1.0 - m.lit_from,
                         ..m.clone()
                     };
-                    let turned = clouds.draw(&turned, f32::from(GLASS_H));
-                    let lean = east_lit(raster) - east_lit(&turned);
+                    let lit_other_way = clouds.draw(&turned, f32::from(GLASS_H));
+                    let lean = eastward(raster) - eastward(&lit_other_way);
                     assert!(
                         lean * to_disc > 0.0,
                         "minute {minute} mass {}: the {kind:?} {to_disc} away, its light leans {lean}",

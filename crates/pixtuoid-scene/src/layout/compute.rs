@@ -2212,12 +2212,15 @@ mod tests {
             let inner = super::office_area(super::Viewport::full(160, h)).expect("lays out");
             let grid = super::FloorPlan::new(inner, h, 0).pod_grid;
             let desks = super::compute_pod_desks(None, grid);
-            let last_desk = desks.iter().map(|d| d.at.y).max().expect("seats a desk");
-            let (_, last_pod) = grid.pod_origin(0, grid.rows - 1);
-            let its_rows = [last_pod, last_pod + super::DESK_H + super::INTRA_POD_GAP_Y];
+            let last_desk_y = desks.iter().map(|d| d.at.y).max().expect("seats a desk");
+            let (_, last_pod_y) = grid.pod_origin(0, grid.rows - 1);
+            let its_rows = [
+                last_pod_y,
+                last_pod_y + super::DESK_H + super::INTRA_POD_GAP_Y,
+            ];
             assert!(
-                its_rows.contains(&last_desk),
-                "160x{h}: desks at row {last_desk}, the last pod's at {its_rows:?}"
+                its_rows.contains(&last_desk_y),
+                "160x{h}: desks at row {last_desk_y}, the last pod's at {its_rows:?}"
             );
         }
     }

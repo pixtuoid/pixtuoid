@@ -6644,15 +6644,16 @@ fn light_and_shadows_fall_on_the_rugs() {
     let meeting = rug(|k| matches!(k, FixtureKind::MeetingRug { .. }));
     let lounge = rug(|k| k == FixtureKind::LoungeRug);
     let green = Rgb { r: 0, g: 255, b: 0 };
-    let (mut shadow, mut sun, mut lamp) = (normal.clone(), normal.clone(), normal.clone());
-    shadow.office.shadow = green;
-    sun.lighting.sun_spill = green;
-    lamp.lighting.floor_lamp_halo = green;
+    let (mut green_shadow, mut green_sun, mut green_lamp) =
+        (normal.clone(), normal.clone(), normal.clone());
+    green_shadow.office.shadow = green;
+    green_sun.lighting.sun_spill = green;
+    green_lamp.lighting.floor_lamp_halo = green;
     let mut missing = Vec::new();
     for (what, theme, hour, rugs) in [
-        ("shadow", &shadow, 12, vec![meeting, lounge]),
-        ("sun", &sun, 12, vec![lounge]),
-        ("floor lamp", &lamp, 23, vec![lounge]),
+        ("shadow", &green_shadow, 12, vec![meeting, lounge]),
+        ("sun", &green_sun, 12, vec![lounge]),
+        ("floor lamp", &green_lamp, 23, vec![lounge]),
     ] {
         let (plain, recoloured) = (paint(normal, hour), paint(theme, hour));
         let shows = |(x, y)| plain.get(x, y) != recoloured.get(x, y);
@@ -6711,10 +6712,10 @@ fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
         paint_empty_office(&layout, &pack, theme, night, &frame)
     };
     let unlit = paint(theme, 0.0);
-    let mut green = theme.clone();
-    green.lighting.desk_lamp = Rgb { r: 0, g: 255, b: 0 };
+    let mut green_lamp = theme.clone();
+    green_lamp.lighting.desk_lamp = Rgb { r: 0, g: 255, b: 0 };
     for indoor_scale in [crate::floor::VacancyDim::MIN_LEVEL, 1.0] {
-        let lamps = Lights::of(
+        let desk_lights = Lights::of(
             &layout,
             &moment.look,
             &LightInputs {
@@ -6732,7 +6733,7 @@ fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
             for x in 0..layout.buf_w {
                 let floor = ground.get(x, y);
                 let bare = unlit.get(x, y) == floor;
-                if !bare || lamps.iter().all(|d| d.lamp.level_at(x, y).is_none()) {
+                if !bare || desk_lights.iter().all(|d| d.lamp.level_at(x, y).is_none()) {
                     continue;
                 }
                 let under_lamp = lit.get(x, y);
@@ -6748,7 +6749,7 @@ fn a_desk_lamp_lights_its_desk_and_only_brightens_the_floor() {
             pooled > 0,
             "lights at {indoor_scale}: no pool reaches the floor"
         );
-        let recoloured = paint(&green, indoor_scale);
+        let recoloured = paint(&green_lamp, indoor_scale);
         for desk in &layout.home_desks {
             let which = Desk::facing(desk.facing);
             let art = pack.piece(which.front().unwrap_or(which.piece())).first();

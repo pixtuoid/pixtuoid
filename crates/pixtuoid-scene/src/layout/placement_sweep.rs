@@ -1168,7 +1168,7 @@ fn every_wander_destination_is_routable_from_its_desk(
     l: &SceneLayout,
 ) -> Vec<String> {
     let mut v = Vec::new();
-    let racks: Vec<Bounds> = l
+    let rack_bases: Vec<Bounds> = l
         .fixtures()
         .filter(|f| matches!(f.kind, FixtureKind::CoatRack { .. }))
         .map(|f| {
@@ -1184,7 +1184,7 @@ fn every_wander_destination_is_routable_from_its_desk(
         if let Some(p) = path
             .windows(2)
             .flat_map(|s| crate::physics::segment_pixels(s[0], s[1]))
-            .find(|&p| racks.iter().any(|rack| rack.contains(p)))
+            .find(|&p| rack_bases.iter().any(|base| base.contains(p)))
         {
             v.push(format!(
                 "{w}x{h} seed {seed}: {leg} steps on a coat rack's base at {p:?}"

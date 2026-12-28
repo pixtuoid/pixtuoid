@@ -4166,11 +4166,11 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     let spills = std::mem::take(list.lights_mut());
     let shade = painted(&list, size);
     list.pieces_mut().retain(|p| p.kind.reads_under());
-    let bare = painted(&list, size);
+    let unfurnished = painted(&list, size);
     let (mut standing, mut ground, mut through_glass) = (0, 0, 0);
     for (x, y) in spills.iter().flat_map(|l| l.view.lit()) {
         let lit = sunlit.get(x, y) != shade.get(x, y);
-        if shade.get(x, y) != bare.get(x, y) {
+        if shade.get(x, y) != unfurnished.get(x, y) {
             standing += 1;
             assert!(!lit, "the sun lights a standing piece at ({x}, {y})");
         } else if lit {

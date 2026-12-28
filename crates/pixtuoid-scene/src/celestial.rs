@@ -596,6 +596,56 @@ mod tests {
             .map(|now| view_over(wall, now, Weather::Clear))
     }
 
+    /// How many of `wall`'s glass cells show `view`'s disc, less its halo and a
+    /// moon's dark limb. A render can't tell: a cloud lit at dusk or by the moon
+    /// has the disc's colours.
+    fn disc_cells(view: &SkyView, wall: &crate::outside::Wall) -> usize {
+        if view.disc.is_none() {
+            // `lit` is then the sky itself.
+            return 0;
+        }
+        let shown_in = |&bay| {
+            let window = view.window(bay, 0..wall.band_h, test_density(1), |_| None);
+            window.cells().filter(|(_, c)| view.lit.contains(c)).count()
+        };
+        wall.bays.iter().map(shown_in).sum()
+    }
+
+    /// At the apex the disc clips above the glass, and thick cloud hides it.
+    #[test]
+    fn a_low_sun_shows_its_disc_in_a_clear_sky() {
+        let wall = wall(96);
+        let shown = |hour, weather| {
+            let now = crate::localclock::at_hour(hour);
+            disc_cells(&view_over(&wall, now, weather), &wall)
+        };
+        assert!(shown(7, Weather::Clear) > 0, "a low sun");
+        assert_eq!(shown(12, Weather::Clear), 0, "a sun at its apex");
+        for weather in [Weather::Overcast, Weather::Rain, Weather::Storm] {
+            assert_eq!(shown(7, weather), 0, "a low sun behind {weather:?}");
+        }
+    }
+
+    /// A sweep from the first window's centre to the last's would hold the disc on
+    /// a lone window's mullion.
+    #[test]
+    fn the_disc_crosses_a_lone_window() {
+        let wall = wall(48);
+        let [window] = wall.bays[..] else {
+            panic!("one window: {:?}", wall.bays);
+        };
+        let cx = |hour| {
+            let view = view_over(&wall, crate::localclock::at_hour(hour), Weather::Clear);
+            view.disc.expect("the sun shows").cx
+        };
+        let (morning, evening) = (cx(7), cx(18));
+        let mullion = f32::from(window.center_x());
+        assert!(
+            morning < mullion && mullion < evening,
+            "at {morning} in the morning and {evening} in the evening, the mullion at {mullion}"
+        );
+    }
+
     /// The door's slot past the last window shows no glass, so a disc that went
     /// on across it would be gone hours before it sets.
     #[test]
@@ -605,9 +655,12 @@ mod tests {
             let layout = crate::layout::SceneLayout::compute(viewport, None, 0).expect("lays out");
             let wall = crate::outside::Wall::of(&layout);
             let last = wall.bays.last().expect("a window").span();
-            let discs: Vec<Disc> = clear_day(&wall).filter_map(|v| v.disc).collect();
-            assert!(!discs.is_empty(), "{w}x96: the disc shows");
-            for disc in discs {
+            let views: Vec<SkyView> = clear_day(&wall).collect();
+            assert!(
+                views.iter().any(|v| disc_cells(v, &wall) > 0),
+                "{w}x96: the disc shows"
+            );
+            for disc in views.iter().filter_map(|v| v.disc) {
                 let cx = disc.cx;
                 assert!(cx < f32::from(last.end), "{w}x96: {cx} past {last:?}");
             }
@@ -629,20 +682,43 @@ mod tests {
             over_a_pillar += usize::from(wall.bays.iter().filter(reaches).count() > 1);
             let glass = |v: &SkyView| -> Vec<Vec<_>> {
                 let window = |&bay| v.window(bay, 0..wall.band_h, test_density(1), |_| None);
-                let bays = wall.bays.iter().map(window);
-                bays.map(|w| w.cells().collect()).collect()
+                let windows = wall.bays.iter().map(window);
+                windows.map(|w| w.cells().collect()).collect()
             };
             let with = glass(&view);
             view.disc = None;
             let without = glass(&view);
-            let shows = with.iter().zip(&without).filter(|(a, b)| a != b).count();
+            let shown_on = with.iter().zip(&without).filter(|(a, b)| a != b).count();
             assert!(
-                shows <= 1,
-                "the disc at {} shows on {shows} windows",
+                shown_on <= 1,
+                "the disc at {} shows on {shown_on} windows",
                 disc.cx
             );
         }
         assert!(over_a_pillar > 0, "a disc that reaches two windows");
+    }
+
+    /// A crescent's halo is fainter than a full moon's, by all the crescent leaves
+    /// dark.
+    #[test]
+    fn a_moon_s_halo_dims_with_its_phase() {
+        let mut moons: Vec<(f32, f32)> = (0..30 * 24)
+            .map(|h| crate::localclock::on_day(0, 0) + Duration::from_secs(3600 * h))
+            .map(|now| Sky::at_with(now, Weather::Clear))
+            // Else its height or the dusk dims the halo too.
+            .filter(|sky| sky.nightfall() >= 1.0 && sky.body().altitude >= HORIZON_FADE)
+            .filter_map(|sky| Disc::of(&sky, 0..96, 40))
+            .map(|disc| (disc.lit_frac, disc.halo_peak()))
+            .collect();
+        moons.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let [(thin, thin_halo), .., (full, full_halo)] = moons[..] else {
+            panic!("a month's moons: {moons:?}");
+        };
+        assert!(thin < 0.35 && full > 0.9, "from {thin} lit to {full}");
+        assert!(
+            thin_halo / full_halo <= thin / full + f32::EPSILON,
+            "a halo {thin_halo} strong on a moon {thin} lit, {full_halo} on one {full} lit"
+        );
     }
 
     /// A burst lays its sparks in its hue over the open sky, within its

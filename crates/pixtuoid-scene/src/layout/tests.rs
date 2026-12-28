@@ -452,7 +452,7 @@ fn a_last_pod_row_cut_short_caps_mid_fill_when_agents_run_out() {
             bottom.all(|d| d.facing == Facing::South),
             "{w}x{h}: the bottom row is its pod's first"
         );
-        let band_at = |n: usize| {
+        let bottom_row_at = |n: usize| {
             SceneLayout::compute(Viewport::full(w, h), Some(n), 0)
                 .expect("fits")
                 .home_desks
@@ -470,9 +470,13 @@ fn a_last_pod_row_cut_short_caps_mid_fill_when_agents_run_out() {
                 "{w}x{h}: num_agents {n} must truncate to exactly {n} desks"
             );
         }
-        assert_eq!(band_at(cap), 2, "{w}x{h}: the bottom row seats 2 at cap");
         assert_eq!(
-            band_at(cap - 1),
+            bottom_row_at(cap),
+            2,
+            "{w}x{h}: the bottom row seats 2 at cap"
+        );
+        assert_eq!(
+            bottom_row_at(cap - 1),
             1,
             "{w}x{h}: cap-1 leaves the bottom row half filled"
         );

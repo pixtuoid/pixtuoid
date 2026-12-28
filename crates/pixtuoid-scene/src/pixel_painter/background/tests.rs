@@ -1,6 +1,6 @@
 use super::*;
 use crate::anim::Motion;
-use crate::layout::{WINDOW_W, window_bays, window_run};
+use crate::layout::{WINDOW_W, window_bays};
 use crate::lighting::SPILL_DEPTH;
 use crate::pack::test_office;
 use crate::sky::Weather;
@@ -252,41 +252,8 @@ fn render_office_themed(
     buf
 }
 
-/// `render_office_on` pinned to the helpers' day 1, for the hour/weather-only tests.
-fn render_office_at(hour: u32, weather: Weather, buf_w: u16, top_wall_h: u16) -> RgbBuffer {
-    render_office_on(1, hour, weather, buf_w, top_wall_h)
-}
-
-/// Count "warm bright" pixels (the sun disc's signature) in the sky-only top
-/// third of the window band. Restricted to the top third so it can never pick up
-/// the SKYLINE's own lit city-window dots, which live in the glass's bottom half
-/// regardless of time of day and would false-positive as a "disc".
-fn count_warm_bright(buf: &RgbBuffer, top_wall_h: u16) -> usize {
-    (1..(top_wall_h / 3).max(2))
-        .flat_map(|y| (0..buf.width()).map(move |x| (x, y)))
-        .filter(|&(x, y)| {
-            let p = buf.get(x, y);
-            p.r > 200 && p.r > p.b.saturating_add(40)
-        })
-        .count()
-}
-
-/// Count "cool bright" pixels (the moon disc's signature) in the same sky-only
-/// region. `moon_core` sits closer to neutral white than the warm `sun_core`, so
-/// the blue-over-red margin is smaller than `count_warm_bright`'s — still well
-/// clear of the base night-sky gradient, whose blue never approaches 200.
-fn count_cool_bright(buf: &RgbBuffer, top_wall_h: u16) -> usize {
-    (1..(top_wall_h / 3).max(2))
-        .flat_map(|y| (0..buf.width()).map(move |x| (x, y)))
-        .filter(|&(x, y)| {
-            let p = buf.get(x, y);
-            p.b > 200 && p.b > p.r.saturating_add(10)
-        })
-        .count()
-}
-
-/// Count STAR pixels in the same sky-only top-third band: bright cells with
-/// no bright neighbour. Only a `STAR_COLOR` blend lifts a lone cell this
+/// Count STAR pixels in the window band's top third, over the city: bright cells
+/// with no bright neighbour. Only a `STAR_COLOR` blend lifts a lone cell this
 /// bright; a moonlit cloud's edge is bright too, but never alone.
 fn count_stars(buf: &RgbBuffer, top_wall_h: u16) -> usize {
     let bright = |x: u16, y: u16| {
@@ -303,51 +270,6 @@ fn count_stars(buf: &RgbBuffer, top_wall_h: u16) -> usize {
                 && !bright(x, y + 1)
         })
         .count()
-}
-
-#[test]
-fn disc_appears_low_in_the_sky_at_a_low_sun_hour() {
-    // 07:00: the sun sits low, under the HORIZON_FRAC/ARC_RISE_FRAC clip
-    // threshold, so its disc lands inside the glass rather than off the top.
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let clear = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let overcast = render_office_at(7, Weather::Overcast, buf_w, top_wall_h);
-    let clear_n = count_warm_bright(&clear, top_wall_h);
-    let overcast_n = count_warm_bright(&overcast, top_wall_h);
-    assert!(
-        clear_n >= 3,
-        "a warm disc should show at a low clear sun hour, got {clear_n} bright px"
-    );
-    assert!(
-        clear_n > overcast_n,
-        "overcast (atmo disc visibility below MIN_DISC_VIS) should hide the \
-         disc clear shows: clear={clear_n} overcast={overcast_n}"
-    );
-}
-
-#[test]
-fn rain_hides_the_disc_like_overcast() {
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let clear = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let rain = render_office_at(7, Weather::Rain, buf_w, top_wall_h);
-    let overcast = render_office_at(7, Weather::Overcast, buf_w, top_wall_h);
-    let clear_n = count_warm_bright(&clear, top_wall_h);
-    let rain_n = count_warm_bright(&rain, top_wall_h);
-    let overcast_n = count_warm_bright(&overcast, top_wall_h);
-    assert!(
-        clear_n >= 3,
-        "clear should show a disc at a low sun hour, got {clear_n}"
-    );
-    assert_eq!(
-        rain_n, 0,
-        "rain should hide the disc entirely, like overcast, got {rain_n}"
-    );
-    assert_eq!(
-        overcast_n, 0,
-        "overcast should hide the disc entirely, got {overcast_n}"
-    );
 }
 
 #[test]
@@ -369,117 +291,10 @@ fn thick_cloud_hides_the_disc_uniformly() {
 }
 
 #[test]
-fn disc_clips_above_the_glass_at_the_arc_apex() {
-    // `top_wall_h` is CONSTANT across both renders so the only difference is the
-    // sun's altitude: at the apex `Disc::of`'s `cy` bracket goes negative
-    // whatever the wall height, so the apex ALWAYS clips by construction.
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let low = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let apex = render_office_at(12, Weather::Clear, buf_w, top_wall_h);
-    let low_n = count_warm_bright(&low, top_wall_h);
-    let apex_n = count_warm_bright(&apex, top_wall_h);
-    assert!(low_n >= 3, "low sun should show a disc: {low_n}");
-    assert_eq!(
-        apex_n, 0,
-        "the apex disc must clip entirely above the glass: {apex_n}"
-    );
-}
-
-#[test]
 fn short_window_apex_does_not_panic() {
     // top_wall_h=10 leaves a short window while the apex disc's `cy` is solidly
     // negative.
-    let _ = render_office_at(12, Weather::Clear, 96, 10);
-}
-
-#[test]
-fn disc_lands_in_a_window_never_on_the_wall_margin() {
-    // The disc can legitimately hide behind an inter-window pillar at some hours,
-    // so it is NOT visible at every hour — hence the two-part sweep: it must
-    // appear inside a real window at least once, and NEVER paint past the last
-    // painted window (the wall margin, which is the bug this guards).
-    let top_wall_h = 40u16;
-    for buf_w in [76u16, 96, 120, 150, 192, 220, 300] {
-        let last_right = window_run(0..buf_w).end;
-        let mut seen_in_a_window = false;
-        for h in [5u32, 6, 7, 17, 18, 19] {
-            let buf = render_office_at(h, Weather::Clear, buf_w, top_wall_h);
-            for y in 1..(top_wall_h / 3).max(2) {
-                for x in 0..buf.width() {
-                    let p = buf.get(x, y);
-                    if p.r > 240 && i16::from(p.r) - i16::from(p.b) > 40 {
-                        assert!(
-                            x < last_right,
-                            "buf_w={buf_w} h={h}: disc pixel at x={x} is past the \
-                             last window (wall margin; last right edge {last_right})"
-                        );
-                        seen_in_a_window = true;
-                    }
-                }
-            }
-        }
-        assert!(
-            seen_in_a_window,
-            "buf_w={buf_w}: the disc never appeared in a window across the low-sun sweep"
-        );
-    }
-}
-
-#[test]
-fn disc_sweeps_across_a_single_window_buffer() {
-    // buf_w=64 paints EXACTLY one window (too narrow for a second pane) — the
-    // degenerate case where a center-to-center azimuth mapping has zero span and
-    // freezes `cx` on the mullion.
-    let buf_w = 64u16;
-    let top_wall_h = 40u16;
-    let morning = render_office_at(7, Weather::Clear, buf_w, top_wall_h);
-    let evening = render_office_at(18, Weather::Clear, buf_w, top_wall_h);
-    let warm_center_x = |buf: &RgbBuffer| -> f32 {
-        let mut sum = 0u32;
-        let mut count = 0u32;
-        for y in 1..(top_wall_h / 3).max(2) {
-            for x in 0..buf.width() {
-                let p = buf.get(x, y);
-                if p.r > 200 && p.r > p.b.saturating_add(40) {
-                    sum += u32::from(x);
-                    count += 1;
-                }
-            }
-        }
-        assert!(count > 0, "expected a warm disc to render in this buffer");
-        sum as f32 / count as f32
-    };
-    let morning_x = warm_center_x(&morning);
-    let evening_x = warm_center_x(&evening);
-    assert!(
-        (morning_x - evening_x).abs() > 1.0,
-        "the disc must sweep across a single-window buffer, not freeze on \
-         the mullion: morning_x={morning_x} evening_x={evening_x}"
-    );
-}
-
-#[test]
-fn moon_disc_shows_at_night() {
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let (day, hour) = (1..=31u32)
-        .filter(|&d| Sky::clock(crate::localclock::on_day(d, 0)).moon_phase() > 0.9)
-        .find_map(|d| low_moon(d, buf_w, top_wall_h).map(|(h, _)| (d, h)))
-        .expect("a near-full moon shows low some night of the helpers' days 1 to 31");
-    let clear = render_office_on(day, hour, Weather::Clear, buf_w, top_wall_h);
-    let overcast = render_office_on(day, hour, Weather::Overcast, buf_w, top_wall_h);
-    let clear_n = count_cool_bright(&clear, top_wall_h);
-    let overcast_n = count_cool_bright(&overcast, top_wall_h);
-    assert!(
-        clear_n >= 3,
-        "a cool moon disc should show at a clear night hour, got {clear_n} bright px"
-    );
-    assert!(
-        clear_n > overcast_n,
-        "overcast should hide the moon disc clear shows: \
-         clear={clear_n} overcast={overcast_n}"
-    );
+    let _ = render_office_on(1, 12, Weather::Clear, 96, 10);
 }
 
 #[test]
@@ -657,48 +472,6 @@ fn a_waning_moon_lights_its_left_limb() {
     assert!(
         waning > 0 && waxing > 0,
         "the sample must hold a waning and a waxing quarter: {waning}, {waxing}"
-    );
-}
-
-#[test]
-fn moon_glow_dims_at_new_moon() {
-    let buf_w = 96u16;
-    let top_wall_h = 40u16;
-    let (mut new_moon_day, mut new_moon_frac) = (1u32, f32::MAX);
-    let (mut full_moon_day, mut full_moon_frac) = (1u32, f32::MIN);
-    for day in 1..=31u32 {
-        let frac = Sky::clock(crate::localclock::on_day(day, 21)).moon_phase();
-        if frac < new_moon_frac {
-            new_moon_frac = frac;
-            new_moon_day = day;
-        }
-        if frac > full_moon_frac {
-            full_moon_frac = frac;
-            full_moon_day = day;
-        }
-    }
-
-    // A softer bar than `count_cool_bright`'s core threshold, so it catches the
-    // halo blend rather than requiring a fully-opaque core hit.
-    let count_glow_ring = |buf: &RgbBuffer| -> usize {
-        (1..(top_wall_h / 3).max(2))
-            .flat_map(|y| (0..buf.width()).map(move |x| (x, y)))
-            .filter(|&(x, y)| {
-                let p = buf.get(x, y);
-                p.b > 90 && p.b > p.r.saturating_add(5)
-            })
-            .count()
-    };
-
-    let new_moon_buf = render_office_on(new_moon_day, 21, Weather::Clear, buf_w, top_wall_h);
-    let full_moon_buf = render_office_on(full_moon_day, 21, Weather::Clear, buf_w, top_wall_h);
-    let new_moon_glow = count_glow_ring(&new_moon_buf);
-    let full_moon_glow = count_glow_ring(&full_moon_buf);
-    assert!(
-        new_moon_glow < full_moon_glow,
-        "a new moon's glow ring (phase={new_moon_frac}) should show fewer/dimmer \
-         cool pixels than a full moon's (phase={full_moon_frac}): \
-         new={new_moon_glow} full={full_moon_glow}"
     );
 }
 

@@ -476,12 +476,12 @@ mod tests {
     /// How much of the theme's twilight colour the horizon holds under `sky`:
     /// how far apart a white one and a black one leave it.
     fn twilight_share(sky: &Sky) -> f32 {
-        let horizon = |hex| {
+        let lightness = |hex| {
             let mut theme = crate::theme::NORMAL.clone();
             theme.lighting.twilight_a = Rgb::from_u32(hex);
             SkyTones::resolve(sky, &theme).glass_horizon.lightness()
         };
-        horizon(0xff_ffff) - horizon(0)
+        lightness(0xff_ffff) - lightness(0)
     }
 
     /// The twilight colours show most with the sun on the horizon, less of them
@@ -493,15 +493,15 @@ mod tests {
         let share = |h| under(Weather::Clear, h);
         assert!(share(0.0) < 0.01, "twilight colours at midnight");
         for (horizon, high) in [(SUN_RISE_H, SUN_RISE_H + 2.5), (SUN_SET_H, SUN_SET_H - 2.5)] {
-            let (low, up) = (share(horizon), share(high));
+            let (at_horizon, at_high) = (share(horizon), share(high));
             assert!(
-                low > up,
-                "{low} with the sun on the horizon at {horizon} h, {up} at {high} h"
+                at_horizon > at_high,
+                "{at_horizon} with the sun on the horizon at {horizon} h, {at_high} at {high} h"
             );
-            let hidden = under(Weather::Overcast, horizon);
+            let overcast = under(Weather::Overcast, horizon);
             assert!(
-                hidden < low,
-                "{hidden} under cloud at {horizon} h, {low} under a clear sky"
+                overcast < at_horizon,
+                "{overcast} under cloud at {horizon} h, {at_horizon} under a clear sky"
             );
         }
     }
