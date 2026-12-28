@@ -2544,6 +2544,49 @@ async fn oversized_attach_re_emits_the_last_ultracode_setting() {
     assert_eq!(settings, [false], "{events:?}");
 }
 
+fn cc_decoders() -> SourceDecoders {
+    SourceDecoders {
+        decode_line: crate::source::claude_code::decode_cc_line,
+        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
+        path_label: None,
+        ..t_decoders()
+    }
+}
+
+/// The folder each start and each move of `events` names.
+fn folders(events: &[(Transport, AgentEvent)]) -> Vec<PathBuf> {
+    (events.iter())
+        .filter_map(|(_, e)| match e {
+            AgentEvent::SessionStart { cwd, .. } | AgentEvent::Folder { cwd, .. } => {
+                Some(cwd.clone())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A read that registers says its last folder there alone: sent again after it,
+/// the ones before would walk the desk back through them, and take from one in
+/// `/` the early sweep it registered with.
+#[tokio::test]
+async fn a_read_that_registers_sends_no_folder_it_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cc.jsonl");
+    let moved = |to: &str| serde_json::json!({"type": "relocated", "relocatedCwd": to});
+    let body = format!("{HEAD_LINE}{}\n{}\n", moved("/work/b"), moved("/"));
+    tokio::fs::write(&path, body).await.unwrap();
+    let (cursors, seen) = Default::default();
+    let events = walk_decoded(
+        &path,
+        Duration::from_secs(3600),
+        cc_decoders(),
+        &cursors,
+        &seen,
+    )
+    .await;
+    assert_eq!(folders(&events), [Path::new("/"); 2], "{events:?}");
+}
+
 /// A move buried in a skip is re-emitted, and the path's every registration
 /// sends the new folder: a desk the idle sweep removed comes back
 /// from it.
@@ -2556,23 +2599,8 @@ async fn an_oversized_backlog_keeps_its_last_move() {
     let mut body = oversized_body(&[moved("/work/b"), moved("/work/new")]);
     tokio::fs::write(&path, &body).await.unwrap();
     let (cursors, seen) = Default::default();
-    let decoders = SourceDecoders {
-        decode_line: crate::source::claude_code::decode_cc_line,
-        id_derive: super::folded::FoldedDeriver::new(crate::source::claude_code::cc_id_from_path),
-        path_label: None,
-        ..t_decoders()
-    };
+    let decoders = cc_decoders();
     let walk = || walk_decoded(&path, Duration::from_secs(3600), decoders, &cursors, &seen);
-    let folders = |events: &[(Transport, AgentEvent)]| -> Vec<PathBuf> {
-        (events.iter())
-            .filter_map(|(_, e)| match e {
-                AgentEvent::SessionStart { cwd, .. } | AgentEvent::Folder { cwd, .. } => {
-                    Some(cwd.clone())
-                }
-                _ => None,
-            })
-            .collect()
-    };
     let events = walk().await;
     // The registration's two, and the move's own.
     let new = Path::new("/work/new");

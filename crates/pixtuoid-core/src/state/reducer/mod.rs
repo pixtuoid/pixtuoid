@@ -162,30 +162,6 @@ struct IdentityCtx<'a> {
     cwd: &'a std::path::Path,
 }
 
-/// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
-/// established one.
-fn backfill_cwd(slot: &mut AgentSlot, cwd: &std::path::Path) {
-    if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
-        && crate::state::SlotLabel::from_folder(&slot.source, cwd).is_some()
-    {
-        move_slot(slot, cwd);
-    }
-}
-
-/// Take `slot` to `cwd`, and its name too unless a rename gave it.
-fn move_slot(slot: &mut AgentSlot, cwd: &std::path::Path) {
-    // `/` has no last part to name a desk by, so taking it again would cost the
-    // desk the number and the early sweep it registered with.
-    if *slot.cwd == *cwd {
-        return;
-    }
-    if !slot.label.is_renamed() {
-        slot.label = crate::state::SlotLabel::from_folder_or_prefix(&slot.source, cwd);
-    }
-    slot.cwd = Arc::from(cwd);
-    slot.unknown_cwd = false;
-}
-
 /// Link an existing `slot` under the `parent` [`Reducer::resolve_parent_link`]
 /// returned, recording the link: the one write every arm that links a slot
 /// late applies.
@@ -563,7 +539,7 @@ impl Reducer {
             }
             AgentEvent::Folder { agent_id, cwd } => {
                 if let Some(slot) = scene.agents.get_mut(&agent_id) {
-                    move_slot(slot, &cwd);
+                    self.move_slot(slot, &cwd);
                 }
             }
             AgentEvent::Ultracode { agent_id, on } => {
@@ -1162,7 +1138,7 @@ impl Reducer {
             return;
         }
         if let Some(slot) = scene.agents.get_mut(&agent_id) {
-            backfill_cwd(slot, ctx.cwd);
+            self.backfill_cwd(slot, ctx.cwd);
             // A pid-less Identity must never DOWNGRADE a cached Some (e.g. an
             // opencode plugin event following a shim-stamped one).
             if pid.is_some() {
@@ -1414,7 +1390,7 @@ impl Reducer {
         }
         // A slot can exist with a MISSING cwd: an `Identity` may name none, and a
         // Codex revive ghost has an empty one.
-        backfill_cwd(slot, ctx.cwd);
+        self.backfill_cwd(slot, ctx.cwd);
         slot.last_event_at = now;
         if revive {
             self.revive_in_place(scene, agent_id, now);
@@ -1440,6 +1416,41 @@ impl Reducer {
         if seat {
             scene.seat_unseated(|_| true, |_| Some(now));
         }
+    }
+
+    /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
+    /// established one.
+    fn backfill_cwd(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
+        if (slot.unknown_cwd || slot.cwd.as_os_str().is_empty())
+            && crate::state::SlotLabel::from_folder(&slot.source, cwd).is_some()
+        {
+            self.move_slot(slot, cwd);
+        }
+    }
+
+    /// Take `slot` to `cwd`, and its name too unless a rename gave it.
+    fn move_slot(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
+        // The CLIs repeat the folder they are in, and each `/` would draw
+        // another number.
+        if *slot.cwd == *cwd {
+            return;
+        }
+        let named = crate::state::SlotLabel::from_folder(&slot.source, cwd);
+        // `/` names nothing, so it says no more of whether the session is a
+        // ghost: the sweep stays as it was.
+        slot.unknown_cwd &= named.is_none();
+        if !slot.label.is_renamed() {
+            slot.label = named.unwrap_or_else(|| self.next_placeholder(&slot.source));
+        }
+        slot.cwd = Arc::from(cwd);
+    }
+
+    /// The label of a `source` desk no folder names, numbered since the bare
+    /// prefix would tell no two apart.
+    fn next_placeholder(&mut self, source: &str) -> crate::state::SlotLabel {
+        self.next_label_n += 1;
+        let prefix = label_prefix_for(source);
+        crate::state::SlotLabel::derived(format!("{prefix}#{}", self.next_label_n))
     }
 
     /// [`Reducer::register_slot`], recording the link it applies.
@@ -1475,13 +1486,7 @@ impl Reducer {
         } = ctx;
         let named = crate::state::SlotLabel::from_folder(source, cwd);
         let has_cwd = named.is_some();
-        let label = named.unwrap_or_else(|| {
-            // Only an unknown-cwd ghost consumes an ordinal, so labels stay
-            // contiguous instead of skipping the preceding named sessions.
-            self.next_label_n += 1;
-            let prefix = label_prefix_for(source);
-            crate::state::SlotLabel::derived(format!("{prefix}#{}", self.next_label_n))
-        });
+        let label = named.unwrap_or_else(|| self.next_placeholder(source));
         // Same-cwd sessions are disambiguated at render time, not with a `·xxxx`.
         scene.agents.insert(
             agent_id,

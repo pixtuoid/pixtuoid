@@ -1003,14 +1003,16 @@ fn duplicate_session_start_never_overwrites_established_cwd_or_label() {
     assert_eq!(&*slot.label, "cc·repo-a");
 }
 
-/// A desk its folder named goes by the new one, and a rename stays, even one
-/// that spells the old folder's name.
+/// A desk its folder named goes by the new one, or by a number where that names
+/// nothing, and a rename stays, even one that spells the old folder's name.
 #[test]
 fn a_new_folder_renames_only_a_desk_its_folder_named() {
-    for (name, want) in [
-        (None, "cc·repo-b"),
-        (Some("cc·repo-a"), "cc·repo-a"),
-        (Some("fix login"), "fix login"),
+    for (name, to, want) in [
+        (None, "/Users/me/repo-b", "cc·repo-b"),
+        (Some("cc·repo-a"), "/Users/me/repo-b", "cc·repo-a"),
+        (Some("fix login"), "/Users/me/repo-b", "fix login"),
+        (None, "/", "cc#1"),
+        (Some("fix login"), "/", "fix login"),
     ] {
         let mut scene = SceneState::uniform(4);
         let mut r = Reducer::new();
@@ -1018,7 +1020,7 @@ fn a_new_folder_renames_only_a_desk_its_folder_named() {
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
         let moved = AgentEvent::Folder {
             agent_id: id,
-            cwd: PathBuf::from("/Users/me/repo-b"),
+            cwd: PathBuf::from(to),
         };
         r.apply(&mut scene, moved.clone(), t0, Transport::Jsonl);
         assert!(scene.agents.is_empty(), "a move registers nobody");
@@ -1043,8 +1045,9 @@ fn a_new_folder_renames_only_a_desk_its_folder_named() {
             r.apply(&mut scene, moved.clone(), t0, Transport::Jsonl);
         }
         let slot = scene.agents.get(&id).unwrap();
-        assert_eq!(&*slot.cwd, std::path::Path::new("/Users/me/repo-b"));
+        assert_eq!(&*slot.cwd, std::path::Path::new(to));
         assert_eq!(&*slot.label, want);
+        assert!(!slot.unknown_cwd, "a move arms no 3-min reap");
     }
 }
 
@@ -1071,6 +1074,31 @@ fn a_session_told_the_folder_it_is_in_stays_as_it_registered() {
     r.apply(&mut scene, folder, t0, Transport::Jsonl);
     let slot = &scene.agents[&id];
     assert_eq!(&*slot.label, "cx#1", "no last part names it");
+    assert!(slot.unknown_cwd, "still in the 3-min reap");
+}
+
+/// `/` names a desk no better than no folder does.
+#[test]
+fn a_ghost_told_it_is_in_the_root_folder_stays_in_the_early_reap() {
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let id = AgentId::from_parts("codex", "cx-sess");
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let start = AgentEvent::SessionStart {
+        agent_id: id,
+        source: "codex".into(),
+        session_id: "cx-sess".into(),
+        cwd: PathBuf::new(),
+        parent_id: None,
+    };
+    r.apply(&mut scene, start, t0, Transport::Jsonl);
+    let folder = AgentEvent::Folder {
+        agent_id: id,
+        cwd: PathBuf::from("/"),
+    };
+    r.apply(&mut scene, folder, t0, Transport::Jsonl);
+    let slot = &scene.agents[&id];
+    assert_eq!(&*slot.cwd, std::path::Path::new("/"));
     assert!(slot.unknown_cwd, "still in the 3-min reap");
 }
 

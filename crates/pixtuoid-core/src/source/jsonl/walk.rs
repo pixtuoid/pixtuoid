@@ -553,13 +553,16 @@ pub(super) async fn walk_jsonl(
             read
         });
         emit_registration(path, decoders, ctx, head, &life).await;
-        // A read that registers nothing sends no `SessionStart` of its own, a
-        // start a decoder bears (copilot's `session.resume`) refused as the
-        // watcher's is.
-        life.retain(|event| {
-            registers
-                || !matches!(event, AgentEvent::SessionStart { .. })
-                || event.agent_id() != own
+        life.retain(|event| match event {
+            _ if event.agent_id() != own => true,
+            // A read that registers nothing sends no start of its own, one a
+            // decoder bears (copilot's `session.resume`) refused as the
+            // watcher's is.
+            AgentEvent::SessionStart { .. } => registers,
+            // The registration said the last folder, and the ones before it
+            // would take the desk back through them.
+            AgentEvent::Folder { .. } => !registers,
+            _ => true,
         });
         let ended = verdict == Some(Life::Ended);
         // A replay declares `true` once, before its first life, and `false` after

@@ -17,6 +17,7 @@ use pixtuoid_core::ToolDetail;
 use pixtuoid_core::state::{ActivityState, DaemonState, MAX_FLOORS, ToolKind, ToolUse};
 
 use crate::display::Icon;
+use crate::display::text::{cells, clusters};
 use crate::neon_sign::gateway_label;
 use crate::tally::StateCounts;
 use crate::theme::Theme;
@@ -283,14 +284,9 @@ impl<'a> FooterContext<'a> {
     }
 }
 
-/// Column width of a footer string. The footer's own glyph vocabulary is ALL
-/// single-column (ambiguous EAW = 1 in a non-CJK terminal), so
-/// [`cells`](crate::display::text::cells) equals `chars().count()` here. **Accepted
-/// residual**: the ONE variable-content field is the tallied tool's name, and a
-/// hypothetical wide-CJK name would count short of its display width and nudge
-/// the right-flush by the excess.
+/// [`cells`] of a footer string.
 fn cols(s: &str) -> usize {
-    s.chars().count()
+    usize::from(cells(s))
 }
 
 /// [`cols`] of a run of segments.
@@ -301,7 +297,13 @@ fn segs_cols(segs: &[FooterSegment]) -> usize {
 /// Clip `s` to at most `budget` columns — no ellipsis, which would read as
 /// content rather than chrome.
 fn clip_cols(s: &str, budget: usize) -> String {
-    s.chars().take(budget).collect()
+    let mut left = budget;
+    clusters(s)
+        .map_while(|(cluster, n)| {
+            left = left.checked_sub(usize::from(n))?;
+            Some(cluster)
+        })
+        .collect()
 }
 
 /// Assemble the footer for one frame — the deep builder that owns the entire
@@ -344,7 +346,7 @@ pub fn build_footer(inputs: &FooterInputs<'_>, budget: u16) -> FooterModel {
             let chrome = cols(prefix) + cols(suffix) + cols(&alarm);
             let body_budget = avail.saturating_sub(chrome);
             if body_budget >= 1 {
-                let mut body: String = warn.chars().take(body_budget.saturating_sub(1)).collect();
+                let mut body = clip_cols(warn, body_budget - 1);
                 body.push('\u{2026}');
                 format!("{prefix}{body}{alarm}{suffix}")
             } else if avail == 0 {
@@ -739,6 +741,10 @@ mod tests {
         office.agents.insert(slot.agent_id, slot);
         let tools = footer_tool_tally(&office);
         let empty = SceneState::uniform(16);
+        let mut wide = SceneState::uniform(16);
+        let slot = running_slot("/p/run.jsonl", "\u{691c}\u{7d22}", ToolKind::Other);
+        wide.agents.insert(slot.agent_id, slot);
+        let wide_tools = footer_tool_tally(&wide);
         for w in 0..=64u16 {
             for (label, model) in [
                 (
@@ -750,6 +756,17 @@ mod tests {
                     build_footer(&inputs(&empty, &[], false, None, None), w),
                 ),
                 (
+                    "wide tool",
+                    build_footer(&inputs(&wide, &wide_tools, false, None, None), w),
+                ),
+                (
+                    "wide warning",
+                    build_footer(
+                        &inputs(&office, &[], false, None, Some("\u{691c}\u{7d22} died")),
+                        w,
+                    ),
+                ),
+                (
                     "warning",
                     build_footer(
                         &inputs(&office, &[], false, None, Some("transport died")),
@@ -757,7 +774,7 @@ mod tests {
                     ),
                 ),
             ] {
-                let got: usize = model.segments.iter().map(|s| cols(&s.text)).sum();
+                let got = unicode_width::UnicodeWidthStr::width(model.text().as_str());
                 assert_eq!(
                     got,
                     w as usize,
