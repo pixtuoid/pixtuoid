@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use pixtuoid_core::AgentId;
+use pixtuoid_core::harness::sweep_through;
 use pixtuoid_core::source::{AgentEvent, Transport};
 use pixtuoid_core::state::reducer::{
     B1_CASCADE_GRACE, EXIT_GRACE_WINDOW, Reducer, STALE_BLOCKED_TIMEOUT, STRAGGLER_TTL,
@@ -739,6 +740,7 @@ fn duplicate_session_start_refreshes_liveness() {
     start_at(&mut r, &mut scene, id, t0);
 
     let near = t0 + STALE_IDLE_TIMEOUT - Duration::from_secs(10);
+    sweep_through(&mut r, &mut scene, t0, near);
     r.apply(
         &mut scene,
         AgentEvent::SessionStart {
@@ -751,8 +753,10 @@ fn duplicate_session_start_refreshes_liveness() {
         near,
         Transport::Hook,
     );
-    r.tick(
+    sweep_through(
+        &mut r,
         &mut scene,
+        near,
         t0 + STALE_IDLE_TIMEOUT + Duration::from_secs(60),
     );
     assert!(
@@ -1817,8 +1821,10 @@ fn hook_identity_without_cwd_registers_reap_exempt_blank_cwd() {
     assert_eq!(&*slot.session_id, "cx-sess", "session_id still lands");
     assert!(!slot.unknown_cwd, "process-proven — reap-exempt");
 
-    r.tick(
+    sweep_through(
+        &mut r,
         &mut scene,
+        t0,
         t0 + STALE_UNKNOWN_CWD_TIMEOUT + Duration::from_secs(60),
     );
     assert!(
@@ -1880,8 +1886,10 @@ fn hook_identity_on_existing_unknown_cwd_slot_clears_ghost_reap() {
         "a hook Identity is proof of life — the ghost reap must disarm on the existing-slot branch too"
     );
 
-    r.tick(
+    sweep_through(
+        &mut r,
         &mut scene,
+        t0 + Duration::from_secs(1),
         t0 + STALE_UNKNOWN_CWD_TIMEOUT + Duration::from_secs(60),
     );
     assert!(

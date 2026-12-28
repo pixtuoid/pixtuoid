@@ -1354,6 +1354,7 @@ fn the_tick_reaps_what_an_id_no_slot_holds_left() {
 #[test]
 fn the_stale_sweep_logs_the_wire_label_escaped() {
     use super::STALE_IDLE_TIMEOUT;
+    use crate::harness::sweep_through;
     use crate::source::{AgentEvent, Transport};
     use crate::test_capture::capture_logs;
     use crate::{AgentId, Reducer, SceneState};
@@ -1373,10 +1374,9 @@ fn the_stale_sweep_logs_the_wire_label_escaped() {
         Transport::Hook,
     );
     let out = capture_logs(|| {
-        r.tick(
-            &mut scene,
-            SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT + Duration::from_secs(1),
-        );
+        let boot = SystemTime::UNIX_EPOCH;
+        let stale_at = boot + STALE_IDLE_TIMEOUT + Duration::from_secs(1);
+        sweep_through(&mut r, &mut scene, boot, stale_at);
     });
     assert!(out.contains("stale agent"), "got {out:?}");
     for raw in ['\u{1b}', '\u{7}', '\u{202e}'] {
@@ -1396,6 +1396,7 @@ fn the_stale_sweep_logs_the_wire_label_escaped() {
 #[test]
 fn a_stale_child_under_a_stale_parent_logs_once() {
     use super::STALE_IDLE_TIMEOUT;
+    use crate::harness::sweep_through;
     use crate::source::{AgentEvent, Transport};
     use crate::test_capture::capture_logs;
     use crate::{AgentId, Reducer, SceneState};
@@ -1420,7 +1421,9 @@ fn a_stale_child_under_a_stale_parent_logs_once() {
             Transport::Hook,
         );
     }
-    let stale_at = SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT + Duration::from_secs(1);
+    let last_awake = SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT;
+    sweep_through(&mut r, &mut scene, SystemTime::UNIX_EPOCH, last_awake);
+    let stale_at = last_awake + Duration::from_secs(1);
 
     let out = capture_logs(|| r.tick(&mut scene, stale_at));
     for id in [parent, child] {
@@ -1439,7 +1442,8 @@ fn a_stale_child_under_a_stale_parent_logs_once() {
 /// `ScopeTree` pass, or one cascade per seed, would make its work quadratic.
 #[test]
 fn a_tick_walks_scope_in_linear_work() {
-    use super::STALE_BLOCKED_TIMEOUT;
+    use super::STALE_IDLE_TIMEOUT;
+    use crate::harness::sweep_through;
     use crate::source::{AgentEvent, Transport};
     use crate::state::scope::VISITS;
     use crate::{AgentId, Reducer, SceneState};
@@ -1471,11 +1475,10 @@ fn a_tick_walks_scope_in_linear_work() {
             }
         }
         assert_eq!(scene.agents.len(), slots);
+        let last_awake = SystemTime::UNIX_EPOCH + STALE_IDLE_TIMEOUT;
+        sweep_through(&mut r, &mut scene, SystemTime::UNIX_EPOCH, last_awake);
         VISITS.with(|v| v.set(0));
-        r.tick(
-            &mut scene,
-            SystemTime::UNIX_EPOCH + STALE_BLOCKED_TIMEOUT + Duration::from_secs(1),
-        );
+        r.tick(&mut scene, last_awake + Duration::from_secs(1));
         assert!(scene.agents.values().all(|s| s.exiting_at.is_some()));
         VISITS.with(std::cell::Cell::get)
     }

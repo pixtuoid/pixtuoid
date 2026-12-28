@@ -57,7 +57,7 @@ pub const CHILD_END_RELINK_TTL: Duration = Duration::from_secs(300);
 /// staleness sweeps (#220). The probe is ground truth that the OWNING PROCESS
 /// is alive, while every `stale_threshold` window only models event silence — so a
 /// vouched slot must not be swept on silence alone: two missed polls plus
-/// slack, not aged across a gap [`Correlation::gc`] takes for a sleep.
+/// slack.
 #[doc(hidden)]
 pub const PROOF_OF_LIFE_TTL: Duration = DEFAULT_POLL_INTERVAL
     .saturating_mul(2)
@@ -253,8 +253,8 @@ pub(super) struct Correlation {
     /// One record per id, outliving its slot, read by
     /// [`Reducer::authorizes`](super::reducer::Reducer::authorizes).
     pub(super) lifecycles: HashMap<AgentId, Lifecycle>,
-    /// Sweep-exemption timestamps from [`AgentEvent::ProofOfLife`](crate::AgentEvent::ProofOfLife) (#220)
-    /// or [`Correlation::gc`]'s restamp: a slot vouched for within
+    /// Sweep-exemption timestamps from [`AgentEvent::ProofOfLife`](crate::AgentEvent::ProofOfLife) (#220):
+    /// a slot vouched for within
     /// [`PROOF_OF_LIFE_TTL`] is skipped by `sweep_stale`'s candidate collection.
     pub(super) recent_proof_of_life: HashMap<AgentId, SystemTime>,
     pub(super) action_requests: ActionRequests,
@@ -290,6 +290,9 @@ pub(super) struct Correlation {
     /// land before the child's registration and the word itself.
     pub(super) dispatched: HashMap<(AgentId, Arc<str>), AgentId>,
     last_gc_at: Option<SystemTime>,
+    /// When [`Correlation::gc`] last found that no agent could be heard: none is
+    /// silent from before it.
+    woke_at: Option<SystemTime>,
 }
 
 #[cfg(test)]
@@ -311,6 +314,7 @@ impl Correlation {
             background,
             dispatched,
             last_gc_at: _,
+            woke_at: _,
         } = self;
         [
             ("lifecycles", lifecycles.len()),
@@ -472,17 +476,15 @@ impl Correlation {
     /// child's memory, a child end under [`CHILD_END_RELINK_TTL`] (not the
     /// gate's TTL), or a hook end under [`STRAGGLER_TTL`].
     pub(super) fn gc(&mut self, now: SystemTime) {
-        // The machine slept, the process was stopped or the clock was set, so no
-        // poll was missed. Judged on `now`, since the reducer reads no clock of
-        // its own: `Instant::now` panics on wasm32.
+        // The machine slept, the process was stopped or the clock was set. Judged
+        // on `now`, since the reducer reads no clock of its own: `Instant::now`
+        // panics on wasm32.
         if self
             .last_gc_at
             .replace(now)
             .is_some_and(|last| !is_fresh(now, last, DEFAULT_POLL_INTERVAL))
         {
-            for vouched_at in self.recent_proof_of_life.values_mut() {
-                *vouched_at = now;
-            }
+            self.woke_at = Some(now);
         }
         self.recent_proof_of_life
             .retain(|_, ts| is_fresh(now, *ts, PROOF_OF_LIFE_TTL));
@@ -497,6 +499,12 @@ impl Correlation {
                 || l.hook_ended_at
                     .is_some_and(|ts| is_fresh(now, ts, STRAGGLER_TTL))
         });
+    }
+
+    /// How long an agent last heard at `heard_at` has been silent awake.
+    pub(super) fn silence(&self, heard_at: SystemTime, now: SystemTime) -> Duration {
+        let from = self.woke_at.map_or(heard_at, |woke| woke.max(heard_at));
+        now.duration_since(from).unwrap_or(Duration::ZERO)
     }
 
     /// Whether `id` holds a FRESH probe vouch. The single freshness predicate
@@ -611,19 +619,23 @@ mod tests {
     }
 
     #[test]
-    fn a_vouch_ages_only_across_a_gc_gap_under_a_poll() {
-        let id = AgentId::from_parts("claude-code", "s1");
+    fn silence_runs_only_across_a_gc_gap_under_a_poll() {
         let step = Duration::from_millis(1);
-        for (now, stamp) in [
-            (t0() + DEFAULT_POLL_INTERVAL - step, t0()),
-            (t0() + DEFAULT_POLL_INTERVAL, t0() + DEFAULT_POLL_INTERVAL),
-            (t0() - step, t0() - step),
+        let heard_at = t0() - DEFAULT_POLL_INTERVAL;
+        for (now, silence) in [
+            (
+                t0() + DEFAULT_POLL_INTERVAL - step,
+                DEFAULT_POLL_INTERVAL * 2 - step,
+            ),
+            (t0() + DEFAULT_POLL_INTERVAL, Duration::ZERO),
+            (t0() - step, Duration::ZERO),
         ] {
             let mut corr = Correlation::default();
             corr.gc(t0());
-            corr.recent_proof_of_life.insert(id, t0());
             corr.gc(now);
-            assert_eq!(corr.recent_proof_of_life.get(&id), Some(&stamp));
+            assert_eq!(corr.silence(heard_at, now), silence);
+            let since = now + step;
+            assert_eq!(corr.silence(since, since + step), step, "heard since");
         }
     }
 

@@ -300,8 +300,8 @@ fn written<S: Borrow<WireLine>>(
         next_after[index] = next;
         next = own.or(next);
     }
-    // Never at the epoch, which would age the slot first sight registers past
-    // every stale threshold by the next arrival: a reap production never makes.
+    // Never at the epoch: the next arrival would read as a wake from sleep
+    // (`Reducer::tick`), which production's never is.
     let first = stamps.iter().flatten().map(|&(at, _)| at).next();
     let floor = first.into_iter().chain(other_earliest).min();
     for w in &mut out {
@@ -794,8 +794,7 @@ mod tests {
     }
 
     /// A line ahead of the file's first stamp lands no sooner than the earliest
-    /// stamp either stream records, never at the epoch, where the stale sweep
-    /// would reap its slot.
+    /// stamp either stream records, never at the epoch.
     #[test]
     fn an_unstamped_head_line_lands_no_sooner_than_the_earliest_stamp_either_stream_records() {
         let earliest = crate::state::reducer::STALE_BLOCKED_TIMEOUT + DEFAULT_POLL_INTERVAL;

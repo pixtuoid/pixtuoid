@@ -341,7 +341,7 @@ impl Reducer {
     /// periodically so exiting slots are reclaimed, deferred cascades fire and a
     /// day that has passed is retired even when no event arrives to drive `apply`.
     /// Keep the calls under `DEFAULT_POLL_INTERVAL` apart: a longer gap reads as
-    /// the machine's sleep, across which no vouch ages.
+    /// the machine's sleep, which is no agent's silence.
     pub fn tick(&mut self, scene: &mut SceneState, now: SystemTime) {
         self.corr.gc(now);
         self.sweep_exited(scene, now);
@@ -1675,10 +1675,7 @@ impl Reducer {
     fn sweep_stale(&mut self, scene: &mut SceneState, now: SystemTime) {
         let agents = &scene.agents;
         let tree = scope::ScopeTree::of(agents);
-        let silence = |slot: &AgentSlot| {
-            now.duration_since(slot.last_event_at)
-                .unwrap_or(Duration::ZERO)
-        };
+        let silence = |slot: &AgentSlot| self.corr.silence(slot.last_event_at, now);
         let requires_action =
             |slot: &AgentSlot| matches!(slot.state, ActivityState::RequiresAction { .. });
         // A subagent under a requires-action parent is blocked with it, not dead:
