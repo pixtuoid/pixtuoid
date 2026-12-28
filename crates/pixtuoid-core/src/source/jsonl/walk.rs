@@ -9,10 +9,10 @@ use tokio::sync::Mutex;
 use tracing::{debug, warn};
 
 use crate::AgentId;
-use crate::source::decoder::{HeadFilter, HeadVerdict, MetaFile};
+use crate::source::decoder::{HEAD_BYTES, HeadFilter, HeadVerdict, MetaFile};
 use crate::source::first_sight::{
-    HEAD_BYTES, HeadFields, Life, Registration, Sight, each_life, extract_head_fields,
-    first_sight_start, holds_life, last_life, transcript_session,
+    HeadFields, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
+    holds_life, last_life, transcript_session,
 };
 use crate::source::registry::{cwd_extractor_for, parent_extractor_for};
 use crate::source::{AgentEvent, Resolution, TaggedSender, Transport};

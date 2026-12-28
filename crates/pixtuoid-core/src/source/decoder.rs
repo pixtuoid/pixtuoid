@@ -240,6 +240,10 @@ pub(crate) enum HeadVerdict {
     Undecided,
 }
 
+/// How much of a transcript's head a first sight reads, so registration never
+/// reads a whole multi-MB transcript.
+pub(crate) const HEAD_BYTES: usize = 1 << 20;
+
 /// Judges a file's opening bytes, its whole lines only (see [`HeadVerdict`]).
 pub(crate) type HeadFilter = fn(&[u8]) -> HeadVerdict;
 

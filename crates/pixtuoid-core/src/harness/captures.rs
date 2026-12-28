@@ -51,7 +51,7 @@ pub fn watched_under(source: &str, root: &Path) -> Vec<PathBuf> {
         }
     }
     fn admits_head(path: &Path, head_filter: HeadFilter) -> bool {
-        let cap = crate::source::first_sight::HEAD_BYTES as u64;
+        let cap = crate::source::decoder::HEAD_BYTES as u64;
         crate::source::read_bounded_bytes(path, cap)
             .is_ok_and(|head| head_filter(&head) == crate::source::decoder::HeadVerdict::Admits)
     }

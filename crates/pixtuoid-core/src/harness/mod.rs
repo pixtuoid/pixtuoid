@@ -34,11 +34,11 @@ use serde_json::Value;
 
 use crate::source::daemon::{PresenceMsg, apply_presence};
 use crate::source::decoder::{
-    DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
+    DecodeError, HEAD_BYTES, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
 };
 use crate::source::first_sight::{
-    HEAD_BYTES, Life, Registration, Sight, each_life, extract_head_fields, first_sight_start,
-    holds_life, last_life, transcript_session,
+    Life, Registration, Sight, each_life, extract_head_fields, first_sight_start, holds_life,
+    last_life, transcript_session,
 };
 use crate::source::registry;
 use crate::state::{ActivityState, SceneState, ToolKind, ToolUse};

@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    HeadVerdict, asked, every_path_a_session, generic_tool_display, hook_identity,
+    HEAD_BYTES, HeadVerdict, asked, every_path_a_session, generic_tool_display, hook_identity,
     hook_tool_id_key, hook_tool_name, make_tool_detail, non_empty, required,
 };
 use crate::source::registry::{
@@ -332,7 +332,16 @@ const REVIEWER: &str = "guardian";
 /// it names the session it reviews as its parent, which delegated nothing to it.
 fn codex_head(head: &[u8]) -> HeadVerdict {
     let Some(first) = crate::source::admit::records(head).flatten().next() else {
-        return HeadVerdict::Undecided;
+        // A first line that fills the head is no reviewer's: it saves the tools an
+        // app-server client passed, however many
+        // (`codex-rs/core/src/session/session.rs:1264-1268`), and a reviewer starts
+        // with none (`codex-rs/core/src/thread_manager.rs:567`,
+        // `codex-rs/core/src/codex_delegate.rs:167`, all at rust-v0.180.0).
+        return if head.len() < HEAD_BYTES {
+            HeadVerdict::Undecided
+        } else {
+            HeadVerdict::Admits
+        };
     };
     let source = &first["payload"]["source"];
     if source["subagent"]["other"] == REVIEWER {
