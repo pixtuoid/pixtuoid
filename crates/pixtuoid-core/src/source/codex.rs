@@ -259,11 +259,11 @@ fn decode_call_hook(hook: &Hook<'_>, kind: CallHook) -> Result<Vec<AgentEvent>> 
             });
             [identity()].into_iter().chain(ran).collect()
         }
-        // The rollout never persists an approval (`codex-rs/rollout/src/policy.rs:198-204`
-        // at rust-v0.172.0), so this is its only signal. A `write_stdin`
-        // prompt names its own call (`codex-rs/core/src/tools/approvals.rs:200-226`),
-        // which no `PreToolUse` announces. It runs before codex picks who
-        // decides, and says nothing of it (`:628-650` at rust-v0.180.0).
+        // The rollout never persists an approval (`codex-rs/rollout/src/policy.rs:225-256`),
+        // so this is its only signal. A `write_stdin` prompt names its own call
+        // (`codex-rs/core/src/tools/approvals.rs:223-249`), which no `PreToolUse`
+        // announces. The hook runs before codex picks who decides, and doesn't
+        // say who (`:628-650`), all at rust-v0.180.0.
         CallHook::PermissionRequest => vec![
             identity(),
             AgentEvent::user_action_request(

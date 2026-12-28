@@ -56,21 +56,21 @@ pub(crate) enum Seen<'a> {
     ChildResumed(&'a CallLedger),
 }
 
-/// A raise as the wire gives it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Raise<'a> {
     /// The call the wire names.
     pub(crate) call: Option<&'a str>,
     /// The tool the wire names.
     pub(crate) tool_name: Option<&'a str>,
+    /// Its own turn and the one that runs it, where
+    /// [`TurnLedger::place`](super::turns::TurnLedger::place) puts it.
     pub(crate) turns: Option<&'a CallTurns>,
     pub(crate) from: Transport,
     /// The call that dispatched the one it names, when the wire names it.
     pub(crate) parent: Option<&'a str>,
     /// The CLI's own reviewer may decide it.
     pub(crate) reviewer_may_decide: bool,
-    /// What it asks: the wire's words, or the decoder's own where the wire has
-    /// none.
+    /// The [`UserActionRequest`](crate::AgentEvent::UserActionRequest)'s.
     pub(crate) reason: Option<&'a str>,
 }
 
@@ -191,9 +191,8 @@ impl ActionRequest {
     }
 }
 
-/// Every agent's open requests, the newest last. An agent waits while it has
-/// any, and its slot's `RequiresAction` gives the newest one's reason: until an
-/// event answers the last of them, or the slot goes.
+/// Every agent's open requests, oldest first. An agent waits while it has any,
+/// and its slot's `RequiresAction` gives the newest one's reason.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct ActionRequests {
     open: HashMap<AgentId, Vec<ActionRequest>>,
@@ -274,7 +273,7 @@ impl ActionRequests {
         }
     }
 
-    /// Whether `seen` answers the last of `id`'s requests: each it answers goes.
+    /// Whether `seen` ends `id`'s wait: each request it answers goes.
     pub(crate) fn answer(&mut self, id: AgentId, seen: Seen<'_>) -> bool {
         let Some(open) = self.open.get_mut(&id) else {
             return false;

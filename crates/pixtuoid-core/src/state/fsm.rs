@@ -66,10 +66,11 @@ pub(crate) fn enter_requires_action(
     slot.last_event_at = now;
 }
 
-/// A waiting slot asks `asks` now: the same wait, so its clock runs on.
-pub(crate) fn reword_wait(slot: &mut AgentSlot, asks: Option<Arc<str>>) {
-    if let ActivityState::RequiresAction { reason } = &mut slot.state {
-        *reason = asks;
+/// Give a waiting slot the `reason` it shows now: the same wait, so its clock
+/// runs on.
+pub(crate) fn reword_wait(slot: &mut AgentSlot, reason: Option<Arc<str>>) {
+    if let ActivityState::RequiresAction { reason: shown } = &mut slot.state {
+        *shown = reason;
     }
 }
 

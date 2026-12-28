@@ -176,8 +176,8 @@ pub enum AgentEvent {
     UserActionRequest {
         /// The agent requiring action.
         agent_id: AgentId,
-        /// Why it requires action (the prompt/notification reason); `None` when
-        /// the wire carries none.
+        /// Why it requires action, in the wire's words or the decoder's own;
+        /// `None` where neither gives any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
         /// The id whose end answers it: the gated call's, when the wire names
