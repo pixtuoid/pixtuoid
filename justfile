@@ -604,7 +604,8 @@ _toolchain-covers version name:
 
 # Doc-rendering gate: (1) rustdoc's lints, which rustc doesn't run
 # (https://doc.rust-lang.org/1.100.0/rustdoc/lints.html), each warning an error,
-# over every item. By default rustdoc documents only what is publicly reachable
+# over every item but a `#[doc(hidden)]` one. By default rustdoc documents only
+# what is publicly reachable
 # (https://doc.rust-lang.org/1.100.0/rustdoc/command-line-arguments.html#--document-private-items-show-items-that-are-not-public),
 # so a private item's dead link would go unseen; a public doc's link to a
 # private item still fails here

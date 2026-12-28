@@ -84,7 +84,7 @@ fn build_rows_from_state_follows_connected_set_with_nocli_override() {
     };
     let rows = build_rows_from(vec![
         present(true),          // present + connected → Connected
-        present(false),         // present + unbound → Disconnected
+        present(false),         // present + not connected → Disconnected
         absent(true),           // CLI absent → NoCli even if it is still connected
         no_target(true, true),  // no install target, present + connected → Connected
         no_target(true, false), // → Disconnected
