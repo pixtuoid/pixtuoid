@@ -105,7 +105,7 @@ impl ActionRequest {
     fn join(&mut self, p: &PendingCall<'_>) {
         if let Key::Tool { name, calls } = &mut self.key
             && p.tool_name == Some(name.as_ref())
-            && p.own == self.turns.as_ref().map(|t| &t.own)
+            && p.is_in(self.turns.as_ref().map(|t| &t.own))
         {
             calls.push(Arc::clone(p.call));
         }

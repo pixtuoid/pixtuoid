@@ -409,7 +409,7 @@ pub(crate) struct PendingCall<'a> {
     /// Its tool's wire name.
     pub(crate) tool_name: Option<&'a str>,
     /// Its [`CallTurns::own`].
-    pub(crate) own: Option<&'a TurnKey>,
+    own: Option<&'a TurnKey>,
     seen_on: &'a [Transport],
 }
 
@@ -417,6 +417,11 @@ impl PendingCall<'_> {
     /// Whether its pre-use or a start of it came on `on`.
     pub(crate) fn seen_on(&self, on: Transport) -> bool {
         self.seen_on.contains(&on)
+    }
+
+    /// Whether its own turn is `turn`, or, for `None`, it has none.
+    pub(crate) fn is_in(&self, turn: Option<&TurnKey>) -> bool {
+        self.own == turn
     }
 }
 
@@ -521,13 +526,13 @@ impl CallLedger {
         })
     }
 
-    /// [`Self::pending`], those whose own turn is `turn` alone.
+    /// [`Self::pending`], those [in](PendingCall::is_in) `turn`.
     pub(crate) fn pending_in<'a>(
         &'a self,
         agent: &AgentId,
         turn: Option<&'a TurnKey>,
     ) -> impl Iterator<Item = PendingCall<'a>> + use<'a> {
-        self.pending(agent).filter(move |p| p.own == turn)
+        self.pending(agent).filter(move |p| p.is_in(turn))
     }
 
     /// What `agent`'s `call`'s first start showed, while it has not ended.
