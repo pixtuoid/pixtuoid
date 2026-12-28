@@ -67,18 +67,6 @@ fn sun_altitude_peaks_near_midday_and_bottoms_at_the_horizon() {
 }
 
 #[test]
-fn warmth_is_high_low_on_the_horizon_and_neutral_at_apex() {
-    assert!(
-        Sky::clock(at_hour_min(6, 30)).body().warmth > 0.6,
-        "low sun is warm/red"
-    );
-    assert!(
-        Sky::clock(at_hour_min(12, 30)).body().warmth < 0.3,
-        "apex sun is neutral"
-    );
-}
-
-#[test]
 fn azimuth_advances_from_dawn_to_dusk() {
     let a = Sky::clock(at_hour_min(7, 0)).body().azimuth;
     let b = Sky::clock(at_hour_min(12, 0)).body().azimuth;

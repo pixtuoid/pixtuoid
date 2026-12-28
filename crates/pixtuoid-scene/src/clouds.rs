@@ -935,7 +935,7 @@ impl Clouds {
         let weather = sky.weather();
         let body = sky.body();
         let night = match body.kind {
-            crate::sky::BodyKind::Sun => 1.0 - ease(body.altitude / FULL_DAY_ALTITUDE),
+            crate::sky::BodyKind::Sun => 1.0 - ease(body.altitude / NO_NIGHT_ALTITUDE),
             crate::sky::BodyKind::Moon => 1.0,
         };
         let light = LightKey {
@@ -1611,9 +1611,9 @@ const BODY_CUT: (f32, f32) = (0.05, 0.1);
 const VIRGA_LOBE_SHARE: f32 = 0.7;
 const VIRGA_STRENGTH: f32 = 0.35;
 
-/// The sun's altitude, from the horizon's 0, above which its clouds wear
-/// their full day tones.
-const FULL_DAY_ALTITUDE: f32 = 0.3;
+/// The sun's altitude, from the horizon's 0, above which its clouds take none
+/// of the night's light.
+const NO_NIGHT_ALTITUDE: f32 = 0.3;
 
 /// A deck's drift period over a run `span` wide, its widest mass `widest`
 /// wide: two of the widest past the run, so a mass leaves it whole.
@@ -2441,9 +2441,9 @@ mod tests {
                     continue;
                 };
                 let body = sky.body();
-                // Till then a moon shares the clouds with the sun, or lights them from overhead.
-                let alone = sky.nightfall() >= 1.0 && body.altitude >= HORIZON_FADE;
-                if body.kind != kind || (kind == BodyKind::Moon && !alone) {
+                // Else a moon shares the clouds with the sun, or lights them from overhead.
+                let from_its_disc = sky.nightfall() >= 1.0 && body.altitude >= HORIZON_FADE;
+                if body.kind != kind || (kind == BodyKind::Moon && !from_its_disc) {
                     continue;
                 }
                 let clouds = clouds_at(now, Weather::Clear, None);

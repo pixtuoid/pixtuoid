@@ -421,9 +421,9 @@ pub(crate) enum BodyKind {
 }
 
 /// The sky body — sun by day, moon by night (at its rim, lighting
-/// nothing, while it is below the horizon). Luminance + warmth follow altitude
-/// (low body = longer air path = dimmer + warmer). The ONE source the interior
-/// light, the disc, the clouds' light and the spill derive from.
+/// nothing, while it is below the horizon). Luminance follows altitude (low
+/// body = longer air path = dimmer). The ONE source the interior light, the
+/// disc, the clouds' light and the spill derive from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SkyBody {
     pub(crate) kind: BodyKind,
@@ -435,8 +435,6 @@ pub(crate) struct SkyBody {
     /// from the set sun's as night falls, to the rising sun's before dawn, and from
     /// overhead as it rises and back as it sets, so the light never jumps across.
     pub(crate) light_from: f32,
-    /// 0 neutral (apex) .. 1 warm/red (horizon).
-    pub(crate) warmth: f32,
     /// 0..1 luminance reaching the atmosphere.
     pub(crate) lum: f32,
 }
@@ -573,7 +571,6 @@ fn body_at(h: f32, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
             altitude,
             azimuth: t,
             light_from: t,
-            warmth: (1.0 - altitude).clamp(0.0, 1.0),
             lum: altitude,
         };
     }
@@ -586,7 +583,6 @@ fn body_at(h: f32, nightfall: f32, moon_phase: f32, moon_age: f32) -> SkyBody {
         altitude,
         azimuth: t,
         light_from: sun + (moon - sun) * nightfall,
-        warmth: (1.0 - altitude).clamp(0.0, 1.0),
         lum: MOON_PEAK_LUM * altitude * moon_phase * nightfall,
     }
 }
@@ -888,14 +884,14 @@ impl Sky {
 
     /// How much of dawn's or dusk's colour the sky holds, 0..=1, as far as the
     /// weather lets the disc through: all of it with the sun on the horizon, fading
-    /// by noon on one side and through [`nightfall`] on the other. Never the
-    /// moon's own warmth, which is full whenever the moon is down.
+    /// by noon on one side and through [`nightfall`] on the other.
     pub(crate) fn twilight(&self) -> f32 {
-        let afterglow = match self.body.kind {
-            BodyKind::Sun => self.body.warmth,
+        let clear_sky = match self.body.kind {
+            BodyKind::Sun => 1.0 - self.body.altitude,
+            // Not by its altitude, which is 0 whenever the moon is down.
             BodyKind::Moon => 1.0 - self.nightfall,
         };
-        afterglow * self.transmission().disc
+        clear_sky * self.transmission().disc
     }
 
     /// The lightning envelope at this instant: its strike's level, or 0.
