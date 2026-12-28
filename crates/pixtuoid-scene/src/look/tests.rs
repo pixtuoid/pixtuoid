@@ -717,11 +717,13 @@ fn a_cutaway_leaving_its_text_to_the_host_hands_over_the_classics() {
     )
     .expect("lays out");
     let classic = classic.raster.host_text().expect("shown");
-    // Each look's badges come in its own paint order.
-    let agents = |w: crate::display::HostText<'_>| -> HashSet<AgentId> {
+    let agents = |w: crate::display::HostText<'_>| -> Vec<AgentId> {
         w.badges.iter().map(|b| b.agent).collect()
     };
-    assert!(!handed.badges.is_empty());
+    assert!(
+        !agents(classic).is_sorted(),
+        "premise: the nearer figure's badge paints last, whoever comes first"
+    );
     assert_eq!(agents(handed), agents(classic));
     assert_eq!(handed.signs, classic.signs);
 }

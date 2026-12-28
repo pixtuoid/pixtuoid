@@ -1310,7 +1310,10 @@ fn push_characters(
     let pen = Pen::for_pack(scale, pack);
     let namesakes = crate::nameplate::Namesakes::of(&frame.agents);
     let mut carried = Vec::new();
-    for c in &frame.characters {
+    // Every badge lies over the room, so only their order puts a nearer figure's on top.
+    let mut far_to_near: Vec<_> = frame.characters.iter().collect();
+    far_to_near.sort_by_key(|c| c.sort_row);
+    for c in far_to_near {
         let agent = &frame.agents[c.agent_idx];
         let pose = crate::character::SpritePose::of(c, agent, theme);
         // The frame `paint_figure` draws: an animation's frames need not
