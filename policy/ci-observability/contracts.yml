@@ -675,10 +675,12 @@
 - id: release-archives-stage-every-notice
   file: .github/workflows/release.yml
   why: >-
-    The licenses of the fonts and crates inside the binary must travel with every
-    copy, and the archives ship only what these steps stage; npm repackages them.
-    An archive without them fails nothing, and `just stage-notices` collects them
-    all, so each packaging step must call it.
+    The embedded fonts' license (crates/pixtuoid-scene/fonts/OFL-Fusion-Pixel.txt:59-61)
+    and MIT, which crates in the binary are under
+    (https://spdx.org/licenses/MIT.html), ask every copy to carry their notice,
+    and the archives ship only what these steps stage; npm repackages them. An
+    archive without the notices fails nothing, and `just stage-notices` collects
+    them all, so each packaging step must call it.
   assert: |
     [.jobs.build.steps[] | select((.name // "") | startswith("Package"))]
     | length == 2 and all(.run | contains("just stage-notices \"$DIR\" \"notices/${{ matrix.target }}.txt\""))

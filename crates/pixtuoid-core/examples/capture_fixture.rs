@@ -27,18 +27,16 @@ mod recorder {
     use pixtuoid_core::source::decoder::SOURCE_STAMP;
     use pixtuoid_core::source::{AgentEvent, registry, resolved_source_root};
 
-    use pixtuoid_core::harness::hermetic::{
-        self, DAEMON_BOOT, MANIFEST, Manifest, PerOs, TURN_BUDGET,
-    };
+    use pixtuoid_core::harness::hermetic::{self, MANIFEST, Manifest, PerOs, TURN_BUDGET};
     use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir, lifeline};
-    use pixtuoid_core::harness::plan::{CapturePlan, DaemonPlan, Invocation};
+    use pixtuoid_core::harness::plan::{Argv, CapturePlan, DaemonPlan, Invocation, Word};
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
-        CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, DRIVER_DIR_ENV,
-        Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE, ProcessExit,
-        SecondTurn, ServerStop, WireLine, canonical_capture, capture_base, capture_files_under,
-        capture_workspace_tail, files_under, meta_file_of, outlived, required_version_probe,
-        slashed_under, sources_root, wait_until, wire_units,
+        BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
+        DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
+        ProcessExit, SecondTurn, ServerStop, WireLine, canonical_capture, capture_base,
+        capture_files_under, capture_workspace_tail, files_under, meta_file_of, outlived,
+        required_version_probe, slashed_under, sources_root, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -304,6 +302,30 @@ mod recorder {
         })
     }
 
+    /// The longest [`run`] may last from its daemon's start to the end of its last
+    /// turn.
+    fn reach(daemon: Option<&DaemonPlan>, second_turn: Option<&Argv<Word>>) -> Duration {
+        let boot = daemon.map_or(Duration::ZERO, |_| *DAEMON_BOOT.here());
+        let turn = *TURN_BUDGET.here();
+        let second = second_turn.map_or(Duration::ZERO, |_| Tap::LONGEST_SETTLE + turn);
+        boot + turn + second
+    }
+
+    /// How long a run that would start at `now` waits, so that no UTC midnight
+    /// falls within its `reach`. omp tells its model a new date in a message
+    /// after the turn's last one (`can1357/oh-my-pi` v19.8.6,
+    /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), where
+    /// aimock looks for the tool result a script line names
+    /// (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`).
+    fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
+        const DAY: Duration = Duration::from_hours(24);
+        let since = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let left = DAY - Duration::new(since.as_secs() % DAY.as_secs(), since.subsec_nanos());
+        (left <= reach).then_some(left)
+    }
+
     /// One capture, as `plan` spells it.
     fn run(plan: &CapturePlan) -> std::io::Result<()> {
         if let Some(why) = workspace_refusal(plan.workspace.as_path()) {
@@ -344,6 +366,15 @@ mod recorder {
             Some(Endpoint::at(plan.tee.as_path().to_path_buf())),
         )?;
 
+        // Asked again after each sleep, as the system clock isn't monotonic
+        // (https://doc.rust-lang.org/1.100.0/std/time/struct.SystemTime.html).
+        while let Some(hold) = midnight_hold(
+            SystemTime::now(),
+            reach(plan.daemon.as_ref(), plan.second_turn.as_ref()),
+        ) {
+            println!("holding for {hold:.0?}, until UTC midnight has passed");
+            std::thread::sleep(hold);
+        }
         println!("capturing {source}/{scenario}");
         let started = SystemTime::now();
         let wiring = CliWiring {
@@ -876,6 +907,12 @@ mod recorder {
         Ok(crate::bounded::run(turn, budget)?.map_or(ProcessExit::OutOfTime, ProcessExit::from))
     }
 
+    /// How long a daemon gets to serve: its cold boot and a cold-starting probe
+    /// after it, which on Windows outlast the rig's [`BOOT`].
+    const DAEMON_BOOT: PerOs<Duration> = PerOs {
+        unix: BOOT,
+        windows: Duration::from_secs(120),
+    };
     /// How long a daemon may take to exit once its stdin closed, or a server once
     /// its CLI's stop returned: a kill would lose its shutdown hooks' last sends,
     /// and openclaw's Windows stop, `process.exit` included, outlasts the Unix grace.
@@ -2862,6 +2899,38 @@ mod recorder {
             let running = start_fake(TEST, dir.path(), SLOW * 3).expect("a slow probe answers");
             assert!(started.elapsed() >= SLOW, "{:?}", started.elapsed());
             running.stop(*DAEMON_STOP_GRACE.here()).expect("it stops");
+        }
+
+        #[test]
+        fn a_run_that_could_span_midnight_is_held_until_it_has_passed() {
+            let reach = Duration::from_secs(240);
+            for (now, hold) in [
+                ("12:00:00", None),
+                ("23:55:59", None),
+                // Midnight falls on the last moment the run may last to.
+                ("23:56:00", Some(240)),
+                ("23:59:56", Some(4)),
+                ("00:00:00", None),
+            ] {
+                let at: jiff::Timestamp = format!("2026-12-25T{now}Z").parse().expect("an instant");
+                assert_eq!(
+                    midnight_hold(at.try_into().expect("a system time"), reach),
+                    hold.map(Duration::from_secs),
+                    "{now}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_run_reaches_over_its_daemons_boot_every_turn_and_the_wait_between_two() {
+            let daemon = daemon_of(&["serve"], &["probe"], &[]);
+            let second = Argv::try_from(vec![Word::Session]).expect("a word");
+            let (boot, turn) = (*DAEMON_BOOT.here(), *TURN_BUDGET.here());
+            let two = turn * 2 + Tap::LONGEST_SETTLE;
+            assert_eq!(reach(None, None), turn);
+            assert_eq!(reach(None, Some(&second)), two);
+            assert_eq!(reach(Some(&daemon), None), boot + turn);
+            assert_eq!(reach(Some(&daemon), Some(&second)), boot + two);
         }
 
         #[test]
