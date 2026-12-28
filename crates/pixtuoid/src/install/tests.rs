@@ -3378,6 +3378,38 @@ fn hermes_connect_fails_when_enabling_fails_and_leaves_the_plugin_dir_as_it_foun
     }
 }
 
+/// `hermes` runs under neither, so no connect writes there and no disconnect removes there.
+#[test]
+fn a_chosen_hermes_profile_that_is_none_is_refused_before_any_write() {
+    for chosen in ["coder", "../other"] {
+        with_fake_hosts(|fake| {
+            let hook = || Some(PathBuf::from("/fake/pixtuoid-hook"));
+            let home = fake.join("hermes-home");
+            let (profiles, other) = (home.join("profiles"), home.join("other"));
+            std::fs::create_dir(&profiles).unwrap();
+            std::fs::create_dir(&other).unwrap();
+            let others_plugin = temp_env::with_var("HERMES_HOME", Some(&other), || {
+                install_target_from(&HERMES, None, hook()).unwrap();
+                hermes_plugin()
+            });
+            std::fs::remove_file(fake.join("calls.log")).unwrap();
+
+            std::fs::write(home.join("active_profile"), chosen).unwrap();
+            for refused in [
+                install_target_from(&HERMES, None, hook()).map(drop),
+                uninstall_target(&HERMES, None).map(drop),
+            ] {
+                let e = format!("{:#}", refused.unwrap_err());
+                assert!(e.contains(chosen), "{e}");
+            }
+            assert_eq!(std::fs::read_dir(&profiles).unwrap().count(), 0);
+            assert!(has_hooks(&HERMES, Some(others_plugin)));
+            assert!(calls_of(fake, "hermes").is_empty());
+            assert!((HERMES.presence_probe)(), "Hermes itself is there");
+        });
+    }
+}
+
 /// An enable or disable that lost to another selection writer published nothing,
 /// so it is proposed again up to `SELECTION_ATTEMPTS`; past it the race is the error.
 #[test]

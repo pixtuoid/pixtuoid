@@ -90,7 +90,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
     },
     #[cfg(feature = "native")]
     native: crate::source::registry::Native {
-        root: Some(hermes_home),
+        root: Some(|| hermes_home().ok()),
         focus_probe: None,
     },
 };
@@ -106,40 +106,65 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
 ///
 /// Then the profile a bare `hermes` command would run in: a connect both writes
 /// files here and runs such commands.
-pub fn hermes_home() -> Option<PathBuf> {
+///
+/// # Errors
+///
+/// As [`HermesHomeUnresolved`] says.
+pub fn hermes_home() -> std::result::Result<PathBuf, HermesHomeUnresolved> {
     let raw = crate::platform::path_env_trimmed(HOME_ENV);
     let from_env = raw.is_some();
-    let root = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))?;
+    let root = resolve_hermes_home(raw, cfg!(windows), &|name: &str| std::env::var_os(name))
+        .ok_or(HermesHomeUnresolved::NoHome)?;
     let names_a_profile = from_env && root.parent().is_some_and(|p| p.ends_with(PROFILES_DIR));
     let dir = if names_a_profile {
         root
     } else {
-        active_profile_home(root)
+        active_profile_home(root)?
     };
     // Only the ENV branch may be blamed on HERMES_HOME. A relative DEFAULT comes
     // from another of `hermes_home_inputs`, and naming an unset var as the cause
     // sends the reader chasing the wrong one (#881 review).
-    Some(if from_env {
+    Ok(if from_env {
         crate::platform::warn_if_relative_override(HOME_ENV, dir)
     } else {
         dir
     })
 }
 
+/// Why [`hermes_home`] names none.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum HermesHomeUnresolved {
+    /// None of [`hermes_home_inputs`] is set.
+    #[error("{}", crate::platform::NO_HOME)]
+    NoHome,
+    /// The name `hermes profile use` last chose, which no profile has: a bare `hermes`
+    /// command fails on it too.
+    #[error("the chosen profile {0:?} does not exist")]
+    NoProfile(String),
+}
+
 /// `root`, or the home of the profile `hermes profile use` last chose in it, as
 /// a bare `hermes` command resolves it
 /// (<https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/main.py#L380-L400>,
 /// <https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L388-L393>).
-/// A profile that is gone gets no fallback: the connect's own `hermes` command refuses it,
-/// and says why.
-fn active_profile_home(root: PathBuf) -> PathBuf {
+fn active_profile_home(root: PathBuf) -> std::result::Result<PathBuf, HermesHomeUnresolved> {
     let chosen = std::fs::read_to_string(root.join("active_profile")).unwrap_or_default();
     let name = chosen.strip_prefix('\u{feff}').unwrap_or(&chosen);
     let name = name.trim().to_lowercase();
     if name.is_empty() || name == "default" {
-        return root;
+        return Ok(root);
     }
-    root.join(PROFILES_DIR).join(name)
+    let home = root.join(PROFILES_DIR).join(&name);
+    // Two of the checks upstream refuses a profile by, which keep a write inside one that is there
+    // (https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_cli/profiles.py#L444-L450,
+    // https://github.com/NousResearch/hermes-agent/blob/v1.0.8/hermes_constants.py#L521-L526).
+    // The connect's own `hermes` command makes the rest.
+    let is_id_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_');
+    if name.bytes().all(is_id_char) && home.is_dir() {
+        Ok(home)
+    } else {
+        Err(HermesHomeUnresolved::NoProfile(name))
+    }
 }
 
 const PROFILES_DIR: &str = "profiles";
@@ -681,11 +706,11 @@ mod tests {
         temp_env::with_vars(relative_home, || {
             let (quiet, got) = temp_env::with_var_unset("HERMES_HOME", || {
                 let mut got = None;
-                let logs = crate::test_capture::capture_logs(|| got = hermes_home());
+                let logs = crate::test_capture::capture_logs(|| got = Some(hermes_home()));
                 (logs, got)
             });
             assert!(
-                got.as_deref().is_some_and(std::path::Path::is_relative),
+                matches!(&got, Some(Ok(home)) if home.is_relative()),
                 "the fixture must reach a relative derived default, else this proves nothing: {got:?}"
             );
             assert!(
@@ -714,7 +739,7 @@ mod tests {
     fn hermes_home_strips_a_padded_env_override_like_upstream() {
         let got = temp_env::with_var("HERMES_HOME", Some("  /custom/hm  "), hermes_home);
 
-        assert_eq!(got, Some(PathBuf::from("/custom/hm")));
+        assert_eq!(got, Ok(PathBuf::from("/custom/hm")));
     }
 
     fn home(raw: Option<&str>, windows: bool, pairs: &[(&str, &str)]) -> Option<PathBuf> {
@@ -729,9 +754,11 @@ mod tests {
     fn hermes_home_is_the_active_profiles_as_a_hermes_command_resolves_it() {
         let root = tempfile::tempdir().unwrap();
         let coder = root.path().join("profiles").join("coder");
-        let at = |home: &std::path::Path| {
-            temp_env::with_var("HERMES_HOME", Some(home), hermes_home).unwrap()
-        };
+        std::fs::create_dir_all(&coder).unwrap();
+        std::fs::create_dir(root.path().join("other")).unwrap();
+        let resolved =
+            |home: &std::path::Path| temp_env::with_var("HERMES_HOME", Some(home), hermes_home);
+        let at = |home: &std::path::Path| resolved(home).unwrap();
         assert_eq!(at(root.path()), root.path(), "no profile was ever chosen");
         for (active, home) in [
             ("coder\n", coder.as_path()),
@@ -741,6 +768,11 @@ mod tests {
         ] {
             std::fs::write(root.path().join("active_profile"), active).unwrap();
             assert_eq!(at(root.path()), home, "{active:?}");
+        }
+        for none in ["gone", "../other"] {
+            std::fs::write(root.path().join("active_profile"), none).unwrap();
+            let refused = Err(HermesHomeUnresolved::NoProfile(none.to_owned()));
+            assert_eq!(resolved(root.path()), refused);
         }
         std::fs::write(root.path().join("active_profile"), "coder").unwrap();
         let work = root.path().join("profiles").join("work");

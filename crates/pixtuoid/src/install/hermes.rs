@@ -9,7 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+use pixtuoid_core::source::hermes::{HermesHomeUnresolved, hermes_home, hermes_home_inputs};
 use saphyr::{MappingOwned, ScalarOwned, YamlOwned};
 
 use crate::install::host_plugin::{self, NAME};
@@ -78,8 +79,14 @@ const PLUGIN: SentinelPlugin = SentinelPlugin {
 };
 
 fn home() -> Result<PathBuf> {
-    use pixtuoid_core::source::hermes::{hermes_home, hermes_home_inputs};
-    hermes_home().ok_or_else(|| io::home_unset("the Hermes home", &hermes_home_inputs().join("/")))
+    hermes_home().map_err(|unresolved| match unresolved {
+        HermesHomeUnresolved::NoHome => {
+            io::home_unset("the Hermes home", &hermes_home_inputs().join("/"))
+        }
+        HermesHomeUnresolved::NoProfile(chosen) => anyhow!(
+            "Hermes is set to use the profile {chosen:?}, which does not exist; choose one that does with `hermes profile use`"
+        ),
+    })
 }
 
 /// Where hermes discovers a user plugin
@@ -96,7 +103,12 @@ fn config_path() -> Result<PathBuf> {
 /// Probes the home DIR, not config.yaml: Hermes creates the home on first run but may
 /// not write config.yaml until `hermes setup`.
 pub(crate) fn detect_installed() -> bool {
-    pixtuoid_core::source::hermes::hermes_home().is_some_and(|d| d.exists())
+    match hermes_home() {
+        Ok(home) => home.exists(),
+        // Read from the home that keeps the choice.
+        Err(HermesHomeUnresolved::NoProfile(_)) => true,
+        Err(HermesHomeUnresolved::NoHome) => false,
+    }
 }
 
 /// The plugin spawns the shim by embedded path, so `_explicit` changes nothing.
