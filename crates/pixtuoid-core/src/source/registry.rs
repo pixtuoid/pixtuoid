@@ -5,7 +5,7 @@
 //! (#880/#343/#342/#195), and every path doctor checks, in the `Native` column.
 
 use crate::source::decoder::DecodeResult as Result;
-#[cfg(feature = "native")]
+#[cfg(all(feature = "native", feature = "harness"))]
 use crate::source::decoder::TailActivity;
 #[cfg(feature = "native")]
 use crate::source::first_sight::HeadLabel;
@@ -322,9 +322,8 @@ pub(crate) struct Transcript {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusChannel {
     /// The shim RESOLVES the CLI's pid into `_pid` by walking past the runner's
-    /// interposed shell (`pixtuoid-hook`'s `cli_pid`) — a `cmd /C` on Windows, a
-    /// `$SHELL -c` wrapper on Unix, which need NOT exec-replace itself with the
-    /// shim (#896). How far to trust the resolved pid is the [`Corroboration`].
+    /// interposed shell (`pixtuoid-hook`'s `cli_pid`), which need NOT exec-replace itself
+    /// with the shim (#896). How far to trust the resolved pid is the [`Corroboration`].
     ShimStamp(Corroboration),
     /// The source's own runtime stamps `_pid` — cross-platform, and survives
     /// even where the shim sends nothing.
@@ -512,6 +511,13 @@ impl SourceDescriptor {
         self.native.focus_probe.as_ref().filter(|_| cfg!(unix))
     }
 
+    /// Whether this source has a root, so that a `None` from
+    /// [`crate::source::resolved_source_root`] means its home didn't resolve.
+    #[cfg(feature = "native")]
+    pub fn has_root(&self) -> bool {
+        self.native.root.is_some()
+    }
+
     /// The hook-decoding spec (`None` for a daemon and for a transcript-only
     /// agent). `decode_hook_payload` already defaults a missing spec.
     pub fn hook(&self) -> Option<&HookDecoding> {
@@ -650,8 +656,9 @@ pub(crate) fn transcript_for(source: &str) -> Option<&'static Transcript> {
 }
 
 /// What `source`'s own recency reader makes of a transcript `tail`; `Unknown` for
-/// a source with none.
-#[cfg(feature = "native")]
+/// a source with none. Only under `harness`, so in a shipped build the watcher is the
+/// field's one reader, and dropping it there is an unread-field warning.
+#[cfg(all(feature = "native", feature = "harness"))]
 pub fn tail_activity(source: &str, tail: &[u8]) -> TailActivity {
     transcript_for(source)
         .and_then(|row| row.native.activity_recency)

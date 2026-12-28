@@ -85,8 +85,11 @@ pub(crate) const NATIVE: Native = Native {
     }),
 };
 
+/// The directory under [`codex_home`] that holds Codex's rollouts.
+const SESSIONS_DIR: &str = "sessions";
+
 fn sessions_root() -> std::result::Result<PathBuf, CodexHomeUnresolved> {
-    Ok(codex_home()?.join(super::SESSIONS_DIR))
+    Ok(codex_home()?.join(SESSIONS_DIR))
 }
 
 fn probe_paths() -> std::result::Result<Vec<PathBuf>, &'static str> {

@@ -189,14 +189,10 @@ fn open_rotated(path: &Path) -> std::io::Result<std::fs::File> {
         return Ok(file);
     }
     drop(file);
-    // APPEND ".old" rather than with_extension: a custom $PIXTUOID_LOG like
-    // app.log must rotate to app.log.old (not clobber a sibling app.old), and a
-    // path already ending in .old must not rename onto itself. OsString
-    // concatenation, not format!/display(): display() is lossy on non-UTF-8
-    // paths, and a U+FFFD-mangled target would silently break the rotation.
-    let mut old = path.as_os_str().to_os_string();
-    old.push(".old");
-    let _ = std::fs::rename(path, &old);
+    // An ADDED extension: a custom $PIXTUOID_LOG like app.log must rotate to
+    // app.log.old (not clobber a sibling app.old), and a path already ending in
+    // .old must not rename onto itself.
+    let _ = std::fs::rename(path, path.with_added_extension("old"));
     open_private_append(path, OpenOptions::new())
 }
 

@@ -47,6 +47,7 @@ export default function ManageSources() {
       } else {
         toast.style = Toast.Style.Success;
         toast.title = `${item.display_name} — ${row.outcome}`;
+        toast.message = row.notes?.join(" · ");
       }
     } catch (e) {
       toast.style = Toast.Style.Failure;
@@ -107,11 +108,10 @@ function ErrorView({ error, onRetry }: { error: Error; onRetry: () => void }) {
         description={notFound ? "Set the binary path in preferences, or install pixtuoid." : error.message}
         actions={
           <ActionPanel>
-            {notFound ? (
+            {notFound && (
               <Action title="Open Extension Preferences" icon={Icon.Gear} onAction={openExtensionPreferences} />
-            ) : (
-              <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={onRetry} />
             )}
+            <Action title="Try Again" icon={Icon.ArrowClockwise} onAction={onRetry} />
             <Action.OpenInBrowser icon={Icon.Globe} title="Installation Docs" url={INSTALL_URL} />
           </ActionPanel>
         }
