@@ -14,6 +14,8 @@
 use std::path::Path;
 use std::str::Utf8Error;
 
+use serde_json::Value;
+
 #[cfg(any(feature = "native", feature = "harness"))]
 use crate::source::decoder::{PathClassifier, PathKind};
 
@@ -83,6 +85,12 @@ pub(crate) fn lines(span: &[u8]) -> impl Iterator<Item = Result<&str, Utf8Error>
     span.split(|b| *b == b'\n')
         .filter(|l| !l.is_empty())
         .map(std::str::from_utf8)
+}
+
+/// The record on each of `head`'s whole lines, `None` for one that does not
+/// parse: what a source's head filter judges.
+pub(crate) fn records(head: &[u8]) -> impl Iterator<Item = Option<Value>> {
+    lines(whole(head)).map(|line| serde_json::from_str(line.ok()?).ok())
 }
 
 /// Where `window`'s first whole line begins: at 0 when it was read from its

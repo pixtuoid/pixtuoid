@@ -10,7 +10,7 @@ use serde_json::{Number, Value};
 
 use super::{DEFAULT_NOW_EPOCH_SECS, DRIVEN_DESKS, Drive, Driven, WireBody, WireLine};
 use crate::remote::{self, Answer, Ask, Hello, PairLink, RemoteOffice, Reply};
-use crate::source::admit::{kind_of, lines, whole};
+use crate::source::admit::{kind_of, records};
 use crate::source::decoder::{HeadVerdict, PathKind};
 use crate::source::registry;
 #[cfg(feature = "native")]
@@ -74,10 +74,7 @@ fn transcribed(bytes: &[u8]) -> Option<Driven> {
         return None;
     }
     let drive = Drive::transcript_at(source, Path::new(path))?.seeded();
-    let parsed: Vec<Value> = lines(whole(body))
-        .filter_map(Result::ok)
-        .filter_map(|line| serde_json::from_str(line).ok())
-        .collect();
+    let parsed: Vec<Value> = records(body).flatten().collect();
     for line in &parsed {
         let _ = (row.cwd_extractor)(line);
         let _ = row.parent_extractor.map(|extract| extract(line));
