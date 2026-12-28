@@ -214,7 +214,7 @@ fn render_plugin(hook_path: &str) -> Result<String> {
 }
 
 /// OpenClaw's config-include key
-/// (<https://github.com/openclaw/openclaw/blob/v2026.11.3/src/config/includes.ts#L25>): its
+/// (<https://github.com/openclaw/openclaw/blob/v2026.12.20/src/config/includes.ts#L16>): its
 /// presence means the EFFECTIVE `plugins` block may not be the one in this document.
 const INCLUDE_KEY: &str = "$include";
 
