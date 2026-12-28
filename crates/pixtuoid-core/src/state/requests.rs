@@ -1,8 +1,8 @@
 //! The agents' open user-action requests (a slot's `RequiresAction`), a record
-//! for each raise, with the two rules every event meets them through: which of
-//! the call ledger's pending calls a raise holds on (the call it names, its
-//! tool's, or the sole one by deduction), and `answered_by`, which event answers
-//! it.
+//! for each raise but a repeat that names nothing, with the two rules every event
+//! meets them through: which of the call ledger's pending calls a raise holds on
+//! (the call it names, its tool's, or the sole one by deduction), and
+//! `answered_by`, which event answers it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
