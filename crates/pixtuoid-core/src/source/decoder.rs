@@ -847,7 +847,7 @@ pub(crate) fn shared_hook_arms(
                 tool_name: tool_name.clone(),
                 turn: None,
             });
-            let tool = tool_name.as_deref().unwrap_or(UNNAMED_TOOL);
+            let tool = tool_name.as_deref().unwrap_or_default();
             let keys = RequestKeys::ended_by(tool_use_id.as_deref());
             let wait = asked(source, agent_id, tool, keys, None);
             let mut evs = vec![hook_identity(agent_id, source, session_id, obj)];
@@ -1043,8 +1043,10 @@ pub(crate) fn approved(
 
 /// The format-agnostic Generic-tool detail, shared by every source's
 /// `*_tool_detail` so the cap policy can't drift between them: `tool` is capped
-/// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`].
+/// at [`MAX_DECODED_FIELD_CHARS`], `target` at [`MAX_TOOL_TARGET_CHARS`]. A
+/// blank `tool`, what a decoder passes for a missing one, reads [`UNNAMED_TOOL`].
 pub(crate) fn generic_tool_detail(tool: &str, target: Option<&str>) -> ToolDetail {
+    let tool = non_blank(tool).unwrap_or(UNNAMED_TOOL);
     ToolDetail::Generic {
         tool: ellipsize(tool, MAX_DECODED_FIELD_CHARS).into(),
         target: target
@@ -1934,6 +1936,13 @@ mod tests {
             let part = part.expect("both parts are given");
             assert_eq!(part.chars().count(), cap + 1);
             assert!(part.ends_with(ELLIPSIS));
+        }
+    }
+
+    #[test]
+    fn a_tool_whose_line_gives_no_name_or_a_blank_one_reads_as_a_question_mark() {
+        for name in ["", " "] {
+            assert_eq!(generic_tool_detail(name, None).tool(), "?", "{name:?}");
         }
     }
 

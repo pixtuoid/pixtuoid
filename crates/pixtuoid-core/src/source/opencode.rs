@@ -33,8 +33,7 @@ use serde_json::{Map, Value};
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, UNNAMED_TOOL, ellipsize, generic_tool_detail,
-    required,
+    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, ellipsize, generic_tool_detail, required,
 };
 use crate::source::registry::{
     ChildEndInference, Envelope, FocusChannel, HookDecoding, SessionField, SourceCaps,
@@ -299,8 +298,7 @@ fn tool_started(
     at: Option<&str>,
 ) -> Result<Vec<AgentEvent>> {
     let (agent_id, session_id) = session(hook)?;
-    let name =
-        required(SOURCE_NAME, TOOL_STARTED, "name", |k| field(data, k)).unwrap_or(UNNAMED_TOOL);
+    let name = required(SOURCE_NAME, TOOL_STARTED, "name", |k| field(data, k)).unwrap_or_default();
     Ok(vec![
         identity(agent_id, session_id, at),
         AgentEvent::ToolUseStart {

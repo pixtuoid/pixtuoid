@@ -980,7 +980,7 @@ fn tool_run(
             _ => None,
         })
         .collect();
-    if (started.iter()).all(|d| d.tool().trim().is_empty() || d.tool() == UNNAMED_TOOL) {
+    if (started.iter()).all(|d| d.tool() == UNNAMED_TOOL) {
         findings.push((
             Label::Fail,
             "no tool start decoded with a detail naming the tool".into(),
@@ -1560,7 +1560,7 @@ fn canonical(p: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use crate::harness::{CaptureRecord, ProcessExit, ServerStop};
-    use crate::source::decoder::FORWARDED_AT_STAMP;
+    use crate::source::decoder::{FORWARDED_AT_STAMP, generic_tool_detail};
 
     const RECORDED_WORKSPACE: &str = "/private/tmp/pixtuoid-capture/proj";
 
@@ -3235,9 +3235,10 @@ mod tests {
     #[test]
     fn a_tool_run_of_any_name_whose_tool_has_no_name_fails() {
         let agent_id = AgentId::from_parts("grok", "session");
-        for (tool, named) in [("hermetic__probe", true), ("", false), ("?", false)] {
+        for (tool, named) in [("hermetic__probe", true), ("", false)] {
+            let detail = generic_tool_detail(tool, None);
             let events = [
-                AgentEvent::tool_use_start(agent_id, Some("call_1".into()), Some(tool.into())),
+                AgentEvent::tool_use_start(agent_id, Some("call_1".into()), Some(detail)),
                 AgentEvent::turn_end(agent_id),
             ];
             let mut findings = Vec::new();

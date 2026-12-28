@@ -275,8 +275,8 @@ pub(crate) fn decode_copilot_line(
             else {
                 return vec![];
             };
-            let tool_name =
-                required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k)).unwrap_or("");
+            let tool_name = required(source, TOOL_EXECUTION_START, "toolName", |k| str_at(d, k))
+                .unwrap_or_default();
             let detail = copilot_tool_detail(tool_name, d.get("arguments"));
             let mut evs = vec![AgentEvent::ToolUseStart {
                 agent_id: acting,
@@ -1013,7 +1013,7 @@ mod tests {
             ] => {
                 assert_eq!(*agent_id, root());
                 assert_eq!(tool_use_id.as_deref(), Some("tc1"));
-                assert!(!d.is_task(), "an empty tool name is NOT the task dispatch");
+                assert_eq!(d.tool(), "?");
             }
             other => panic!("expected one ToolUseStart, got {other:?}"),
         }

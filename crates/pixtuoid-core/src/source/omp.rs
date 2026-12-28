@@ -890,7 +890,7 @@ pub fn decode_omp_line(transcript_path: &str, source: &str, v: Value) -> Vec<Age
                         };
                         let name =
                             required(source, BLOCK_TOOL_CALL, "name", |k| b.get(k)?.as_str())
-                                .unwrap_or("");
+                                .unwrap_or_default();
                         out.push(AgentEvent::ToolUseStart {
                             agent_id: acting,
                             tool_use_id: Some(id.to_string()),
@@ -990,7 +990,8 @@ fn omp_approval(
         let data = entry.get("data")?.as_object()?;
         Some((data, data.get(k)?.as_str()?))
     })?;
-    let tool = || required(source, record, "toolName", |k| data.get(k)?.as_str()).unwrap_or("");
+    let tool =
+        || required(source, record, "toolName", |k| data.get(k)?.as_str()).unwrap_or_default();
     if record == TOOL_APPROVAL_REQUESTED {
         return Some(AgentEvent::user_action_request(
             acting,
@@ -1901,7 +1902,7 @@ mod tests {
                 },
             ] => {
                 assert_eq!(tool_use_id.as_deref(), Some("t6"));
-                assert!(!d.is_task());
+                assert_eq!(d.tool(), "?");
             }
             other => panic!("expected one ToolUseStart, got {other:?}"),
         });

@@ -5,8 +5,8 @@ use std::path::Path;
 use crate::AgentId;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    PathKind, TargetKey, UNNAMED_TOOL, asked, extract_top_level_cwd, first_target,
-    generic_tool_detail, non_empty, required,
+    PathKind, TargetKey, asked, extract_top_level_cwd, first_target, generic_tool_detail,
+    non_empty, required,
 };
 use crate::source::registry::{
     ChildEndInference, Corroboration, Envelope, FocusChannel, HookDecoding, HookObject,
@@ -152,7 +152,7 @@ pub fn decode_ag_line(transcript_path: &str, source: &str, v: Value) -> Vec<Agen
                     continue;
                 };
                 let name = required(SOURCE_NAME, step_type, "name", |k| tc_obj.get(k)?.as_str())
-                    .unwrap_or(UNNAMED_TOOL);
+                    .unwrap_or_default();
                 let args = tc_obj.get("args");
                 out.extend(decode_ag_tool_call(
                     agent_id,
@@ -271,7 +271,7 @@ pub(crate) fn decode_ag_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
             let tool = required(SOURCE_NAME, event, "toolCall", |k| obj.get(k));
             let name = tool
                 .and_then(|t| required(SOURCE_NAME, event, "name", |k| t.get(k)?.as_str()))
-                .unwrap_or(UNNAMED_TOOL);
+                .unwrap_or_default();
             let args = tool.and_then(|t| t.get("args"));
             let mut evs = vec![identity()];
             evs.extend(decode_ag_tool_call(agent_id, name, args, tool_use_id));

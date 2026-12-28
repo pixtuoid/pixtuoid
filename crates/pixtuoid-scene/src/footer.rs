@@ -187,10 +187,7 @@ pub(crate) fn footer_tool_tally(scene: &SceneState) -> Vec<ToolTally> {
         if let ActivityState::Running {
             item: Some(ToolUse { detail, kind, .. }),
         } = &slot.state
-            && let Some(tool) = detail
-                .as_ref()
-                .map(ToolDetail::tool)
-                .filter(|t| !t.is_empty())
+            && let Some(tool) = detail.as_ref().map(ToolDetail::tool)
         {
             tool_counts.entry(tool.to_string()).or_insert((*kind, 0)).1 += 1;
         }
@@ -609,21 +606,6 @@ mod tests {
                 keys_alert: KEYS_ALERT,
             },
         }
-    }
-
-    #[test]
-    fn tool_tally_skips_a_tool_with_no_name() {
-        let mut scene = SceneState::uniform(16);
-        let slot = running_slot("/p/lead.jsonl", "", ToolKind::Other);
-        scene.agents.insert(slot.agent_id, slot);
-        let tools = footer_tool_tally(&scene);
-        assert!(tools.is_empty(), "an empty name yields no tool: {tools:?}");
-        let line = build_footer(&inputs(&scene, &tools, false, None, None), 200).text();
-        assert!(!line.contains('\u{00d7}'), "no × tool count: {line}");
-        assert!(
-            line.contains("\u{25cf}1 R"),
-            "running rung still shows: {line}"
-        );
     }
 
     #[test]

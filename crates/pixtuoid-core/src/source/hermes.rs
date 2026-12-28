@@ -30,7 +30,7 @@ use crate::AgentId;
 use crate::platform::python;
 use crate::source::decoder::Hook;
 use crate::source::decoder::{
-    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, TARGET_KEYS, UNNAMED_TOOL, asked, ellipsize,
+    DecodeResult as Result, MAX_DECODED_FIELD_CHARS, TARGET_KEYS, asked, ellipsize,
     generic_keyed_detail, non_empty, required, required_or_err,
 };
 use crate::source::registry::{
@@ -291,8 +291,8 @@ pub(crate) fn decode_hermes_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<A
     let mut evs = match event {
         ON_SESSION_START => vec![start(None)],
         PRE_TOOL_CALL => {
-            let tool = required(SOURCE_NAME, event, "tool_name", |k| field(obj, k))
-                .unwrap_or(UNNAMED_TOOL);
+            let tool =
+                required(SOURCE_NAME, event, "tool_name", |k| field(obj, k)).unwrap_or_default();
             let call = tool_use_id();
             let keys = RequestKeys::ended_by(call.as_deref());
             let wait = asked(SOURCE_NAME, agent_id, tool, keys, None);

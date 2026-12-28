@@ -480,7 +480,7 @@ fn codex_tool_start(
     payload: Option<&Map<String, Value>>,
 ) -> AgentEvent {
     let field = |k: &str| payload.and_then(|p| p.get(k)).and_then(Value::as_str);
-    let name = required(SOURCE_NAME, inner, "name", field).unwrap_or("tool");
+    let name = required(SOURCE_NAME, inner, "name", field).unwrap_or_default();
     let tool_use_id = required(SOURCE_NAME, inner, CALL_ID, |k| {
         payload.and_then(|p| non_empty(p, k))
     })
@@ -1434,7 +1434,7 @@ mod tests {
     }
 
     #[test]
-    fn function_call_without_name_falls_back_to_tool_label() {
+    fn function_call_without_name_falls_back_to_a_question_mark() {
         let out = ev(json!({
             "type": "response_item",
             "payload": { "type": "function_call", "arguments": r#"{"cmd":"ls"}"# }
@@ -1444,7 +1444,7 @@ mod tests {
                 AgentEvent::ToolUseStart {
                     detail: Some(d), ..
                 },
-            ] => assert_eq!(d.display(), "tool"),
+            ] => assert_eq!(d.display(), "?"),
             other => panic!("expected one Generic-detail ToolUseStart, got {other:?}"),
         }
     }

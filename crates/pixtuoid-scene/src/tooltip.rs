@@ -280,10 +280,8 @@ pub fn agent(office: &SceneState, id: AgentId, now: SystemTime) -> Option<Toolti
                 }),
         } = &agent.state
         {
-            if !d.tool().is_empty() {
-                state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
-                state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
-            }
+            state.push(TipSpan::new(" \u{b7} ", TipTone::Plain));
+            state.push(TipSpan::new(d.tool(), TipTone::Tool(*tool_kind)));
             detail = d.target().map(detail_line);
         } else if let ActivityState::RequiresAction {
             reason: Some(reason),
