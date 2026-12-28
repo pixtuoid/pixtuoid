@@ -1321,6 +1321,47 @@ fn stale_sweep_spares_grandchild_under_a_requires_action_ancestor() {
     );
 }
 
+/// opencode's `subagent` call returns at launch and its lead ends its turn
+/// (`opencode/fixtures/subagent-hermetic`), so the lead idles on the short window
+/// while its child may be silent inside one long command.
+#[test]
+fn an_idle_lead_stays_while_its_subagent_works() {
+    use pixtuoid_core::state::reducer::{STALE_SHORT_IDLE_TIMEOUT, STALE_TOOL_TIMEOUT};
+    let mut scene = SceneState::uniform(4);
+    let mut r = Reducer::new();
+    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    let (lead, child) = delegating_pair_on(&mut r, &mut scene, "silent-step", t0, "opencode");
+    let called = t0 + Duration::from_secs(1);
+    tool_use_start(
+        &mut r,
+        &mut scene,
+        child,
+        Some("call_1"),
+        Some("shell"),
+        called,
+        Transport::Hook,
+    );
+    let leaving =
+        |scene: &SceneState| [lead, child].map(|id| scene.agents[&id].exiting_at.is_some());
+
+    let lead_stale = called + STALE_SHORT_IDLE_TIMEOUT + Duration::from_secs(1);
+    sweep_through(&mut r, &mut scene, called, lead_stale);
+    assert_eq!(leaving(&scene), [false, false], "[lead, child]: at work");
+    let window_end = called + STALE_TOOL_TIMEOUT;
+    sweep_through(&mut r, &mut scene, lead_stale, window_end);
+    assert_eq!(
+        leaving(&scene),
+        [false, false],
+        "[lead, child]: at its edge"
+    );
+    r.tick(&mut scene, window_end + Duration::from_secs(1));
+    assert_eq!(
+        leaving(&scene),
+        [true, true],
+        "[lead, child]: a child silent past its own window holds no lead"
+    );
+}
+
 #[test]
 fn reasonix_delegating_slot_survives_the_tool_timeout() {
     use pixtuoid_core::source::ToolDetail;

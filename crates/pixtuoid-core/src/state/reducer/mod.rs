@@ -1675,13 +1675,21 @@ impl Reducer {
     fn sweep_stale(&mut self, scene: &mut SceneState, now: SystemTime) {
         let agents = &scene.agents;
         let tree = scope::ScopeTree::of(agents);
+        let silence = |slot: &AgentSlot| {
+            now.duration_since(slot.last_event_at)
+                .unwrap_or(Duration::ZERO)
+        };
         let requires_action =
             |slot: &AgentSlot| matches!(slot.state, ActivityState::RequiresAction { .. });
-        // A node gated by a `RequiresAction` relative is blocked with it, not dead: a
-        // subagent under a requires-action parent (its own permission event can land
-        // there, leaving it Running), or a parent over a requires-action subagent.
+        // A subagent under a requires-action parent is blocked with it, not dead:
+        // its own permission event can land there, leaving it Running.
         let under_requires_action = tree.descendants_of(requires_action);
-        let over_requires_action = tree.ancestors_of(requires_action);
+        // A parent lives while a subagent waits or works inside its own window: one
+        // that ended its turn over a background child may idle on a shorter one. An
+        // idle subagent holds nobody, or a rename of it would keep a dead parent.
+        let over_live = tree.ancestors_of(|slot| {
+            !matches!(slot.state, ActivityState::Idle) && silence(slot) <= stale_threshold(slot)
+        });
         // A vouched ancestor's DELEGATED subtree inherits it: the probe
         // never vouches subagent ids, and a parked parent reads Running.
         let under_vouched_delegation = tree.descendants_of(|a| {
@@ -1693,10 +1701,10 @@ impl Reducer {
             .filter(|slot| slot.exiting_at.is_none())
             .filter_map(|slot| {
                 let id = slot.agent_id;
-                // A requires-action descendant never exempts a requires-action node, so a
-                // requires-action pair can't exempt each other (#238).
+                // No descendant exempts a requires-action node, so a requires-action
+                // pair can't exempt each other (#238).
                 if under_requires_action.contains(&id)
-                    || (!requires_action(slot) && over_requires_action.contains(&id))
+                    || (!requires_action(slot) && over_live.contains(&id))
                 {
                     return None;
                 }
@@ -1705,9 +1713,7 @@ impl Reducer {
                 if self.corr.vouch_fresh(&id, now) || under_vouched_delegation.contains(&id) {
                     return None;
                 }
-                let age = now
-                    .duration_since(slot.last_event_at)
-                    .unwrap_or(Duration::ZERO);
+                let age = silence(slot);
                 let threshold = stale_threshold(slot);
                 if age <= threshold {
                     return None;
