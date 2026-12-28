@@ -2,11 +2,11 @@
   "origin": "recorded",
   "cli": "codex",
   "version": "codex-cli 0.180.0",
-  "captured": "2026-12-26",
+  "captured": "2026-12-28",
   "command": "just hermetic --record codex",
   "deidentified": {
     "method": "decoder-allowlist",
-    "blanked": 178
+    "blanked": 176
   },
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/two-turn.json",
@@ -29,7 +29,7 @@
     }
   },
   "sentinel_reads": {
-    "rollout-2026-12-26T15-08-40-01a2b2e5-95d5-7c53-ad45-6334e0ea3fa5.jsonl": [
+    "rollout-2026-12-28T06-09-28-01a2bcfc-1aa5-78a1-8074-04339f1b35f2.jsonl": [
       "13:/payload/info/last_token_usage/cached_input_tokens",
       "14:/payload/info/last_token_usage/cached_input_tokens",
       "6:/payload/info/last_token_usage/cached_input_tokens",

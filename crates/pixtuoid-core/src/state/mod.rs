@@ -161,7 +161,8 @@ pub enum ActivityState {
     },
     /// Blocked on a permission/input prompt.
     RequiresAction {
-        /// Why the agent requires action (the prompt reason), when the wire gave one.
+        /// Why the agent requires action, as its newest open request
+        /// ([`UserActionRequest`](crate::AgentEvent::UserActionRequest)) gives it.
         #[serde(with = "opt_arc_str_serde")]
         reason: Option<Arc<str>>,
     },

@@ -1620,14 +1620,14 @@ fn an_open_turn_showing_no_item_keeps_the_longer_of_the_tool_and_idle_windows() 
     );
 }
 
-/// The turn axis over one agent's `Seq` stream, as `step` checks it after
-/// each event.
+/// The turn axis, and the slot's wait, over one agent's `Seq` stream, as `step`
+/// checks them after each event.
 mod turn_property {
     use std::time::{Duration, SystemTime};
 
     use proptest::prelude::*;
 
-    use crate::source::{AgentEvent, RequestKeys, ToolDetail, Transport};
+    use crate::source::{AgentEvent, RequestKeys, Resolution, ToolDetail, Transport};
     use crate::state::turns::SeqOracle;
     use crate::state::{ActivityState, TurnKey};
     use crate::{AgentId, Reducer, SceneState};
@@ -1648,6 +1648,7 @@ mod turn_property {
         ToolEnd(u8),
         Task(u8),
         Raise { call: Option<u8>, turn: Option<u64> },
+        Approve(u8),
     }
 
     impl Ev {
@@ -1680,13 +1681,17 @@ mod turn_property {
                 },
                 Ev::Raise { call: c, turn } => AgentEvent::user_action_request(
                     id(),
-                    Some("permission".into()),
+                    Some(format!("{self:?}")),
                     RequestKeys {
                         tool_use_id: c.as_ref().map(call),
                         turn: turn.map(TurnKey::Seq),
                         ..RequestKeys::default()
                     },
                 ),
+                Ev::Approve(c) => AgentEvent::UserActionResolved {
+                    agent_id: id(),
+                    by: Resolution::Approved(call(c)),
+                },
             }
         }
     }
@@ -1717,7 +1722,8 @@ mod turn_property {
         (r, scene)
     }
 
-    /// Apply `ev` as the `n`th event and check the property after it.
+    /// Apply `ev` as the `n`th event, then check the turn axis, and that the slot
+    /// waits, and says why, as its requests do.
     pub(super) fn step(
         r: &mut Reducer,
         scene: &mut SceneState,
@@ -1737,6 +1743,16 @@ mod turn_property {
         if open.is_some() && *state == ActivityState::Idle {
             return Err(format!("after {ev:?}: Idle with turn {open:?} open"));
         }
+        let requests = &r.corr.action_requests;
+        let waits = (requests.contains(&id())).then(|| ActivityState::RequiresAction {
+            reason: requests.reason(&id()),
+        });
+        let shown = matches!(state, ActivityState::RequiresAction { .. }).then(|| state.clone());
+        if shown != waits {
+            return Err(format!(
+                "after {ev:?}: {state:?}, its requests say {waits:?}"
+            ));
+        }
         if open != oracle.open() {
             return Err(format!(
                 "after {ev:?}: turn {open:?} open, the stream's newest unended start is {:?}",
@@ -1754,6 +1770,7 @@ mod turn_property {
             call.clone().prop_map(Ev::Tool),
             call.clone().prop_map(Ev::ToolEnd),
             call.clone().prop_map(Ev::Task),
+            call.clone().prop_map(Ev::Approve),
             (proptest::option::of(call), proptest::option::of(0u64..5))
                 .prop_map(|(call, turn)| Ev::Raise { call, turn }),
         ]
