@@ -773,6 +773,7 @@ fn probe_terminal_caps(
 fn collect_roots() -> Vec<RootStatus> {
     registry::REGISTRY
         .iter()
+        .filter(|d| d.has_root())
         .filter_map(|d| {
             let env = d
                 .home_env
@@ -2447,6 +2448,14 @@ mod tests {
             !row.contains("$HERMES_HOME"),
             "the variable is right: {row}"
         );
+    }
+
+    #[test]
+    fn a_source_with_no_root_has_no_root_row_when_its_home_resolves_to_none() {
+        let unset =
+            ["REASONIX_HOME", "HOME", "USERPROFILE", "APPDATA"].map(|var| (var, None::<&str>));
+        let roots = temp_env::with_vars(unset, collect_roots);
+        assert!(roots.iter().all(|r| r.source != "reasonix"));
     }
 
     #[test]
