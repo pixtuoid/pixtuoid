@@ -559,9 +559,6 @@ pub fn codex_home_inputs() -> Vec<&'static str> {
         .collect()
 }
 
-/// The directory under [`codex_home`] that holds Codex's rollouts.
-pub const SESSIONS_DIR: &str = "sessions";
-
 /// Why [`codex_home`] names none: each is an error of codex's own.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 #[error("{}", self.reason())]

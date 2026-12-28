@@ -362,9 +362,10 @@ fn connection_panel_connected_without_config_path_shows_connected() {
     );
     r.render(&scene, t0()).unwrap();
     let text = frame_text(r.frame_buffer());
-    assert!(
-        text.contains("connected"),
-        "connected fallback detail missing:\n{text}"
+    assert_eq!(
+        text.matches("connected").count(),
+        2,
+        "the row and its detail line:\n{text}"
     );
     assert!(
         !text.contains("installed at"),

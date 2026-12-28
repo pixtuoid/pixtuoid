@@ -219,11 +219,17 @@ pub(crate) fn merge_uninstall(content: &str) -> Result<MergeOutcome> {
         let Some(hooks) = doc.get_mut("hooks").and_then(merge::open_toml_table) else {
             return Ok(());
         };
-        if let Some(entries) = hooks.get_mut("hooks").and_then(merge::open_toml_tables) {
-            entries.retain(|entry| !merge::is_toml_managed(entry));
-            if entries.is_empty() {
-                hooks.remove("hooks");
-            }
+        let Some(entries) = hooks.get_mut("hooks").and_then(merge::open_toml_tables) else {
+            return Ok(());
+        };
+        let before = entries.len();
+        entries.retain(|entry| !merge::is_toml_managed(entry));
+        // With no entry of ours, the rest of the table says nothing of who wrote it.
+        if entries.len() == before {
+            return Ok(());
+        }
+        if entries.is_empty() {
+            hooks.remove("hooks");
         }
         // A [hooks] table that is empty, or holds only the `enabled = true` a fresh
         // install writes, was ours — drop it. Install never writes `enabled = false`,
@@ -291,7 +297,7 @@ pub(crate) fn verify_schema(content: &str) -> crate::install::verify::SchemaPars
             None => missing.push(ev),
         }
     }
-    let mut parse = assemble(&missing, !entries.is_empty(), shim, vec![]);
+    let mut parse = assemble(&missing, shim, vec![]);
     // The merge keeps the user's own switch (`merge_install`).
     if hooks
         .and_then(|h| h.get("enabled"))
@@ -652,21 +658,15 @@ command = "echo hi"
 
     #[test]
     fn uninstall_removes_only_managed_entries() {
-        let user = r#"
-[hooks]
-enabled = true
-
-[[hooks.hooks]]
-event = "session_start"
-command = "echo hi"
-"#;
-        let installed = merge_install(user, BASE).unwrap();
-        let cleaned = merge_uninstall(&installed.content).unwrap();
-        assert!(cleaned.changed);
-        let v = parse(&cleaned.content);
-        let arr = v["hooks"]["hooks"].as_array().unwrap();
-        assert_eq!(arr.len(), 1, "only the user's own hook remains");
-        assert_eq!(arr[0]["command"].as_str(), Some("echo hi"));
+        for user in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n",
+            "[hooks]\nenabled = true\ndefault_timeout_secs = 30\n",
+        ] {
+            let installed = merge_install(user, BASE).unwrap();
+            let cleaned = merge_uninstall(&installed.content).unwrap();
+            assert!(cleaned.changed);
+            assert_eq!(parse(&cleaned.content), parse(user));
+        }
     }
 
     #[test]
@@ -682,9 +682,13 @@ command = "echo hi"
 
     #[test]
     fn uninstall_no_managed_hooks_is_a_no_op() {
-        let user = "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n";
-        let out = merge_uninstall(user).unwrap();
-        assert!(!out.changed, "no managed entries → semantic no-op");
+        for user in [
+            "[hooks]\nenabled = true\n\n[[hooks.hooks]]\nevent = \"session_start\"\ncommand = \"echo hi\"\n",
+            "[hooks]\nenabled = true\n",
+            "[hooks]\n",
+        ] {
+            assert!(!merge_uninstall(user).unwrap().changed, "{user}");
+        }
     }
 
     #[test]
@@ -739,8 +743,8 @@ command = "echo hi"
         assert_eq!(
             res.issues,
             [format!(
-                "missing hook entries for: {} (an older pixtuoid install, or an upstream \
-                 config-schema change, orphaned them)",
+                "missing hook entries after a hand edit, an older pixtuoid install or an upstream \
+                 config-schema change: {}",
                 absent.join(", ")
             )]
         );
@@ -803,13 +807,12 @@ command = "echo hi"
     }
 
     #[test]
-    fn codewhale_events_pins_the_exact_registered_set() {
-        // The pinned bool is `env_mode`: flipping one silently changes whether
-        // `--event <name>` is baked into the installed command.
-        crate::install::assert_event_roster(
-            "CODEWHALE_EVENTS",
+    fn each_codewhale_event_keeps_its_env_mode() {
+        // Flipping one silently changes whether `--event <name>` is baked into the
+        // installed command.
+        assert_eq!(
             CODEWHALE_EVENTS,
-            &[
+            [
                 ("session_start", true),
                 ("message_submit", true),
                 ("tool_call_before", true),
@@ -820,7 +823,7 @@ command = "echo hi"
                 ("session_end", true),
                 ("subagent_spawn", false),
                 ("subagent_complete", false),
-            ],
+            ]
         );
     }
 }

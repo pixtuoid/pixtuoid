@@ -423,7 +423,7 @@ pub fn lifeline(dir: &Path) -> std::io::Result<(std::io::PipeReader, std::io::Pi
 
         let at = Endpoint::in_dir(dir, "lifeline");
         let name = nul_terminated(at.path().as_os_str());
-        let sd = crate::source::hook::owner_only()?;
+        let sd = crate::source::hook::our_user_only()?;
         // SAFETY: `name` is NUL-terminated, and it and `sd` outlive the call,
         // which copies the descriptor onto the pipe.
         let ours = unsafe {
@@ -826,11 +826,11 @@ mod tests {
     /// the daemon.
     #[cfg(all(windows, feature = "native"))]
     #[test]
-    fn a_lifeline_is_owner_only() {
+    fn a_lifeline_is_for_our_user_only() {
         use std::os::windows::io::AsRawHandle;
         let d = tempfile::tempdir().expect("tempdir");
         let (_theirs, ours) = lifeline(d.path()).expect("lifeline");
-        crate::win32::test_support::assert_owner_only(ours.as_raw_handle());
+        crate::source::hook::assert_our_user_only(ours.as_raw_handle());
     }
 
     /// A file under each home a recording's sandbox sets, read by the identity

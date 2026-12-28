@@ -12,8 +12,9 @@ the Store review rejects an extension folder that ships an `AGENTS.md`
 
 ## What it is
 
-- A shell over the CLI that does not bundle the binary: it resolves it through
-  the login shell's `$PATH` and a `binaryPath` preference.
+- A shell over the CLI that does not bundle the binary: it runs the binary the
+  `binaryPath` preference names, else the one on the user's shell's `$PATH`,
+  and runs it with that `PATH`.
 - `raycast/src/pixtuoid.ts` is the CLI bridge; `raycast/src/manage-sources.tsx`
   and `raycast/src/start-floating.tsx` are the command UIs.
 - No server and no state of its own: every fact comes from the CLI, its

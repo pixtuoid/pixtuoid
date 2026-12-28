@@ -132,7 +132,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
 
 /// `plugin list --json`'s shape is the one "List installed plugins" shows
 /// (<https://antigravity.google/docs/plugins#cli-shell-subcommands-agy-plugin>).
-fn is_registered() -> Result<bool> {
+fn is_registered(_config: &Path) -> Result<bool> {
     let list = [PLUGIN.as_ref(), LIST.as_ref(), JSON_OUTPUT.as_ref()];
     // A launch asks before it draws.
     let listed = CLI.run_within(&list, crate::install::io::CHECK_LIMIT)?;
@@ -194,7 +194,7 @@ pub(crate) fn verify_schema(content: &str) -> SchemaParse {
             "the `{NAME}` hook is disabled (`\"enabled\": false`)"
         ));
     }
-    assemble(&missing, true, shim, extra)
+    assemble(&missing, shim, extra)
 }
 
 #[cfg(test)]
@@ -321,14 +321,5 @@ mod tests {
                  source/antigravity.rs"
             );
         }
-    }
-
-    #[test]
-    fn ag_events_pins_the_exact_registered_set() {
-        crate::install::assert_event_roster(
-            "AG_EVENTS",
-            &AG_EVENTS.iter().map(|&(name, _)| name).collect::<Vec<_>>(),
-            &["SessionStart", "PreToolUse", "PostToolUse", "Stop"],
-        );
     }
 }

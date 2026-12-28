@@ -10,7 +10,7 @@
 
 mod delivery;
 
-use pixtuoid_core::source::{codex, drift, registry};
+use pixtuoid_core::source::{drift, registry};
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct LogScanResult {
@@ -375,21 +375,11 @@ fn drift_detail(s: &LogScanResult) -> String {
 /// text before painting — escape bytes inside a `{:<N}` pad would break the
 /// columns.
 fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
-    let conn = format!(
-        "{:<12}",
-        if row.connected {
-            "connected"
-        } else {
-            "disconnected"
-        }
-    );
-    let conn = if row.connected { conn } else { ink.dim(&conn) };
-    let state = if !row.has_target {
-        "transcript-only"
-    } else if !row.cli_present {
-        "not installed"
+    let conn = format!("{:<12}", row.state().word());
+    let conn = if row.state() == crate::sources::ConnState::Connected {
+        conn
     } else {
-        "installed"
+        ink.dim(&conn)
     };
     // The RAW probe string, not a lossy reformat (hermes's `Hermes Agent v0.22.2
     // (2026.9.24) · …` isn't semver); skew against the verified anchor is the
@@ -400,14 +390,16 @@ fn format_doctor_row(row: &DoctorSourceRow, ink: &Ink) -> String {
         InstalledVersion::Unknown(why) => ink.dim(&format!("unknown ({why})")),
     };
     let mut out = format!(
-        "{DETAIL_INDENT}{} {}\u{b7}{:<SOURCE_W$} {} {:<15} {}",
+        "{DETAIL_INDENT}{} {}\u{b7}{:<SOURCE_W$} {} {}",
         verdict_glyph(row, ink),
         row.desc.label_prefix,
         row.desc.name,
         conn,
-        state,
         version
     );
+    if !row.has_target {
+        out.push_str(" \u{b7} transcript-only");
+    }
     // Each HARD issue, `issues` and `by_hand`, is stripped where it is minted (a
     // target's `verify_schema`, or `install::verify_target`), so it prints as is;
     // `notes` carry error chains that relay a host CLI's own output, so they are
@@ -526,7 +518,15 @@ fn probe_version(
     let Some(home) = home else {
         return InstalledVersion::Unknown("no home folder to run it in".into());
     };
-    let mut command = std::process::Command::new(cmd);
+    // Looked up here, since on Windows std adds no extension but `.exe`
+    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new). `which_in`
+    // resolves a relative `PATH` entry from the folder it is given
+    // (https://docs.rs/which/8.0.7/which/fn.which_in.html), so it gets the one the CLI runs in.
+    let program = match which::which_in(cmd, std::env::var_os("PATH"), home) {
+        Ok(program) => program,
+        Err(e) => return InstalledVersion::Unknown(format!("it would not run: {e}")),
+    };
+    let mut command = std::process::Command::new(program);
     // Never the folder doctor is typed in: Bun, which runs an npm-installed omp
     // (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
     // runs the `preload` of a `bunfig.toml` there first
@@ -551,20 +551,18 @@ fn probe_version(
 }
 
 /// Whether `doctor` may spawn this source's `<cli> --version` probe: only with
-/// evidence the user already runs that CLI — CONNECTED, or its install target
-/// probed PRESENT. `cli_detected` is `None` for a transcript-only source.
+/// evidence the user already runs that CLI — CONNECTED, or PRESENT.
 ///
-/// `--version` is not side-effect-free on the other side: several agent CLIs
-/// bootstrap their own state dir on ANY invocation, and those dirs are exactly
-/// what `presence_probe` / `detect_installed` key on, so an unconditional probe
+/// A CLI that makes its own state dir on ANY invocation makes what
+/// [`cli_present`](crate::sources::cli_present) keys on, so an unconditional probe
 /// MANUFACTURED the presence it was diagnosing and the natural `doctor` →
 /// `setup --yes` order then installed hooks into CLIs `setup --yes` alone had
 /// just declined to touch. Gating on presence removes the observer effect by
 /// construction: a CLI that has already written its own state cannot be
 /// perturbed into existence by one more `--version`. Pinned by
 /// `doctor_never_spawns_a_version_probe_for_a_cli_it_has_no_evidence_of`.
-fn may_probe_version(connected: bool, cli_detected: Option<bool>) -> bool {
-    connected || cli_detected.unwrap_or(false)
+fn may_probe_version(connected: bool, cli_present: bool) -> bool {
+    connected || cli_present
 }
 
 /// The focus backend's name and whether it can work AT ALL here — the verdict
@@ -666,13 +664,25 @@ mod shown {
 }
 use shown::ShownPath;
 
-/// One resolved transcript root — the data behind a roots-category row.
+/// The data behind a roots-category row.
 struct RootStatus {
     source: &'static str,
-    root: ShownPath,
-    exists: bool,
+    /// The root and whether it is there, or why the CLI's home resolves to none.
+    root: Result<(ShownPath, bool), String>,
     /// `(env var, set)` — the override that may explain a missing root.
     env: Option<(&'static str, bool)>,
+}
+
+impl RootStatus {
+    fn exists(&self) -> bool {
+        matches!(self.root, Ok((_, true)))
+    }
+
+    /// Whether there is something to mend: a home that resolves to none, or a root
+    /// missing WHILE that source's override is set.
+    fn alarms(&self) -> bool {
+        self.root.is_err() || !self.exists() && matches!(self.env, Some((_, true)))
+    }
 }
 
 /// Everything `doctor` probed, separated from rendering, so `render` is
@@ -764,6 +774,7 @@ fn probe_terminal_caps(
 fn collect_roots() -> Vec<RootStatus> {
     registry::REGISTRY
         .iter()
+        .filter(|d| d.has_root())
         .filter_map(|d| {
             let env = d
                 .home_env
@@ -771,21 +782,19 @@ fn collect_roots() -> Vec<RootStatus> {
                 // a non-UTF-8 override as UNSET, silencing the ⚠ when the root IS wrong (#172).
                 .map(|v| (v, pixtuoid_core::platform::path_env(v).is_some()));
             let root = match pixtuoid_core::source::resolved_source_root(d.name) {
-                Some(root) => root,
-                // Codex's set CODEX_HOME that is no directory keeps its row, so the $CODEX_HOME alarm fires.
-                None if d.name == codex::SOURCE_NAME => match codex::codex_home() {
-                    Err(codex::CodexHomeUnresolved::NotADirectory(set)) => {
-                        set.join(codex::SESSIONS_DIR)
-                    }
-                    _ => return None,
-                },
-                None => return None,
+                Some(root) => {
+                    let exists = root.is_dir();
+                    Ok((ShownPath::new(root), exists))
+                }
+                // The error a connect refuses with, so doctor and a connect give one reason.
+                None => {
+                    let host = crate::install::target::by_source(d.name)?.host()?;
+                    Err(sanitize(&format!("{:#}", (host.home)().err()?)))
+                }
             };
-            let exists = root.is_dir();
             Some(RootStatus {
                 source: d.name,
-                root: ShownPath::new(root),
-                exists,
+                root,
                 env,
             })
         })
@@ -866,8 +875,7 @@ fn collect(
                 .map(|t| crate::install::has_hooks(t, None))
                 .unwrap_or(false);
             let is_connected = connected.contains(src);
-            let cli_present = crate::sources::cli_present(target);
-            let cli_detected = target.map(|_| cli_present);
+            let cli_present = crate::sources::cli_present(src);
             let row = DoctorSourceRow {
                 desc,
                 connected: is_connected,
@@ -879,7 +887,7 @@ fn collect(
             };
             let probe = desc
                 .version_probe
-                .filter(|_| may_probe_version(is_connected, cli_detected));
+                .filter(|_| may_probe_version(is_connected, cli_present));
             (row, probe)
         })
         .unzip();
@@ -1156,15 +1164,23 @@ fn drift_category(r: &DoctorReport, ink: &Ink) -> Category {
 
 /// One row per source with a PRIMARY on-disk root (omp may watch further
 /// profile roots this row does not list). A FACT row, not an alarm — a missing
-/// root is normal for a CLI the user never runs, so the only alarm is missing
-/// WHILE that source's override is set (#880).
+/// root is normal for a CLI the user never runs, so only what
+/// [`RootStatus::alarms`] names is an alarm (#880).
 fn format_root_row(r: &RootStatus, ink: &Ink) -> String {
+    let source = format!("{DETAIL_INDENT}{:<SOURCE_W$}", r.source);
+    let (root, exists) = match &r.root {
+        Ok((root, exists)) => (root, *exists),
+        Err(why) => {
+            let unresolved = ink.warn("unresolved");
+            return format!("{source} {unresolved}\n{CONT_INDENT}\u{21b3} {why}");
+        }
+    };
     let via = match r.env {
         Some((var, true)) => format!(" (via ${var})"),
         _ => String::new(),
     };
-    let mut line = format!("{DETAIL_INDENT}{:<SOURCE_W$} {}{via}", r.source, r.root);
-    if !r.exists {
+    let mut line = format!("{source} {root}{via}");
+    if !exists {
         match r.env {
             Some((var, true)) => {
                 line.push_str(&format!(" — {}", ink.warn("missing")));
@@ -1183,10 +1199,7 @@ fn roots_category(roots: &[RootStatus], ink: &Ink) -> Option<Category> {
     if roots.is_empty() {
         return None;
     }
-    let present = roots.iter().filter(|r| r.exists).count();
-    let alarmed = roots
-        .iter()
-        .any(|r| !r.exists && matches!(r.env, Some((_, true))));
+    let present = roots.iter().filter(|r| r.exists()).count();
     let summary = if present == roots.len() {
         format!("{present} resolved, all present")
     } else {
@@ -1196,7 +1209,7 @@ fn roots_category(roots: &[RootStatus], ink: &Ink) -> Option<Category> {
         )
     };
     Some(Category {
-        status: if alarmed {
+        status: if roots.iter().any(RootStatus::alarms) {
             CategoryStatus::Warn
         } else {
             CategoryStatus::Ok
@@ -1756,8 +1769,7 @@ mod tests {
         r.home_split = home_split_advisory(true, Some(&evil()), Some(r"C:\Users\me"));
         r.roots = vec![RootStatus {
             source: "claude-code",
-            root: ShownPath::new(evil()),
-            exists: false,
+            root: Ok((ShownPath::new(evil()), false)),
             env: None,
         }];
         let out = render(&r);
@@ -1899,7 +1911,7 @@ mod tests {
         ]));
         assert!(
             out.contains(&format!(
-                "\n      ✓ cc\u{b7}claude-code   connected    installed       {}\n",
+                "\n      ✓ cc\u{b7}claude-code   connected    {}\n",
                 registered("claude-code").verified_version
             )),
             "every source keeps its row, healthy or not: {out}"
@@ -2079,19 +2091,17 @@ mod tests {
     }
 
     #[test]
-    fn report_roots_list_every_row_and_alarm_only_on_env_set_missing() {
+    fn report_roots_list_every_row_and_alarm_only_on_a_wrong_one() {
         let mut r = summary_report(vec![summary_row("claude-code")]);
         r.roots = vec![
             RootStatus {
                 source: "claude-code",
-                root: ShownPath::new("/home/u/.claude/projects"),
-                exists: true,
+                root: Ok((ShownPath::new("/home/u/.claude/projects"), true)),
                 env: None,
             },
             RootStatus {
                 source: "hermes",
-                root: ShownPath::new("/home/u/.hermes"),
-                exists: false,
+                root: Ok((ShownPath::new("/home/u/.hermes"), false)),
                 env: Some(("HERMES_HOME", true)),
             },
         ];
@@ -2120,6 +2130,14 @@ mod tests {
             "{out}"
         );
         assert!(!out.contains("↳ $HERMES_HOME"), "{out}");
+
+        r.roots[1].root = Err("why it has none".into());
+        let out = render(&r);
+        assert!(out.contains("[!] roots — 1 of 2 present"), "{out}");
+        assert!(
+            out.contains("      hermes        unresolved\n          ↳ why it has none\n"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -2203,11 +2221,9 @@ mod tests {
 
     #[test]
     fn version_probe_is_gated_on_evidence_the_user_runs_that_cli() {
-        assert!(may_probe_version(true, Some(false)));
-        assert!(may_probe_version(true, None));
-        assert!(may_probe_version(false, Some(true)));
-        assert!(!may_probe_version(false, Some(false)));
-        assert!(!may_probe_version(false, None));
+        assert!(may_probe_version(true, false));
+        assert!(may_probe_version(false, true));
+        assert!(!may_probe_version(false, false));
     }
 
     /// A stand-in CLI at `dir/name` running `body`.
@@ -2290,7 +2306,9 @@ mod tests {
     }
 
     /// A CLI that leaves a helper running has answered when it exits: the
-    /// helper is not the probe's to wait out.
+    /// helper is not the probe's to wait out. Asked by its bare name, as the registry
+    /// asks: on Windows the fake is a `.cmd`, which npm installs a CLI as
+    /// (<https://github.com/npm/cmd-shim/blob/v9.0.2/lib/index.js#L1-L9>).
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
         use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
@@ -2300,14 +2318,33 @@ mod tests {
             format!("#!/bin/sh\n{unix}\necho 1.2.3\n"),
             format!("@echo off\r\n{windows}\r\necho 1.2.3\r\n"),
         );
-        crate::install::tests::fake_on_path(dir.path(), &[("leaver", &unix, &windows)]);
-        #[cfg(unix)]
-        let cli = dir.path().join("leaver");
-        #[cfg(windows)]
-        let cli = dir.path().join("leaver.cmd");
-        let cli = cli.display().to_string();
-        let probes = [Some([cli.as_str()])];
-        let got = probe_versions(&probes, Some(dir.path()), LEAVE_RUNNING_DEADLINE);
+        let path = crate::install::tests::fake_on_path(dir.path(), &[("leaver", &unix, &windows)]);
+        let got = temp_env::with_var("PATH", Some(path), || {
+            probe_versions(
+                &[Some(["leaver"])],
+                Some(dir.path()),
+                LEAVE_RUNNING_DEADLINE,
+            )
+        });
+        assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
+    }
+
+    #[test]
+    fn a_version_probe_finds_a_relative_path_entrys_cli_under_home() {
+        let (home, typed_in) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for (dir, version) in [(&home, "1.2.3"), (&typed_in, "9.9.9")] {
+            let bin = dir.path().join("bin");
+            std::fs::create_dir(&bin).unwrap();
+            let unix = format!("#!/bin/sh\necho {version}\n");
+            let windows = format!("@echo off\r\necho {version}\r\n");
+            crate::install::tests::fake_on_path(&bin, &[("cli", &unix, &windows)]);
+        }
+        let was = std::env::current_dir().unwrap();
+        std::env::set_current_dir(typed_in.path()).unwrap();
+        let got = temp_env::with_var("PATH", Some("bin"), || {
+            probe_versions(&[Some(["cli"])], Some(home.path()), CHECK_LIMIT)
+        });
+        std::env::set_current_dir(was).unwrap();
         assert_eq!(got[0], InstalledVersion::Read("1.2.3".into()));
     }
 
@@ -2340,8 +2377,7 @@ mod tests {
         let ink = Ink { on: false };
         let root = |exists, env| RootStatus {
             source: "copilot",
-            root: ShownPath::new("/home/u/.copilot/session-state"),
-            exists,
+            root: Ok((ShownPath::new("/home/u/.copilot/session-state"), exists)),
             env,
         };
 
@@ -2362,8 +2398,7 @@ mod tests {
             "an unset var is not a 'via': {quiet}"
         );
 
-        // Missing WHILE overridden is the #880 shape, and the only one worth an
-        // alarm line.
+        // Missing WHILE overridden is the #880 shape.
         let loud = format_root_row(&root(false, Some(("COPILOT_HOME", true))), &ink);
         assert!(
             loud.contains('↳') && loud.contains("COPILOT_HOME"),
@@ -2373,6 +2408,14 @@ mod tests {
         // A source with no override column at all never grows a `via`.
         let plain = format_root_row(&root(false, None), &ink);
         assert!(!plain.contains('↳') && !plain.contains("via $"), "{plain}");
+    }
+
+    /// The row of `source`, whose home resolves to none.
+    fn unresolved_root(source: &str) -> String {
+        let roots = collect_roots();
+        let row = roots.iter().find(|r| r.source == source).expect("a row");
+        assert!(row.alarms());
+        format_root_row(row, &Ink { on: false })
     }
 
     #[test]
@@ -2387,20 +2430,41 @@ mod tests {
                 ("HOME", Some(home.path().as_os_str())),
                 ("USERPROFILE", Some(home.path().as_os_str())),
             ];
-            let roots = temp_env::with_vars(vars, collect_roots);
-            let codex = roots
-                .iter()
-                .find(|r| r.source == "codex")
-                .expect("a codex row");
-            assert!(!codex.exists);
-            let row = format_root_row(codex, &Ink { on: false });
-            let root = set.join("sessions");
-            assert!(row.contains(&ShownPath::new(&root).to_string()), "{row}");
-            assert!(
-                row.contains("$CODEX_HOME is set but that root does not exist"),
-                "{row}"
+            let row = temp_env::with_vars(vars, || unresolved_root("codex"));
+            let why = format!(
+                "CODEX_HOME is {}, which is no directory",
+                ShownPath::new(&set)
             );
+            assert!(row.contains(&why), "{row}");
         }
+    }
+
+    #[test]
+    fn a_chosen_hermes_profile_that_does_not_exist_keeps_its_root_row_and_alarm() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(home.path().join("active_profile"), "coder").unwrap();
+        let row = temp_env::with_var("HERMES_HOME", Some(home.path()), || {
+            unresolved_root("hermes")
+        });
+        assert!(
+            row.contains("the profile \"coder\", which does not exist"),
+            "{row}"
+        );
+        assert!(
+            !row.contains("$HERMES_HOME"),
+            "the variable is right: {row}"
+        );
+    }
+
+    #[test]
+    fn a_source_with_no_root_has_no_root_row_when_its_home_resolves_to_none() {
+        use pixtuoid_core::platform::{GO_USER_CONFIG_DIR_VAR, USER_HOME_VAR};
+        let read: Vec<_> = ["REASONIX_HOME", USER_HOME_VAR]
+            .into_iter()
+            .chain(GO_USER_CONFIG_DIR_VAR)
+            .collect();
+        let roots = temp_env::with_vars_unset(read, collect_roots);
+        assert!(roots.iter().all(|r| r.source != "reasonix"));
     }
 
     #[test]
@@ -2550,17 +2614,7 @@ mod tests {
         };
         let ink = Ink { on: false };
         let c = format_doctor_row(&clean, &ink);
-        assert!(c.contains("codex") && c.contains("connected") && c.contains("installed"));
-        assert!(c.contains("2.0.0"));
-        assert!(
-            c.starts_with("      \u{2713}"),
-            "sound row leads with ✓: {c}"
-        );
-        assert!(!c.contains('\n'), "a healthy row has no reason line: {c}");
-        assert!(
-            !c.to_lowercase().contains("broken"),
-            "a sound install must not say broken: {c}"
-        );
+        assert_eq!(c, "      \u{2713} cx\u{b7}codex         connected    2.0.0");
 
         let drifted = DoctorSourceRow {
             desc: registered("copilot"),
@@ -2579,7 +2633,7 @@ mod tests {
         };
         let d = format_doctor_row(&drifted, &ink);
         assert!(d.starts_with("      !"), "a drifting row leads with !: {d}");
-        assert!(d.contains("transcript-only"), "{d}");
+        assert!(d.contains("1.1.0 \u{b7} transcript-only\n"), "{d}");
         assert!(
             !d.contains("verified"),
             "skew prose left the row for the versions category: {d}"
@@ -2837,30 +2891,20 @@ mod tests {
                 drift: LogScanResult::default(),
             },
         };
-        let s = format_doctor_row(&row, &Ink { on: false });
-        assert!(
-            s.starts_with("      \u{25cb}"),
-            "installable-not-connected leads with ○: {s}"
+        assert_eq!(
+            format_doctor_row(&row, &Ink { on: false }),
+            "      \u{25cb} cc\u{b7}claude-code   disconnected unknown"
         );
-        assert!(
-            s.contains("disconnected"),
-            "connected:false → disconnected: {s}"
-        );
-        assert!(!s.contains('\n'), "no problem → single line: {s}");
     }
 
-    /// As `pixtuoid sources` says it.
+    /// Copilot is connected by pixtuoid's own flag, which outlives Copilot's folder.
     #[test]
-    fn a_row_says_not_installed_only_of_a_cli_this_machine_lacks() {
-        for cli_present in [true, false] {
-            let mut row = summary_row("claude-code");
-            row.connected = false;
-            row.hooks_installed = false;
-            row.cli_present = cli_present;
-            row.diag.install = None;
-            let s = format_doctor_row(&row, &Ink { on: false });
-            assert_eq!(s.contains("not installed"), !cli_present, "{s}");
-        }
+    fn a_connected_row_whose_cli_is_absent_says_no_cli() {
+        let mut row = summary_row("copilot");
+        row.cli_present = false;
+        let s = format_doctor_row(&row, &Ink { on: false });
+        assert!(s.contains(" no CLI "), "{s}");
+        assert!(!s.contains("connected"), "{s}");
     }
 
     #[test]

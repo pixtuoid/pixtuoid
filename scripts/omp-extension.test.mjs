@@ -7,6 +7,7 @@
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import test from "node:test";
 import { POSIX, assertRegisters, assertShimContract, recorded, render } from "./lib/plugin-harness.mjs";
 
@@ -16,14 +17,14 @@ Object.assign(globalThis, {
   Bun: {
     /**
      * @param {string[]} cmd
-     * @param {{ stdin: Uint8Array }} options
+     * @param {{ stdin: Uint8Array, windowsHide?: boolean }} options
      */
-    spawn([file, ...args], { stdin }) {
-      const child = spawn(file, args, { stdio: ["pipe", "ignore", "ignore"] });
-      const exited = new Promise((resolve) => {
-        child.on("close", resolve);
-        child.on("error", () => resolve(1));
-      });
+    spawn([file, ...args], { stdin, windowsHide }) {
+      // Bun throws for a missing program, before there is a child
+      // (https://github.com/oven-sh/bun/blob/bun-v1.5.0/test/js/bun/spawn/spawn.test.ts#L2757-L2779).
+      if (!existsSync(file)) throw new Error(`ENOENT: ${file}`);
+      const child = spawn(file, args, { stdio: ["pipe", "ignore", "ignore"], windowsHide });
+      const exited = new Promise((resolve) => child.on("close", resolve));
       child.stdin.on("error", () => {});
       child.stdin.end(stdin);
       return { exited };
