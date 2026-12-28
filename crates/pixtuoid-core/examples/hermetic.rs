@@ -31,7 +31,7 @@ mod run {
     use std::net::{TcpListener, TcpStream};
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, ExitStatus, Stdio};
-    use std::time::Duration;
+    use std::time::{Duration, SystemTime};
 
     use pixtuoid_core::harness::hermetic::bump::{self, Moved};
     use pixtuoid_core::harness::hermetic::digest;
@@ -41,9 +41,10 @@ mod run {
     use pixtuoid_core::harness::hermetic::tui;
     use pixtuoid_core::harness::hermetic::verify::{self, Label, Verdict};
     use pixtuoid_core::harness::hermetic::{
-        self, DUMMY_KEY, Fallback, HostConfig, LIFECYCLE, LIFECYCLE_RECORD, LIVE_PIXTUOID_ENV,
-        Live, MANIFEST, Manifest, PROFILES, PROVIDER, Package, PerOs, Profile, SCENE_LOG, SHARDS,
-        STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG, pointer_release,
+        self, DAEMON_BOOT, DUMMY_KEY, Fallback, HostConfig, LIFECYCLE, LIFECYCLE_RECORD,
+        LIVE_PIXTUOID_ENV, Live, MANIFEST, Manifest, PROFILES, PROVIDER, Package, PerOs, Profile,
+        SCENE_LOG, SHARDS, STEPS, Scenario, Second, Step, StepRecord, Surface, TUI_LOG,
+        TURN_BUDGET, pointer_release,
     };
     use pixtuoid_core::harness::host::{
         HeldDir, RunDir, SandboxEnv, built, connect, hold_lock, inherited, remove_dir_if_present,
@@ -2116,7 +2117,7 @@ mod run {
             Ok(sandbox.scene.accepting())
         })?;
 
-        let plan_file = plan_for(
+        let plan = plan_for(
             &RecorderRun {
                 out: dir,
                 scene: sandbox.scene.path(),
@@ -2130,8 +2131,13 @@ mod run {
             },
             p,
             scenario,
-        )?
-        .write_to(dir)?;
+        )?;
+        let plan_file = plan.write_to(dir)?;
+        // Asked again after each sleep: the wall clock may trail the one it ends by.
+        while let Some(hold) = midnight_hold(SystemTime::now(), reach(&plan)) {
+            println!("   holding for {hold:.0?}, until UTC midnight has passed");
+            std::thread::sleep(hold);
+        }
         let recorder = sandbox
             .command(&built.recorder)
             .args(Invocation::plan_args(&plan_file))
@@ -2270,6 +2276,31 @@ mod run {
         driver: &'a Path,
         /// What the daemon, invocation and second-turn words spell as ports.
         ports: Ports,
+    }
+
+    /// The longest `plan`'s run may last, to the end of its last turn.
+    fn reach(plan: &CapturePlan) -> Duration {
+        let boot = plan
+            .daemon
+            .as_ref()
+            .map_or(Duration::ZERO, |_| *DAEMON_BOOT.here());
+        let turns = 1 + u32::from(plan.second_turn.is_some());
+        boot + *TURN_BUDGET.here() * turns
+    }
+
+    /// How long a run that would start at `now` waits, so that no UTC midnight
+    /// falls within its `reach`. omp tells its model a new date in a message
+    /// after the turn's last one (`can1357/oh-my-pi` v19.8.6,
+    /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), where
+    /// aimock looks for the tool result a script line names
+    /// (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`).
+    fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
+        const DAY: Duration = Duration::from_hours(24);
+        let since = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let left = DAY - Duration::new(since.as_secs() % DAY.as_secs(), since.subsec_nanos());
+        (left <= reach).then_some(left)
     }
 
     /// The plan the recorder runs one scenario from: every word finished here,
@@ -3097,6 +3128,39 @@ mod run {
                 .chain(p.scenarios[0].turn.args.iter().map(|a| (*a).to_owned()))
                 .collect();
             assert_eq!(strings(&plan.first_turn), want);
+        }
+
+        #[test]
+        fn a_run_that_could_span_midnight_is_held_until_it_has_passed() {
+            let reach = Duration::from_secs(240);
+            for (now, hold) in [
+                ("12:00:00", None),
+                ("23:55:59", None),
+                // Midnight falls on the last moment the run may last to.
+                ("23:56:00", Some(240)),
+                ("23:59:56", Some(4)),
+                ("00:00:00", None),
+            ] {
+                let at: jiff::Timestamp = format!("2026-12-25T{now}Z").parse().expect("an instant");
+                assert_eq!(
+                    midnight_hold(at.try_into().expect("a system time"), reach),
+                    hold.map(Duration::from_secs),
+                    "{now}"
+                );
+            }
+        }
+
+        #[test]
+        fn a_run_reaches_over_its_daemons_boot_and_every_turn() {
+            let reach_of = |source: &str, scenario: &str| {
+                let p = hermetic::profile(source).expect("a profile");
+                reach(&plan_of(p, p.scenario(scenario).expect("the row")))
+            };
+            let (boot, turn) = (*DAEMON_BOOT.here(), *TURN_BUDGET.here());
+            assert_eq!(reach_of("omp", "subagent"), turn);
+            assert_eq!(reach_of("omp", "resume"), turn * 2);
+            assert_eq!(reach_of("opencode", "tool-run"), boot + turn);
+            assert_eq!(reach_of("opencode", "delete"), boot + turn * 2);
         }
 
         #[test]

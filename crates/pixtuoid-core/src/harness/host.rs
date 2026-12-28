@@ -135,8 +135,8 @@ impl SandboxEnv {
         )
         .map_err(std::io::Error::other)?;
         env.push(("PATH".into(), path));
-        // The recorder keeps a run clear of UTC midnight, so a CLI's local one
-        // must be the same.
+        // The tier keeps a run clear of UTC midnight, so a CLI's local one must
+        // be the same.
         env.push(("TZ".into(), "UTC".into()));
         for (var, rel) in SANDBOX_HOMES {
             env.push(((*var).into(), at(rel)?));

@@ -27,16 +27,18 @@ mod recorder {
     use pixtuoid_core::source::decoder::SOURCE_STAMP;
     use pixtuoid_core::source::{AgentEvent, registry, resolved_source_root};
 
-    use pixtuoid_core::harness::hermetic::{self, MANIFEST, Manifest, PerOs, TURN_BUDGET};
+    use pixtuoid_core::harness::hermetic::{
+        self, DAEMON_BOOT, MANIFEST, Manifest, PerOs, TURN_BUDGET,
+    };
     use pixtuoid_core::harness::host::{DirReaders, fresh_private_dir};
     use pixtuoid_core::harness::plan::{CapturePlan, DaemonPlan, Invocation};
     use pixtuoid_core::harness::tap::{Endpoint, Tap};
     use pixtuoid_core::harness::{
-        BOOT, CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY,
-        DRIVER_DIR_ENV, Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE,
-        ProcessExit, SecondTurn, ServerStop, WireLine, canonical_capture, capture_base,
-        capture_files_under, capture_workspace_tail, files_under, meta_file_of, outlived,
-        required_version_probe, slashed_under, sources_root, wait_until, wire_units,
+        CAPTURE_NOTE, CAPTURE_RECORD, CORPUS_REFUSAL, CaptureRecord, DRIVER_COPY, DRIVER_DIR_ENV,
+        Drive, FileKind, GAVE_UP_NOTE, HOOK_PAYLOADS, NOTE_FILE, PROVENANCE, ProcessExit,
+        SecondTurn, ServerStop, WireLine, canonical_capture, capture_base, capture_files_under,
+        capture_workspace_tail, files_under, meta_file_of, outlived, required_version_probe,
+        slashed_under, sources_root, wait_until, wire_units,
     };
 
     /// The driver's own part of the recorder's scratch, apart from everything the
@@ -342,11 +344,6 @@ mod recorder {
             Some(Endpoint::at(plan.tee.as_path().to_path_buf())),
         )?;
 
-        // Asked again after each sleep: the wall clock may trail the one it ends by.
-        while let Some(hold) = midnight_hold(SystemTime::now(), reach(plan)) {
-            println!("holding {source}/{scenario} for {hold:.0?}, until UTC midnight has passed");
-            std::thread::sleep(hold);
-        }
         println!("capturing {source}/{scenario}");
         let started = SystemTime::now();
         let wiring = CliWiring {
@@ -879,12 +876,6 @@ mod recorder {
         Ok(crate::bounded::run(turn, budget)?.map_or(ProcessExit::OutOfTime, ProcessExit::from))
     }
 
-    /// How long a daemon gets to serve: its cold boot and a cold-starting probe
-    /// after it, which on Windows outlast the rig's [`BOOT`].
-    const DAEMON_BOOT: PerOs<Duration> = PerOs {
-        unix: BOOT,
-        windows: Duration::from_secs(120),
-    };
     /// How long a daemon may take to exit once its stdin closed, or a server once
     /// its CLI's stop returned: a kill would lose its shutdown hooks' last sends,
     /// and openclaw's Windows stop, `process.exit` included, outlasts the Unix grace.
@@ -892,32 +883,6 @@ mod recorder {
         unix: Duration::from_secs(30),
         windows: Duration::from_secs(150),
     };
-
-    /// The longest `plan`'s run may last, to the end of its last turn.
-    fn reach(plan: &CapturePlan) -> Duration {
-        let boot = plan
-            .daemon
-            .as_ref()
-            .map_or(Duration::ZERO, |_| *DAEMON_BOOT.here());
-        let turns = 1 + u32::from(plan.second_turn.is_some());
-        boot + *TURN_BUDGET.here() * turns
-    }
-
-    /// How long a run that would start at `now` waits, so that no UTC midnight
-    /// falls within its `reach`. omp tells its model a new date in a message
-    /// after the turn's last one (`can1357/oh-my-pi` v19.8.6,
-    /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), where
-    /// aimock looks for the tool result a script line names
-    /// (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`).
-    fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
-        const DAY: Duration = Duration::from_hours(24);
-        let since = now
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        let left = DAY - Duration::new(since.as_secs() % DAY.as_secs(), since.subsec_nanos());
-        (left <= reach).then_some(left)
-    }
-
     /// How many last lines of its log, and of its probes', a daemon that never
     /// served carries in its error: a failed run's uploaded dir keeps the
     /// recorder's error.
@@ -1236,7 +1201,7 @@ mod recorder {
         use super::*;
         use pixtuoid_core::harness::host::lock_beside;
         use pixtuoid_core::harness::plan::Argv;
-        use pixtuoid_core::harness::{capture_workspace, jsonl_files_under};
+        use pixtuoid_core::harness::{BOOT, capture_workspace, jsonl_files_under};
         use std::collections::BTreeMap;
 
         /// An operator nobody's bytes carry, so no test reads the machine's.
@@ -2475,62 +2440,6 @@ mod recorder {
                 .split_once("::")
                 .map_or(module_path!(), |(_, m)| m);
             format!("{module}::{test}")
-        }
-
-        #[test]
-        fn a_run_that_could_span_midnight_is_held_until_it_has_passed() {
-            let reach = Duration::from_secs(240);
-            for (now, hold) in [
-                ("12:00:00", None),
-                ("23:55:59", None),
-                // Midnight falls on the last moment the run may last to.
-                ("23:56:00", Some(240)),
-                ("23:59:56", Some(4)),
-                ("00:00:00", None),
-            ] {
-                let at: jiff::Timestamp = format!("2026-12-25T{now}Z").parse().expect("an instant");
-                let at = SystemTime::UNIX_EPOCH
-                    + Duration::try_from(at.duration_since(jiff::Timestamp::UNIX_EPOCH))
-                        .expect("after the epoch");
-                assert_eq!(
-                    midnight_hold(at, reach),
-                    hold.map(Duration::from_secs),
-                    "{now}"
-                );
-            }
-        }
-
-        #[test]
-        fn a_run_reaches_over_its_daemons_boot_and_every_turn() {
-            let tmp = std::env::temp_dir();
-            let abs = || tmp.as_path().try_into().expect("absolute");
-            let one = CapturePlan {
-                source: "omp".into(),
-                scenario: "resume".into(),
-                out: abs(),
-                tee: abs(),
-                within: abs(),
-                workspace: abs(),
-                cli_version: NonEmpty::try_from("1.2.3").expect("a version"),
-                cli_env: BTreeMap::new(),
-                seed: None,
-                daemon: None,
-                first_turn: Argv::resolved(["omp"]).expect("resolved"),
-                second_turn: None,
-                server_stop: None,
-            };
-            let two = CapturePlan {
-                second_turn: Some(serde_json::from_str(r#"["session"]"#).expect("a turn")),
-                ..one.clone()
-            };
-            let served = CapturePlan {
-                daemon: Some(daemon_of(&["d"], &["p"], &[])),
-                ..one.clone()
-            };
-            let (boot, turn) = (*DAEMON_BOOT.here(), *TURN_BUDGET.here());
-            assert_eq!(reach(&one), turn);
-            assert_eq!(reach(&two), turn * 2);
-            assert_eq!(reach(&served), boot + turn);
         }
 
         /// This test binary, re-run as `test` playing a daemon, and as its probe,

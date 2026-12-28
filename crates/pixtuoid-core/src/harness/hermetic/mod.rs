@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::harness::host::Hive;
 use crate::harness::plan::Placeholder;
-use crate::harness::{CaptureRecord, ProcessExit};
+use crate::harness::{BOOT, CaptureRecord, ProcessExit};
 use crate::source::registry;
 
 pub mod bump;
@@ -77,6 +77,13 @@ impl<T> PerOs<T> {
 pub const TURN_BUDGET: PerOs<Duration> = PerOs {
     unix: Duration::from_secs(240),
     windows: Duration::from_secs(480),
+};
+
+/// How long a daemon gets to serve: its cold boot and a cold-starting probe
+/// after it, which on Windows outlast the rig's [`BOOT`].
+pub const DAEMON_BOOT: PerOs<Duration> = PerOs {
+    unix: BOOT,
+    windows: Duration::from_secs(120),
 };
 
 /// Where a CLI reads policy or config that no sandbox variable redirects.
