@@ -35,7 +35,7 @@ const MARK = (s: string): string => {
   if (s === 'no') return '<span class="tools__mark tools__dash" aria-hidden="true">–</span>';
   return '<span class="tools__mark tools__soon" aria-hidden="true">soon</span>';
 };
-// aria-label on a roleless <span> is naming-prohibited and gets dropped, so the
+// A <span>'s role prohibits aria-label (https://www.w3.org/TR/wai-aria-1.2/#generic), so the
 // real value rides a visually-hidden sibling of the aria-hidden mark.
 const STATE_LABEL: Record<OsState, string> = {
   yes: 'supported',
