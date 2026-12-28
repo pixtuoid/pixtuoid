@@ -991,8 +991,8 @@ mod tests {
         item("decoder.rs", "describe_tool_target", LABEL_DETAIL),
         literal("decoder.rs", "subagent_type", RENAMED_DISPATCH),
         item("decoder.rs", "SUBAGENTS_DIR", PATH_AXIS),
-        item("codex.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex.rs", "HOME_ENV", PATH_AXIS),
+        item("codex/native.rs", "SESSIONS_DIR", PATH_AXIS),
         item("codex/native.rs", "is_rollout_filename", PATH_AXIS),
         item(
             "codex/native.rs",
