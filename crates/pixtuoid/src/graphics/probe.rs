@@ -226,9 +226,9 @@ const MAX_REPLY_BYTES: usize = 4096;
 ///
 /// A failed query is a [`Probe`] outcome, not an error: every caller's fallback
 /// is the classic profile, which is also what a terminal without graphics gets,
-/// or, for [`Probe::NoAnswer`], the protocol the user names. A visualiser that
-/// refuses to start because it could not ask a question would be worse than one
-/// that draws the plain office.
+/// unless [`resolve`](super::resolve) goes on with a protocol the user names. A
+/// visualiser that refuses to start because it could not ask a question would be
+/// worse than one that draws the plain office.
 ///
 /// Read-only: inside tmux it reads `allow-passthrough`, never turns it on.
 pub(crate) fn probe(ask: bool) -> Probe {

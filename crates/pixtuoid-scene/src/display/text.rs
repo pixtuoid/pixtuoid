@@ -468,6 +468,8 @@ fn line_at(
         height: 0,
     });
     let x = match align {
+        // By the edge, since a cell rounded by its middle could lie past it,
+        // on the sign's frame.
         Align::Left => edge.start,
         Align::Right => edge.end.saturating_sub(w),
         Align::Over | Align::Centre => col.saturating_sub(w / 2),

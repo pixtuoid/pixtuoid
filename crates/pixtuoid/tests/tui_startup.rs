@@ -43,7 +43,7 @@ const LEFT_ALT_SCREEN: &ModeSequence = b"\x1b[?1049l";
 /// The first of crossterm's `EnableMouseCapture`, which only the office's setup
 /// writes: the startup is past its queries.
 const MOUSE_SET: &[u8] = b"\x1b[?1000h";
-/// Begin and end synchronized update, which the office writes only around a
+/// `tui`'s `BEGIN_SYNC` and `END_SYNC`, which the office writes only around a
 /// frame until it quits.
 const FRAME: &ModeSequence = b"\x1b[?2026h";
 const FRAME_END: &ModeSequence = b"\x1b[?2026l";

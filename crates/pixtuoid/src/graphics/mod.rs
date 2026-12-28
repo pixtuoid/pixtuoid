@@ -375,8 +375,9 @@ pub(crate) enum ClassicReason {
     NotQueried,
     /// The terminal was asked and its reply never completed.
     NoAnswer,
-    /// The terminal was asked through tmux and no reply completed: over ssh
-    /// nothing here can read whether `allow-passthrough` let the question by.
+    /// The terminal was asked through tmux and no reply completed.
+    /// [`Self::TmuxPassthroughOff`] may be why, which over ssh nothing here can
+    /// read.
     TmuxNoAnswer,
     /// The terminal answered, and it has no graphics protocol.
     NoProtocol,
@@ -617,8 +618,8 @@ pub(crate) enum Probe {
         expect(dead_code, reason = "only the Unix graphics probe returns it")
     )]
     NotQueried,
-    /// The terminal was asked and its reply never completed: what is known
-    /// without it, for a protocol the user names.
+    /// The terminal was asked and its reply never completed: what came of it and
+    /// the environment established, for a protocol the user names.
     #[cfg_attr(
         all(not(unix), not(test)),
         expect(dead_code, reason = "only the Unix graphics probe returns it")
@@ -693,9 +694,10 @@ pub(crate) fn resolve(
     let classic = |reason| Plan::Classic { reason };
     let d = match probe {
         Probe::Answered(d) => d,
+        // Whatever is forced: a tmux that dropped the question drops the pictures.
+        Probe::NoAnswer(d) if d.tmux => return classic(ClassicReason::TmuxNoAnswer),
         Probe::NoAnswer(d) if forced.is_some() => d,
         Probe::NotQueried => return classic(ClassicReason::NotQueried),
-        Probe::NoAnswer(d) if d.tmux => return classic(ClassicReason::TmuxNoAnswer),
         Probe::NoAnswer(_) => return classic(ClassicReason::NoAnswer),
         Probe::TmuxPassthroughOff => return classic(ClassicReason::TmuxPassthroughOff),
         Probe::Unsupported => return classic(ClassicReason::Unsupported),
@@ -733,13 +735,17 @@ pub(crate) fn resolve(
     })
 }
 
-/// The tmux command a [`ClassicReason`] names: `all`, since `on` drops what a
-/// hidden pane sends, and `-p`, this pane alone
-/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>). `all` came
-/// with 3.4 (<https://github.com/tmux/tmux/blob/3.4/CHANGES#L94>); before it the
+/// The tmux command a [`ClassicReason`] names, for `scope`: `-p` this pane alone,
+/// or `-g` every pane, where ssh holds this one and the user types it in another
+/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#set-option>). `all`, since `on`
+/// drops what a hidden pane sends
+/// (<https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough>); it came with
+/// 3.4 (<https://github.com/tmux/tmux/blob/3.4/CHANGES#L94>), and before it the
 /// option is a flag
 /// (<https://github.com/tmux/tmux/blob/3.3a/options-table.c#L804-L807>).
-const ALLOW_PASSTHROUGH: &str = "`tmux set -p allow-passthrough all` (`on` before tmux 3.4)";
+fn allow_passthrough(scope: &str) -> String {
+    format!("`tmux set {scope} allow-passthrough all` (`on` before tmux 3.4)")
+}
 
 impl ClassicReason {
     /// One line for `doctor`, explaining the fallback.
@@ -768,16 +774,18 @@ impl ClassicReason {
                 ImageProtocol::names("|")
             ),
             Self::TmuxNoAnswer => format!(
-                "no answer to the capability query came through tmux, which drops it with \
-                 allow-passthrough off — {ALLOW_PASSTHROUGH}, run in that tmux, lets it through"
+                "no answer to the capability query came through tmux — if its \
+                 allow-passthrough is off, {}, run in that tmux, lets it through",
+                allow_passthrough("-g")
             ),
             Self::NoProtocol => format!(
                 "terminal reports no graphics protocol ({})",
                 ImageProtocol::names("/")
             ),
             Self::TmuxPassthroughOff => format!(
-                "inside tmux with allow-passthrough off — {ALLOW_PASSTHROUGH} lets this \
-                 pane's kitty graphics through"
+                "inside tmux with allow-passthrough off — {} lets this pane's kitty graphics \
+                 through",
+                allow_passthrough("-p")
             ),
             Self::NoCutawayProtocol => format!(
                 "this terminal has no image protocol the cutaway animates with — \
@@ -1437,8 +1445,8 @@ mod tests {
         }
     }
 
-    /// A named protocol replaces the terminal's answer, whatever it was or
-    /// where none came; every other fact, the cell and tmux, still decides.
+    /// A named protocol replaces the terminal's answer, whatever it was or,
+    /// outside tmux, where none came; the cell and tmux still decide.
     #[test]
     fn a_named_protocol_overrides_the_answer_and_nothing_else() {
         for want in [
@@ -1472,19 +1480,24 @@ mod tests {
                     reason: ClassicReason::NoCellSize
                 }
             );
-        }
-        for probe in [
-            answered(Some(ImageProtocol::Kitty), CELL_8X16, true),
-            silent(Some(CELL_8X16), true),
-        ] {
             assert_eq!(
-                resolve(Some(ImageProtocol::Sixel), probe, BUNDLED, AREA),
+                resolve(mode, silent(Some(CELL_8X16), true), BUNDLED, AREA),
                 Plan::Classic {
-                    reason: ClassicReason::TmuxNeedsKitty(ImageProtocol::Sixel)
-                },
-                "{probe:?}"
+                    reason: ClassicReason::TmuxNoAnswer
+                }
             );
         }
+        assert_eq!(
+            resolve(
+                Some(ImageProtocol::Sixel),
+                answered(Some(ImageProtocol::Kitty), CELL_8X16, true),
+                BUNDLED,
+                AREA
+            ),
+            Plan::Classic {
+                reason: ClassicReason::TmuxNeedsKitty(ImageProtocol::Sixel)
+            }
+        );
     }
 
     /// The classic starts a run in the classic, asking the terminal where
@@ -1974,8 +1987,8 @@ mod tests {
                 look(LookMode::Auto),
                 silent(Some(CELL_8X16), true),
                 BUNDLED,
-                "no answer to the capability query came through tmux, which drops it with \
-                 allow-passthrough off — `tmux set -p allow-passthrough all` (`on` before \
+                "no answer to the capability query came through tmux — if its \
+                 allow-passthrough is off, `tmux set -g allow-passthrough all` (`on` before \
                  tmux 3.4), run in that tmux, lets it through",
             ),
             (
