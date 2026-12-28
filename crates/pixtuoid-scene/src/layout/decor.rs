@@ -142,10 +142,10 @@ pub struct FurnitureDef {
     /// ground reads this row's pad, never a sibling's.
     pub(crate) pad: u16,
     /// Ground footprint `(w, h)` the walkable mask stamps (top-down z=0 rect), or
-    /// `None` for slots that add no obstacle of their own (MeetingSofa/MeetingChair
-    /// sit on furniture stamped elsewhere). NB: `Pantry` is also `None` because its
-    /// footprint is runtime-sized — `obstacle_footprint` special-cases it, the one
-    /// kind whose shape isn't a static literal.
+    /// `None` for slots that add no obstacle of their own (a sofa's is stamped
+    /// elsewhere, a MeetingChair's stays walkable). NB: `Pantry` is also `None`
+    /// because its footprint is runtime-sized — `obstacle_footprint` special-cases
+    /// it, the one kind whose shape isn't a static literal.
     pub(crate) footprint: Option<Size>,
     /// Visual sprite size `(w, h)` in buffer px — the SECOND geometry axis, kept
     /// distinct from `footprint` (the top-down ground rule, invariant #6): a sprite

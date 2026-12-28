@@ -330,16 +330,15 @@ impl OutsideCache {
         weather: GlassWeather,
     ) -> Views {
         let drawn = OutsideKey::of(moment, wall, density, weather);
-        let (run, glass_h) = drawn.wall.glass();
-        let glass = (run.end - run.start, glass_h);
+        let run = crate::clouds::WindowRun::of(&drawn.wall);
         if let Some(last) = &self.last
             && last.key == drawn
         {
-            crate::clouds::Clouds::draw_ahead(moment, glass, density, &mut self.clouds);
+            crate::clouds::Clouds::draw_ahead(moment, &run, density, &mut self.clouds);
             return last.views.clone();
         }
         let outside = Outside::of(&drawn, pack, theme, &mut self.clouds);
-        crate::clouds::Clouds::draw_ahead(moment, glass, density, &mut self.clouds);
+        crate::clouds::Clouds::draw_ahead(moment, &run, density, &mut self.clouds);
         if let Some(last) = &mut self.last
             && last.painted == outside
         {
@@ -413,7 +412,7 @@ impl Outside {
             sky: SkyView::of(&outlook, wall, theme),
             clouds: crate::clouds::Clouds::of(
                 &outlook,
-                (run.end - run.start, glass_h),
+                &crate::clouds::WindowRun::of(wall),
                 density,
                 &panes,
                 clouds,
@@ -500,9 +499,10 @@ pub(crate) mod tests {
 
     /// Every weather by day, at sunset and by night, a storm mid-strike too.
     pub(crate) fn every_sky() -> Vec<Weathered> {
+        use crate::sky::{NIGHTFALL_H, SUN_SET_H};
         let mut skies = Vec::new();
-        for hour in [12, 19, 23] {
-            let now = crate::localclock::at_hour(hour);
+        for hour in [12.0, SUN_SET_H - 1.0, SUN_SET_H + NIGHTFALL_H] {
+            let now = crate::localclock::at_hours(hour);
             for w in Weather::ALL {
                 let strikes = if w == Weather::Storm {
                     [None, Some(crate::sky::StrikePhase::Primary)].as_slice()
@@ -521,11 +521,8 @@ pub(crate) mod tests {
             }
         }
         assert!(
-            skies.iter().any(|s| {
-                crate::atmosphere::SkyTones::resolve(&s.sky, &crate::theme::NORMAL).golden_hour
-                    > 0.1
-            }),
-            "the sweep reaches a sunset's blaze"
+            skies.iter().any(|s| s.sky.twilight() > 0.1),
+            "the sweep reaches a sunset's colours"
         );
         skies
     }
@@ -688,10 +685,10 @@ pub(crate) mod tests {
     /// through an evening, in every weather and across transitions, at both
     /// densities on one cache; after a frame that differs from it in any one
     /// of [`Outside::of`]'s arguments alone but the cache's own pack and
-    /// theme; and a drift alone draws no mass anew.
+    /// theme; and a drift alone draws anew only what passes the sun.
     #[test]
     fn the_outside_cache_draws_what_a_fresh_frame_draws() {
-        use crate::sky::WeatherMix;
+        use crate::sky::{SUN_SET_H, WeatherMix};
         let pack = crate::pack::test_office();
         let wall = (crate::layout::WINDOW_W * 3, 32);
         struct Frame {
@@ -737,7 +734,7 @@ pub(crate) mod tests {
             (Weather::Overcast, Weather::Storm),
             (Weather::Storm, Weather::Clear),
         ];
-        let skies =
+        let mixes =
             Weather::ALL
                 .map(WeatherMix::pure)
                 .into_iter()
@@ -745,8 +742,8 @@ pub(crate) mod tests {
                     [0.2, 0.4, 0.6, 0.8].map(|p| WeatherMix::toward(from, to, p))
                 }));
         let mut cache = OutsideCache::default();
-        let evening = crate::localclock::at_hour(17);
-        for weather in skies {
+        let evening = crate::localclock::at_hours(SUN_SET_H - 3.0);
+        for weather in mixes {
             for minutes in [0, 1, 120, 300] {
                 let now = evening + std::time::Duration::from_secs(minutes * 60);
                 for d in [Density::ONE, pack.max_density_variant()] {
@@ -754,7 +751,7 @@ pub(crate) mod tests {
                     assert_eq!(
                         pixels(&f, &mut cache),
                         pixels(&f, &mut OutsideCache::default()),
-                        "{weather:?} at 17h+{minutes}m, {d:?}"
+                        "{weather:?} {minutes} min into the evening, {d:?}"
                     );
                 }
             }
@@ -764,6 +761,7 @@ pub(crate) mod tests {
         // key that drops it serves the first frame's to the second.
         let noon = crate::localclock::at_hour(12);
         let at = |mix, secs: u64| moment(mix, noon + std::time::Duration::from_secs(secs), 0.0);
+        let noon_to_dusk = (3600.0 * (SUN_SET_H - 12.0)) as u64;
         // a grid of its own whatever variants the pack draws
         let (one, dense) = (Density::ONE, test_density(4));
         let overcast = WeatherMix::pure(Weather::Overcast);
@@ -790,7 +788,11 @@ pub(crate) mod tests {
                 frame(at(fogging(0.3), 0), wall, one),
                 frame(at(fogging(0.6), 0), wall, one),
             ),
-            ("light", base(), frame(at(overcast, 7 * 3600), wall, one)),
+            (
+                "light",
+                base(),
+                frame(at(overcast, noon_to_dusk), wall, one),
+            ),
             // noon's sky and glass, the clouds a minute on
             (
                 "beat",
@@ -811,7 +813,7 @@ pub(crate) mod tests {
                 base(),
                 Frame {
                     moment: Moment::resolve(
-                        at(overcast, 7 * 3600).sky,
+                        at(overcast, noon_to_dusk).sky,
                         &crate::theme::NORMAL,
                         0.0,
                         crate::anim::Motion::Full.timing(noon),
@@ -893,11 +895,16 @@ pub(crate) mod tests {
         };
         let mut cache = OutsideCache::default();
         let _ = pixels(&forced(noon), &mut cache);
-        let drawn = cache.clouds.len();
-        assert!(drawn > 0, "an overcast deck draws its masses");
+        let drawn = cache.clouds.keys();
+        assert!(!drawn.is_empty(), "an overcast deck draws its masses");
         let later = noon + std::time::Duration::from_secs(60);
         let _ = pixels(&forced(later), &mut cache);
-        assert_eq!(cache.clouds.len(), drawn, "a drift redrew a mass");
+        for key in cache.clouds.keys() {
+            assert!(
+                drawn.contains(&key) || key.relit_from(&drawn),
+                "a drift redrew {key:?}, which passed no light"
+            );
+        }
     }
 
     #[test]

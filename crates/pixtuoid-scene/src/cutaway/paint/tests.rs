@@ -1574,7 +1574,7 @@ fn the_night_room_is_its_daylight_stepped_down_once() {
     let (mut unlit, mut under_walls) = (0, 0);
     for y in 0..day.height() {
         for x in 0..day.width() {
-            if emission.get(x, y) != Glow::Lit {
+            if !matches!(emission.get(x, y), Glow::Lit | Glow::Backdrop) {
                 continue;
             }
             let lift = lights
@@ -1597,7 +1597,7 @@ fn the_night_room_is_its_daylight_stepped_down_once() {
                 );
             }
             assert!(
-                f32::from(lift) <= list.ambient().darkness() * 4.0,
+                lift <= list.ambient().steps(),
                 "({x}, {y}) is lifted {lift} steps past the night"
             );
         }
@@ -4146,6 +4146,87 @@ fn a_light_paints_only_inside_its_span() {
     assert!(lit > 0, "no light lifted a pixel, so this pins nothing");
 }
 
+/// The sun through the windows lights the ground, a room's glass wall over it
+/// included, and nothing that stands there, a person or a pet no more than a
+/// cabinet, across whose front it would draw the edge of its patch.
+#[test]
+fn the_sun_through_the_windows_lights_only_the_ground() {
+    let pack = test_office();
+    let layout =
+        SceneLayout::compute(crate::layout::Viewport::full(192, 160), None, 0).expect("lays out");
+    // Where an art pixel is a buffer pixel.
+    let scale = RenderScale::from(pack.max_density_variant());
+    let office = Office {
+        layout: &layout,
+        pack: &pack,
+        theme: &crate::theme::NORMAL,
+        scale,
+    };
+    let size = (scale.to_buffer(layout.buf_w), scale.to_buffer(layout.buf_h));
+    let mut frame = empty_frame(&layout);
+    // On the bare floor under the east window.
+    let (_, _, walk, _) = sit_down(crate::layout::Facing::South, 0);
+    let walking = (walk.into_iter())
+        .find(|f| !f.characters.is_empty())
+        .expect("a walk in");
+    (frame.agents, frame.characters) = (walking.agents, walking.characters);
+    frame.characters[0].top_left = Point { x: 140, y: 46 };
+    frame.pet = creatures().1.pet;
+    frame.pet.as_mut().expect("the cat").pos = Point { x: 153, y: 52 };
+    let mut list = list_at(&frame, office, 12);
+    list.lights_mut()
+        .retain(|l| l.kind == crate::lighting::EmitterKind::WindowSpill);
+    let figures: Vec<Span> = list
+        .pieces()
+        .iter()
+        .filter(|p| {
+            matches!(
+                p.kind,
+                PieceKind::Character { .. } | PieceKind::Creature { .. }
+            )
+        })
+        .map(|p| p.span)
+        .collect();
+    let mut on_figures = vec![0; figures.len()];
+    // Without their shadows, the pieces are all that hides the bare ground.
+    for piece in list.pieces_mut() {
+        piece.shadow = None;
+    }
+    let sunlit = painted(&list, size);
+    let spills = std::mem::take(list.lights_mut());
+    let shade = painted(&list, size);
+    list.pieces_mut().retain(|p| p.kind.reads_under());
+    let unfurnished = painted(&list, size);
+    let (mut standing, mut ground, mut through_glass) = (0, 0, 0);
+    for (x, y) in spills.iter().flat_map(|l| l.view.lit()) {
+        let lit = sunlit.get(x, y) != shade.get(x, y);
+        let cell = crate::layout::Bounds {
+            x: scale.logical(x),
+            y: scale.logical(y),
+            width: 1,
+            height: 1,
+        };
+        if shade.get(x, y) != unfurnished.get(x, y) {
+            standing += 1;
+            for (n, span) in on_figures.iter_mut().zip(&figures) {
+                *n += usize::from(span.meets(cell));
+            }
+            assert!(!lit, "the sun lights a standing piece at ({x}, {y})");
+        } else if lit {
+            ground += 1;
+            through_glass += usize::from(list.pieces().iter().any(|p| p.span.meets(cell)));
+        }
+    }
+    assert!(
+        standing > 0 && ground > 0 && through_glass > 0,
+        "standing {standing}, ground {ground}, through a wall's glass {through_glass}"
+    );
+    assert!(
+        matches!(on_figures[..], [person, cat] if person > 0 && cat > 0),
+        "a person and a cat stand in the sun: {on_figures:?}"
+    );
+}
+
 /// The cutaway's sign glows only where the sign is drawn, and its lamps
 /// light the night room.
 #[test]
@@ -4734,8 +4815,15 @@ fn a_sitter_over_a_screen_takes_the_rooms_light() {
             if with.get(x, y) == without.get(x, y) {
                 continue;
             }
-            assert_eq!(glow.get(x, y), Glow::Lit, "({x}, {y}) of a sitter glows");
-            over += usize::from(glow_without.get(x, y) != Glow::Lit);
+            // its shadow is the ground's
+            assert!(
+                matches!(glow.get(x, y), Glow::Lit | Glow::Backdrop),
+                "({x}, {y}) of a sitter glows"
+            );
+            over += usize::from(matches!(
+                glow_without.get(x, y),
+                Glow::Emissive | Glow::Shaded
+            ));
         }
     }
     assert!(
