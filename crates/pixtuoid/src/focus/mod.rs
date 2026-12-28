@@ -38,16 +38,18 @@ mod windows;
 /// - Claude Code's supervisor
 ///   (<https://code.claude.com/docs/en/agent-view#the-supervisor-process>) runs every
 ///   background session, so a click takes the process that moved the session
-///   there, whose terminal may show it no longer: `/background` goes back to the
-///   shell, and `claude attach` opens the session in another terminal
-///   (<https://code.claude.com/docs/en/agent-view#send-the-session-to-the-background>).
+///   there. `/background` leaves none, since it goes back to the shell
+///   (<https://code.claude.com/docs/en/agent-view#send-the-session-to-the-background>),
+///   and after `claude attach` in another terminal
+///   (<https://code.claude.com/docs/en/agent-view#attach-to-a-session>) the click
+///   brings the first one forward.
 /// - iTerm2's own is iTerm2's child
 ///   (<https://github.com/gnachman/iTerm2/blob/v3.7.10/sources/Tasks/iTermFileDescriptorMultiClient%2BMRR.m#L285-L292>)
 ///   until an update or a crash ends the iTerm2 that started it.
 pub(crate) const KNOWN_MISSES: &str = "click can no-op for an agent inside tmux, screen or \
      Zellij, for a Codex session in its shared app-server, for a Claude Code session in the \
-     background unless the terminal that moved it there still shows it, or in an iTerm2 tab kept \
-     across an iTerm2 update or crash";
+     background unless the claude that moved it there still runs, or in an iTerm2 tab kept across \
+     an iTerm2 update or crash";
 
 /// The process-tree view `ancestor_walk` needs — injected so the walk is a pure
 /// function. Deliberately BUNDLES the kernel reads (`ppid`/`start_time`) with
