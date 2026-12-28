@@ -52,10 +52,10 @@ overrides the setting for one run. `run --protocol <value>` draws the cutaway
 in that protocol whatever protocol the terminal reports; `pixtuoid run --help`
 lists the protocols. Inside tmux the cutaway needs a terminal that speaks kitty
 graphics and
-[`set -g allow-passthrough on`](https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough).
-Terminal graphics need macOS or Linux, so on Windows `run` and `doctor` stay
-classic. `pixtuoid doctor` shows what your terminal supports, and why a run is
-classic.
+[`set -g allow-passthrough all`](https://man.openbsd.org/OpenBSD-8.0/tmux.1#allow-passthrough)
+(`on` before tmux 3.4). Terminal graphics need macOS or Linux, so on Windows
+`run` and `doctor` stay classic. `pixtuoid doctor` shows what your terminal
+supports, and why a run is classic.
 
 ### Motion
 
