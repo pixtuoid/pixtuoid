@@ -439,20 +439,21 @@ pub(crate) struct SkyBody {
     pub(crate) lum: f32,
 }
 
-/// The altitude a rising body takes to fade in, and a setting one to fade out.
+/// The altitude over which a rising body's disc fades in and the moon's light
+/// eases from overhead to its disc, and over which each goes back as it sets.
 pub(crate) const HORIZON_FADE: f32 = 0.1;
 
 // The sun rides the arc over its up-span; the moon's span moves with its age
 // (`moon_arc`), and a full moon's is the night.
-const SUN_RISE_H: f32 = 5.0;
-const SUN_SET_H: f32 = 20.0;
+pub(crate) const SUN_RISE_H: f32 = 5.0;
+pub(crate) const SUN_SET_H: f32 = 20.0;
 /// How long a moon stays up: the night's length, so a full moon rises at dusk
 /// and sets at dawn.
 const MOON_UP_H: f32 = SUN_RISE_H + 24.0 - SUN_SET_H;
 /// How long, after dusk and before dawn, the night takes to come in and to go:
 /// the moon's light, the city's glow and the stars ride [`nightfall`] up and
 /// down across it rather than switching with the body.
-const NIGHTFALL_H: f32 = 0.75;
+pub(crate) const NIGHTFALL_H: f32 = 0.75;
 /// Moon luminance at a full phase — low enough that a full-moon midnight (plus
 /// the `city_bounce` floor) still stays dimmer than a stormy solar noon; see
 /// `solar_noon_outshines_the_brightest_night`.

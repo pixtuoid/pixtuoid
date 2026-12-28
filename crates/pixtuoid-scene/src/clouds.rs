@@ -2487,6 +2487,41 @@ mod tests {
         }
     }
 
+    /// The sunset's light is half the clouds' with the sun on the horizon, more an
+    /// hour nearer noon, less at midday, and gone once night has fallen.
+    #[test]
+    fn the_clouds_wear_the_sunset_through_the_twilight() {
+        use crate::sky::{NIGHTFALL_H, SUN_RISE_H, SUN_SET_H};
+        let sky = |h: f32| {
+            let now = crate::localclock::on_day(0, 0) + Duration::from_secs_f32(3600.0 * h);
+            Sky::at_with(now, Weather::Clear)
+        };
+        let weights = |h| {
+            let (light, _) = Clouds::keyed(&sky(h));
+            (light.sunset, light.night)
+        };
+        // The day's light and the night's come from one height: the sunset's share alone moves this.
+        let low = |h| {
+            let (clouds, _) = Clouds::plan(&sky(h), 0.0, &RUN, test_density(1));
+            clouds.lighting.dir.1
+        };
+        let noon = f32::midpoint(SUN_RISE_H, SUN_SET_H);
+        for (horizon, to_noon) in [(SUN_RISE_H, 1.0), (SUN_SET_H, -1.0)] {
+            let (sunset, night) = weights(horizon);
+            assert!(
+                sunset > 0 && sunset == night,
+                "{horizon} h: the sunset's weight {sunset}, the night's {night}"
+            );
+            let fallen = horizon - to_noon * NIGHTFALL_H;
+            assert_eq!(weights(fallen).0, 0, "{fallen} h: the sunset's weight");
+            let lows = [horizon + to_noon, horizon, noon].map(low);
+            assert!(
+                lows.is_sorted_by(|a, b| a > b),
+                "{horizon} h: the light an hour nearer noon, then, and at noon: {lows:?}"
+            );
+        }
+    }
+
     /// A rim lights only the edge its light falls on: no lit cell has its mass
     /// [`RIM_DEPTH`] on toward the light.
     #[test]
