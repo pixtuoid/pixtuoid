@@ -1428,11 +1428,10 @@ impl Reducer {
 
     /// Take `slot` to `cwd`, and its name too unless a rename gave it.
     fn move_slot(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
-        let nameless = |cwd| crate::state::SlotLabel::from_cwd(&slot.source, cwd).is_none();
-        // A desk has its number already, and the CLIs repeat the folder they
-        // are in.
-        let numbered = nameless(&slot.cwd) && nameless(cwd);
-        if !slot.label.is_renamed() && !numbered {
+        let named = |cwd| crate::state::SlotLabel::from_cwd(&slot.source, cwd).is_some();
+        // The CLIs repeat the folder they are in, and each `/` would draw
+        // another number.
+        if !slot.label.is_renamed() && (named(&slot.cwd) || named(cwd)) {
             slot.label = self.label_in(&slot.source, cwd);
         }
         slot.unknown_cwd = false;

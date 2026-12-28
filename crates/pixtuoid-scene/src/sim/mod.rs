@@ -1206,8 +1206,8 @@ fn basename_outfit_seed(basename: &str) -> u64 {
 }
 
 /// The outfit-determining seed for `agent`. Extracted so
-/// `FrameCache::note_outfit_seed` watches the mid-lifetime cwd backfill through
-/// the EXACT unknown-cwd fallback [`agent_overrides`](crate::character::agent_overrides)
+/// `FrameCache::note_outfit_seed` watches a mid-lifetime change of cwd through
+/// the EXACT nameless-cwd fallback [`agent_overrides`](crate::character::agent_overrides)
 /// uses; a second copy would drift.
 ///
 /// The wire's basename because it is all of a cwd that reaches a device, which
@@ -1253,15 +1253,15 @@ mod tests {
             "/work/\u{7}",
             long.as_str(),
         ] {
-            let agent = make_slot_cwd("/p/aaaa.jsonl", cwd, false);
+            let agent = make_slot_cwd("/p/aaaa.jsonl", cwd);
             assert_eq!(outfit_seed_for(&agent), seed_on_a_device(&agent), "{cwd}");
         }
     }
 
     #[test]
     fn a_cwd_basename_decides_its_outfit_wherever_it_is_checked_out() {
-        let one = make_slot_cwd("/p/aaaa.jsonl", "/Users/someone/work/app", false);
-        let two = make_slot_cwd("/p/bbbb.jsonl", "/tmp/elsewhere/APP", false);
+        let one = make_slot_cwd("/p/aaaa.jsonl", "/Users/someone/work/app");
+        let two = make_slot_cwd("/p/bbbb.jsonl", "/tmp/elsewhere/APP");
         assert_eq!(outfit_seed_for(&one), outfit_seed_for(&two));
     }
 

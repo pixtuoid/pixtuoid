@@ -2415,11 +2415,11 @@ fn weather_gallery_manifest_matches_the_weather_enum() {
 #[test]
 fn cwd_backfill_invalidates_cached_outfit_frames() {
     let pack = crate::pack::test_office();
-    let unknown = make_slot_cwd("/p/heal.jsonl", "", true);
+    let unknown = make_slot_cwd("/p/heal.jsonl", "");
     // Pick a cwd whose Team-Palette outfit differs from the id-seeded fallback,
     // or the assertion has no teeth.
     let healed = (0..64)
-        .map(|i| make_slot_cwd("/p/heal.jsonl", &format!("/repo/team{i}"), false))
+        .map(|i| make_slot_cwd("/p/heal.jsonl", &format!("/repo/team{i}")))
         .find(|h| color_of(h, SHIRT_KEY) != color_of(&unknown, SHIRT_KEY))
         .expect("some cwd lands on a different outfit than the fallback");
 

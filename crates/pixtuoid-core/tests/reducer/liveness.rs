@@ -724,18 +724,21 @@ fn unknown_cwd_agent_reaps_faster() {
     let mut reducer = Reducer::new();
     let id = AgentId::from_parts("codex", "/p/ghost.jsonl");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    reducer.apply(
-        &mut scene,
-        AgentEvent::SessionStart {
-            agent_id: id,
-            source: "codex".into(),
-            session_id: "s".into(),
-            cwd: PathBuf::new(),
-            parent_id: None,
-        },
-        t0,
-        Transport::Jsonl,
-    );
+    // Each live read of a transcript that names no folder registers it again.
+    for _ in 0..2 {
+        reducer.apply(
+            &mut scene,
+            AgentEvent::SessionStart {
+                agent_id: id,
+                source: "codex".into(),
+                session_id: "s".into(),
+                cwd: PathBuf::new(),
+                parent_id: None,
+            },
+            t0,
+            Transport::Jsonl,
+        );
+    }
     let slot = scene.agents.get(&id).unwrap();
     assert!(slot.unknown_cwd, "empty cwd should set unknown_cwd");
     let label = slot.label.clone();

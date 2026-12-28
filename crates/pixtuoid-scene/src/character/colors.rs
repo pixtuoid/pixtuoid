@@ -531,8 +531,8 @@ mod tests {
 
     #[test]
     fn agent_overrides_outfit_is_keyed_by_cwd_basename_not_id() {
-        let a = make_slot_cwd("/demo/api/aaaa.jsonl", "/demo/api", false);
-        let b = make_slot_cwd("/other/api/bbbb.jsonl", "/other/api", false);
+        let a = make_slot_cwd("/demo/api/aaaa.jsonl", "/demo/api");
+        let b = make_slot_cwd("/other/api/bbbb.jsonl", "/other/api");
         assert_eq!(
             color_of(&a, SHIRT_KEY),
             color_of(&b, SHIRT_KEY),
@@ -552,11 +552,11 @@ mod tests {
 
     #[test]
     fn a_folder_with_no_name_falls_back_to_the_ids_outfit() {
-        let root = make_slot_cwd("/x/aaaa.jsonl", "/", false);
-        let empty = make_slot_cwd("/x/aaaa.jsonl", "", false);
+        let root = make_slot_cwd("/x/aaaa.jsonl", "/");
+        let empty = make_slot_cwd("/x/aaaa.jsonl", "");
         assert_eq!(color_of(&root, SHIRT_KEY), color_of(&empty, SHIRT_KEY));
         assert_eq!(color_of(&root, PANTS_KEY), color_of(&empty, PANTS_KEY));
-        let other = make_slot_cwd("/x/zzzz.jsonl", "", false);
+        let other = make_slot_cwd("/x/zzzz.jsonl", "");
         assert_ne!(
             color_of(&other, SHIRT_KEY),
             color_of(&empty, SHIRT_KEY),
@@ -566,8 +566,8 @@ mod tests {
 
     #[test]
     fn agent_overrides_same_id_different_cwd_basename_changes_outfit() {
-        let a = make_slot_cwd("/p/aaaa.jsonl", "/demo/api", false);
-        let b = make_slot_cwd("/p/aaaa.jsonl", "/demo/infra", false);
+        let a = make_slot_cwd("/p/aaaa.jsonl", "/demo/api");
+        let b = make_slot_cwd("/p/aaaa.jsonl", "/demo/infra");
         assert_ne!(
             color_of(&a, SHIRT_KEY),
             color_of(&b, SHIRT_KEY),

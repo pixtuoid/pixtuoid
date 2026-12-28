@@ -1164,7 +1164,6 @@ mod tests {
         child.exiting_at = Some(at(AT - 100));
         let mut ghost = slot("ghost", ActivityState::Idle);
         ghost.cwd = Arc::from(Path::new(""));
-        ghost.unknown_cwd = true;
         for s in [lead, child, ghost] {
             scene.agents.insert(s.agent_id, s);
         }

@@ -312,8 +312,9 @@ pub struct AgentSlot {
     pub tool_call_count: u32,
     /// Cumulative milliseconds spent in the `Running` state.
     pub running_ms: u64,
-    /// Whether no folder, parent or hook vouches for the session, so that the
-    /// stale sweep takes it early. `/` is a folder.
+    /// Whether `cwd` is empty, with no parent at the session's start and no
+    /// hook's [`Identity`](crate::AgentEvent::Identity) since, so that the stale
+    /// sweep takes it early. On a device, whether its server named no folder.
     pub unknown_cwd: bool,
     /// The dispatching parent, for a subagent slot (`None` for a top-level session).
     pub parent_id: Option<AgentId>,
