@@ -348,10 +348,8 @@ fn bounds(hooks: &[Written], transcript: &[Written]) -> Vec<Bounds> {
         .collect();
     for i in 1..out.len() {
         out[i].fewest = out[i].fewest.max(out[i - 1].fewest);
+        out[i].most = out[i].most.max(out[i - 1].most);
         out[i].unwritten = out[i].unwritten.max(out[i - 1].unwritten);
-    }
-    for i in (1..out.len()).rev() {
-        out[i - 1].most = out[i - 1].most.min(out[i].most);
     }
     out
 }
@@ -900,6 +898,20 @@ mod tests {
         }
         // A line is written after the one above it, even one stamped before it.
         assert!(orders_of([call(4_000), output(2_000)]).contains(&split));
+    }
+
+    #[test]
+    fn a_line_stamped_early_can_arrive_as_late_as_the_one_above_it() {
+        let hooks = [hook("SessionStart", 1_000), hook("PostToolUse", 70_000)];
+        let got = orders(
+            drive()
+                .merges(&hooks, &[call(69_000), output(2_000)])
+                .expect("codex merges"),
+        );
+        assert!(
+            got.contains(&vec![(H, 0), (H, 1), (J, 0), (J, 1)]),
+            "{got:?}"
+        );
     }
 
     #[test]
