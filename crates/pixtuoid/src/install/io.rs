@@ -447,7 +447,7 @@ pub(crate) fn write_config_atomic(path: &Path, contents: &str) -> Result<()> {
 
 /// The agent CLI `name`, to run in `home` and never in the folder pixtuoid is typed
 /// in, whose files a CLI can load: Bun, which runs an npm-installed omp
-/// (<https://github.com/can1357/oh-my-pi/blob/v19.8.14/packages/coding-agent/src/cli.ts#L1>),
+/// (<https://unpkg.com/@oh-my-pi/pi-coding-agent@19.8.14/dist/cli.js>),
 /// runs the `preload` of a `bunfig.toml` there first
 /// (<https://bun.com/docs/runtime/bunfig#preload>).
 pub(crate) fn agent_cli(name: &str, home: &Path) -> which::Result<std::process::Command> {
