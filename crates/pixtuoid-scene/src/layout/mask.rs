@@ -234,8 +234,8 @@ pub(super) fn build_walkable_mask(obs: &MaskObstacles) -> WalkableMask {
     }
 
     for wp in waypoints {
-        // `None` = meeting slots, which sit/stand on sofa/table furniture
-        // already stamped above — no obstacle of their own.
+        // `None` = a slot at a sofa or the island, stamped above, or a meeting
+        // chair, whose cell stays walkable.
         let Some(Size { w, h }) = super::approach::obstacle_footprint(wp.kind, pantry_counter_size)
         else {
             continue;

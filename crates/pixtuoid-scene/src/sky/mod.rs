@@ -420,10 +420,11 @@ pub(crate) enum BodyKind {
     Moon,
 }
 
-/// The sky body — sun by day, moon by night (at its rim, lighting
-/// nothing, while it is below the horizon). Luminance follows altitude (low
-/// body = longer air path = dimmer). The ONE source the interior light, the
-/// disc, the clouds' light and the spill derive from.
+/// The sky body — sun by day, moon by night (at its rim while it is below the
+/// horizon, with no luminance, though the clouds still take their light's side
+/// from it). Luminance follows altitude (low body = longer air path = dimmer).
+/// The ONE source the interior light, the disc, the clouds' light and the spill
+/// derive from.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct SkyBody {
     pub(crate) kind: BodyKind,

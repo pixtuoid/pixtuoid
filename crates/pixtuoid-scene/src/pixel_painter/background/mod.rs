@@ -2,9 +2,9 @@
 //! clock, corridor runner, entry mat, time-of-day overlays, lamp halo,
 //! floor shadows, and weather effects.
 //!
-//! Everything here paints BEFORE the y-sorted entity pass, in the order the
-//! orchestrator (`pixel_painter/mod.rs`) calls it; the backdrop fixtures
-//! among it (clock, runner, mats) in roster order.
+//! The orchestrator (`pixel_painter/mod.rs`) paints it all BEFORE the y-sorted
+//! entity pass but the light that falls on what stands there: the neon's halo,
+//! the desk lamps' and a strike's.
 
 mod ground_wash;
 mod lighting;

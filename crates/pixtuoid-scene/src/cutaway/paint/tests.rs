@@ -1589,7 +1589,7 @@ fn the_night_room_is_its_daylight_stepped_down_once() {
                 );
             }
             assert!(
-                f32::from(lift) <= list.ambient().darkness() * 4.0,
+                lift <= list.ambient().steps(),
                 "({x}, {y}) is lifted {lift} steps past the night"
             );
         }

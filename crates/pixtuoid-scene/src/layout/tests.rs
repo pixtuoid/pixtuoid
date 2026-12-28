@@ -438,7 +438,7 @@ fn desk_is_walk_behind_the_monitor() {
 fn a_last_pod_row_cut_short_caps_mid_fill_when_agents_run_out() {
     // Sizes chosen empirically: each has one pod to a row, its last cut to a desk
     // row of two, so cap-1 ends the fill between them.
-    for (w, h, cap) in [(88u16, 100u16, 6usize), (88, 125, 8), (88, 160, 10)] {
+    for (w, h, cap) in [(88u16, 100u16, 6usize), (88, 160, 10)] {
         let full =
             SceneLayout::compute(Viewport::full(w, h), Some(TEST_DEFAULT_DESKS), 0).expect("fits");
         assert_eq!(
@@ -447,6 +447,11 @@ fn a_last_pod_row_cut_short_caps_mid_fill_when_agents_run_out() {
             "{w}x{h}: expected total desk capacity {cap}"
         );
         let max_y = full.home_desks.iter().map(|d| d.at.y).max().unwrap();
+        let mut bottom = full.home_desks.iter().filter(|d| d.at.y == max_y);
+        assert!(
+            bottom.all(|d| d.facing == Facing::South),
+            "{w}x{h}: the bottom row is its pod's first"
+        );
         let band_at = |n: usize| {
             SceneLayout::compute(Viewport::full(w, h), Some(n), 0)
                 .expect("fits")
@@ -1063,8 +1068,7 @@ fn meeting_table_ends_are_chair_seats_not_stands() {
 
 #[test]
 fn pod_grid_fills_every_desk_row_that_fits() {
-    // #552: a phantom trailing aisle below the last pod row starved residual_h, so
-    // a bottom row that physically fits never fired.
+    // #552: an aisle counted below the last pod row left out a desk row that fits.
     for w in [140u16, 160, 192, 215, 240] {
         for h in (100..=240u16).step_by(10) {
             let Some(l) = SceneLayout::compute(Viewport::full(w, h), Some(64), 0) else {

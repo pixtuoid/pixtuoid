@@ -25,14 +25,13 @@ const TINT_MAX_STEPS: u8 = 3;
 /// How a painted pixel takes the room's light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Glow {
-    /// Darkened with the room, lifted by its lights: most of it.
+    /// Darkened with the room, lifted by every light but the sun's: most pieces.
     Lit,
     /// The [`Backdrop`](crate::display::Backdrop)'s, and a glass wall's over it
     /// ([`Emits::Glass`](crate::display::Emits::Glass)): [`Lit`](Self::Lit), and the
     /// only one a [`ground_only`](LightView::ground_only) light lifts.
     Backdrop,
-    /// Its own light, as painted: the sky in a window, a screen that glows, a
-    /// bulb.
+    /// Its own light, as painted: a sign, a screen that glows, a bulb.
     Emissive,
     /// Darkened with the room but never lit: a dark screen's glass, which a
     /// lamp would show only as a reflection.

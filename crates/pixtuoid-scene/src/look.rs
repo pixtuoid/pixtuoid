@@ -348,9 +348,8 @@ pub struct OfficeRaster {
 }
 
 impl OfficeRaster {
-    /// Have the next frame draw every cloud mass the coming second needs,
-    /// not a few a frame: the boot frame, which no frame before it drew
-    /// ahead for.
+    /// Have the next frame draw all the cloud masses it draws ahead, not a few:
+    /// the boot frame, which no frame before it drew ahead for.
     #[doc(hidden)]
     pub fn warm(&mut self) {
         self.outside.clouds.warm();

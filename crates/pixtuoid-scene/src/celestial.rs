@@ -17,7 +17,7 @@ use crate::theme::Theme;
 
 /// One frame's disc (sun by day, moon by night), arcing across the window
 /// wall. `cx` is an ABSOLUTE buffer x, not a per-window offset: one disc across
-/// the whole wall, shown by the one pane it stands over ([`Disc::hosted_by`]).
+/// all the windows, shown by the one pane it stands over ([`Disc::hosted_by`]).
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Disc {
     pub(crate) cx: f32,

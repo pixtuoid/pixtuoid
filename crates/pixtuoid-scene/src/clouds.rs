@@ -83,7 +83,7 @@ struct Mass {
     /// Its place in its weather's deck.
     id: usize,
     /// Its west extent at full share, undrifted: what its own noise keys on,
-    /// so its waver and shading ride with it as it drifts.
+    /// so its waver and its shade's edge ride with it as it drifts.
     anchor: f32,
     /// How far east it has drifted this frame, in units.
     off: f32,
@@ -1944,7 +1944,7 @@ mod tests {
                 Duration::from_millis(crate::sky::TRANSITION_MS),
             ),
             (
-                crate::localclock::at_hour_min(19, 30),
+                crate::sky::nightfall_on(noon).expect("dusk"),
                 WeatherPolicy::Forced(Weather::Clear),
                 Duration::from_secs(300),
             ),
@@ -2424,8 +2424,9 @@ mod tests {
 
     #[test]
     fn each_cloud_is_lit_on_the_edges_facing_the_sun_or_the_moon() {
-        use crate::sky::{BodyKind, HORIZON_FADE};
-        let low_sun = (5 * 60..8 * 60).chain(17 * 60..20 * 60).step_by(5);
+        use crate::sky::{BodyKind, HORIZON_FADE, SUN_RISE_H, SUN_SET_H};
+        let [rise, set] = [SUN_RISE_H, SUN_SET_H].map(|h| (h * 60.0) as u64);
+        let low_sun = (rise..rise + 3 * 60).chain(set - 3 * 60..set).step_by(5);
         let nights = (0..30 * 24 * 60)
             .step_by(20)
             .filter(|m| m / (24 * 60) % 5 == 0);
@@ -2492,15 +2493,15 @@ mod tests {
     #[test]
     fn the_clouds_wear_the_sunset_through_the_twilight() {
         use crate::sky::{NIGHTFALL_H, SUN_RISE_H, SUN_SET_H};
-        let sky = |h: f32| {
-            let now = crate::localclock::on_day(0, 0) + Duration::from_secs_f32(3600.0 * h);
-            Sky::at_with(now, Weather::Clear)
-        };
+        let sky = |h| Sky::at_with(crate::localclock::at_hours(h), Weather::Clear);
         let weights = |h| {
             let (light, _) = Clouds::keyed(&sky(h));
             (light.sunset, light.night)
         };
-        // The day's light and the night's come from one height: the sunset's share alone moves this.
+        assert_eq!(
+            DAY.dir.1, NIGHT.dir.1,
+            "the sunset's share alone moves dir.1"
+        );
         let low = |h| {
             let (clouds, _) = Clouds::plan(&sky(h), 0.0, &RUN, test_density(1));
             clouds.lighting.dir.1

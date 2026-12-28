@@ -67,7 +67,7 @@ impl Screen {
 /// occlusion pass.
 pub(crate) struct DisplayList<'a> {
     pub(super) pieces: Vec<Piece>,
-    /// The room's own lights, which light every piece at once.
+    /// The room's own lights, painted in one pass over every piece.
     pub(super) lights: Vec<LightPiece>,
     /// How dark the room is: every non-emissive pixel is painted under it, so a
     /// change repaints the whole frame.
@@ -197,8 +197,8 @@ impl<'a> DisplayList<'a> {
         &mut self.pieces
     }
 
-    /// The room's lights: a pixel's light is the brightest's, ties to the
-    /// first.
+    /// The room's lights: a pixel takes the brightest that lands on it, ties to
+    /// the first.
     pub(crate) fn lights(&self) -> &[LightPiece] {
         &self.lights
     }
@@ -375,7 +375,7 @@ pub(crate) enum Emits<'a> {
     /// A room's glass wall, its frame included: as the ground where it stands over
     /// that, else [`Lit`](Self::Lit).
     Glass,
-    /// Darkened with the room, lifted by its lights: most of it.
+    /// Darkened with the room, lifted by every light but the sun's: most of it.
     Lit,
 }
 
