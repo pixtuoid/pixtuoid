@@ -1,5 +1,5 @@
 //! The sun, the moon, the stars and a fireworks night's bursts behind the
-//! windows: where the disc stands, and what a pane's glass shows at a point,
+//! windows: where the disc stands, and what a window's glass shows at a point,
 //! as a few tones resolved once a frame and picked per pixel by ordered
 //! dither.
 
@@ -17,7 +17,7 @@ use crate::theme::Theme;
 
 /// One frame's disc (sun by day, moon by night), arcing across the window
 /// wall. `cx` is an ABSOLUTE buffer x, not a per-window offset: one disc across
-/// all the windows, shown by the one pane it stands over ([`Disc::hosted_by`]).
+/// all the windows, shown by the one it stands over ([`Disc::hosted_by`]).
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Disc {
     pub(crate) cx: f32,
@@ -65,11 +65,11 @@ pub(crate) const MIN_DISC_VIS: f32 = 0.08;
 /// The column a body `along` its arc stands at over the windows' columns `bays`,
 /// 0 their west end .. 1 their east.
 pub(crate) fn across(bays: &Range<u16>, along: f32) -> f32 {
-    // Sweep across [first pane, last pane] inset by the radius. NOT the pane
-    // CENTERS (bit-identical to the mullion columns, so the sweep bisected the
-    // disc at its most visible low-altitude moment and froze it there on a
-    // single-window buffer) and NOT a linear `buf_w - WINDOW_W` bound (that
-    // only coincidentally lands inside a window).
+    // Sweep across [first window, last window] inset by the radius. NOT the
+    // windows' CENTERS (their mullions, so the sweep bisected the disc at its
+    // most visible low-altitude moment and froze it there on a single-window
+    // buffer) and NOT a linear `buf_w - WINDOW_W` bound (that only
+    // coincidentally lands inside a window).
     let left = f32::from(bays.start) + DISC_RADIUS_PX;
     let right = (f32::from(bays.end) - DISC_RADIUS_PX).max(left);
     left + along * (right - left)
@@ -111,9 +111,9 @@ impl Disc {
         })
     }
 
-    /// Whether the pane over columns `x..x + w` shows the disc: only the pane
-    /// its centre sits over. A disc near an inter-window gap is wide enough to
-    /// reach both neighbours' glass, and would render twice across the pillar.
+    /// Whether the window over columns `x..x + w` shows the disc: only the one
+    /// its centre sits over. A disc near the post between two windows is wide
+    /// enough to reach the glass of both, and would render twice across it.
     pub(crate) fn hosted_by(&self, x: u16, w: u16) -> bool {
         self.cx >= f32::from(x) && self.cx < f32::from(x + w)
     }
@@ -313,14 +313,14 @@ impl SkyView {
         d: Density,
         front: impl Fn(crate::outside::Cell) -> Option<Rgb>,
     ) -> WindowView {
-        let pane = self.pane(
+        let bay_sky = self.bay_sky(
             bay.x,
             bay.w,
             glass_rows(rows.end.saturating_sub(rows.start)),
             d,
         );
         WindowView::new(bay, rows, d, |cell| {
-            front(cell).unwrap_or_else(|| pane.colour(cell.at, cell.glass_offset.1))
+            front(cell).unwrap_or_else(|| bay_sky.colour(cell.at, cell.glass_offset.1))
         })
     }
 
@@ -362,10 +362,10 @@ impl SkyView {
         })
     }
 
-    /// One pane's glass, over columns `x..x + w` and `glass_h` rows tall, on a
-    /// grid of `d` cells to the unit.
-    fn pane(&self, x: u16, w: u16, glass_h: u16, d: Density) -> PaneSky<'_> {
-        PaneSky {
+    /// The sky of the window over columns `x..x + w`, its glass `glass_h` rows
+    /// tall, on a grid of `d` cells to the unit.
+    fn bay_sky(&self, x: u16, w: u16, glass_h: u16, d: Density) -> BaySky<'_> {
+        BaySky {
             view: self,
             hosts_disc: self.disc.is_some_and(|d| d.hosted_by(x, w)),
             glass_h,
@@ -375,9 +375,9 @@ impl SkyView {
     }
 }
 
-/// One pane's share of a [`SkyView`]: whether it shows the disc, and how far
+/// One bay's share of a [`SkyView`]: whether it shows the disc, and how far
 /// down its glass the open sky runs, where a star may shine.
-struct PaneSky<'a> {
+struct BaySky<'a> {
     view: &'a SkyView,
     hosts_disc: bool,
     glass_h: u16,
@@ -385,8 +385,8 @@ struct PaneSky<'a> {
     d: Density,
 }
 
-impl PaneSky<'_> {
-    /// The colour of grid cell `g`, `glass_dy` cells down this pane's glass.
+impl BaySky<'_> {
+    /// The colour of grid cell `g`, `glass_dy` cells down this window's glass.
     /// A cell is sampled at its centre
     /// ([`layout_point`](crate::display::pen::layout_point)). A star is the one
     /// cell at its unit's centre.
@@ -669,19 +669,19 @@ mod tests {
         }
     }
 
-    /// The disc and its halo reach the glass on both sides of the wall between two
-    /// windows, and show on one: on both, it would shine through the wall.
+    /// The disc and its halo reach the glass on both sides of the post between two
+    /// windows, and show on one: on both, it would shine through the post.
     #[test]
-    fn disc_never_bleeds_across_a_window_pillar() {
+    fn disc_never_bleeds_across_a_window_post() {
         let wall = wall(280);
-        let mut over_a_pillar = 0;
+        let mut over_a_post = 0;
         for mut view in clear_day(&wall) {
             let Some(disc) = view.disc else { continue };
             let reach = disc.r + GLOW_PX;
             let reaches = |bay: &&WindowBay| {
                 disc.cx + reach > f32::from(bay.x) && disc.cx - reach < f32::from(bay.x + bay.w)
             };
-            over_a_pillar += usize::from(wall.bays.iter().filter(reaches).count() > 1);
+            over_a_post += usize::from(wall.bays.iter().filter(reaches).count() > 1);
             let glass = |v: &SkyView| -> Vec<Vec<_>> {
                 let window = |&bay| v.window(bay, 0..wall.band_h, test_density(1), |_| None);
                 let windows = wall.bays.iter().map(window);
@@ -697,7 +697,7 @@ mod tests {
                 disc.cx
             );
         }
-        assert!(over_a_pillar > 0, "a disc that reaches two windows");
+        assert!(over_a_post > 0, "a disc that reaches two windows");
     }
 
     /// A moon under half as lit as the full one casts a halo under half as strong.
@@ -833,10 +833,10 @@ mod tests {
         assert!(!view_in(12, Weather::Clear).stars, "a clear noon");
     }
 
-    /// A window's glass is its pane's sky, read from the glass's top, at every
+    /// A window's glass is its [`BaySky`], read from the glass's top, at every
     /// density.
     #[test]
-    fn a_window_shows_its_pane_s_sky() {
+    fn a_window_shows_its_sky() {
         let v = view(19);
         let bay = WindowBay {
             x: 30,
@@ -845,7 +845,7 @@ mod tests {
         };
         let rows = 1..33;
         for d in [1, 4] {
-            let pane = v.pane(
+            let bay_sky = v.bay_sky(
                 bay.x,
                 bay.w,
                 glass_rows(rows.end - rows.start),
@@ -855,7 +855,7 @@ mod tests {
             let mut cells = 0;
             for (at, c) in window.cells() {
                 let ay = at.1 - rows.start * d;
-                assert_eq!(c, pane.colour(at, ay - d), "{d}: {at:?}");
+                assert_eq!(c, bay_sky.colour(at, ay - d), "{d}: {at:?}");
                 cells += 1;
             }
             assert!(cells > 0, "{d}: the window has glass");
@@ -871,10 +871,10 @@ mod tests {
                 .flatten()
                 .chain(v.halo.into_iter().flatten())
                 .collect();
-            let pane = v.pane(0, 160, 30, test_density(1));
+            let bay_sky = v.bay_sky(0, 160, 30, test_density(1));
             for y in 0..30u16 {
                 for x in 0..160u16 {
-                    let c = pane.colour((x, y), y);
+                    let c = bay_sky.colour((x, y), y);
                     assert!(palette.contains(&c), "{hour}h ({x},{y}): {c:?}");
                 }
             }
@@ -888,10 +888,10 @@ mod tests {
         let v = view(2);
         let glass_h = 30;
         let star = |c: Rgb| v.star.contains(&c);
-        let one = v.pane(0, 0, glass_h, test_density(1));
+        let one = v.bay_sky(0, 0, glass_h, test_density(1));
         let mut stars = 0;
         for d in [2, 4] {
-            let dense = v.pane(0, 0, glass_h, test_density(d));
+            let dense = v.bay_sky(0, 0, glass_h, test_density(d));
             for y in 0..glass_h {
                 for x in 0..160u16 {
                     let cells = (0..d)
@@ -911,11 +911,11 @@ mod tests {
     fn the_sky_is_flat_at_its_ends() {
         let v = view(12);
         let glass_h = 30;
-        let pane = v.pane(0, 0, glass_h, test_density(1));
+        let bay_sky = v.bay_sky(0, 0, glass_h, test_density(1));
         let tile = |glass_dy: u16| -> Vec<Rgb> {
             (0..crate::dither::PERIOD)
                 .flat_map(|y| (0..crate::dither::PERIOD).map(move |x| (x, y)))
-                .map(|(x, y)| pane.colour((x, y), glass_dy))
+                .map(|(x, y)| bay_sky.colour((x, y), glass_dy))
                 .collect()
         };
         assert!(tile(0).iter().all(|&c| c == v.sky[0]), "zenith");

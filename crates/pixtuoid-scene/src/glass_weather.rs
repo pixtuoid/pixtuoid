@@ -445,7 +445,7 @@ mod tests {
     }
 
     /// Every mark lies on the glass, and none west of its particle's own column:
-    /// a lean or a sway only goes east, so one there has wrapped round the pane.
+    /// a lean or a sway only goes east, so one there has wrapped round the glass.
     #[test]
     fn every_mark_lies_on_the_glass_at_every_density() {
         let glass = Size { w: 20, h: 13 };
