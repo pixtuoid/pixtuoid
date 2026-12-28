@@ -551,11 +551,11 @@ mod tests {
     }
 
     #[test]
-    fn agent_overrides_unknown_cwd_falls_back_to_id_outfit() {
-        let unknown = make_slot_cwd("/x/aaaa.jsonl", "/whatever", true);
+    fn a_folder_with_no_name_falls_back_to_the_ids_outfit() {
+        let root = make_slot_cwd("/x/aaaa.jsonl", "/", false);
         let empty = make_slot_cwd("/x/aaaa.jsonl", "", false);
-        assert_eq!(color_of(&unknown, SHIRT_KEY), color_of(&empty, SHIRT_KEY));
-        assert_eq!(color_of(&unknown, PANTS_KEY), color_of(&empty, PANTS_KEY));
+        assert_eq!(color_of(&root, SHIRT_KEY), color_of(&empty, SHIRT_KEY));
+        assert_eq!(color_of(&root, PANTS_KEY), color_of(&empty, PANTS_KEY));
         let other = make_slot_cwd("/x/zzzz.jsonl", "", false);
         assert_ne!(
             color_of(&other, SHIRT_KEY),

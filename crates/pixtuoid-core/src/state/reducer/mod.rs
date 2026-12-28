@@ -1421,19 +1421,18 @@ impl Reducer {
     /// First-wins cwd back-fill (#221): heal a MISSING cwd, never overwrite an
     /// established one.
     fn backfill_cwd(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
-        if slot.cwd.as_os_str().is_empty() {
+        if slot.cwd.as_os_str().is_empty() && !cwd.as_os_str().is_empty() {
             self.move_slot(slot, cwd);
         }
     }
 
     /// Take `slot` to `cwd`, and its name too unless a rename gave it.
     fn move_slot(&mut self, slot: &mut AgentSlot, cwd: &std::path::Path) {
-        // The CLIs repeat the folder they are in, and each `/` would draw
-        // another number.
-        if *slot.cwd == *cwd {
-            return;
-        }
-        if !slot.label.is_renamed() {
+        let nameless = |cwd| crate::state::SlotLabel::from_cwd(&slot.source, cwd).is_none();
+        // A desk has its number already, and the CLIs repeat the folder they
+        // are in.
+        let numbered = nameless(&slot.cwd) && nameless(cwd);
+        if !slot.label.is_renamed() && !numbered {
             slot.label = self.label_in(&slot.source, cwd);
         }
         slot.unknown_cwd = false;

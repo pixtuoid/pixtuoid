@@ -1051,31 +1051,6 @@ fn a_new_folder_renames_only_a_desk_its_folder_named() {
     }
 }
 
-/// A registration sends its folder after its start.
-#[test]
-fn a_session_told_the_folder_it_is_in_stays_as_it_registered() {
-    let mut scene = SceneState::uniform(4);
-    let mut r = Reducer::new();
-    let id = AgentId::from_parts("codex", "cx-sess");
-    let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let root = PathBuf::from("/");
-    let start = AgentEvent::SessionStart {
-        agent_id: id,
-        source: "codex".into(),
-        session_id: "cx-sess".into(),
-        cwd: root.clone(),
-        parent_id: None,
-    };
-    r.apply(&mut scene, start, t0, Transport::Jsonl);
-    let cwd_event = AgentEvent::Cwd {
-        agent_id: id,
-        cwd: root,
-    };
-    r.apply(&mut scene, cwd_event, t0, Transport::Jsonl);
-    let slot = &scene.agents[&id];
-    assert_eq!(&*slot.label, "cx#1", "no last part names it");
-}
-
 /// `/` is a folder like any other, though it gives its desk no name.
 #[test]
 fn a_desk_in_the_root_folder_stays_there_when_a_start_or_a_hook_names_another() {
@@ -1108,7 +1083,7 @@ fn a_desk_in_the_root_folder_stays_there_when_a_start_or_a_hook_names_another() 
 }
 
 #[test]
-fn a_ghost_told_it_is_in_the_root_folder_leaves_the_early_reap() {
+fn a_ghost_told_it_is_in_the_root_folder_leaves_the_unknown_cwd_reap() {
     let mut scene = SceneState::uniform(4);
     let mut r = Reducer::new();
     let id = AgentId::from_parts("codex", "cx-sess");
@@ -1129,6 +1104,7 @@ fn a_ghost_told_it_is_in_the_root_folder_leaves_the_early_reap() {
     let slot = &scene.agents[&id];
     assert_eq!(&*slot.cwd, std::path::Path::new("/"));
     assert!(!slot.unknown_cwd, "its folder is known");
+    assert_eq!(&*slot.label, "cx#1", "it keeps its number");
 }
 
 #[test]

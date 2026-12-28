@@ -558,7 +558,8 @@ pub(super) async fn walk_jsonl(
             _ if event.agent_id() != own => true,
             // A read that registers nothing sends no start of its own, one a
             // decoder bears (copilot's `session.resume`) refused as the
-            // watcher's is.
+            // watcher's is. Where it registers, an omp child's parent rides
+            // on that one alone.
             AgentEvent::SessionStart { .. } => registers,
             // The registration said the last folder, and the ones before it
             // would take the desk back through them.

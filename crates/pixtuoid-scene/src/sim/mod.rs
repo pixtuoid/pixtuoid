@@ -1215,8 +1215,8 @@ fn basename_outfit_seed(basename: &str) -> u64 {
 /// `normalize_path_key`, whose fold is the host's: Windows only.
 pub(crate) fn outfit_seed_for(agent: &AgentSlot) -> u64 {
     match cwd_basename(&agent.cwd) {
-        Some(name) if !agent.unknown_cwd => basename_outfit_seed(&name.to_lowercase()),
-        _ => agent.agent_id.raw(),
+        Some(name) => basename_outfit_seed(&name.to_lowercase()),
+        None => agent.agent_id.raw(),
     }
 }
 

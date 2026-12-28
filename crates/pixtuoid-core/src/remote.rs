@@ -321,7 +321,7 @@ fn project_agent(slot: &AgentSlot) -> Agent {
         desk: _,
         tool_call_count,
         running_ms,
-        unknown_cwd,
+        unknown_cwd: _,
         parent_id,
         pid: _,
         model,
@@ -334,7 +334,7 @@ fn project_agent(slot: &AgentSlot) -> Agent {
         id: *agent_id,
         parent: *parent_id,
         source: source.to_string(),
-        cwd_basename: (!unknown_cwd).then(|| cwd_basename(cwd)).flatten(),
+        cwd_basename: cwd_basename(cwd),
         activity: match state {
             ActivityState::Idle => Activity::Idle,
             ActivityState::Running { item } => Activity::Running {
@@ -1163,6 +1163,7 @@ mod tests {
         child.parent_id = Some(lead.agent_id);
         child.exiting_at = Some(at(AT - 100));
         let mut ghost = slot("ghost", ActivityState::Idle);
+        ghost.cwd = Arc::from(Path::new(""));
         ghost.unknown_cwd = true;
         for s in [lead, child, ghost] {
             scene.agents.insert(s.agent_id, s);
