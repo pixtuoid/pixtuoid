@@ -1109,34 +1109,65 @@ mod tests {
         );
     }
 
-    /// copilot's row ends a child once the call that ran it returns
-    /// (`ChildEndInference::TaskDrain`), so a call its child makes after that
-    /// return, as one a CLI runs on in the background would, is found.
-    #[test]
-    fn a_child_call_after_the_end_its_row_infers_is_found() {
-        let line = |kind: &str, data: Value, child: bool| {
-            let mut v = json!({"type": kind, "data": data});
-            if child {
-                v["agentId"] = "a1".into();
-            }
-            format!("{v}\n")
-        };
-        let call = |id: &str| {
-            let data = json!({"toolCallId": id, "toolName": "view", "arguments": {}});
-            line("tool.execution_start", data, true)
-        };
+    const COPILOT_EVENTS: &str =
+        "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
+
+    /// A copilot line at `ms`, the child `a1`'s with `child`.
+    fn copilot_line(ms: u64, kind: &str, data: &Value, child: bool) -> Value {
+        let mut v = json!({"type": kind, "timestamp": iso(ms), "data": data});
+        if child {
+            v["agentId"] = "a1".into();
+        }
+        v
+    }
+
+    /// A copilot session's start, its dispatch, the child `a1`'s start and the
+    /// dispatch's return, which ends the child (`ChildEndInference::TaskDrain`).
+    fn copilot_dispatch() -> [Value; 4] {
         let dispatch = json!({"toolCallId": "d1", "toolName": "task", "arguments": {}});
         let d1 = json!({"toolCallId": "d1"});
-        let events = [
-            line("session.start", json!({"context": {"cwd": "/p"}}), false),
-            line("tool.execution_start", dispatch, false),
-            line("subagent.started", d1.clone(), true),
-            call("t1"),
-            line("tool.execution_complete", d1, false),
-            call("t2"),
-        ];
-        let copilot = "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
-        let found = calls_over("copilot", &[(copilot, events.concat())]);
+        let start = json!({"context": {"cwd": "/p"}});
+        [
+            copilot_line(0, "session.start", &start, false),
+            copilot_line(1000, "tool.execution_start", &dispatch, false),
+            copilot_line(2000, "subagent.started", &d1, true),
+            copilot_line(4000, "tool.execution_complete", &d1, false),
+        ]
+    }
+
+    /// The child's end waits out `B1_CASCADE_GRACE`, so past the last line only
+    /// the final tick can show it.
+    #[test]
+    fn a_child_whose_dispatch_returns_on_the_last_line_has_ended() {
+        let lines = copilot_dispatch().map(|v| WireLine::unchecked(v.to_string()));
+        let drive = Drive::transcript("copilot", COPILOT_EVENTS).expect("copilot has a transcript");
+        let merges = || drive.merges(&[], &lines).expect("copilot merges");
+        let ended = |scene: &SceneState| -> Vec<bool> {
+            let child = (scene.agents.values()).filter(|s| s.parent_id.is_some());
+            child.map(|s| s.exiting_at.is_some()).collect()
+        };
+        let folded: Vec<_> = merges().map(|m| ended(&m.driven.scene)).collect();
+        assert_eq!(folded, [[true]]);
+        let mut walked = Vec::new();
+        merges().walk(
+            |(): &mut (), _, _| {},
+            |(), scene, _| walked.push(ended(scene)),
+        );
+        assert_eq!(walked, [[true]]);
+    }
+
+    /// A call copilot's child makes after the return that ends it, as one a CLI
+    /// runs on in the background would, is found.
+    #[test]
+    fn a_child_call_after_the_end_its_row_infers_is_found() {
+        let call = |ms, id: &str| {
+            let data = json!({"toolCallId": id, "toolName": "view", "arguments": {}});
+            copilot_line(ms, "tool.execution_start", &data, true)
+        };
+        let [start, dispatch, started, returned] = copilot_dispatch();
+        let (t1, t2) = (call(3000, "t1"), call(5000, "t2"));
+        let events = [start, dispatch, started, t1, returned, t2].map(|v| format!("{v}\n"));
+        let found = calls_over("copilot", &[(COPILOT_EVENTS, events.concat())]);
         assert_eq!(
             found,
             ["events.jsonl unit 6: the child's call Some(\"t2\") after its own end"]
