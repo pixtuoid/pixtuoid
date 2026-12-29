@@ -1033,6 +1033,16 @@ fn a_real_offices_display_list_satisfies_every_ordering_constraint() {
 pub(crate) fn list_at<'a>(frame: &SimFrame, office: Office<'a>, hour: u32) -> DisplayList<'a> {
     let now = crate::localclock::at_hour(hour);
     let sky = crate::sky::Sky::at_with(now, crate::sky::Weather::Clear);
+    list_under(frame, office, sky, now)
+}
+
+/// `frame`'s list at `now`, under `sky`, from fresh caches.
+pub(crate) fn list_under<'a>(
+    frame: &SimFrame,
+    office: Office<'a>,
+    sky: crate::sky::Sky,
+    now: std::time::SystemTime,
+) -> DisplayList<'a> {
     compose_at(
         frame,
         office,

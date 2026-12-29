@@ -45,7 +45,7 @@ fn office(t0: SystemTime) -> SceneState {
     scene
 }
 
-fn inputs(scene: &crate::floor::FloorScene, now: SystemTime) -> RenderInputs<'_> {
+pub(crate) fn inputs<S>(scene: &S, now: SystemTime) -> RenderInputs<'_, S> {
     RenderInputs {
         world: FloorInputs {
             scene,

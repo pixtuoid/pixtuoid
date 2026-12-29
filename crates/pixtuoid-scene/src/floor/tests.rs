@@ -107,6 +107,14 @@ fn a_floor_past_the_building_projects_empty() {
     assert!(floor_scene.scene().agents.is_empty());
 }
 
+/// `scene` at `now` in a 160x96 office, and nothing else asked for.
+fn inputs<S>(scene: &S, now: SystemTime) -> crate::look::RenderInputs<'_, S> {
+    crate::look::RenderInputs {
+        viewport: Viewport::full(160, 96),
+        ..crate::look::tests::inputs(scene, now)
+    }
+}
+
 fn make_scene(n: usize, max_desks: usize) -> SceneState {
     let mut s = SceneState::uniform(max_desks);
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
@@ -209,12 +217,7 @@ fn a_stepped_frame_stands_where_its_projection_does() {
     let stepped = step_floor(
         &mut floor,
         office.stores(),
-        FloorInputs {
-            scene: &floor_scene,
-            now: t0(),
-            conditions: Conditions::default(),
-            pets: PetInputs::default(),
-        },
+        inputs(&floor_scene, t0()).world,
         Viewport::full(160, 96),
     )
     .expect("lays out");
@@ -228,15 +231,7 @@ fn a_one_floor_session_lays_out_its_own_seed() {
     let viewport = Viewport::full(160, 96);
     let mut session = FloorSession::new(Arc::new(crate::pack::test_office())).with_floor_seed(3);
     let stepped = session
-        .step(
-            FloorInputs {
-                scene: &SceneState::uniform(16),
-                now: t0(),
-                conditions: Conditions::default(),
-                pets: PetInputs::default(),
-            },
-            viewport,
-        )
+        .step(inputs(&SceneState::uniform(16), t0()).world, viewport)
         .expect("lays out");
     let laid = |seed| crate::layout::SceneLayout::compute(viewport, None, seed).expect("lays out");
     assert_ne!(
@@ -430,10 +425,8 @@ fn step_through_vacancy(
     (0..frames_in(Duration::from_millis(3 * VacancyDim::VACANCY_DEBOUNCE_MS)))
         .map(|i| {
             let world = FloorInputs {
-                scene,
-                now: t0() + FRAME * i,
                 conditions,
-                pets: PetInputs::default(),
+                ..inputs(scene, t0() + FRAME * i).world
             };
             let frame = session
                 .step(world, Viewport::full(160, 96))
@@ -789,20 +782,16 @@ fn classic_frame(
     conditions: Conditions,
     viewport: Viewport,
 ) -> Option<Arc<crate::layout::SceneLayout>> {
+    let bare = inputs(scene, now);
     session.render(
         crate::look::Look::HALF_BLOCKS,
         crate::look::RenderInputs {
             world: FloorInputs {
-                scene,
-                now,
                 conditions,
-                pets: PetInputs::default(),
+                ..bare.world
             },
-            theme: crate::theme::theme_by_name("normal").expect("normal theme exists"),
             viewport,
-            gateway: None,
-            debug_walkable: false,
-            dim: crate::look::Dim::NONE,
+            ..bare
         },
     );
     session.picture().map(|p| Arc::clone(p.hits.layout()))
@@ -833,10 +822,8 @@ fn a_top_model_at_max_effort_draws_as_any_other_agent() {
     let effects = |scene: &SceneState| {
         let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
         let world = FloorInputs {
-            scene,
-            now,
             conditions,
-            pets: PetInputs::default(),
+            ..inputs(scene, now).world
         };
         let frame = session.step(world, PAINTED).expect("lays out").frame;
         frame
@@ -865,10 +852,8 @@ fn a_subagent_wears_a_cap_and_a_lead_does_not() {
     let placed = |scene: &SceneState| {
         let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
         let world = FloorInputs {
-            scene,
-            now,
             conditions,
-            pets: PetInputs::default(),
+            ..inputs(scene, now).world
         };
         let frame = session.step(world, PAINTED).expect("lays out").frame;
         frame
@@ -939,7 +924,6 @@ fn the_classic_paints_a_size_that_lays_out_and_only_sizes_a_tiny_buffer() {
 
 #[test]
 fn floor_session_render_owns_the_dual_eviction() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let gone = AgentId::from_parts("claude-code", "session-evict");
     let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
@@ -951,22 +935,7 @@ fn floor_session_render_owns_the_dual_eviction() {
     session.office.coffee.insert(gone, now);
 
     let scene = SceneState::new([8; MAX_FLOORS]);
-    session.render(
-        crate::look::Look::HALF_BLOCKS,
-        crate::look::RenderInputs {
-            world: FloorInputs {
-                scene: &scene,
-                now,
-                conditions: Conditions::default(),
-                pets: PetInputs::default(),
-            },
-            theme,
-            viewport: Viewport::full(160, 96),
-            gateway: None,
-            debug_walkable: false,
-            dim: crate::look::Dim::NONE,
-        },
-    );
+    session.render(crate::look::Look::HALF_BLOCKS, inputs(&scene, now));
     assert!(session.picture().is_some(), "a layoutable size renders");
     assert!(
         !session.floor().ctx.walks.contains_key(&gone),
@@ -982,7 +951,6 @@ fn floor_session_render_owns_the_dual_eviction() {
 fn floor_session_render_surfaces_the_sims_occupied_waypoints() {
     // `last_occupied` is the set the shared `AudioObserver` reads, so recording it
     // here is what lets a windowed painter avoid re-running the sim.
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let now0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let mut scene = make_scene(1, 8);
     for slot in scene.agents.values_mut() {
@@ -1002,22 +970,7 @@ fn floor_session_render_surfaces_the_sims_occupied_waypoints() {
     let mut fell_back_empty = false;
     for step in 0..600u64 {
         let now = now0 + Duration::from_secs(3 * step);
-        session.render(
-            crate::look::Look::HALF_BLOCKS,
-            crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
-                viewport: Viewport::full(160, 96),
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
-            },
-        );
+        session.render(crate::look::Look::HALF_BLOCKS, inputs(&scene, now));
         let layout = Arc::clone(session.picture().expect("160x96 lays out").hits.layout());
         if session.view.last_occupied.is_empty() {
             if occupied_ever {
@@ -1045,17 +998,8 @@ fn floor_session_render_surfaces_the_sims_occupied_waypoints() {
     session.render(
         crate::look::Look::HALF_BLOCKS,
         crate::look::RenderInputs {
-            world: FloorInputs {
-                scene: &scene,
-                now: now0,
-                conditions: Conditions::default(),
-                pets: PetInputs::default(),
-            },
-            theme,
             viewport: Viewport::full(8, 8),
-            gateway: None,
-            debug_walkable: false,
-            dim: crate::look::Dim::NONE,
+            ..inputs(&scene, now0)
         },
     );
     assert!(session.picture().is_none());
@@ -1073,15 +1017,7 @@ fn floor_session_step_advances_the_world_without_a_pixel_buffer() {
     let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
 
     let frame = session
-        .step(
-            crate::floor::FloorInputs {
-                scene: &scene,
-                now: t,
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
-            Viewport::full(160, 96),
-        )
+        .step(inputs(&scene, t).world, Viewport::full(160, 96))
         .expect("a layoutable size steps")
         .frame;
     assert!(
@@ -1100,15 +1036,7 @@ fn floor_session_step_advances_the_world_without_a_pixel_buffer() {
 
     assert!(
         session
-            .step(
-                crate::floor::FloorInputs {
-                    scene: &scene,
-                    now: t,
-                    conditions: Conditions::default(),
-                    pets: crate::floor::PetInputs::default()
-                },
-                Viewport::full(8, 8)
-            )
+            .step(inputs(&scene, t).world, Viewport::full(8, 8))
             .is_none(),
         "an unlayoutable size steps nothing"
     );
@@ -1121,15 +1049,7 @@ fn step_hands_back_the_layout_the_sim_stepped_on() {
     let viewport = Viewport::full(160, 96);
     let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
     let stepped = session
-        .step(
-            crate::floor::FloorInputs {
-                scene: &scene,
-                now: t0(),
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
-            viewport,
-        )
+        .step(inputs(&scene, t0()).world, viewport)
         .expect("a layoutable size steps");
     let memoized = session
         .floor_mut()
@@ -1153,12 +1073,7 @@ fn stepping_a_projected_floor_keeps_other_floors_coffee() {
     let stepped = step_floor(
         &mut upstairs,
         office.stores(),
-        crate::floor::FloorInputs {
-            scene: &floor_scene,
-            now: t0(),
-            conditions: Conditions::default(),
-            pets: crate::floor::PetInputs::default(),
-        },
+        inputs(&floor_scene, t0()).world,
         Viewport::full(160, 96),
     );
     assert!(stepped.is_some());
@@ -1709,17 +1624,8 @@ fn the_classic_sees_the_skyline_from_its_floors_altitude() {
             office.stores(),
             crate::look::Look::HALF_BLOCKS,
             crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene: &floor_scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme: crate::theme::theme_by_name("normal").expect("normal theme exists"),
                 viewport: Viewport::full(192, 160),
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
+                ..inputs(&floor_scene, now)
             },
         )
         .expect("layout");
@@ -1772,14 +1678,10 @@ fn ambient_office(t0: SystemTime, resting: bool) -> SceneState {
 
 /// A gateway in `scene` up since `at`.
 fn gateway_at(scene: &mut SceneState, at: SystemTime) {
-    use pixtuoid_core::source::daemon::{DaemonInstanceKey, DaemonPresenceUpdate, apply_presence};
-    let key = DaemonInstanceKey::new(
-        pixtuoid_core::source::openclaw::SOURCE_NAME,
-        pixtuoid_core::state::DaemonInstanceId::new("18789".to_string()).expect("id"),
-    );
+    use pixtuoid_core::source::daemon::{DaemonPresenceUpdate, apply_presence};
     apply_presence(
         scene,
-        &key,
+        &crate::creatures::openclaw_key("18789"),
         DaemonPresenceUpdate::GatewayUp { pid: Some(7) },
         at,
     );
@@ -1808,21 +1710,20 @@ fn paint(
     pet: Option<&Pet>,
     now: SystemTime,
 ) -> Vec<Rgb> {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let inputs = crate::look::RenderInputs {
-        world: FloorInputs {
-            scene,
-            now,
-            conditions,
-            pets: PetInputs { pet, petting: None },
+    let bare = inputs(scene, now);
+    session.render(
+        look,
+        crate::look::RenderInputs {
+            world: FloorInputs {
+                conditions,
+                pets: PetInputs { pet, petting: None },
+                ..bare.world
+            },
+            viewport: PAINTED,
+            gateway: crate::tally::office_gateway(scene),
+            ..bare
         },
-        theme,
-        viewport: PAINTED,
-        gateway: crate::tally::office_gateway(scene),
-        debug_walkable: false,
-        dim: crate::look::Dim::NONE,
-    };
-    session.render(look, inputs);
+    );
     session
         .picture()
         .expect("lays out")
@@ -2060,10 +1961,8 @@ fn a_frame_holds_for_the_wait_its_office_names() {
             // A scout reads only the walks: a step runs the `step_floor` a painted frame does.
             scout.step(
                 FloorInputs {
-                    scene: &alone,
-                    now,
                     conditions: calm,
-                    pets: PetInputs::default(),
+                    ..inputs(&alone, now).world
                 },
                 PAINTED,
             );
@@ -2322,24 +2221,20 @@ fn render_office_with(
     now: SystemTime,
     pets: &[Pet],
 ) {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
+    let bare = inputs(scene, now);
     let _ = office.render(
         look,
         crate::look::RenderInputs {
             world: FloorInputs {
-                scene,
-                now,
                 conditions,
-                pets: PetInputs::default(),
+                ..bare.world
             },
-            theme,
             viewport: PAINTED,
             gateway: crate::tally::office_gateway(scene),
-            debug_walkable: false,
-            dim: crate::look::Dim::NONE,
+            ..bare
         },
         pets,
-        theme.surface.bg_fallback,
+        bare.theme.surface.bg_fallback,
     );
 }
 
@@ -3049,19 +2944,7 @@ fn an_office_session_shows_each_floor_and_slides_between_them() {
     let render = |office: &mut OfficeSession, now| {
         office.render(
             crate::look::Look::HALF_BLOCKS,
-            crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
-                viewport: Viewport::full(160, 96),
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
-            },
+            inputs(&scene, now),
             &[],
             theme.surface.bg_fallback,
         )
@@ -3136,19 +3019,7 @@ fn every_floors_badges_read_the_offices_floor_nameplates() {
         }
         let _ = office.render(
             crate::look::Look::HALF_BLOCKS,
-            crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
-                viewport: Viewport::full(160, 96),
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
-            },
+            inputs(&scene, now),
             &[],
             theme.surface.bg_fallback,
         );
@@ -3191,24 +3062,7 @@ fn a_cutaway_slide_bakes_its_floors_text() {
             text,
         };
         let render = |office: &mut OfficeSession, now| {
-            office.render(
-                look,
-                crate::look::RenderInputs {
-                    world: FloorInputs {
-                        scene: &scene,
-                        now,
-                        conditions: Conditions::default(),
-                        pets: PetInputs::default(),
-                    },
-                    theme,
-                    viewport: Viewport::full(160, 96),
-                    gateway: None,
-                    debug_walkable: false,
-                    dim: crate::look::Dim::NONE,
-                },
-                &[],
-                theme.surface.bg_fallback,
-            )
+            office.render(look, inputs(&scene, now), &[], theme.surface.bg_fallback)
         };
         let _ = render(&mut office, t0);
         if let Some(after) = after {
@@ -3245,7 +3099,6 @@ fn a_cutaway_slide_bakes_its_floors_text() {
 #[test]
 fn a_slides_gap_dims_with_its_floors() {
     use crate::look::{Dim, Look};
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let gap = crate::sprite::Rgb {
@@ -3259,17 +3112,8 @@ fn a_slides_gap_dims_with_its_floors() {
         office.render(
             Look::HALF_BLOCKS,
             crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
-                viewport: Viewport::full(160, 96),
-                gateway: None,
-                debug_walkable: false,
                 dim,
+                ..inputs(&scene, now)
             },
             &[],
             gap,
@@ -3310,19 +3154,7 @@ fn a_frame_without_the_office_forgets_the_last() {
     let occupied = (0..600u64).any(|step| {
         let _ = office.render(
             crate::look::Look::HALF_BLOCKS,
-            crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene: &scene,
-                    now: now0 + Duration::from_secs(3 * step),
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
-                viewport: Viewport::full(160, 96),
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
-            },
+            inputs(&scene, now0 + Duration::from_secs(3 * step)),
             &[],
             theme.surface.bg_fallback,
         );
@@ -3363,17 +3195,8 @@ fn a_frame_without_the_office_ends_a_slide_on_its_destination() {
         let _ = office.render(
             look,
             crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
                 viewport,
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
+                ..inputs(&scene, now)
             },
             &[],
             theme.surface.bg_fallback,
@@ -3418,19 +3241,7 @@ fn an_office_session_follows_its_floors_down() {
     let render = |office: &mut OfficeSession, scene: &SceneState| {
         office.render(
             crate::look::Look::HALF_BLOCKS,
-            crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene,
-                    now: t0,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
-                viewport: Viewport::full(160, 96),
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
-            },
+            inputs(scene, t0),
             &[],
             theme.surface.bg_fallback,
         )
@@ -3465,15 +3276,7 @@ fn a_lifted_agent_hangs_from_the_pointer_and_walks_home_when_set_down() {
     let viewport = Viewport::full(160, 96);
     let step = |session: &mut FloorSession, now| {
         session
-            .step(
-                FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                viewport,
-            )
+            .step(inputs(&scene, now).world, viewport)
             .expect("lays out")
     };
     step(&mut session, t0);
@@ -3541,10 +3344,8 @@ fn frame_at(
     session
         .step(
             FloorInputs {
-                scene,
-                now,
                 conditions: Conditions::default().with_motion(motion),
-                pets: PetInputs::default(),
+                ..inputs(scene, now).world
             },
             Viewport::full(160, 96),
         )
@@ -3768,13 +3569,11 @@ fn a_drop_and_the_next_lift_between_two_steps_both_land() {
         session
             .step(
                 FloorInputs {
-                    scene: &scene,
-                    now: t0 + Duration::from_millis(ms),
-                    conditions: Conditions::default(),
                     pets: PetInputs {
                         pet: Some(&cat),
                         petting: None,
                     },
+                    ..inputs(&scene, t0 + Duration::from_millis(ms)).world
                 },
                 Viewport::full(160, 96),
             )
@@ -3828,7 +3627,6 @@ fn a_lifted_creature_is_in_front_of_the_room() {
     use crate::interact::{Figure, Gesture};
     use crate::layout::{Bounds, Point};
     let pack = Arc::new(crate::pack::test_office());
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let mut scene = make_scene(1, 4);
     let id = *scene.agents.keys().next().expect("one agent");
     // At work, so it stays in its chair.
@@ -3841,42 +3639,26 @@ fn a_lifted_creature_is_in_front_of_the_room() {
             }),
         };
     }
-    let lobster = crate::creatures::openclaw_key("18789");
-    scene.insert_daemon(
-        lobster.source(),
-        lobster.instance().clone(),
-        pixtuoid_core::state::DaemonPresence {
-            liveness: pixtuoid_core::state::DaemonLiveness::UP,
-            active_sessions: 0,
-            last_seen: SystemTime::UNIX_EPOCH,
-            entered_at: SystemTime::UNIX_EPOCH,
-            in_flight_turns: Default::default(),
-            current_pid: Some(1),
-        },
-    );
+    gateway_at(&mut scene, SystemTime::UNIX_EPOCH);
     let cat = crate::pet::Pet {
         kind: crate::pet::PetKind::Cat,
         name: "Mochi".into(),
     };
     let viewport = Viewport::full(160, 96);
     let render = |session: &mut FloorSession, look, now| {
+        let bare = inputs(&scene, now);
         session.render(
             look,
             crate::look::RenderInputs {
                 world: FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
                     pets: PetInputs {
                         pet: Some(&cat),
                         petting: None,
                     },
+                    ..bare.world
                 },
-                theme,
                 viewport,
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
+                ..bare
             },
         );
         assert!(session.picture().is_some(), "lays out");
@@ -3896,7 +3678,11 @@ fn a_lifted_creature_is_in_front_of_the_room() {
         },
     ];
     for (look, figure) in looks.into_iter().flat_map(|look| {
-        [Figure::Pet(cat.kind), Figure::Mascot(lobster.clone())].map(|figure| (look, figure))
+        [
+            Figure::Pet(cat.kind),
+            Figure::Mascot(crate::creatures::openclaw_key("18789")),
+        ]
+        .map(|figure| (look, figure))
     }) {
         let mut session = FloorSession::new(Arc::clone(&pack));
         render(&mut session, look, now);
@@ -4007,7 +3793,6 @@ mod figure_box {
         use crate::interact::{Figure, Gesture};
         use crate::layout::{Bounds, Point};
         let pack = Arc::new(crate::pack::test_office());
-        let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
         let viewport = Viewport::full(160, 96);
         let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
         // Two long idle, on their trips; the third is carried along the canvas's edges.
@@ -4054,17 +3839,8 @@ mod figure_box {
                 let _feed = offices[i].render(
                     look,
                     crate::look::RenderInputs {
-                        world: FloorInputs {
-                            scene: &twins[i],
-                            now,
-                            conditions: Conditions::default(),
-                            pets: PetInputs::default(),
-                        },
-                        theme,
                         viewport,
-                        gateway: None,
-                        debug_walkable: false,
-                        dim: crate::look::Dim::NONE,
+                        ..inputs(&twins[i], now)
                     },
                     &[],
                     crate::sprite::Rgb { r: 0, g: 0, b: 0 },
@@ -4202,19 +3978,7 @@ fn a_creature_not_in_hand_sorts_on_its_frames_south_row() {
     use crate::layout::{Pivot, sort_row_at};
     let pack = Arc::new(crate::pack::test_office());
     let mut scene = make_scene(1, 4);
-    let lobster = crate::creatures::openclaw_key("18789");
-    scene.insert_daemon(
-        lobster.source(),
-        lobster.instance().clone(),
-        pixtuoid_core::state::DaemonPresence {
-            liveness: pixtuoid_core::state::DaemonLiveness::UP,
-            active_sessions: 0,
-            last_seen: SystemTime::UNIX_EPOCH,
-            entered_at: SystemTime::UNIX_EPOCH,
-            in_flight_turns: Default::default(),
-            current_pid: Some(1),
-        },
-    );
+    gateway_at(&mut scene, SystemTime::UNIX_EPOCH);
     let cat = crate::pet::Pet {
         kind: crate::pet::PetKind::Cat,
         name: "Mochi".into(),
@@ -4226,13 +3990,11 @@ fn a_creature_not_in_hand_sorts_on_its_frames_south_row() {
         let frame = session
             .step(
                 FloorInputs {
-                    scene: &scene,
-                    now: t0 + FRAME * paint,
-                    conditions: Conditions::default(),
                     pets: PetInputs {
                         pet: Some(&cat),
                         petting: None,
                     },
+                    ..inputs(&scene, t0 + FRAME * paint).world
                 },
                 Viewport::full(160, 96),
             )
@@ -4273,15 +4035,7 @@ fn every_drawn_agent_has_a_walk_a_lift_lands_on() {
     leaving.exiting_at = Some(t0);
     let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
     let stepped = session
-        .step(
-            FloorInputs {
-                scene: &scene,
-                now: t0 + FRAME,
-                conditions: Conditions::default(),
-                pets: PetInputs::default(),
-            },
-            Viewport::full(160, 96),
-        )
+        .step(inputs(&scene, t0 + FRAME).world, Viewport::full(160, 96))
         .expect("lays out");
     assert_eq!(stepped.frame.characters.len(), 3, "all three drawn");
     for c in &stepped.frame.characters {
@@ -4310,13 +4064,11 @@ fn a_pet_flicked_within_one_paint_lands_at_the_drop() {
         session
             .step(
                 FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
                     pets: PetInputs {
                         pet: Some(&cat),
                         petting: None,
                     },
+                    ..inputs(&scene, now).world
                 },
                 Viewport::full(160, 96),
             )
@@ -4357,13 +4109,11 @@ fn a_lifted_pet_rests_where_it_is_set_down() {
         let stepped = session
             .step(
                 FloorInputs {
-                    scene: &scene,
-                    now,
-                    conditions: Conditions::default(),
                     pets: PetInputs {
                         pet: Some(&cat),
                         petting: None,
                     },
+                    ..inputs(&scene, now).world
                 },
                 viewport,
             )
@@ -4418,20 +4168,18 @@ fn figures_on(
     pet: Option<&Pet>,
     now: SystemTime,
 ) -> Vec<(crate::hit::HoverTarget, crate::layout::Bounds)> {
+    let bare = inputs(scene, now);
     session.render(
         crate::look::Look::HALF_BLOCKS,
         crate::look::RenderInputs {
             world: FloorInputs {
-                scene,
-                now,
                 conditions: Conditions::default().with_motion(motion),
                 pets: PetInputs { pet, petting: None },
+                ..bare.world
             },
-            theme: crate::theme::theme_by_name("normal").expect("theme"),
             viewport,
             gateway: crate::tally::office_gateway(scene),
-            debug_walkable: false,
-            dim: crate::look::Dim::NONE,
+            ..bare
         },
     );
     let picture = session.picture().expect("lays out");
@@ -4455,19 +4203,7 @@ fn a_refit_that_moves_the_floor_re_seats_its_creatures_where_a_direct_fit_does()
         name: "Mochi".into(),
     };
     let mut scene = make_scene(3, 8);
-    let gateway = crate::creatures::openclaw_key("18789");
-    scene.insert_daemon(
-        gateway.source(),
-        gateway.instance().clone(),
-        pixtuoid_core::state::DaemonPresence {
-            liveness: pixtuoid_core::state::DaemonLiveness::UP,
-            active_sessions: 0,
-            last_seen: SystemTime::UNIX_EPOCH,
-            entered_at: SystemTime::UNIX_EPOCH,
-            in_flight_turns: Default::default(),
-            current_pid: Some(1),
-        },
-    );
+    gateway_at(&mut scene, SystemTime::UNIX_EPOCH);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let creatures = |session: &mut FloorSession, top_px: u16, now| {
         let mut drawn = figures_on(
@@ -4657,24 +4393,7 @@ fn office_frames(
     crate::layout::roster::BOARD_HUNG.set(hung);
     let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
     let shot = |office: &mut OfficeSession, now| {
-        let _ = office.render(
-            look,
-            crate::look::RenderInputs {
-                world: FloorInputs {
-                    scene,
-                    now,
-                    conditions: Conditions::default(),
-                    pets: PetInputs::default(),
-                },
-                theme,
-                viewport: Viewport::full(160, 96),
-                gateway: None,
-                debug_walkable: false,
-                dim: crate::look::Dim::NONE,
-            },
-            &[],
-            theme.surface.bg_fallback,
-        );
+        let _ = office.render(look, inputs(scene, now), &[], theme.surface.bg_fallback);
         office.picture().expect("drawn").pixels().clone()
     };
     let mut frames = vec![("floor", shot(&mut office, t0))];
@@ -4758,19 +4477,7 @@ fn who_sets_the_world_text_moves_nothing() {
                     .map(|step| {
                         let _ = office.render(
                             look(scale, text),
-                            crate::look::RenderInputs {
-                                world: FloorInputs {
-                                    scene: &scene,
-                                    now: t0 + Duration::from_millis(step * 250),
-                                    conditions: Conditions::default(),
-                                    pets: PetInputs::default(),
-                                },
-                                theme,
-                                viewport: Viewport::full(160, 96),
-                                gateway: None,
-                                debug_walkable: false,
-                                dim: crate::look::Dim::NONE,
-                            },
+                            inputs(&scene, t0 + Duration::from_millis(step * 250)),
                             &[],
                             theme.surface.bg_fallback,
                         );

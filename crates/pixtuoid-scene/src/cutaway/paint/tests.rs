@@ -2,8 +2,8 @@ use super::*;
 use crate::anim::Motion;
 use crate::atmosphere::Moment;
 use crate::display::compose::tests::{
-    base_size, cap_rider, empty_frame, kind_name, list_at, lively_office, many_layouts, queued,
-    quiet_board, showing, sit_down, sit_down_as, sit_down_in,
+    base_size, cap_rider, empty_frame, kind_name, list_at, list_under, lively_office, many_layouts,
+    queued, quiet_board, showing, sit_down, sit_down_as, sit_down_in,
 };
 use crate::display::compose::{PLATE_PAD, compose_at, ground_shadow, push_windows};
 use crate::display::pen::test_density;
@@ -629,7 +629,7 @@ fn a_shadow_falls_inside_its_pieces_reach() {
         g: 110,
         b: 72,
     };
-    let list = compose_at(
+    let list = list_under(
         frames.last().expect("a frame"),
         Office {
             layout: &layout,
@@ -637,17 +637,8 @@ fn a_shadow_falls_inside_its_pieces_reach() {
             theme,
             scale,
         },
-        &Moment::resolve(
-            crate::sky::Sky::clock(std::time::UNIX_EPOCH),
-            theme,
-            0.0,
-            Motion::Full.timing(std::time::UNIX_EPOCH),
-        ),
-        (quiet_board(), crate::look::WorldText::Baked),
-        (
-            &mut crate::display::compose::LightCache::default(),
-            &mut crate::outside::OutsideCache::default(),
-        ),
+        crate::sky::Sky::clock(std::time::UNIX_EPOCH),
+        std::time::UNIX_EPOCH,
     );
     let mut cast = 0;
     for piece in list.pieces() {
@@ -963,20 +954,11 @@ fn a_shared_backdrop_cache_paints_every_frame_as_a_fresh_one() {
                 theme,
                 scale,
             };
-            let list = compose_at(
+            let list = list_under(
                 &empty_frame(layout),
                 office,
-                &Moment::resolve(
-                    Sky::at_with(now, weather),
-                    theme,
-                    0.0,
-                    Motion::Full.timing(now),
-                ),
-                (quiet_board(), crate::look::WorldText::Baked),
-                (
-                    &mut crate::display::compose::LightCache::default(),
-                    &mut crate::outside::OutsideCache::default(),
-                ),
+                Sky::at_with(now, weather),
+                now,
             );
             let blank = || {
                 RgbBuffer::filled(
@@ -1026,16 +1008,7 @@ fn a_strike_lifts_the_room_and_its_glass_most() {
         };
         let drawn = |weather, strike| {
             let sky = Sky::at_with(now, weather).with_strike(strike);
-            let list = compose_at(
-                &frame,
-                office,
-                &Moment::resolve(sky, theme, 0.0, Motion::Full.timing(now)),
-                (quiet_board(), crate::look::WorldText::Baked),
-                (
-                    &mut crate::display::compose::LightCache::default(),
-                    &mut crate::outside::OutsideCache::default(),
-                ),
-            );
+            let list = list_under(&frame, office, sky, now);
             let mut buf = RgbBuffer::filled(
                 scale.to_buffer(layout.buf_w),
                 scale.to_buffer(layout.buf_h),
@@ -1926,7 +1899,12 @@ fn a_moving_pieces_fingerprint_moves_with_what_it_shows() {
                     neon,
                     ..empty_frame(&layout)
                 };
-                let list = list_now(&frame, office, now);
+                let list = list_under(
+                    &frame,
+                    office,
+                    crate::sky::Sky::at_with(now, crate::sky::Weather::Clear),
+                    now,
+                );
                 same_fingerprint_same_pixels(&mut painted, &list, &layout, moving);
                 for p in list.pieces().iter().filter(|p| moving(p)) {
                     seen.entry(kind_name(&p.kind))
@@ -3172,13 +3150,8 @@ fn a_dressed_figure_at_a_top_insets_edge_keeps_its_hair_off_it() {
         c.top_left.y = layout.inner.y;
     }
     let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let moment = Moment::resolve(
-        crate::sky::Sky::clock(std::time::UNIX_EPOCH),
-        theme,
-        0.0,
-        Motion::Full.timing(std::time::UNIX_EPOCH),
-    );
-    let list = compose_at(
+    let now = std::time::UNIX_EPOCH;
+    let list = list_under(
         &frame,
         Office {
             layout: &layout,
@@ -3186,12 +3159,8 @@ fn a_dressed_figure_at_a_top_insets_edge_keeps_its_hair_off_it() {
             theme,
             scale,
         },
-        &moment,
-        (quiet_board(), crate::look::WorldText::Baked),
-        (
-            &mut crate::display::compose::LightCache::default(),
-            &mut crate::outside::OutsideCache::default(),
-        ),
+        crate::sky::Sky::clock(now),
+        now,
     );
     let figure = list
         .pieces()
@@ -3513,7 +3482,7 @@ fn the_ground_takes_the_weathers_tint() {
     let ground_in = |w: Weather| {
         let sky = Sky::at_with(now, w);
         let carpet = crate::atmosphere::SkyTones::resolve(&sky, theme).carpet(theme);
-        let list = compose_at(
+        let list = list_under(
             &frame,
             Office {
                 layout: &layout,
@@ -3521,12 +3490,8 @@ fn the_ground_takes_the_weathers_tint() {
                 theme,
                 scale: RenderScale::ONE,
             },
-            &Moment::resolve(sky, theme, 0.0, Motion::Full.timing(now)),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default(),
-            ),
+            sky,
+            now,
         );
         (list.carpet(), carpet)
     };
@@ -3756,7 +3721,7 @@ fn a_window_s_fingerprint_moves_with_the_moment_it_shows() {
     let scale = RenderScale::from(pack.max_density_variant());
     let mut painted = std::collections::HashMap::new();
     let glass = |now: std::time::SystemTime, painted: &mut _| {
-        let list = compose_at(
+        let list = list_under(
             &frames[0],
             Office {
                 layout: &layout,
@@ -3764,17 +3729,8 @@ fn a_window_s_fingerprint_moves_with_the_moment_it_shows() {
                 theme,
                 scale,
             },
-            &Moment::resolve(
-                crate::sky::Sky::clock(now),
-                theme,
-                0.0,
-                Motion::Full.timing(now),
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default(),
-            ),
+            crate::sky::Sky::clock(now),
+            now,
         );
         let is_window = |p: &Piece| matches!(p.kind, PieceKind::Window { .. });
         same_fingerprint_same_pixels(painted, &list, &layout, is_window);
@@ -4261,7 +4217,7 @@ fn a_sitters_fingerprint_moves_with_everything_their_figure_paints_from() {
             for edit in variants {
                 built += 1;
                 let frame = varied(seated, edit);
-                let list = compose_at(
+                let list = list_under(
                     &frame,
                     Office {
                         layout: &layout,
@@ -4269,17 +4225,8 @@ fn a_sitters_fingerprint_moves_with_everything_their_figure_paints_from() {
                         theme,
                         scale,
                     },
-                    &Moment::resolve(
-                        crate::sky::Sky::clock(now),
-                        theme,
-                        0.0,
-                        Motion::Full.timing(now),
-                    ),
-                    (quiet_board(), crate::look::WorldText::Baked),
-                    (
-                        &mut crate::display::compose::LightCache::default(),
-                        &mut crate::outside::OutsideCache::default(),
-                    ),
+                    crate::sky::Sky::clock(now),
+                    now,
                 );
                 same_fingerprint_same_pixels(&mut painted, &list, &layout, |p| {
                     matches!(p.kind, PieceKind::Character { .. })
@@ -4317,58 +4264,22 @@ fn varied(frame: &SimFrame, edit: &FigureEdit) -> SimFrame {
 /// frames sees only what moved.
 #[test]
 fn one_frame_builds_one_list() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
     let (layout, pack, frames, _) = sit_down(crate::layout::Facing::North, 0);
     let frame = frames.last().expect("a seated frame");
+    let office = Office {
+        layout: &layout,
+        pack: &pack,
+        theme: &crate::theme::NORMAL,
+        scale: RenderScale::ONE,
+    };
     let now = std::time::SystemTime::UNIX_EPOCH;
-    let summary = |list: &DisplayList| {
-        list.pieces()
-            .iter()
+    let built = || {
+        let list = list_under(frame, office, crate::sky::Sky::clock(now), now);
+        (list.pieces().iter())
             .map(|p| (p.span, p.fingerprint))
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        summary(&compose_at(
-            frame,
-            Office {
-                layout: &layout,
-                pack: &pack,
-                theme,
-                scale: RenderScale::ONE
-            },
-            &Moment::resolve(
-                crate::sky::Sky::clock(now),
-                theme,
-                0.0,
-                Motion::Full.timing(now)
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default()
-            )
-        )),
-        summary(&compose_at(
-            frame,
-            Office {
-                layout: &layout,
-                pack: &pack,
-                theme,
-                scale: RenderScale::ONE
-            },
-            &Moment::resolve(
-                crate::sky::Sky::clock(now),
-                theme,
-                0.0,
-                Motion::Full.timing(now)
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default()
-            )
-        )),
-    );
+    assert_eq!(built(), built());
 }
 
 /// Each drawn agent has one hover box, inside the span of a piece that
@@ -4378,7 +4289,7 @@ fn each_drawn_agent_hovers_inside_its_piece() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
     let (layout, pack, frames, _) = sit_down(crate::layout::Facing::North, 2);
     for frame in &frames {
-        let list = compose_at(
+        let list = list_under(
             frame,
             Office {
                 layout: &layout,
@@ -4386,17 +4297,8 @@ fn each_drawn_agent_hovers_inside_its_piece() {
                 theme,
                 scale: RenderScale::ONE,
             },
-            &Moment::resolve(
-                crate::sky::Sky::clock(std::time::SystemTime::UNIX_EPOCH),
-                theme,
-                0.0,
-                Motion::Full.timing(std::time::SystemTime::UNIX_EPOCH),
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default(),
-            ),
+            crate::sky::Sky::clock(std::time::SystemTime::UNIX_EPOCH),
+            std::time::SystemTime::UNIX_EPOCH,
         );
         let pieces: Vec<&Piece> = list
             .pieces()
@@ -4492,25 +4394,6 @@ fn every_effect(top_left: crate::layout::Point) -> Vec<crate::effects::Effect> {
             .expect("a z rising at 500 ms"),
         crate::effects::requires_action_mark(top_left, EVERY_CAP.line),
     ]
-}
-
-/// `frame`'s list at `now`, under a clear sky.
-fn list_now<'a>(
-    frame: &SimFrame,
-    office: Office<'a>,
-    now: std::time::SystemTime,
-) -> DisplayList<'a> {
-    let sky = crate::sky::Sky::at_with(now, crate::sky::Weather::Clear);
-    compose_at(
-        frame,
-        office,
-        &Moment::resolve(sky, office.theme, 0.0, Motion::Full.timing(now)),
-        (quiet_board(), crate::look::WorldText::Baked),
-        (
-            &mut crate::display::compose::LightCache::default(),
-            &mut crate::outside::OutsideCache::default(),
-        ),
-    )
 }
 
 /// The split row is the art's at every density: the back-view sofa's
