@@ -136,7 +136,7 @@ pub enum Reach {
 ///
 /// Never by content: a real hook payload carries the user's prompts, code and
 /// paths, and these render on a terminal.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LineFailure {
     /// 1-based index among the non-blank lines driven.
     pub(crate) line: usize,
@@ -153,7 +153,7 @@ impl std::fmt::Display for LineFailure {
 }
 
 /// Everything the pipeline observed.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Driven {
     /// The folded scene — what a painter would observe.
     pub scene: SceneState,
@@ -943,30 +943,43 @@ impl Fold {
         );
     }
 
-    /// Whether each later read, event and tick folds here as in `other`.
+    /// Drops what records only steps already folded, by which no later one folds.
+    fn forget_steps(&mut self) {
+        let Driven {
+            scene,
+            events,
+            presence,
+            seeds,
+            lines,
+            unparseable,
+            decode_errors,
+            reaches,
+            waits,
+            breadcrumbs,
+        } = &mut self.driven;
+        for slot in scene.agents.values_mut() {
+            slot.running_ms = 0;
+        }
+        events.clear();
+        presence.clear();
+        seeds.clear();
+        (*lines, *unparseable, *waits) = (0, 0, 0);
+        decode_errors.clear();
+        reaches.clear();
+        breadcrumbs.clear();
+    }
+
+    /// Whether each later read, event and tick folds here as in `other`, once
+    /// both [forgot their steps](Self::forget_steps).
     fn folds_alike(&self, other: &Self) -> bool {
         let Self {
             reducer,
-            driven:
-                Driven {
-                    scene,
-                    // The rest records steps already folded, and no later one folds
-                    // by it.
-                    events: _,
-                    presence: _,
-                    seeds: _,
-                    lines: _,
-                    unparseable: _,
-                    decode_errors: _,
-                    reaches: _,
-                    waits: _,
-                    breadcrumbs: _,
-                },
+            driven,
             sights,
             capture,
         } = self;
         reducer.folds_alike(&other.reducer)
-            && *scene == other.driven.scene
+            && *driven == other.driven
             && *sights == other.sights
             && *capture == other.capture
     }

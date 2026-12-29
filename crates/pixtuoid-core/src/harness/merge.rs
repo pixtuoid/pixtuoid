@@ -424,15 +424,7 @@ impl<S: Clone + PartialEq> Reached<S> {
         for s in &steps {
             step(&mut next.seen, s, &next.order);
         }
-        // `folds_alike` passes over the rest, and it would be cloned at each step.
-        next.fold.driven = Driven {
-            scene: next.fold.driven.scene,
-            ..Driven::empty()
-        };
-        // It only adds up, and no fold reads it.
-        for slot in next.fold.driven.scene.agents.values_mut() {
-            slot.running_ms = 0;
-        }
+        next.fold.forget_steps();
         let alike = cell
             .entry(format!("{:?}", next.fold.driven.scene))
             .or_default();
