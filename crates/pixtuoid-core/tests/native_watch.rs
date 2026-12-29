@@ -1,7 +1,6 @@
 //! Tests that need the NATIVE watch backend. Their own binary, so they get their
 //! own process: `watcher`'s `fast_watch()` forces polling process-wide, and a
-//! polled root tolerates the failure these assert, so sharing a process with it
-//! (as `cargo test` does) made them wait forever.
+//! polled root passes these whatever the native one does.
 
 use std::time::Duration;
 
@@ -38,34 +37,6 @@ fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
         .expect("a transcript source")
         .with_initial_window(INITIAL_WINDOW)
         .with_poll_interval(POLL)
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
-    use pixtuoid_core::source::Source;
-    use pixtuoid_core::source::omp::OmpSource;
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = TempDir::new().unwrap();
-    let sealed = dir.path().join("sealed");
-    tokio::fs::create_dir(&sealed).await.unwrap();
-    let mut perms = std::fs::metadata(&sealed).unwrap().permissions();
-    perms.set_mode(0o000);
-    std::fs::set_permissions(&sealed, perms.clone()).unwrap();
-
-    let (tx, _rx) = mpsc::channel::<(Transport, AgentEvent)>(8);
-    let result = tokio::time::timeout(
-        DEADLINE,
-        Box::new(OmpSource::single_root(sealed.join("sessions"))).run(tx),
-    )
-    .await;
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&sealed, perms).unwrap();
-    assert!(
-        matches!(result, Ok(Err(_))),
-        "every watcher failing must propagate to the deaths surface (#157)"
-    );
 }
 
 /// inotify and Windows drop a watch whose directory is deleted, so a root the
@@ -285,6 +256,10 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
     let sealed = dir.path().join("sealed");
     std::fs::create_dir(&sealed).unwrap();
     std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A root reads it anyway, and then this proves nothing.
+    if std::fs::read_dir(&sealed).is_ok() {
+        return;
+    }
     let uuid = "ff000000-0000-7000-8000-0000000000f8";
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let watcher = codex_watcher(dir.path().to_path_buf()).with_liveness_probe(std::sync::Arc::new(

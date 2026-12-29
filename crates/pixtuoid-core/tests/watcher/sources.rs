@@ -407,6 +407,29 @@ async fn omp_source_run_watches_profile_roots_beside_the_primary() {
     handle.abort();
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
+    use pixtuoid_core::source::omp::OmpSource;
+
+    fast_watch();
+    let dir = TempDir::new().unwrap();
+    // A link to itself fails every user's stat; a mode never fails root's.
+    let looped = dir.path().join("looped");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
+
+    let (tx, _rx) = mpsc::channel::<(Transport, AgentEvent)>(8);
+    let result = tokio::time::timeout(
+        crate::DEADLINE,
+        Box::new(OmpSource::single_root(looped.join("sessions"))).run(tx),
+    )
+    .await;
+    assert!(
+        matches!(result, Ok(Err(_))),
+        "every watcher failing must propagate to the deaths surface (#157)"
+    );
+}
+
 /// An `OmpSource` over `dir`'s primary root, its profile roots every
 /// `dir/profiles/<entry>/agent/sessions`, sorted; a backstop past every test
 /// deadline leaves binding a new profile to the profiles-dir watch.
