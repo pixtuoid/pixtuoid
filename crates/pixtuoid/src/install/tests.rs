@@ -948,7 +948,13 @@ fn verify_target_hard_flags_a_missing_beside_file_for_every_beside_target() {
 
 #[cfg(unix)]
 #[test]
-fn verify_target_calls_no_beside_file_missing_that_it_only_cannot_read() {
+fn verify_target_calls_an_unreadable_beside_file_neither_missing_nor_different() {
+    // Each fails for root too, as a mode never does.
+    let unreadable: [fn(&std::path::Path); 2] = [
+        // This one fails its stat as well.
+        |p| std::os::unix::fs::symlink(p, p).unwrap(),
+        |p| std::fs::write(p, b"\xff").unwrap(),
+    ];
     with_owned_homes(|| {
         let exe = std::env::current_exe().unwrap();
         for &t in target::TARGETS {
@@ -959,27 +965,23 @@ fn verify_target_calls_no_beside_file_missing_that_it_only_cannot_read() {
             let cfg = tmp.path().join("config");
             let connect = || install_target_from(t, Some(cfg.clone()), Some(exe.clone()));
             for (p, _) in make(exe.to_str().unwrap()).unwrap() {
-                connect().unwrap();
-                std::fs::remove_file(&p).unwrap();
-                // A symlink to itself fails every stat of it, root's too.
-                std::os::unix::fs::symlink(&p, &p).unwrap();
-                let v = verify_installed(t, &cfg);
-                assert!(
-                    !v.issues.iter().any(|i| i.contains("missing")),
-                    "{}: {:?}",
-                    t.name,
-                    v.issues
-                );
-                let unread = format!("config unreadable: {} (", crate::display_path(&p));
-                assert!(
-                    v.by_hand.iter().any(|b| b.starts_with(&unread)),
-                    "{}: {v:?}",
-                    t.name
-                );
-                let refused = format!("{:#}", connect().unwrap_err());
                 let named = crate::display_path(&p);
-                assert!(refused.contains(&named), "{}: {refused}", t.name);
-                std::fs::remove_file(&p).unwrap();
+                for make_unreadable in unreadable {
+                    connect().unwrap();
+                    std::fs::remove_file(&p).unwrap();
+                    make_unreadable(&p);
+                    let v = verify_installed(t, &cfg);
+                    assert!(v.issues.is_empty(), "{}: {:?}", t.name, v.issues);
+                    let unread = format!("config unreadable: {named} (");
+                    assert!(
+                        v.by_hand.iter().any(|b| b.starts_with(&unread)),
+                        "{}: {v:?}",
+                        t.name
+                    );
+                    let refused = format!("{:#}", connect().unwrap_err());
+                    assert!(refused.contains(&named), "{}: {refused}", t.name);
+                    std::fs::remove_file(&p).unwrap();
+                }
             }
         }
     });

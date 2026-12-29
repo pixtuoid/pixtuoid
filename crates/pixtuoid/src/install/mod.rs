@@ -327,9 +327,9 @@ pub(crate) fn shim_command(shim: &std::path::Path, source: &str) -> std::process
 
 /// The HARD issue for owned files that differ from this binary's render, and the state
 /// it read, `None` when it couldn't. Each launch rewrites them ([`converge`]), so the
-/// boot warning shows it only when that failed. A missing file is the primary's read or
-/// [`verify_beside`]'s to report, and a gone shim [`check_shim_binary`]'s, so the render
-/// bakes the shim the files name, gone or not.
+/// boot warning shows it only when that failed. A missing or unreadable file is the
+/// primary's read or [`verify_beside`]'s to report, and a gone shim
+/// [`check_shim_binary`]'s, so the render bakes the shim the files name, gone or not.
 fn verify_owned_drift(
     t: &Target,
     files: target::OwnedFiles,
@@ -349,7 +349,7 @@ fn verify_owned_drift(
     if let OwnedState::Differs(stale) = &state {
         let present: Vec<String> = stale
             .iter()
-            .filter(|(p, _)| p.exists())
+            .filter(|(p, _)| p.exists() && io::read_config(p).is_ok())
             .map(|(p, _)| crate::display_path(p))
             .collect();
         if !present.is_empty() {
@@ -366,7 +366,8 @@ fn verify_owned_drift(
 #[derive(Debug)]
 pub(crate) enum OwnedState {
     Current,
-    /// Each file that differs or is missing, with what this binary renders for it.
+    /// Each file that differs, is missing or can't be read, with what this binary
+    /// renders for it.
     Differs(Vec<(PathBuf, String)>),
     /// No shim to bake: the first file is gone or gives none back, so only a reconnect
     /// knows which, or nothing is at the one it names and [`located_shim`] finds none.
