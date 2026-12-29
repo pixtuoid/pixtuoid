@@ -18,13 +18,12 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde_json::{Value, json};
 
+use crate::install::SENTINEL_KEY;
 use crate::install::hook_cmd::SOURCE_ENV;
 use crate::install::io;
 use crate::install::verify::{SchemaParse, ShimRef};
 
-/// The KEY is the detection signal; the value is only a human note for anyone
-/// who opens the file.
-const SENTINEL_KEY: &str = "_pixtuoid";
+/// [`SENTINEL_KEY`]'s value here: only a note for anyone who opens the file.
 const SENTINEL_NOTE: &str =
     "managed by pixtuoid — disconnect grok in the Sources panel (press s) to remove";
 

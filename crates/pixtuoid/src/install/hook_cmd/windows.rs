@@ -104,8 +104,15 @@ pub(crate) fn windows_program(command: &str) -> String {
         .collect()
 }
 
+/// The DOS 8.3 short form of an existing path, `None` when the call fails. It
+/// can keep a metacharacter: a component with no short name comes back long,
+/// and one that already fits 8.3 is its own short name
+/// (<https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getshortpathnamew#remarks>;
+/// [MS-FSCC] 2.1.5.2.1 bars only space, a second `.`, non-ASCII and length,
+/// <https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/18e63b13-ba43-4f5f-a5b7-11e871b71f14>).
+/// So every consumer re-checks it.
 #[cfg(windows)]
-pub(super) fn short_path_windows(long: &str) -> Option<String> {
+pub(crate) fn windows_short_path(long: &str) -> Option<String> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
 
@@ -277,9 +284,9 @@ mod tests {
     // only pin that the two-call length-then-fill pattern doesn't mis-size.
     #[cfg(windows)]
     #[test]
-    fn short_path_windows_resolves_an_existing_dir() {
+    fn windows_short_path_resolves_an_existing_dir() {
         let tmp = std::env::temp_dir();
-        let got = short_path_windows(&tmp.to_string_lossy());
+        let got = windows_short_path(&tmp.to_string_lossy());
         assert!(
             got.is_some_and(|s| !s.is_empty()),
             "GetShortPathNameW must resolve an existing dir to a non-empty path"

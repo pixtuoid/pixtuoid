@@ -270,9 +270,8 @@ impl SourceDiagnostics {
     }
 }
 
-/// The install check runs whenever the source's target has managed hooks
-/// installed. `config` overrides the primary's path (`None` in prod) so an
-/// install-broken verdict is exercisable hermetically.
+/// `config` overrides the primary's path (`None` in prod) so an install-broken verdict
+/// is exercisable hermetically.
 pub(crate) fn diagnose(
     source: &str,
     log: &str,
@@ -296,7 +295,6 @@ pub(crate) struct DoctorSourceRow {
     /// [`cli_present`](crate::sources::cli_present).
     pub cli_present: bool,
     pub has_target: bool,
-    pub hooks_installed: bool,
     pub installed_version: InstalledVersion,
     /// The SAME [`SourceDiagnostics`] the Sources panel + boot preflight read,
     /// embedded whole so `is_broken`/`drift` stay the ONE authority.
@@ -326,7 +324,7 @@ fn version_cmp(installed: &semver::Version, verified: &str) -> Option<std::cmp::
 }
 
 /// A broken install outranks drift (✗ vs !); the two quiet
-/// states (– no install target, ○ not connected) are dimmed, not alarmed.
+/// states (– no install target, ○ disconnected or no CLI) are dimmed, not alarmed.
 fn verdict_glyph(row: &DoctorSourceRow, ink: &Ink) -> String {
     if row.diag.is_broken() {
         ink.bad("✗")
@@ -334,7 +332,7 @@ fn verdict_glyph(row: &DoctorSourceRow, ink: &Ink) -> String {
         ink.warn("!")
     } else if !row.has_target {
         ink.dim("–")
-    } else if !row.hooks_installed {
+    } else if row.state() != crate::sources::ConnState::Connected {
         ink.dim("○")
     } else {
         ink.ok("✓")
@@ -504,8 +502,8 @@ fn probe_versions<'a, A: AsRef<[&'a str]> + Sync>(
 
 /// A source's `<cli> --version` (argv from the static registry, never user
 /// input), run as an install runs a host CLI
-/// ([`crate::install::io::output_within`]), so `deadline` kills its whole
-/// process group or Job Object. A NONZERO exit's text never shows as a version.
+/// ([`crate::install::io::agent_cli`], [`crate::install::io::output_within`]), so
+/// `deadline` kills its whole process group or Job Object. A NONZERO exit's text never shows as a version.
 fn probe_version(
     argv: &[&str],
     home: Option<&std::path::Path>,
@@ -517,20 +515,11 @@ fn probe_version(
     let Some(home) = home else {
         return InstalledVersion::Unknown("no home folder to run it in".into());
     };
-    // Looked up here, since on Windows std adds no extension but `.exe`
-    // (https://doc.rust-lang.org/1.100.1/std/process/struct.Command.html#method.new). `which_in`
-    // resolves a relative `PATH` entry from the folder it is given
-    // (https://docs.rs/which/8.0.7/which/fn.which_in.html), so it gets the one the CLI runs in.
-    let program = match which::which_in(cmd, std::env::var_os("PATH"), home) {
-        Ok(program) => program,
+    let mut command = match crate::install::io::agent_cli(cmd, home) {
+        Ok(command) => command,
         Err(e) => return InstalledVersion::Unknown(format!("it would not run: {e}")),
     };
-    let mut command = std::process::Command::new(program);
-    // Never the folder doctor is typed in: Bun, which runs an npm-installed omp
-    // (<https://github.com/can1357/oh-my-pi/blob/v19.3.0/packages/coding-agent/src/cli.ts#L1>),
-    // runs the `preload` of a `bunfig.toml` there first
-    // (<https://bun.com/docs/runtime/bunfig#preload>).
-    command.args(args).current_dir(home);
+    command.args(args);
     let out = match crate::install::io::output_within(command, deadline) {
         Ok(Some(out)) => out,
         Ok(None) => {
@@ -755,8 +744,7 @@ impl Ink {
     }
 }
 
-/// Each query only on a real tty and a non-dumb `$TERM` (`probe_ok`): the same
-/// `color_preflight` gate `run`'s TUI preflight acts on, so the rows match `run`.
+/// `probe_ok`: stdout is a tty and `$TERM` isn't dumb, so a query can be answered.
 fn probe_terminal_caps(
     probe_ok: bool,
     look: crate::graphics::LookChoice,
@@ -870,9 +858,6 @@ fn collect(
         .map(|desc| {
             let src = desc.name;
             let target = crate::install::target::by_source(src);
-            let hooks_installed = target
-                .map(|t| crate::install::has_hooks(t, None))
-                .unwrap_or(false);
             let is_connected = connected.contains(src);
             let cli_present = crate::sources::cli_present(src);
             let row = DoctorSourceRow {
@@ -880,7 +865,6 @@ fn collect(
                 connected: is_connected,
                 cli_present,
                 has_target: target.is_some(),
-                hooks_installed,
                 installed_version: InstalledVersion::Unasked,
                 diag: diagnose(src, &log, None),
             };
@@ -1635,7 +1619,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Read(desc.verified_version.into()),
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult::default()),
@@ -2306,8 +2289,8 @@ mod tests {
 
     /// A CLI that leaves a helper running has answered when it exits: the
     /// helper is not the probe's to wait out. Asked by its bare name, as the registry
-    /// asks: on Windows the fake is a `.cmd`, which npm installs a CLI as
-    /// (<https://github.com/npm/cmd-shim/blob/v9.0.2/lib/index.js#L1-L9>).
+    /// asks: on Windows the fake is a `.cmd`, as an npm-installed CLI is
+    /// ([`crate::install::io::agent_cli`]).
     #[test]
     fn a_version_probe_reads_its_cli_whatever_it_leaves_running() {
         use crate::install::tests::{LEAVE_RUNNING_DEADLINE, leave_running};
@@ -2604,7 +2587,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Read("2.0.0".into()),
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult::default()),
@@ -2620,7 +2602,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: false, // transcript-only
-            hooks_installed: false,
             installed_version: InstalledVersion::Read("1.1.0".into()),
             diag: SourceDiagnostics {
                 install: None,
@@ -2650,7 +2631,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult {
@@ -2860,7 +2840,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: false,
-            hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: None,
@@ -2883,7 +2862,6 @@ mod tests {
             connected: false,
             cli_present: true,
             has_target: true,
-            hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: None,
@@ -2907,13 +2885,20 @@ mod tests {
     }
 
     #[test]
+    fn an_absent_clis_sound_install_shows_no_check_mark() {
+        let mut row = summary_row("claude-code");
+        row.cli_present = false;
+        let s = format_doctor_row(&row, &Ink { on: false });
+        assert!(s.starts_with("      \u{25cb} "), "{s}");
+    }
+
+    #[test]
     fn format_row_emits_note_continuation_for_sound_schema_with_notes() {
         let row = DoctorSourceRow {
             desc: registered("codewhale"),
             connected: true,
             cli_present: true,
             has_target: true,
-            hooks_installed: true,
             installed_version: InstalledVersion::Read("1.0.0".into()),
             diag: SourceDiagnostics {
                 install: Some(crate::install::verify::SchemaVerifyResult {
@@ -2946,7 +2931,6 @@ mod tests {
             connected: true,
             cli_present: true,
             has_target: false,
-            hooks_installed: false,
             installed_version: InstalledVersion::Unasked,
             diag: SourceDiagnostics {
                 install: None,

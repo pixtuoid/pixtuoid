@@ -33,8 +33,8 @@ use crate::install::merge;
 use crate::install::target::{CliConfig, HostRegistration, Refresh, Unregistered};
 use crate::install::verify::{SchemaParse, ShimRef};
 
-/// Events we register == events we decode, enforced by
-/// `every_registered_reasonix_event_decodes` below. PostToolUseFailure /
+/// The events pixtuoid registers with Reasonix, each of which decodes
+/// (`every_registered_reasonix_event_decodes`). PostToolUseFailure /
 /// StopFailure are deliberately ABSENT: the runner re-fires failures to NATIVE
 /// hooks registered under PostToolUse / Stop with the event re-labeled, and ours
 /// are native-format — registering both spellings would double-fire every failed
@@ -292,7 +292,7 @@ fn unregister(config: &Path) -> Result<Unregistered> {
     let (_, root) = host_plugin::layout(config, &[MANIFEST])?;
     let installed = plugin_entry()?.is_some();
     if installed {
-        if CLI.locate().is_none() {
+        if CLI.find()?.is_none() {
             tracing::warn!("reasonix not on PATH; leaving the pixtuoid plugin registered");
             return Ok(Unregistered::Unreachable);
         }
@@ -329,8 +329,8 @@ fn plugin_entry() -> Result<Option<Value>> {
     if content.trim().is_empty() {
         return Ok(None);
     }
-    let state: Value =
-        serde_json::from_str(&content).with_context(|| format!("parsing {}", path.display()))?;
+    let state: Value = serde_json::from_str(&content)
+        .with_context(|| format!("parsing {}", crate::display_path(&path)))?;
     Ok(state["plugins"]
         .as_array()
         .and_then(|rows| rows.iter().find(|r| r["name"].as_str() == Some(NAME)))

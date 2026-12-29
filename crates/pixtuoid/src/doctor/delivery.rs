@@ -308,7 +308,7 @@ fn source_row(row: &DoctorSourceRow, status: &OwnerStatus) -> Option<(String, bo
     let seen = status.last_hook_ago_ms.get(name);
     let gated = !status.connected.contains(name);
     let lagging = row.connected == gated;
-    if !(row.hooks_installed || seen.is_some() || lagging) {
+    if !((row.connected && row.has_target) || seen.is_some() || lagging) {
         return None;
     }
     let state = if lagging && row.connected {
@@ -480,13 +480,12 @@ mod tests {
 
     const INK: Ink = Ink { on: false };
 
-    fn row(source: &str, connected: bool, hooks_installed: bool) -> DoctorSourceRow {
+    fn row(source: &str, connected: bool) -> DoctorSourceRow {
         DoctorSourceRow {
             desc: registry::descriptor_for(source).expect("a registered source"),
             connected,
             cli_present: true,
-            has_target: true,
-            hooks_installed,
+            has_target: by_source(source).is_some(),
             installed_version: crate::doctor::InstalledVersion::Unasked,
             diag: SourceDiagnostics::default(),
         }
@@ -515,10 +514,7 @@ mod tests {
 
     #[test]
     fn a_healthy_office_reads_each_sources_last_hook() {
-        let rows = [
-            row("claude-code", true, true),
-            row("antigravity", true, true),
-        ];
+        let rows = [row("claude-code", true), row("antigravity", true)];
         let (status, text) = category(
             live(
                 &["claude-code", "antigravity"],
@@ -541,7 +537,7 @@ mod tests {
 
     #[test]
     fn a_silent_source_gets_its_targets_own_next_step() {
-        let rows = [row("codex", true, true)];
+        let rows = [row("codex", true)];
         let (status, text) = category(live(&["codex"], &[]), &rows);
         assert_eq!(status, CategoryStatus::Ok, "an unused CLI is no fault");
         assert!(
@@ -552,7 +548,7 @@ mod tests {
 
     #[test]
     fn a_silent_source_gets_the_restart_its_pickup_needs() {
-        let rows = [row("codewhale", true, true), row("jcode", true, true)];
+        let rows = [row("codewhale", true), row("jcode", true)];
         let (_, text) = category(live(&["codewhale", "jcode"], &[]), &rows);
         let line = |name: &str| {
             text.lines()
@@ -573,13 +569,18 @@ mod tests {
 
     #[test]
     fn a_source_with_no_install_and_no_hook_stays_out_of_the_report() {
-        let (_, text) = category(live(&[], &[]), &[row("antigravity", false, false)]);
-        assert!(!text.contains("antigravity"), "{text}");
+        // Copilot is connected with no hooks to install.
+        let rows = [row("antigravity", false), row("copilot", true)];
+        let (_, text) = category(live(&["copilot"], &[]), &rows);
+        assert!(
+            !text.contains("antigravity") && !text.contains("copilot"),
+            "{text}"
+        );
     }
 
     #[test]
     fn an_office_behind_the_disk_is_told_to_restart() {
-        let rows = [row("antigravity", true, true)];
+        let rows = [row("antigravity", true)];
         let (status, text) = category(live(&["codex"], &[("antigravity", 5)]), &rows);
         assert_eq!(status, CategoryStatus::Warn, "{text}");
         assert!(
@@ -591,9 +592,9 @@ mod tests {
     #[test]
     fn an_office_still_showing_a_disconnected_source_is_told_to_restart() {
         let rows = [
-            row("kimi", false, false),
-            row("claude-code", false, false),
-            row("codex", true, true),
+            row("kimi", false),
+            row("claude-code", false),
+            row("codex", true),
         ];
         let (status, text) = category(
             live(&["kimi", "claude-code", "codex"], &[("kimi", 5)]),
@@ -611,7 +612,7 @@ mod tests {
 
     #[test]
     fn a_source_the_panel_disconnected_is_no_lag() {
-        let rows = [row("antigravity", false, false)];
+        let rows = [row("antigravity", false)];
         let (status, text) = category(live(&[], &[("antigravity", 5)]), &rows);
         assert_eq!(status, CategoryStatus::Ok, "{text}");
         assert!(text.contains("dropped: not connected"), "{text}");
@@ -672,7 +673,7 @@ mod tests {
         // A sound install whose shim fails: the sources category prescribes nothing.
         let named_by_codex = failing(&["codex"]);
         assert_eq!(
-            fix(&named_by_codex, &[row("codex", true, true)]).as_deref(),
+            fix(&named_by_codex, &[row("codex", true)]).as_deref(),
             Some(
                 "      \u{2192} fix: run `pixtuoid connect codex`; if it still fails, reinstall \
                  pixtuoid (for cargo: `cargo install --force pixtuoid-hook`)"
@@ -680,7 +681,7 @@ mod tests {
         );
         // A broken one's fix is the sources category's, by hand here, which a
         // connect is not.
-        let mut by_hand = row("codex", true, true);
+        let mut by_hand = row("codex", true);
         by_hand.diag.install = Some(crate::install::verify::SchemaVerifyResult {
             by_hand: vec!["config unreadable: /x (denied); fix it by hand".into()],
             ..Default::default()
@@ -693,7 +694,7 @@ mod tests {
             )
         );
         // A hook naming the bare shim runs PATH's, which no connect re-points.
-        let mut bare = row("claude-code", true, true);
+        let mut bare = row("claude-code", true);
         bare.diag.install = Some(crate::install::verify::SchemaVerifyResult {
             shims: vec![ShimRef::BareName],
             ..Default::default()
@@ -732,12 +733,12 @@ mod tests {
 
     #[test]
     fn the_shim_set_is_every_install_s_and_their_bare_names_are_flagged() {
-        let mut one = row("claude-code", true, true);
+        let mut one = row("claude-code", true);
         one.diag.install = Some(crate::install::verify::SchemaVerifyResult {
             shims: vec![ShimRef::BareName, ShimRef::Unknown],
             ..Default::default()
         });
-        let mut two = row("codex", true, true);
+        let mut two = row("codex", true);
         two.diag.install = Some(crate::install::verify::SchemaVerifyResult {
             shims: vec![
                 ShimRef::Absolute("/a/pixtuoid-hook".into()),
@@ -746,7 +747,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            shims_of(&[one, two, row("antigravity", false, false)]),
+            shims_of(&[one, two, row("antigravity", false)]),
             (
                 BTreeMap::from([(PathBuf::from("/a/pixtuoid-hook"), BTreeSet::from(["codex"]))]),
                 true
@@ -763,7 +764,7 @@ mod tests {
         let on_path = stand_in(bin.path(), "exit 3");
         let override_shim = stand_in(other.path(), "exit 4");
         let endpoint = hook::private_endpoint(bin.path(), "none");
-        let mut bare = row("claude-code", true, true);
+        let mut bare = row("claude-code", true);
         bare.diag.install = Some(crate::install::verify::SchemaVerifyResult {
             shims: vec![ShimRef::BareName],
             ..Default::default()

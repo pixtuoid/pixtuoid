@@ -27,8 +27,7 @@ struct ProcRow {
 /// ancestor's command line needs `NtQueryInformationProcess`, and "created
 /// within N ms of us" skips the CLI itself at session_start on every OS. Bare STEMS, since
 /// the same shell is `bash` under a Unix `comm` and `bash.exe` in a Toolhelp32
-/// snapshot (Git-Bash/MSYS2 put the latter on Windows). `busybox` is here
-/// because Alpine's `/bin/sh` IS busybox and `comm` reports the real image.
+/// snapshot (Git-Bash/MSYS2 put the latter on Windows).
 const INTERPOSER_SHELLS: &[&str] = &[
     "cmd",
     "powershell",
@@ -39,7 +38,6 @@ const INTERPOSER_SHELLS: &[&str] = &[
     "dash",
     "ksh",
     "fish",
-    "busybox",
 ];
 
 /// Terminator for a cyclic/corrupt snapshot, not a tuning knob (a real chain
@@ -318,11 +316,10 @@ mod tests {
         }
     }
 
-    /// Git-Bash/MSYS2 put a `.exe`-suffixed unix shell on Windows, and Alpine's
-    /// `/bin/sh` reports its real image, `busybox`.
+    /// Git-Bash/MSYS2 put a `.exe`-suffixed unix shell on Windows.
     #[test]
-    fn suffixed_and_busybox_spellings_are_interposers_too() {
-        for exe in ["bash.exe", "ZSH.EXE", "sh.exe", "busybox", "cmd.exe", "CMD"] {
+    fn suffixed_spellings_are_interposers_too() {
+        for exe in ["bash.exe", "ZSH.EXE", "sh.exe", "cmd.exe", "CMD"] {
             assert!(is_interposer(exe), "{exe} must read as an interposer");
         }
         for exe in ["kimi", "node.exe", "claude", "codex.exe", "fisherman"] {

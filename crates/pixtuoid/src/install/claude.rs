@@ -133,7 +133,7 @@ fn register(config: &Path) -> Result<()> {
 /// Removing the marketplace uninstalls its plugins too. `remove` exits non-zero on
 /// a marketplace it doesn't know, hence the list first.
 fn unregister(config: &Path) -> Result<Unregistered> {
-    if CLI.locate().is_none() {
+    if CLI.find()?.is_none() {
         // Disabled is still installed: its marketplace must outlive it.
         if plugin_entry(&read_settings(&settings_path()?)?).is_some() {
             tracing::warn!("claude not on PATH; leaving the pixtuoid plugin registered");
@@ -193,7 +193,8 @@ fn read_settings(settings: &Path) -> Result<Value> {
     if content.trim().is_empty() {
         return Ok(Value::Null);
     }
-    serde_json::from_str(&content).with_context(|| format!("parsing {}", settings.display()))
+    serde_json::from_str(&content)
+        .with_context(|| format!("parsing {}", crate::display_path(settings)))
 }
 
 fn marketplace_listed(json_out: &str) -> Result<bool> {
