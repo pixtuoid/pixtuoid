@@ -3089,12 +3089,15 @@ fn a_slides_gap_dims_with_its_floors() {
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let dim = Dim::from_brightness(0.4);
-    let gap = inputs(&scene, t0).theme.surface.bg_fallback;
+    // Not `inputs`' own, so a gap painted in that one fails.
+    let theme = crate::theme::theme_by_name("dracula").expect("dracula theme exists");
+    let gap = theme.surface.bg_fallback;
     let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
     let render = |office: &mut OfficeSession, now| {
         office.render(
             Look::HALF_BLOCKS,
             crate::look::RenderInputs {
+                theme,
                 dim,
                 ..inputs(&scene, now)
             },
