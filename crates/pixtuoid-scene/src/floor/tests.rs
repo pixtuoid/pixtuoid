@@ -2236,7 +2236,6 @@ fn render_office_with(
             ..bare
         },
         pets,
-        bare.theme.surface.bg_fallback,
     );
 }
 
@@ -2939,17 +2938,11 @@ fn a_grip_stays_on_the_floor_it_lifted_on() {
 /// nothing, and lands on its destination.
 #[test]
 fn an_office_session_shows_each_floor_and_slides_between_them() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
     let render = |office: &mut OfficeSession, now| {
-        office.render(
-            crate::look::Look::HALF_BLOCKS,
-            inputs(&scene, now),
-            &[],
-            theme.surface.bg_fallback,
-        )
+        office.render(crate::look::Look::HALF_BLOCKS, inputs(&scene, now), &[])
     };
     let _ = render(&mut office, t0);
     assert!(
@@ -3002,7 +2995,6 @@ fn an_office_session_shows_each_floor_and_slides_between_them() {
 /// label bare.
 #[test]
 fn every_floors_badges_read_the_offices_floor_nameplates() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let mut scene = make_scene(4, 2);
     let labels = ["cc\u{b7}api", "cc\u{b7}api", "cc\u{b7}web", "cc\u{b7}api"];
     for (i, label) in labels.into_iter().enumerate() {
@@ -3019,12 +3011,7 @@ fn every_floors_badges_read_the_offices_floor_nameplates() {
         if floor > 0 {
             assert!(office.navigate(floor, t0));
         }
-        let _ = office.render(
-            crate::look::Look::HALF_BLOCKS,
-            inputs(&scene, now),
-            &[],
-            theme.surface.bg_fallback,
-        );
+        let _ = office.render(crate::look::Look::HALF_BLOCKS, inputs(&scene, now), &[]);
         let Some(crate::look::Picture::Floor(picture)) = office.picture() else {
             panic!("floor {floor} lays out");
         };
@@ -3053,7 +3040,6 @@ fn every_floors_badges_read_the_offices_floor_nameplates() {
 fn a_cutaway_slide_bakes_its_floors_text() {
     use crate::look::{Look, WorldText};
     let pack = Arc::new(crate::pack::test_office());
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     // The slide `after` its start, or the floor showing.
@@ -3063,9 +3049,8 @@ fn a_cutaway_slide_bakes_its_floors_text() {
             scale: crate::render_scale::RenderScale::new(4).expect("nonzero"),
             text,
         };
-        let render = |office: &mut OfficeSession, now| {
-            office.render(look, inputs(&scene, now), &[], theme.surface.bg_fallback)
-        };
+        let render =
+            |office: &mut OfficeSession, now| office.render(look, inputs(&scene, now), &[]);
         let _ = render(&mut office, t0);
         if let Some(after) = after {
             assert!(office.navigate(1, t0));
@@ -3103,12 +3088,8 @@ fn a_slides_gap_dims_with_its_floors() {
     use crate::look::{Dim, Look};
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let gap = crate::sprite::Rgb {
-        r: u8::MAX,
-        g: 0,
-        b: u8::MAX,
-    };
     let dim = Dim::from_brightness(0.4);
+    let gap = inputs(&scene, t0).theme.surface.bg_fallback;
     let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
     let render = |office: &mut OfficeSession, now| {
         office.render(
@@ -3118,7 +3099,6 @@ fn a_slides_gap_dims_with_its_floors() {
                 ..inputs(&scene, now)
             },
             &[],
-            gap,
         )
     };
     let _ = render(&mut office, t0);
@@ -3141,7 +3121,6 @@ fn a_slides_gap_dims_with_its_floors() {
 /// nothing and the audio hears no one at the floor's waypoints.
 #[test]
 fn a_frame_without_the_office_forgets_the_last() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let now0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let mut scene = make_scene(1, 8);
     for slot in scene.agents.values_mut() {
@@ -3158,7 +3137,6 @@ fn a_frame_without_the_office_forgets_the_last() {
             crate::look::Look::HALF_BLOCKS,
             inputs(&scene, now0 + Duration::from_secs(3 * step)),
             &[],
-            theme.surface.bg_fallback,
         );
         office.picture().is_some() && !office.heard_occupied().is_empty()
     });
@@ -3187,7 +3165,6 @@ fn a_frame_without_the_office_forgets_the_last() {
 /// drawn runs on unseen.
 #[test]
 fn a_frame_without_the_office_ends_a_slide_on_its_destination() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let scene = make_scene(3, 2);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let mid = t0 + Duration::from_millis(TRANSITION_DURATION_MS / 2);
@@ -3201,7 +3178,6 @@ fn a_frame_without_the_office_ends_a_slide_on_its_destination() {
                 ..inputs(&scene, now)
             },
             &[],
-            theme.surface.bg_fallback,
         );
     };
     let sliding = |look| {
@@ -3237,16 +3213,10 @@ fn a_frame_without_the_office_ends_a_slide_on_its_destination() {
 /// `F{floor}/{floors}` follow the live scene, not the views kept.
 #[test]
 fn an_office_session_follows_its_floors_down() {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
     let render = |office: &mut OfficeSession, scene: &SceneState| {
-        office.render(
-            crate::look::Look::HALF_BLOCKS,
-            inputs(scene, t0),
-            &[],
-            theme.surface.bg_fallback,
-        )
+        office.render(crate::look::Look::HALF_BLOCKS, inputs(scene, t0), &[])
     };
     let two = make_scene(3, 2);
     let _ = render(&mut office, &two);
@@ -3845,7 +3815,6 @@ mod figure_box {
                         ..inputs(&twins[i], now)
                     },
                     &[],
-                    crate::sprite::Rgb { r: 0, g: 0, b: 0 },
                 );
                 let picture = offices[i].picture().expect("lays out");
                 let hits = picture.hits().expect("a floor, not a slide");
@@ -4390,12 +4359,11 @@ fn office_frames(
     look: crate::look::Look,
     hung: bool,
 ) -> Vec<(&'static str, crate::sprite::RgbBuffer)> {
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     crate::layout::roster::BOARD_HUNG.set(hung);
     let mut office = OfficeSession::new(Arc::new(crate::pack::test_office()));
     let shot = |office: &mut OfficeSession, now| {
-        let _ = office.render(look, inputs(scene, now), &[], theme.surface.bg_fallback);
+        let _ = office.render(look, inputs(scene, now), &[]);
         office.picture().expect("drawn").pixels().clone()
     };
     let mut frames = vec![("floor", shot(&mut office, t0))];
@@ -4462,7 +4430,6 @@ fn a_frame_hiding_its_text_shows_the_room_with_no_board() {
 #[test]
 fn who_sets_the_world_text_moves_nothing() {
     use crate::look::{Look, WorldText};
-    let theme = crate::theme::theme_by_name("normal").expect("normal theme exists");
     let scene = make_scene(4, 8);
     let t0 = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let scale =
@@ -4481,7 +4448,6 @@ fn who_sets_the_world_text_moves_nothing() {
                             look(scale, text),
                             inputs(&scene, t0 + Duration::from_millis(step * 250)),
                             &[],
-                            theme.surface.bg_fallback,
                         );
                         let picture = office.picture().expect("drawn");
                         let hits = picture.hits().expect("a floor");
