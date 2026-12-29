@@ -22,7 +22,6 @@
 
 use std::time::SystemTime;
 
-use crate::state::reducer::STALE_TOOL_TIMEOUT;
 use crate::state::{DaemonInstanceId, DaemonLiveness, DaemonPresence, SceneState, TurnKey};
 
 #[cfg(feature = "native")]
@@ -178,7 +177,7 @@ pub(crate) struct PresenceTtl {
 impl PresenceTtl {
     /// The default decay profile (OpenClaw's).
     pub(crate) const DEFAULT: PresenceTtl = PresenceTtl {
-        running_decay_ms: STALE_TOOL_TIMEOUT.as_millis() as u64,
+        running_decay_ms: 10 * 60 * 1_000,
         silence_ms: 5 * 60 * 1_000,
         down_remove_ms: 5_000,
     };
@@ -420,6 +419,7 @@ mod tests {
     /// guard on the literals themselves.
     #[test]
     fn default_presence_profile_has_its_intended_durations() {
+        assert_eq!(PresenceTtl::DEFAULT.running_decay_ms, 600_000); // 10 min
         assert_eq!(PresenceTtl::DEFAULT.silence_ms, 300_000); // 5 min
         assert_eq!(PresenceTtl::DEFAULT.down_remove_ms, 5_000); // 5 s
     }

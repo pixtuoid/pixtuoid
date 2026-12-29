@@ -32,6 +32,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
+use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::daemon::{PresenceMsg, apply_presence};
 use crate::source::decoder::{
     DecodeError, LineDecoder, MetaFile, PathKind, decode_hook_payload, display_safe,
@@ -812,6 +813,21 @@ fn joined<S: AsRef<str>>(lines: impl Iterator<Item = S>) -> Vec<u8> {
         .collect::<Vec<_>>()
         .join("\n")
         .into_bytes()
+}
+
+/// Ticks `reducer` from `from` to `to`, in steps too short to read as the
+/// machine's sleep, which would make no agent silent.
+pub fn sweep_through(
+    reducer: &mut Reducer,
+    scene: &mut SceneState,
+    from: SystemTime,
+    to: SystemTime,
+) {
+    let mut at = from;
+    while at < to {
+        at = to.min(at + DEFAULT_POLL_INTERVAL / 2);
+        reducer.tick(scene, at);
+    }
 }
 
 /// The harness's one reducer fold: batches of lines from any drives of one
