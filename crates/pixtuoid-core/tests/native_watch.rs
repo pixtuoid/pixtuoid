@@ -45,23 +45,18 @@ fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
 async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
     use pixtuoid_core::source::Source;
     use pixtuoid_core::source::omp::OmpSource;
-    use std::os::unix::fs::PermissionsExt;
 
     let dir = TempDir::new().unwrap();
-    let sealed = dir.path().join("sealed");
-    tokio::fs::create_dir(&sealed).await.unwrap();
-    let mut perms = std::fs::metadata(&sealed).unwrap().permissions();
-    perms.set_mode(0o000);
-    std::fs::set_permissions(&sealed, perms.clone()).unwrap();
+    // A link to itself fails every user's stat; a mode never fails root's.
+    let looped = dir.path().join("looped");
+    std::os::unix::fs::symlink(&looped, &looped).unwrap();
 
     let (tx, _rx) = mpsc::channel::<(Transport, AgentEvent)>(8);
     let result = tokio::time::timeout(
         DEADLINE,
-        Box::new(OmpSource::single_root(sealed.join("sessions"))).run(tx),
+        Box::new(OmpSource::single_root(looped.join("sessions"))).run(tx),
     )
     .await;
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&sealed, perms).unwrap();
     assert!(
         matches!(result, Ok(Err(_))),
         "every watcher failing must propagate to the deaths surface (#157)"
@@ -285,6 +280,10 @@ async fn a_subtree_inotify_cannot_watch_is_rescanned_at_once() {
     let sealed = dir.path().join("sealed");
     std::fs::create_dir(&sealed).unwrap();
     std::fs::set_permissions(&sealed, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // A root reads it anyway, and then this proves nothing.
+    if std::fs::read_dir(&sealed).is_ok() {
+        return;
+    }
     let uuid = "ff000000-0000-7000-8000-0000000000f8";
     let (tx, mut rx) = mpsc::channel::<(Transport, AgentEvent)>(64);
     let watcher = codex_watcher(dir.path().to_path_buf()).with_liveness_probe(std::sync::Arc::new(
