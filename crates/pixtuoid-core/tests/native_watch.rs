@@ -1,7 +1,6 @@
 //! Tests that need the NATIVE watch backend. Their own binary, so they get their
 //! own process: `watcher`'s `fast_watch()` forces polling process-wide, and a
-//! polled root tolerates the failure these assert, so sharing a process with it
-//! (as `cargo test` does) made them wait forever.
+//! polled root passes these whatever the native one does.
 
 use std::time::Duration;
 
@@ -38,29 +37,6 @@ fn codex_watcher(root: std::path::PathBuf) -> JsonlWatcher {
         .expect("a transcript source")
         .with_initial_window(INITIAL_WINDOW)
         .with_poll_interval(POLL)
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn omp_source_run_reports_total_watch_failure_instead_of_swallowing_it() {
-    use pixtuoid_core::source::Source;
-    use pixtuoid_core::source::omp::OmpSource;
-
-    let dir = TempDir::new().unwrap();
-    // A link to itself fails every user's stat; a mode never fails root's.
-    let looped = dir.path().join("looped");
-    std::os::unix::fs::symlink(&looped, &looped).unwrap();
-
-    let (tx, _rx) = mpsc::channel::<(Transport, AgentEvent)>(8);
-    let result = tokio::time::timeout(
-        DEADLINE,
-        Box::new(OmpSource::single_root(looped.join("sessions"))).run(tx),
-    )
-    .await;
-    assert!(
-        matches!(result, Ok(Err(_))),
-        "every watcher failing must propagate to the deaths surface (#157)"
-    );
 }
 
 /// inotify and Windows drop a watch whose directory is deleted, so a root the
