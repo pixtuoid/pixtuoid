@@ -107,7 +107,7 @@ fn a_floor_past_the_building_projects_empty() {
     assert!(floor_scene.scene().agents.is_empty());
 }
 
-/// `scene` at `now` in a 160x96 office, and nothing else asked for.
+/// [`look`'s inputs](crate::look::tests::inputs) at this file's usual size.
 fn inputs<S>(scene: &S, now: SystemTime) -> crate::look::RenderInputs<'_, S> {
     crate::look::RenderInputs {
         viewport: Viewport::full(160, 96),
@@ -375,11 +375,11 @@ fn light_eases_on_a_refill_within_the_signs_fade_and_snaps_past_it() {
     assert_eq!(refilled_after(fade + 1), 1.0, "snaps lit");
 }
 
-/// Mid-fade, where easing by the step's length would show.
 #[test]
 fn light_backward_clock_jump_does_not_move_level() {
     let mut dim = VacancyDim::new();
     dim.tick(true, t0());
+    // On a lit floor no step could move the level.
     let mid_fade =
         t0() + Duration::from_millis(VacancyDim::VACANCY_DEBOUNCE_MS + VacancyDim::FADE_TAU_MS);
     let before = dim.tick(true, mid_fade);
@@ -1330,7 +1330,9 @@ fn neon_eases_into_a_new_mood_and_lands_on_it() {
         NeonLevels::RUNNING,
         "the change frame still shows the old mood"
     );
-    let mid = neon.tick(alert, ROOM_LIT, Motion::Full.timing(changed + fade / 2));
+    // One more waiting is the same mood, so the fade runs on.
+    let more = neon_mood(2, 2, 0);
+    let mid = neon.tick(more, ROOM_LIT, Motion::Full.timing(changed + fade / 2));
     assert!(
         mid.alert > NeonLevels::RUNNING.alert && mid.alert < NeonLevels::ALERT.alert,
         "mid-fade alert is between the moods: {mid:?}"

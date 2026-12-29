@@ -2409,7 +2409,7 @@ fn render_at(
 /// and a meeting room, under one theme, since no painter branches on it.
 #[test]
 fn the_cutaway_paints_whole_art_pixels() {
-    use crate::floor::{Conditions, FloorSession};
+    use crate::floor::FloorSession;
     let pack = test_office();
     let d = pack.max_density_variant().get();
     let (walk_layout, _, frames, _) = sit_down(crate::layout::Facing::North, 2);
@@ -2417,12 +2417,11 @@ fn the_cutaway_paints_whole_art_pixels() {
     let seated = frames.last().expect("a seated frame");
     let office = FloorSession::new(std::sync::Arc::new(pack.clone()))
         .step(
-            crate::floor::FloorInputs {
-                scene: &pixtuoid_core::SceneState::uniform(16),
-                now: std::time::SystemTime::UNIX_EPOCH,
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
+            crate::look::tests::inputs(
+                &pixtuoid_core::SceneState::uniform(16),
+                std::time::SystemTime::UNIX_EPOCH,
+            )
+            .world,
             crate::layout::Viewport::full(240, 144),
         )
         .expect("lays out");
@@ -2636,7 +2635,7 @@ fn what_meets_the_ground_casts_a_shadow() {
 /// at every density the pack draws, its other pieces being what else paints.
 #[test]
 fn the_outside_reaches_only_the_glass() {
-    use crate::floor::{Conditions, FloorSession};
+    use crate::floor::FloorSession;
     use crate::outside::tests::{
         UNPAINTED, assert_the_outside_reaches_only_the_glass, painted_alone,
     };
@@ -2644,12 +2643,11 @@ fn the_outside_reaches_only_the_glass() {
     let theme = &crate::theme::NORMAL;
     let office = FloorSession::new(std::sync::Arc::new(pack.clone()))
         .step(
-            crate::floor::FloorInputs {
-                scene: &pixtuoid_core::SceneState::uniform(16),
-                now: std::time::SystemTime::UNIX_EPOCH,
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
+            crate::look::tests::inputs(
+                &pixtuoid_core::SceneState::uniform(16),
+                std::time::SystemTime::UNIX_EPOCH,
+            )
+            .world,
             crate::layout::Viewport::full(240, 144),
         )
         .expect("lays out");
@@ -2881,7 +2879,7 @@ fn a_window_s_fingerprint_moves_with_the_weather_tick_where_it_falls() {
 /// no colour is assumed to be one the paint never uses.
 #[test]
 fn every_piece_paints_only_inside_its_span() {
-    use crate::floor::{Conditions, FloorSession};
+    use crate::floor::FloorSession;
     let theme = crate::theme::theme_by_name("normal").expect("theme");
     let (mut kinds, mut props) = (
         std::collections::BTreeSet::new(),
@@ -3060,12 +3058,11 @@ fn every_piece_paints_only_inside_its_span() {
     for (w, h) in [(240u16, 144u16), (100, 60)] {
         let stepped = FloorSession::new(std::sync::Arc::new(pack.clone()))
             .step(
-                crate::floor::FloorInputs {
-                    scene: &pixtuoid_core::SceneState::uniform(16),
-                    now: std::time::SystemTime::UNIX_EPOCH,
-                    conditions: Conditions::default(),
-                    pets: crate::floor::PetInputs::default(),
-                },
+                crate::look::tests::inputs(
+                    &pixtuoid_core::SceneState::uniform(16),
+                    std::time::SystemTime::UNIX_EPOCH,
+                )
+                .world,
                 crate::layout::Viewport::full(w, h),
             )
             .expect("lays out");

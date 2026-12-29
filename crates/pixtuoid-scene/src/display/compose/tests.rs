@@ -325,7 +325,7 @@ pub(crate) fn sit_down_on(
     id: pixtuoid_core::AgentId,
     floor: usize,
 ) -> (SceneLayout, OfficeArt, Vec<SimFrame>, crate::layout::Point) {
-    use crate::floor::{Conditions, PerFloor, PerOffice};
+    use crate::floor::{PerFloor, PerOffice};
     use pixtuoid_core::state::{ActivityState, FloorLocalDeskIndex, ToolKind, ToolUse};
     use std::time::{Duration, SystemTime};
     const LOGICAL: (u16, u16) = (160, 96);
@@ -374,12 +374,7 @@ pub(crate) fn sit_down_on(
         let frame = crate::floor::step_floor(
             &mut per_floor,
             office.stores(),
-            crate::floor::FloorInputs {
-                scene: &floor_scene,
-                now: now0 + Duration::from_millis(100 * n),
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
+            crate::look::tests::inputs(&floor_scene, now0 + Duration::from_millis(100 * n)).world,
             crate::layout::Viewport::full(LOGICAL.0, LOGICAL.1),
         )
         .expect("lays out")
