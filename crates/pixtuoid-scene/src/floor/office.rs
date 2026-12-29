@@ -453,8 +453,8 @@ impl OfficeSession {
     }
 
     /// Render one frame of `inputs.world.scene` in `look`: the floor showing,
-    /// or both floors of a slide composed into one, `gap` between them dimmed
-    /// as the floors are.
+    /// or both floors of a slide composed into one, the theme's background
+    /// between them dimmed as the floors are.
     /// `inputs.world.scene` is the FULL live scene: the office evicts against
     /// it and projects each floor out of it. `inputs.world.conditions` carries
     /// what its floors share, `inputs.gateway` its gateway; each floor's pet
@@ -465,7 +465,6 @@ impl OfficeSession {
         look: crate::look::Look,
         inputs: crate::look::RenderInputs<'_, SceneState>,
         pets: &[crate::pet::Pet],
-        gap: Rgb,
     ) -> Feed {
         let scene = inputs.world.scene;
         let now = inputs.world.now;
@@ -505,10 +504,11 @@ impl OfficeSession {
             draw(&mut self.views, &mut self.office, &self.pettings, to, look);
             if let (Some(leaving), Some(arriving)) = (self.views[from].buf(), self.views[to].buf())
             {
+                let gap = super::frame_dim(inputs.dim, &self.office.offline_dim)
+                    .of(inputs.theme.surface.bg_fallback);
                 let (slide, flashes) = self
                     .slide
                     .get_or_insert_with(|| (RgbBuffer::filled(0, 0, gap), Default::default()));
-                let gap = super::frame_dim(inputs.dim, &self.office.offline_dim).of(gap);
                 compose_slide(slide, (leaving, arriving), t, to > from, gap);
                 *flashes = crate::screen::Flashes::of_slide(
                     self.views[from].flash(),

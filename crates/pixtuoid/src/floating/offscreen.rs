@@ -105,7 +105,6 @@ impl OfficeRenderer {
             gateway,
             dim,
         } = frame;
-        let gap = theme.surface.bg_fallback;
         let drawn = self.session.render(
             at.look(
                 pixtuoid_scene::look::LookKind::Cutaway,
@@ -120,7 +119,6 @@ impl OfficeRenderer {
                 dim,
             },
             &self.pets,
-            gap,
         );
         // Composed even when disabled or muted: `AudioObserver::frame`'s contract.
         self.audio.frame(drawn.audio);

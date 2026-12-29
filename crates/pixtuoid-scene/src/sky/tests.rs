@@ -203,9 +203,15 @@ fn disc_visibility_is_clear_then_hazy_then_gone() {
         (0.0..0.6).contains(&transmission(Weather::Smog).disc),
         "haze half-hides the disc"
     );
+    let [overcast, rain, storm] =
+        [Weather::Overcast, Weather::Rain, Weather::Storm].map(|w| transmission(w).disc);
     assert!(
-        transmission(Weather::Overcast).disc < 0.1,
+        overcast < crate::celestial::MIN_DISC_VIS,
         "overcast hides the disc"
+    );
+    assert!(
+        overcast >= rain && rain >= storm,
+        "a thicker cloud shows more of the disc: {overcast} {rain} {storm}"
     );
 }
 
