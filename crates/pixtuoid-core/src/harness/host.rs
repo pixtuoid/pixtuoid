@@ -100,9 +100,9 @@ pub fn inherited() -> impl Iterator<Item = &'static str> {
 }
 
 /// The environment of one sandbox, which the hermetic tier runs its CLI in: the
-/// host's cleared to what [`inherited`] keeps, and every home a CLI or
-/// pixtuoid resolves pointing into the sandbox's directory, so nothing reads
-/// or writes the operator's.
+/// host's cleared to what [`inherited`] keeps, its zone UTC, and every home a
+/// CLI or pixtuoid resolves pointing into the sandbox's directory, so nothing
+/// reads or writes the operator's.
 #[derive(Debug, Clone)]
 pub struct SandboxEnv(Vec<(String, OsString)>);
 
@@ -136,6 +136,9 @@ impl SandboxEnv {
         )
         .map_err(std::io::Error::other)?;
         env.push(("PATH".into(), path));
+        // The recorder keeps a run clear of UTC midnight, so a CLI's local one must
+        // be the same.
+        env.push(("TZ".into(), "UTC".into()));
         for (var, rel) in SANDBOX_HOMES {
             env.push(((*var).into(), at(rel)?));
         }
@@ -919,6 +922,15 @@ mod tests {
                 assert!(!child.iter().any(|k| k == "CLAUDE_CONFIG_DIR"));
             },
         );
+    }
+
+    #[test]
+    fn a_sandboxs_day_turns_at_utc_midnight_whatever_the_hosts_zone() {
+        let d = tempfile::tempdir().expect("tempdir");
+        temp_env::with_var("TZ", Some("America/Los_Angeles"), || {
+            let env = SandboxEnv::new(d.path(), [], &[]).expect("env");
+            assert_eq!(env.var_os("TZ").and_then(|tz| tz.to_str()), Some("UTC"));
+        });
     }
 
     /// The built shim itself, run once before any CLI: a fresh copy, or a

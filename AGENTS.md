@@ -70,7 +70,7 @@ crates/   DAG: pixtuoid-core ← pixtuoid-scene ← {pixtuoid, pixtuoid-web, pix
 ├── pixtuoid-web/    third painter — wasm canvas, publish=false; a site build input
 │                    (`just gen-wasm` → gitignored site/public/wasm/, built in CI)
 ├── pixtuoid-web-music/ the site's ♩ lofi in its own wasm, so the office's carries none
-└── pixtuoid-hook/   tiny shim an agent CLI's hooks invoke — stdin JSON → socket/named pipe
+└── pixtuoid-hook/   tiny shim an agent CLI's hooks invoke — hook payload → socket/named pipe
 scripts/  gen-media.py: the one driver for the README's committed media and the site's CI-rendered demos
           gen-art.py: the generated sprites, every @Nx plus the 1x pieces it owns
           each shipped plugin's selftest; in lib/, its harness and the openclaw tier
@@ -107,7 +107,8 @@ cargo run --profile release-local --example snapshot -- /tmp/snap.png   # the sa
   `scripts/crop-snapshot.py`, then read the PNG. The loop is in
   `.claude/skills/beautify-decoration/SKILL.md`.
 - A green preflight is not a green PR; CI is the gate. A PR's pushes run only
-  the light tier. The full tier runs on `main` and in the merge queue
+  the light tier. The full tier runs in the merge queue and, but for
+  `site.yml`'s `check`, on `main`
   ([the merge gate](docs/CONTRIBUTING.md#how-mergify-merges)).
 - Advisory, never gating: `just mutants`, `just bench`, `just bench-pacing`,
   CodSpeed, and `fuzz.yml`. A fuzz crash's input is its run's
@@ -177,7 +178,9 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
     unless each added line earns its place.
   - An intra-doc link to the authority also turns a rename into a `doc-check`
     red, private items included. `doc-check` never builds `#[cfg(test)]`
-    code, `tests/` or `benches/`, so grep those for a renamed item's links.
+    code, `tests/` or `benches/`, and misses some links around `#[doc(hidden)]`
+    (its comment in the `justfile` says which), so grep those for a renamed
+    item's links.
 - **DRY.** One implementation per piece of logic and one source per value: two
   copies are a latent drift bug.
 - **Magic numbers** (org rule): prefer a type (enum/newtype) for a related set.
@@ -193,8 +196,7 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
     `pub(crate)` for the rest.
   - `#[doc(hidden)] pub` is an escape hatch for a mechanism, not a contract. No
     public signature names one (`just api-surface` fails on it), and nothing an
-    out-of-workspace painter reads is one: the iOS App, which builds against
-    the published crates.
+    out-of-workspace painter, the iOS App, reads is one.
   - The binary's lib has one `pub mod`: the `#[doc(hidden)]` `pixtuoid::dev`
     facade its examples, tests and benches reach it through.
 - **Keep state updated as events arrive**; never derive it by scanning the
@@ -233,8 +235,8 @@ Repo skills (committed): `beautify-decoration`, `add-source`, `release-announce`
 2. **Agent events flow through one channel**, `mpsc::Sender<(Transport, AgentEvent)>`. Producers tag their own events; what the reducer reads the `Transport` tag for is `Transport`'s doc. Daemon presence rides a separate `AgentId`-free channel (`PresenceMsg { key: DaemonInstanceKey, delta }`) and never enters `Reducer::apply`.
 3. **The `Source` trait is the only seam** for a transcript-bearing CLI; per-source format knowledge lives in that source's decoder. The exceptions are hook-only CLIs (the registry rows with `transcript: None`): see [`CONTRIBUTING.md`](docs/CONTRIBUTING.md#adding-a-new-agent-cli) step 3.
 4. **Hook install writes through symlinks** (`resolve_symlink` in `install/io.rs`), which stow-managed configs depend on. Windows keeps the bounded rename-retry.
-5. **The hook shim never blocks the agent CLI**: it always exits 0, silently. The send bound (pixtuoid-hook's `transport::WRITE_TIMEOUT`) is watchdog-enforced on both platforms. Shim coverage is child-process level only.
-6. **The walkable mask is the ground footprint only.** Sprite size never moves a sim position: the sprite fit (`keep_sprite_inside`) adjusts only a placement's paint top-left (#912).
+5. **The hook shim never blocks the agent CLI**: it always exits 0, silently. The send bound (pixtuoid-hook's `transport::WRITE_TIMEOUT`) is watchdog-enforced on both platforms.
+6. **The walkable mask is the ground footprint only.** The sprite fit (`keep_sprite_inside`) moves a placement, never a sim position (#912).
 
 ## Ownership by crate
 

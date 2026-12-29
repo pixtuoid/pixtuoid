@@ -4,14 +4,13 @@
 //! transcript line no sooner than it was written and at most the watcher's
 //! `DEFAULT_POLL_INTERVAL` after, behind every line above it, since the
 //! watcher reads a file in order. A line's write stamp dates its write, or
-//! for a line with none, the stamped lines around it do; one ahead of the
-//! transcript's first stamp was written no sooner than the earliest stamp
-//! either stream records. By the same stamps, [`calls_after_child_end`], a
-//! corpus rule, folds a recorded run's every file to list the calls a child
-//! makes once the reducer ended it, and [`write_windows`] dates a capture's
-//! bytes.
+//! for a line with none, the stamped lines around it do. By the same stamps,
+//! [`calls_after_child_end`], a corpus rule, folds a recorded run's every file
+//! to list the calls a child makes once the reducer ended it, and
+//! [`write_windows`] dates a capture's bytes.
 
 use std::borrow::Borrow;
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::time::{Duration, SystemTime};
 
@@ -24,7 +23,7 @@ use super::{
 };
 use crate::source::DEFAULT_POLL_INTERVAL;
 use crate::source::decoder::{FORWARDED_AT_STAMP, rfc3339_to_epoch};
-use crate::state::ActivityState;
+use crate::state::{ActivityState, SceneState};
 use crate::{AgentEvent, Transport};
 
 /// One event a merge applied.
@@ -51,17 +50,6 @@ pub struct Merged {
     pub driven: Driven,
     /// Each event as it applied.
     pub steps: Vec<Step>,
-}
-
-impl Merged {
-    /// Its lines in the order they arrived, as each one's stream and index, a
-    /// line's run of steps once.
-    pub fn arrivals(&self) -> Vec<(Transport, usize)> {
-        let mut lines: Vec<(Transport, usize)> =
-            self.steps.iter().map(|s| (s.transport, s.line)).collect();
-        lines.dedup();
-        lines
-    }
 }
 
 /// A line `read` delivered events for, its seed alone included, and when its
@@ -145,16 +133,8 @@ impl Drive {
                 |_, e| e.into_iter().map(Delivered::Wire).collect(),
                 &mut decoded,
                 |v| Stamp::ForwardedAt.read(v),
-                None,
             );
-            let transcript = written(
-                &self.decode,
-                lines,
-                read,
-                &mut decoded,
-                |v| stamp.read(v),
-                hooks.iter().map(|h| h.at).min(),
-            );
+            let transcript = written(&self.decode, lines, read, &mut decoded, |v| stamp.read(v));
             (hooks, transcript)
         });
         decoded.breadcrumbs = sink.take();
@@ -253,16 +233,14 @@ pub fn write_windows(
 
 /// `lines`' lines `read` delivers events for, each stamped by `stamp` and
 /// counted in `d`. A line with no stamp of its own was written between the
-/// stamped lines around it, and one ahead of the file's first stamp no sooner
-/// than the earlier of that stamp and `other_earliest`, the other stream's
-/// earliest stamp (`None` for the hooks, which are read first).
+/// stamped lines around it, and one ahead of the file's first stamp at any time
+/// before that.
 fn written<S: Borrow<WireLine>>(
     decode: &Decode,
     lines: &[S],
     mut read: impl FnMut(&WireLine, Vec<AgentEvent>) -> Vec<Delivered>,
     d: &mut Driven,
     stamp: impl Fn(&Value) -> Option<(Duration, Duration)>,
-    other_earliest: Option<SystemTime>,
 ) -> Vec<Written> {
     let mut out = Vec::new();
     let mut stamps = Vec::new();
@@ -300,13 +278,8 @@ fn written<S: Borrow<WireLine>>(
         next_after[index] = next;
         next = own.or(next);
     }
-    // Never at the epoch, which would age the slot first sight registers past
-    // every stale threshold by the next arrival: a reap production never makes.
-    let first = stamps.iter().flatten().map(|&(at, _)| at).next();
-    let floor = first.into_iter().chain(other_earliest).min();
     for w in &mut out {
         w.until = w.until.or(next_after[w.line]);
-        w.at = floor.map_or(w.at, |floor| w.at.max(floor));
     }
     out
 }
@@ -418,6 +391,95 @@ impl Merges {
         Merged {
             driven,
             steps: trail.steps.clone(),
+        }
+    }
+}
+
+/// One state a prefix of some order leaves.
+#[derive(Clone)]
+struct Reached<S> {
+    fold: Fold,
+    last: SystemTime,
+    seen: S,
+    /// The first prefix found to leave it.
+    order: Vec<(Transport, usize)>,
+}
+
+/// The states that prefixes of the same lines leave, by their scene's `Debug`
+/// text, so a new one is compared only with those it can equal.
+type Cell<S> = BTreeMap<String, Vec<Reached<S>>>;
+
+impl<S: Clone + PartialEq> Reached<S> {
+    /// The state after `w`, joined to `cell` unless one there has its future.
+    fn advance(
+        &self,
+        transport: Transport,
+        w: &Written,
+        cell: &mut Cell<S>,
+        step: &mut impl FnMut(&mut S, &Step, &[(Transport, usize)]),
+    ) {
+        let (mut next, mut steps) = (self.clone(), Vec::new());
+        arrive(&mut next.fold, &mut steps, &mut next.last, transport, w);
+        next.order.push((transport, w.line));
+        for s in &steps {
+            step(&mut next.seen, s, &next.order);
+        }
+        next.fold.forget_steps();
+        let alike = cell
+            .entry(format!("{:?}", next.fold.driven.scene))
+            .or_default();
+        if !(alike.iter()).any(|r| r.seen == next.seen && r.fold.folds_alike(&next.fold)) {
+            alike.push(next);
+        }
+    }
+}
+
+impl Merges {
+    /// Folds each state the orders pass through once, not once per order
+    /// through it: prefixes of the same lines whose folds fold alike and whose `S`
+    /// are equal have one future. `step` takes each step into `S`, and `end` each
+    /// state the orders end in, both with an order that leads there. A scene's
+    /// `running_ms` reads 0.
+    pub fn walk<S: Clone + Default + PartialEq>(
+        self,
+        mut step: impl FnMut(&mut S, &Step, &[(Transport, usize)]),
+        mut end: impl FnMut(&S, &SceneState, &[(Transport, usize)]),
+    ) {
+        let start = Reached {
+            fold: Fold::default(),
+            last: SystemTime::UNIX_EPOCH,
+            seen: S::default(),
+            order: Vec::new(),
+        };
+        // The states the transcript lines so far leave, by how many hooks came.
+        let mut row: Vec<Cell<S>> = vec![Cell::new(); self.hooks.len() + 1];
+        row[0].insert(String::new(), vec![start]);
+        let bounds = self.bounds.iter().copied();
+        let lines = self.transcript.iter().map(Some).chain([None]);
+        for (line, (fewest, most)) in lines.zip(bounds.chain([(0, self.hooks.len())])) {
+            for (taken, hook) in self.hooks.iter().enumerate().take(most) {
+                let (before, after) = row.split_at_mut(taken + 1);
+                for from in before[taken].values().flatten() {
+                    from.advance(Transport::Hook, hook, &mut after[0], &mut step);
+                }
+            }
+            let Some(line) = line else { break };
+            let mut below = vec![Cell::new(); row.len()];
+            for (cell, to) in row.iter().zip(&mut below).take(most + 1).skip(fewest) {
+                for from in cell.values().flatten() {
+                    from.advance(Transport::Jsonl, line, to, &mut step);
+                }
+            }
+            row = below;
+        }
+        for mut reached in row
+            .pop()
+            .into_iter()
+            .flatten()
+            .flat_map(|(_, states)| states)
+        {
+            reached.fold.tick(reached.last + CASCADE_TICK);
+            end(&reached.seen, &reached.fold.driven.scene, &reached.order);
         }
     }
 }
@@ -674,9 +736,18 @@ mod tests {
         WireLine::unchecked(line.to_string())
     }
 
-    /// Each order's [`Merged::arrivals`].
+    /// `merged`'s lines in the order they arrived, as each one's stream and index,
+    /// a line's run of steps once.
+    fn arrivals(merged: &Merged) -> Vec<(Transport, usize)> {
+        let mut lines: Vec<(Transport, usize)> =
+            merged.steps.iter().map(|s| (s.transport, s.line)).collect();
+        lines.dedup();
+        lines
+    }
+
+    /// Each order's [`arrivals`].
     fn orders(merges: Merges) -> Vec<Vec<(Transport, usize)>> {
-        merges.map(|m| m.arrivals()).collect()
+        merges.map(|m| arrivals(&m)).collect()
     }
 
     const H: Transport = Transport::Hook;
@@ -746,9 +817,8 @@ mod tests {
     #[test]
     fn an_unstamped_line_may_follow_a_hook_stamped_before_the_next_stamp() {
         let poll = u64::try_from(DEFAULT_POLL_INTERVAL.as_millis()).expect("ms");
-        // The first hook floors the line's earliest write; the second, past a
-        // poll after it, can precede the line only through the next line's
-        // stamp.
+        // Past a poll after the line's earliest write, the second hook can precede
+        // it only through the next line's stamp.
         let hooks = [
             hook("SessionStart", poll),
             hook("PreToolUse", 2 * poll + 500),
@@ -791,34 +861,6 @@ mod tests {
                 vec![(H, 0), (J, 0), (H, 1), (J, 2)],
             ]
         );
-    }
-
-    /// A line ahead of the file's first stamp lands no sooner than the earliest
-    /// stamp either stream records, never at the epoch, where the stale sweep
-    /// would reap its slot.
-    #[test]
-    fn an_unstamped_head_line_lands_no_sooner_than_the_earliest_stamp_either_stream_records() {
-        let earliest = crate::state::reducer::STALE_BLOCKED_TIMEOUT + DEFAULT_POLL_INTERVAL;
-        let ms = u64::try_from(earliest.as_millis()).expect("ms");
-        // The hook's stamp first, then the transcript's, with and without a
-        // hook after it.
-        for (hooks, first_stamp) in [
-            (vec![hook("SessionStart", ms)], ms + 1_000),
-            (vec![], ms),
-            (vec![hook("SessionStart", ms + 500)], ms),
-        ] {
-            let lines = vec![unstamped(&call(0)), output(first_stamp)];
-            let mut led = 0;
-            for merged in drive().merges(&hooks, &lines).expect("codex merges") {
-                let first = merged.steps.first().expect("a step");
-                if (first.transport, first.line) == (J, 0) {
-                    led += 1;
-                    let at = SystemTime::UNIX_EPOCH + earliest;
-                    assert_eq!(first.at, at, "{:?}", merged.arrivals());
-                }
-            }
-            assert!(led > 0, "{hooks:?}: no order leads with the head line");
-        }
     }
 
     /// A line past the file's last stamp was written at no instant the file
@@ -1067,34 +1109,65 @@ mod tests {
         );
     }
 
-    /// copilot's row ends a child once the call that ran it returns
-    /// (`ChildEndInference::TaskDrain`), so a call its child makes after that
-    /// return, as one a CLI runs on in the background would, is found.
-    #[test]
-    fn a_child_call_after_the_end_its_row_infers_is_found() {
-        let line = |kind: &str, data: Value, child: bool| {
-            let mut v = json!({"type": kind, "data": data});
-            if child {
-                v["agentId"] = "a1".into();
-            }
-            format!("{v}\n")
-        };
-        let call = |id: &str| {
-            let data = json!({"toolCallId": id, "toolName": "view", "arguments": {}});
-            line("tool.execution_start", data, true)
-        };
+    const COPILOT_EVENTS: &str =
+        "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
+
+    /// A copilot line at `ms`, the child `a1`'s with `child`.
+    fn copilot_line(ms: u64, kind: &str, data: &Value, child: bool) -> Value {
+        let mut v = json!({"type": kind, "timestamp": iso(ms), "data": data});
+        if child {
+            v["agentId"] = "a1".into();
+        }
+        v
+    }
+
+    /// A copilot session's start, its dispatch, the child `a1`'s start and the
+    /// dispatch's return, which ends the child (`ChildEndInference::TaskDrain`).
+    fn copilot_dispatch() -> [Value; 4] {
         let dispatch = json!({"toolCallId": "d1", "toolName": "task", "arguments": {}});
         let d1 = json!({"toolCallId": "d1"});
-        let events = [
-            line("session.start", json!({"context": {"cwd": "/p"}}), false),
-            line("tool.execution_start", dispatch, false),
-            line("subagent.started", d1.clone(), true),
-            call("t1"),
-            line("tool.execution_complete", d1, false),
-            call("t2"),
-        ];
-        let copilot = "/h/.copilot/session-state/65f8cef9-7dd8-46fa-9f6a-78cc95f68ab3/events.jsonl";
-        let found = calls_over("copilot", &[(copilot, events.concat())]);
+        let start = json!({"context": {"cwd": "/p"}});
+        [
+            copilot_line(0, "session.start", &start, false),
+            copilot_line(1000, "tool.execution_start", &dispatch, false),
+            copilot_line(2000, "subagent.started", &d1, true),
+            copilot_line(4000, "tool.execution_complete", &d1, false),
+        ]
+    }
+
+    /// The child's end waits out `B1_CASCADE_GRACE`, so past the last line only
+    /// the final tick can show it.
+    #[test]
+    fn a_child_whose_dispatch_returns_on_the_last_line_has_ended() {
+        let lines = copilot_dispatch().map(|v| WireLine::unchecked(v.to_string()));
+        let drive = Drive::transcript("copilot", COPILOT_EVENTS).expect("copilot has a transcript");
+        let merges = || drive.merges(&[], &lines).expect("copilot merges");
+        let ended = |scene: &SceneState| -> Vec<bool> {
+            let child = (scene.agents.values()).filter(|s| s.parent_id.is_some());
+            child.map(|s| s.exiting_at.is_some()).collect()
+        };
+        let folded: Vec<_> = merges().map(|m| ended(&m.driven.scene)).collect();
+        assert_eq!(folded, [[true]]);
+        let mut walked = Vec::new();
+        merges().walk(
+            |(): &mut (), _, _| {},
+            |(), scene, _| walked.push(ended(scene)),
+        );
+        assert_eq!(walked, [[true]]);
+    }
+
+    /// A call copilot's child makes after the return that ends it, as one a CLI
+    /// runs on in the background would, is found.
+    #[test]
+    fn a_child_call_after_the_end_its_row_infers_is_found() {
+        let call = |ms, id: &str| {
+            let data = json!({"toolCallId": id, "toolName": "view", "arguments": {}});
+            copilot_line(ms, "tool.execution_start", &data, true)
+        };
+        let [start, dispatch, started, returned] = copilot_dispatch();
+        let (t1, t2) = (call(3000, "t1"), call(5000, "t2"));
+        let events = [start, dispatch, started, t1, returned, t2].map(|v| format!("{v}\n"));
+        let found = calls_over("copilot", &[(COPILOT_EVENTS, events.concat())]);
         assert_eq!(
             found,
             ["events.jsonl unit 6: the child's call Some(\"t2\") after its own end"]

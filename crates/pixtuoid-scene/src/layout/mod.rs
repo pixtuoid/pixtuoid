@@ -29,7 +29,9 @@ pub use decor::{
 pub(crate) use decor::{repels_plants, seated_sort_row};
 pub(crate) use placement::{Pivot, anchored_top_left, sort_row_at};
 pub(crate) use reach::ReachSet;
-pub(crate) use rooms::meeting::{COAT_HOOK_DX, COAT_RACK_BASE_DY, COAT_W, coat_rack_rect_at};
+pub(crate) use rooms::meeting::{
+    COAT_HOOK_DX, COAT_RACK_BASE_DY, COAT_W, coat_rack_ground_at, coat_rack_rect_at,
+};
 pub(crate) use rooms::pantry::{
     COMPACT_COUNTER, LARGE_COUNTER, PANTRY_COUNTER_ANIMS, pantry_counter_anim,
 };
@@ -386,6 +388,9 @@ pub struct SceneLayout {
     /// Meeting rooms in floor order — the index IS the `room_id` every
     /// waypoint and painter joins on.
     pub meeting_rooms: Vec<MeetingRoom>,
+    /// Each meeting room's coat rack, by its pole top, indexed as `meeting_rooms`:
+    /// `None` for a room with no place for one.
+    pub(crate) coat_racks: Vec<Option<Point>>,
     /// The pantry aggregate (bounds + counter size + island) — `None`
     /// on floors without a pantry (Dense dual-meeting).
     pub pantry: Option<PantryRoom>,
@@ -560,10 +565,6 @@ pub(crate) const BARE_OFFICE: Bounds = Bounds {
 /// deterministic tests/snapshots pass as `Some(TEST_DEFAULT_DESKS)`.
 #[cfg(test)]
 pub(crate) const TEST_DEFAULT_DESKS: usize = CLASSIC_OFFICE_DESKS;
-/// The desk-grid vertical gap unit (px) — the lounge-waypoint bound in the layout
-/// tests reads it; the pod grid itself prices its own spacing.
-#[cfg(test)]
-pub(crate) const DESK_GAP_Y: u16 = 14;
 const MIN_DUAL_MEETING_H: u16 = 80;
 
 /// Number of desks per side in a pod (`POD_SIDE * POD_SIDE` total).

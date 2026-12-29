@@ -142,6 +142,7 @@ impl Chrome {
             conditions: Conditions {
                 weather: self.weather,
                 motion: self.motion,
+                paused: self.frames.paused,
                 ..Conditions::default()
             },
             pets: PetInputs::default(),
@@ -334,7 +335,6 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
                 dim: self.chrome.frames.onboarding.dim,
             },
             &self.chrome.pets,
-            self.chrome.theme.surface.bg_fallback,
         );
         // Fed as it is composed, before anything can fail, muted or not:
         // `AudioObserver::frame`'s every-world-frame contract.
@@ -373,7 +373,7 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         self.frame_out = Some(out);
     }
 
-    /// Paint and send the next frame whole, for the pacing bench's worst case.
+    /// Paint and send the next frame whole.
     pub(crate) fn forget_frame(&mut self) {
         for floor in self.session.floors_mut() {
             floor.raster.forget_shown();
@@ -613,6 +613,10 @@ impl<B: Backend<Error: Send + Sync + 'static>> TuiRenderer<B> {
         if frames.version_popup.open != self.chrome.frames.version_popup.open {
             self.chrome.popup.scale_at_edge = self.version_popup_scale(now);
             self.chrome.popup.started_at = Some(now);
+        }
+        if frames.paused {
+            // On a held clock it would neither grow nor shrink.
+            self.chrome.popup.started_at = None;
         }
         self.chrome.frames = frames;
     }

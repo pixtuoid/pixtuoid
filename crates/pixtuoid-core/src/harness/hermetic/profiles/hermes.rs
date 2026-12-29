@@ -65,6 +65,10 @@ pub(crate) const PROFILE: Profile = Profile {
     // (`tests/e2e/core/security/test_approval_boundary.py:18`), and an answered
     // shared-metrics offer, one at upstream's `OFFER_VERSION`, never opens before
     // a chat (`hermes_cli/observability/shared_metrics_consent.py:54`, `:57-71`).
+    // At v1.0.8, `allow_lazy_installs` keeps out the default plugins, which a live
+    // catalog names and no pin holds (`hermes_cli/default_plugins.py:830-831`,
+    // `hermes_cli/plugin_catalog.py:47-50`), and `check` the remote lookup that
+    // `--version` waits for (`hermes_cli/source_check.py:656-659`).
     config: &[ConfigFile {
         home: "HERMES_HOME",
         path: "config.yaml",
@@ -79,6 +83,10 @@ telemetry:
   shared_metrics:
     enabled: false
     offer_version: 2
+security:
+  allow_lazy_installs: false
+updates:
+  check: false
 "#,
     }],
     scenarios: &[

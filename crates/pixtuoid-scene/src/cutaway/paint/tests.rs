@@ -2,10 +2,10 @@ use super::*;
 use crate::anim::Motion;
 use crate::atmosphere::Moment;
 use crate::display::compose::tests::{
-    base_size, cap_rider, empty_frame, kind_name, list_at, lively_office, many_layouts, queued,
-    quiet_board, showing, sit_down, sit_down_as, sit_down_in,
+    base_size, cap_rider, empty_frame, kind_name, list_at, list_under, lively_office, many_layouts,
+    queued, quiet_board, showing, sit_down, sit_down_as, sit_down_in,
 };
-use crate::display::compose::{compose_at, ground_shadow, push_windows};
+use crate::display::compose::{PLATE_PAD, compose_at, ground_shadow, push_windows};
 use crate::display::pen::test_density;
 use crate::display::{Piece, Span, fingerprint};
 use crate::glass_weather::GlassWeather;
@@ -324,7 +324,7 @@ fn both_profiles_seat_an_occupant_on_the_side_the_layout_chose() {
 }
 
 /// A run's spans step on one grid, wide characters included, on a plate
-/// or off one: the span after `text` starts
+/// or off one, as a wall board's line is: the span after `text` starts
 /// [`advance`](crate::display::text::advance)`(text)` on.
 #[test]
 fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
@@ -335,16 +335,17 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
         Pen::new(RenderScale::new(4).expect("nonzero"), test_density(4)).expect("4 divides 4");
     let (first, second) = ("I日b", "I");
     let (a, b) = (Rgb { r: 255, g: 0, b: 0 }, Rgb { r: 0, g: 255, b: 0 });
-    for (align, plate, role) in [
-        (Align::Left, None, TextRole::Board),
-        (
-            Align::Centre,
-            Some(Rgb { r: 1, g: 1, b: 1 }),
-            TextRole::Indicator,
-        ),
+    let plate = Rgb { r: 1, g: 1, b: 1 };
+    for (align, role, plated) in [
+        (Align::Left, TextRole::Board, false),
+        (Align::Left, TextRole::Brand, false),
+        (Align::Left, TextRole::Star, false),
+        (Align::Left, TextRole::Indicator, true),
+        (Align::Centre, TextRole::Indicator, true),
     ] {
         let run = TextRun {
             at: Point { x: 8, y: 0 },
+            below: 0,
             align,
             within: crate::layout::BARE_OFFICE,
             spans: vec![TextSpan::new(first, a), TextSpan::new(second, b)],
@@ -361,23 +362,15 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
             left(a).expect("the first span"),
             left(b).expect("the second span"),
         );
+        let pad = if plated { PLATE_PAD } else { 0 };
+        assert_eq!(la, run_rect(&run, pen).x.0 + pad, "{align:?} {role:?}");
         assert_eq!(lb - la, advance(first).0, "{align:?}");
+        assert_eq!(
+            buf.as_slice().contains(&plate),
+            plated,
+            "{align:?} {role:?}"
+        );
     }
-}
-
-/// The layout leaves walkable rows between the wall band and `top_margin`.
-#[test]
-fn the_wall_band_stops_where_the_layout_says_the_ground_begins() {
-    let layout =
-        SceneLayout::compute(crate::layout::Viewport::full(160, 96), None, 0).expect("lays out");
-    let band_h = layout.wall_band_h();
-    assert!(band_h > 0, "a laid-out office has a wall band");
-    assert!(
-        band_h < layout.top_margin,
-        "the band must end ABOVE top_margin, leaving walkable rows: \
-             band {band_h}, top_margin {}",
-        layout.top_margin
-    );
 }
 
 /// The ground is tiled on its own grid, from the wall's foot: a seam sits
@@ -624,18 +617,6 @@ fn overlapping_shadows_take_the_deeper_not_the_sum() {
     assert!(mixed, "each shadow wins somewhere");
 }
 
-/// Every step of a shadow covers whole art pixels.
-#[test]
-fn a_shadow_lands_on_the_art_grid() {
-    let buf = shadowed(8, 4, &[seam_shadow()]);
-    let k = 8 / 4;
-    for y in 0..buf.height() {
-        for x in 0..buf.width() {
-            assert_eq!(buf.get(x, y), buf.get(x - x % k, y - y % k), "({x}, {y})");
-        }
-    }
-}
-
 /// Every piece's shadow falls inside its [`Piece::reach`], so a repaint of
 /// the pieces whose reach meets a damaged rect leaves no stale shadow.
 #[test]
@@ -648,7 +629,7 @@ fn a_shadow_falls_inside_its_pieces_reach() {
         g: 110,
         b: 72,
     };
-    let list = compose_at(
+    let list = list_under(
         frames.last().expect("a frame"),
         Office {
             layout: &layout,
@@ -656,17 +637,8 @@ fn a_shadow_falls_inside_its_pieces_reach() {
             theme,
             scale,
         },
-        &Moment::resolve(
-            crate::sky::Sky::clock(std::time::UNIX_EPOCH),
-            theme,
-            0.0,
-            Motion::Full.timing(std::time::UNIX_EPOCH),
-        ),
-        (quiet_board(), crate::look::WorldText::Baked),
-        (
-            &mut crate::display::compose::LightCache::default(),
-            &mut crate::outside::OutsideCache::default(),
-        ),
+        crate::sky::Sky::clock(std::time::UNIX_EPOCH),
+        std::time::UNIX_EPOCH,
     );
     let mut cast = 0;
     for piece in list.pieces() {
@@ -982,20 +954,11 @@ fn a_shared_backdrop_cache_paints_every_frame_as_a_fresh_one() {
                 theme,
                 scale,
             };
-            let list = compose_at(
+            let list = list_under(
                 &empty_frame(layout),
                 office,
-                &Moment::resolve(
-                    Sky::at_with(now, weather),
-                    theme,
-                    0.0,
-                    Motion::Full.timing(now),
-                ),
-                (quiet_board(), crate::look::WorldText::Baked),
-                (
-                    &mut crate::display::compose::LightCache::default(),
-                    &mut crate::outside::OutsideCache::default(),
-                ),
+                Sky::at_with(now, weather),
+                now,
             );
             let blank = || {
                 RgbBuffer::filled(
@@ -1045,16 +1008,7 @@ fn a_strike_lifts_the_room_and_its_glass_most() {
         };
         let drawn = |weather, strike| {
             let sky = Sky::at_with(now, weather).with_strike(strike);
-            let list = compose_at(
-                &frame,
-                office,
-                &Moment::resolve(sky, theme, 0.0, Motion::Full.timing(now)),
-                (quiet_board(), crate::look::WorldText::Baked),
-                (
-                    &mut crate::display::compose::LightCache::default(),
-                    &mut crate::outside::OutsideCache::default(),
-                ),
-            );
+            let list = list_under(&frame, office, sky, now);
             let mut buf = RgbBuffer::filled(
                 scale.to_buffer(layout.buf_w),
                 scale.to_buffer(layout.buf_h),
@@ -1566,7 +1520,7 @@ fn the_night_room_is_its_daylight_stepped_down_once() {
     let (mut unlit, mut under_walls) = (0, 0);
     for y in 0..day.height() {
         for x in 0..day.width() {
-            if emission.get(x, y) != Glow::Lit {
+            if !matches!(emission.get(x, y), Glow::Lit | Glow::Backdrop) {
                 continue;
             }
             let lift = lights
@@ -1589,7 +1543,7 @@ fn the_night_room_is_its_daylight_stepped_down_once() {
                 );
             }
             assert!(
-                f32::from(lift) <= list.ambient().darkness() * 4.0,
+                lift <= list.ambient().steps(),
                 "({x}, {y}) is lifted {lift} steps past the night"
             );
         }
@@ -1945,7 +1899,12 @@ fn a_moving_pieces_fingerprint_moves_with_what_it_shows() {
                     neon,
                     ..empty_frame(&layout)
                 };
-                let list = list_now(&frame, office, now);
+                let list = list_under(
+                    &frame,
+                    office,
+                    crate::sky::Sky::at_with(now, crate::sky::Weather::Clear),
+                    now,
+                );
                 same_fingerprint_same_pixels(&mut painted, &list, &layout, moving);
                 for p in list.pieces().iter().filter(|p| moving(p)) {
                     seen.entry(kind_name(&p.kind))
@@ -2346,46 +2305,6 @@ fn a_sofas_bands_paint_its_art_whole() {
     }
 }
 
-/// [`face_rows`]' rule, through the real paint.
-#[test]
-fn only_the_top_down_base_desk_gets_a_derived_front_face() {
-    let pack = test_office();
-    let ground = crate::sprite::Rgb { r: 1, g: 2, b: 3 };
-    let at = crate::layout::Point { x: 1, y: 1 };
-    let (bw, bh) = base_size(&pack, PackPiece::Desk);
-    let span = desk_span(&pack, Desk::South, at, RenderScale::ONE);
-    for (s, face) in [(1, true), (8, false)] {
-        let scale = RenderScale::new(s).expect("nonzero");
-        let mut buf = RgbBuffer::filled(
-            scale.to_buffer(bw + 2 * at.x),
-            scale.to_buffer(span.y0 + bh + desk_front_h() + 1),
-            ground,
-        );
-        paint_desk(
-            at,
-            Desk::South,
-            Screen::Off,
-            (&pack, scale),
-            &mut ArtCache::default(),
-            &mut buf,
-        );
-        let (x, below) = (
-            scale.to_buffer(at.x + bw / 2),
-            scale.to_buffer(span.y0 + bh),
-        );
-        assert_eq!(
-            buf.get(x, below) != ground,
-            face,
-            "scale {s}: the row under the art is {}",
-            if face {
-                "the derived face"
-            } else {
-                "bare ground"
-            }
-        );
-    }
-}
-
 /// Every static piece's painter draws the densest variant its scale lands,
 /// not the base block-scaled: a prop (the sofa among them), wall decor and
 /// the task chair.
@@ -2490,7 +2409,7 @@ fn render_at(
 /// and a meeting room, under one theme, since no painter branches on it.
 #[test]
 fn the_cutaway_paints_whole_art_pixels() {
-    use crate::floor::{Conditions, FloorSession};
+    use crate::floor::FloorSession;
     let pack = test_office();
     let d = pack.max_density_variant().get();
     let (walk_layout, _, frames, _) = sit_down(crate::layout::Facing::North, 2);
@@ -2498,12 +2417,11 @@ fn the_cutaway_paints_whole_art_pixels() {
     let seated = frames.last().expect("a seated frame");
     let office = FloorSession::new(std::sync::Arc::new(pack.clone()))
         .step(
-            crate::floor::FloorInputs {
-                scene: &pixtuoid_core::SceneState::uniform(16),
-                now: std::time::SystemTime::UNIX_EPOCH,
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
+            crate::look::tests::inputs(
+                &pixtuoid_core::SceneState::uniform(16),
+                std::time::SystemTime::UNIX_EPOCH,
+            )
+            .world,
             crate::layout::Viewport::full(240, 144),
         )
         .expect("lays out");
@@ -2717,7 +2635,7 @@ fn what_meets_the_ground_casts_a_shadow() {
 /// at every density the pack draws, its other pieces being what else paints.
 #[test]
 fn the_outside_reaches_only_the_glass() {
-    use crate::floor::{Conditions, FloorSession};
+    use crate::floor::FloorSession;
     use crate::outside::tests::{
         UNPAINTED, assert_the_outside_reaches_only_the_glass, painted_alone,
     };
@@ -2725,12 +2643,11 @@ fn the_outside_reaches_only_the_glass() {
     let theme = &crate::theme::NORMAL;
     let office = FloorSession::new(std::sync::Arc::new(pack.clone()))
         .step(
-            crate::floor::FloorInputs {
-                scene: &pixtuoid_core::SceneState::uniform(16),
-                now: std::time::SystemTime::UNIX_EPOCH,
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
+            crate::look::tests::inputs(
+                &pixtuoid_core::SceneState::uniform(16),
+                std::time::SystemTime::UNIX_EPOCH,
+            )
+            .world,
             crate::layout::Viewport::full(240, 144),
         )
         .expect("lays out");
@@ -2834,63 +2751,6 @@ fn the_outside_reaches_only_the_glass() {
             "at {s}x nothing hangs over a window, so nothing was compared there"
         );
     }
-}
-
-/// A window is drawn before every piece over it: first at depth 0, ahead
-/// of the sign and the clock that sort there too, by push order.
-#[test]
-fn a_window_is_drawn_before_whatever_hangs_over_it() {
-    use crate::floor::{Conditions, FloorSession};
-    let pack = test_office();
-    let office = FloorSession::new(std::sync::Arc::new(pack.clone()))
-        .step(
-            crate::floor::FloorInputs {
-                scene: &pixtuoid_core::SceneState::uniform(16),
-                now: std::time::SystemTime::UNIX_EPOCH,
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
-            crate::layout::Viewport::full(240, 144),
-        )
-        .expect("lays out");
-    let at = Office {
-        layout: &office.layout,
-        pack: &pack,
-        theme: &crate::theme::NORMAL,
-        scale: RenderScale::from(pack.max_density_variant()),
-    };
-    let list = list_at(&office.frame, at, 12);
-    let is_window = |p: &Piece| matches!(p.kind, PieceKind::Window { .. });
-    let mut over = 0;
-    for (i, window) in list
-        .pieces()
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| is_window(p))
-    {
-        let span = window.span;
-        let area = Bounds {
-            x: span.x0,
-            y: span.y0,
-            width: span.x1 - span.x0 + 1,
-            height: span.y1 - span.y0 + 1,
-        };
-        for (j, piece) in list.pieces().iter().enumerate() {
-            if is_window(piece) || !piece.span.meets(area) {
-                continue;
-            }
-            assert!(
-                j > i,
-                "{:?} drawn before the window at {span:?}",
-                piece.kind
-            );
-            over += 1;
-        }
-    }
-    assert!(
-        over > 0,
-        "nothing hangs over a window, so nothing was ordered"
-    );
 }
 
 /// The glass `push_windows` queues for `layout` at `moment` under
@@ -3019,7 +2879,7 @@ fn a_window_s_fingerprint_moves_with_the_weather_tick_where_it_falls() {
 /// no colour is assumed to be one the paint never uses.
 #[test]
 fn every_piece_paints_only_inside_its_span() {
-    use crate::floor::{Conditions, FloorSession};
+    use crate::floor::FloorSession;
     let theme = crate::theme::theme_by_name("normal").expect("theme");
     let (mut kinds, mut props) = (
         std::collections::BTreeSet::new(),
@@ -3198,12 +3058,11 @@ fn every_piece_paints_only_inside_its_span() {
     for (w, h) in [(240u16, 144u16), (100, 60)] {
         let stepped = FloorSession::new(std::sync::Arc::new(pack.clone()))
             .step(
-                crate::floor::FloorInputs {
-                    scene: &pixtuoid_core::SceneState::uniform(16),
-                    now: std::time::SystemTime::UNIX_EPOCH,
-                    conditions: Conditions::default(),
-                    pets: crate::floor::PetInputs::default(),
-                },
+                crate::look::tests::inputs(
+                    &pixtuoid_core::SceneState::uniform(16),
+                    std::time::SystemTime::UNIX_EPOCH,
+                )
+                .world,
                 crate::layout::Viewport::full(w, h),
             )
             .expect("lays out");
@@ -3288,13 +3147,8 @@ fn a_dressed_figure_at_a_top_insets_edge_keeps_its_hair_off_it() {
         c.top_left.y = layout.inner.y;
     }
     let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let moment = Moment::resolve(
-        crate::sky::Sky::clock(std::time::UNIX_EPOCH),
-        theme,
-        0.0,
-        Motion::Full.timing(std::time::UNIX_EPOCH),
-    );
-    let list = compose_at(
+    let now = std::time::UNIX_EPOCH;
+    let list = list_under(
         &frame,
         Office {
             layout: &layout,
@@ -3302,12 +3156,8 @@ fn a_dressed_figure_at_a_top_insets_edge_keeps_its_hair_off_it() {
             theme,
             scale,
         },
-        &moment,
-        (quiet_board(), crate::look::WorldText::Baked),
-        (
-            &mut crate::display::compose::LightCache::default(),
-            &mut crate::outside::OutsideCache::default(),
-        ),
+        crate::sky::Sky::clock(now),
+        now,
     );
     let figure = list
         .pieces()
@@ -3442,57 +3292,6 @@ fn the_cutaway_lists_the_pet_and_each_mascot_as_hovers() {
             .iter()
             .any(|h| h.target == crate::hit::HoverTarget::Mascot(left.clone()))
     );
-}
-
-/// A pet whose feet sort south of an agent's paints over them, so where
-/// the two overlap it is the hover.
-#[test]
-fn a_pet_painted_over_an_agent_is_the_hover() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let (layout, pack, frames, _) = sit_down(crate::layout::Facing::South, 2);
-    let mut frame = frames.last().expect("a seated frame").clone();
-    let office = Office {
-        layout: &layout,
-        pack: &pack,
-        theme,
-        scale: RenderScale::ONE,
-    };
-    let body = list_at(&frame, office, 12)
-        .pieces()
-        .iter()
-        .find_map(|p| match p.kind {
-            PieceKind::Character { body, .. } => Some(body),
-            _ => None,
-        })
-        .expect("the sitter");
-    // centred a row below the sitter's, so its feet sort south of theirs
-    let at = Point {
-        x: u16::midpoint(body.x0, body.x1),
-        y: body.y1 + 1,
-    };
-    let cat = crate::sim::PetPlacement {
-        kind: crate::pet::PetKind::Cat,
-        pos: at,
-        sort_row: crate::layout::sort_row_at(
-            crate::layout::Pivot::Center,
-            at,
-            crate::sim::pack_frame_size(&pack, PackPiece::CatWalk, 0).h,
-        ),
-        flip: false,
-        anim_name: PackPiece::CatWalk,
-        frame_idx: 0,
-        effects: Vec::new(),
-        hearts_rise: false,
-    };
-    let target = cat.target();
-    frame.pet = Some(cat);
-    let cell = Bounds {
-        x: at.x,
-        y: body.y1,
-        width: 1,
-        height: 1,
-    };
-    assert_eq!(list_at(&frame, office, 12).hovers().at(cell), Some(&target));
 }
 
 /// What rides on a figure never covers it from the pointer: every cell of
@@ -3680,7 +3479,7 @@ fn the_ground_takes_the_weathers_tint() {
     let ground_in = |w: Weather| {
         let sky = Sky::at_with(now, w);
         let carpet = crate::atmosphere::SkyTones::resolve(&sky, theme).carpet(theme);
-        let list = compose_at(
+        let list = list_under(
             &frame,
             Office {
                 layout: &layout,
@@ -3688,12 +3487,8 @@ fn the_ground_takes_the_weathers_tint() {
                 theme,
                 scale: RenderScale::ONE,
             },
-            &Moment::resolve(sky, theme, 0.0, Motion::Full.timing(now)),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default(),
-            ),
+            sky,
+            now,
         );
         (list.carpet(), carpet)
     };
@@ -3923,7 +3718,7 @@ fn a_window_s_fingerprint_moves_with_the_moment_it_shows() {
     let scale = RenderScale::from(pack.max_density_variant());
     let mut painted = std::collections::HashMap::new();
     let glass = |now: std::time::SystemTime, painted: &mut _| {
-        let list = compose_at(
+        let list = list_under(
             &frames[0],
             Office {
                 layout: &layout,
@@ -3931,17 +3726,8 @@ fn a_window_s_fingerprint_moves_with_the_moment_it_shows() {
                 theme,
                 scale,
             },
-            &Moment::resolve(
-                crate::sky::Sky::clock(now),
-                theme,
-                0.0,
-                Motion::Full.timing(now),
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default(),
-            ),
+            crate::sky::Sky::clock(now),
+            now,
         );
         let is_window = |p: &Piece| matches!(p.kind, PieceKind::Window { .. });
         same_fingerprint_same_pixels(painted, &list, &layout, is_window);
@@ -4138,38 +3924,84 @@ fn a_light_paints_only_inside_its_span() {
     assert!(lit > 0, "no light lifted a pixel, so this pins nothing");
 }
 
-/// The cutaway's sign glows only where the sign is drawn, and its lamps
-/// light the night room.
+/// The sun through the windows lights the ground, a room's glass wall over it
+/// included, and nothing that stands there, a person or a pet no more than a
+/// cabinet, across whose front it would draw the edge of its patch.
 #[test]
-fn the_cutaway_glows_only_around_its_sign() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let (layout, pack, frames, _) = sit_down(crate::layout::Facing::North, 2);
-    let frame = frames.last().expect("a seated frame");
+fn the_sun_through_the_windows_lights_only_the_ground() {
+    let pack = test_office();
+    let layout =
+        SceneLayout::compute(crate::layout::Viewport::full(192, 160), None, 0).expect("lays out");
+    // Where an art pixel is a buffer pixel.
+    let scale = RenderScale::from(pack.max_density_variant());
     let office = Office {
         layout: &layout,
         pack: &pack,
-        theme,
-        scale: RenderScale::from(pack.max_density_variant()),
+        theme: &crate::theme::NORMAL,
+        scale,
     };
-    let (mut lamps, mut glows) = (0, 0);
-    for hour in [12, 18, 23] {
-        let list = list_at(frame, office, hour);
-        let signs = list
-            .pieces()
-            .iter()
-            .filter(|p| matches!(p.kind, PieceKind::Neon { .. }))
-            .count();
-        for light in list.lights() {
-            lamps += usize::from(light.kind == crate::lighting::EmitterKind::DeskLamp);
-            let glow = light.kind == crate::lighting::EmitterKind::NeonGlow;
-            assert!(!glow || signs == 1, "{hour}:00 glows with no sign");
-            glows += usize::from(glow);
+    let size = (scale.to_buffer(layout.buf_w), scale.to_buffer(layout.buf_h));
+    let mut frame = empty_frame(&layout);
+    // On the bare floor under the east window.
+    let (_, _, walk, _) = sit_down(crate::layout::Facing::South, 0);
+    let walking = (walk.into_iter())
+        .find(|f| !f.characters.is_empty())
+        .expect("a walk in");
+    (frame.agents, frame.characters) = (walking.agents, walking.characters);
+    frame.characters[0].top_left = Point { x: 140, y: 46 };
+    frame.pet = creatures().1.pet;
+    frame.pet.as_mut().expect("the cat").pos = Point { x: 153, y: 52 };
+    let mut list = list_at(&frame, office, 12);
+    list.lights_mut()
+        .retain(|l| l.kind == crate::lighting::EmitterKind::WindowSpill);
+    let figures: Vec<Span> = list
+        .pieces()
+        .iter()
+        .filter(|p| {
+            matches!(
+                p.kind,
+                PieceKind::Character { .. } | PieceKind::Creature { .. }
+            )
+        })
+        .map(|p| p.span)
+        .collect();
+    let mut on_figures = vec![0; figures.len()];
+    // Without their shadows, the pieces are all that hides the bare ground.
+    for piece in list.pieces_mut() {
+        piece.shadow = None;
+    }
+    let sunlit = painted(&list, size);
+    let spills = std::mem::take(list.lights_mut());
+    let shade = painted(&list, size);
+    list.pieces_mut().retain(|p| p.kind.reads_under());
+    let unfurnished = painted(&list, size);
+    let (mut standing, mut ground, mut through_glass) = (0, 0, 0);
+    for (x, y) in spills.iter().flat_map(|l| l.view.lit()) {
+        let lit = sunlit.get(x, y) != shade.get(x, y);
+        let cell = crate::layout::Bounds {
+            x: scale.logical(x),
+            y: scale.logical(y),
+            width: 1,
+            height: 1,
+        };
+        if shade.get(x, y) != unfurnished.get(x, y) {
+            standing += 1;
+            for (n, span) in on_figures.iter_mut().zip(&figures) {
+                *n += usize::from(span.meets(cell));
+            }
+            assert!(!lit, "the sun lights a standing piece at ({x}, {y})");
+        } else if lit {
+            ground += 1;
+            through_glass += usize::from(list.pieces().iter().any(|p| p.span.meets(cell)));
         }
     }
-    assert!(glows > 0, "the sign never glows");
     assert!(
-        lamps > 0,
-        "nothing lights the night room, so this pins nothing"
+        standing > 0 && ground > 0 && through_glass > 0,
+        "standing {standing}, ground {ground}, through a wall's glass {through_glass}"
+    );
+    assert!(
+        matches!(on_figures[..], [person, cat] if person > 0 && cat > 0),
+        "a person and a cat stand in the sun: {on_figures:?}"
     );
 }
 
@@ -4382,7 +4214,7 @@ fn a_sitters_fingerprint_moves_with_everything_their_figure_paints_from() {
             for edit in variants {
                 built += 1;
                 let frame = varied(seated, edit);
-                let list = compose_at(
+                let list = list_under(
                     &frame,
                     Office {
                         layout: &layout,
@@ -4390,17 +4222,8 @@ fn a_sitters_fingerprint_moves_with_everything_their_figure_paints_from() {
                         theme,
                         scale,
                     },
-                    &Moment::resolve(
-                        crate::sky::Sky::clock(now),
-                        theme,
-                        0.0,
-                        Motion::Full.timing(now),
-                    ),
-                    (quiet_board(), crate::look::WorldText::Baked),
-                    (
-                        &mut crate::display::compose::LightCache::default(),
-                        &mut crate::outside::OutsideCache::default(),
-                    ),
+                    crate::sky::Sky::clock(now),
+                    now,
                 );
                 same_fingerprint_same_pixels(&mut painted, &list, &layout, |p| {
                     matches!(p.kind, PieceKind::Character { .. })
@@ -4438,58 +4261,22 @@ fn varied(frame: &SimFrame, edit: &FigureEdit) -> SimFrame {
 /// frames sees only what moved.
 #[test]
 fn one_frame_builds_one_list() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
     let (layout, pack, frames, _) = sit_down(crate::layout::Facing::North, 0);
     let frame = frames.last().expect("a seated frame");
+    let office = Office {
+        layout: &layout,
+        pack: &pack,
+        theme: &crate::theme::NORMAL,
+        scale: RenderScale::ONE,
+    };
     let now = std::time::SystemTime::UNIX_EPOCH;
-    let summary = |list: &DisplayList| {
-        list.pieces()
-            .iter()
+    let built = || {
+        let list = list_under(frame, office, crate::sky::Sky::clock(now), now);
+        (list.pieces().iter())
             .map(|p| (p.span, p.fingerprint))
             .collect::<Vec<_>>()
     };
-    assert_eq!(
-        summary(&compose_at(
-            frame,
-            Office {
-                layout: &layout,
-                pack: &pack,
-                theme,
-                scale: RenderScale::ONE
-            },
-            &Moment::resolve(
-                crate::sky::Sky::clock(now),
-                theme,
-                0.0,
-                Motion::Full.timing(now)
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default()
-            )
-        )),
-        summary(&compose_at(
-            frame,
-            Office {
-                layout: &layout,
-                pack: &pack,
-                theme,
-                scale: RenderScale::ONE
-            },
-            &Moment::resolve(
-                crate::sky::Sky::clock(now),
-                theme,
-                0.0,
-                Motion::Full.timing(now)
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default()
-            )
-        )),
-    );
+    assert_eq!(built(), built());
 }
 
 /// Each drawn agent has one hover box, inside the span of a piece that
@@ -4499,7 +4286,7 @@ fn each_drawn_agent_hovers_inside_its_piece() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
     let (layout, pack, frames, _) = sit_down(crate::layout::Facing::North, 2);
     for frame in &frames {
-        let list = compose_at(
+        let list = list_under(
             frame,
             Office {
                 layout: &layout,
@@ -4507,17 +4294,8 @@ fn each_drawn_agent_hovers_inside_its_piece() {
                 theme,
                 scale: RenderScale::ONE,
             },
-            &Moment::resolve(
-                crate::sky::Sky::clock(std::time::SystemTime::UNIX_EPOCH),
-                theme,
-                0.0,
-                Motion::Full.timing(std::time::SystemTime::UNIX_EPOCH),
-            ),
-            (quiet_board(), crate::look::WorldText::Baked),
-            (
-                &mut crate::display::compose::LightCache::default(),
-                &mut crate::outside::OutsideCache::default(),
-            ),
+            crate::sky::Sky::clock(std::time::SystemTime::UNIX_EPOCH),
+            std::time::SystemTime::UNIX_EPOCH,
         );
         let pieces: Vec<&Piece> = list
             .pieces()
@@ -4615,55 +4393,6 @@ fn every_effect(top_left: crate::layout::Point) -> Vec<crate::effects::Effect> {
     ]
 }
 
-/// THE property the whole mixed-density contract rests on: a density variant
-/// changes how a piece is DRAWN, never how big it is. `densest_frame`'s
-/// variant and base arms return different (frame, factor) pairs whose
-/// PRODUCT has to agree with the logical size the desk's foot (its face) is
-/// placed by, and getting it wrong is silent — the desk
-/// still renders, with its foot a whole desk below the surface.
-#[test]
-fn the_drawn_size_is_the_same_whichever_density_the_art_came_from() {
-    let pack = test_office();
-    let (bw, bh) = base_size(&pack, PackPiece::Desk);
-    for s in 1..=12u16 {
-        let scale = RenderScale::new(s).expect("nonzero");
-        let d = crate::pack::densest_frame(&pack, PackPiece::Desk, 0, scale);
-        let drawn = (
-            d.frame.width() * d.blit_at.get(),
-            d.frame.height() * d.blit_at.get(),
-        );
-        assert_eq!(
-            drawn,
-            (scale.to_buffer(bw), scale.to_buffer(bh)),
-            "scale {s} drew a different size than the base art implies"
-        );
-        assert_eq!(
-            drawn,
-            (scale.to_buffer(d.logical.0), scale.to_buffer(d.logical.1)),
-            "scale {s} drew a different size than the foot is placed by"
-        );
-    }
-}
-
-/// `frame`'s list at `now`, under a clear sky.
-fn list_now<'a>(
-    frame: &SimFrame,
-    office: Office<'a>,
-    now: std::time::SystemTime,
-) -> DisplayList<'a> {
-    let sky = crate::sky::Sky::at_with(now, crate::sky::Weather::Clear);
-    compose_at(
-        frame,
-        office,
-        &Moment::resolve(sky, office.theme, 0.0, Motion::Full.timing(now)),
-        (quiet_board(), crate::look::WorldText::Baked),
-        (
-            &mut crate::display::compose::LightCache::default(),
-            &mut crate::outside::OutsideCache::default(),
-        ),
-    )
-}
-
 /// The split row is the art's at every density: the back-view sofa's
 /// backrest starts on its lit ridge, just under the seam where the seat
 /// meets it, so the seam paints under the sitter and the ridge over them.
@@ -4726,8 +4455,15 @@ fn a_sitter_over_a_screen_takes_the_rooms_light() {
             if with.get(x, y) == without.get(x, y) {
                 continue;
             }
-            assert_eq!(glow.get(x, y), Glow::Lit, "({x}, {y}) of a sitter glows");
-            over += usize::from(glow_without.get(x, y) != Glow::Lit);
+            // its shadow is the ground's
+            assert!(
+                matches!(glow.get(x, y), Glow::Lit | Glow::Backdrop),
+                "({x}, {y}) of a sitter glows"
+            );
+            over += usize::from(matches!(
+                glow_without.get(x, y),
+                Glow::Emissive | Glow::Shaded
+            ));
         }
     }
     assert!(

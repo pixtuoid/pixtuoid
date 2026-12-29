@@ -208,11 +208,12 @@ pub(super) async fn emit_proof_of_life(
 
 /// #223: the probe ladder's DERIVED liveness state. A session id the probe
 /// previously vouched for that DISAPPEARS from a healthy snapshot is a
-/// high-confidence exit — the registry entry was removed / the rollout fd
-/// closed, signals only the OWNING process can produce — so the watcher can emit
-/// the `SessionEnd` the CLI never writes instead of waiting out the reducer's
-/// stale sweep (`stale_threshold`). Confirmation needs the id missing from two healthy observations
-/// at least `min_span` apart; a probe FAILURE is never an observation.
+/// high-confidence exit — the registry entry was removed or hosts no session
+/// now / the rollout fd closed, signals only the OWNING process can produce — so
+/// the watcher can emit the `SessionEnd` the CLI never writes instead of waiting
+/// out the reducer's stale sweep (`stale_threshold`). Confirmation needs the id
+/// missing from two healthy observations at least `min_span` apart; a probe
+/// FAILURE is never an observation.
 ///
 /// A pure failure detector: [`fold`](ProbeLadder::fold) RETURNS the effects to
 /// apply rather than emitting them, so it is unit-testable with synthetic time
