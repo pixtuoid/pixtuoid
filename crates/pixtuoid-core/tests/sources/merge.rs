@@ -807,7 +807,7 @@ fn every_order_of_a_two_transport_run_ends_alike() {
 #[test]
 fn the_walk_ends_in_the_states_the_orders_end_in() {
     const FEW: usize = 50;
-    let (mut ordered, mut joined) = (0, 0);
+    let (mut ordered, mut reached) = (0, 0);
     for run in two_transport_sources().into_iter().flat_map(runs_of) {
         if run.merges().is_none_or(|m| m.take(FEW).count() == FEW) {
             continue;
@@ -825,7 +825,7 @@ fn the_walk_ends_in_the_states_the_orders_end_in() {
         run.walk(
             |(): &mut (), _, _| {},
             |(), scene, _| {
-                joined += 1;
+                reached += 1;
                 walked.insert(format!("{scene:?}"));
             },
         );
@@ -838,5 +838,8 @@ fn the_walk_ends_in_the_states_the_orders_end_in() {
         assert_eq!(apart, orders, "{}: orders told apart", run.name);
         ordered += orders;
     }
-    assert!(joined < ordered, "{joined} ends of {ordered} orders");
+    assert!(
+        reached < ordered,
+        "{reached} ends walked of {ordered} orders"
+    );
 }
