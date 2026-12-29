@@ -445,9 +445,6 @@ impl Merges {
         mut step: impl FnMut(&mut S, &Step, &[(Transport, usize)]),
         mut end: impl FnMut(&S, &SceneState, &[(Transport, usize)]),
     ) {
-        if self.next.is_none() {
-            return;
-        }
         let start = Reached {
             fold: Fold::default(),
             last: SystemTime::UNIX_EPOCH,

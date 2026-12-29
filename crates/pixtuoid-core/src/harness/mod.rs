@@ -957,8 +957,9 @@ impl Fold {
             waits,
             breadcrumbs,
         } = &mut self.driven;
-        // Orders date a span differently, so it keeps apart folds that agree on all
-        // else. The counts beside it stay: `Merges::walk`'s callers compare them.
+        // Each order dates a slot's `running_ms` differently, which would keep
+        // apart folds that agree on all else. Its `tool_call_count` and
+        // `tokens_used` stay, since `Merges::walk`'s callers compare them.
         for slot in scene.agents.values_mut() {
             slot.running_ms = 0;
         }

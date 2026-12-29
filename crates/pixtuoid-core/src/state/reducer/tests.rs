@@ -2023,3 +2023,26 @@ fn a_turn_end_or_an_unnamed_end_answers_a_wait_and_closes_its_request() {
         );
     }
 }
+
+/// A part `folds_alike` passed over would join two orders of the merge check's
+/// walk that part later, and the check would lose one of them in silence.
+#[cfg(feature = "harness")]
+#[test]
+fn reducers_that_differ_in_one_part_do_not_fold_alike() {
+    use super::Reducer;
+    use crate::AgentId;
+    use std::time::SystemTime;
+    let id = AgentId::from_parts("claude-code", "s");
+    let (mut recalls, mut armed, mut numbered) = (Reducer::new(), Reducer::new(), Reducer::new());
+    recalls.corr.caught_up.insert(id);
+    armed.pending_b1_cascades.insert(id, SystemTime::UNIX_EPOCH);
+    numbered.next_label_n += 1;
+    assert!(Reducer::new().folds_alike(&Reducer::new()));
+    for (part, other) in [
+        ("corr", recalls),
+        ("pending_b1_cascades", armed),
+        ("next_label_n", numbered),
+    ] {
+        assert!(!Reducer::new().folds_alike(&other), "{part}");
+    }
+}
