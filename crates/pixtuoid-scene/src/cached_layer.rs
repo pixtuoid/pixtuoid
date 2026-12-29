@@ -94,12 +94,14 @@ mod tests {
             buf.as_slice().iter().all(|&p| p == B),
             "a new key kept the old layer"
         );
-        let mut buf = RgbBuffer::filled(5, 3, A);
-        layer.stamp(B, fill, &mut buf);
-        assert!(
-            buf.as_slice().iter().all(|&p| p == B),
-            "a new size kept the old layer"
-        );
-        assert_eq!(DRAWS.get(), 3);
+        for (w, h, draws) in [(5, 3, 3), (5, 2, 4)] {
+            let mut buf = RgbBuffer::filled(w, h, A);
+            layer.stamp(B, fill, &mut buf);
+            assert!(
+                buf.as_slice().iter().all(|&p| p == B),
+                "{w}x{h} kept the old layer"
+            );
+            assert_eq!(DRAWS.get(), draws, "{w}x{h}");
+        }
     }
 }

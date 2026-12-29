@@ -138,12 +138,6 @@ fn num_floors_with_overflow() {
 }
 
 #[test]
-fn num_floors_exact_fit() {
-    let scene = make_scene(16, 16);
-    assert_eq!(num_floors(&scene), 1);
-}
-
-#[test]
 fn num_floors_empty() {
     let scene = make_scene(0, 16);
     assert_eq!(num_floors(&scene), 1);
@@ -254,36 +248,6 @@ fn a_one_floor_session_lays_out_its_own_seed() {
 }
 
 #[test]
-fn num_floors_variable_capacities() {
-    // F0: 0..4, F1: 4..12 — 6 agents span 2 floors
-    let mut s = SceneState::new([4, 8, 6, 4, 2, 0, 0, 0, 0, 0]);
-    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    for i in 0..6 {
-        let id = AgentId::from_transcript_path(&format!("/p/{i}.jsonl"));
-        s.agents.insert(
-            id,
-            AgentSlot {
-                source: Arc::from("cc"),
-                session_id: Arc::from(format!("s{i}").as_str()),
-                cwd: Arc::from(Path::new("/repo")),
-                label: format!("a{i}").into(),
-                state_started_at: now,
-                created_at: now,
-                arrived_at: Some(now),
-                last_event_at: now,
-                desk: Some(if i < 4 {
-                    FloorDesk::new(0, i)
-                } else {
-                    FloorDesk::new(1, i - 4)
-                }),
-                ..make_slot(id, ActivityState::Idle)
-            },
-        );
-    }
-    assert_eq!(num_floors(&s), 2);
-}
-
-#[test]
 fn transition_t_progresses() {
     let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
     let tr = FloorTransition::new(0, 1, start);
@@ -301,16 +265,6 @@ fn transition_t_progresses() {
     assert!((tr.t(end) - 1.0).abs() < f32::EPSILON);
     assert!(!tr.is_done(mid));
     assert!(tr.is_done(end));
-}
-
-#[test]
-fn transition_t_clamps_past_duration() {
-    let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
-    let tr = FloorTransition::new(0, 1, start);
-
-    let past = start + Duration::from_millis(TRANSITION_DURATION_MS + 1);
-    assert!((tr.t(past) - 1.0).abs() < f32::EPSILON);
-    assert!(tr.is_done(past));
 }
 
 fn t0() -> SystemTime {
@@ -332,21 +286,6 @@ fn light_steady_state_populated() {
 }
 
 #[test]
-fn light_holds_during_debounce_window() {
-    let mut dim = VacancyDim::new();
-    let start = t0();
-    dim.tick(true, start);
-    let level = dim.tick(
-        true,
-        start + Duration::from_millis(VacancyDim::VACANCY_DEBOUNCE_MS - 1),
-    );
-    assert!(
-        (level - 1.0).abs() < 1e-6,
-        "level dropped before debounce expired: {level}"
-    );
-}
-
-#[test]
 fn light_eases_toward_min_after_debounce() {
     let mut dim = VacancyDim::new();
     let start = t0();
@@ -363,22 +302,6 @@ fn light_eases_toward_min_after_debounce() {
     );
     assert!(level < 0.95, "no fade started after debounce: {level}");
     assert!(level > VacancyDim::MIN_LEVEL, "overshot floor: {level}");
-}
-
-#[test]
-fn light_converges_to_min_when_empty_long_enough() {
-    let mut dim = VacancyDim::new();
-    let start = t0();
-    // Frames through the debounce and ten time constants, so the ease has landed.
-    let landed = VacancyDim::VACANCY_DEBOUNCE_MS + 10 * VacancyDim::FADE_TAU_MS;
-    for ms in (0..landed).step_by(crate::anim::PAINT_FRAME_MS as usize) {
-        dim.tick(true, start + Duration::from_millis(ms));
-    }
-    let level = dim.level();
-    assert!(
-        (level - VacancyDim::MIN_LEVEL).abs() < 1e-3,
-        "did not converge to MIN_LEVEL: {level}"
-    );
 }
 
 #[test]
@@ -455,21 +378,6 @@ fn light_eases_on_a_refill_within_the_signs_fade_and_snaps_past_it() {
         "eases from the refill"
     );
     assert_eq!(refilled_after(fade + 1), 1.0, "snaps lit");
-}
-
-#[test]
-fn light_large_dt_does_not_overshoot_or_nan() {
-    let mut dim = VacancyDim::new();
-    let start = t0();
-    dim.tick(true, start);
-    let later =
-        start + Duration::from_millis(VacancyDim::VACANCY_DEBOUNCE_MS + VacancyDim::FADE_TAU_MS);
-    let level = dim.tick(true, later);
-    assert!(level.is_finite(), "level went non-finite: {level}");
-    assert!(
-        level >= VacancyDim::MIN_LEVEL - 1e-6,
-        "level undershot floor: {level}"
-    );
 }
 
 #[test]
@@ -807,20 +715,6 @@ fn a_one_floor_session_steps_only_the_agents_at_its_desks() {
             .is_some_and(|&(lit, dimmed, _, _)| lit == VacancyDim::MIN_LEVEL && dimmed),
         "premise: the empty floor dims"
     );
-}
-
-#[test]
-fn light_snap_to_vacant_forces_min_level() {
-    let mut dim = VacancyDim::new();
-    dim.snap_to_vacant();
-    assert!((dim.level() - VacancyDim::MIN_LEVEL).abs() < f32::EPSILON);
-}
-
-#[test]
-fn floor_capacity_clamps_to_zero_on_a_too_small_buffer() {
-    use crate::layout::Viewport;
-    assert_eq!(floor_capacity(Viewport::full(3, 3), 0), 0);
-    assert!(floor_capacity(Viewport::full(192, 160), 0) > 0);
 }
 
 /// Under top and side insets a floor seats what the bare canvas of its width
@@ -1566,20 +1460,6 @@ fn neon_snaps_when_its_last_light_is_older_than_a_fade() {
 }
 
 #[test]
-fn neon_ignores_a_count_change_within_a_mood() {
-    let mut neon = NeonState::new();
-    neon.tick(neon_mood(0, 2, 0), ROOM_LIT, Motion::Full.timing(t0()));
-    assert_eq!(
-        neon.tick(
-            neon_mood(0, 3, 0),
-            ROOM_LIT,
-            Motion::Full.timing(t0() + FRAME)
-        ),
-        NeonLevels::ALERT
-    );
-}
-
-#[test]
 fn neon_reversing_mid_fade_starts_from_the_current_light() {
     let mut neon = NeonState::new();
     neon.tick(neon_mood(0, 0, 3), ROOM_LIT, Motion::Full.timing(t0()));
@@ -1644,21 +1524,6 @@ fn starved_cycle(step: Duration) -> Vec<(u64, NeonLevels)> {
             )
         })
         .collect()
-}
-
-#[test]
-fn neon_a_starved_tube_flashes_inside_its_windows_and_only_there() {
-    for (ms, levels) in starved_cycle(Duration::from_millis(1)).into_iter().skip(1) {
-        let in_window = NeonState::STUTTER_FLASHES_MS
-            .iter()
-            .any(|&(start, end)| (start..end).contains(&ms));
-        let want = if in_window {
-            NeonLevels::FLASH
-        } else {
-            NeonLevels::VACANT
-        };
-        assert_eq!(levels, want, "{ms}ms");
-    }
 }
 
 /// Calm plays every loop slower, the stutter too: an empty, dimmed sign

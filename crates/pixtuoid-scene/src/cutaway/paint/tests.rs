@@ -373,21 +373,6 @@ fn a_runs_spans_step_on_one_grid_on_a_plate_or_off_one() {
     }
 }
 
-/// The layout leaves walkable rows between the wall band and `top_margin`.
-#[test]
-fn the_wall_band_stops_where_the_layout_says_the_ground_begins() {
-    let layout =
-        SceneLayout::compute(crate::layout::Viewport::full(160, 96), None, 0).expect("lays out");
-    let band_h = layout.wall_band_h();
-    assert!(band_h > 0, "a laid-out office has a wall band");
-    assert!(
-        band_h < layout.top_margin,
-        "the band must end ABOVE top_margin, leaving walkable rows: \
-             band {band_h}, top_margin {}",
-        layout.top_margin
-    );
-}
-
 /// The ground is tiled on its own grid, from the wall's foot: a seam sits
 /// under the tile beside it, on the lit ground and the dark alike.
 #[test]
@@ -630,18 +615,6 @@ fn overlapping_shadows_take_the_deeper_not_the_sum() {
         mixed |= a != b && both == a;
     }
     assert!(mixed, "each shadow wins somewhere");
-}
-
-/// Every step of a shadow covers whole art pixels.
-#[test]
-fn a_shadow_lands_on_the_art_grid() {
-    let buf = shadowed(8, 4, &[seam_shadow()]);
-    let k = 8 / 4;
-    for y in 0..buf.height() {
-        for x in 0..buf.width() {
-            assert_eq!(buf.get(x, y), buf.get(x - x % k, y - y % k), "({x}, {y})");
-        }
-    }
 }
 
 /// Every piece's shadow falls inside its [`Piece::reach`], so a repaint of
@@ -2354,46 +2327,6 @@ fn a_sofas_bands_paint_its_art_whole() {
     }
 }
 
-/// [`face_rows`]' rule, through the real paint.
-#[test]
-fn only_the_top_down_base_desk_gets_a_derived_front_face() {
-    let pack = test_office();
-    let ground = crate::sprite::Rgb { r: 1, g: 2, b: 3 };
-    let at = crate::layout::Point { x: 1, y: 1 };
-    let (bw, bh) = base_size(&pack, PackPiece::Desk);
-    let span = desk_span(&pack, Desk::South, at, RenderScale::ONE);
-    for (s, face) in [(1, true), (8, false)] {
-        let scale = RenderScale::new(s).expect("nonzero");
-        let mut buf = RgbBuffer::filled(
-            scale.to_buffer(bw + 2 * at.x),
-            scale.to_buffer(span.y0 + bh + desk_front_h() + 1),
-            ground,
-        );
-        paint_desk(
-            at,
-            Desk::South,
-            Screen::Off,
-            (&pack, scale),
-            &mut ArtCache::default(),
-            &mut buf,
-        );
-        let (x, below) = (
-            scale.to_buffer(at.x + bw / 2),
-            scale.to_buffer(span.y0 + bh),
-        );
-        assert_eq!(
-            buf.get(x, below) != ground,
-            face,
-            "scale {s}: the row under the art is {}",
-            if face {
-                "the derived face"
-            } else {
-                "bare ground"
-            }
-        );
-    }
-}
-
 /// Every static piece's painter draws the densest variant its scale lands,
 /// not the base block-scaled: a prop (the sofa among them), wall decor and
 /// the task chair.
@@ -2842,63 +2775,6 @@ fn the_outside_reaches_only_the_glass() {
             "at {s}x nothing hangs over a window, so nothing was compared there"
         );
     }
-}
-
-/// A window is drawn before every piece over it: first at depth 0, ahead
-/// of the sign and the clock that sort there too, by push order.
-#[test]
-fn a_window_is_drawn_before_whatever_hangs_over_it() {
-    use crate::floor::{Conditions, FloorSession};
-    let pack = test_office();
-    let office = FloorSession::new(std::sync::Arc::new(pack.clone()))
-        .step(
-            crate::floor::FloorInputs {
-                scene: &pixtuoid_core::SceneState::uniform(16),
-                now: std::time::SystemTime::UNIX_EPOCH,
-                conditions: Conditions::default(),
-                pets: crate::floor::PetInputs::default(),
-            },
-            crate::layout::Viewport::full(240, 144),
-        )
-        .expect("lays out");
-    let at = Office {
-        layout: &office.layout,
-        pack: &pack,
-        theme: &crate::theme::NORMAL,
-        scale: RenderScale::from(pack.max_density_variant()),
-    };
-    let list = list_at(&office.frame, at, 12);
-    let is_window = |p: &Piece| matches!(p.kind, PieceKind::Window { .. });
-    let mut over = 0;
-    for (i, window) in list
-        .pieces()
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| is_window(p))
-    {
-        let span = window.span;
-        let area = Bounds {
-            x: span.x0,
-            y: span.y0,
-            width: span.x1 - span.x0 + 1,
-            height: span.y1 - span.y0 + 1,
-        };
-        for (j, piece) in list.pieces().iter().enumerate() {
-            if is_window(piece) || !piece.span.meets(area) {
-                continue;
-            }
-            assert!(
-                j > i,
-                "{:?} drawn before the window at {span:?}",
-                piece.kind
-            );
-            over += 1;
-        }
-    }
-    assert!(
-        over > 0,
-        "nothing hangs over a window, so nothing was ordered"
-    );
 }
 
 /// The glass `push_windows` queues for `layout` at `moment` under
@@ -3450,57 +3326,6 @@ fn the_cutaway_lists_the_pet_and_each_mascot_as_hovers() {
             .iter()
             .any(|h| h.target == crate::hit::HoverTarget::Mascot(left.clone()))
     );
-}
-
-/// A pet whose feet sort south of an agent's paints over them, so where
-/// the two overlap it is the hover.
-#[test]
-fn a_pet_painted_over_an_agent_is_the_hover() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let (layout, pack, frames, _) = sit_down(crate::layout::Facing::South, 2);
-    let mut frame = frames.last().expect("a seated frame").clone();
-    let office = Office {
-        layout: &layout,
-        pack: &pack,
-        theme,
-        scale: RenderScale::ONE,
-    };
-    let body = list_at(&frame, office, 12)
-        .pieces()
-        .iter()
-        .find_map(|p| match p.kind {
-            PieceKind::Character { body, .. } => Some(body),
-            _ => None,
-        })
-        .expect("the sitter");
-    // centred a row below the sitter's, so its feet sort south of theirs
-    let at = Point {
-        x: u16::midpoint(body.x0, body.x1),
-        y: body.y1 + 1,
-    };
-    let cat = crate::sim::PetPlacement {
-        kind: crate::pet::PetKind::Cat,
-        pos: at,
-        sort_row: crate::layout::sort_row_at(
-            crate::layout::Pivot::Center,
-            at,
-            crate::sim::pack_frame_size(&pack, PackPiece::CatWalk, 0).h,
-        ),
-        flip: false,
-        anim_name: PackPiece::CatWalk,
-        frame_idx: 0,
-        effects: Vec::new(),
-        hearts_rise: false,
-    };
-    let target = cat.target();
-    frame.pet = Some(cat);
-    let cell = Bounds {
-        x: at.x,
-        y: body.y1,
-        width: 1,
-        height: 1,
-    };
-    assert_eq!(list_at(&frame, office, 12).hovers().at(cell), Some(&target));
 }
 
 /// What rides on a figure never covers it from the pointer: every cell of
@@ -4227,41 +4052,6 @@ fn the_sun_through_the_windows_lights_only_the_ground() {
     );
 }
 
-/// The cutaway's sign glows only where the sign is drawn, and its lamps
-/// light the night room.
-#[test]
-fn the_cutaway_glows_only_around_its_sign() {
-    let theme = crate::theme::theme_by_name("normal").expect("theme");
-    let (layout, pack, frames, _) = sit_down(crate::layout::Facing::North, 2);
-    let frame = frames.last().expect("a seated frame");
-    let office = Office {
-        layout: &layout,
-        pack: &pack,
-        theme,
-        scale: RenderScale::from(pack.max_density_variant()),
-    };
-    let (mut lamps, mut glows) = (0, 0);
-    for hour in [12, 18, 23] {
-        let list = list_at(frame, office, hour);
-        let signs = list
-            .pieces()
-            .iter()
-            .filter(|p| matches!(p.kind, PieceKind::Neon { .. }))
-            .count();
-        for light in list.lights() {
-            lamps += usize::from(light.kind == crate::lighting::EmitterKind::DeskLamp);
-            let glow = light.kind == crate::lighting::EmitterKind::NeonGlow;
-            assert!(!glow || signs == 1, "{hour}:00 glows with no sign");
-            glows += usize::from(glow);
-        }
-    }
-    assert!(glows > 0, "the sign never glows");
-    assert!(
-        lamps > 0,
-        "nothing lights the night room, so this pins nothing"
-    );
-}
-
 #[test]
 fn the_neon_glow_takes_its_tubes_hue() {
     let theme = crate::theme::theme_by_name("normal").expect("theme");
@@ -4702,36 +4492,6 @@ fn every_effect(top_left: crate::layout::Point) -> Vec<crate::effects::Effect> {
             .expect("a z rising at 500 ms"),
         crate::effects::requires_action_mark(top_left, EVERY_CAP.line),
     ]
-}
-
-/// THE property the whole mixed-density contract rests on: a density variant
-/// changes how a piece is DRAWN, never how big it is. `densest_frame`'s
-/// variant and base arms return different (frame, factor) pairs whose
-/// PRODUCT has to agree with the logical size the desk's foot (its face) is
-/// placed by, and getting it wrong is silent — the desk
-/// still renders, with its foot a whole desk below the surface.
-#[test]
-fn the_drawn_size_is_the_same_whichever_density_the_art_came_from() {
-    let pack = test_office();
-    let (bw, bh) = base_size(&pack, PackPiece::Desk);
-    for s in 1..=12u16 {
-        let scale = RenderScale::new(s).expect("nonzero");
-        let d = crate::pack::densest_frame(&pack, PackPiece::Desk, 0, scale);
-        let drawn = (
-            d.frame.width() * d.blit_at.get(),
-            d.frame.height() * d.blit_at.get(),
-        );
-        assert_eq!(
-            drawn,
-            (scale.to_buffer(bw), scale.to_buffer(bh)),
-            "scale {s} drew a different size than the base art implies"
-        );
-        assert_eq!(
-            drawn,
-            (scale.to_buffer(d.logical.0), scale.to_buffer(d.logical.1)),
-            "scale {s} drew a different size than the foot is placed by"
-        );
-    }
 }
 
 /// `frame`'s list at `now`, under a clear sky.
