@@ -799,3 +799,46 @@ fn every_order_of_a_two_transport_run_ends_alike() {
     assert_skipped_eventless("the merge check", silent);
     assert!(echoed, "no order applies a fact of a call after its end");
 }
+
+/// On every recorded run of few enough orders to fold each, the walk loses no
+/// state an order ends in and invents none. It joins orders that reach one
+/// state, as unjoined each would end apart, and none whose `S` differ.
+#[test]
+fn the_walk_ends_in_the_states_the_orders_end_in() {
+    const FEW: usize = 50;
+    let end_of = |scene: &SceneState| {
+        let mut scene = scene.clone();
+        for slot in scene.agents.values_mut() {
+            slot.running_ms = 0;
+        }
+        format!("{scene:?}")
+    };
+    let (mut ordered, mut joined) = (0, 0);
+    for run in two_transport_sources().into_iter().flat_map(runs_of) {
+        if run.merges().is_none_or(|m| m.take(FEW).count() == FEW) {
+            continue;
+        }
+        let (mut orders, mut ends) = (0, BTreeSet::new());
+        run.each(|m| {
+            orders += 1;
+            ends.insert(end_of(&m.driven.scene));
+        });
+        let mut walked = BTreeSet::new();
+        run.walk(
+            |(): &mut (), _, _| {},
+            |(), scene, _| {
+                joined += 1;
+                walked.insert(end_of(scene));
+            },
+        );
+        assert_eq!(walked, ends, "{}", run.name);
+        let mut apart = 0;
+        run.walk(
+            |seen: &mut Vec<_>, _, order| *seen = order.to_vec(),
+            |_, _, _| apart += 1,
+        );
+        assert_eq!(apart, orders, "{}: orders told apart", run.name);
+        ordered += orders;
+    }
+    assert!(joined < ordered, "{joined} ends of {ordered} orders");
+}

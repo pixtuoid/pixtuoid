@@ -2091,4 +2091,38 @@ mod tests {
             d.reaches
         );
     }
+
+    /// The fold's own fields, as `reducers_that_differ_in_one_field_do_not_fold_alike`
+    /// holds the reducer's.
+    #[test]
+    fn folds_that_differ_in_one_field_do_not_fold_alike() {
+        let id = AgentId::from_parts("claude-code", "s");
+        let (mut reduced, mut drove, mut sighted, mut held) = (
+            Fold::default(),
+            Fold::default(),
+            Fold::default(),
+            Fold::default(),
+        );
+        let mut scene = SceneState::uniform(DRIVEN_DESKS);
+        reduced.reducer.apply(
+            &mut scene,
+            AgentEvent::turn_end(id),
+            SystemTime::UNIX_EPOCH,
+            Transport::Hook,
+        );
+        drove.driven.lines += 1;
+        let head = Vec::new();
+        let sight = Sight::Ended;
+        sighted.sights.insert(id, Sighted { sight, head });
+        held.capture = Some(Arc::from(Path::new("capture")));
+        assert!(Fold::default().folds_alike(&Fold::default()));
+        for (field, other) in [
+            ("reducer", reduced),
+            ("driven", drove),
+            ("sights", sighted),
+            ("capture", held),
+        ] {
+            assert!(!Fold::default().folds_alike(&other), "{field}");
+        }
+    }
 }

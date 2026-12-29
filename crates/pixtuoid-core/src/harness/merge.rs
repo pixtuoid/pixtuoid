@@ -660,8 +660,6 @@ pub fn calls_after_child_end(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use serde_json::json;
 
     use super::*;
@@ -900,38 +898,6 @@ mod tests {
                 .collect();
             assert_eq!(jsonl, [0, 1], "{order:?}");
         }
-    }
-
-    /// The walk loses no state an order ends in, invents none, and joins orders
-    /// that reach one: unjoined, each would end apart.
-    #[test]
-    fn the_walk_ends_in_the_states_the_orders_end_in() {
-        let hooks = [
-            hook("SessionStart", 1_000),
-            hook("PreToolUse", 2_000),
-            hook("PostToolUse", 3_000),
-        ];
-        let lines = [call(1_500), output(2_500)];
-        let merges = || drive().merges(&hooks, &lines).expect("codex merges");
-        let mut ends = BTreeSet::new();
-        for mut merged in merges() {
-            for slot in merged.driven.scene.agents.values_mut() {
-                slot.running_ms = 0;
-            }
-            ends.insert(format!("{:?}", merged.driven.scene));
-        }
-        let (mut walked, mut ended) = (BTreeSet::new(), 0);
-        merges().walk(
-            |(): &mut (), _, _| {},
-            |(), scene, _| {
-                ended += 1;
-                walked.insert(format!("{scene:?}"));
-            },
-        );
-        assert_eq!(walked, ends);
-        assert!(ends.len() > 1, "the orders end in one state: {ends:?}");
-        let orders = merges().count();
-        assert!(ended < orders, "{ended} ends walked of {orders} orders");
     }
 
     #[test]
