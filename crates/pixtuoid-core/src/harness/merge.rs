@@ -468,21 +468,21 @@ impl Merges {
             }
             let Some(line) = line else { break };
             let mut below = vec![Cell::new(); row.len()];
-            for (from, to) in row.iter().zip(&mut below).take(most + 1).skip(fewest) {
-                for from in from.values().flatten() {
+            for (cell, to) in row.iter().zip(&mut below).take(most + 1).skip(fewest) {
+                for from in cell.values().flatten() {
                     from.advance(Transport::Jsonl, line, to, &mut step);
                 }
             }
             row = below;
         }
-        for mut last in row
+        for mut reached in row
             .pop()
             .into_iter()
             .flatten()
             .flat_map(|(_, states)| states)
         {
-            last.fold.tick(last.last + CASCADE_TICK);
-            end(&last.seen, &last.fold.driven.scene, &last.order);
+            reached.fold.tick(reached.last + CASCADE_TICK);
+            end(&reached.seen, &reached.fold.driven.scene, &reached.order);
         }
     }
 }
@@ -905,8 +905,8 @@ mod tests {
         }
     }
 
-    /// The walk loses no state an order ends in, invents none, and folds what
-    /// orders share once.
+    /// The walk loses no state an order ends in, invents none, and joins orders
+    /// that reach one: unjoined, each would end apart.
     #[test]
     fn the_walk_ends_in_the_states_the_orders_end_in() {
         let hooks = [
@@ -916,24 +916,25 @@ mod tests {
         ];
         let lines = [call(1_500), output(2_500)];
         let merges = || drive().merges(&hooks, &lines).expect("codex merges");
-        let (mut ends, mut steps) = (BTreeSet::new(), 0);
+        let mut ends = BTreeSet::new();
         for mut merged in merges() {
-            steps += merged.steps.len();
             for slot in merged.driven.scene.agents.values_mut() {
                 slot.running_ms = 0;
             }
             ends.insert(format!("{:?}", merged.driven.scene));
         }
-        let (mut walked, mut taken) = (BTreeSet::new(), 0);
+        let (mut walked, mut ended) = (BTreeSet::new(), 0);
         merges().walk(
-            |(): &mut (), _, _| taken += 1,
+            |(): &mut (), _, _| {},
             |(), scene, _| {
+                ended += 1;
                 walked.insert(format!("{scene:?}"));
             },
         );
         assert_eq!(walked, ends);
         assert!(ends.len() > 1, "the orders end in one state: {ends:?}");
-        assert!(taken < steps, "{taken} steps walked of {steps}");
+        let orders = merges().count();
+        assert!(ended < orders, "{ended} ends walked of {orders} orders");
     }
 
     #[test]

@@ -943,7 +943,7 @@ impl Fold {
         );
     }
 
-    /// Drops what records only steps already folded, by which no later one folds.
+    /// Drops the record of steps already folded, which no later step reads.
     fn forget_steps(&mut self) {
         let Driven {
             scene,
@@ -957,6 +957,8 @@ impl Fold {
             waits,
             breadcrumbs,
         } = &mut self.driven;
+        // Orders date a span differently, so it keeps apart folds that agree on all
+        // else. The counts beside it stay: `Merges::walk`'s callers compare them.
         for slot in scene.agents.values_mut() {
             slot.running_ms = 0;
         }
