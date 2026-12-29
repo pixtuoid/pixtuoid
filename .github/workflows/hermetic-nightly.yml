@@ -181,7 +181,7 @@ jobs:
         run: git apply "$RUNNER_TEMP/$SOURCE.patch"
       # An App token, because a GITHUB_TOKEN PR starts no CI.
       - id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.BOT_CLIENT_ID }}
           private-key: ${{ secrets.BOT_APP_KEY }}
