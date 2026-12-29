@@ -312,11 +312,12 @@ mod recorder {
     }
 
     /// How long a run that would start at `now` waits, so that no UTC midnight
-    /// falls within its `reach`. omp tells its model a new date in a message
-    /// after the turn's last one (`can1357/oh-my-pi` v19.8.6,
-    /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), where
-    /// aimock looks for the tool result a script line names
-    /// (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`).
+    /// falls within its `reach`. omp sends the new date in a message of its own
+    /// after the tool result (`can1357/oh-my-pi` v19.8.6,
+    /// `packages/coding-agent/src/session/date-cwd-reminder.ts:592-636`), and
+    /// aimock looks for the tool result a script line names only in the last
+    /// message (`CopilotKit/aimock` v1.59.2, `src/router.ts:586-597`), so past
+    /// midnight no line of the script matches.
     fn midnight_hold(now: SystemTime, reach: Duration) -> Option<Duration> {
         const DAY: Duration = Duration::from_hours(24);
         let since = now
