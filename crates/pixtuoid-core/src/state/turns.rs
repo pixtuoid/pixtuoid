@@ -98,7 +98,7 @@ impl CallTurns {
 }
 
 /// Every agent's turns.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct TurnLedger {
     open: HashMap<AgentId, TurnKey>,
     closed: HashMap<AgentId, HashSet<TurnKey>>,

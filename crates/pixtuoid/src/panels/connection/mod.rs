@@ -1,12 +1,11 @@
 //! The Sources panel: a modal listing every agent CLI with its connection
-//! state (bound / unbound) and its live activity. This module is the PURE model
-//! — no ratatui. The painter lives in `panels::widgets::connection`.
+//! state and its live activity. This module is the PURE model — no ratatui. The
+//! painter lives in `panels::widgets::connection`.
 //!
 //! Rows are the UNION of install targets and registry sources, keyed on the
 //! source id (`SourceDescriptor.name`, joined to an install target via
 //! `Target.core_source` — NOT `Target.name`, which differs for Claude). A row's
-//! `state` is driven by the live connected-set (the persisted per-source intent),
-//! NOT by whether hooks happen to be installed.
+//! `state` is `sources::conn_state`'s.
 
 use std::time::{Duration, SystemTime};
 
