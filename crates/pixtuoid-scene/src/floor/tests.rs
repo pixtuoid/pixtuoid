@@ -380,20 +380,17 @@ fn light_eases_on_a_refill_within_the_signs_fade_and_snaps_past_it() {
     assert_eq!(refilled_after(fade + 1), 1.0, "snaps lit");
 }
 
+/// Mid-fade, where easing by the step's length would show.
 #[test]
 fn light_backward_clock_jump_does_not_move_level() {
     let mut dim = VacancyDim::new();
-    let start = t0();
-    dim.tick(false, start);
-    let before = dim.level();
-    // A backward "now" makes duration_since() error; the impl's `.ok()` collapses
-    // dt to 0.
-    let backward = start - Duration::from_millis(500);
-    let level = dim.tick(true, backward);
-    assert!(
-        (level - before).abs() < 1e-9,
-        "backward clock jump moved level: before={before} after={level}"
-    );
+    dim.tick(true, t0());
+    let mid_fade =
+        t0() + Duration::from_millis(VacancyDim::VACANCY_DEBOUNCE_MS + VacancyDim::FADE_TAU_MS);
+    let before = dim.tick(true, mid_fade);
+    assert!(dim.easing(), "premise: the fade is under way");
+    let after = dim.tick(true, mid_fade - Duration::from_millis(500));
+    assert_eq!(after, before, "a clock stepping back moved the level");
 }
 
 #[test]
@@ -901,7 +898,7 @@ fn a_subagent_wears_a_cap_and_a_lead_does_not() {
 }
 
 #[test]
-fn the_classic_paints_records_coffee_state_and_survives_a_tiny_buffer() {
+fn the_classic_paints_a_size_that_lays_out_and_only_sizes_a_tiny_buffer() {
     let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
     let scene = SceneState::new([8; MAX_FLOORS]);
     let mut session = FloorSession::new(Arc::new(crate::pack::test_office()));
