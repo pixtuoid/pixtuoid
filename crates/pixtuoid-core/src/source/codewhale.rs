@@ -15,11 +15,11 @@
 //!
 //! - **Key on `session_id`.** Every event of one TUI session carries the same
 //!   `CODEWHALE_SESSION_ID` (`crates/engine/src/hooks/executor.rs:416-419`), so two
-//!   sessions in one workspace are two sprites. The desktop and web threads of one
-//!   `codewhale app-server` share its id
-//!   (`crates/engine/src/runtime_threads/manager.rs:4262-4282`) and send none of
-//!   their own, so they are one sprite. A tool call's before and after share
-//!   `CODEWHALE_TOOL_CALL_ID` (`:372-375`).
+//!   sessions in one workspace are two sprites. A tool call's before and after share
+//!   `CODEWHALE_TOOL_CALL_ID` (`:372-375`). A desktop or web thread's calls start
+//!   under the `codewhale app-server`'s one id
+//!   (`crates/engine/src/runtime_threads/manager.rs:4262-4282`) and end under the
+//!   thread's own (`:332-384`), so its threads share one sprite.
 //!
 //! - **[`AgentEvent::UserActionRequest`].** `waiting_for_user` fires as an approval prompt opens, a
 //!   question is asked or a goal continuation parks (`docs/HOOKS.md:264`); its
@@ -181,9 +181,9 @@ const ENVELOPE: Envelope = Envelope {
 /// Decode one CodeWhale hook payload (already identified by
 /// `_pixtuoid_source == "codewhale"`), keyed on `session_id`.
 ///
-/// The activity arms prepend an [`AgentEvent::Identity`]: CodeWhale is
-/// HOOK-ONLY, so the identity is the one claim that registers a session first
-/// seen mid-turn.
+/// Every activity arm but a tool's end prepends an [`AgentEvent::Identity`]:
+/// CodeWhale is HOOK-ONLY, so the identity is the one claim that registers a
+/// session first seen mid-turn.
 ///
 /// # Errors
 ///
@@ -236,13 +236,12 @@ pub(crate) fn decode_cw_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Agent
                 },
             ]
         }
-        "tool_call_after" => vec![
-            identity(),
-            AgentEvent::ToolUseEnd {
-                agent_id,
-                tool_use_id: tool_use_id(),
-            },
-        ],
+        // No `Identity`: a desktop or web thread's call ends under the thread's own
+        // id (the module doc), which one would register as a second sprite.
+        "tool_call_after" => vec![AgentEvent::ToolUseEnd {
+            agent_id,
+            tool_use_id: tool_use_id(),
+        }],
         // Its exit hook is submitted at least one loop pass later, and both drain one FIFO across
         // `OBSERVER_DISPATCH_WORKERS` threads (`event_loop.rs:2467`, `observer_hooks.rs:178-196`,
         // `hooks/executor.rs:1187-1248`), so only a cancel pending as the dialog opens can land
@@ -365,6 +364,18 @@ mod tests {
         for tool in ["agent_spawn", "spawn_agent", "read_file"] {
             assert!(!is_task(tool, json!({"prompt": "x"})), "{tool}");
         }
+    }
+
+    #[test]
+    fn a_tool_s_end_registers_no_session() {
+        let thread_end = json!({
+            "event": "tool_call_after", "session_id": "thr_1", "cwd": "/r", "tool_call_id": "c1"
+        });
+        let events = decode_all(thread_end);
+        assert!(
+            matches!(events.as_slice(), [AgentEvent::ToolUseEnd { .. }]),
+            "{events:?}"
+        );
     }
 
     #[test]

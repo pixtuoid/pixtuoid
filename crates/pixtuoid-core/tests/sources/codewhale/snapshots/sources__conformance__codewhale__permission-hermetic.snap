@@ -60,11 +60,6 @@ expression: events
 - UserActionResolved:
     agent_id: 11028499046527892232
     by: Answered
-- Identity:
-    agent_id: 11028499046527892232
-    source: codewhale
-    session_id: sess_bd8b0eb0
-    cwd: /tmp/pixtuoid-capture/proj
 - ToolUseEnd:
     agent_id: 11028499046527892232
     tool_use_id: 8655d7c3-540d-4e7f-9483-92abd320f692

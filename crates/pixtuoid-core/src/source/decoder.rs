@@ -1899,6 +1899,7 @@ mod tests {
     fn a_tool_s_kind_is_its_own_clis_to_say() {
         for (source, tool, kind) in [
             ("claude-code", "PowerShell", ToolKind::Shell),
+            ("claude-code", "REPL", ToolKind::Shell),
             ("claude-code", "search_replace", ToolKind::Other),
             ("grok", "search_replace", ToolKind::Edit),
             ("grok", "write", ToolKind::Edit),
