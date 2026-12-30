@@ -1442,7 +1442,7 @@ mod run {
     /// Installs a download's binary at `to`: a tarball's `member`, else the
     /// download itself. The tarball's other files land beside it: jcode's x86_64
     /// Linux `member` only execs one, which its installer copies too
-    /// (<https://github.com/1jehuang/jcode/blob/v1.11.7/scripts/install.sh#L516-L521>).
+    /// (<https://github.com/1jehuang/jcode/blob/v1.12.0/scripts/install.sh#L516-L521>).
     fn install_payload(payload: &Path, member: Option<&str>, to: &Path) -> std::io::Result<()> {
         match member {
             Some(member) => {

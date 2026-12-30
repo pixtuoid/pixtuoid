@@ -1761,7 +1761,7 @@ mod tests {
                     p.source
                 );
                 // codewhale hands its parent a child's failure in a user-role
-                // message (`crates/tui/src/runtime_handoff.rs:3-4`, `:556-567` at v0.10.2).
+                // message (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/engine/src/runtime_handoff.rs#L3-L4, `#L1041-L1053`).
                 let waits = |f: &Value| {
                     ["toolResultContains", "userMessage"].iter().any(|k| {
                         f["match"][k]

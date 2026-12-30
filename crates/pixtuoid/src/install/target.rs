@@ -491,14 +491,14 @@ pub(crate) const CODEWHALE: Target = Target {
         verify_schema: crate::install::codewhale::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (`docs/PLUGINS.md:319-320,351-352`, `docs/HOOKS.md:36`, `docs/INSTALL.md:42-44` @ v0.10.6)",
+        no_owned_route: "a plugin's hooks load only once `codewhale plugins trust` and `codewhale plugins enable` have run, and the desktop app, which fires hooks too, installs no `codewhale` command (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/PLUGINS.md?plain=1#L320-L321, `#L352-L353`, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/HOOKS.md?plain=1#L36, https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/docs/INSTALL.md?plain=1#L42-L44)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::codewhale::detect_installed,
     own_step: None,
     // Hooks load at launch, and only an action in a session, such as a workspace switch,
-    // rebinds them (`crates/tui/src/tui/app/init.rs:637-644`,
-    // `crates/tui/src/tui/ui/apply.rs:3511-3518` @ v0.10.4).
+    // rebinds them (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/app/init.rs#L681-L688,
+    // https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/tui/src/tui/ui/apply.rs#L3751-L3760).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || {
@@ -623,14 +623,14 @@ pub(crate) const JCODE: Target = Target {
         verify_schema: crate::install::jcode::verify_schema,
         beside: None,
         #[cfg(test)]
-        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (`docs/HOOKS.md:11` @ v0.99.1)",
+        no_owned_route: "hooks load only from `[hooks]` in `~/.jcode/config.toml` (https://github.com/1jehuang/jcode/blob/v1.12.0/docs/HOOKS.md?plain=1#L11-L12)",
     },
     binary_strategy: BinaryStrategy::EmbedAbsolute,
     presence_probe: crate::install::jcode::detect_installed,
     own_step: None,
     // Each hook lookup reads a config it reloads once the file's mtime or length
-    // changes (`crates/jcode-base/src/hooks.rs:230`, `crates/jcode-base/src/config.rs:323-343`,
-    // `:416-418` @ v1.0.3).
+    // changes (https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/hooks.rs#L230,
+    // https://github.com/1jehuang/jcode/blob/v1.12.0/crates/jcode-base/src/config.rs#L236-L257, `#L329-L331`).
     pickup: Pickup::Watches,
     #[cfg(test)]
     registers: || crate::install::jcode::JCODE_EVENTS.to_vec(),

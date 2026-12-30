@@ -1,18 +1,17 @@
-//! CodeWhale hook install target.
+//! CodeWhale hook install target. Cites are `codewhale-hq/Codewhale` at `v0.10.6`.
 //!
 //! The `[hooks]` table holds a single `hooks` ARRAY of `{event, command}`
-//! entries (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L355-L358>, `#L244-L251`) — NOT Codex's
+//! entries (`crates/config/src/hooks.rs:358-361`, `:247-254`) — NOT Codex's
 //! per-event group keys, NOT Claude's nested `{matcher, hooks}`.
 //!
 //! - **Per-event command.** CodeWhale sets no event env var
-//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/engine/src/hooks/executor.rs#L366-L451>), so the event name
+//!   (`crates/engine/src/hooks/executor.rs:366-451`), so the event name
 //!   is BAKED into each entry's command as ` --event <name>`; `hook_command`
 //!   returns the BASE command and `merge_install` appends the suffix.
 //! - **`enabled = true`.** CodeWhale gates ALL hooks on `[hooks].enabled`, absent
-//!   defaulting true (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L361-L362>, `#L383-L385`, `#L497-L500`).
+//!   defaulting true (`crates/config/src/hooks.rs:364-365`, `:386-388`, `:500-503`).
 //! - **`_pixtuoid` sentinel.** CodeWhale's `Hook` serde has no
-//!   `deny_unknown_fields`
-//!   (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/config/src/hooks.rs#L242-L244>),
+//!   `deny_unknown_fields` (`crates/config/src/hooks.rs:245-247`),
 //!   so the marker round-trips; managed-entry detection keys on it (the per-event
 //!   command's last token is the event name, not the binary, so a Codex-style
 //!   command-basename fallback wouldn't apply).
@@ -50,7 +49,7 @@ pub(crate) const CODEWHALE_EVENTS: &[(&str, bool)] = &[
 /// `$CODEWHALE_HOME/config.toml`, else `<OS home>/.codewhale/config.toml`, else
 /// the legacy `<OS home>/.deepseek/config.toml` when only that exists. That start
 /// moves the legacy file to `.codewhale/`, but never over one already there
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L267-L286>),
+/// (`crates/config/src/legacy_migration.rs:267-286`),
 /// so a fresh one of ours would strand the user's provider/key config.
 ///
 /// The OS home comes from [`cw_home`] (`HOME` FIRST), NOT pixtuoid's generic
@@ -79,8 +78,7 @@ const HOME_ENV: &str = "CODEWHALE_HOME";
 const OS_HOME_ENV: &str = "HOME";
 const PROFILE_ENV: &str = "USERPROFILE";
 
-/// The OS home as CodeWhale resolves it
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L106-L117>):
+/// The OS home as CodeWhale resolves it (`crates/paths/src/lib.rs:106-117`):
 /// a set `HOME` decides alone and must be absolute, else `USERPROFILE`, else
 /// Windows' `HOMEDRIVE` + `HOMEPATH`, each absolute. Not mirrored: its last
 /// `dirs::home_dir` passwd lookup.
@@ -112,8 +110,7 @@ enum CwHomeUnresolved {
     RelativeHome(PathBuf),
 }
 
-/// A CodeWhale path variable as CodeWhale reads it
-/// (<https://github.com/codewhale-hq/Codewhale/blob/v0.10.4/crates/paths/src/lib.rs#L165-L174>):
+/// A CodeWhale path variable as CodeWhale reads it (`crates/paths/src/lib.rs:166-174`):
 /// blank is unset, text is trimmed, and a leading `~` expands against the OS home.
 /// One still relative CodeWhale refuses, as the install's refusal does.
 fn cw_env(name: &str, home: Option<&Path>) -> Option<PathBuf> {
@@ -142,15 +139,14 @@ fn resolve_config_path(
     if let Some(p) = deepseek_config_env {
         return Ok(p);
     }
-    // An explicit CODEWHALE_HOME is final
-    // (https://github.com/codewhale-hq/Codewhale/blob/v0.10.6/crates/config/src/legacy_migration.rs#L82-L87).
+    // An explicit CODEWHALE_HOME is final (`crates/config/src/legacy_migration.rs:82-87`).
     if let Some(h) = codewhale_home_env {
         return Ok(h.join("config.toml"));
     }
     let home = match os_home {
         Ok(home) => home,
         // CodeWhale's own error for it (`crates/paths/src/lib.rs:142-150`, its
-        // text `:59-64` @ v0.10.4).
+        // text `:59-64`).
         Err(CwHomeUnresolved::RelativeHome(home)) => bail!(
             "cannot resolve CodeWhale's home: {OS_HOME_ENV} must be an absolute path, got {}",
             crate::display_path(&home)

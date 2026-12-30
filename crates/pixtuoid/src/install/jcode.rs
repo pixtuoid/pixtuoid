@@ -1,4 +1,4 @@
-//! Jcode's directly executed commands in its shared TOML config.
+//! Jcode's directly executed commands in its shared TOML config (cites: `1jehuang/jcode` v1.12.0).
 
 use std::path::{Path, PathBuf};
 
@@ -12,8 +12,8 @@ use super::verify::{SchemaParse, ShimRef, assemble};
 use pixtuoid_core::source::jcode::SOURCE_NAME;
 
 /// No `session_start`: each client connection fires one for a provisional
-/// session a resume throws away (`crates/jcode-app-core/src/agent.rs:648`,
-/// `:659` at v0.99.1), so a session registers on its first `turn_start`.
+/// session a resume throws away (`crates/jcode-app-core/src/agent.rs:542`,
+/// `:553`), so a session registers on its first `turn_start`.
 pub(crate) const JCODE_EVENTS: &[&str] = &[
     "session_end",
     "turn_start",
@@ -40,9 +40,9 @@ const HOME_ENV: &str = "JCODE_HOME";
 
 fn jcode_home() -> Option<PathBuf> {
     pixtuoid_core::platform::path_env(HOME_ENV)
-        // jcode-storage::jcode_dir reads it with `env::var`.
+        // `jcode_dir` reads it with `jcode_env::var` (`crates/jcode-storage/src/lib.rs:164-171`).
         .filter(|home| home.to_str().is_some())
-        // jcode-storage::jcode_dir's `dirs::home_dir` (`src/lib.rs:163-170` @ v0.99.1).
+        // Its `jcode_env::home_dir` is `dirs::home_dir` (`crates/jcode-env/src/lib.rs:227-234`).
         .or_else(|| pixtuoid_core::platform::dirs_home_dir().map(|home| home.join(".jcode")))
 }
 
@@ -52,8 +52,7 @@ pub(crate) fn detect_installed() -> bool {
 
 // Jcode's jcode-terminal-launch::parse_hook_command is POSIX-like on every OS,
 // but executes directly: an env prefix would become the executable name
-// (https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L3-L9,
-// https://github.com/1jehuang/jcode/blob/v1.0.3/crates/jcode-terminal-launch/src/lib_hook_commands.rs#L74-L75).
+// (`crates/jcode-terminal-launch/src/lib_hook_commands.rs:3-9`, `:74-75`).
 pub(crate) fn hook_command(resolved: &Path, _explicit: bool) -> Result<String> {
     ensure!(
         resolved.is_absolute(),
@@ -133,7 +132,7 @@ fn retarget(hooks: &mut toml_edit::Table, ours: Option<&str>) {
 /// [`retarget`] over an event's list. One an uninstall leaves holding a single
 /// command goes back to that command, the list's comment with it: Jcode reads the
 /// two alike and writes a list of one as its command (`HookCommands`,
-/// jcode-config-types `src/lib.rs:883-912` @ v0.99.1), so that is the form an
+/// `crates/jcode-config-types/src/lib.rs:835-865`), so that is the form an
 /// install widened it from, and an owner's own list of one reads the same to Jcode.
 fn retarget_list(
     list: &mut toml_edit::Value,
