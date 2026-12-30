@@ -2519,7 +2519,7 @@ mod tests {
                 "session_id",
             ),
             // A real payload always carries its cwd and workspace root
-            // (`10-hooks.md:491` of the user guide grok unpacks).
+            // (`10-hooks.md:508` of the user guide grok 2.0.31 unpacks).
             (
                 grok::SOURCE_NAME,
                 json!({

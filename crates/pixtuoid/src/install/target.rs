@@ -555,7 +555,7 @@ pub(crate) const GROK: Target = Target {
     presence_probe: crate::install::grok::detect_installed,
     own_step: None,
     // Hooks reload mid-session only on the user's `r` in its Hooks tab
-    // (`10-hooks.md:944-946` of the user guide grok unpacks).
+    // (`10-hooks.md:978-980` of the user guide grok 2.0.31 unpacks).
     pickup: Pickup::NextStart,
     #[cfg(test)]
     registers: || crate::install::grok::GROK_EVENTS.to_vec(),

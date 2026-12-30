@@ -1536,7 +1536,7 @@ fn a_turn_start_scopes_but_does_not_show_on_a_source_that_does_not_bracket() {
 }
 
 /// grok's report of a turn's end can land past the next turn's start
-/// (`10-hooks.md:684` of the user guide it unpacks).
+/// (`10-hooks.md:702` of the user guide 2.0.31 unpacks).
 #[test]
 fn a_lagging_end_of_the_last_grok_turn_neither_answers_nor_ends_the_next() {
     let (mut r, mut scene) = (Reducer::new(), SceneState::uniform(4));

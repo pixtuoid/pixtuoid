@@ -1,13 +1,13 @@
 //! Grok Build source (`grok`, the unified build `x.ai/cli/unified` serves) —
 //! TRANSCRIPT-BEARING with a hook install target. `10-hooks.md:N` cites the
-//! user guide the 2.0.21 binary unpacks into `$GROK_HOME/docs/user-guide/`;
+//! user guide the 2.0.31 binary unpacks into `$GROK_HOME/docs/user-guide/`;
 //! `grok/fixtures/*` are its recordings.
 //!
 //! - **Hooks**: JSON on stdin with **camelCase field names and snake_case event
 //!   values**, Claude Code's snake_case keys copied beside them
-//!   (`10-hooks.md:491`, `:779`), hence the claims-all custom decoder below.
+//!   (`10-hooks.md:508`, `:797`), hence the claims-all custom decoder below.
 //!   They carry every activity the office shows. A gate holds its turn while
-//!   it runs (`10-hooks.md:760`), so the shim's `WRITE_TIMEOUT` bound matters
+//!   it runs (`10-hooks.md:778`), so the shim's `WRITE_TIMEOUT` bound matters
 //!   here.
 //! - **Transcript**: `{grok_home}/agent-host/projects/<slug>/agent-transcripts/<id>/<id>.jsonl`
 //!   holds the conversation, and a line decodes to nothing: every
@@ -54,7 +54,7 @@ const TOOLS: Tools = Tools {
     // `tool_calls.rs#L2191` beside it).
     asking: &[],
     // On grok's own daemon route, a file edit's hook names either
-    // (`10-hooks.md:385` at 2.0.31).
+    // (`10-hooks.md:385`).
     edit: &["search_replace", "write"],
     read: &["read_file"],
     search: &["grep"],
@@ -112,7 +112,7 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             child_hooks_unnamed: false,
             // Each hook rides its own connection, served concurrently
             // (`hook/unix.rs`'s accept loop), and a cancelled turn's report can
-            // arrive after the next turn's start (`10-hooks.md:684`).
+            // arrive after the next turn's start (`10-hooks.md:702`).
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -141,7 +141,7 @@ pub(crate) fn cross_fired_through_another_config(obj: &HookObject) -> bool {
     obj.contains_key(HOOK_EVENT_NAME)
 }
 
-/// Where grok's payload names its event and session (`10-hooks.md:491`).
+/// Where grok's payload names its event and session (`10-hooks.md:508`).
 const ENVELOPE: Envelope = Envelope {
     event_field: HOOK_EVENT_NAME,
     session_field: SessionField {
@@ -188,7 +188,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
     Ok(Some(match event {
         "session_start" => {
             // grok's payload ALSO carries a public `source` field, "new" or
-            // "load" (`10-hooks.md:268`): the start REASON, exactly CC's
+            // "load" (`10-hooks.md:277`): the start REASON, exactly CC's
             // overload. Never read it: attribution comes ONLY from
             // `_pixtuoid_source`, else agents split into un-reapable ghosts.
             let (agent_id, key) = session()?;
@@ -197,7 +197,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         "user_prompt_submit" => {
             let (agent_id, key) = session()?;
             let mut evs = vec![start(agent_id, key)];
-            // The id every report of the turn's end names (`10-hooks.md:686`).
+            // The id every report of the turn's end names (`10-hooks.md:704`).
             if let Some(prompt) = required(SOURCE_NAME, event, "promptId", |k| non_empty(obj, k)) {
                 evs.push(AgentEvent::TurnStart {
                     agent_id,
@@ -248,8 +248,8 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
         // or `stop_cancelled`, and a child's `subagent_stop`
         // (`10-hooks.md:104-109`), each naming its turn's `promptId`. One with
         // none reports on the session rather than a turn, the `stop` that
-        // fires at its end, and settles whatever is open (`:744-746`). A
-        // blocking stop gate's continuation fires one too (`:692`), so the
+        // fires at its end, and settles whatever is open (`:762-764`). A
+        // blocking stop gate's continuation fires one too (`:710`), so the
         // next call shows its agent working again.
         "stop" | "stop_failure" | "stop_cancelled" | "subagent_stop" => {
             let agent_id = session()?.0;
@@ -264,7 +264,7 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
             })
             .unwrap_or("?");
             match kind {
-                // Raised while a prompt waits on the user (`10-hooks.md:268`),
+                // Raised while a prompt waits on the user (`10-hooks.md:277`),
                 // so it precedes the answer (`grok/fixtures/permission-hermetic`).
                 "permission_prompt" | "elicitation_dialog" => {
                     let (agent_id, key) = session()?;
@@ -292,8 +292,8 @@ pub(crate) fn decode_grok_hook_payload(hook: &Hook<'_>) -> Result<Option<Vec<Age
                         ),
                     ]
                 }
-                // The backstop for the turns no report ends (`10-hooks.md:682`,
-                // `:694-704`): it names no turn, so it settles the session.
+                // The backstop for the turns no report ends (`10-hooks.md:700`,
+                // `:712-722`): it names no turn, so it settles the session.
                 "idle_prompt" => vec![AgentEvent::turn_end(session()?.0)],
                 // `agent_error` accompanies a failed turn's `stop_failure`
                 // (`grok/fixtures/model-error-hermetic`). `task_complete` is a
