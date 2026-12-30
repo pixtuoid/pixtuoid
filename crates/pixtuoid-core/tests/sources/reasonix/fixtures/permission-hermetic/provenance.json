@@ -11,7 +11,6 @@
   "aimock": "1.47.0",
   "script": "tests/sources/reasonix/hermetic/permission.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

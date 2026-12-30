@@ -42,7 +42,8 @@ tools, rust-analyzer included.
 `just hermetic [--cli pinned|latest] [--record] [source [scenario]]` runs each
 profiled CLI against a scripted model (aimock), then its install's lifecycle
 and a daemon's live tier, all with a headless pixtuoid. The full tier gates on
-it at each `verified_version`; the nightly runs it at each CLI's latest.
+it at each `verified_version`; the nightly runs it at each CLI's latest. On
+Linux, reasonix runs no shell command without `bubblewrap` installed.
 
 ## Releasing
 

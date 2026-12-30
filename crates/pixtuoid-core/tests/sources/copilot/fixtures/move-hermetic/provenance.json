@@ -12,7 +12,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/copilot/hermetic/move.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/type": [
         "assistant.message",

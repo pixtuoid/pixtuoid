@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/claude_code/hermetic/subagent-permission.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/message/content/*/type": [
         "text"

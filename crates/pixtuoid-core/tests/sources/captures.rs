@@ -661,7 +661,7 @@ fn codex_capture(dir: &Path, captured: &str) -> Capture {
         "deidentified": {"method": "decoder-allowlist", "blanked": 0},
         "aimock": "1.49.2",
         "script": "tests/sources/codex/hermetic/tool-run.json",
-        "dropped": {"os": "macos", "at": {}},
+        "dropped": {"at": {}},
     }))
     .expect("a record");
     Capture {

@@ -585,7 +585,7 @@ mod tests {
         shard_of("hermes").expect("a sharded source")
     }
 
-    /// On hermes's legs: its tool-run Fails on both OSes, and its permission
+    /// On hermes's legs: its tool-run Fails on every OS, and its permission
     /// is Blocked on macOS alone.
     fn hermes_fails(os: &str, runs: &mut Vec<RunVerdict>) {
         if !runs.iter().any(|r| r.source == "hermes") {
@@ -624,7 +624,7 @@ mod tests {
         assert_eq!(title, "hermetic: hermes");
         assert!(body.starts_with(&hermes().marker()), "{body}");
         for line in [
-            format!("**Fail** on macos, shard {shard}; windows, shard {shard}, in {RUN}."),
+            format!("**Fail** on linux, shard {shard}; macos, shard {shard}; windows, shard {shard}, in {RUN}."),
             "### hermes/tool-run".into(),
             "### hermes/permission".into(),
             format!("#### macos, shard {shard} (1.0): Fail · [its runs](https://a/macos-{shard})"),
@@ -700,7 +700,7 @@ mod tests {
         let closes = |reported: &[std::io::Result<Verdicts>]| {
             closes(&plan(&drift(&[]), reported, &open, RUN), 7)
         };
-        assert!(closes(&night(|_, _| {})), "both its legs judged it Pass");
+        assert!(closes(&night(|_, _| {})), "each of its legs judged it Pass");
         let other = 3 - hermes_shard();
         assert!(
             !closes(&without(night(|_, _| {}), "macos", other)),
@@ -920,7 +920,7 @@ mod tests {
             "hermetic build (macos-latest)",
             "drift / required-hermetic-jobs",
             "drift / hermetic (latest, macos, 9)",
-            "drift / hermetic (latest, linux, 1)",
+            "drift / hermetic (latest, plan9, 1)",
         ] {
             assert_eq!(leg_of(other), None, "{other}");
         }
@@ -1028,7 +1028,7 @@ mod tests {
                 Some(subject)
             );
         }
-        assert_eq!(Subject::of("<!-- hermetic-leg: linux-1 -->"), None);
+        assert_eq!(Subject::of("<!-- hermetic-leg: plan9-1 -->"), None);
         assert_eq!(Subject::of("hermetic: hermes"), None);
     }
 

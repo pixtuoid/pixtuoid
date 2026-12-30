@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/codewhale/hermetic/permission.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }

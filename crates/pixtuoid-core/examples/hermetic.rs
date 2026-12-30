@@ -35,7 +35,6 @@ mod run {
 
     use pixtuoid_core::harness::hermetic::bump::{self, Moved};
     use pixtuoid_core::harness::hermetic::digest;
-    use pixtuoid_core::harness::hermetic::dropped::Unjudged;
     use pixtuoid_core::harness::hermetic::issues::{self, RunVerdict, Verdicts};
     use pixtuoid_core::harness::hermetic::pin;
     use pixtuoid_core::harness::hermetic::tui;
@@ -84,7 +83,6 @@ mod run {
         "https_proxy",
         "no_proxy",
         "NODE_EXTRA_CA_CERTS",
-        "SSL_CERT_FILE",
         "UV_SYSTEM_CERTS",
     ];
     /// npm's and uv's homes, whose caches are `~/.npm` and `~/.cache/uv`, or
@@ -576,28 +574,6 @@ mod run {
             .collect()
     }
 
-    /// The runs among `(key, why)` that reached the new-type check and could
-    /// not judge it here: each with no baseline named, those recorded on
-    /// another OS counted.
-    fn not_judged<'a>(runs: impl Iterator<Item = (&'a str, Option<&'a Unjudged>)>) -> String {
-        let (mut missing, mut elsewhere) = (Vec::new(), BTreeMap::<&str, usize>::new());
-        for (key, why) in runs {
-            match why {
-                Some(Unjudged::NoBaseline) => missing.push(key),
-                Some(Unjudged::RecordedOn(os)) => *elsewhere.entry(os.as_str()).or_default() += 1,
-                None => {}
-            }
-        }
-        let mut parts = Vec::new();
-        if !missing.is_empty() {
-            parts.push(format!("{} (no baseline)", missing.join(" ")));
-        }
-        for (os, n) in elsewhere {
-            parts.push(format!("{n} recorded on {os}"));
-        }
-        parts.join("; ")
-    }
-
     /// Each of `p`'s runs a leg on `windows` never makes, and why.
     fn not_run_of(p: &Profile, windows: bool) -> Vec<String> {
         let scenarios = p.scenarios.iter().filter_map(|s| {
@@ -763,16 +739,18 @@ mod run {
         }
     }
 
-    /// The host's own tools a CLI runs, which the runner image supplies unpinned.
-    const HOST_TOOLS: PerOs<&[&str]> = PerOs {
-        unix: &["git"],
-        windows: &["git", "pwsh"],
+    /// The host's own tools a CLI runs, unpinned.
+    const HOST_TOOLS: &[&str] = if cfg!(windows) {
+        &["git", "pwsh"]
+    } else if cfg!(target_os = "linux") {
+        &["git", "bwrap"]
+    } else {
+        &["git"]
     };
 
     /// Each of [`HOST_TOOLS`]' `--version`, or that it has none.
     fn host_tool_versions() -> Vec<String> {
         HOST_TOOLS
-            .here()
             .iter()
             .map(|t| {
                 tool(t)
@@ -821,14 +799,6 @@ mod run {
         }
         if !not_run.is_empty() {
             out += &format!("\nNot run here: {}", not_run.join(" "));
-        }
-        let unjudged = not_judged(
-            entries
-                .iter()
-                .map(|e| (e.key.as_str(), e.verdict.unjudged())),
-        );
-        if !unjudged.is_empty() {
-            out += &format!("\nNew types not judged: {unjudged}");
         }
         out + "\n"
     }
@@ -1470,17 +1440,17 @@ mod run {
     }
 
     /// Installs a download's binary at `to`: a tarball's `member`, else the
-    /// download itself.
+    /// download itself. The tarball's other files land beside it: jcode's x86_64
+    /// Linux `member` only execs one, which its installer copies too
+    /// (<https://github.com/1jehuang/jcode/blob/v1.11.7/scripts/install.sh#L516-L521>).
     fn install_payload(payload: &Path, member: Option<&str>, to: &Path) -> std::io::Result<()> {
         match member {
             Some(member) => {
+                let dir = to.with_file_name("");
                 let mut untar = tool(TAR);
-                untar
-                    .args(["-xOzf"])
-                    .arg(payload)
-                    .arg(member)
-                    .stdout(std::fs::File::create(to)?);
+                untar.arg("-xzf").arg(payload).arg("-C").arg(&dir);
                 succeed(untar)?;
+                std::fs::rename(dir.join(member), to)?;
             }
             None => std::fs::rename(payload, to)?,
         }
@@ -2728,44 +2698,6 @@ mod run {
                 "{r}"
             );
             assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("Not run"));
-            let macos = Unjudged::RecordedOn("macos".into());
-            assert_eq!(
-                not_judged(
-                    [
-                        ("copilot/tool-run", Some(&Unjudged::NoBaseline)),
-                        ("codex/tool-run", Some(&macos)),
-                        ("grok/tool-run", Some(&macos)),
-                        ("kimi/tool-run", None),
-                    ]
-                    .into_iter()
-                ),
-                "copilot/tool-run (no baseline); 2 recorded on macos"
-            );
-            let unjudged = |source, scenario: &str, why| {
-                Entry::new(
-                    source,
-                    format!("{source}/{scenario}"),
-                    None,
-                    Verdict::new(Vec::new()).unjudged_because(why),
-                )
-            };
-            let r = report(
-                &Versions::Pinned,
-                None,
-                &[],
-                &[
-                    unjudged("copilot", "tool-run", Unjudged::NoBaseline),
-                    unjudged("codex", "tool-run", Unjudged::RecordedOn("macos".into())),
-                ],
-                &[],
-            );
-            assert!(
-                r.ends_with(
-                    "\nNew types not judged: copilot/tool-run (no baseline); 1 recorded on macos\n"
-                ),
-                "{r}"
-            );
-            assert!(!report(&Versions::Pinned, None, &[], &[], &[]).contains("not judged"));
             let judged = |n| vec![PathBuf::new(); n];
             let leg = |windows| judged(names(windows).len());
             assert!(judges_leg(grok, &leg(true), true), "grok moves on Windows");
@@ -4419,7 +4351,7 @@ mod run {
         // GNU tar reads an archive path's `C:` as a remote host.
         #[cfg(unix)]
         #[test]
-        fn release_payload_installs_raw_binaries_and_only_the_named_archive_member() {
+        fn release_payload_installs_a_raw_binary_or_a_whole_tarball() {
             let dir = tempfile::tempdir().expect("sandbox");
             let payload = dir.path().join("payload");
             let program = dir.path().join("installed");
@@ -4427,22 +4359,24 @@ mod run {
             install_payload(&payload, None, &program).unwrap();
             assert_eq!(std::fs::read(&program).unwrap(), b"raw executable");
 
-            let member = "cli-macos-aarch64";
-            std::fs::write(dir.path().join(member), b"archived executable").unwrap();
-            std::fs::write(dir.path().join("unrelated"), b"must not be unpacked").unwrap();
+            let (member, beside) = ("cli-linux-x86_64", "cli-linux-x86_64.bin");
+            std::fs::write(dir.path().join(member), b"archived launcher").unwrap();
+            std::fs::write(dir.path().join(beside), b"what it execs").unwrap();
             let mut pack = tool(TAR);
             pack.arg("-czf")
                 .arg(&payload)
                 .arg("-C")
                 .arg(dir.path())
-                .args([member, "unrelated"]);
+                .args([member, beside]);
             succeed(pack).unwrap();
             std::fs::remove_file(dir.path().join(member)).unwrap();
-            std::fs::remove_file(dir.path().join("unrelated")).unwrap();
+            std::fs::remove_file(dir.path().join(beside)).unwrap();
             install_payload(&payload, Some(member), &program).unwrap();
-            assert_eq!(std::fs::read(&program).unwrap(), b"archived executable");
-            assert!(!dir.path().join(member).exists());
-            assert!(!dir.path().join("unrelated").exists());
+            assert_eq!(std::fs::read(&program).unwrap(), b"archived launcher");
+            assert_eq!(
+                std::fs::read(dir.path().join(beside)).unwrap(),
+                b"what it execs"
+            );
             assert!(install_payload(&payload, Some("absent"), &program).is_err());
         }
 

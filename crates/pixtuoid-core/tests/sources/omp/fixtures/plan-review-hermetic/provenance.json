@@ -12,7 +12,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/omp/hermetic/plan-review.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/customType": [
         "committed-head",

@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/claude_code/hermetic/ultra-effort.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/attachment/type": [
         "agent_listing_delta",

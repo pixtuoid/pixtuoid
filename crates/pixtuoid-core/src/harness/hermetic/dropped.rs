@@ -41,18 +41,7 @@ impl Dropped {
         for (p, v) in blanked(&at, pairs) {
             at.entry(p).or_default().insert(v);
         }
-        Ok(Self {
-            os: std::env::consts::OS
-                .try_into()
-                .map_err(std::io::Error::other)?,
-            at,
-        })
-    }
-
-    /// Whether a run on this OS is judged against it: a type only another OS's
-    /// build writes is not New there.
-    pub(crate) fn judges_here(&self) -> bool {
-        self.os.as_str() == std::env::consts::OS
+        Ok(Self { at })
     }
 
     /// Each `(pointer, value)` `pairs` drop at this baseline's discriminators
@@ -95,15 +84,6 @@ pub(crate) fn pairs(source: &str, files: &[PathBuf]) -> std::io::Result<Vec<Pair
         }
     }
     Ok(out)
-}
-
-/// Why a run judged no new types.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Unjudged {
-    /// It has no recording yet: one `--record` writes its baseline.
-    NoBaseline,
-    /// Its baseline was recorded on this other OS.
-    RecordedOn(String),
 }
 
 /// The baseline `s`'s recording wrote; none for a scenario not yet recorded.
@@ -233,7 +213,6 @@ mod tests {
         let d = Dropped::of("grok", &pairs).expect("parse");
         assert!(!d.at.contains_key("/params/update/title"), "{d:?}");
         let recorded = Dropped {
-            os: d.os.clone(),
             at: BTreeMap::from([("/params/update/title".to_owned(), BTreeSet::new())]),
         };
         assert_eq!(

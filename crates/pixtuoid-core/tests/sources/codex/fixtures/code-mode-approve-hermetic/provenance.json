@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/code-mode-approve.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/name": [],
       "/payload/type": [

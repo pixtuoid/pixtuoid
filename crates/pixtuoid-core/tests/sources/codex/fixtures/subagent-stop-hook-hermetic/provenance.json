@@ -12,7 +12,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/codex/hermetic/subagent-stop-hook.json",
   "dropped": {
-    "os": "macos",
     "at": {
       "/payload/type": [
         "item_completed",

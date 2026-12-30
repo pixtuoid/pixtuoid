@@ -300,7 +300,7 @@
     and (.jobs.build == null
          or ([.jobs.build.steps[] | .run // empty] == ["just hermetic-build"]
              and ([.jobs.build.steps[] | .uses // empty | sub("@.*"; "")]
-                  - ["actions/checkout", "./.github/actions/setup-cargo-just"]) == []))
+                  - ["actions/checkout", "./.github/actions/setup-alsa", "./.github/actions/setup-cargo-just"]) == []))
     and ([.jobs[].steps[]? | select((.uses // "") == "./.github/actions/setup-cargo-just") | .with["shared-key"]]
          | length > 0 and all(. == $expected))
     and ([(.env // {}), (.jobs[] | .env // {}) | keys[] | select(test("^(CARGO|CC|CFLAGS|CXX|CMAKE|RUST)"))] == [])
@@ -340,12 +340,12 @@
     (https://github.com/Swatinem/rust-cache/blob/v2.9.3/src/config.ts#L90-L93),
     so a `run` leg restores only what a `build` leg on its runner saved; a leg
     `build` lacks cold-builds every run with nothing red.
-  expected: macos-latest windows-latest
+  expected: macos-latest ubuntu-latest windows-latest
   assert: |
     [.jobs.run.strategy.matrix.include[]?.runner, .jobs.build.strategy.matrix.runner[]?] | join(" ") == $expected
   break:
-    - '.jobs.run.strategy.matrix.include += [{"runner": "ubuntu-latest"}]'
-    - '.jobs.build.strategy.matrix.runner += ["ubuntu-latest"]'
+    - '.jobs.run.strategy.matrix.include += [{"runner": "macos-26-intel"}]'
+    - '.jobs.build.strategy.matrix.runner += ["macos-26-intel"]'
 
 - id: oidc-only-on-the-tests-call
   file: .github/workflows/ci.yml

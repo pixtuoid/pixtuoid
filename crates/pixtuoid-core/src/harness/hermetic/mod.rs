@@ -680,7 +680,7 @@ pub fn profile(source: &str) -> Option<&'static Profile> {
 }
 
 /// The matrix's `os` axis, as `hermetic.yml` names it.
-pub(crate) const OSES: &[&str] = &["macos", "windows"];
+pub(crate) const OSES: &[&str] = &["macos", "linux", "windows"];
 
 /// The sources each of an OS's `hermetic.yml` legs runs, as `--shard <n>`
 /// selects the `n`th: whole sources, split for about equal run time.
@@ -904,7 +904,7 @@ mod tests {
         }
     }
 
-    #[cfg(any(target_os = "macos", windows))]
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     #[test]
     fn the_matrix_names_this_os_as_its_legs_report_it() {
         let os = std::env::consts::OS;

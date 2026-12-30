@@ -11,7 +11,6 @@
   "aimock": "1.59.2",
   "script": "tests/sources/codewhale/hermetic/tool-run.json",
   "dropped": {
-    "os": "macos",
     "at": {}
   }
 }
