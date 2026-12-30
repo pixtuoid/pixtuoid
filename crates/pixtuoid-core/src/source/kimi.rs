@@ -92,14 +92,9 @@ pub(crate) const DESCRIPTOR: SourceDescriptor = SourceDescriptor {
             // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L136).
             re_registers_each_turn: true,
             delegations_are_hook_silent: false,
-            // A subagent's turn ends in a hook of its own, and a background one
-            // outlives the turn that dispatched it
-            // (`kimi/fixtures/background-subagent-hermetic`). No later record says
-            // that no other hook blocked its `Stop`: a block "starts a new
-            // continuation turn"
-            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
-            // whose `TurnStarted` brings the subagent back.
-            child_end_inference: ChildEndInference::OwnTurnEnd,
+            // A background subagent outlives the turn that dispatched it
+            // (`kimi/fixtures/background-subagent-hermetic`).
+            child_end_inference: ChildEndInference::None,
             brackets_turns: false,
             asking_calls_run_alone: false,
         },
@@ -142,7 +137,19 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         // of `Stop`
         // (`packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts:684-690`
         // at `@moonshot-ai/kimi-code@2.12.0`; `kimi/fixtures/model-error-hermetic`).
-        "Stop" | "StopFailure" | "Interrupt" => ("Stop", true),
+        "Stop" | "StopFailure" | "Interrupt" => {
+            // A subagent leaves with its turn. A hook that blocks its `Stop`
+            // "starts a new continuation turn"
+            // (https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/docs/en/customization/hooks.md?plain=1#L135),
+            // whose `TurnStarted` brings it back.
+            if child.is_some() {
+                return Ok(Some(vec![AgentEvent::SessionEnd {
+                    agent_id,
+                    as_child: true,
+                }]));
+            }
+            ("Stop", true)
+        }
         event => (event, false),
     };
     let shared = Hook { event, ..*hook };
@@ -158,9 +165,7 @@ pub(crate) fn decode_kimi_hook_custom(hook: &Hook<'_>) -> Result<Option<Vec<Agen
         return Ok(evs.map(|evs| evs.into_iter().chain([link]).collect()));
     }
     // The shared arms of a turn's edges carry no `Identity`, which alone stamps the
-    // pid a click focuses and registers a session first heard at a turn's end. A
-    // subagent's gets none: its `Stop` can follow its root's end, which removed it,
-    // and an `Identity` would bring it back.
+    // pid a click focuses and registers a session first heard at a turn's end.
     let identity = is_turn_edge.then(|| hook_identity(root, SOURCE_NAME, session, hook.obj));
     let evs = shared_hook_arms(&shared, registry::descriptor_for(SOURCE_NAME))?;
     Ok(evs.map(|evs| identity.into_iter().chain(evs).collect()))

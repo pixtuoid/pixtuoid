@@ -919,7 +919,7 @@ pub(crate) fn subagent_fired(
             // tells its delayed start from its next turn's
             // (`an_identity_first_subagent_is_not_revived_by_its_delayed_start`).
             // Kimi's decoder links each child itself, so a start of its that lands
-            // after the child's end reads as the next turn's.
+            // after the end of a child on screen reads as the next turn's.
             *parent_id = hook
                 .session()
                 .ok()

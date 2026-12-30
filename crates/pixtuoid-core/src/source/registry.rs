@@ -160,7 +160,7 @@ pub(crate) struct SourceCaps {
 /// What a subagent dispatch's end says about its child; where it says the
 /// child returned, the end walks the parent's subtree out (b1). A child's own
 /// end is its CLI's record, as [`AgentEvent::SessionEnd`]'s `as_child` defines
-/// it, or its own turn's end ([`Self::OwnTurnEnd`]).
+/// it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ChildEndInference {
     /// Nothing: a dispatch can return while its child runs. Its decoder's
@@ -176,9 +176,11 @@ pub(crate) enum ChildEndInference {
     /// Nothing, and the child is a session that outlives its turns: only its
     /// deletion ends it.
     Durable,
-    /// Nothing, and the child's own turn end is its end: the end of the turn its
-    /// hooks last named ([`AgentEvent::TurnNamed`](crate::AgentEvent::TurnNamed)),
-    /// or, with no hook naming one, any applied end. Its next turn is its next
+    /// Nothing, and the child's own turn end is its end: its CLI writes that
+    /// record once every hook has decided, while its stop is a gate a hook can
+    /// veto. The end of the turn its hooks last named
+    /// ([`AgentEvent::TurnNamed`](crate::AgentEvent::TurnNamed)) ends it, or,
+    /// with no hook naming one, any applied end. Its next turn is its next
     /// life: a hook's start brings it back, and so does its transcript's start
     /// of that turn after that end
     /// ([`Reducer::authorizes`](crate::state::reducer::Reducer::authorizes)).

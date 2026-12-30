@@ -117,6 +117,19 @@ fn a_resumed_subagent_comes_back() {
     assert_eq!(child.exiting_at, None);
 }
 
+/// Kimi fires `TurnStarted` and goes on
+/// (<https://github.com/MoonshotAI/kimi-code/blob/@moonshot-ai/kimi-code@2.12.0/packages/agent-core-v2/src/features/externalHooks/agent/agentExternalHooksService.ts#L437-L446>),
+/// so its turn's end can land first (#242).
+#[test]
+fn a_subagent_whose_end_lands_before_its_start_stays_away() {
+    let run = Run::recorded("subagent-hermetic");
+    let (start, stop) = (run.at("agent-0", "TurnStarted"), run.at("agent-0", "Stop"));
+    let mut fold = Fold::default();
+    fed(&mut fold, &run.lines[..start], run.root()).expect("premise: its root lives");
+    assert!(fed(&mut fold, &run.lines[stop..=stop], run.child()).is_none());
+    assert!(fed(&mut fold, &run.lines[start..=start], run.child()).is_none());
+}
+
 /// An office opened during a turn that calls no more tools.
 #[test]
 fn a_turn_end_alone_registers_its_session() {

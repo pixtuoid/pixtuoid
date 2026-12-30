@@ -88,7 +88,8 @@ pub(super) enum ChildEnd {
     /// Its CLI's own SessionEnd for it.
     Reported(SystemTime),
     /// Its own turn's end
-    /// ([`ChildEndInference::OwnTurnEnd`](crate::source::registry::ChildEndInference::OwnTurnEnd)).
+    /// ([`ChildEndInference::OwnTurnEnd`](crate::source::registry::ChildEndInference::OwnTurnEnd)),
+    /// read from its own transcript.
     OwnTurn(SystemTime),
     /// Its slot was removed with no end of its own, after a cascade or a stale
     /// sweep: pixtuoid's guess.
